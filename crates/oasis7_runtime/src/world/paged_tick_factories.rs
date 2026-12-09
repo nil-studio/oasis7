@@ -3,9 +3,11 @@
 //! Factories stay borrowed from the canonical World. Only the changed i64 is
 //! recorded here; this is one field-family candidate, not a Factory lifecycle
 //! or event-publication implementation.
-use super::super::read_view::{LatestMapFee, latest};
 use super::super::{Admitted, ControlPageContext, PagedActionError, Update};
 use super::agents::pay_lookup;
+use super::build_factory::MapGrowth;
+use super::factory_service::ServiceRows;
+use super::recipe_rows::{RecipeProduction, RecipeRows};
 use crate::world::World;
 use crate::{DomainEvent, WorldState};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
@@ -16,25 +18,50 @@ use oasis7_world_state::state::factory_durability_projection::{
 use std::collections::BTreeMap;
 
 pub(super) struct FactoryRows<'a> {
-    base: &'a World,
+    pub(super) base: &'a World,
     memory: MemoryBudget,
     durability: BTreeMap<String, Update<i64>>,
+    pub(super) service: ServiceRows,
+    pub(super) recipes: RecipeRows,
     // The update keys/values above must drop before their physical BTree nodes.
-    structure: LatestMapFee,
+    structure: Option<MemoryReservation>,
 }
 
 pub(super) struct FactoryRead<'a> {
     factory: &'a FactoryState,
     durability_ppm: i64,
+    paused: bool,
+    recipe: Option<RecipeProduction>,
 }
 
-impl FactoryRead<'_> {
-    pub(super) fn factory(&self) -> &FactoryState {
+impl<'a> FactoryRead<'a> {
+    pub(super) fn factory(&self) -> &'a FactoryState {
         self.factory
     }
 
     pub(super) fn durability_ppm(&self) -> i64 {
         self.durability_ppm
+    }
+
+    pub(super) fn production_status(&self) -> crate::FactoryProductionStatus {
+        if self.recipe.is_some() {
+            crate::FactoryProductionStatus::Running
+        } else if self.paused {
+            crate::FactoryProductionStatus::Paused
+        } else {
+            self.factory.production.status
+        }
+    }
+
+    pub(super) fn recipe_production(&self) -> Option<RecipeProduction> {
+        self.recipe
+    }
+
+    pub(super) fn active_jobs(&self) -> u16 {
+        self.recipe
+            .map_or(self.factory.production.active_jobs, |recipe| {
+                recipe.active_jobs
+            })
     }
 
     pub(super) fn projection(&self) -> FactoryDurabilityProjection<'_> {
@@ -52,7 +79,9 @@ impl<'a> FactoryRows<'a> {
             base,
             memory: memory.clone(),
             durability: BTreeMap::new(),
-            structure: LatestMapFee::default(),
+            service: ServiceRows::default(),
+            recipes: RecipeRows::default(),
+            structure: None,
         }
     }
 
@@ -60,7 +89,7 @@ impl<'a> FactoryRows<'a> {
         std::ptr::eq(&self.base.state.factories, &state.factories)
     }
 
-    fn qualify<C: FnMut() -> bool>(
+    pub(super) fn qualify<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), PagedActionError> {
@@ -79,6 +108,10 @@ impl<'a> FactoryRows<'a> {
     ) -> Result<Option<FactoryRead<'_>>, PagedActionError> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
+            let service = self.service.get(factory_id, ctx)?;
+            if service.is_some_and(|service| service.retired()) {
+                return Ok(None);
+            }
 
             // Match the native reducer's outer-key lookup first. Durability
             // overlays cannot create a Factory or repair a mismatched ID.
@@ -97,43 +130,104 @@ impl<'a> FactoryRows<'a> {
             }
             Ok(Some(FactoryRead {
                 factory,
+                paused: service.is_some_and(|row| row.paused()),
+                recipe: self.recipes.production(factory_id, ctx)?,
                 durability_ppm: update.map_or(factory.durability_ppm, |value| value.value),
             }))
         })
     }
 
-    /// Record only the FactoryDurabilityChanged numeric field. The source
-    /// event is already DATA from its caller; this method neither selects nor
-    /// authorizes an action and does not publish the event.
+    /// Prepay the one latest durability field for either maintenance or wear.
+    pub(super) fn prepare_durability<C: FnMut() -> bool>(
+        &self,
+        factory_id: &str,
+        value: i64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedFactoryDurability, PagedActionError> {
+        self.qualify(ctx)?;
+        pay_lookup(self.durability.len(), factory_id, ctx)?;
+        let old = self.durability.get(factory_id);
+        if old.is_some_and(|old| {
+            !old.fee.uses_budget(ctx.memory_budget())
+                || !old._key_fee.uses_budget(ctx.memory_budget())
+        }) {
+            return Err(PagedActionError::Invalid("tick factory update pool"));
+        }
+        let count = self
+            .durability
+            .len()
+            .checked_add(usize::from(old.is_none()))
+            .ok_or_else(invalid)?;
+        pay_lookup(count, factory_id, ctx)?;
+        pay_lookup(count, factory_id, ctx)?;
+        let growth =
+            MapGrowth::prepare::<String, Update<i64>, _>(count, self.structure.as_ref(), ctx)?;
+        let fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+        let update = Update::new(factory_id, Admitted::new(value, fee), ctx)?;
+        Ok(PreparedFactoryDurability { update, growth })
+    }
+
+    pub(super) fn prepare_durability_event<C: FnMut() -> bool>(
+        &self,
+        event: &DomainEvent,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PreparedFactoryDurability>, PagedActionError> {
+        self.qualify(ctx)?;
+        let DomainEvent::FactoryDurabilityChanged {
+            factory_id,
+            durability_ppm,
+            ..
+        } = event
+        else {
+            return Ok(None);
+        };
+        // The native event uses the outer key and leaves missing or retired rows alone.
+        if self
+            .service
+            .get(factory_id, ctx)?
+            .is_some_and(|row| row.retired())
+        {
+            return Ok(None);
+        }
+        pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
+        if !self.base.state.factories.contains_key(factory_id.as_str()) {
+            return Ok(None);
+        }
+        self.prepare_durability(
+            factory_id,
+            normalized_factory_durability_ppm(*durability_ppm),
+            ctx,
+        )
+        .map(Some)
+    }
+
+    #[cfg(test)]
     pub(super) fn contribute_durability_event<C: FnMut() -> bool>(
         &mut self,
         event: &DomainEvent,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<bool, PagedActionError> {
-        ctx.contribute(|ctx| {
-            self.qualify(ctx)?;
-            let (factory_id, durability_ppm) = match event {
-                DomainEvent::FactoryDurabilityChanged {
-                    factory_id,
-                    durability_ppm,
-                    ..
-                } => (factory_id.as_str(), *durability_ppm),
-                _ => return Ok(false),
-            };
+        let update = ctx.contribute(|ctx| self.prepare_durability_event(event, ctx))?;
+        let Some(update) = update else {
+            return Ok(false);
+        };
+        update.apply(self);
+        Ok(true)
+    }
+}
 
-            // Preserve the original reducer's lookup-by-event-ID and silent
-            // missing-Factory behavior before constructing any update.
-            pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
-            if !self.base.state.factories.contains_key(factory_id) {
-                return Ok(false);
-            }
+pub(super) struct PreparedFactoryDurability {
+    update: Update<i64>,
+    growth: MapGrowth,
+}
 
-            let value = normalized_factory_durability_ppm(durability_ppm);
-            let value_fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
-            let update = Update::new(factory_id, Admitted::new(value, value_fee), ctx)?;
-            latest(&mut self.durability, &mut self.structure, update, ctx)?;
-            Ok(true)
-        })
+impl PreparedFactoryDurability {
+    pub(super) fn apply(self, rows: &mut FactoryRows<'_>) {
+        let Self { mut update, growth } = self;
+        growth.apply(&mut rows.structure);
+        drop(rows.durability.remove_entry(&update.key));
+        let key = std::mem::take(&mut update.key);
+        rows.durability.insert(key, update);
     }
 }
 
@@ -165,9 +259,9 @@ impl FactoryRows<'_> {
                 return Err(invalid());
             }
             for id in self.base.state.factories.keys() {
-                let read = self.read(id, ctx)?.ok_or(PagedActionError::Invalid(
-                    "tick factory projection missing row",
-                ))?;
+                let Some(read) = self.read(id, ctx)? else {
+                    continue;
+                };
                 ctx.charge_work(
                     1,
                     std::mem::size_of::<oasis7_world_state::state::TickFactoryFields<'_>>() as u64,

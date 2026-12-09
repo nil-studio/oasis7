@@ -13,7 +13,9 @@ use oasis7_formal_protocol::incremental_value::ValueTreeError;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryReservation};
 mod cloning;
 mod event_ownership;
-pub use cloning::{OwnedTickAction, OwnedTickDomainEvent, OwnedTickEnvelope};
+pub use cloning::{
+    OwnedTickAction, OwnedTickDomainEvent, OwnedTickEnvelope, PreparedTickMailboxEvent,
+};
 pub use event_ownership::{OwnedTickEffectIntent, OwnedTickEvent, TickEventMeta};
 mod body_state;
 mod domain_event;
@@ -24,6 +26,7 @@ mod module_input;
 mod module_manifest;
 mod module_values;
 mod primitives;
+mod product_validation;
 mod proposal;
 mod registration;
 mod world_manifest;

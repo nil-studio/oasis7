@@ -275,6 +275,36 @@ fn strict_paid_cleanup_catalog_preserves_signed_request_and_rejects_old_packets(
         panic!("expected complete cleanup request");
     };
     request.verify_owner_signature().unwrap();
+    let baseline = memory.used();
+    let meter = CleanupMeter::new(memory.clone(), usize::MAX);
+    request.verify_owner_signature_with_work_v1(&meter).unwrap();
+    assert_eq!(memory.used(), baseline);
+    assert!(meter.peak.get() > baseline);
+    let calls = meter.calls.get();
+    let peak = meter.peak.get();
+    for fail_at in [1, calls / 2, calls] {
+        let stopped = CleanupMeter::new(memory.clone(), fail_at);
+        assert!(matches!(
+            request.verify_owner_signature_with_work_v1(&stopped),
+            Err(crate::world_service::ServiceAuthorityWorkErrorV1::Work(
+                oasis7_wasm_abi::CanonicalCborStreamError::Cancelled
+            ))
+        ));
+        assert_eq!(memory.used(), baseline);
+    }
+    // Keep the same raw/typed objects live. Fill the original pool until
+    // exactly the measured verification peak (or one byte less) is available.
+    for limit in [peak - 1, peak] {
+        let pressure = memory
+            .reserve((16 << 20) - limit, MemoryClass::Ordinary)
+            .unwrap();
+        let meter = CleanupMeter::new(memory.clone(), usize::MAX);
+        let result = request.verify_owner_signature_with_work_v1(&meter);
+        assert_eq!(result.is_ok(), limit == peak);
+        drop(result);
+        drop(pressure);
+        assert_eq!(memory.used(), baseline);
+    }
     assert!(paid.uses_budget(&memory));
     assert_eq!(
         memory.used(),
@@ -451,6 +481,91 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         ));
         assert_eq!(pool.used(), charged.reserved_bytes());
         drop(charged);
+        assert_eq!(pool.used(), 0);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct CleanupMeter {
+    pool: oasis7_proto::memory_budget::MemoryBudget,
+    canonical: std::cell::RefCell<oasis7_wasm_abi::CanonicalCborWorkV1>,
+    calls: std::cell::Cell<usize>,
+    fail_at: usize,
+    peak: std::cell::Cell<usize>,
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl CleanupMeter {
+    fn new(pool: oasis7_proto::memory_budget::MemoryBudget, fail_at: usize) -> Self {
+        let initial = pool.used();
+        Self {
+            pool,
+            canonical: std::cell::RefCell::new(oasis7_wasm_abi::CanonicalCborWorkV1 {
+                visits_remaining: 1_000_000,
+                bytes_remaining: 16 << 20,
+                max_depth: 64,
+                max_map_keys: 256,
+                max_key_bytes: 4096,
+            }),
+            calls: std::cell::Cell::new(0),
+            fail_at,
+            peak: std::cell::Cell::new(initial),
+        }
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl oasis7_wasm_abi::CanonicalCborAllocator for CleanupMeter {
+    type Charge = oasis7_proto::memory_budget::MemoryReservation;
+    fn reserve(&self, n: usize) -> Result<Self::Charge, oasis7_wasm_abi::CanonicalCborStreamError> {
+        let fee = self
+            .pool
+            .reserve(n, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .map_err(|_| {
+                oasis7_wasm_abi::CanonicalCborStreamError::ResourceLimited("cleanup test memory")
+            })?;
+        self.peak.set(self.peak.get().max(self.pool.used()));
+        Ok(fee)
+    }
+    fn charge_work(&self, _: u64, _: u64) -> Result<(), oasis7_wasm_abi::CanonicalCborStreamError> {
+        let next = self.calls.get() + 1;
+        self.calls.set(next);
+        if next == self.fail_at {
+            return Err(oasis7_wasm_abi::CanonicalCborStreamError::Cancelled);
+        }
+        Ok(())
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+impl oasis7_wasm_abi::CapabilityCanonicalWorkV1 for CleanupMeter {
+    type Loan<'a> = std::cell::RefMut<'a, oasis7_wasm_abi::CanonicalCborWorkV1>;
+    fn is_metered(&self) -> bool {
+        true
+    }
+    fn loan_canonical_work(&self) -> Self::Loan<'_> {
+        self.canonical.borrow_mut()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn cleanup_paid_verifier_preserves_shape_and_signature_refusals() {
+    let (lookup, _, _) = fixture();
+    let pool = oasis7_proto::memory_budget::MemoryBudget::new(16 << 20, 0).unwrap();
+    for change in 0..4 {
+        let mut request = lookup.submitted.clone();
+        match change {
+            0 => request.expected_world.world_id.clear(),
+            1 => request.original.request.signer_nonce.0 = 0,
+            2 => request.expected_world.genesis_digest.push('x'),
+            _ => request.original.signature_hex = "00".repeat(64),
+        }
+        let original = request.verify_owner_signature().unwrap_err();
+        let source = CleanupMeter::new(pool.clone(), usize::MAX);
+        let error = request
+            .verify_owner_signature_with_work_v1(&source)
+            .unwrap_err();
+        assert_eq!(error.to_string(), original);
+        assert!(pool.used() > 0);
+        drop(error);
         assert_eq!(pool.used(), 0);
     }
 }

@@ -12,6 +12,12 @@ use oasis7_client_api::safe_alternative::{
 };
 use serde_json::{Value, json};
 
+#[path = "paged_tick_safe_alternative_guard.rs"]
+pub(in crate::world) mod guard;
+
+#[path = "paged_tick_safe_alternative_scope.rs"]
+pub(in crate::world) mod scope;
+
 pub const MAX_SAFE_ALTERNATIVE_GENERATIONS: u64 = 8;
 pub const MAX_SAFE_ALTERNATIVE_LINEAGES: usize = 1024;
 pub const MAX_SAFE_ALTERNATIVE_RECORD_BYTES: usize = 131072;
@@ -502,81 +508,90 @@ impl World {
     ) -> Result<(), String> {
         let c: SafeAlternativeCommandV1 =
             serde_json::from_value(r["binding"].clone()).map_err(|_| "outcome_unknown")?;
-        let identity = self
-            .current_agent_identity(&c.agent_id)
-            .ok_or("authority_changed")?;
-        let binding = self
-            .current_cognition_runtime_binding()
-            .map_err(|_| "authority_changed")?;
-        let owner = self
-            .current_agent_owner(&c.agent_id)
-            .ok_or("authority_changed")?;
-        if !self.state.module_instances.is_empty() || !self.module_registry.active.is_empty() {
-            return Err("evaluation_unavailable".into());
-        }
-        if identity.owner_binding != c.owner_binding
-            || identity.generation != c.owner_generation
-            || owner.player_id != c.owner_binding
-            || crate::service_admission::agent_authority::owner_public_key(self, &c.agent_id)
-                .ok()
-                .as_deref()
-                != r["owner_public_key"].as_str()
-            || binding.world_id != c.world_id
-            || binding.branch_id != c.branch_id
-            || binding.reorg_epoch != c.reorg_epoch
-            || self
-                .state
-                .agents
-                .get(&c.agent_id)
-                .is_none_or(|a| json!(a.state.pos) != r["initial_position"])
-            || self
-                .state
-                .gameplay_policy
-                .forbidden_location_ids
-                .contains(&format!(
-                    "{}:{}:{}",
-                    candidate["to"]["x_cm"], candidate["to"]["y_cm"], candidate["to"]["z_cm"]
-                ))
-        {
-            return Err("authority_changed".into());
-        }
-        if now >= r["valid_until_tick"].as_u64().unwrap_or(0) || candidate["cost_upper_bound"] != 0
-        {
-            return Err("candidate_stale".into());
-        }
-        Ok(())
+        scope::run_scope(
+            r,
+            candidate,
+            &c,
+            now,
+            scope::ScopeGetters {
+                identity: |agent: &str| {
+                    self.current_agent_identity(agent)
+                        .ok_or_else(|| "authority_changed".to_owned())
+                },
+                // Invoke the complete original producer here, never while building
+                // this callback set or after comparing only three selected fields.
+                binding: || {
+                    self.current_cognition_runtime_binding()
+                        .map_err(|_| "authority_changed".to_owned())
+                },
+                owner: |agent: &str| {
+                    self.current_agent_owner(agent)
+                        .ok_or_else(|| "authority_changed".to_owned())
+                },
+                module_instances: || Ok::<_, String>(self.state.module_instances.len()),
+                active_modules: || Ok::<_, String>(self.module_registry.active.len()),
+                owner_key: |agent: &str| {
+                    Ok(
+                        crate::service_admission::agent_authority::owner_public_key(self, agent)
+                            .ok(),
+                    )
+                },
+                position_equal: |agent: &str, expected: &Value| {
+                    Ok(self
+                        .state
+                        .agents
+                        .get(agent)
+                        .is_some_and(|agent| json!(agent.state.pos) == *expected))
+                },
+                forbidden_location: |candidate: &Value| {
+                    Ok(self
+                        .state
+                        .gameplay_policy
+                        .forbidden_location_ids
+                        .contains(&format!(
+                            "{}:{}:{}",
+                            candidate["to"]["x_cm"],
+                            candidate["to"]["y_cm"],
+                            candidate["to"]["z_cm"]
+                        )))
+                },
+                literal_failure: |reason: &'static str| reason.to_owned(),
+            },
+        )
+        .map_err(|error| match error {
+            scope::ScopeFailure::Rejected(error) | scope::ScopeFailure::Source(error) => error,
+        })
     }
     pub(super) fn safe_alternative_action_guard(
         &self,
         envelope: &ActionEnvelope,
     ) -> Result<(), String> {
-        for r in self.capability_revocation_state.safe_alternatives.values() {
-            if r["authorization"]["action_id"].as_u64() != Some(envelope.id) {
-                continue;
-            }
-            if r["state"] != "execution_bound"
-                || r["authorization"]["state"] != "bound"
-                || self.state.time >= r["confirmation"]["valid_until_tick"].as_u64().unwrap_or(0)
-            {
-                return Err("authorization_expired_or_revoked".into());
-            }
-            let candidate = r["candidates"]
-                .as_array()
-                .and_then(|v| {
-                    v.iter()
-                        .find(|v| v["candidate_id"] == r["confirmation"]["candidate_id"])
-                })
-                .ok_or("outcome_unknown")?;
-            self.validate_alternative_scope(r, candidate, self.state.time)?;
-            let expected = json!({"MoveAgent":{"agent_id":r["agent_id"],"to":candidate["to"]}});
-            // Match the typed action rather than trusting arbitrary queued parameters.
-            match &envelope.action {
-                Action::MoveAgent { agent_id, to }
-                    if json!(agent_id) == r["agent_id"] && json!(to) == candidate["to"] => {}
-                _ => return Err(format!("identity_conflict:{expected}")),
-            }
-        }
-        Ok(())
+        guard::ordered_guard(
+            self.capability_revocation_state.safe_alternatives.values(),
+            envelope.id,
+            self.state.time,
+            |record, candidate| self.validate_alternative_scope(record, candidate, self.state.time),
+            |record, candidate| {
+                // Preserve the original unconditional expected-JSON creation
+                // after scope succeeds, including on a successful typed match.
+                let expected =
+                    json!({"MoveAgent":{"agent_id":record["agent_id"],"to":candidate["to"]}});
+                match &envelope.action {
+                    Action::MoveAgent { agent_id, to }
+                        if json!(agent_id) == record["agent_id"]
+                            && json!(to) == candidate["to"] =>
+                    {
+                        Ok(())
+                    }
+                    _ => Err(expected),
+                }
+            },
+        )
+        .map_err(|failure| match failure {
+            guard::GuardFailure::Static(reason) => reason.into(),
+            guard::GuardFailure::Scope(error) => error,
+            guard::GuardFailure::Identity(expected) => format!("identity_conflict:{expected}"),
+        })
     }
     pub(super) fn safe_alternative_outcome_projection(
         &self,

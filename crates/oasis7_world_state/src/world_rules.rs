@@ -12,6 +12,7 @@ pub use authority::verify_world_rule_authority;
 pub use ordinary_starter::*;
 
 pub mod industrial;
+pub mod industrial_claim_read;
 mod industrial_completion;
 pub mod industrial_work;
 pub mod industrial_work_admission;
@@ -263,16 +264,15 @@ impl PreparedWorldRule {
                 now,
                 world_binding.as_deref().unwrap_or(""),
             )?,
-            WorldRuleCommandV1::OrganizationContinuity { command } => next
-                .organization_continuity(
-                    state,
-                    actor_id,
-                    &key,
-                    command,
-                    now,
-                    world_binding.as_deref().unwrap_or(""),
-                    *action_id == 0,
-                )?,
+            WorldRuleCommandV1::OrganizationContinuity { .. } => next.organization_continuity(
+                state,
+                actor_id,
+                &key,
+                command,
+                now,
+                world_binding.as_deref().unwrap_or(""),
+                *action_id == 0,
+            )?,
             WorldRuleCommandV1::EmergencySupply { command } => {
                 if world_binding.is_none() || world_binding != &next.rules.emergency_supply.world_id
                 {

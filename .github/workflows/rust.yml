@@ -1271,7 +1271,7 @@ jobs:
       - name: Trust the checked-out workspace path in the job container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify Rust formatting before launching heavyweight compile jobs
-        run: env -u RUSTC_WRAPPER cargo +"$RUST_TOOLCHAIN" fmt --all -- --check
+        run: python3 -I ./scripts/ci-workspace-rustfmt.py --toolchain "$RUST_TOOLCHAIN"
 
   rust-baseline:
     needs: [select, fast-preflight]
@@ -1333,7 +1333,13 @@ jobs:
       - &rust-baseline-normalize-cache-toolchains
         name: Stabilize Rust cache toolchains
         shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
+        env:
+          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git show "${POLICY_SHA}:scripts/ci-rust-cache-toolchains.py" |
+            python3 -I - "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - &rust-baseline-restore
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:

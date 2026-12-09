@@ -59,6 +59,8 @@ pub(super) fn serialize_world_state<S>(
     >,
     tick_overlay: Option<&TickStateOverlay<'_>>,
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
+    tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
+    tick_product_validation: Option<&LastProductValidationState>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -199,6 +201,7 @@ where
         )
         - usize::from(
             state.latest_product_validation.is_none()
+                && tick_product_validation.is_none()
                 && governance_meta_overlay.is_none_or(|v| {
                     !matches!(
                     v,
@@ -354,7 +357,9 @@ where
     } else {
         output.serialize_field("resources", &state.resources)?;
     }
-    if let Some(overlay) = tick_overlay {
+    if let Some(overlay) = tick_material_replay {
+        overlay.serialize_materials(state, &mut output)?;
+    } else if let Some(overlay) = tick_overlay {
         overlay.serialize_materials(state, &mut output)?;
     } else if let Some(overlay) = world_rule_overlay {
         overlay.serialize_materials(state, &mut output)?;
@@ -401,7 +406,9 @@ where
     } else {
         output.serialize_field("material_profiles", &state.material_profiles)?;
     }
-    if let Some(overlay) = industry_overlay {
+    if let Some(overlay) = tick_material_replay {
+        overlay.serialize_logistics(state, &mut output)?;
+    } else if let Some(overlay) = industry_overlay {
         overlay.serialize_logistics(state, &mut output)?;
     } else {
         output.serialize_field("logistics_routes", &state.logistics_routes)?;
@@ -453,7 +460,9 @@ where
     } else {
         output.serialize_field("product_profiles", &state.product_profiles)?;
     }
-    if let Some(overlay) = governance_meta_overlay {
+    if let Some(product) = tick_product_validation {
+        output.serialize_field("latest_product_validation", &Some(product))?;
+    } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_product(state, &mut output)?;
     } else if let Some(overlay) = industry_history_overlay {
         overlay.serialize_latest(state, &mut output)?;
@@ -576,10 +585,14 @@ where
     if let Some(overlay) = industry_overlay {
         overlay.serialize_pending_and_progress(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "pending_material_transits",
-            &state.pending_material_transits,
-        )?;
+        if let Some(overlay) = tick_material_replay {
+            overlay.serialize_pending(state, &mut output)?;
+        } else {
+            output.serialize_field(
+                "pending_material_transits",
+                &state.pending_material_transits,
+            )?;
+        }
         output.serialize_field(
             "industry_progress",
             core_policy_overlay.map_or(&state.industry_progress, |overlay| {

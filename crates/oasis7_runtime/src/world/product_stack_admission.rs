@@ -1,7 +1,4 @@
 //! Read-only bounds for exact, reviewed standard product validator code.
-use super::World;
-use crate::{RejectReason, WorldError};
-use oasis7_wasm_abi::RecipeExecutionPlan;
 
 // Code facts, not a configurable product catalog. A new digest is unknown until
 // its actual validator is reviewed and boundary-tested. Never follow a mutable
@@ -57,35 +54,9 @@ const KNOWN_PRODUCT_LIMITS: &[(&str, &str, &str, i64)] = &[
     ),
 ];
 
-impl World {
-    pub(super) fn recipe_output_stack_limit_rejection(
-        &self,
-        plan: &RecipeExecutionPlan,
-    ) -> Result<Option<RejectReason>, WorldError> {
-        for (label, stacks) in [("produce", &plan.produce), ("byproduct", &plan.byproducts)] {
-            for stack in stacks {
-                // Use the completion selector, including its builtin preference.
-                let Some(module_id) = self.resolve_product_module_for_stack(&stack.kind) else {
-                    continue;
-                };
-                let manifest = self.active_module_manifest(&module_id)?;
-                let Some((_, _, _, limit)) =
-                    KNOWN_PRODUCT_LIMITS.iter().find(|(kind, id, hash, _)| {
-                        *kind == stack.kind && *id == module_id && *hash == manifest.wasm_hash
-                    })
-                else {
-                    continue;
-                };
-                if stack.amount > *limit {
-                    return Ok(Some(RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "recipe {label} stack limit exceeded: kind={} amount={} limit={limit}; reduce batches and request a new quote",
-                            stack.kind, stack.amount,
-                        )],
-                    }));
-                }
-            }
-        }
-        Ok(None)
-    }
+pub(super) fn known_product_stack_limit(kind: &str, module: &str, digest: &str) -> Option<i64> {
+    KNOWN_PRODUCT_LIMITS
+        .iter()
+        .find(|(known_kind, id, hash, _)| *known_kind == kind && *id == module && *hash == digest)
+        .map(|(_, _, _, limit)| *limit)
 }

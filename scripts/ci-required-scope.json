@@ -2310,6 +2310,14 @@
     }
   ],
   "package_capabilities_version": 1,
+  "scoped_h2_consumer": {
+    "package": "oasis7_world_service",
+    "manifest": "crates/oasis7_world_service/Cargo.toml"
+  },
+  "scoped_rustls_consumer": {
+    "package": "oasis7_world_service",
+    "manifest": "crates/oasis7_world_service/Cargo.toml"
+  },
   "package_capabilities": {
     "action_seed_codegen": {"ordinary_package": false, "support_profile": {"profile_id": "action_seed_codegen", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_agent_api": {"ordinary_package": false, "required_wasm_build": true, "support_profile": {"profile_id": "oasis7_agent_api", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2715,6 +2723,8 @@
   },
   "rules": [
     {"match": ["vendor/snow-0.10.0/**"], "groups": ["rust_baseline", "net", "oasis7_required"], "reason": "snow_crypto_patch_consumers"},
+    {"match": ["vendor/h2-0.4.15/**"], "groups": ["rust_baseline", "oasis7_required"], "reason": "bounded_blob_data_http2_consumer"},
+    {"match": ["vendor/rustls-0.23.46/**"], "groups": ["rust_baseline", "oasis7_required"], "reason": "bounded_blob_data_tls_consumer"},
     {
       "match": ["vendor/actions-cache-explicit-context/index.mjs", "vendor/actions-cache-explicit-context/licenses.txt"],
       "groups": ["workflow_governance"],

@@ -41,6 +41,7 @@ fn split_zero_retains_the_full_phase_and_commit_does_not_end_its_owner() {
         .workspace
         .split(phase.workspace.bytes())
         .unwrap()
+        .downgrade()
         .retain(vec![0u8; 16]);
     drop(body);
     assert_eq!(f.budget.used(), INDEX_BYTES + 512 * 1024);

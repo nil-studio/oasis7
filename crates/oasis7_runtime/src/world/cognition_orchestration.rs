@@ -1,4 +1,5 @@
 use super::World;
+use super::cognition_expiry::continuation_expires;
 use super::cognition_persistence_validation::{
     append_cognition_event, strict_optional_finality_hash,
 };
@@ -403,11 +404,7 @@ impl World {
         let mut continuations = transaction.cognition_continuations_typed()?;
         let mut expired = Vec::new();
         for continuation in &mut continuations {
-            if Self::is_terminal_continuation_status(continuation.status)
-                || continuation
-                    .valid_until_tick
-                    .is_none_or(|valid_until| tick <= valid_until)
-            {
+            if !continuation_expires(continuation, tick) {
                 continue;
             }
             ContinuationTransition::apply_at_tick(

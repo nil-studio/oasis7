@@ -23,14 +23,13 @@ fn tree_bytes<K, V>(count: usize) -> std::result::Result<usize, ControlPageError
     requested_btree_bytes::<K, V>(count).ok_or_else(allocation_limit)
 }
 
-fn borrowed_owner<'a>(
+pub(in super::super) fn borrowed_owner<'a>(
     read: OrganizationAvailabilityRead<'a>,
     id: &str,
     meter: &mut Meter<'_>,
 ) -> Result<ResolvedAgentOwnerView<'a>> {
     let owner = read
-        .world
-        .resolved_agent_owner_view_with_rules(read.rules, id, &mut meter.work)?
+        .owner(read.rules, id, meter)?
         .ok_or_else(|| invalid("organization_controller_binding_unavailable"))?;
     let source_bytes = owner
         .source_id
@@ -46,7 +45,7 @@ fn borrowed_owner<'a>(
     Ok(owner)
 }
 
-fn own_owner(
+pub(in super::super) fn own_owner(
     owner: ResolvedAgentOwnerView<'_>,
     meter: &mut Meter<'_>,
     funding: &mut Funding,
@@ -131,10 +130,9 @@ fn validate_owners<'a>(
     // indexed membership. Admit their full scan and comparison work first.
     let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
     for id in alliance.members.iter().chain(charter_ids.clone()) {
-        meter.lookup(read.world.agents.len(), id.len())?;
         meter.charge(48 * height, id.len().saturating_mul(48 * height))?;
     }
-    validate_charter_role_shape(read.world, alliance, charter)?;
+    validate_charter_role_shape(alliance, charter, |id| Ok(read.actor_present(id, meter)?))?;
     drop(role_shape_fee);
 
     let _roster_fee = meter.reserve(tree_bytes::<&str, ()>(count)?)?;
@@ -155,9 +153,10 @@ fn validate_owners<'a>(
     Ok((owners, fee))
 }
 
-fn check_approval(
+pub(in super::super) fn check_approval(
     read: OrganizationAvailabilityRead<'_>,
-    request: RegistrationRequest<'_>,
+    actor: &str,
+    command: &WorldRuleCommandV1,
     proposal: &str,
     meter: &mut Meter<'_>,
 ) -> Result<()> {
@@ -165,7 +164,7 @@ fn check_approval(
     let proposal = read
         .governance_proposal(proposal, meter)?
         .ok_or_else(|| invalid("governance_proposal_missing"))?;
-    let wire = crate::util::measure_json_with_work_v1(request.command, meter.work)?;
+    let wire = crate::util::measure_json_with_work_v1(command, meter.work)?;
     // The closed native binding clones the command, clears the proposal key,
     // constructs typed JSON and prefixes its String. The source JSON bounds
     // string payloads and token counts for this allocation profile.
@@ -178,9 +177,9 @@ fn check_approval(
         wire.saturating_mul(12),
         scratch
             .saturating_add(proposal.description.len())
-            .saturating_add(request.actor.len()),
+            .saturating_add(actor.len()),
     )?;
-    crate::world_rules::require_governance_binding(proposal, request.actor, request.command)?;
+    crate::world_rules::require_governance_binding(proposal, actor, command)?;
     Ok(())
 }
 
@@ -293,8 +292,14 @@ fn enable(
         return Err(invalid("organization_charter_binding_mismatch").into());
     }
     let (owners, _owner_scratch_fee) = validate_owners(read, alliance, &parsed, meter)?;
-    check_approval(read, request, governance_proposal_key, meter)?;
-    let manifest = read_manifest(read.world, read.rules, organization_id, meter)?;
+    check_approval(
+        read,
+        request.actor,
+        request.command,
+        governance_proposal_key,
+        meter,
+    )?;
+    let manifest = read_manifest(read, read.rules, organization_id, meter)?;
     let asset_count = manifest.rows().len();
     if asset_count > MAX_ASSETS_PER_REGISTRATION {
         return Err(invalid("organization_manifest_over_limit").into());
@@ -426,26 +431,22 @@ fn enable(
 }
 
 #[derive(Default)]
-struct StagedSources<'a> {
+struct StagedSources {
     duplicate: bool,
     foreign_conflict: bool,
-    observation_started: bool,
-    pause: Option<&'a str>,
 }
 
-fn find_staged_activity_source<'a>(
-    read: OrganizationAvailabilityRead<'a>,
+fn find_staged_activity_source(
+    read: OrganizationAvailabilityRead<'_>,
     organization_id: &str,
     contract_id: &str,
     meter: &mut Meter<'_>,
-) -> Result<StagedSources<'a>> {
+) -> Result<StagedSources> {
     let mut facts = StagedSources::default();
-    for prior in read.registrations.iter().rev() {
+    for prior in read.staged_registrations(meter)?.rev() {
         meter.charge(1, organization_id.len().saturating_add(contract_id.len()))?;
         if let OrganizationRegistrationChange::RegisterActivityContract {
             contract_id: previous,
-            start_observation,
-            pause,
             ..
         } = &prior.change
         {
@@ -454,8 +455,6 @@ fn find_staged_activity_source<'a>(
                     facts.duplicate = true;
                     break;
                 }
-                facts.observation_started |= start_observation.is_some();
-                facts.pause = facts.pause.or(pause.as_deref());
             } else if previous == contract_id
                 && let Some(registration) = read.registration(&prior.organization_id, meter)?
             {
@@ -501,26 +500,10 @@ fn register_activity(
         return Err(denied().into());
     }
     let continuity = read.rules.map(|rules| &rules.organization_continuity);
-    if let Some(continuity) = continuity {
-        meter.scan(continuity.cases.len())?;
-        for case in continuity.cases.values() {
-            meter.charge(1, organization_id.len())?;
-            if case.organization_id == *organization_id
-                && !matches!(
-                    case.phase,
-                    OrganizationContinuityPhaseV1::Resolved
-                        | OrganizationContinuityPhaseV1::Cancelled
-                )
-            {
-                return Err(denied().into());
-            }
-        }
+    if cases::has_open_case(read, continuity, organization_id, meter)? {
+        return Err(denied().into());
     }
-    meter.lookup(read.world.economic_contracts.len(), contract_id.len())?;
-    let contract = read
-        .world
-        .economic_contracts
-        .get(contract_id)
+    let contract = activity_close::latest_contract(read, contract_id, meter)?
         .ok_or_else(|| invalid("organization_activity_contract_missing"))?;
     let inadmissible = || invalid("organization_activity_contract_not_admissible");
     meter.charge(
@@ -567,17 +550,21 @@ fn register_activity(
     {
         return Err(invalid("organization_activity_counterparty_not_external").into());
     }
-    check_approval(read, request, governance_proposal_key, meter)?;
+    check_approval(
+        read,
+        request.actor,
+        request.command,
+        governance_proposal_key,
+        meter,
+    )?;
 
-    let start_observation = (registration
-        .activity_observation_started_at_world_tick
+    let watermark = activity_close::activity_watermark(read, registration, organization_id, meter)?;
+    let start_observation = watermark
+        .observation_started
         .is_none()
-        && !staged.observation_started)
         .then_some(request.now);
     let pause = (!matches!(
-        staged
-            .pause
-            .or(registration.activity_evidence_paused_reason.as_deref()),
+        watermark.pause,
         Some("activity_evidence_gap" | "activity_source_integrity_failed")
     ))
     .then_some("activity_close_pending");
@@ -610,7 +597,7 @@ fn register_activity(
     })
 }
 
-fn counterparty_external(
+pub(in super::super) fn counterparty_external(
     read: OrganizationAvailabilityRead<'_>,
     organization_id: &str,
     counterparty: ResolvedAgentOwnerView<'_>,

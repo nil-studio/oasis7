@@ -269,7 +269,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             drop(bytes);
             return self
                 .get
-                .serve_read(output, started, cors, request, admission, true);
+                .serve_read(output, started, cors, request, admission);
         }
         if head.method == "OPTIONS" {
             preflight(&head)?;

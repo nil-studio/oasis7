@@ -10,6 +10,162 @@ use super::super::{
 use super::economy_data_publication::SparseMapProjection;
 use crate::gameplay_state::StarterOcClaimState;
 
+/// Checked token effects shared by raw replay and the paid starter producer.
+#[derive(Debug)]
+pub struct StarterOcTokenPlan {
+    pub supply: MainTokenSupplyState,
+    pub treasury: Option<u64>,
+    pub liquid: u64,
+}
+
+#[derive(Debug)]
+pub enum StarterOcTokenFailure<'a> {
+    TreasuryShort {
+        bucket: &'a str,
+        current: u64,
+        amount: u64,
+    },
+    TotalSupplyOverflow {
+        current: u64,
+        amount: u64,
+    },
+    TotalIssuedOverflow {
+        current: u64,
+        amount: u64,
+    },
+    CirculatingOverflow {
+        current: u64,
+        amount: u64,
+    },
+    CirculatingExceedsTotal {
+        circulating: u64,
+        total: u64,
+    },
+    AccountKeyMismatch {
+        key: &'a str,
+        account: &'a str,
+    },
+    LiquidOverflow {
+        account: &'a str,
+        current: u64,
+        amount: u64,
+    },
+}
+
+impl std::fmt::Display for StarterOcTokenFailure<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TreasuryShort {
+                bucket,
+                current,
+                amount,
+            } => write!(
+                out,
+                "starter OC treasury insufficient: bucket={bucket} balance={current} amount={amount}"
+            ),
+            Self::TotalSupplyOverflow { current, amount } => write!(
+                out,
+                "starter OC total supply overflow: current={current} amount={amount}"
+            ),
+            Self::TotalIssuedOverflow { current, amount } => write!(
+                out,
+                "starter OC total issued overflow: current={current} amount={amount}"
+            ),
+            Self::CirculatingOverflow { current, amount } => write!(
+                out,
+                "starter OC circulating overflow: current={current} amount={amount}"
+            ),
+            Self::CirculatingExceedsTotal { circulating, total } => write!(
+                out,
+                "starter OC circulating exceeds total: circulating={circulating} total={total}"
+            ),
+            Self::AccountKeyMismatch { key, account } => write!(
+                out,
+                "starter OC account key mismatch: key={key} value={account}"
+            ),
+            Self::LiquidOverflow {
+                account,
+                current,
+                amount,
+            } => write!(
+                out,
+                "starter OC liquid balance overflow: account={account} current={current} amount={amount}"
+            ),
+        }
+    }
+}
+
+/// Prepare an actual validated starter award from its authoritative monetary
+/// inputs. A funded award debits its existing treasury, otherwise replay mints.
+pub fn prepare_starter_oc_tokens<'a>(
+    agent: &'a str,
+    amount: u64,
+    treasury: Option<(&'a str, u64)>,
+    supply: &MainTokenSupplyState,
+    account: Option<&'a MainTokenAccountBalance>,
+) -> Result<StarterOcTokenPlan, StarterOcTokenFailure<'a>> {
+    use StarterOcTokenFailure::*;
+    let mut supply = supply.clone();
+    let treasury = if let Some((bucket, current)) = treasury {
+        Some(current.checked_sub(amount).ok_or(TreasuryShort {
+            bucket,
+            current,
+            amount,
+        })?)
+    } else {
+        supply.total_supply =
+            supply
+                .total_supply
+                .checked_add(amount)
+                .ok_or(TotalSupplyOverflow {
+                    current: supply.total_supply,
+                    amount,
+                })?;
+        supply.total_issued =
+            supply
+                .total_issued
+                .checked_add(amount)
+                .ok_or(TotalIssuedOverflow {
+                    current: supply.total_issued,
+                    amount,
+                })?;
+        None
+    };
+    supply.circulating_supply =
+        supply
+            .circulating_supply
+            .checked_add(amount)
+            .ok_or(CirculatingOverflow {
+                current: supply.circulating_supply,
+                amount,
+            })?;
+    if supply.circulating_supply > supply.total_supply {
+        return Err(CirculatingExceedsTotal {
+            circulating: supply.circulating_supply,
+            total: supply.total_supply,
+        });
+    }
+    if let Some(account) = account
+        && account.account_id != agent
+    {
+        return Err(AccountKeyMismatch {
+            key: agent,
+            account: &account.account_id,
+        });
+    }
+    let current = account.map_or(0, |account| account.liquid_balance);
+    let liquid = current.checked_add(amount).ok_or(LiquidOverflow {
+        account: agent,
+        current,
+        amount,
+    })?;
+    Ok(StarterOcTokenPlan {
+        supply,
+        treasury,
+        liquid,
+    })
+}
+
 #[derive(Debug)]
 pub struct PreparedStarterOcClaimed {
     event: DomainEvent,
@@ -63,86 +219,36 @@ impl PreparedStarterOcClaimed {
         if *amount == 0 {
             return Err(invalid("starter OC amount must be > 0"));
         }
-        let mut supply = state.main_token_supply.clone();
-        let mut treasury = BTreeMap::new();
-        if let Some(bucket_id) = source_treasury_bucket_id {
-            let current = state
-                .main_token_treasury_balances
-                .get(bucket_id)
-                .copied()
-                .unwrap_or(0);
-            if current < *amount {
-                return Err(invalid(format!(
-                    "starter OC treasury insufficient: bucket={bucket_id} balance={current} amount={amount}"
-                )));
-            }
-            treasury.insert(bucket_id.clone(), current - *amount);
-            supply.circulating_supply =
-                supply
-                    .circulating_supply
-                    .checked_add(*amount)
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "starter OC circulating overflow: current={} amount={amount}",
-                            supply.circulating_supply
-                        ))
-                    })?;
-        } else {
-            supply.total_supply = supply.total_supply.checked_add(*amount).ok_or_else(|| {
-                invalid(format!(
-                    "starter OC total supply overflow: current={} amount={amount}",
-                    supply.total_supply
-                ))
-            })?;
-            supply.total_issued = supply.total_issued.checked_add(*amount).ok_or_else(|| {
-                invalid(format!(
-                    "starter OC total issued overflow: current={} amount={amount}",
-                    supply.total_issued
-                ))
-            })?;
-            supply.circulating_supply =
-                supply
-                    .circulating_supply
-                    .checked_add(*amount)
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "starter OC circulating overflow: current={} amount={amount}",
-                            supply.circulating_supply
-                        ))
-                    })?;
-        }
-        if supply.circulating_supply > supply.total_supply {
-            return Err(invalid(format!(
-                "starter OC circulating exceeds total: circulating={} total={}",
-                supply.circulating_supply, supply.total_supply
-            )));
-        }
-        let mut account = state
-            .main_token_balances
-            .get(agent_id)
-            .cloned()
-            .unwrap_or_else(|| MainTokenAccountBalance {
-                account_id: agent_id.clone(),
-                ..MainTokenAccountBalance::default()
-            });
-        if account.account_id != *agent_id {
-            return Err(invalid(format!(
-                "starter OC account key mismatch: key={agent_id} value={}",
-                account.account_id
-            )));
-        }
-        account.liquid_balance = account.liquid_balance.checked_add(*amount).ok_or_else(|| {
-            invalid(format!(
-                "starter OC liquid balance overflow: account={agent_id} current={} amount={amount}",
-                account.liquid_balance
-            ))
-        })?;
+        let prior = state.main_token_balances.get(agent_id);
+        let treasury = source_treasury_bucket_id.as_deref().map(|bucket| {
+            (
+                bucket,
+                state
+                    .main_token_treasury_balances
+                    .get(bucket)
+                    .copied()
+                    .unwrap_or(0),
+            )
+        });
+        let tokens =
+            prepare_starter_oc_tokens(agent_id, *amount, treasury, &state.main_token_supply, prior)
+                .map_err(|reason| invalid(reason.to_string()))?;
+        let mut account = prior.cloned().unwrap_or_else(|| MainTokenAccountBalance {
+            account_id: agent_id.clone(),
+            ..Default::default()
+        });
+        account.liquid_balance = tokens.liquid;
+        let treasury = source_treasury_bucket_id
+            .clone()
+            .zip(tokens.treasury)
+            .into_iter()
+            .collect();
         agent.last_active = now;
         Ok(Self {
             event: event.clone(),
             agent,
             account,
-            supply,
+            supply: tokens.supply,
             treasury,
             claim: StarterOcClaimState {
                 agent_id: agent_id.clone(),

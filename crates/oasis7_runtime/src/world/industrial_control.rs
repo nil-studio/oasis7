@@ -49,18 +49,24 @@ use crate::CapabilityAgentIdentity;
 pub use oasis7_world_state::world::industrial_control::*;
 impl World {
     pub(crate) fn world_rule_binding(&self) -> Option<String> {
-        let m = &self.chain_resource_manifest;
-        let genesis = m.genesis_ref.as_deref().filter(|s| !s.is_empty())?;
-        if m.world_id.is_empty() || m.chain_id.is_empty() {
+        crate::util::hash_json(&self.world_rule_binding_preimage()?).ok()
+    }
+
+    pub(super) fn world_rule_binding_preimage(&self) -> Option<(&str, &str, &str, &str)> {
+        let manifest = &self.chain_resource_manifest;
+        let genesis = manifest
+            .genesis_ref
+            .as_deref()
+            .filter(|text| !text.is_empty())?;
+        if manifest.world_id.is_empty() || manifest.chain_id.is_empty() {
             return None;
         }
-        crate::util::hash_json(&(
+        Some((
             "oasis7-world-rule-world-v1",
-            &m.world_id,
-            &m.chain_id,
+            &manifest.world_id,
+            &manifest.chain_id,
             genesis,
         ))
-        .ok()
     }
     /// Native grants bind the current credential generation as well as the
     /// immutable economic claim source. Reauthentication cannot revive a grant.
@@ -180,19 +186,7 @@ impl World {
         let Some(owner) = owner else {
             return Ok(None);
         };
-        meter.lookup(rev.agent_identities.len(), owner.primary_agent_id)?;
-        let Some(root) = rev.agent_identities.get(owner.primary_agent_id) else {
-            return Ok(None);
-        };
-        if !meter.text_eq(&root.owner_binding, owner.player_id)? {
-            return Ok(None);
-        }
-        let Some(generation) =
-            manufactured_identity_generation_with_meter(rev, agent, owner.generation, meter)?
-        else {
-            return Ok(None);
-        };
-        Ok(Some((root.owner_binding.as_str(), generation)))
+        manufactured_identity_from_owner(rev, agent, owner, meter)
     }
 
     /// Preserve the existing `is_some_and` behavior while allowing a paid
@@ -243,6 +237,29 @@ impl IndustrialIdentityWorkMeter for HotIndustrialIdentityWorkMeter {
     fn work(&mut self, _visits: u64, _bytes: u64) -> Result<(), Self::Error> {
         Ok(())
     }
+}
+
+/// Complete the original Runtime identity check once the source has resolved
+/// the economic owner and validated the applicable delivery world binding.
+pub(crate) fn manufactured_identity_from_owner<'a, M: IndustrialIdentityWorkMeter>(
+    rev: &'a crate::capability_authorization::CapabilityRevocationState,
+    agent: &str,
+    owner: ResolvedAgentOwnerView<'_>,
+    meter: &mut M,
+) -> Result<Option<(&'a str, u64)>, M::Error> {
+    meter.lookup(rev.agent_identities.len(), owner.primary_agent_id)?;
+    let Some(root) = rev.agent_identities.get(owner.primary_agent_id) else {
+        return Ok(None);
+    };
+    if !meter.text_eq(&root.owner_binding, owner.player_id)? {
+        return Ok(None);
+    }
+    let Some(generation) =
+        manufactured_identity_generation_with_meter(rev, agent, owner.generation, meter)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some((root.owner_binding.as_str(), generation)))
 }
 
 fn manufactured_identity_generation_with_meter<M: IndustrialIdentityWorkMeter>(

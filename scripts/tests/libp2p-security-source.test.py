@@ -28,10 +28,38 @@ class NetworkSourceContract(unittest.TestCase):
         self.assertNotIn("libp2p-rendezvous", root["patch"][URL])
         self.assertNotIn("libp2p-swarm", root["patch"][URL])
         self.assertEqual(list(ROOT.glob("vendor-*")), [])
-        self.assertEqual(
-            sorted(p.name for p in (ROOT / "vendor").iterdir() if p.is_dir()),
-            ["actions-cache-explicit-context", "if-watch-3.2.2", "libp2p-quic-0.15.0", "snow-0.10.0"],
-        )
+        expected_vendor = {"actions-cache-explicit-context", "if-watch-3.2.2", "libp2p-quic-0.15.0", "snow-0.10.0"}
+        rustls = ROOT / "vendor/rustls-0.23.46"
+        if rustls.is_dir():
+            expected_vendor.add(rustls.name)
+            vendor = tomllib.loads((rustls / "Cargo.toml").read_text())
+            self.assertEqual((vendor["package"]["name"], vendor["package"]["version"]), ("rustls", "0.23.46"))
+            world_service = tomllib.loads((ROOT / "crates/oasis7_world_service/Cargo.toml").read_text())
+            self.assertEqual(world_service["target"]['cfg(target_os = "linux")']["dependencies"]["bounded_rustls"], {
+                "package": "rustls", "path": "../../vendor/rustls-0.23.46",
+                "default-features": False, "features": ["std", "ring"],
+            })
+            self.assertIn("vendor/rustls-0.23.46", root["workspace"]["exclude"])
+            self.assertFalse(any("rustls" in patches for patches in root["patch"].values()))
+            rustls_lock = [pkg for pkg in lock["package"] if pkg["name"] == "rustls" and pkg["version"] == "0.23.46"]
+            self.assertEqual(
+                [pkg.get("source", "") for pkg in rustls_lock],
+                ["", "registry+https://github.com/rust-lang/crates.io-index"],
+            )
+        h2 = ROOT / "vendor/h2-0.4.15"
+        if h2.is_dir():
+            expected_vendor.add(h2.name)
+            vendor = tomllib.loads((h2 / "Cargo.toml").read_text())
+            self.assertEqual((vendor["package"]["name"], vendor["package"]["version"]), ("h2", "0.4.15"))
+            world_service = tomllib.loads((ROOT / "crates/oasis7_world_service/Cargo.toml").read_text())
+            self.assertEqual(world_service["target"]['cfg(target_os = "linux")']["dependencies"]["bounded_h2"], {
+                "package": "h2", "path": "../../vendor/h2-0.4.15", "default-features": False,
+            })
+            self.assertIn("vendor/h2-0.4.15", root["workspace"]["exclude"])
+            self.assertFalse(any("h2" in patches for patches in root["patch"].values()))
+            path_packages = [pkg for pkg in lock["package"] if pkg["name"] == "h2" and "source" not in pkg]
+            self.assertEqual([pkg["version"] for pkg in path_packages], ["0.4.15"])
+        self.assertEqual({p.name for p in (ROOT / "vendor").iterdir() if p.is_dir()}, expected_vendor)
         timers = [p for p in lock["package"] if p["name"] == "futures-timer"]
         self.assertTrue(all(tuple(map(int, p["version"].split("."))) >= (3, 0, 4) for p in timers))
 

@@ -1,5 +1,5 @@
 use super::super::events::{IndustryStage, MaterialMarketQuote};
-use super::super::util::hash_json;
+use super::super::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
 use super::*;
 
 /// Lightweight observability state for industry progression and market
@@ -31,6 +31,11 @@ pub const STARTER_SMELTER_RECIPE_ID: &str = "recipe.smelter.iron_ingot";
 pub const STARTER_ASSEMBLER_FACTORY_ID: &str = "factory.assembler.mk1";
 pub const STARTER_INDUSTRIAL_COMPLETION_BOUNDARY: &str =
     "starter Smelter first settled iron_ingot production";
+
+/// Fixed shape for the digest, feasibility fields and the formatted rule
+/// note. All interpolated unbounded world data contributes through the
+/// streaming digest rather than becoming live diagnostic storage.
+pub const STARTER_FEASIBILITY_SCRATCH_V1: usize = 2048;
 
 pub use oasis7_agent_api::world_industry::StarterIndustrialSettlementSummaryV1;
 
@@ -111,26 +116,109 @@ impl WorldState {
     /// method so bounded receipt history cannot become a second progression
     /// authority.
     pub fn starter_industrial_feasibility(&self) -> StarterIndustrialFeasibilityResult {
+        match self.starter_industrial_feasibility_at(self.time, &mut |_, _| {
+            Ok::<_, std::convert::Infallible>(())
+        }) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+
+    /// Paid action admission uses the same original evidence and error text
+    /// at the Tick's preview time. The caller funds the diagnostic scratch.
+    pub fn starter_industrial_build_blocker_with_work<E>(
+        &self,
+        now: WorldTime,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Option<String>, E> {
+        let result = self.starter_industrial_feasibility_at(now, work)?;
+        work(1, STARTER_FEASIBILITY_SCRATCH_V1 as u64)?;
+        Ok(result.disabled_reason())
+    }
+
+    fn starter_industrial_feasibility_at<E>(
+        &self,
+        now: WorldTime,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<StarterIndustrialFeasibilityResult, E> {
+        fn charge_lookup<E>(
+            count: usize,
+            key_width: usize,
+            work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+        ) -> Result<(), E> {
+            let height = (usize::BITS - count.max(1).leading_zeros()) as u64;
+            let visits = height * 12;
+            work(
+                visits,
+                visits.saturating_mul((key_width as u64).saturating_add(1)),
+            )
+        }
+
+        fn ledger_width(ledger: &MaterialLedgerId) -> usize {
+            match ledger {
+                MaterialLedgerId::World => 0,
+                MaterialLedgerId::Agent(id)
+                | MaterialLedgerId::Site(id)
+                | MaterialLedgerId::Factory(id) => id.len(),
+            }
+        }
+
+        charge_lookup(self.factories.len(), STARTER_SMELTER_FACTORY_ID.len(), work)?;
         let smelter_factory = self.factories.get(STARTER_SMELTER_FACTORY_ID);
-        let smelter_output_ledger = smelter_factory.map(|factory| factory.output_ledger.clone());
-        let authority_snapshot = hash_json(&(
-            &self.time,
-            smelter_factory,
-            self.factory_profiles.get(STARTER_SMELTER_FACTORY_ID),
-            self.factory_profiles.get(STARTER_ASSEMBLER_FACTORY_ID),
-            self.recipe_profiles.get(STARTER_SMELTER_RECIPE_ID),
-            smelter_factory
-                .and_then(|factory| self.factory_site_authorities.get(factory.site_id.as_str())),
-            self.factory_construction_power_profiles
-                .get(STARTER_SMELTER_FACTORY_ID),
-            self.factory_construction_power_profiles
-                .get(STARTER_ASSEMBLER_FACTORY_ID),
-            smelter_output_ledger
-                .as_ref()
-                .and_then(|ledger| self.material_ledgers.get(ledger)),
-            &self.industry_progress.starter_industrial_milestone,
-        ))
-        .unwrap_or_else(|_| format!("unavailable-at-{}", self.time));
+        let smelter_output_ledger = smelter_factory.map(|factory| &factory.output_ledger);
+        let smelter_site = match smelter_factory {
+            Some(factory) => {
+                charge_lookup(
+                    self.factory_site_authorities.len(),
+                    factory.site_id.len(),
+                    work,
+                )?;
+                self.factory_site_authorities.get(factory.site_id.as_str())
+            }
+            None => None,
+        };
+        let smelter_stock = match smelter_output_ledger {
+            Some(ledger) => {
+                charge_lookup(self.material_ledgers.len(), ledger_width(ledger), work)?;
+                self.material_ledgers.get(ledger)
+            }
+            None => None,
+        };
+        let profiles = &self.factory_profiles;
+        let power = &self.factory_construction_power_profiles;
+        for id in [STARTER_SMELTER_FACTORY_ID, STARTER_ASSEMBLER_FACTORY_ID] {
+            charge_lookup(profiles.len(), id.len(), work)?;
+            charge_lookup(power.len(), id.len(), work)?;
+        }
+        charge_lookup(
+            self.recipe_profiles.len(),
+            STARTER_SMELTER_RECIPE_ID.len(),
+            work,
+        )?;
+        let smelter_profile = profiles.get(STARTER_SMELTER_FACTORY_ID);
+        let assembler_profile = profiles.get(STARTER_ASSEMBLER_FACTORY_ID);
+        let smelter_power = power.get(STARTER_SMELTER_FACTORY_ID);
+        let assembler_power = power.get(STARTER_ASSEMBLER_FACTORY_ID);
+        let authority_snapshot = match hash_json_with_work_v1(
+            &(
+                &now,
+                smelter_factory,
+                smelter_profile,
+                assembler_profile,
+                self.recipe_profiles.get(STARTER_SMELTER_RECIPE_ID),
+                smelter_site,
+                smelter_power,
+                assembler_power,
+                smelter_stock,
+                &self.industry_progress.starter_industrial_milestone,
+            ),
+            work,
+        ) {
+            Ok(hash) => hash,
+            Err(JsonHashWorkErrorV1::Codec(_)) => format!("unavailable-at-{now}"),
+            Err(JsonHashWorkErrorV1::Work(error)) => return Err(error),
+        };
+        work(1, STARTER_FEASIBILITY_SCRATCH_V1 as u64)?;
 
         let base = |status: StarterIndustrialFeasibilityStatus,
                     evidence_class: &str,
@@ -147,11 +235,27 @@ impl WorldState {
                 completion_boundary: STARTER_INDUSTRIAL_COMPLETION_BOUNDARY.to_string(),
                 blocker,
                 next_action: next_action.to_string(),
-                next_recheck: Some(self.time.saturating_add(1)),
+                next_recheck: Some(now.saturating_add(1)),
                 progression_effect: progression_effect.to_string(),
             }
         };
 
+        // Every optional tag comparison uses one short fixed ASCII literal.
+        // Fund that pass independently from serializing the same source.
+        for profile in [smelter_profile, assembler_profile].into_iter().flatten() {
+            work(
+                profile.tags.len() as u64,
+                (profile.tags.len() as u64).saturating_mul(9),
+            )?;
+        }
+        if let (Some(site), Some(factory)) = (smelter_site, smelter_factory) {
+            work(
+                1,
+                (site.site_id.len() as u64)
+                    .saturating_add(factory.site_id.len() as u64)
+                    .saturating_add(site.location_id.len() as u64),
+            )?;
+        }
         let milestone_matches = self
             .industry_progress
             .starter_industrial_milestone
@@ -163,23 +267,17 @@ impl WorldState {
                     && milestone.recipe_id == STARTER_SMELTER_RECIPE_ID
             });
         if milestone_matches {
-            let assembler_profile_ready = self
-                .factory_profiles
-                .get(STARTER_ASSEMBLER_FACTORY_ID)
-                .is_some_and(|profile| {
-                    profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
-                        && profile.tags.iter().any(|tag| tag == "assembler")
-                });
-            let assembler_power_profile_ready = self
-                .factory_construction_power_profiles
-                .get(STARTER_ASSEMBLER_FACTORY_ID)
-                .is_some_and(|profile| {
-                    profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
-                        && profile.active
-                        && profile.authority_revision > 0
-                });
+            let assembler_profile_ready = assembler_profile.is_some_and(|profile| {
+                profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
+                    && profile.tags.iter().any(|tag| tag == "assembler")
+            });
+            let assembler_power_profile_ready = assembler_power.is_some_and(|profile| {
+                profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
+                    && profile.active
+                    && profile.authority_revision > 0
+            });
             if !assembler_profile_ready || !assembler_power_profile_ready {
-                return base(
+                return Ok(base(
                     StarterIndustrialFeasibilityStatus::NoSafeStarterChain,
                     "unknown/not_tracked",
                     Some(format!(
@@ -187,19 +285,19 @@ impl WorldState {
                     )),
                     "refresh_starter_assembler_authority",
                     "none",
-                );
+                ));
             }
-            return base(
+            return Ok(base(
                 StarterIndustrialFeasibilityStatus::CandidateAvailable,
                 "durable-milestone-backed",
                 None,
                 "build_factory_assembler_mk1",
                 "open_assembler_candidate_only",
-            );
+            ));
         }
 
         let Some(smelter_factory) = smelter_factory else {
-            return base(
+            return Ok(base(
                 StarterIndustrialFeasibilityStatus::NoSafeStarterChain,
                 "unknown/not_tracked",
                 Some(format!(
@@ -207,56 +305,41 @@ impl WorldState {
                 )),
                 "build_factory_smelter_mk1",
                 "none",
-            );
+            ));
         };
 
-        let smelter_profile_ready = self
-            .factory_profiles
-            .get(STARTER_SMELTER_FACTORY_ID)
-            .is_some_and(|profile| {
-                profile.factory_id == STARTER_SMELTER_FACTORY_ID
-                    && profile.tags.iter().any(|tag| tag == "smelter")
-            });
-        let assembler_profile_ready = self
-            .factory_profiles
-            .get(STARTER_ASSEMBLER_FACTORY_ID)
-            .is_some_and(|profile| {
-                profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
-                    && profile.tags.iter().any(|tag| tag == "assembler")
-            });
-        let site_authority_ready = self
-            .factory_site_authorities
-            .get(smelter_factory.site_id.as_str())
-            .is_some_and(|authority| {
-                authority.site_id == smelter_factory.site_id
-                    && authority.active
-                    && authority.chunk_ready
-                    && authority.authority_revision > 0
-                    && !authority.location_id.trim().is_empty()
-            });
-        let smelter_power_profile_ready = self
-            .factory_construction_power_profiles
-            .get(STARTER_SMELTER_FACTORY_ID)
-            .is_some_and(|profile| {
-                profile.factory_id == STARTER_SMELTER_FACTORY_ID
-                    && profile.active
-                    && profile.authority_revision > 0
-            });
-        let assembler_power_profile_ready = self
-            .factory_construction_power_profiles
-            .get(STARTER_ASSEMBLER_FACTORY_ID)
-            .is_some_and(|profile| {
-                profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
-                    && profile.active
-                    && profile.authority_revision > 0
-            });
+        let smelter_profile_ready = smelter_profile.is_some_and(|profile| {
+            profile.factory_id == STARTER_SMELTER_FACTORY_ID
+                && profile.tags.iter().any(|tag| tag == "smelter")
+        });
+        let assembler_profile_ready = assembler_profile.is_some_and(|profile| {
+            profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
+                && profile.tags.iter().any(|tag| tag == "assembler")
+        });
+        let site_authority_ready = smelter_site.is_some_and(|authority| {
+            authority.site_id == smelter_factory.site_id
+                && authority.active
+                && authority.chunk_ready
+                && authority.authority_revision > 0
+                && !authority.location_id.trim().is_empty()
+        });
+        let smelter_power_profile_ready = smelter_power.is_some_and(|profile| {
+            profile.factory_id == STARTER_SMELTER_FACTORY_ID
+                && profile.active
+                && profile.authority_revision > 0
+        });
+        let assembler_power_profile_ready = assembler_power.is_some_and(|profile| {
+            profile.factory_id == STARTER_ASSEMBLER_FACTORY_ID
+                && profile.active
+                && profile.authority_revision > 0
+        });
         if !smelter_profile_ready
             || !assembler_profile_ready
             || !site_authority_ready
             || !smelter_power_profile_ready
             || !assembler_power_profile_ready
         {
-            return base(
+            return Ok(base(
                 StarterIndustrialFeasibilityStatus::NoSafeStarterChain,
                 "unknown/not_tracked",
                 Some(format!(
@@ -264,39 +347,55 @@ impl WorldState {
                 )),
                 "refresh_starter_industrial_authority",
                 "none",
-            );
+            ));
         }
 
-        let receipt_matches = self.recipe_completion_receipts.values().any(|receipt| {
-            receipt.factory_id == STARTER_SMELTER_FACTORY_ID
+        fn positive_iron<E>(
+            produce: &[MaterialStack],
+            work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+        ) -> Result<bool, E> {
+            for stack in produce {
+                work(1, 10)?;
+                if stack.kind == "iron_ingot" && stack.amount > 0 {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        let mut receipt_matches = false;
+        for receipt in self.recipe_completion_receipts.values() {
+            work(
+                1,
+                57u64.saturating_add(ledger_width(&receipt.output_ledger) as u64),
+            )?;
+            if receipt.factory_id == STARTER_SMELTER_FACTORY_ID
                 && receipt.recipe_id == STARTER_SMELTER_RECIPE_ID
-                && smelter_output_ledger.as_ref() == Some(&receipt.output_ledger)
+                && smelter_output_ledger == Some(&receipt.output_ledger)
                 && receipt.accepted_batches > 0
-                && receipt
-                    .produce
-                    .iter()
-                    .any(|stack| stack.kind == "iron_ingot" && stack.amount > 0)
-        });
-        let legacy_snapshot_matches = smelter_factory
-            .production
-            .last_completed_recipe_id
-            .as_deref()
+                && positive_iron(&receipt.produce, work)?
+            {
+                receipt_matches = true;
+                break;
+            }
+        }
+        let production = &smelter_factory.production;
+        let legacy_snapshot_matches = if production.last_completed_recipe_id.as_deref()
             == Some(STARTER_SMELTER_RECIPE_ID)
-            && smelter_factory.production.completed_jobs > 0
-            && smelter_factory
-                .production
-                .last_completed_canonical_snapshot
-                .as_ref()
-                .is_some_and(|snapshot| {
-                    snapshot.recipe_id == STARTER_SMELTER_RECIPE_ID
-                        && smelter_output_ledger.as_ref() == Some(&snapshot.output_ledger)
-                        && snapshot
-                            .produce
-                            .iter()
-                            .any(|stack| stack.kind == "iron_ingot" && stack.amount > 0)
-                });
+            && production.completed_jobs > 0
+            && let Some(snapshot) = &production.last_completed_canonical_snapshot
+        {
+            work(
+                1,
+                32u64.saturating_add(ledger_width(&snapshot.output_ledger) as u64),
+            )?;
+            snapshot.recipe_id == STARTER_SMELTER_RECIPE_ID
+                && smelter_output_ledger == Some(&snapshot.output_ledger)
+                && positive_iron(&snapshot.produce, work)?
+        } else {
+            false
+        };
         if !receipt_matches && !legacy_snapshot_matches {
-            return base(
+            return Ok(base(
                 StarterIndustrialFeasibilityStatus::NoSafeStarterChain,
                 "unknown/not_tracked",
                 Some(format!(
@@ -304,15 +403,15 @@ impl WorldState {
                 )),
                 "schedule_recipe_smelter_iron_ingot_and_wait_for_settlement",
                 "none",
-            );
+            ));
         }
 
-        base(
+        Ok(base(
             StarterIndustrialFeasibilityStatus::CandidateAvailable,
             "current-evidence-backed",
             None,
             "build_factory_assembler_mk1",
             "open_assembler_candidate_only",
-        )
+        ))
     }
 }

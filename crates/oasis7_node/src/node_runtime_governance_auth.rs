@@ -6,8 +6,15 @@ use super::*;
 pub(super) fn payload_nonce(payload: &[u8]) -> Result<Option<(String, u64)>, NodeError> {
     let envelope = decode_local_consensus_action_payload_envelope(payload)
         .map_err(|reason| NodeError::Consensus { reason })?;
-    validate(&envelope)?;
-    let Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof)) = envelope.auth else {
+    validated_governance_nonce(&envelope)
+        .map(|pair| pair.map(|(controller, nonce)| (controller.to_owned(), nonce)))
+}
+
+fn validated_governance_nonce(
+    envelope: &LocalConsensusActionPayloadEnvelope,
+) -> Result<Option<(&str, u64)>, NodeError> {
+    validate(envelope)?;
+    let Some(LocalConsensusActionAuthEnvelope::GovernanceAction(proof)) = &envelope.auth else {
         return Ok(None);
     };
     let controller = proof
@@ -24,7 +31,7 @@ pub(super) fn payload_nonce(payload: &[u8]) -> Result<Option<(String, u64)>, Nod
         .ok_or_else(|| NodeError::Consensus {
             reason: "governance nonce missing".into(),
         })?;
-    Ok(Some((controller.into(), nonce)))
+    Ok(Some((controller, nonce)))
 }
 
 /// Apply the proposal-time governance rule shared by PoS and BFT selectors.
@@ -62,14 +69,16 @@ pub(crate) fn retain_for_bft_v3_parent(
     context: &crate::NodeBftExecutionContextV3,
     highwater: &mut std::collections::BTreeMap<String, u64>,
 ) -> bool {
-    let (controller, nonce) = match payload_nonce(&action.payload_cbor) {
-        Ok(None) => return true,
-        Err(_) => return false,
-        Ok(Some(pair)) => pair,
-    };
     let Ok(envelope) = decode_local_consensus_action_payload_envelope(&action.payload_cbor) else {
         return false;
     };
+    let nonce = match validated_governance_nonce(&envelope) {
+        Ok(None) => return true,
+        Err(_) => return false,
+        Ok(Some((_, nonce))) => nonce,
+    };
+    // The checked proof belongs to this same decoded envelope. Move it into
+    // the typed validator instead of decoding the immutable packet again.
     let Some(LocalConsensusActionAuthEnvelope::GovernanceAction(value)) = envelope.auth else {
         return false;
     };
@@ -90,7 +99,7 @@ pub(crate) fn retain_for_bft_v3_parent(
     {
         return false;
     }
-    let previous = highwater.entry(controller).or_default();
+    let previous = highwater.entry(proof.controller_account_id).or_default();
     if nonce <= *previous {
         return false;
     }

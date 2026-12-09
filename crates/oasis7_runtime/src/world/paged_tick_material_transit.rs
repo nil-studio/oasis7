@@ -1,0 +1,819 @@
+//! Latest logistics rows and the detached, paid material transfer contribution.
+use super::{
+    FrontData, TickFrame,
+    agents::{AgentRows, PreparedBuildActor, pay_lookup},
+    build_factory::MapGrowth,
+    materials::{MaterialRows, PreparedTransitMaterials},
+};
+use crate::world::{
+    effect_event_stage::StageError,
+    logistics::{
+        material_transit_loss_bps_for_state, material_transit_priority_for_state,
+        route_source::{Route, RouteSource},
+    },
+    material_transfer_admission::{self, TransferRead, TransferRequest},
+    paged_actions::PagedActionError,
+    paid_diagnostic,
+};
+use crate::{
+    ActionId, DomainEvent, MaterialLedgerId, MaterialTransitJobState, MaterialTransitPriority,
+    WorldError, WorldState,
+};
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use oasis7_world_state::{
+    control_page_cbor::{ControlPageContext, DomainEventParts, OwnedTickDomainEvent, TickTextList},
+    events::LogisticsOwnerPayout,
+    state::{
+        MaterialTransferReceiptV1, TickMaterialReplayFields,
+        industry_transition::material_replay::{
+            DirectTransferPlan, DirectTransferReplay, MaterialReplayError, MaterialReplayRoute,
+            MaterialReplaySource, TransitStartReplay, plan_direct_material_transfer,
+            plan_material_transit_start,
+        },
+    },
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+type Result<T> = std::result::Result<T, PagedActionError>;
+const CAPACITY: &str = "tick material transit capacity or source pool";
+
+fn invalid() -> PagedActionError {
+    PagedActionError::Invalid(CAPACITY)
+}
+
+fn retain(fees: &mut Option<MemoryReservation>, mut new: MemoryReservation) {
+    match fees {
+        Some(fees) => fees
+            .merge(&mut new)
+            .expect("prequalified Tick logistics pool"),
+        None => *fees = Some(new),
+    }
+}
+
+pub(super) struct TransitRows<'a> {
+    base: &'a WorldState,
+    route_reservations: BTreeMap<String, i64>,
+    completed_routes: BTreeSet<String>,
+    direct_receipts: BTreeMap<ActionId, MaterialTransferReceiptV1>,
+    pending: BTreeMap<ActionId, MaterialTransitJobState>,
+    route_nodes: Option<MemoryReservation>,
+    completed_nodes: Option<MemoryReservation>,
+    receipt_nodes: Option<MemoryReservation>,
+    pending_nodes: Option<MemoryReservation>,
+    owned_fields: Option<MemoryReservation>,
+    pool: MemoryBudget,
+}
+
+impl<'a> TransitRows<'a> {
+    pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
+        Self {
+            base,
+            route_reservations: BTreeMap::new(),
+            completed_routes: BTreeSet::new(),
+            direct_receipts: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            route_nodes: None,
+            completed_nodes: None,
+            receipt_nodes: None,
+            pending_nodes: None,
+            owned_fields: None,
+            pool: pool.clone(),
+        }
+    }
+
+    fn qualify<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, size_of::<Self>() as u64)?;
+        if !self.pool.same_pool(ctx.memory_budget())
+            || [
+                &self.route_nodes,
+                &self.completed_nodes,
+                &self.receipt_nodes,
+                &self.pending_nodes,
+                &self.owned_fields,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    pub(super) fn completed_route<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        self.qualify(ctx)?;
+        pay_lookup(self.completed_routes.len(), id, ctx)?;
+        if self.completed_routes.contains(id) {
+            return Ok(true);
+        }
+        let committed = &self.base.completed_logistics_route_ids;
+        pay_lookup(committed.len(), id, ctx)?;
+        Ok(committed.contains(id))
+    }
+
+    pub(super) fn projection<'row, C: FnMut() -> bool>(
+        &'row self,
+        materials: &'row MaterialRows<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<TickMaterialReplayFields<'row>> {
+        self.qualify(ctx)?;
+        let (normalized_world, material_balances) = materials.transit_projection(ctx)?;
+        Ok(TickMaterialReplayFields {
+            normalized_world,
+            material_balances,
+            route_reservations: &self.route_reservations,
+            completed_routes: &self.completed_routes,
+            direct_receipts: &self.direct_receipts,
+            pending_transits: &self.pending,
+        })
+    }
+}
+
+impl RouteSource for TransitRows<'_> {
+    fn route_count(&self) -> usize {
+        self.base.logistics_routes.len()
+    }
+
+    fn route(&self, key: &str) -> Option<Route<'_>> {
+        let (id, row) = self.base.logistics_routes.get_key_value(key)?;
+        Some(Route {
+            id,
+            row,
+            reserved_capacity: self
+                .route_reservations
+                .get(key)
+                .copied()
+                .unwrap_or(row.reserved_capacity_units),
+        })
+    }
+
+    fn routes(&self) -> impl Iterator<Item = Route<'_>> {
+        let mut overlay = self.route_reservations.iter().peekable();
+        self.base.logistics_routes.iter().map(move |(id, row)| {
+            let mut reserved_capacity = row.reserved_capacity_units;
+            if overlay.peek().is_some_and(|(key, _)| *key == id)
+                && let Some((_, value)) = overlay.next()
+            {
+                reserved_capacity = *value;
+            }
+            Route {
+                id,
+                row,
+                reserved_capacity,
+            }
+        })
+    }
+
+    fn profile_count(&self) -> usize {
+        self.base.material_profiles.len()
+    }
+
+    fn loss_bps(&self, kind: &str) -> i64 {
+        material_transit_loss_bps_for_state(self.base, kind)
+    }
+}
+
+struct TransferView<'r, 'w, 'c, 'ctx, C> {
+    logistics: &'r TransitRows<'w>,
+    materials: &'r MaterialRows<'w>,
+    actors: &'r AgentRows<'w>,
+    ctx: &'c mut ControlPageContext<'ctx, C>,
+}
+
+impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
+    type Error = PagedActionError;
+
+    fn charge(&mut self, visits: u64, bytes: u64) -> Result<()> {
+        self.ctx.charge_work(visits, bytes)?;
+        Ok(())
+    }
+
+    fn actor_exists(&mut self, id: &str) -> Result<bool> {
+        self.actors.build_actor_exists(id, self.ctx)
+    }
+
+    fn electricity(&mut self, id: &str) -> Result<i64> {
+        self.actors.build_actor_electricity(id, self.ctx)
+    }
+
+    fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64> {
+        self.materials.raw_balance(ledger, kind, self.ctx)
+    }
+
+    fn priority(&mut self, kind: &str) -> Result<MaterialTransitPriority> {
+        pay_lookup(self.logistics.profile_count(), kind, self.ctx)?;
+        let comparisons = (kind.len() as u64).saturating_mul(8);
+        self.ctx
+            .charge_work(comparisons.max(1), comparisons.saturating_mul(12))?;
+        Ok(material_transit_priority_for_state(
+            self.logistics.base,
+            kind,
+        ))
+    }
+
+    fn loss_bps(&mut self, kind: &str) -> Result<i64> {
+        pay_lookup(self.logistics.profile_count(), kind, self.ctx)?;
+        Ok(self.logistics.loss_bps(kind))
+    }
+
+    fn pending_count(&mut self) -> Result<usize> {
+        self.ctx.charge_work(2, (2 * size_of::<usize>()) as u64)?;
+        self.logistics
+            .base
+            .pending_material_transits
+            .len()
+            .checked_add(self.logistics.pending.len())
+            .ok_or_else(invalid)
+    }
+}
+
+fn pay_id_lookup<C: FnMut() -> bool>(
+    count: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let visits = 12 * (u64::from(count.max(1).ilog2()) + 1);
+    ctx.charge_work(visits, visits.saturating_mul(size_of::<ActionId>() as u64))?;
+    Ok(())
+}
+
+impl<'r, C: FnMut() -> bool> MaterialReplaySource<'r> for TransferView<'r, '_, '_, '_, C> {
+    type Error = PagedActionError;
+    type Reservation = MemoryReservation;
+
+    fn charge(&mut self, visits: usize, bytes: usize) -> Result<()> {
+        self.ctx.charge_work(visits as u64, bytes as u64)?;
+        Ok(())
+    }
+
+    fn reserve_routes(&mut self, bytes: usize) -> Result<Self::Reservation> {
+        Ok(self
+            .ctx
+            .memory_budget()
+            .reserve(bytes, MemoryClass::Ordinary)?)
+    }
+
+    fn receipt(&mut self, id: ActionId) -> Result<Option<&'r MaterialTransferReceiptV1>> {
+        pay_id_lookup(self.logistics.direct_receipts.len(), self.ctx)?;
+        if let Some(receipt) = self.logistics.direct_receipts.get(&id) {
+            return Ok(Some(receipt));
+        }
+        let base = &self.logistics.base.direct_material_transfer_receipts;
+        pay_id_lookup(base.len(), self.ctx)?;
+        Ok(base.get(&id))
+    }
+
+    fn balance(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64> {
+        self.materials.build_balance(ledger, kind, self.ctx)
+    }
+
+    fn has_transit(&mut self, id: ActionId) -> Result<bool> {
+        let base = self.logistics.base;
+        for count in [
+            self.logistics.pending.len(),
+            base.pending_material_transits.len(),
+            base.settled_logistics_transit_ids.len(),
+        ] {
+            pay_id_lookup(count, self.ctx)?;
+        }
+        Ok(self.logistics.pending.contains_key(&id)
+            || base.pending_material_transits.contains_key(&id)
+            || base.settled_logistics_transit_ids.contains(&id))
+    }
+
+    fn route(&mut self, key: &str) -> Result<Option<MaterialReplayRoute>> {
+        pay_lookup(self.logistics.route_count(), key, self.ctx)?;
+        pay_lookup(self.logistics.route_reservations.len(), key, self.ctx)?;
+        Ok(self.logistics.route(key).map(|route| MaterialReplayRoute {
+            available: route.row.available,
+            capacity: route.row.capacity_units,
+            reserved: route.reserved_capacity,
+        }))
+    }
+
+    fn electricity(&mut self, id: &str) -> Result<Option<i64>> {
+        if !self.actors.build_actor_exists(id, self.ctx)? {
+            return Ok(None);
+        }
+        Ok(Some(self.actors.build_actor_electricity(id, self.ctx)?))
+    }
+}
+
+struct RouteWrite {
+    id: String,
+    capacity: i64,
+    is_new: bool,
+    fee: MemoryReservation,
+}
+
+struct PreparedRoutes {
+    changes: Vec<RouteWrite>,
+    growth: MapGrowth,
+    _scratch: MemoryReservation,
+}
+
+impl PreparedRoutes {
+    fn prepare<'id, C: FnMut() -> bool, I: Iterator<Item = (&'id str, i64)>>(
+        rows: &TransitRows<'_>,
+        updates: impl Fn() -> I,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self> {
+        let len = updates().count();
+        let bytes = len
+            .checked_mul(size_of::<RouteWrite>())
+            .ok_or_else(invalid)?;
+        ctx.charge_work(len as u64, bytes as u64)?;
+        let scratch = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut changes = Vec::with_capacity(len);
+        let mut count = rows.route_reservations.len();
+        for (id, capacity) in updates() {
+            pay_lookup(rows.route_reservations.len(), id, ctx)?;
+            let is_new = !rows.route_reservations.contains_key(id);
+            count = count.checked_add(usize::from(is_new)).ok_or_else(invalid)?;
+            ctx.charge_work(1, id.len() as u64)?;
+            let fee = ctx
+                .memory_budget()
+                .reserve(id.len(), MemoryClass::Ordinary)?;
+            changes.push(RouteWrite {
+                id: id.to_owned(),
+                capacity,
+                is_new,
+                fee,
+            });
+        }
+        for change in &changes {
+            pay_lookup(count, &change.id, ctx)?;
+        }
+        let growth = MapGrowth::prepare::<String, i64, _>(count, rows.route_nodes.as_ref(), ctx)?;
+        Ok(Self {
+            changes,
+            growth,
+            _scratch: scratch,
+        })
+    }
+
+    fn apply(self, rows: &mut TransitRows<'_>) {
+        self.growth.apply(&mut rows.route_nodes);
+        for RouteWrite {
+            id,
+            capacity,
+            is_new,
+            fee,
+        } in self.changes
+        {
+            if is_new {
+                rows.route_reservations.insert(id, capacity);
+                retain(&mut rows.owned_fields, fee);
+            } else {
+                *rows
+                    .route_reservations
+                    .get_mut(&id)
+                    .expect("staged route update") = capacity;
+                drop(id);
+                drop(fee);
+            }
+        }
+    }
+}
+
+struct NewRow<T> {
+    value: T,
+    fee: MemoryReservation,
+    growth: MapGrowth,
+}
+
+struct TransferWrites {
+    materials: PreparedTransitMaterials,
+    actor: Option<PreparedBuildActor>,
+    routes: Option<PreparedRoutes>,
+    completed: Option<NewRow<String>>,
+    receipt: Option<NewRow<MaterialTransferReceiptV1>>,
+    pending: Option<NewRow<MaterialTransitJobState>>,
+}
+
+impl TransferWrites {
+    fn apply(
+        self,
+        materials: &mut MaterialRows<'_>,
+        actors: &mut AgentRows<'_>,
+        rows: &mut TransitRows<'_>,
+    ) {
+        self.materials.apply(materials);
+        if let Some(actor) = self.actor {
+            actor.apply(actors);
+        }
+        if let Some(routes) = self.routes {
+            routes.apply(rows);
+        }
+        if let Some(NewRow { value, fee, growth }) = self.completed {
+            growth.apply(&mut rows.completed_nodes);
+            rows.completed_routes.insert(value);
+            retain(&mut rows.owned_fields, fee);
+        }
+        if let Some(NewRow { value, fee, growth }) = self.receipt {
+            growth.apply(&mut rows.receipt_nodes);
+            rows.direct_receipts.insert(value.transfer_id, value);
+            retain(&mut rows.owned_fields, fee);
+        }
+        if let Some(NewRow { value, fee, growth }) = self.pending {
+            growth.apply(&mut rows.pending_nodes);
+            rows.pending.insert(value.job_id, value);
+            retain(&mut rows.owned_fields, fee);
+        }
+    }
+}
+
+fn owned_fee<C: FnMut() -> bool>(
+    [actor, kind]: [&str; 2],
+    [from, to]: [&MaterialLedgerId; 2],
+    optional: [Option<&str>; 2],
+    route_ids: &[String],
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<MemoryReservation> {
+    let ledger_bytes = material_transfer_admission::ledger_text(from)
+        .saturating_add(material_transfer_admission::ledger_text(to));
+    let mut bytes = usize::try_from(ledger_bytes).map_err(|_| invalid())?;
+    let route_nodes = route_ids
+        .len()
+        .checked_mul(size_of::<String>())
+        .ok_or_else(invalid)?;
+    bytes = bytes.checked_add(route_nodes).ok_or_else(invalid)?;
+    for part in [Some(actor), Some(kind)]
+        .into_iter()
+        .chain(optional)
+        .flatten()
+        .chain(route_ids.iter().map(String::as_str))
+    {
+        ctx.charge_work(1, part.len() as u64)?;
+        bytes = bytes.checked_add(part.len()).ok_or_else(invalid)?;
+    }
+    ctx.charge_work(2, ledger_bytes.saturating_add(route_nodes as u64))?;
+    if bytes > maximum {
+        return Err(invalid());
+    }
+    Ok(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?)
+}
+
+fn replay_error<C: FnMut() -> bool>(
+    error: MaterialReplayError<'_, PagedActionError>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PagedActionError> {
+    match error {
+        MaterialReplayError::Source(error) => Ok(error),
+        MaterialReplayError::Capacity => Ok(invalid()),
+        MaterialReplayError::Rejected(reason) => {
+            let (reason, fee) = paid_diagnostic::prepare(
+                format_args!("{reason}"),
+                size_of::<WorldError>(),
+                maximum,
+                CAPACITY,
+                ctx,
+            )?;
+            Ok(StageError::PaidWorld {
+                error: WorldError::ResourceBalanceInvalid { reason },
+                _fee: fee,
+            }
+            .into())
+        }
+    }
+}
+
+fn prepare_direct<C: FnMut() -> bool>(
+    input: DirectTransferReplay<'_>,
+    now: u64,
+    maximum: usize,
+    mut view: TransferView<'_, '_, '_, '_, C>,
+) -> Result<TransferWrites> {
+    let plan = match plan_direct_material_transfer(&mut view, input) {
+        Ok(plan) => plan,
+        Err(error) => return Err(replay_error(error, maximum, view.ctx)?),
+    };
+    let DirectTransferPlan::Apply {
+        source,
+        destination,
+    } = plan
+    else {
+        return Ok(TransferWrites {
+            materials: view
+                .materials
+                .prepare_transit_materials([None, None], view.ctx)?,
+            actor: None,
+            routes: None,
+            completed: None,
+            receipt: None,
+            pending: None,
+        });
+    };
+    let materials = view.materials.prepare_transit_materials(
+        [
+            (input.from != input.to).then_some((input.from, input.kind, source)),
+            Some((input.to, input.kind, destination)),
+        ],
+        view.ctx,
+    )?;
+    let actor = view
+        .actors
+        .prepare_build_actor(input.actor, None, now, view.ctx)?;
+    let rows = view.logistics;
+    let completed = if let Some(id) = input.route_id {
+        pay_lookup(rows.completed_routes.len(), id, view.ctx)?;
+        if rows.completed_routes.contains(id) {
+            None
+        } else {
+            let count = rows
+                .completed_routes
+                .len()
+                .checked_add(1)
+                .ok_or_else(invalid)?;
+            pay_lookup(count, id, view.ctx)?;
+            let growth = MapGrowth::prepare::<String, (), _>(
+                count,
+                rows.completed_nodes.as_ref(),
+                view.ctx,
+            )?;
+            view.ctx.charge_work(1, id.len() as u64)?;
+            let fee = view
+                .ctx
+                .memory_budget()
+                .reserve(id.len(), MemoryClass::Ordinary)?;
+            Some(NewRow {
+                value: id.to_string(),
+                fee,
+                growth,
+            })
+        }
+    } else {
+        None
+    };
+    let receipt = if input.transfer_id.is_some() {
+        let count = rows
+            .direct_receipts
+            .len()
+            .checked_add(1)
+            .ok_or_else(invalid)?;
+        pay_id_lookup(count, view.ctx)?;
+        let growth = MapGrowth::prepare::<ActionId, MaterialTransferReceiptV1, _>(
+            count,
+            rows.receipt_nodes.as_ref(),
+            view.ctx,
+        )?;
+        let fee = owned_fee(
+            [input.actor, input.kind],
+            [input.from, input.to],
+            [input.route_id, None],
+            &[],
+            maximum,
+            view.ctx,
+        )?;
+        Some(NewRow {
+            value: input.receipt().expect("identified transfer"),
+            fee,
+            growth,
+        })
+    } else {
+        None
+    };
+    Ok(TransferWrites {
+        materials,
+        actor: Some(actor),
+        routes: None,
+        completed,
+        receipt,
+        pending: None,
+    })
+}
+
+fn prepare_started<C: FnMut() -> bool>(
+    input: TransitStartReplay<'_>,
+    now: u64,
+    maximum: usize,
+    mut view: TransferView<'_, '_, '_, '_, C>,
+) -> Result<TransferWrites> {
+    let plan = match plan_material_transit_start(&mut view, input, false) {
+        Ok(plan) => plan,
+        Err(error) => return Err(replay_error(error, maximum, view.ctx)?),
+    };
+    let materials = view.materials.prepare_transit_materials(
+        [
+            plan.source.map(|balance| (input.from, input.kind, balance)),
+            None,
+        ],
+        view.ctx,
+    )?;
+    let rows = view.logistics;
+    let routes = PreparedRoutes::prepare(rows, || plan.route_updates(), view.ctx)?;
+    let actor = if plan.touch_actor {
+        Some(
+            view.actors
+                .prepare_build_actor(input.actor, plan.electricity, now, view.ctx)?,
+        )
+    } else {
+        None
+    };
+    let count = rows.pending.len().checked_add(1).ok_or_else(invalid)?;
+    pay_id_lookup(count, view.ctx)?;
+    let growth = MapGrowth::prepare::<ActionId, MaterialTransitJobState, _>(
+        count,
+        rows.pending_nodes.as_ref(),
+        view.ctx,
+    )?;
+    let fee = owned_fee(
+        [input.actor, input.kind],
+        [input.from, input.to],
+        [input.route_id, input.path_id],
+        input.route_ids,
+        maximum,
+        view.ctx,
+    )?;
+    Ok(TransferWrites {
+        materials,
+        actor,
+        routes: Some(routes),
+        completed: None,
+        receipt: None,
+        pending: Some(NewRow {
+            value: input.pending(),
+            fee,
+            growth,
+        }),
+    })
+}
+
+fn reroute_body<C: FnMut() -> bool>(
+    request: &TransferRequest<'_>,
+    event: &DomainEvent,
+    rows: &TransitRows<'_>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<OwnedTickDomainEvent>> {
+    let Some(transfer) =
+        TransitStartReplay::from_event(event).filter(|start| start.reroute_count != 0)
+    else {
+        return Ok(None);
+    };
+    let mut original_ids = [""; 8];
+    let original_refs = if request.path.route_ids.is_empty() {
+        if let Some(id) = request.path.legacy_id {
+            original_ids[0] = id;
+        }
+        &original_ids[..usize::from(request.path.legacy_id.is_some())]
+    } else {
+        for (slot, id) in original_ids.iter_mut().zip(request.path.route_ids) {
+            *slot = id;
+        }
+        &original_ids[..request.path.route_ids.len()]
+    };
+    let mut digest = [0; 64];
+    let original_path_id = if original_refs.is_empty() {
+        None
+    } else {
+        material_transfer_admission::paid_path_id(original_refs, &mut digest, ctx)?;
+        Some(std::str::from_utf8(&digest).map_err(|_| invalid())?)
+    };
+
+    let mut owners = [("", 0_i64); 8];
+    let mut len = 0;
+    for id in transfer.route_ids {
+        pay_lookup(rows.route_count(), id, ctx)?;
+        let Some(route) = rows.base.logistics_routes.get(id) else {
+            continue;
+        };
+        let amount = route
+            .tariff_electricity_per_unit
+            .saturating_mul(transfer.amount)
+            .max(0);
+        if amount == 0 {
+            continue;
+        }
+        let owner = route.owner_agent_id.as_str();
+        let mut existing = None;
+        for (index, (key, _)) in owners[..len].iter().enumerate() {
+            ctx.charge_work(1, (key.len() as u64).saturating_add(owner.len() as u64))?;
+            if *key == owner {
+                existing = Some(index);
+                break;
+            }
+        }
+        if let Some(index) = existing {
+            owners[index].1 = owners[index].1.saturating_add(amount);
+        } else {
+            owners[len] = (owner, amount);
+            len += 1;
+        }
+    }
+    let owners = &mut owners[..len];
+    let names = owners.iter().try_fold(0_usize, |total, (id, _)| {
+        total.checked_add(id.len()).ok_or_else(invalid)
+    })?;
+    let visits = (len as u64).saturating_mul(len as u64).max(1);
+    ctx.charge_work(visits, visits.saturating_mul(names as u64))?;
+    owners.sort_unstable_by_key(|(id, _)| *id);
+    let payout_bytes = len
+        .checked_mul(size_of::<LogisticsOwnerPayout>())
+        .and_then(|bytes| bytes.checked_add(names))
+        .ok_or_else(invalid)?;
+    let payout_fee = ctx
+        .memory_budget()
+        .reserve(payout_bytes, MemoryClass::Ordinary)?;
+    let mut payouts = Vec::with_capacity(len);
+    for (id, amount) in owners {
+        payouts.push(LogisticsOwnerPayout {
+            owner_agent_id: id.to_string(),
+            electricity: *amount,
+        });
+    }
+    let output = ctx.construct_tick_domain_event_body(
+        DomainEventParts::LogisticsPathRerouted {
+            requester_agent_id: transfer.actor,
+            job_id: transfer.job_id,
+            original_path_id,
+            original_route_ids: TickTextList::Texts(original_refs),
+            effective_path_id: transfer.path_id,
+            effective_route_ids: TickTextList::Strings(transfer.route_ids),
+            reason: "requested_path_unavailable_or_capacity_conflicted",
+            reroute_count: transfer.reroute_count,
+            tariff_electricity_total: transfer.tariff,
+            owner_payouts: &payouts,
+            governance_tax_electricity: 0,
+        },
+        maximum,
+    )?;
+    drop(payouts);
+    drop(payout_fee);
+    Ok(Some(output))
+}
+
+pub(super) struct TransferBodies {
+    pub(super) event: OwnedTickDomainEvent,
+    pub(super) reroute: Option<OwnedTickDomainEvent>,
+}
+
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    // dark: #8600
+    pub(super) fn contribute_material_transfer(
+        &mut self,
+        front: &FrontData,
+        maximum: usize,
+        admit: impl FnOnce(&TransferBodies, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<TransferBodies>> {
+        let now = self.clock.time();
+        let prepared = self.contribute(|ctx| {
+            ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            let Some(request) =
+                TransferRequest::from_action(front.original.id, &front.original.action)
+            else {
+                return Ok(None);
+            };
+            self.transit.qualify(ctx)?;
+            let mut view = TransferView {
+                logistics: &self.transit,
+                materials: &self.materials,
+                actors: &self.agents,
+                ctx,
+            };
+            let admission =
+                material_transfer_admission::decide(&request, now, &self.transit, &mut view)?;
+            let event =
+                material_transfer_admission::paid_event(&request, admission, maximum, view.ctx)?;
+            let reroute = reroute_body(&request, event.value(), view.logistics, maximum, view.ctx)?;
+            let writes = if let Some(direct) = DirectTransferReplay::from_event(event.value()) {
+                Some(prepare_direct(direct, now, maximum, view)?)
+            } else if let Some(start) = TransitStartReplay::from_event(event.value()) {
+                Some(prepare_started(start, now, maximum, view)?)
+            } else {
+                None
+            };
+            let bodies = TransferBodies { event, reroute };
+            Ok(admit(&bodies, ctx)?.then_some((bodies, writes)))
+        })?;
+        let Some((bodies, writes)) = prepared else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
+        }
+        Ok(Some(bodies))
+    }
+}
+
+#[cfg(test)]
+#[path = "paged_tick_material_transit_tests.rs"]
+mod tests;

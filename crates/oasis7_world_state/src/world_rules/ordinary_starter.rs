@@ -67,13 +67,33 @@ fn package(state: &WorldState) -> Result<(BTreeMap<String, i64>, i64, String), W
 impl WorldState {
     /// Published public inventory is permanently reserved from personal Agent acquisition.
     pub fn is_ordinary_starter_supplier(&self, agent_id: &str) -> bool {
-        self.world_rules.as_ref().is_some_and(|rules| {
-            rules
-                .ordinary_starter
-                .offers
-                .values()
-                .any(|offer| offer.supplier_agent_id == agent_id)
+        self.is_ordinary_starter_supplier_with(agent_id, &mut |_, _| {
+            Ok::<_, std::convert::Infallible>(())
         })
+        .unwrap_or(false)
+    }
+
+    /// Meter the original offer traversal before inspecting its supplier IDs.
+    pub fn is_ordinary_starter_supplier_with<E>(
+        &self,
+        agent_id: &str,
+        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let Some(rules) = self.world_rules.as_ref() else {
+            return Ok(false);
+        };
+        let offers = &rules.ordinary_starter.offers;
+        charge(offers.len().saturating_mul(2).saturating_add(1) as u64, 0)?;
+        for offer in offers.values() {
+            charge(
+                1,
+                agent_id.len().saturating_add(offer.supplier_agent_id.len()) as u64,
+            )?;
+            if offer.supplier_agent_id == agent_id {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Read-only obligations for explicit finite supplier provisioning.

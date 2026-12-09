@@ -3,6 +3,7 @@
 import argparse
 from bisect import bisect_right
 from contextvars import ContextVar
+from difflib import SequenceMatcher
 import fnmatch
 import hashlib
 import importlib.util
@@ -210,6 +211,7 @@ FORBIDDEN_SCOPED_CONTROL_PATHS = frozenset((
     '.github/workflows/rust.yml',
     '.github/workflows/rust-full.yml',
     'scripts/ci-tests.sh',
+    'scripts/ci-workspace-rustfmt.py',
     'scripts/ci-required-scope.json',
     'scripts/ci-formal-process-suites.json',
     'scripts/plan-rust-required-scope.sh',
@@ -351,6 +353,10 @@ class UnknownInputsError(ValueError):
 
 class TestPolicyError(ValueError):
     """An ignored test needs a trusted real execution path, not just a new tag."""
+
+
+class ScopedVendorTopologyError(TestPolicyError):
+    """An invalid scoped Cargo route must fail closed, even during a full run."""
 
 
 def git(*args, repo=None):
@@ -2139,7 +2145,7 @@ class GitSourceCache:
         return self.rust_inputs[oid]
 
 
-def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
+def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None, repo=None):
     """Resolve workspace path edges including dev/build/target and renamed dependencies.
 
     Optional dependencies are included conservatively, so no feature combination is lost.
@@ -2175,11 +2181,25 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
         if not path.endswith('Cargo.toml'):
             continue
         directory = posixpath.dirname(path)
-        if path != 'Cargo.toml' and (not any(fnmatch.fnmatchcase(directory, m.rstrip('/')) for m in members)
-                                  or any(fnmatch.fnmatchcase(directory, e.rstrip('/')) for e in excludes)):
+        if directory == _SCOPED_RUSTLS:
+            # Keep the real WorldService edge in the graph without declaring
+            # this deliberately excluded standalone crate a workspace member.
+            if directory not in {posixpath.normpath(entry) for entry in excludes}:
+                raise ScopedVendorTopologyError('scoped Rustls is not excluded from the Cargo workspace')
+            _scoped_rustls_consumer(ref, root, policy_ref or ref, repo=repo)
+            _verify_scoped_rustls_file_inventory(ref, policy_ref or ref, source_cache)
+        elif directory == _SCOPED_H2:
+            if directory not in {posixpath.normpath(entry) for entry in excludes}:
+                raise ScopedVendorTopologyError('scoped h2 is not excluded from the Cargo workspace')
+            _verify_scoped_h2(ref, root, policy_ref or ref, source_cache)
+        elif path != 'Cargo.toml' and (not any(fnmatch.fnmatchcase(directory, m.rstrip('/')) for m in members)
+                                    or any(fnmatch.fnmatchcase(directory, e.rstrip('/')) for e in excludes)):
             continue
         manifest = tomllib.loads(blobs[path].decode())
         package = manifest.get('package')
+        if directory == _SCOPED_RUSTLS and (not package or package.get('name') != 'rustls'
+                                            or package.get('version') != '0.23.46'):
+            raise ScopedVendorTopologyError('scoped Rustls manifest identity mismatch')
         if not package:
             continue
         if package.get('edition') == {'workspace': True}:
@@ -3855,6 +3875,92 @@ def worker_exact_signer_guard(source, attribute, owner):
 
 _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 
+_SCOPED_H2 = 'vendor/h2-0.4.15'
+_SCOPED_H2_PIN = 'scripts/ci-h2-0.4.15-originals.json'
+_SCOPED_H2_PIN_SHA256 = '2554e7c99c20254480beeaa3249f9be8b053a6cc2798979f35dfd4316d37c443'
+_SCOPED_H2_FIXTURES = 'scripts/ci-prepare-linux-gateway-h2-fixtures.py'
+_SCOPED_H2_FIXTURES_SHA256 = 'c7ca4b43cecf1c4fbc53152c9a4e2ce1dd19b3155ed4dbb84a463b281d0f777e'
+_SCOPED_H2_DRIVER = """  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-h2-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$repo_root/target/h2-0.4.15-qualification"
+      cd "$stage"
+      env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+      env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+    )
+  fi
+  if [[ "${rust_baseline_phase:-all}" == all ]]; then
+"""
+_SCOPED_H2_DEPENDENCY = {
+    'package': 'h2',
+    'path': '../../vendor/h2-0.4.15',
+    'default-features': False,
+}
+_SCOPED_RUSTLS = 'vendor/rustls-0.23.46'
+_SCOPED_RUSTLS_PIN = 'scripts/ci-rustls-0.23.46-originals.json'
+_SCOPED_RUSTLS_CRATE_SHA256 = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
+# Canonical JSON of the audited workspace [profile] table. There are no
+# release or Rustls/dependency overrides in this snapshot: packaging and ecs
+# inherit release with the same cfg-relevant settings, and the named dev
+# overrides are for packages outside the staged Rustls dependency graph.
+_SCOPED_RUSTLS_WORKSPACE_PROFILES_SHA256 = '40c9c9af01bbb4adfba5e86b380d51d60d3c9db7d73ff877bbc44c1f18674adc'
+# The baseline jobs run these repository inputs before the pinned driver.
+_SCOPED_RUSTLS_WORKFLOW_INPUTS = (
+    '.github/workflows/rust.yml',
+    '.github/workflows/rust-full.yml',
+    '.github/actions/setup-linux-mold',
+    '.cargo',
+    'rust-toolchain',
+    'rust-toolchain.toml',
+    'scripts/ci-rust-cache-toolchains.py',
+    'scripts/ci-workspace-rustfmt.py',
+    'scripts/find-python-with-module.sh',
+    'scripts/viewer-dependency-preflight.sh',
+    'scripts/ci-test-artifacts.py',
+    'scripts/ci-required-scope.json',
+)
+_SCOPED_RUSTLS_FIXTURES = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
+_SCOPED_RUSTLS_FIXTURES_SHA256 = '3ebf06994b4cdc20298c59a432d31a0bd869771ef586698ec58197603e99fce0'
+_SCOPED_VENDOR_TARGET = 'cfg(target_os = "linux")'
+_SCOPED_RUSTLS_ALIAS = 'bounded_rustls'
+_SCOPED_RUSTLS_DEPENDENCY = {
+    'package': 'rustls',
+    'path': '../../vendor/rustls-0.23.46',
+    'default-features': False,
+    'features': ['std', 'ring'],
+}
+_SCOPED_RUSTLS_ENTRY = '  run_cargo fetch --locked\n'
+_SCOPED_RUSTLS_UNIT_FEATURES = ('std', 'ring', 'tls12')
+_SCOPED_RUSTLS_RELEASE_FEATURES = ('std', 'ring')
+_SCOPED_RUSTLS_DEV_CHECK_FEATURES = (_SCOPED_RUSTLS_RELEASE_FEATURES, ())
+_SCOPED_RUSTLS_DRIVER = (
+    'if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux '
+    '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
+    '  (\n'
+    '    unset GITHUB_TOKEN GH_TOKEN\n'
+    '    cd "$repo_root"\n'
+    '    stage=$(mktemp -d)\n'
+    '    trap \'rm -rf -- "$stage"\' EXIT\n'
+    f'    python3 -I ./{_SCOPED_RUSTLS_FIXTURES} "$stage"\n'
+    '    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
+    '    cd "$stage"\n'
+    '    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+    f'--no-default-features --features {",".join(_SCOPED_RUSTLS_UNIT_FEATURES)} --lib\n'
+    '    env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+    f'--no-default-features --features {",".join(_SCOPED_RUSTLS_RELEASE_FEATURES)} --lib\n'
+    '  )\n'
+    'fi\n'
+)
+_SCOPED_RUSTLS_CHECKS_DRIVER = _SCOPED_RUSTLS_DRIVER.replace(
+    '  )\n', ''.join(
+        '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+        '--no-default-features' + (' --features ' + ','.join(features) if features else '') + ' --lib\n'
+        for features in _SCOPED_RUSTLS_DEV_CHECK_FEATURES) + '  )\n')
+
 
 def _is_shell_ident(name):
     return bool(name) and (name[0].isalpha() or name[0] == '_') and all(ch.isalnum() or ch == '_' for ch in name)
@@ -4084,10 +4190,317 @@ def _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
     return False
 
 
-def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
+def _scoped_vendor_consumer(source, root_manifest, policy_ref, *,
+                            package, directory, alias, dependency, label, repo=None):
+    """Require the single consumer declared in trusted CI policy."""
+    try:
+        raw = _git_regular_blob_bytes(policy_ref, 'scripts/ci-required-scope.json', repo=repo)
+        consumer = _strict_json_object(raw).get(f'scoped_{package}_consumer') if raw is not None else None
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+        raise ScopedVendorTopologyError(f'invalid trusted scoped {label} consumer declaration') from error
+    if (not isinstance(consumer, dict) or set(consumer) != {'manifest', 'package'}
+            or not all(isinstance(value, str) and value for value in consumer.values())):
+        raise ScopedVendorTopologyError(f'missing trusted scoped {label} consumer declaration')
+
+    if root_manifest.get('replace'):
+        raise ScopedVendorTopologyError(f'scoped {label} cannot coexist with root Cargo replacements')
+    for registry in root_manifest.get('patch', {}).values():
+        for name, spec in registry.items():
+            dep_path = spec.get('path') if isinstance(spec, dict) else None
+            if (name == package or (isinstance(spec, dict) and spec.get('package') == package)
+                    or (isinstance(dep_path, str) and posixpath.normpath(dep_path) == directory)):
+                raise ScopedVendorTopologyError(f'scoped {label} cannot override the root registry package')
+
+    # TOML may encode a path using Unicode escapes. Enumerate manifests by
+    # their committed paths and compare decoded dependencies, never raw text.
+    manifests = []
+    for record in git('ls-tree', '-r', '-z', source, repo=repo).split(b'\0'):
+        identity, _, raw_path = record.partition(b'\t')
+        if raw_path.rsplit(b'/', 1)[-1] != b'Cargo.toml':
+            continue
+        path = raw_path.decode('utf-8', 'surrogateescape')
+        mode, kind, oid = identity.split()
+        if kind != b'blob' or mode not in (b'100644', b'100755'):
+            raise ScopedVendorTopologyError(f'non-regular scoped {label} consumer manifest: {path}')
+        manifests.append((path, oid))
+    source_cache = GitSourceCache(repo=repo)
+    source_cache.load(oid for _, oid in manifests)
+
+    matches = []
+    for path, oid in manifests:
+        try:
+            manifest = tomllib.loads(source_cache.blobs[oid].decode())
+        except (ValueError, UnicodeError) as error:
+            raise ScopedVendorTopologyError(f'invalid scoped {label} consumer manifest: {path}') from error
+        tables = [(None, manifest), ('workspace', manifest.get('workspace', {}))]
+        tables.extend(manifest.get('target', {}).items())
+        for target, table in tables:
+            for kind in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                for name, spec in table.get(kind, {}).items():
+                    dep_path = spec.get('path') if isinstance(spec, dict) else None
+                    if not isinstance(dep_path, str):
+                        continue
+                    normalized = posixpath.normpath(posixpath.join(posixpath.dirname(path), dep_path))
+                    if normalized == directory or spec.get('package', name) == package:
+                        matches.append((path, manifest.get('package', {}).get('name'),
+                                        target, kind, name, spec))
+    if matches != [(consumer['manifest'], consumer['package'], _SCOPED_VENDOR_TARGET,
+                    'dependencies', alias, dependency)]:
+        raise ScopedVendorTopologyError(f'scoped {label} requires the sole Linux WorldService path dependency')
+
+
+def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
+    return _scoped_vendor_consumer(
+        source, root_manifest, policy_ref, package='rustls', directory=_SCOPED_RUSTLS,
+        alias=_SCOPED_RUSTLS_ALIAS, dependency=_SCOPED_RUSTLS_DEPENDENCY, label='Rustls', repo=repo)
+
+
+def _verify_scoped_h2(source, root_manifest, policy_ref, source_cache, *, importing=False):
+    """The first h2 import admits only the complete, unmodified release."""
+    repo = source_cache.repo
+    _scoped_vendor_consumer(
+        source, root_manifest, policy_ref, package='h2', directory=_SCOPED_H2,
+        alias='bounded_h2', dependency=_SCOPED_H2_DEPENDENCY, label='h2', repo=repo)
+    try:
+        raw = _git_regular_blob_bytes(policy_ref, _SCOPED_H2_PIN, repo=repo)
+        if raw is None or hashlib.sha256(raw).hexdigest() != _SCOPED_H2_PIN_SHA256:
+            raise ScopedVendorTopologyError('missing or drifted trusted h2 archive inventory')
+        pin = _strict_json_object(raw)
+        expected = pin['files_sha256']
+        provenance_path = 'upstream-source-sha256.json'
+        found = {}
+        for record in filter(None, git('ls-tree', '-r', '-z', source, '--', _SCOPED_H2,
+                                       repo=repo).split(b'\0')):
+            metadata, path = record.split(b'\t', 1)
+            mode, kind, oid = metadata.split()
+            relative = path.decode().removeprefix(_SCOPED_H2 + '/')
+            if mode != b'100644' or kind != b'blob':
+                raise ScopedVendorTopologyError(f'unqualified h2 tree entry: {relative}')
+            found[relative] = oid
+        if found.keys() != expected.keys() | {provenance_path}:
+            raise ScopedVendorTopologyError('scoped h2 requires the exact pristine archive files')
+        source_cache.load(found.values())
+        for path, digest in expected.items():
+            if hashlib.sha256(source_cache.blobs[found[path]]).hexdigest() != digest:
+                raise ScopedVendorTopologyError(f'scoped h2 input differs from the trusted pin: {path}')
+        provenance = _strict_json_object(source_cache.blobs[found[provenance_path]])
+        if provenance != {
+            'crate': 'h2',
+            'version': '0.4.15',
+            'source': 'registry+https://github.com/rust-lang/crates.io-index',
+            'crate_archive_sha256': pin['crate_archive_sha256'],
+            'upstream_git_revision': pin['upstream_git_revision'],
+            'unchanged_files_sha256': expected,
+        }:
+            raise ScopedVendorTopologyError('scoped h2 provenance differs from the trusted pin')
+        lock = _git_regular_blob_bytes(source, 'Cargo.lock', repo=repo)
+        packages = tomllib.loads(lock.decode())['package']
+        h2_entries = [entry for entry in packages if entry.get('name') == 'h2']
+        path_entries = [entry for entry in h2_entries if 'source' not in entry]
+        if (len(path_entries) != 1 or path_entries[0].get('version') != '0.4.15'
+                or 'checksum' in path_entries[0]):
+            raise ScopedVendorTopologyError('scoped h2 lock lacks the exact local source')
+        if importing and not any(entry.get('version') == '0.4.15'
+                                 and entry.get('source') == provenance['source']
+                                 and entry.get('checksum') == pin['crate_archive_sha256']
+                                 for entry in h2_entries):
+            raise ScopedVendorTopologyError('scoped h2 import must preserve the exact registry source')
+    except ScopedVendorTopologyError:
+        raise
+    except (OSError, subprocess.CalledProcessError, KeyError, ValueError, TypeError, AttributeError) as error:
+        raise ScopedVendorTopologyError('cannot verify the exact pristine h2 archive and lock') from error
+
+
+def _require_scoped_h2_harness(base, source, policy_ref, *, repo=None):
+    for ref in (base, source):
+        _require_scoped_rustls_workspace_profiles(ref, repo=repo, label='h2')
+    if not _scoped_rustls_workflow_inputs_match(policy_ref, source, repo=repo):
+        raise ScopedVendorTopologyError('scoped h2 baseline workflow inputs differ from trusted policy')
+    driver_path = 'scripts/ci-tests.sh'
+    trusted = _git_regular_blob_bytes(policy_ref, driver_path, repo=repo)
+    driver = _git_regular_blob_bytes(source, driver_path, repo=repo)
+    preparer = _git_regular_blob_bytes(source, _SCOPED_H2_FIXTURES, repo=repo)
+    pin = _git_regular_blob_bytes(source, _SCOPED_H2_PIN, repo=repo)
+    if (trusted is None or driver != trusted
+            or trusted.count(_SCOPED_H2_DRIVER.encode()) != 1
+            or preparer is None or hashlib.sha256(preparer).hexdigest() != _SCOPED_H2_FIXTURES_SHA256
+            or pin is None or hashlib.sha256(pin).hexdigest() != _SCOPED_H2_PIN_SHA256):
+        raise ScopedVendorTopologyError('scoped h2 requires the trusted baseline driver and pinned fixture preparer')
+
+
+def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, require_dev_checks=False, repo=None):
+    """Attest the complete trusted driver with only the Rustls test block added."""
+    policy_driver_raw = _git_regular_blob_bytes(policy_ref, 'scripts/ci-tests.sh', repo=repo)
+    if policy_driver_raw is None:
+        return False
+    expected = policy_driver_raw.decode('utf-8')
+    anchor = _SCOPED_RUSTLS_ENTRY
+    if expected.count(anchor) != 1:
+        return False
+    blocks = tuple(
+        ''.join('  ' + line for line in block.splitlines(keepends=True))
+        for block in (_SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER)
+    )
+    for block in blocks:
+        expected = expected.replace(anchor + block, anchor)
+    accepted = blocks[:1] if require_dev_checks else blocks
+    # The trusted Rust baseline validates the execution plan and fetches the
+    # locked workspace before running the exact isolated qualification.
+    return (any(candidate_driver == expected.replace(anchor, anchor + block) for block in accepted)
+            and _driver_executes_vendor_manifest_tests(candidate_driver, _SCOPED_RUSTLS))
+
+
+def _scoped_rustls_workflow_inputs_match(policy_ref, source, *, repo=None):
+    # The tested checkout executes these inputs before invoking ci-tests.sh.
+    # Compare the complete entries, including subtree hashes and file modes.
+    args = ('--', *_SCOPED_RUSTLS_WORKFLOW_INPUTS)
+    return git('ls-tree', '-z', policy_ref, *args, repo=repo) == git(
+        'ls-tree', '-z', source, *args, repo=repo)
+
+
+
+def _require_scoped_rustls_workspace_profiles(ref, *, repo=None, label='Rustls'):
+    # An excluded standalone Cargo manifest does not inherit consumer
+    # profiles. Check against the audited policy even if the override is
+    # already present in the base, and cover package overrides and inheritance.
+    try:
+        raw = _git_regular_blob_bytes(ref, 'Cargo.toml', repo=repo)
+        profiles = tomllib.loads(raw.decode()).get('profile', {}) if raw is not None else {}
+        encoded = json.dumps(profiles, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+        if hashlib.sha256(encoded).hexdigest() != _SCOPED_RUSTLS_WORKSPACE_PROFILES_SHA256:
+            raise ScopedVendorTopologyError(f'scoped {label} workspace profiles differ from the audited release profile')
+
+        for path in ('.cargo/config', '.cargo/config.toml'):
+            raw = _git_regular_blob_bytes(ref, path, repo=repo)
+            if raw is None:
+                continue
+            config = tomllib.loads(raw.decode())
+            env_names = config.get('env', {})
+            if ('profile' in config or 'include' in config
+                    or any(name.startswith('CARGO_PROFILE_') for name in env_names)):
+                raise ScopedVendorTopologyError(f'scoped {label} cannot qualify a Cargo profile override in {path}')
+            # Even without a profile table, -C options can alter release cfg
+            # values. The baseline has no repository-level Rust flag override.
+            if ('rustflags' in config.get('build', {})
+                    or any('rustflags' in table for table in config.get('target', {}).values())
+                    or any(name in {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS'}
+                           or (name.startswith('CARGO_TARGET_') and name.endswith('_RUSTFLAGS'))
+                           for name in env_names)):
+                raise ScopedVendorTopologyError(f'scoped {label} cannot qualify a Cargo rustflags override in {path}')
+    except ScopedVendorTopologyError:
+        raise
+    except (OSError, subprocess.CalledProcessError, ValueError, TypeError, UnicodeError) as error:
+        raise ScopedVendorTopologyError(f'unable to verify scoped {label} workspace profiles') from error
+
+
+def _scoped_rustls_fixtures_are_pinned(ref, *, repo=None):
+    preparer = _git_regular_blob_bytes(ref, _SCOPED_RUSTLS_FIXTURES, repo=repo)
+    return preparer is not None and hashlib.sha256(preparer).hexdigest() == _SCOPED_RUSTLS_FIXTURES_SHA256
+
+
+def _verify_scoped_rustls_file_inventory(source, policy_ref, source_cache):
+    # The selector proves Rust source under src/ only. Keep every other
+    # upstream blob fixed and disallow extra compile/data inputs outside it.
+    try:
+        pin = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN, repo=source_cache.repo)
+        inventory = _strict_json_object(pin) if pin is not None else {}
+        files = inventory.get('files_sha256')
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+        raise ScopedVendorTopologyError('invalid trusted Rustls archive inventory') from error
+    if (not isinstance(files, dict)
+            or inventory.get('crate_archive_sha256') != _SCOPED_RUSTLS_CRATE_SHA256):
+        raise ScopedVendorTopologyError('missing trusted Rustls archive inventory')
+
+    def patchable(path):
+        return path.startswith('src/') and path.endswith('.rs') and path != 'src/test_macros.rs'
+
+    provenance = {'upstream-source-sha256.json', 'local-patch-sha256.json'}
+    fixed = {path: digest for path, digest in files.items() if not patchable(path)}
+    found = {}
+    prefix = _SCOPED_RUSTLS + '/'
+    listing = git('ls-tree', '-r', '-z', source, '--', _SCOPED_RUSTLS, repo=source_cache.repo)
+    for record in filter(None, listing.split(b'\0')):
+        entry, raw_path = record.split(b'\t', 1)
+        mode, kind, oid = entry.split()
+        path = raw_path.decode('utf-8', 'surrogateescape').removeprefix(prefix)
+        if mode != b'100644' or kind != b'blob' or (
+                path not in provenance and path not in fixed and not patchable(path)):
+            raise ScopedVendorTopologyError(f'unqualified file in scoped Rustls inventory: {path}')
+        if path in fixed:
+            found[path] = oid
+    if set(found) != set(fixed):
+        raise ScopedVendorTopologyError('scoped Rustls archive inventory lost a fixed file')
+    source_cache.load(found.values())
+    for path, oid in found.items():
+        if hashlib.sha256(source_cache.blobs[oid]).hexdigest() != fixed[path]:
+            raise ScopedVendorTopologyError(f'scoped Rustls archive input differs from the trusted pin: {path}')
+
+
+def _scoped_rustls_patch_profiles(base, policy_ref, source):
+    """Return executed test/check tuples for an already-imported vendor crate."""
+    if not (_scoped_rustls_fixtures_are_pinned(base) and _scoped_rustls_fixtures_are_pinned(source)):
+        return ()
+    if not _scoped_rustls_workflow_inputs_match(policy_ref, source):
+        return ()
+    for ref in (base, source):
+        _require_scoped_rustls_workspace_profiles(ref)
+    base_driver = _git_regular_blob_bytes(base, 'scripts/ci-tests.sh')
+    driver = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh')
+    if any(not blob or not _driver_executes_scoped_rustls_tests(policy_ref, blob.decode())
+           for blob in (base_driver, driver)):
+        return ()
+    pin = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN)
+    if not pin:
+        return ()
+    inventory = _strict_json_object(pin)
+    files = inventory.get('files_sha256')
+    if (not isinstance(files, dict)
+            or inventory.get('crate_archive_sha256') != _SCOPED_RUSTLS_CRATE_SHA256):
+        return ()
+    for path in ('Cargo.toml', 'Cargo.lock', 'build.rs', 'src/test_macros.rs'):
+        blob = _git_regular_blob_bytes(source, f'{_SCOPED_RUSTLS}/{path}')
+        if blob is None or hashlib.sha256(blob).hexdigest() != files.get(path):
+            return ()
+    profiles = [(True, _SCOPED_RUSTLS_UNIT_FEATURES), (False, _SCOPED_RUSTLS_RELEASE_FEATURES)]
+    if _driver_executes_scoped_rustls_tests(policy_ref, driver.decode(), require_dev_checks=True):
+        profiles.extend((False, features) for features in _SCOPED_RUSTLS_DEV_CHECK_FEATURES
+                        if features != _SCOPED_RUSTLS_RELEASE_FEATURES)
+    return profiles
+
+
+def _scoped_rustls_pinned_sources(policy_ref, source, manifest_raw, provenance, unchanged, patched, *, repo=None):
+    try:
+        raw = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN, repo=repo)
+        inventory = _strict_json_object(raw) if raw is not None else {}
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+        raise TestPolicyError('invalid trusted Rustls archive inventory') from error
+
+    files = inventory.get('files_sha256')
+    if (not isinstance(files, dict)
+            or inventory.get('crate_archive_sha256') != _SCOPED_RUSTLS_CRATE_SHA256
+            or provenance['crate_archive_sha256'] != _SCOPED_RUSTLS_CRATE_SHA256
+            or hashlib.sha256(manifest_raw).hexdigest() != files.get('Cargo.toml')):
+        raise TestPolicyError('scoped Rustls archive or Cargo manifest differs from the trusted pin')
+    pinned_rs = {path for path in files if path.endswith('.rs')}
+    candidate_rs = {path for path in unchanged.keys() | patched.keys() if path.endswith('.rs')}
+    if candidate_rs != pinned_rs:
+        raise TestPolicyError('scoped Rustls Rust source inventory differs from the trusted pin')
+    for rel, digest in unchanged.items():
+        if digest != files.get(rel):
+            raise TestPolicyError(f'scoped Rustls upstream checksum differs from the trusted pin: {rel}')
+    # These inputs participate in the locked standalone build before Rust
+    # compilation, so alterations cannot supply proof for the imported tree.
+    for path in ('build.rs', 'Cargo.lock'):
+        blob = _git_regular_blob_bytes(source, f'{_SCOPED_RUSTLS}/{path}', repo=repo)
+        if blob is None or hashlib.sha256(blob).hexdigest() != files.get(path):
+            raise TestPolicyError(f'scoped Rustls {path} differs from the trusted pin')
+
+
+def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, scoped_rustls=False, repo=None):
     """Admit unchanged upstream `.rs` files for newly introduced `[patch]` vendor crates.
 
-    Requires explicit root `Cargo.toml` `[patch.*]` + `[workspace].exclude` binding,
+    Requires an explicit root `[patch.*]` or the trusted scoped vendor
+    contract and a `[workspace].exclude` binding,
     regular `100644`-only vendor tree entries, matching `upstream-source-sha256.json`
     (and optional disjoint `local-patch-sha256.json`) covering every `.rs` file, and
     an executable `100755` `scripts/ci-tests.sh` wiring a real (non-`--no-run`)
@@ -4148,6 +4561,21 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
                     if sp[1] in patched_by_dir and patched_by_dir[sp[1]] != pkg_name:
                         raise TestPolicyError(f'conflicting [patch] package bindings for vendor/{sp[1]}')
                     patched_by_dir[sp[1]] = pkg_name
+    scoped_dir = posixpath.basename(_SCOPED_RUSTLS)
+    if scoped_dir in new_dirs:
+        if scoped_dir in patched_by_dir:
+            raise TestPolicyError('scoped Rustls cannot be a root Cargo patch')
+        if scoped_rustls:
+            _scoped_rustls_consumer(source, root_toml, policy_ref or base, repo=repo)
+            patched_by_dir[scoped_dir] = 'rustls'
+    h2_dir = posixpath.basename(_SCOPED_H2)
+    if h2_dir in new_dirs:
+        if h2_dir in patched_by_dir:
+            raise ScopedVendorTopologyError('scoped h2 cannot be a root Cargo patch')
+        policy = policy_ref or base
+        _verify_scoped_h2(source, root_toml, policy, GitSourceCache(repo=repo), importing=True)
+        _require_scoped_h2_harness(base, source, policy, repo=repo)
+        patched_by_dir[h2_dir] = 'h2'
     bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
     if not bound_dirs:
         return set()
@@ -4251,7 +4679,22 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
             missing_rs = sorted(rs_in_tree - set(combined))
             raise TestPolicyError(f'unaccounted Rust source(s) in {vendor_prefix}: {missing_rs}')
 
-        if _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
+        if vendor_prefix == _SCOPED_RUSTLS:
+            _verify_scoped_rustls_file_inventory(source, policy_ref or base, GitSourceCache(repo=repo))
+            _scoped_rustls_pinned_sources(policy_ref or base, source, manifest_raw, prov,
+                                         unchanged_map, patched_map, repo=repo)
+            for ref in (base, source):
+                _require_scoped_rustls_workspace_profiles(ref, repo=repo)
+            if not _scoped_rustls_workflow_inputs_match(policy_ref or base, source, repo=repo):
+                raise TestPolicyError('scoped Rustls baseline workflow inputs differ from trusted policy')
+            executes_tests = _driver_executes_scoped_rustls_tests(policy_ref or base, driver_text, repo=repo)
+            if not executes_tests:
+                raise TestPolicyError('scoped Rustls tests are absent from the Linux Rust baseline driver')
+            if not _scoped_rustls_fixtures_are_pinned(source, repo=repo):
+                raise TestPolicyError('scoped Rustls fixture preparer differs from the trusted pin')
+        else:
+            executes_tests = _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix)
+        if executes_tests:
             dir_path_set = set(dir_paths)
             admitted.update(
                 f'{vendor_prefix}/{rel}'
@@ -4270,7 +4713,9 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         required_group_source_targets=None, registered_ignored=None,
                         no_default_compile_packages=(), production_binary=None,
                         production_proof_paths=None, default_production_binary=None,
-                        default_production_proof_paths=None, default_lib_compile_packages=()):
+                        default_production_proof_paths=None, default_lib_compile_packages=(),
+                        scoped_rustls_policy_ref=None, previous_source_inputs=None,
+                        scoped_rustls_removed_profiles=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -4850,6 +5295,12 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             return ''  # Both rename endpoints and additions/deletions are present.
     sources = source_inputs.get('sources', {})
     directories = source_inputs.get('directories', {})
+    rustls_root = f'{_SCOPED_RUSTLS}/src/lib.rs'
+    scoped_rustls_profiles = scoped_rustls_removed_profiles or ()
+    if (scoped_rustls_removed_profiles is None and scoped_rustls_policy_ref and rustls_root in sources
+            and directories.get('rustls') == _SCOPED_RUSTLS
+            and any(path.startswith(_SCOPED_RUSTLS + '/src/') for path in rust_paths)):
+        scoped_rustls_profiles = _scoped_rustls_patch_profiles(base, scoped_rustls_policy_ref, source)
     production_roots = production_target_roots(sources, directories, source_inputs.get('manifests', {}))
     host_roots = build_script_roots(sources, directories, source_inputs.get('manifests', {}))
     integration_targets = {package: integration_test_targets(sources, directories[package], manifest)
@@ -4875,6 +5326,26 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                                if path.startswith(directory + '/') or not directory)
             source_owners_cache[path] = owners
         return owners
+
+    def scoped_rustls_source(path):
+        return (bool(scoped_rustls_profiles) and path.startswith(_SCOPED_RUSTLS + '/src/')
+                and source_owners(path) == {'rustls'})
+
+    def scoped_rustls_builtin(path, attribute):
+        if not scoped_rustls_source(path):
+            return False
+        if attribute == ('macro_use',):
+            return True  # Rust's module macro import does not alter its path.
+        if attribute == ('no_std',):
+            return path == rustls_root
+        # These Rustls crate features change accepted syntax, not module or
+        # harness selection. Keep this vocabulary closed to the pinned root.
+        return attribute in {
+            ('cfg_attr', '(', predicate, ',', 'feature', '(', feature, ')', ')')
+            for predicate, feature in (
+                ('rustls_docsrs', 'doc_cfg'), ('coverage_nightly', 'coverage_attribute'),
+                ('read_buf', 'read_buf'), ('read_buf', 'core_io'),
+                ('read_buf', 'core_io_borrowed_buf'), ('bench', 'test'))}
 
     tokenized_sources = {}
 
@@ -4966,6 +5437,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 known = owner in context and (selected_features is not None or source_owners(parent) == owners)
                 opaque = any(
                     attribute[0] not in ('cfg', 'cfg_attr', 'path') and not ordinary_attribute(attribute, native)
+                    and not scoped_rustls_builtin(parent, attribute)
                     for attribute in attributes_here)
                 targets, resolved = [], True
                 if kind == 'mod' and tokens[index + 2][1] == ';':
@@ -5141,6 +5613,197 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 packages.update(compilation_packages(parent, native, visiting | {path}))
             compilation_owner_cache[key] = frozenset(packages)
         return compilation_owner_cache[key]
+
+    def scoped_rustls_gate_proves(path, attribute, owner, *, test_only=False):
+        info = parsed(path, True)
+        positions = [(index, index if inner else target)
+                     for gate, recipient, index, target, inner in info[12]
+                     if gate == attribute and recipient == owner]
+        return scoped_rustls_positions_prove(path, positions, attribute, owner, test_only=test_only)
+
+    def scoped_rustls_macro_definitions(info):
+        tokens, closing = info[7:9]
+        definitions = []
+        attributes_ending = {end: start - 1 for start, end in closing.items()
+                             if start > 0 and tokens[start][1] == '[' and tokens[start - 1][1] == '#'}
+        for index, (kind, value, _) in enumerate(tokens):
+            if kind != 'identifier':
+                continue
+            keyword = value.removeprefix('r#')
+            if keyword == 'macro_rules' and index + 3 in closing and tokens[index + 1][1] == '!':
+                name, body = index + 2, index + 3
+            elif keyword == 'macro' and index + 2 < len(tokens):
+                name, body = index + 1, index + 2
+                if tokens[body][1] == '(' and body in closing:
+                    body = closing[body] + 1
+            else:
+                continue
+            if tokens[name][0] == 'identifier' and body in closing:
+                start = index
+                while start - 1 in attributes_ending:
+                    start = attributes_ending[start - 1]
+                definitions.append(tuple((kind, value) for kind, value, _ in tokens[start:closing[body] + 1]))
+        return definitions
+
+    scoped_rustls_core_path = None
+
+    def scoped_rustls_core_path_is_unambiguous():
+        nonlocal scoped_rustls_core_path
+        if scoped_rustls_core_path is None:
+            scoped_rustls_core_path = True
+            for other, raw in sources.items():
+                if not scoped_rustls_source(other) or b'extern' not in raw or b'core' not in raw:
+                    continue
+                other_tokens, _ = rust_source_inputs(raw.decode('utf-8', 'replace'), return_tokens=True)
+                names = tuple(value.removeprefix('r#') for _, value, _ in other_tokens)
+                if any(names[index:index + 3] == ('extern', 'crate', 'core')
+                       or (names[index:index + 2] == ('extern', 'crate')
+                           and names[index + 3:index + 5] == ('as', 'core'))
+                       for index in range(len(names))):
+                    scoped_rustls_core_path = False
+                    break
+        return scoped_rustls_core_path
+
+    def scoped_rustls_unproved_invocations(source_text, info):
+        tokens, closing = info[7:9]
+        values = tuple(value for _, value, _ in tokens)
+        edition = source_inputs['manifests']['rustls']['package'].get('edition')
+        invocations = []
+        for opening in sorted(closing):
+            name = opening - 2
+            if name < 0 or values[opening - 1] != '!' or tokens[name][0] != 'identifier':
+                continue
+            # These keywords can immediately precede a negated expression.
+            if values[name] in {'if', 'while', 'match', 'in', 'return', 'break', 'yield'}:
+                continue
+            start = name
+            while start >= 2 and values[start - 2:start] == (':', ':'):
+                start -= 2
+                if start and tokens[start - 1][0] == 'identifier':
+                    start -= 1
+                else:
+                    break
+            # Require a standalone absolute core path at a normal expression
+            # boundary. These macros type-check their arguments. Unknown
+            # nested invocations are still checked.
+            if (edition == '2021' and values[start:name] == (':', ':', 'core', ':', ':')
+                    and (not start or values[start - 1] in {'{', '}', '(', '[', ';', ',', '='})
+                    and values[name] in {'assert', 'assert_eq', 'assert_ne', 'matches'}):
+                continue
+            invocations.append(source_text[tokens[start][2]:tokens[closing[opening]][2] + 1])
+        return invocations
+
+    def scoped_rustls_body_proves(path, before, after, original_text, candidate_text, *, original=False):
+        # A compiled definition is no evidence that its expansion ran in any
+        # attested profile. Compare whole definitions before aligning bodies;
+        # repeated tokens elsewhere cannot hide an altered matcher or arm.
+        if scoped_rustls_macro_definitions(before) != scoped_rustls_macro_definitions(after):
+            raise TestPolicyError('scoped Rustls macro definition lacks a proven expansion route: ' + path)
+        if not scoped_rustls_core_path_is_unambiguous():
+            raise TestPolicyError('scoped Rustls core macro path has an unproved extern crate binding: ' + path)
+        # Invocation text can be discarded by expansion, even in a compiled
+        # item. Compare exact spans in both trees before aligning Rust tokens.
+        if (scoped_rustls_unproved_invocations(original_text, before)
+                != scoped_rustls_unproved_invocations(candidate_text, after)):
+            raise TestPolicyError('scoped Rustls macro invocation lacks a proven expansion route: ' + path)
+        previous, current = [tuple((kind, value) for kind, value, _ in info[7])
+                             for info in (before, after)]
+        positions = []
+        for change, old_start, old_end, start, end in SequenceMatcher(None, previous, current).get_opcodes():
+            if change != 'equal':
+                interval = range(old_start, old_end) if original else range(start, end)
+                positions.extend((index, index) for index in interval)
+        return not positions or scoped_rustls_positions_prove(path, positions)
+
+    def scoped_rustls_positions_prove(path, positions, attribute=None, owner=None, *, test_only=False):
+        if (not scoped_rustls_source(path)
+                or path in source_inputs.get('symlink_sources', ())
+                or 'rustls' in source_inputs.get('unresolved_includes', ())
+                or compilation_packages(path, True) != {'rustls'}):
+            return False
+        routes = inherited_paths(path, True, roots={rustls_root})
+        if not routes or any(not known or opaque or packages != {'rustls'}
+                             for _, known, opaque, packages in routes):
+            return False
+
+        info = parsed(path, True)
+        tokens, closing, items, _, context = info[7:12]
+        ancestors = bracket_ancestors_of(tokens, closing)
+        lex = _lexical_engine.index_rust_lexical_scopes(tokens, closing, ancestors)
+        closed = source_inputs['manifests']['rustls']['features']
+        gate_ends = {}
+
+        def outer_gate_end(existing):
+            if existing in gate_ends:
+                return gate_ends[existing]
+            start = closing[existing + 1] + 1
+            while start + 1 in closing and tokens[start][1] == '#':
+                start = closing[start + 1] + 1
+            cursor = start
+            while cursor < len(tokens):
+                value = tokens[cursor][1]
+                if value in (';', '}'):
+                    break
+                if value == '{' and cursor in closing:
+                    end = closing[cursor]
+                    following = tokens[end + 1][1] if end + 1 < len(tokens) else ''
+                    if tokens[start][1] != 'let' and following not in {
+                        'else', '{', '(', '[', '.', '?', '+', '-', '*', '/', '%', '^', '&', '|',
+                        '<', '>', '=', ':', 'as', 'in', 'where',
+                    }:
+                        cursor = end
+                        break
+                cursor = closing[cursor] + 1 if cursor in closing else cursor + 1
+            gate_ends[existing] = cursor
+            return cursor
+
+        provider_gate = ('macro_rules_attribute', ':', ':', 'apply', '(', 'test_for_each_provider', ')')
+        def allows(gate, test_build, features):
+            if gate == provider_gate:
+                return test_build and 'ring' in features
+            if gate == ('test',):
+                return test_build
+            if gate[0] == 'cfg':
+                return gate_value(gate, True, features, test_build=test_build,
+                                  closed_features=closed) is True
+            return (scoped_rustls_builtin(path, gate) or conditional_metadata(gate)
+                    or ordinary_attribute(gate, True)
+                    or builtin_attribute(gate, ('inline', 'derive', 'non_exhaustive', 'must_use', 'repr')))
+
+        checked_provider = False
+        proven_gate_sets = {}
+        for index, position in positions:
+            if attribute is not None and any(opening in lex['macro_openings'] for opening in ancestors(index)):
+                return False
+            if test_only and (owner[0] != 'fn' or items.get(position) != owner or owner not in context):
+                return False
+            local = {gate for gate, _ in lexical_attributes(info, position)}
+            if attribute is not None:
+                local.add(attribute)
+            for gate, _, existing, _, inner in info[12]:
+                if not inner and existing <= min(index, position) and position <= outer_gate_end(existing):
+                    local.add(gate)
+            if provider_gate in local and not checked_provider:
+                # The exact upstream macro is pinned by the profile contract.
+                # No scoped source may refer to its name outside the approved
+                # application or redefine/import it under the same name.
+                annotation = re.compile(rb'(?<![\w])macro_rules_attribute\s*::\s*apply\s*\(\s*test_for_each_provider\s*\)')
+                if any(b'test_for_each_provider' in annotation.sub(b'', data)
+                       for other, data in sources.items()
+                       if other.startswith(_SCOPED_RUSTLS + '/src/')
+                       and other != f'{_SCOPED_RUSTLS}/src/test_macros.rs'):
+                    return False
+                checked_provider = True
+            gate_set = frozenset(local)
+            if gate_set not in proven_gate_sets:
+                proven_gate_sets[gate_set] = any(
+                    (not test_only or test_build)
+                    and any(all(allows(gate, test_build, features) for gate in (*local, *gates))
+                            for gates, _, _, _ in routes)
+                    for test_build, features in scoped_rustls_profiles)
+            if not proven_gate_sets[gate_set]:
+                return False
+        return bool(positions)
 
     def ordinary_source_context(path, native):
         key = path, native
@@ -5958,6 +6621,22 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 witnessed |= all(values)
         return witnessed
 
+    if scoped_rustls_removed_profiles is not None:
+        for path in rust_paths:
+            before, after = source_at(source, path), source_at(base, path)
+            if before != after and not scoped_rustls_body_proves(
+                    path, attributes(before, True), attributes(after, True), before, after, original=True):
+                raise TestPolicyError('removed scoped Rustls code lacks a proven original execution tuple: ' + path)
+        return [], False, []
+
+    if scoped_rustls_profiles:
+        scoped_paths = [path for path in rust_paths if scoped_rustls_source(path)]
+        # The trusted candidate commands remain the same, but removed code
+        # must use the original source tree and its own module mounting graph.
+        changed_test_policy(source, base, scoped_paths, {}, (), {},
+                            source_inputs=previous_source_inputs,
+                            scoped_rustls_removed_profiles=scoped_rustls_profiles)
+
     if unit_test_sources is not None and unit_test_targets:
         cargo_roots = all_cargo_target_roots(sources, directories, source_inputs.get('manifests', {}))
         unit_cargo_roots = cargo_roots
@@ -5967,7 +6646,9 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if len(owners) == 1:
                 unit_test_sources[path] = owners[0]
 
-    bootstrap = patched_vendor_bootstrap_sources(base, source, rust_paths)
+    bootstrap = patched_vendor_bootstrap_sources(
+        base, source, rust_paths, policy_ref=scoped_rustls_policy_ref,
+        scoped_rustls=scoped_rustls_policy_ref is not None)
     analyses = []
     for path in rust_paths:
         if path in bootstrap:
@@ -5975,6 +6656,9 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             continue
         before, after = source_at(base, path), source_at(source, path)
         if before != after:
+            if (scoped_rustls_policy_ref and path.startswith(_SCOPED_RUSTLS + '/src/')
+                    and not scoped_rustls_profiles):
+                raise TestPolicyError('scoped Rustls patch requires the prior pristine import and Linux harness: ' + path)
             native = native_context(path)
             analyses.append((path, attributes(before, native), attributes(after, native)))
     # Keep both rename endpoints and removals in the review evidence. A new
@@ -6055,7 +6739,30 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         added_attrs.update((attribute, owner) for attribute, owner in after_attrs
                            if attribute[0] in ('cfg', 'cfg_attr')
                            and any(applies_to(owner, test) for test in new_test_owners - old_test_owners))
-        inherited = inherited_execution(path, native) if new_test_owners - old_test_owners else []
+        new_cases = new_test_owners - old_test_owners
+        scoped_rustls = scoped_rustls_source(path)
+        if scoped_rustls:
+            # Ordinary mod routes are handled by the ownership graph. Do not
+            # allow a new explicit mount or source include to escape its input set.
+            mounts = [
+                {(attr, owner) for attr, owner, *_ in parsed_source[12]
+                 if attr[0] == 'path' or (attr[0] == 'cfg_attr' and 'path' in attr)}
+                for parsed_source in (before, after)
+            ]
+            if mounts[0] != mounts[1]:
+                raise TestPolicyError('scoped Rustls explicit module mount changed: ' + path)
+            if any(kind == 'identifier' and value.removeprefix('r#') == 'include'
+                   for kind, value, _ in after[7]):
+                raise TestPolicyError('scoped Rustls source include is unproved: ' + path)
+            if not scoped_rustls_body_proves(path, before, after, source_at(base, path), source_at(source, path)):
+                raise TestPolicyError('scoped Rustls body lacks a proven execution tuple: ' + path)
+            added_attrs.update((attribute, owner) for attribute, owner in after_attrs - before_attrs
+                               if attribute[0] in ('cfg', 'cfg_attr'))
+            for case in new_cases:
+                if not scoped_rustls_gate_proves(path, ('test',), case, test_only=True):
+                    raise TestPolicyError('scoped Rustls test lacks a proven unit harness route: '
+                                          + path + '::' + case[1])
+        inherited = inherited_execution(path, native) if new_cases and not scoped_rustls else []
         inherited_defaults = set.intersection(*(entry[2] for entry in inherited)) if inherited else set()
         inherited_expanded = inherited_defaults | enabled_features
         # Default features come from the executing packages' Cargo manifests,
@@ -6087,6 +6794,11 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             raise TestPolicyError('new ignored test lacks a trusted execution mapping: ' + path
                                   + '; keep it executable or register its actual ignored-test runner')
         for attribute, owner in added_attrs:
+            if scoped_rustls and attribute[0] in ('cfg', 'cfg_attr'):
+                if not scoped_rustls_gate_proves(path, attribute, owner):
+                    raise TestPolicyError('scoped Rustls cfg lacks a proven execution tuple: '
+                                          + path + ' (' + ''.join(attribute) + ')')
+                continue
             if (scheduled_production_proves(path, attribute, owner, test_owners)
                     or default_production_proves(path, attribute, owner, test_owners)):
                 production_cfg_paths.append(path)
@@ -7242,6 +7954,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             production_binary=production_binary, production_proof_paths=production_proof_paths,
             default_production_binary=default_production_binary,
             default_production_proof_paths=default_production_proof_paths,
+            scoped_rustls_policy_ref=(policy_ref or base
+                                      if {'rust_baseline', 'oasis7_required'}.issubset(chosen) else None),
+            previous_source_inputs=(source_inputs or {}).get(resolve_commit(before), {}),
             # Only registered independent groups with complete default lib
             # tests AND production Clippy supply this proof.
             default_lib_compile_packages={
@@ -8185,7 +8900,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
         source_cache = GitSourceCache(private_test_contract=private_scan)
         for ref in dict.fromkeys(graph_refs):
             try:
-                graph = cargo_graph(ref, config.get('generated_inputs', []), source_cache=source_cache)
+                graph = cargo_graph(ref, config.get('generated_inputs', []), source_cache=source_cache,
+                                    policy_ref=policy_ref or base)
                 graphs.append(graph)
                 sources = graph[2].pop('__rust_sources__', {})
                 if profile is not None:
@@ -8245,6 +8961,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                         'private_test_input_inventory': graph[2].get('__private_test_input_inventory__', False),
                         'all_cargo_dirs': graph[2].get('__all_cargo_manifest_dirs__', ()),
                     }
+            except ScopedVendorTopologyError:
+                raise
             except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
                 # Keep usable graphs to establish ownership even when another
                 # registered input cannot be parsed. Uncertainty is not registration.
@@ -8426,6 +9144,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
         if governance_registrations and (affected or chosen - {'baseline', 'workflow_governance'}):
             full = True
             reasons.append('diagnostic registration mixed with product or other validation inputs')
+    except ScopedVendorTopologyError:
+        raise
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
         full = True
         reasons.append('uncertain Git/dependency inputs: ' + str(error))

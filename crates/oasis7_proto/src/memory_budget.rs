@@ -4,6 +4,10 @@
 //! transfers ownership without releasing capacity; an Arc must own both the
 //! buffer and its reservation so eviction cannot uncharge a live reader.
 
+#[path = "ordinary_memory.rs"]
+mod ordinary;
+pub use ordinary::OrdinaryReservation;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

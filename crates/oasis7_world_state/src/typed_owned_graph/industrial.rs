@@ -68,3 +68,103 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         })
     }
 }
+
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Fund the canonical pending recycle receipt, retaining original stack order.
+    pub fn construct_tick_factory_recycle_receipt(
+        &mut self,
+        event: &crate::events::DomainEvent,
+        maximum: usize,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::FactoryRecycleReceiptV1>>
+    {
+        use crate::{events::DomainEvent, state::FactoryRecycleReceiptV1};
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, size_of::<DomainEvent>() as u64)?;
+            let DomainEvent::FactoryRecycled {
+                operator_agent_id,
+                factory_id,
+                recycle_ledger,
+                recovered,
+                durability_ppm,
+            } = event
+            else {
+                return Err(ControlPageError::Invalid("tick recycle receipt event"));
+            };
+            let parts = DomainEventParts::FactoryRecycled {
+                operator_agent_id,
+                factory_id,
+                recycle_ledger,
+                recovered,
+                durability_ppm: *durability_ppm,
+            };
+            let dynamic = parts.allocation(
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                0,
+            )?;
+            let fee = reserve(
+                ctx,
+                add(size_of::<FactoryRecycleReceiptV1>(), dynamic)?,
+                maximum,
+            )?;
+            Ok(fee.retain(FactoryRecycleReceiptV1 {
+                operator_agent_id: operator_agent_id.clone(),
+                factory_id: factory_id.clone(),
+                recycle_ledger: recycle_ledger.clone(),
+                recovered: recovered.clone(),
+                durability_ppm: *durability_ppm,
+            }))
+        })
+    }
+}
+
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Fund the exact pending job graph selected by ordinary recipe replay.
+    /// Market quotes update industry progress and are not part of this owner.
+    pub fn construct_tick_recipe_start_job<R>(
+        &mut self,
+        plan: &crate::state::industry_transition::recipe_start::RecipeStartPlan<'_, R>,
+        maximum: usize,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::RecipeJobState>> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let input = plan.request;
+            let no_quotes = Vec::new();
+            let parts = DomainEventParts::RecipeStarted {
+                emergency_power_obligation: None,
+                committed_recipe_origin: input.committed_recipe_origin,
+                job_id: input.job_id,
+                requester_agent_id: input.requester,
+                factory_id: input.factory_id,
+                recipe_id: input.recipe_id,
+                accepted_batches: input.accepted_batches,
+                consume: input.consume,
+                produce: input.produce,
+                byproducts: input.byproducts,
+                power_required: input.power_required,
+                power_owner_agent_id: Some(plan.payer),
+                duration_ticks: input.duration_ticks,
+                consume_ledger: input.consume_ledger,
+                output_ledger: input.output_ledger,
+                bottleneck_tags: TickTextList::Strings(input.bottleneck_tags),
+                market_quotes: &no_quotes,
+                logistics_route_ids: TickTextList::Strings(input.logistics_route_ids),
+                logistics_path_ids: TickTextList::Strings(input.logistics_path_ids),
+                ready_at: input.ready_at,
+            };
+            let dynamic = parts.allocation(
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                0,
+            )?;
+            let bytes = add(size_of::<crate::state::RecipeJobState>(), dynamic)?;
+            let fee = reserve(ctx, bytes, maximum)?;
+            Ok(fee.retain(input.pending(plan.payer, None)))
+        })
+    }
+}

@@ -1,0 +1,310 @@
+use super::*;
+use crate::agent_cell::AgentCell;
+use crate::world::{
+    World,
+    capability_authorization_command_stage::IndexedCommandControl,
+    paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work},
+};
+use crate::{RejectReason, WorldEventBody};
+use oasis7_agent_api::world_action::GeoPos;
+use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_world_state::{
+    agent_state::AgentState, world::governance_vote_transition::VoteReplayRead,
+};
+use std::cell::Cell;
+
+const VOTER: &str = "voter";
+const PROPOSAL: &str = "activity";
+const MAXIMUM: usize = 1 << 20;
+const POOL_SIZE: usize = 256 << 20;
+
+fn world(votes: &[(&str, u32)]) -> World {
+    let mut world = World::new();
+    world.state.agents.insert(
+        VOTER.into(),
+        AgentCell::new(AgentState::new(VOTER, GeoPos::new(0, 0, 0)), 0),
+    );
+    world
+        .state
+        .apply_domain_event(
+            &DomainEvent::GovernanceProposalOpened {
+                proposer_agent_id: VOTER.into(),
+                proposal_key: PROPOSAL.into(),
+                title: "activity vote".into(),
+                description: String::new(),
+                options: vec!["yes".into(), "no".into()],
+                voting_window_ticks: 12,
+                closes_at: 12,
+                quorum_weight: 1,
+                pass_threshold_bps: 5_000,
+            },
+            0,
+        )
+        .unwrap();
+
+    for &(option, weight) in votes {
+        world.submit_action(Action::CastGovernanceVote {
+            voter_agent_id: VOTER.into(),
+            proposal_key: format!("  {PROPOSAL}  "),
+            option: option.into(),
+            weight,
+        });
+    }
+    world
+}
+
+fn with_frame<C: FnMut() -> bool, T>(
+    world: World,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> T {
+    let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
+    let pages = pages(&memory);
+    let mut sink = pages.clone();
+    let owner = bootstrap(world, &pages);
+    let owner = {
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        owner
+            .bootstrap_effects(&mut sink, &mut ctx)
+            .map_err(|(_, error)| error)
+            .unwrap()
+    };
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let control =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+    let mut frame = TickFrame::begin(&owner, &control).unwrap();
+    run(&mut frame, &memory)
+}
+
+#[test]
+fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
+    let world = world(&[(" yes ", 3), ("yes", 7), ("no", 4)]);
+    let original_votes = world.state.governance_votes.clone();
+    let mut hot = world.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            hot.state.time = frame.clock.time();
+            for _ in 0..3 {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let expected = hot.action_to_event(&front.original).unwrap();
+                let before = memory.used();
+                let discarded = frame
+                    .contribute_gameplay_vote(&front, None, MAXIMUM, |body, _| {
+                        assert_eq!(expected, WorldEventBody::Domain(body.value().clone()));
+                        Ok(false)
+                    })
+                    .unwrap();
+                assert!(discarded.is_none());
+                assert_eq!(memory.used(), before);
+
+                let event = frame
+                    .contribute_gameplay_vote(&front, None, MAXIMUM, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
+                hot.state
+                    .apply_domain_event(event.value(), hot.state.time)
+                    .unwrap();
+
+                frame
+                    .contribute(|ctx| {
+                        let latest = VoteRead {
+                            agents: &frame.agents,
+                            votes: &frame.gameplay_votes,
+                            proposal: None,
+                        };
+                        let mut read = ReplayRead {
+                            latest: &latest,
+                            ctx,
+                        };
+                        let hot_row = &hot.state.governance_votes[PROPOSAL];
+                        assert_eq!(
+                            read.ballot(PROPOSAL, VOTER)?,
+                            hot_row.votes_by_agent.get(VOTER)
+                        );
+                        assert_eq!(read.total_weight(PROPOSAL)?, hot_row.total_weight);
+                        for option in ["no", "yes"] {
+                            assert_eq!(
+                                read.tally(PROPOSAL, option)?,
+                                hot_row.tallies.get(option).copied()
+                            );
+                        }
+                        assert_eq!(
+                            frame.agents.read(VOTER, read.ctx)?.unwrap().last_active(),
+                            hot.state.agents[VOTER].last_active
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            let row = &frame.gameplay_votes.rows[PROPOSAL];
+            assert_eq!(row.tallies["no"].value, Some(4));
+            assert_eq!(row.tallies["yes"].value, None);
+            assert_eq!(row.updated_at, frame.clock.time());
+            assert_eq!(frame.gameplay_votes.base.governance_votes, original_votes);
+        },
+    );
+}
+
+#[test]
+fn gameplay_vote_reads_latest_proposal_and_rejects_before_weight() {
+    let world = world(&[("unknown option", 0)]);
+    let mut closed = world.state.governance_proposals[PROPOSAL].clone();
+    closed.status = crate::GovernanceProposalStatus::Passed;
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let outside_frame = MemoryBudget::new(MAXIMUM, 0).unwrap();
+            let evidence = |pool: &MemoryBudget| {
+                pool.reserve(
+                    size_of::<GameplayProposalEvidence<'_>>(),
+                    MemoryClass::Ordinary,
+                )
+                .unwrap()
+                .retain(GameplayProposalEvidence {
+                    outer_key: PROPOSAL,
+                    proposal: &closed,
+                })
+            };
+            let hint = evidence(memory);
+            let event = frame
+                .contribute_gameplay_vote(&front, Some(hint), MAXIMUM, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(
+                matches!(event.value(), DomainEvent::ActionRejected { reason: RejectReason::RuleDenied { notes }, .. } if notes == &["governance proposal is not open: activity"])
+            );
+            assert!(frame.gameplay_votes.rows.is_empty());
+
+            let foreign = evidence(&outside_frame);
+            assert!(
+                frame
+                    .contribute_gameplay_vote(&front, Some(foreign), MAXIMUM, |_, _| panic!(
+                        "foreign proposal cannot reach the event gate"
+                    ),)
+                    .is_err()
+            );
+            assert_eq!(outside_frame.used(), 0);
+            assert!(frame.gameplay_votes.rows.is_empty());
+        },
+    );
+}
+
+#[test]
+fn gameplay_vote_child_refunds_exact_capacity_and_final_cancellation() {
+    let run = |available: Option<usize>| {
+        with_frame(
+            world(&[("yes", 3)]),
+            || false,
+            |frame, memory| {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let filler = available.map(|left| {
+                    memory
+                        .reserve(POOL_SIZE - memory.used() - left, MemoryClass::Ordinary)
+                        .unwrap()
+                });
+                let before = memory.used();
+                let mut peak = 0;
+                let result = frame.contribute_gameplay_vote(&front, None, MAXIMUM, |event, ctx| {
+                    assert!(matches!(
+                        event.value(),
+                        DomainEvent::GovernanceVoteCast { .. }
+                    ));
+                    peak = ctx.memory_budget().used() - before;
+                    Ok(false)
+                });
+                assert_eq!(memory.used(), before);
+                assert!(frame.gameplay_votes.rows.is_empty());
+                drop(filler);
+                (result.is_ok(), peak)
+            },
+        )
+    };
+    let (ok, peak) = run(None);
+    assert!(ok && peak > 1);
+    assert_eq!(run(Some(peak)), (true, peak));
+    assert_eq!(run(Some(peak - 1)), (false, 0));
+
+    let cancelled = Cell::new(false);
+    with_frame(
+        world(&[("yes", 3)]),
+        || cancelled.get(),
+        |frame, memory| {
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let before = memory.used();
+            let result = frame.contribute_gameplay_vote(&front, None, MAXIMUM, |_, _| {
+                cancelled.set(true);
+                Ok(true)
+            });
+            assert!(result.is_err());
+            assert_eq!(memory.used(), before);
+            assert!(frame.gameplay_votes.rows.is_empty());
+            assert_eq!(frame.gameplay_votes.base.agents[VOTER].last_active, 0);
+        },
+    );
+}
+
+#[test]
+fn gameplay_vote_uses_one_latest_new_proposal_for_admission_and_replay() {
+    let mut world = world(&[("yes", 3)]);
+    let newly_opened = world.state.governance_proposals.remove(PROPOSAL).unwrap();
+    let initialized_votes = world.state.governance_votes.remove(PROPOSAL).unwrap();
+    assert!(initialized_votes.votes_by_agent.is_empty());
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let proposal = memory
+                .reserve(
+                    size_of::<GameplayProposalEvidence<'_>>(),
+                    MemoryClass::Ordinary,
+                )
+                .unwrap()
+                .retain(GameplayProposalEvidence {
+                    outer_key: PROPOSAL,
+                    proposal: &newly_opened,
+                });
+            let event = frame
+                .contribute_gameplay_vote(&front, Some(proposal), MAXIMUM, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(event.value(), DomainEvent::GovernanceVoteCast {
+            proposal_key, weight: 3, ..
+        } if proposal_key == PROPOSAL));
+            assert_eq!(frame.gameplay_votes.rows[PROPOSAL].total_weight, 3);
+            assert!(frame.gameplay_votes.base.governance_proposals.is_empty());
+            assert!(frame.gameplay_votes.base.governance_votes.is_empty());
+        },
+    );
+}
