@@ -15,6 +15,7 @@ struct RecoverySource<'a> {
     scope: WalScope,
     initial_ledger: [u8; 32],
     memory: Option<&'a MemoryBudget>,
+    adopt_complete_suffix: bool,
 }
 
 impl AnchoredWriter {
@@ -53,6 +54,7 @@ impl AnchoredWriter {
                 scope,
                 initial_ledger,
                 memory: None,
+                adopt_complete_suffix: true,
             },
             work,
             fence,
@@ -80,6 +82,7 @@ impl AnchoredWriter {
                 scope,
                 initial_ledger,
                 memory: Some(memory),
+                adopt_complete_suffix: true,
             },
             work,
             fence,
@@ -89,7 +92,9 @@ impl AnchoredWriter {
     }
 
     /// Rebuild a private host ledger from the actual native scope and linked
-    /// originals. Return the final guarded ledger only with the recovered writer.
+    /// committed originals. Complete frames above the durable guard require
+    /// Runtime replay before adoption. Incomplete/zero-tail repair still uses
+    /// the native rules and does not advance the acknowledged guard.
     // dark: #8601
     pub fn recover_genesis_paid_linked(
         directory: &Path,
@@ -113,6 +118,7 @@ impl AnchoredWriter {
                 scope,
                 initial_ledger,
                 memory: Some(memory),
+                adopt_complete_suffix: false,
             },
             work,
             fence,
@@ -135,6 +141,7 @@ impl AnchoredWriter {
             scope,
             initial_ledger,
             memory,
+            adopt_complete_suffix,
         } = input;
         supported()?;
         super::local_files::validate_path(directory)?;
@@ -204,6 +211,11 @@ impl AnchoredWriter {
                                 .is_some_and(|epoch| frame.epoch > epoch)
                         {
                             return Err(invalid());
+                        }
+                        if !adopt_complete_suffix && frame.tick > guard.tick {
+                            return Err(io::Error::other(
+                                "anchored WAL complete suffix requires Runtime replay",
+                            ));
                         }
                         let ledger = apply(scope.wire, latest.ledger, frame)?;
                         let next = Guard {

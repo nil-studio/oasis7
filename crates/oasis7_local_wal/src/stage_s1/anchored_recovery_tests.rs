@@ -74,6 +74,61 @@ fn linked_recovery_lends_the_native_scope_and_exact_predecessors_after_fence_adm
     assert_eq!(memory.used(), 0);
 }
 
+#[test]
+fn linked_recovery_never_adopts_a_complete_frame_above_the_guard() {
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let first = frame(1);
+    let second = frame(2);
+    writer
+        .commit(&first, ledger(&first).unwrap(), WalFence::Local(&f.lock))
+        .unwrap();
+    drop(writer);
+    let segment = segment_path(&f.path(), 1);
+    let mut file = fs::OpenOptions::new().append(true).open(&segment).unwrap();
+    file.write_all(&second.encode().unwrap()).unwrap();
+    file.sync_data().unwrap();
+    drop(file);
+    let before = fs::read(&segment).unwrap();
+    let memory = MemoryBudget::new(1024, 512).unwrap();
+    let mut visited = 0;
+    let Err(error) = AnchoredWriter::recover_genesis_paid_linked(
+        &f.path(),
+        f.scope,
+        [1; 32],
+        &memory,
+        &mut work(),
+        WalFence::Local(&f.lock),
+        |_, _, observed| {
+            assert_eq!(observed, &first);
+            visited += 1;
+            ledger(observed)
+        },
+    ) else {
+        panic!("only Runtime replay can adopt the pending complete frame");
+    };
+    assert_eq!(
+        error.to_string(),
+        "anchored WAL complete suffix requires Runtime replay"
+    );
+    assert_eq!(visited, 1);
+    assert_eq!(fs::read(&segment).unwrap(), before);
+    assert_eq!(memory.used(), 0);
+
+    let writer = AnchoredWriter::recover_genesis_paid(
+        &f.path(),
+        f.scope,
+        [1; 32],
+        &memory,
+        &mut work(),
+        WalFence::Local(&f.lock),
+        ledger,
+    )
+    .unwrap();
+    assert_eq!(writer.last_tick(), 2);
+    assert_ne!(fs::read(&segment).unwrap(), before);
+}
+
 fn ledger(frame: &WalFrame) -> io::Result<[u8; 32]> {
     Ok([frame.tick as u8; 32])
 }
