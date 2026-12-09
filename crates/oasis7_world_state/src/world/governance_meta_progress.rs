@@ -327,7 +327,7 @@ mod tests {
             max_map_keys: 1 << 16,
             max_key_bytes: 1 << 16,
         };
-        let mut ctx = ControlPageContext::new(&pool, &mut quota, work, CAP, || false).unwrap();
+        let mut ctx = ControlPageContext::new(&pool, &mut quota, work, 1 << 20, || false).unwrap();
         let mut paid: Option<OwnedMetaProgress> = None;
         for (now, points) in [(2, 51), (3, i64::MAX), (4, i64::MIN)] {
             let event = DomainEvent::MetaProgressGranted {
