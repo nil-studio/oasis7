@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -84,6 +85,129 @@ class ShadowParityError(RuntimeError):
     """Raised when a real oasis7-ci shadow parity or bidirectional admission check fails."""
 
 
+def _is_safe_rel_path(rel_path: Any) -> bool:
+    if not isinstance(rel_path, str) or not rel_path:
+        return False
+    if rel_path.startswith("/") or "\\" in rel_path or "\x00" in rel_path:
+        return False
+    parts = rel_path.split("/")
+    return not any(part in ("", ".", "..") for part in parts)
+
+
+def _has_symlink_component(base_dir: Path, rel_path: str) -> bool:
+    current = base_dir
+    if current.is_symlink():
+        return True
+    for part in rel_path.split("/"):
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _ensure_non_symlink_dir(path: Path | str, label: str) -> Path:
+    raw = Path(path)
+    if raw.is_symlink():
+        raise ShadowParityError(f"{label} must not be a symlink: {raw}")
+    try:
+        st = raw.lstat()
+    except OSError as exc:
+        raise ShadowParityError(f"{label} is missing or unreadable ({raw}): {exc}") from exc
+    if not stat.S_ISDIR(st.st_mode):
+        raise ShadowParityError(f"{label} must be a regular non-symlink directory: {raw}")
+    return raw.resolve()
+
+
+def _ensure_regular_non_symlink_file(path: Path | str, label: str) -> Path:
+    raw = Path(path)
+    if raw.is_symlink():
+        raise ShadowParityError(f"{label} must not be a symlink: {raw}")
+    try:
+        st = raw.lstat()
+    except OSError as exc:
+        raise ShadowParityError(f"{label} is missing or unreadable ({raw}): {exc}") from exc
+    if not stat.S_ISREG(st.st_mode):
+        raise ShadowParityError(f"{label} must be a regular non-symlink file: {raw}")
+    return raw.resolve()
+
+
+def _ensure_repo_rel_dir(repo_root: Path, rel_path: str, label: str) -> Path:
+    if repo_root.is_symlink():
+        raise ShadowParityError(f"repo_root must not be a symlink: {repo_root}")
+    if not _is_safe_rel_path(rel_path):
+        raise ShadowParityError(f"{label} is not a safe relative path: {rel_path!r}")
+    if _has_symlink_component(repo_root, rel_path):
+        raise ShadowParityError(f"{label} contains symlink component under repo_root: {rel_path}")
+    resolved = _ensure_non_symlink_dir(repo_root / rel_path, label)
+    if not resolved.is_relative_to(repo_root.resolve()):
+        raise ShadowParityError(f"{label} escapes repo_root: {rel_path}")
+    return resolved
+
+
+def _ensure_repo_rel_file(repo_root: Path, rel_path: str, label: str) -> Path:
+    if repo_root.is_symlink():
+        raise ShadowParityError(f"repo_root must not be a symlink: {repo_root}")
+    if not _is_safe_rel_path(rel_path):
+        raise ShadowParityError(f"{label} is not a safe relative path: {rel_path!r}")
+    if _has_symlink_component(repo_root, rel_path):
+        raise ShadowParityError(f"{label} contains symlink component under repo_root: {rel_path}")
+    resolved = _ensure_regular_non_symlink_file(repo_root / rel_path, label)
+    if not resolved.is_relative_to(repo_root.resolve()):
+        raise ShadowParityError(f"{label} escapes repo_root: {rel_path}")
+    return resolved
+
+
+def _ensure_non_symlink_tree(
+    tree_dir: Path,
+    label: str,
+    *,
+    skip_top_names: frozenset[str] = frozenset(),
+) -> None:
+    _ensure_non_symlink_dir(tree_dir, label)
+    for dirpath, dirnames, filenames in os.walk(tree_dir, followlinks=False):
+        cur_dir = Path(dirpath)
+        rel_dir = cur_dir.relative_to(tree_dir)
+        if rel_dir == Path(".") and skip_top_names:
+            for skipped in sorted(skip_top_names):
+                if (cur_dir / skipped).is_symlink():
+                    raise ShadowParityError(f"symlink entry forbidden in {label}: {skipped}")
+            dirnames[:] = [d for d in dirnames if d not in skip_top_names]
+            filenames = [f for f in filenames if f not in skip_top_names]
+        for dname in sorted(dirnames):
+            dpath = cur_dir / dname
+            rel = (rel_dir / dname).as_posix() if rel_dir != Path(".") else dname
+            if dpath.is_symlink():
+                raise ShadowParityError(f"symlink directory forbidden in {label}: {rel}")
+        for fname in sorted(filenames):
+            fpath = cur_dir / fname
+            rel = (rel_dir / fname).as_posix() if rel_dir != Path(".") else fname
+            if fpath.is_symlink():
+                raise ShadowParityError(f"symlink file forbidden in {label}: {rel}")
+            try:
+                fst = fpath.lstat()
+            except OSError as exc:
+                raise ShadowParityError(f"unreadable file in {label} ({rel}): {exc}") from exc
+            if not stat.S_ISREG(fst.st_mode):
+                raise ShadowParityError(f"non-regular file forbidden in {label}: {rel}")
+
+
+def _validate_work_dir(work_dir: Path | str) -> Path:
+    raw = Path(work_dir)
+    if raw.is_symlink():
+        raise ShadowParityError(f"work_dir must not be a symlink: {raw}")
+    cur = raw
+    while not cur.exists() and cur != cur.parent:
+        if cur.is_symlink():
+            raise ShadowParityError(f"work_dir path component must not be a symlink: {cur}")
+        cur = cur.parent
+    if cur.is_symlink():
+        raise ShadowParityError(f"work_dir ancestor must not be a symlink: {cur}")
+    if cur.exists() and not stat.S_ISDIR(cur.lstat().st_mode):
+        raise ShadowParityError(f"work_dir ancestor is not a directory: {cur}")
+    raw.mkdir(parents=True, exist_ok=True)
+    return _ensure_non_symlink_dir(raw, "work_dir")
+
+
 def _toml_quote(text: str) -> str:
     escaped = (
         text.replace("\\", "\\\\")
@@ -124,6 +248,11 @@ def _run_binary_cmd(
 
 def _stage_clean_tool_source_if_needed(tool_src: Path, scratch_dir: Path) -> Path:
     """Exclude local target/ or .git/ directories if present without mutating tool_src."""
+    _ensure_non_symlink_tree(
+        tool_src,
+        "tools/oasis7-ci",
+        skip_top_names=frozenset({"target", ".git"}),
+    )
     if not (tool_src / "target").exists() and not (tool_src / ".git").exists():
         return tool_src
     staged = scratch_dir / "clean_tool_source"
@@ -135,9 +264,10 @@ def _stage_clean_tool_source_if_needed(tool_src: Path, scratch_dir: Path) -> Pat
         if entry.is_symlink():
             raise ShadowParityError(f"symlink forbidden inside tools/oasis7-ci: {entry}")
         if entry.is_dir():
-            shutil.copytree(entry, dst, symlinks=False)
+            shutil.copytree(entry, dst, symlinks=True)
         else:
-            shutil.copy2(entry, dst)
+            shutil.copy2(entry, dst, follow_symlinks=False)
+    _ensure_non_symlink_tree(staged, "staged tools/oasis7-ci")
     return staged
 
 
@@ -161,13 +291,8 @@ def bootstrap_real_oasis7_ci(
     max_bootstrap_seconds: float | None = None,
 ) -> tuple[Path, Path, dict[str, Any], dict[str, Any]]:
     """Package real `<repo_root>/tools/oasis7-ci` and cold-bootstrap from an empty CARGO_HOME."""
-    root = Path(repo_root).resolve()
-    if root.is_symlink() or not root.is_dir():
-        raise ShadowParityError(f"repo_root must be a regular non-symlink directory: {root}")
-
-    tool_src = root / "tools" / "oasis7-ci"
-    if tool_src.is_symlink() or not tool_src.is_dir():
-        raise ShadowParityError(f"missing standalone Rust engine workspace: {tool_src}")
+    root = _ensure_non_symlink_dir(repo_root, "repo_root")
+    tool_src = _ensure_repo_rel_dir(root, "tools/oasis7-ci", "tools/oasis7-ci")
 
     host_cores = max(1, int(os.cpu_count() or 1))
     base_budget_s = (
@@ -185,94 +310,100 @@ def bootstrap_real_oasis7_ci(
     had_tool_target = (tool_src / "target").exists()
 
     if work_dir is None:
+        owns_base_dir = True
         base_dir = Path(tempfile.mkdtemp(prefix="oasis7-ci-shadow-boot-"))
         atexit.register(shutil.rmtree, base_dir, True)
     else:
-        base_dir = Path(work_dir)
-        base_dir.mkdir(parents=True, exist_ok=True)
+        owns_base_dir = False
+        base_dir = _validate_work_dir(work_dir)
 
-    bundle_dir = base_dir / "third_party" / "oasis7-ci"
-    pack_cargo_home = base_dir / "pack_empty_cargo_home"
-    pack_cargo_home.mkdir(parents=True, exist_ok=True)
+    try:
+        bundle_dir = base_dir / "third_party" / "oasis7-ci"
+        pack_cargo_home = base_dir / "pack_empty_cargo_home"
+        pack_cargo_home.mkdir(parents=True, exist_ok=True)
 
-    effective_src = _stage_clean_tool_source_if_needed(tool_src, base_dir)
-    t_pack = time.monotonic()
-    manifest_dict = package_frozen_rust_bundle(
-        effective_src,
-        bundle_dir,
-        ci_version=ci_version,
-        measure_host_binary=True,
-        cargo_home=pack_cargo_home,
-        overwrite=True,
-    )
-    pack_elapsed_s = time.monotonic() - t_pack
-    verified_manifest = verify_frozen_rust_bundle(bundle_dir)
-    if verified_manifest != manifest_dict:
-        raise ShadowParityError("frozen bundle verification returned mismatched manifest")
-
-    cold_cargo_home = base_dir / "cold_empty_cargo_home"
-    if cold_cargo_home.exists():
-        shutil.rmtree(cold_cargo_home)
-    cold_cargo_home.mkdir(parents=True, exist_ok=False)
-    if list(cold_cargo_home.iterdir()):
-        raise ShadowParityError(f"cold_empty_cargo_home is not empty: {cold_cargo_home}")
-
-    cache_root = base_dir / "binary_cache"
-    if cache_root.exists():
-        shutil.rmtree(cache_root)
-
-    resolution = resolve_or_bootstrap_binary(
-        bundle_dir,
-        cache_root=cache_root,
-        cargo_home=cold_cargo_home,
-        max_bootstrap_seconds=effective_budget_s,
-        verify_manifest_bin_sha=True,
-    )
-    if resolution.cache_hit or resolution.resolution_source != "cold_bootstrap":
-        raise ShadowParityError(
-            f"expected cold_bootstrap resolution from empty cache, got {resolution.resolution_source!r}"
+        effective_src = _stage_clean_tool_source_if_needed(tool_src, base_dir)
+        t_pack = time.monotonic()
+        manifest_dict = package_frozen_rust_bundle(
+            effective_src,
+            bundle_dir,
+            ci_version=ci_version,
+            measure_host_binary=True,
+            cargo_home=pack_cargo_home,
+            overwrite=True,
         )
-    normalized_4core_s = resolution.bootstrap_elapsed_seconds * (min(host_cores, 4) / 4.0)
-    if resolution.bootstrap_elapsed_seconds > effective_budget_s or normalized_4core_s > base_budget_s:
-        raise ShadowParityError(
-            f"cold bootstrap exceeded budget ({resolution.bootstrap_elapsed_seconds:.3f}s wall / "
-            f"{normalized_4core_s:.3f}s 4-core-eq > {base_budget_s:.3f}s)"
+        pack_elapsed_s = time.monotonic() - t_pack
+        verified_manifest = verify_frozen_rust_bundle(bundle_dir)
+        if verified_manifest != manifest_dict:
+            raise ShadowParityError("frozen bundle verification returned mismatched manifest")
+
+        cold_cargo_home = base_dir / "cold_empty_cargo_home"
+        if cold_cargo_home.exists():
+            shutil.rmtree(cold_cargo_home)
+        cold_cargo_home.mkdir(parents=True, exist_ok=False)
+        if list(cold_cargo_home.iterdir()):
+            raise ShadowParityError(f"cold_empty_cargo_home is not empty: {cold_cargo_home}")
+
+        cache_root = base_dir / "binary_cache"
+        if cache_root.exists():
+            shutil.rmtree(cache_root)
+
+        resolution = resolve_or_bootstrap_binary(
+            bundle_dir,
+            cache_root=cache_root,
+            cargo_home=cold_cargo_home,
+            max_bootstrap_seconds=effective_budget_s,
+            verify_manifest_bin_sha=True,
         )
+        if resolution.cache_hit or resolution.resolution_source != "cold_bootstrap":
+            raise ShadowParityError(
+                f"expected cold_bootstrap resolution from empty cache, got {resolution.resolution_source!r}"
+            )
+        normalized_4core_s = resolution.bootstrap_elapsed_seconds * (min(host_cores, 4) / 4.0)
+        if resolution.bootstrap_elapsed_seconds > effective_budget_s or normalized_4core_s > base_budget_s:
+            raise ShadowParityError(
+                f"cold bootstrap exceeded budget ({resolution.bootstrap_elapsed_seconds:.3f}s wall / "
+                f"{normalized_4core_s:.3f}s 4-core-eq > {base_budget_s:.3f}s)"
+            )
 
-    root_target_untouched = ((root / "target").exists() == had_root_target) and (
-        (tool_src / "target").exists() == had_tool_target
-    )
-    if not root_target_untouched:
-        raise ShadowParityError("bootstrap_real_oasis7_ci unexpectedly created target/ in repo_root")
-
-    ver_proc = _run_binary_cmd(resolution.binary_path, ["--version"])
-    version_line = ver_proc.stdout.strip()
-    expected_version_line = f"oasis7-ci {ci_version}"
-    if version_line != expected_version_line:
-        raise ShadowParityError(
-            f"unexpected oasis7-ci --version output: expected {expected_version_line!r}, got {version_line!r}"
+        root_target_untouched = ((root / "target").exists() == had_root_target) and (
+            (tool_src / "target").exists() == had_tool_target
         )
+        if not root_target_untouched:
+            raise ShadowParityError("bootstrap_real_oasis7_ci unexpectedly created target/ in repo_root")
 
-    metrics: dict[str, Any] = {
-        **resolution.to_dict(),
-        "base_4core_budget_seconds": base_budget_s,
-        "bundle_dir": str(bundle_dir),
-        "cache_root": str(cache_root),
-        "effective_max_bootstrap_seconds": effective_budget_s,
-        "empty_cargo_home_verified": True,
-        "host_cpu_count": host_cores,
-        "locked_offline": True,
-        "max_bootstrap_seconds": effective_budget_s,
-        "normalized_4core_bootstrap_seconds": round(normalized_4core_s, 6),
-        "package_elapsed_seconds": round(pack_elapsed_s, 6),
-        "root_target_untouched": root_target_untouched,
-        "version_output": version_line,
-        "within_budget": (
-            resolution.bootstrap_elapsed_seconds <= effective_budget_s
-            and normalized_4core_s <= base_budget_s
-        ),
-    }
-    return bundle_dir, resolution.binary_path, manifest_dict, metrics
+        ver_proc = _run_binary_cmd(resolution.binary_path, ["--version"])
+        version_line = ver_proc.stdout.strip()
+        expected_version_line = f"oasis7-ci {ci_version}"
+        if version_line != expected_version_line:
+            raise ShadowParityError(
+                f"unexpected oasis7-ci --version output: expected {expected_version_line!r}, got {version_line!r}"
+            )
+
+        metrics: dict[str, Any] = {
+            **resolution.to_dict(),
+            "base_4core_budget_seconds": base_budget_s,
+            "bundle_dir": str(bundle_dir),
+            "cache_root": str(cache_root),
+            "effective_max_bootstrap_seconds": effective_budget_s,
+            "empty_cargo_home_verified": True,
+            "host_cpu_count": host_cores,
+            "locked_offline": True,
+            "max_bootstrap_seconds": effective_budget_s,
+            "normalized_4core_bootstrap_seconds": round(normalized_4core_s, 6),
+            "package_elapsed_seconds": round(pack_elapsed_s, 6),
+            "root_target_untouched": root_target_untouched,
+            "version_output": version_line,
+            "within_budget": (
+                resolution.bootstrap_elapsed_seconds <= effective_budget_s
+                and normalized_4core_s <= base_budget_s
+            ),
+        }
+        return bundle_dir, resolution.binary_path, manifest_dict, metrics
+    except Exception:
+        if owns_base_dir:
+            shutil.rmtree(base_dir, ignore_errors=True)
+        raise
 
 
 def build_canonical_shadow_policy_toml(
@@ -495,8 +626,8 @@ def build_live_shadow_workspace_capabilities(
     default_required_lanes: Sequence[str] = _DEFAULT_REQUIRED_LANES,
 ) -> dict[str, Any]:
     """Dynamically extract shadow legacy_capabilities.toml & baseline_graph.toml from live Cargo.toml."""
-    root = Path(repo_root).resolve()
-    root_manifest_path = root / "Cargo.toml"
+    root = _ensure_non_symlink_dir(repo_root, "repo_root")
+    root_manifest_path = _ensure_repo_rel_file(root, "Cargo.toml", "Cargo.toml")
     root_toml = tomllib.loads(root_manifest_path.read_text(encoding="utf-8"))
     ws_tbl = root_toml.get("workspace")
     if not isinstance(ws_tbl, Mapping):
@@ -518,7 +649,16 @@ def build_live_shadow_workspace_capabilities(
     migrated_specs: dict[str, Mapping[str, Any]] = {}
 
     for rel_member in members:
-        m_path = root / rel_member / "Cargo.toml"
+        if not _is_safe_rel_path(rel_member):
+            raise ShadowParityError(
+                f"unsafe [workspace].members path in {root_manifest_path}: {rel_member!r}"
+            )
+        _ensure_repo_rel_dir(root, rel_member, f"workspace member {rel_member}")
+        m_path = _ensure_repo_rel_file(
+            root,
+            f"{rel_member}/Cargo.toml",
+            f"workspace member manifest {rel_member}/Cargo.toml",
+        )
         m_toml = tomllib.loads(m_path.read_text(encoding="utf-8"))
         pkg_tbl = m_toml.get("package")
         if not isinstance(pkg_tbl, Mapping) or not isinstance(pkg_tbl.get("name"), str):
@@ -958,6 +1098,7 @@ def _handle_replay_stdin_adapter(mode: str, binary_path: Path | None) -> int:
 
     if binary_path is None:
         raise ShadowParityError("--binary-path is required for rust replay stdin adapter")
+    bin_path = _ensure_regular_non_symlink_file(binary_path, "oasis7-ci binary")
 
     is_candidate_preview = mode == "rust-candidate"
     sample_stub = {
@@ -975,7 +1116,7 @@ def _handle_replay_stdin_adapter(mode: str, binary_path: Path | None) -> int:
     with tempfile.TemporaryDirectory(prefix="oasis7-ci-replay-req-") as tmp_str:
         req_path = Path(tmp_str) / "plan_request.toml"
         req_path.write_text(req_toml, encoding="utf-8")
-        proc = _run_binary_cmd(binary_path, ["plan", "--input", str(req_path), "--json"], expect_zero=False)
+        proc = _run_binary_cmd(bin_path, ["plan", "--input", str(req_path), "--json"], expect_zero=False)
         sys.stdout.write(proc.stdout)
         return 0 if (proc.returncode == 0 or '"rejected": true' in proc.stdout) else proc.returncode
 
@@ -985,9 +1126,13 @@ def run_curated_corpus_r4_shadow_diff(
     binary_path: Path | str,
 ) -> dict[str, Any]:
     """Run real `oasis7-ci plan` against `curated_corpus.json` in dark & candidate-preview modes."""
-    root = Path(repo_root).resolve()
-    bin_path = Path(binary_path).resolve()
-    corpus_path = root / "scripts" / "governance" / "ci_replay" / "curated_corpus.json"
+    root = _ensure_non_symlink_dir(repo_root, "repo_root")
+    bin_path = _ensure_regular_non_symlink_file(binary_path, "oasis7-ci binary")
+    corpus_path = _ensure_repo_rel_file(
+        root,
+        "scripts/governance/ci_replay/curated_corpus.json",
+        "scripts/governance/ci_replay/curated_corpus.json",
+    )
     corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
     all_samples = list(corpus.get("samples") or ())
     complete_samples = [
@@ -1335,7 +1480,14 @@ def run_shadow_parity_suite(
     prebootstrapped: tuple[Path, Path, dict[str, Any], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Execute full 10-subcommand real-engine shadow parity & live repository audit."""
-    root = Path(repo_root).resolve()
+    root = _ensure_non_symlink_dir(repo_root, "repo_root")
+    _ensure_repo_rel_dir(root, "tools/oasis7-ci", "tools/oasis7-ci")
+    _ensure_repo_rel_file(root, "Cargo.toml", "Cargo.toml")
+    _ensure_repo_rel_file(
+        root,
+        "scripts/governance/ci_replay/curated_corpus.json",
+        "scripts/governance/ci_replay/curated_corpus.json",
+    )
     had_root_target = (root / "target").exists()
     had_tool_target = (root / "tools" / "oasis7-ci" / "target").exists()
 
@@ -1347,7 +1499,10 @@ def run_shadow_parity_suite(
                 work_dir=tmp_dir / "boot",
             )
         else:
-            bundle_dir, binary_path, manifest_dict, boot_metrics = prebootstrapped
+            raw_bundle_dir, raw_binary_path, manifest_dict, boot_metrics = prebootstrapped
+            bundle_dir = _ensure_non_symlink_dir(raw_bundle_dir, "frozen bundle_dir")
+            _ensure_non_symlink_tree(bundle_dir, "frozen bundle_dir")
+            binary_path = _ensure_regular_non_symlink_file(raw_binary_path, "oasis7-ci binary")
 
         # 2a) r1-audit against live Oasis7 repository
         r1_proc = _run_binary_cmd(binary_path, ["r1-audit", "--repo-root", str(root), "--json"])
@@ -1680,7 +1835,8 @@ def run_real_engine_bidirectional_admission_drill(
     cost_baseline_report: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run Steps A-D `Python v0.x -> Rust oasis7-ci` upgrade and 1-commit `git revert` rollback drill."""
-    root = Path(repo_root).resolve()
+    root = _ensure_non_symlink_dir(repo_root, "repo_root")
+    _ensure_repo_rel_dir(root, "tools/oasis7-ci", "tools/oasis7-ci")
 
     with tempfile.TemporaryDirectory(prefix="oasis7-ci-bidir-drill-") as tmp_str:
         tmp_dir = Path(tmp_str)
@@ -1690,7 +1846,10 @@ def run_real_engine_bidirectional_admission_drill(
                 work_dir=tmp_dir / "boot",
             )
         else:
-            bundle_dir, binary_path, manifest_dict, boot_metrics = prebootstrapped
+            raw_bundle_dir, raw_binary_path, manifest_dict, boot_metrics = prebootstrapped
+            bundle_dir = _ensure_non_symlink_dir(raw_bundle_dir, "frozen bundle_dir")
+            _ensure_non_symlink_tree(bundle_dir, "frozen bundle_dir")
+            binary_path = _ensure_regular_non_symlink_file(raw_binary_path, "oasis7-ci binary")
 
         if replay_audit_report is None:
             replay_audit_report = run_curated_corpus_r4_shadow_diff(root, binary_path)["dark_default_audit"]
@@ -1706,14 +1865,24 @@ def run_real_engine_bidirectional_admission_drill(
 
         # 1. Seed Commit 1: Real Python v0.x baseline control scripts + live baseline workflows
         for rel_path in resolve_v0_control_paths(root):
-            src_file = root / rel_path
+            src_file = _ensure_repo_rel_file(root, rel_path, f"v0 control path {rel_path}")
             dst_file = shadow_repo / rel_path
             dst_file.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src_file, dst_file)
+            shutil.copy2(src_file, dst_file, follow_symlinks=False)
 
         (shadow_repo / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
-        v0_rust_yml = (root / ".github" / "workflows" / "rust.yml").read_text(encoding="utf-8")
-        v0_rust_full_yml = (root / ".github" / "workflows" / "rust-full.yml").read_text(encoding="utf-8")
+        v0_rust_path = _ensure_repo_rel_file(
+            root,
+            ".github/workflows/rust.yml",
+            ".github/workflows/rust.yml",
+        )
+        v0_rust_full_path = _ensure_repo_rel_file(
+            root,
+            ".github/workflows/rust-full.yml",
+            ".github/workflows/rust-full.yml",
+        )
+        v0_rust_yml = v0_rust_path.read_text(encoding="utf-8")
+        v0_rust_full_yml = v0_rust_full_path.read_text(encoding="utf-8")
         (shadow_repo / ".github" / "workflows" / "rust.yml").write_text(v0_rust_yml, encoding="utf-8")
         (shadow_repo / ".github" / "workflows" / "rust-full.yml").write_text(
             v0_rust_full_yml,
@@ -1754,8 +1923,9 @@ def run_real_engine_bidirectional_admission_drill(
         baseline_commit_sha = _git(shadow_repo, "rev-parse", "HEAD")
 
         # 2. Commit 2: Upgrade Candidate (`carrier_kind = "rust-cli-v1"`, `ci_version = "0.1.0"`)
+        _ensure_non_symlink_tree(bundle_dir, "frozen bundle_dir")
         shutil.rmtree(shadow_repo / "third_party" / "oasis7-ci")
-        shutil.copytree(bundle_dir, shadow_repo / "third_party" / "oasis7-ci", symlinks=False)
+        shutil.copytree(bundle_dir, shadow_repo / "third_party" / "oasis7-ci", symlinks=True)
         (shadow_repo / "ci" / "policy.toml").write_text(
             build_canonical_shadow_policy_toml(
                 ci_version=CANONICAL_CI_VERSION,
@@ -1828,7 +1998,11 @@ def run_real_engine_bidirectional_admission_drill(
         _git(shadow_repo, "revert", "--no-edit", "HEAD")
         rollback_commit_sha = _git(shadow_repo, "rev-parse", "HEAD")
 
-        corpus_path = root / "scripts" / "governance" / "ci_replay" / "curated_corpus.json"
+        corpus_path = _ensure_repo_rel_file(
+            root,
+            "scripts/governance/ci_replay/curated_corpus.json",
+            "scripts/governance/ci_replay/curated_corpus.json",
+        )
         raw_corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
         complete_v0_corpus = {
             **raw_corpus,
@@ -1900,8 +2074,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.replay_stdin_adapter is not None:
         return _handle_replay_stdin_adapter(args.replay_stdin_adapter, args.binary_path)
 
-    repo_root = args.repo_root.resolve()
     try:
+        repo_root = _ensure_non_symlink_dir(args.repo_root, "repo_root")
         with tempfile.TemporaryDirectory(prefix="oasis7-ci-shadow-cli-") as tmp_str:
             preboot = bootstrap_real_oasis7_ci(repo_root, work_dir=Path(tmp_str) / "boot")
             parity = run_shadow_parity_suite(repo_root, prebootstrapped=preboot)

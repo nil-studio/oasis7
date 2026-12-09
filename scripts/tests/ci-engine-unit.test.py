@@ -1141,6 +1141,14 @@ def _load_ci_shadow_test_module():
 
 
 class CiShadowParityTests(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls) -> None:
+        try:
+            if _CI_SHADOW_TEST_MODULE is not None and hasattr(_CI_SHADOW_TEST_MODULE, "tearDownModule"):
+                _CI_SHADOW_TEST_MODULE.tearDownModule()
+        finally:
+            super().tearDownClass()
+
     def _run_forwarded_class(self, class_name: str) -> None:
         import io
 

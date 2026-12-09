@@ -80,6 +80,19 @@ class _SharedRealOasis7CiSession:
             )
         return cls._parity_report
 
+    @classmethod
+    def cleanup(cls) -> None:
+        work_dir = cls._work_dir
+        cls._work_dir = None
+        cls._result = None
+        cls._parity_report = None
+        if work_dir is not None:
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def tearDownModule() -> None:
+    _SharedRealOasis7CiSession.cleanup()
+
 
 class RealColdBootstrapTests(unittest.TestCase):
     def test_empty_cargo_home_locked_offline_cold_bootstrap_under_10s_without_root_target(self) -> None:
@@ -125,6 +138,144 @@ class RealColdBootstrapTests(unittest.TestCase):
             (REPO_ROOT / "tools" / "oasis7-ci" / "target").exists(),
             _SharedRealOasis7CiSession._had_tool_target_before,
         )
+
+    def test_zero_trust_symlink_member_escape_and_exception_cleanup(self) -> None:
+        _, binary_path, _, _ = _SharedRealOasis7CiSession.ensure_ready()
+
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-neg-symlink-") as tmp_str:
+            tmp_dir = Path(tmp_str)
+
+            # (a) Symlink repo_root rejected before .resolve() across Python entrypoints and CLI main()
+            sym_repo = tmp_dir / "sym_repo_root"
+            sym_repo.symlink_to(REPO_ROOT, target_is_directory=True)
+            with self.assertRaisesRegex(ShadowParityError, "repo_root must not be a symlink"):
+                bootstrap_real_oasis7_ci(sym_repo, work_dir=tmp_dir / "w1")
+            with self.assertRaisesRegex(ShadowParityError, "repo_root must not be a symlink"):
+                build_live_shadow_workspace_capabilities(sym_repo)
+            with self.assertRaisesRegex(ShadowParityError, "repo_root must not be a symlink"):
+                run_curated_corpus_r4_shadow_diff(sym_repo, binary_path)
+            with self.assertRaisesRegex(ShadowParityError, "repo_root must not be a symlink"):
+                run_shadow_parity_suite(sym_repo)
+            with self.assertRaisesRegex(ShadowParityError, "repo_root must not be a symlink"):
+                run_real_engine_bidirectional_admission_drill(sym_repo)
+
+            sym_bin = tmp_dir / "sym_oasis7_ci"
+            sym_bin.symlink_to(binary_path)
+            with self.assertRaisesRegex(ShadowParityError, "oasis7-ci binary must not be a symlink"):
+                run_curated_corpus_r4_shadow_diff(REPO_ROOT, sym_bin)
+
+            cli_err_buf = io.StringIO()
+            with mock.patch("sys.stdout", cli_err_buf):
+                cli_rc = shadow_cli_main(["--repo-root", str(sym_repo), "--json"])
+            self.assertEqual(cli_rc, 1)
+            cli_err_json = json.loads(cli_err_buf.getvalue())
+            self.assertFalse(cli_err_json["passed"])
+            self.assertEqual(cli_err_json["error_type"], "ShadowParityError")
+            self.assertIn("repo_root must not be a symlink", cli_err_json["error"])
+
+            # Also reject symlink work_dir and symlink intermediate tools/ component
+            real_work = tmp_dir / "real_work"
+            real_work.mkdir()
+            sym_work = tmp_dir / "sym_work"
+            sym_work.symlink_to(real_work, target_is_directory=True)
+            with self.assertRaisesRegex(ShadowParityError, "work_dir must not be a symlink"):
+                bootstrap_real_oasis7_ci(REPO_ROOT, work_dir=sym_work)
+
+            repo_sym_tools = tmp_dir / "repo_sym_tools"
+            repo_sym_tools.mkdir()
+            (repo_sym_tools / "tools").symlink_to(REPO_ROOT / "tools", target_is_directory=True)
+            with self.assertRaisesRegex(ShadowParityError, "symlink component"):
+                bootstrap_real_oasis7_ci(repo_sym_tools, work_dir=tmp_dir / "w_sym_tools")
+
+            # (b) Nested symlink inside tools/oasis7-ci/src/ even when tools/oasis7-ci/target/ exists,
+            #     plus immediate exception-path cleanup of internal mkdtemp when work_dir=None ([P2]).
+            outside_file = tmp_dir / "outside_secret.rs"
+            outside_file.write_text("pub fn secret() {}\n", encoding="utf-8")
+
+            fake_repo = tmp_dir / "fake_repo_nested_symlink"
+            tool_src = fake_repo / "tools" / "oasis7-ci" / "src"
+            tool_src.mkdir(parents=True)
+            (fake_repo / "tools" / "oasis7-ci" / "target").mkdir(parents=True)
+            (fake_repo / "tools" / "oasis7-ci" / "Cargo.toml").write_text(
+                '[package]\nname = "oasis7-ci"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding="utf-8",
+            )
+            (tool_src / "lib.rs").write_text("pub fn ok() {}\n", encoding="utf-8")
+            (tool_src / "evil.rs").symlink_to(outside_file)
+
+            created_mkdtemps: list[Path] = []
+            real_mkdtemp = tempfile.mkdtemp
+
+            def _tracking_mkdtemp(*args: object, **kwargs: object) -> str:
+                created = real_mkdtemp(*args, **kwargs)  # type: ignore[arg-type]
+                created_mkdtemps.append(Path(created))
+                return created
+
+            with (
+                mock.patch("tempfile.mkdtemp", side_effect=_tracking_mkdtemp),
+                self.assertRaisesRegex(ShadowParityError, "symlink file forbidden in tools/oasis7-ci: src/evil.rs"),
+            ):
+                bootstrap_real_oasis7_ci(fake_repo, work_dir=None)
+            self.assertEqual(len(created_mkdtemps), 1)
+            self.assertFalse(
+                created_mkdtemps[0].exists(),
+                "bootstrap_real_oasis7_ci must clean up its internal mkdtemp directory immediately on failure",
+            )
+
+            # (c) Workspace member path traversal and symlink rejection in build_live_shadow_workspace_capabilities
+            outside_pkg = tmp_dir / "outside_pkg"
+            outside_pkg.mkdir()
+            (outside_pkg / "Cargo.toml").write_text(
+                '[package]\nname = "outside_pkg"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding="utf-8",
+            )
+
+            ws_root = tmp_dir / "ws_escape_repo"
+            (ws_root / "crates" / "alpha_pkg").mkdir(parents=True)
+            (ws_root / "crates" / "alpha_pkg" / "Cargo.toml").write_text(
+                '[package]\nname = "alpha_pkg"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding="utf-8",
+            )
+
+            for bad_member in ("../outside_pkg", str(outside_pkg), "crates/../../outside_pkg"):
+                (ws_root / "Cargo.toml").write_text(
+                    f'[workspace]\nmembers = ["{bad_member}"]\nresolver = "2"\n',
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ShadowParityError, "unsafe \\[workspace\\]\\.members path"):
+                    build_live_shadow_workspace_capabilities(ws_root)
+
+            (ws_root / "crates" / "sym_pkg").symlink_to(outside_pkg, target_is_directory=True)
+            (ws_root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/sym_pkg"]\nresolver = "2"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ShadowParityError, "symlink"):
+                build_live_shadow_workspace_capabilities(ws_root)
+
+            (ws_root / "crates" / "sym_manifest_pkg").mkdir()
+            (ws_root / "crates" / "sym_manifest_pkg" / "Cargo.toml").symlink_to(outside_pkg / "Cargo.toml")
+            (ws_root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/sym_manifest_pkg"]\nresolver = "2"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ShadowParityError, "symlink"):
+                build_live_shadow_workspace_capabilities(ws_root)
+
+            # (d) Verify tearDownModule() / _SharedRealOasis7CiSession.cleanup() cleans up immediately
+            scratch_session_dir = Path(real_mkdtemp(prefix="oasis7-ci-teardown-probe-"))
+            (scratch_session_dir / "marker.txt").write_text("probe\n", encoding="utf-8")
+            with mock.patch.multiple(
+                _SharedRealOasis7CiSession,
+                _work_dir=scratch_session_dir,
+                _result=(scratch_session_dir, binary_path, {}, {}),
+                _parity_report={"passed": True},
+            ):
+                tearDownModule()
+                self.assertIsNone(_SharedRealOasis7CiSession._work_dir)
+                self.assertIsNone(_SharedRealOasis7CiSession._result)
+                self.assertIsNone(_SharedRealOasis7CiSession._parity_report)
+            self.assertFalse(scratch_session_dir.exists())
 
 
 class FullTenSubcommandShadowParityTests(unittest.TestCase):
