@@ -4,6 +4,9 @@ pub mod policy;
 pub mod policy_pins;
 pub mod r1_audit;
 pub mod sha256;
+pub mod tier2_health;
+pub mod tier2_health_validate;
+pub mod tier2_partition;
 pub mod toml_lite;
 pub mod workflow_compiler;
 
@@ -43,6 +46,8 @@ where
         "render-workflows" => cmd_render_workflows(&argv[2..]),
         "verify-workflows" => cmd_verify_workflows(&argv[2..]),
         "r1-audit" => cmd_r1_audit(&argv[2..]),
+        "health" => tier2_health::cmd_health(&argv[2..]),
+        "partition-tier2" => tier2_health::cmd_partition_tier2(&argv[2..]),
         other => {
             eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
             2
@@ -336,5 +341,7 @@ Usage:
   oasis7-ci validate-config [--policy <path>] [--json]
   oasis7-ci render-workflows [--policy <path>] --out-dir <dir>
   oasis7-ci verify-workflows [--check] [--policy <path>] [--workflows-dir <dir>]
-  oasis7-ci r1-audit [--repo-root <dir>] [--json]"
+  oasis7-ci r1-audit [--repo-root <dir>] [--json]
+  oasis7-ci partition-tier2 --input <tier2_suites.toml> [--candidate-preview] [--enforce-budget] [--json]
+  oasis7-ci health --input <runs_telemetry.toml> [--json]"
 }
