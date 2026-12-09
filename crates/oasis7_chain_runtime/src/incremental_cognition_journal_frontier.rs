@@ -144,6 +144,15 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
         let mut previous = parent.last_event_digest();
         let mut sequence = parent.sequence();
         for row in rows {
+            if (cancelled.borrow_mut())() {
+                return Err(ValueTreeError::Cancelled.into());
+            }
+            if row.encoded_bytes > work.cbor.bytes_remaining {
+                return Err(ValueTreeError::ResourceLimited("Cognition CBOR admission").into());
+            }
+            if row.encoded_bytes > work.head.input_bytes_remaining {
+                return Err(ValueTreeError::ResourceLimited("cognition head hash input").into());
+            }
             let position = usize::try_from(row.location.ordinal)
                 .map_err(|_| ValueTreeError::Invalid("Cognition Journal frontier fact ordinal"))?;
             let expected = ExecutionFactRefV1 {
