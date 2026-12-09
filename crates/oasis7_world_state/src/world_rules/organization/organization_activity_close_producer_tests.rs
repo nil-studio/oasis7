@@ -209,9 +209,15 @@ fn close_census_borrows_registered_sources_and_current_actor_fallback() {
     let produced = ctx
         .prepare_organization_activity_close_event(&targets, 0, &anchor, LIMIT)
         .unwrap();
+    let native_registration = registered(&native);
+    let fallback = native_registration
+        .controller_bindings
+        .keys()
+        .find(|actor| native.agents.contains_key(actor.as_str()))
+        .unwrap();
     assert_eq!(
         &*produced,
-        &native_body(registered(&native), "member", now, &anchor)
+        &native_body(native_registration, fallback, now, &anchor)
     );
     drop(produced);
     let baseline = memory.used();
