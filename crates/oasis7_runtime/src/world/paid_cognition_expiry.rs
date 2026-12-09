@@ -121,7 +121,8 @@ fn expiry_digest<C: FnMut() -> bool>(
     let preimage = row.status_digest_preimage(EXPIRED, tick, Some(EXPIRY_DISPOSITION));
     let canonical = ctx.canonical_bytes(&preimage, maximum)?;
     let encoded = canonical.len() as u64;
-    ctx.charge_work(encoded.div_ceil(64) + 1, encoded)?;
+    // BLAKE3 hashes 64-byte blocks and combines 1024-byte chunks.
+    ctx.charge_work(encoded.div_ceil(64) + encoded.div_ceil(1024) + 1, encoded)?;
     let digest = blake3::hash(&canonical);
     ctx.charge_work(32, DIGEST_LENGTH as u64)?;
     let fee = ctx
