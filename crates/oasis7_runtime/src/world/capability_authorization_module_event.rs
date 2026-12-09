@@ -1,6 +1,9 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
-use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
+use crate::world::{
+    effect_event_stage::StageError,
+    paged_actions::{PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome},
+};
 use crate::{
     CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
     WorldEventBody,
@@ -467,8 +470,7 @@ impl TrustedCommandStage<'_> {
     pub(in crate::world) fn append_indexed_action_outcome_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
+        outcome: PreparedActionOutcome<'_>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -476,6 +478,7 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        let (action_id, event) = outcome.into_parts();
         self.append_owned_module_event(
             io,
             event,

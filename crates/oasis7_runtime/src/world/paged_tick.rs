@@ -25,7 +25,7 @@ use oasis7_world_state::{
 use std::{mem::size_of, sync::Arc};
 
 #[path = "paged_tick_action_outcome.rs"]
-mod action_outcome;
+pub(in crate::world) mod action_outcome;
 #[path = "paged_tick_agents.rs"]
 mod agents;
 #[path = "paged_tick_body_actions.rs"]

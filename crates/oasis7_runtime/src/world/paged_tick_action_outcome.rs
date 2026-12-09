@@ -16,9 +16,15 @@ use oasis7_world_state::control_page_cbor::{
 };
 
 /// An original outcome minted only by this Tick's native selectors.
-pub(super) struct PreparedActionOutcome<'a> {
+pub(in crate::world) struct PreparedActionOutcome<'a> {
     front: &'a FrontData,
     event: OwnedTickEvent,
+}
+
+impl PreparedActionOutcome<'_> {
+    pub(in crate::world) fn into_parts(self) -> (u64, OwnedTickEvent) {
+        (self.front.original.id, self.event)
+    }
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -161,7 +167,7 @@ where
             .expect("admitted outcome Stage");
         let agents = &mut self.agents;
         let materials = &mut self.materials;
-        stage.append_indexed_action_outcome_using(control, front.original.id, outcome.event, |body| {
+        stage.append_indexed_action_outcome_using(control, outcome, |body| {
             let prepared = control.with_io(|tx, _, _, ctx| {
                 tx.contribute(|_| {
                     ctx.contribute(|ctx| {
