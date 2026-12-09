@@ -85,6 +85,9 @@ mod recipe;
 mod recipe_rows;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
+// dark: #8600
+#[path = "paged_tick_stage_s1_authority.rs"]
+mod stage_s1_authority;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -120,6 +123,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     organization: organization::OrganizationRows<'frame>,
     claims: claims::ClaimRows<'frame>,
     starter_claims: starter_claims::StarterRows<'frame>,
+    stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
     _fee: MemoryReservation,
 }
 
@@ -212,6 +216,7 @@ where
             organization,
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
+            stage_s1_authority: None,
             _fee: fee,
         })
     }
