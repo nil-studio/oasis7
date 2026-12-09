@@ -393,3 +393,84 @@ fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
         },
     );
 }
+
+#[test]
+fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
+    let mut source = fixture();
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::site("input"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    source.submit_action(Action::MoveAgent {
+        agent_id: BUILDER.into(),
+        to: GeoPos::new(2, 0, 0),
+    });
+    source.submit_action(schedule(true, 2));
+    let mut hot = source.clone();
+
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            for index in 0..2 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let selected = (index == 0).then(|| {
+                    frame
+                        .contribute(|ctx| {
+                            Ok(ctx.clone_override_action_envelope(
+                                &schedule(true, 2),
+                                front.original.id,
+                                MAX,
+                            )?)
+                        })
+                        .unwrap()
+                });
+                let envelope = selected
+                    .as_ref()
+                    .map_or(&*front.original, OwnedTickEnvelope::envelope);
+                let expected = hot.action_to_event(envelope).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let actual = frame
+                    .publish_recipe_start(&front, selected.as_ref(), MAX)
+                    .unwrap()
+                    .unwrap();
+                let events = frame
+                    .commands
+                    .stage
+                    .as_ref()
+                    .unwrap()
+                    .indexed_lifecycle_fields_for_test()
+                    .2;
+                assert_eq!(events[actual.index].id, id);
+                assert_eq!(actual.id, id);
+                assert_eq!(events, hot.journal.events.as_slice());
+                assert_eq!(
+                    frame.factories.recipes.pending_len(),
+                    hot.state.pending_recipe_jobs.len()
+                );
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            hot.state.agents[BUILDER]
+                                .state
+                                .resources
+                                .get(ResourceKind::Electricity)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(hot.state.pending_recipe_jobs.len(), 1);
+            assert_eq!(
+                hot.state.completed_logistics_paths["path"].remaining_recipe_amount,
+                1
+            );
+        },
+    );
+}

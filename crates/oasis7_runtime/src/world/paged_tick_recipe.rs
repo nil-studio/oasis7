@@ -1,6 +1,6 @@
 //! Ordinary recipe replay and paid latest-row installation.
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     factories::FactoryRows,
     material_transit::TransitRows,
@@ -10,14 +10,18 @@ use super::{
 use crate::world::{
     effect_event_stage::StageError, paged_actions::PagedActionError, paid_diagnostic,
 };
-use crate::{ActionId, DomainEvent, MaterialLedgerId, WorldError, WorldTime};
+use crate::{
+    ActionId, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldError, WorldTime,
+};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::{
-    control_page_cbor::{ControlPageContext, OwnedTickDomainEvent},
+    control_page_cbor::{
+        ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, TickEventMeta,
+    },
     state::{
         LogisticsPathAuthorityV1, RecipePathSource,
         industry_transition::recipe_start::{
@@ -27,6 +31,17 @@ use oasis7_world_state::{
 };
 
 type Result<T> = std::result::Result<T, PagedActionError>;
+
+pub(super) struct RecipeStartRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl RecipeStartRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
 
 #[path = "paged_tick_recipe_native.rs"]
 mod native;
@@ -208,21 +223,44 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600
+    #[cfg(test)]
     pub(super) fn contribute_schedule_recipe(
         &mut self,
         front: &FrontData,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
+        let Some((event, writes)) = self.prepare_recipe_start(front, None, maximum, admit)? else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            writes.apply(&mut self.factories, &mut self.agents, &mut self.materials);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_recipe_start(
+        &self,
+        front: &FrontData,
+        selected: Option<&OwnedTickEnvelope>,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<RecipeWrites>)>> {
         let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
+        self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-            if !front.original.uses_budget(ctx.memory_budget()) {
+            if !front.original.uses_budget(ctx.memory_budget())
+                || selected.is_some_and(|selected| {
+                    !selected.uses_budget(ctx.memory_budget())
+                        || selected.envelope().id != front.original.id
+                })
+            {
                 return Err(invalid());
             }
+            let envelope = selected.map_or(&*front.original, OwnedTickEnvelope::envelope);
             let Some(request) = crate::world::recipe_schedule_admission::RecipeRequest::from_action(
-                &front.original.action,
+                &envelope.action,
             ) else {
                 return Ok(None);
             };
@@ -235,17 +273,76 @@ where
                 maximum,
                 ctx,
             };
-            let event = native::event(&front.original, request, now, maximum, &mut read)?;
+            let event = native::event(envelope, request, now, maximum, &mut read)?;
             let writes = prepare_replay(event.value(), now, maximum, read)?;
             Ok(admit(&event, ctx)?.then_some((event, writes)))
-        })?;
-        let Some((event, writes)) = prepared else {
+        })
+    }
+
+    pub(super) fn publish_recipe_start(
+        &mut self,
+        front: &FrontData,
+        selected: Option<&OwnedTickEnvelope>,
+        maximum: usize,
+    ) -> Result<Option<PublishedActionResult>> {
+        let Some((event, writes)) =
+            self.prepare_recipe_start(front, selected, maximum, |_, _| Ok(true))?
+        else {
             return Ok(None);
         };
-        if let Some(writes) = writes {
-            writes.apply(&mut self.factories, &mut self.agents, &mut self.materials);
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
         }
-        Ok(Some(event))
+        self.ensure_tick_journal_stage()?;
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted Recipe start Stage")
+            .private_event_count();
+        let Some(writes) = writes else {
+            let DomainEvent::ActionRejected { action_id, reason } = event.value() else {
+                return self.contribute(|_| Err(PagedActionError::Invalid("Recipe start refusal")));
+            };
+            if *action_id != front.original.id {
+                return self.contribute(|_| {
+                    Err(PagedActionError::Invalid(
+                        "Recipe start refusal original front",
+                    ))
+                });
+            }
+            let refusal = RecipeStartRejection { front, reason };
+            let outcome = self.prepare_recipe_start_rejected(front, &refusal, maximum)?;
+            drop(event);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some(PublishedActionResult { id, index }));
+        };
+        let control = self.control;
+        let agents = &mut self.agents;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted Recipe start Stage");
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.wrap_tick_domain_event(meta, event, maximum)
+                    .map_err(PagedActionError::from)
+            })
+        })?;
+        let id =
+            stage.append_indexed_recipe_start_using(control, front.original.id, event, |body| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            })?;
+        writes.apply(&mut self.factories, &mut self.agents, &mut self.materials);
+        Ok(Some(PublishedActionResult { id, index }))
     }
 }
 
