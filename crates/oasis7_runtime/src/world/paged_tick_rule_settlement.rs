@@ -7,7 +7,8 @@ use crate::world::capability_authorization_command_stage::rule_phase::{
     PaidRuleOutcome, RulePhaseFailure,
 };
 use crate::world::{
-    capability_authorization_command_stage::RawCommandWorker, paged_actions::PagedActionError,
+    capability_authorization_command_stage::{RawCommandWorker, event_route::EventRouteFailure},
+    paged_actions::PagedActionError,
 };
 use crate::{Action, ActionEnvelope, RuleVerdict};
 use oasis7_agent_api::world_action::ResourceKind;
@@ -33,10 +34,17 @@ pub(super) struct RuleActionOrigin<'front> {
     replacement: Option<OwnedTickEnvelope>,
 }
 
+enum SettledEventRoutes {
+    None,
+    Original,
+    Material(Option<usize>),
+    Complete,
+}
+
 pub(super) struct PublishedSettledAction<'front> {
     origin: RuleActionOrigin<'front>,
     result: PublishedActionResult,
-    route_before_post_action: bool,
+    routes: SettledEventRoutes,
 }
 
 impl PublishedSettledAction<'_> {
@@ -45,7 +53,10 @@ impl PublishedSettledAction<'_> {
     }
 
     pub(super) fn route_before_post_action(&self) -> bool {
-        self.route_before_post_action
+        matches!(
+            self.routes,
+            SettledEventRoutes::Original | SettledEventRoutes::Material(_)
+        )
     }
 
     #[cfg(test)]
@@ -139,10 +150,11 @@ where
             return Ok(Some(PublishedSettledAction {
                 result,
                 origin: settled.into_origin(),
-                route_before_post_action: false,
+                routes: SettledEventRoutes::None,
             }));
         }
         let selected = self.admitted_rule_action(front, &settled)?;
+        let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
@@ -176,6 +188,13 @@ where
                 self.publish_meta_progress(front, settled, maximum)?
             }
             Action::FormAlliance { .. } => self.publish_form_alliance(front, settled, maximum)?,
+            Action::TransferMaterial { .. } => self
+                .publish_material_transfer(front, settled, maximum)?
+                .map(|published| {
+                    routes =
+                        SettledEventRoutes::Material(published.reroute.map(|event| event.index));
+                    (published.result, published.origin)
+                }),
             _ => {
                 *pending = Some(settled);
                 return Ok(None);
@@ -191,8 +210,87 @@ where
         Ok(Some(PublishedSettledAction {
             origin,
             result,
-            route_before_post_action: true,
+            routes,
         }))
+    }
+
+    /// Route the original private events in Hot order before PostAction.
+    // dark: #8600
+    pub(super) fn run_settled_pre_post_events(
+        &mut self,
+        front: &FrontData,
+        published: &mut PublishedSettledAction<'_>,
+        prefix: TickRulePrefix<'_, C>,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+    ) -> Result<usize, EventRouteFailure> {
+        let origin = &published.origin;
+        self.qualify_rule_origin(
+            front,
+            origin.front,
+            &origin.guard,
+            origin.replacement.as_ref(),
+            false,
+        )?;
+        if let SettledEventRoutes::Material(reroute) = &published.routes {
+            let expected = reroute.unwrap_or(published.result.index);
+            if self.qualified_material_journal_tail()? != expected {
+                return self
+                    .contribute(|_| {
+                        Err(PagedActionError::Invalid(
+                            "material event route prefix advanced",
+                        ))
+                    })
+                    .map_err(Into::into);
+            }
+        }
+        let route = std::mem::replace(&mut published.routes, SettledEventRoutes::Complete);
+        let (tail, earlier_calls) = match route {
+            SettledEventRoutes::None => return Ok(0),
+            SettledEventRoutes::Complete => {
+                return self
+                    .contribute(|_| {
+                        Err(PagedActionError::Invalid(
+                            "settled event routes already run",
+                        ))
+                    })
+                    .map_err(Into::into);
+            }
+            SettledEventRoutes::Original | SettledEventRoutes::Material(None) => {
+                (published.result.index, 0)
+            }
+            SettledEventRoutes::Material(Some(index)) => {
+                let prefix = TickRulePrefix {
+                    treasury: prefix.treasury,
+                    read_reducer_state: prefix.read_reducer_state,
+                };
+                let earlier_calls =
+                    self.run_private_post_event(index, None, prefix, worker, maximum)?;
+                // The first reroute can itself publish events. Hot routes the
+                // resulting journal tail, even when it is still the reroute.
+                let tail = self.qualified_material_journal_tail()?;
+                (tail, earlier_calls)
+            }
+        };
+        let tail_calls = self.run_private_post_event(tail, None, prefix, worker, maximum)?;
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            earlier_calls
+                .checked_add(tail_calls)
+                .ok_or(PagedActionError::Invalid("settled event route count"))
+        })
+        .map_err(Into::into)
+    }
+
+    fn qualified_material_journal_tail(&self) -> Result<usize, PagedActionError> {
+        self.contribute(|ctx| {
+            ctx.charge_work(2, 0)?;
+            self.commands
+                .stage
+                .as_ref()
+                .and_then(|stage| stage.private_event_count().checked_sub(1))
+                .ok_or(PagedActionError::Invalid("settled material journal tail"))
+        })
     }
 
     /// Invoke PostAction only from the original published result in this frame.
@@ -204,6 +302,15 @@ where
         worker: &mut RawCommandWorker<'_>,
         maximum: usize,
     ) -> Result<usize, RulePhaseFailure> {
+        if matches!(published.routes, SettledEventRoutes::Material(_)) {
+            return self
+                .contribute(|_| {
+                    Err(PagedActionError::Invalid(
+                        "material event routes still pending",
+                    ))
+                })
+                .map_err(Into::into);
+        }
         let origin = &published.origin;
         self.qualify_rule_origin(
             front,
