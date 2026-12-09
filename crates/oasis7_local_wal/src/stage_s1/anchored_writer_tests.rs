@@ -803,3 +803,145 @@ fn intent_endpoint_prepays_the_actual_local_and_fenced_binding_reads() {
     drop(lease);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn qualified_append_rechecks_the_original_writer_before_changing_durable_bytes() {
+    let fixture = Fixture::new();
+    let mut writer = fixture.writer().unwrap();
+    let frame = frame(1);
+    let memory = MemoryBudget::new(1024, 0).unwrap();
+    let path = segment_path(&fixture.path(), 1);
+    let original = fs::read(&path).unwrap();
+    let record = fs::metadata(fixture.root.join("BINDING")).unwrap().len();
+    let required = record + INVENTORY_LEN as u64 + PREFIX_LEN + GUARD_LEN as u64;
+    let prepare = || {
+        PreparedWalFrame::prepare_with_work(
+            frame.tick,
+            frame.epoch,
+            &frame.payload,
+            &memory,
+            |_, _| Ok(()),
+        )
+        .unwrap()
+    };
+
+    let binding = fixture.root.join("BINDING");
+    let before = fs::read(&binding).unwrap();
+    let admission = writer
+        .qualify_intent_append(WalFence::Local(&fixture.lock), |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(admission.tip().ledger(), [1; 32]);
+    assert_eq!(admission.tip().tick(), 0);
+    fs::write(&binding, &before[..before.len() - 1]).unwrap();
+    let short = admission
+        .commit_prepared(
+            prepare(),
+            [2; 32],
+            WalFence::Local(&fixture.lock),
+            |visits, bytes| {
+                assert_eq!((visits, bytes), (65, required));
+                Err(io::Error::other("short final work"))
+            },
+        )
+        .unwrap_err();
+    assert_eq!(short.to_string(), "short final work");
+    assert_eq!(memory.used(), 0);
+    assert!(!writer.is_poisoned());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    fs::write(&binding, before).unwrap();
+
+    let foreign = Fixture::new();
+    let _foreign_writer = foreign.writer().unwrap();
+    assert!(
+        writer
+            .qualify_intent_append(WalFence::Local(&fixture.lock), |_, _| Ok(()))
+            .unwrap()
+            .commit_prepared(
+                prepare(),
+                [2; 32],
+                WalFence::Local(&foreign.lock),
+                |_, _| Ok(())
+            )
+            .is_err()
+    );
+    assert_eq!(memory.used(), 0);
+    assert_eq!(writer.last_tick(), 0);
+    assert!(!writer.is_poisoned());
+    assert_eq!(fs::read(&path).unwrap(), original);
+
+    writer
+        .qualify_intent_append(WalFence::Local(&fixture.lock), |_, _| Ok(()))
+        .unwrap()
+        .commit_prepared(
+            prepare(),
+            [2; 32],
+            WalFence::Local(&fixture.lock),
+            |visits, bytes| {
+                assert_eq!((visits, bytes), (65, required));
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(memory.used(), 0);
+    assert_eq!(writer.last_tick(), 1);
+    let physical = fs::read(&path).unwrap();
+    assert_eq!(&physical[PREFIX_LEN as usize..], &frame.encode().unwrap());
+    assert_eq!(writer.guard.ledger, [2; 32]);
+}
+
+#[test]
+fn qualified_append_refuses_a_new_physical_lease_generation() {
+    let root = temporary_root();
+    fs::create_dir_all(&root).unwrap();
+    let scope = WalScope::new("world", "genesis").unwrap();
+    let lease_path = root.join("lease");
+    let original = EpochFencedSequencer::acquire(&lease_path, scope.wire, 1, 100).unwrap();
+    let directory = root.join("wal");
+    let mut writer =
+        AnchoredWriter::create_genesis(&directory, scope, [1; 32], WalFence::Fenced(&original, 2))
+            .unwrap();
+    let path = segment_path(&directory, 1);
+    let before = fs::read(&path).unwrap();
+    let memory = MemoryBudget::new(1024, 0).unwrap();
+    let payload = frame(1).payload;
+    let prepare =
+        || PreparedWalFrame::prepare_with_work(1, 2, &payload, &memory, |_, _| Ok(())).unwrap();
+    let admitted = writer
+        .qualify_intent_append(WalFence::Fenced(&original, 3), |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(admitted.tip().fence_epoch(), Some(1));
+    let successor = EpochFencedSequencer::acquire(&lease_path, scope.wire, 101, 200).unwrap();
+    let stale = admitted
+        .commit_prepared(
+            prepare(),
+            [2; 32],
+            WalFence::Fenced(&successor, 102),
+            |_, _| Ok(()),
+        )
+        .unwrap_err();
+    assert_eq!(stale.to_string(), "StaleEpochRejected");
+    assert_eq!(memory.used(), 0);
+    assert_eq!(writer.last_tick(), 0);
+    assert!(!writer.is_poisoned());
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    let admitted = writer
+        .qualify_intent_append(WalFence::Fenced(&successor, 103), |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(admitted.tip().fence_epoch(), Some(2));
+    admitted
+        .commit_prepared(
+            prepare(),
+            [2; 32],
+            WalFence::Fenced(&successor, 104),
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    assert_eq!(memory.used(), 0);
+    assert_eq!(writer.last_tick(), 1);
+    assert_eq!(writer.guard.epoch, 2);
+    drop(writer);
+    drop(successor);
+    drop(original);
+    fs::remove_dir_all(root).unwrap();
+}
