@@ -214,7 +214,15 @@ fn borrowed_sni_uses_native_validation_and_retry_authority() {
                 check_client_hello_sni(name.session_dns_name(), done_retry, &mut cx).map(|_| ())
             } else {
                 let mut hello = minimal_client_hello();
-                hello.extensions.server_name = Some(ServerNamePayload::read_bytes(&wire).unwrap());
+                hello.extensions.server_name = Some(
+                    match ServerNamePayload::read_bytes(&wire).unwrap() {
+                        ServerNamePayload::SingleDnsName(name) => {
+                            ServerNamePayload::SingleDnsName(name.to_owned())
+                        }
+                        ServerNamePayload::IpAddress => ServerNamePayload::IpAddress,
+                        ServerNamePayload::Invalid => ServerNamePayload::Invalid,
+                    },
+                );
                 if host == b"bad host" {
                     // Invalid SNI must win over missing signature algorithms.
                     hello.extensions.signature_schemes = None;
