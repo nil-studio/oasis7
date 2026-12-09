@@ -69,6 +69,7 @@ enum Domain {
     GovernedProposal,
     MetaProgress(u64),
     GovernedManifest,
+    ProductValidation(u64),
     ActionOutcome(u64),
     ActorAction(u64),
     FactoryService(u64),
@@ -82,6 +83,9 @@ impl Domain {
     fn has_cause(self, event: &WorldEvent) -> bool {
         match self {
             Self::MetaProgress(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
+            Self::ProductValidation(action_id) => {
+                event.caused_by == Some(CausedBy::Action(action_id))
+            }
             Self::ModuleInstance(action_id)
             | Self::Rule(action_id)
             | Self::ActionOverride(action_id)
@@ -204,6 +208,10 @@ impl Domain {
                         | crate::DomainEvent::ModuleUpgraded { .. }
                         | crate::DomainEvent::ModuleRollbackApplied { .. }
                 )
+            ),
+            Self::ProductValidation(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::ProductValidated { .. })
             ),
             Self::Rule(action_id) => matches!(
                 body,
@@ -562,6 +570,45 @@ impl TrustedCommandStage<'_> {
                 install(&update.manifest)
             },
         )
+    }
+
+    pub(in crate::world) fn append_indexed_product_validation<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ProductValidation(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    pub(in crate::world) fn indexed_product_event_era(&self, event_id: u64) -> Option<u64> {
+        self.events
+            .last()
+            .filter(|event| {
+                event.id == event_id
+                    && matches!(
+                        event.body,
+                        WorldEventBody::Domain(crate::DomainEvent::ProductValidated { .. })
+                    )
+            })
+            .map(|_| {
+                World::product_validation_event_era_at_tail(
+                    event_id,
+                    self.next_event_id,
+                    self.next_event_id_era,
+                )
+            })
     }
 
     pub(in crate::world) fn append_indexed_action_outcome_using<R, W, C>(
