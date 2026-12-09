@@ -2465,6 +2465,19 @@ run_rust_baseline() {
       env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
     )
   fi
+  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-h2-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$repo_root/target/h2-0.4.15-qualification"
+      cd "$stage"
+      env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+      env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+    )
+  fi
   if [[ "${rust_baseline_phase:-all}" == all ]]; then
     local architecture_args=()
     if [[ "$tier" == required && -n "${required_plan:-}" ]]; then

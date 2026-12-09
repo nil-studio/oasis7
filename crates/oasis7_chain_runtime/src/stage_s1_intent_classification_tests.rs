@@ -1,0 +1,611 @@
+use super::*;
+use oasis7_client_api::orthogonal_response::IntentReceipt;
+use oasis7_formal_protocol::{incremental_execution::RootSetV1, incremental_value::ValueIoBudget};
+use oasis7_proto::{
+    memory_budget::{MemoryBudget, MemoryClass},
+    orthogonal_intent::{BlobKind, BlobRef, IntentEnvelope, SCOPE_GAMEPLAY, world_wire_id},
+    viewer::GameplayActionRequest,
+};
+use oasis7_runtime::stage_s1::{
+    anchored_writer::{AnchorRecoveryWork, WalScope},
+    command_wal::{PreparedWalFrame, WalFrame},
+    dedup_table::DedupSlot64,
+    host_contract::DelegationLimits,
+    sequencer::LocalFlockSequencer,
+};
+use oasis7_wasm_abi::CanonicalCborWorkV1;
+use oasis7_world_state::{control_page_cbor::StageS1OriginalLimits, world_event::WorldEvent};
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const ACTOR: [u8; 32] = [3; 32];
+const EPOCH: u32 = 2;
+
+struct Directory(PathBuf);
+impl Directory {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!(
+            "o7-stage-s1-intent-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        );
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+struct Fixture {
+    owner: StageS1IntentOwner,
+    lock: LocalFlockSequencer,
+    memory: MemoryBudget,
+    world: [u8; 16],
+    key: ed25519_dalek::SigningKey,
+    directory: Directory,
+}
+impl Fixture {
+    fn new() -> Self {
+        let directory = Directory::new();
+        let lock = LocalFlockSequencer::acquire(&directory.0).unwrap();
+        let scope = WalScope::new("fixture-world", "fixture-genesis").unwrap();
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let owner = {
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(32 << 20), 1000, || false).unwrap();
+            StageS1IntentOwner::create_genesis(
+                &directory.0.join("wal"),
+                scope,
+                [0; 32],
+                WalFence::Local(&lock),
+                &mut ctx,
+            )
+            .unwrap()
+        };
+        let world = world_wire_id("fixture-world", "fixture-genesis");
+        Self {
+            owner,
+            lock,
+            memory,
+            world,
+            key: ed25519_dalek::SigningKey::from_bytes(&[9; 32]),
+            directory,
+        }
+    }
+
+    fn advance_watermark(&mut self, tick: u64) {
+        let receipt = [tick as u8; 32];
+        self.owner
+            .writer
+            .commit(
+                &WalFrame {
+                    tick,
+                    epoch: 1,
+                    payload: vec![tick as u8],
+                },
+                receipt,
+                WalFence::Local(&self.lock),
+            )
+            .unwrap();
+        // The fixture seeds only a durable watermark. The missing original
+        // receipt proof is deliberate and must always require history.
+        self.record_watermark(tick, tick, receipt);
+    }
+
+    fn record_watermark(&mut self, tick: u64, sequence: u64, receipt: [u8; 32]) {
+        self.owner
+            .watermarks
+            .prepare_publish_batch(
+                &[DedupSlot64 {
+                    last_seq: sequence,
+                    session_epoch: EPOCH,
+                    outcome_code: 0,
+                    last_active_window: 0,
+                    actor_key_digest: actor_key_digest(self.world, ACTOR),
+                    receipt_hash: receipt,
+                }],
+                &self.memory,
+                &mut |_, _| Ok(()),
+            )
+            .unwrap()
+            .install();
+        self.owner.watermark_tick = tick;
+    }
+
+    fn authority(&self) -> SessionAuthorityView {
+        SessionAuthorityView {
+            active: true,
+            active_session_epoch: EPOCH,
+            next_registration_epoch: Some(EPOCH + 1),
+            next_revocation_nonce: Some(1),
+            session_pubkey: self.key.verifying_key().to_bytes(),
+            certificate_digest: [4; 32],
+            allowed_scope_mask: SCOPE_GAMEPLAY,
+            cumulative_quota_spend: 100,
+            max_quota_spend: 100,
+            current_tick: self.owner.writer.last_tick(),
+        }
+    }
+
+    fn encoded(&self, world: [u8; 16], seq: u64, expiry: u64, target: &str) -> Vec<u8> {
+        let mut blob_refs = BlobRefList::default();
+        blob_refs
+            .push(BlobRef {
+                cid: [0xff; 32],
+                byte_len: 900,
+                kind: BlobKind::Blueprint,
+            })
+            .unwrap();
+        let mut request = IntentEnvelope {
+            world_id: world,
+            actor_id: ACTOR,
+            session_epoch: EPOCH,
+            client_seq: seq,
+            max_tick_expiry: expiry,
+            action: GameplayActionRequest {
+                action_id: "move".into(),
+                target_agent_id: target.into(),
+                actor_agent_id: None,
+                player_id: "player".into(),
+                public_key: None,
+                auth: None,
+            },
+            blob_refs,
+            signature: [0; 64],
+        };
+        request.sign(&self.key).unwrap();
+        request.encode().unwrap()
+    }
+
+    fn admit<'owner, 'wire>(
+        &'owner mut self,
+        intent: VerifiedIntent<'wire>,
+        authority: SessionAuthorityView,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<ClassifiedIntent<'owner, 'wire>, HostAdmissionError> {
+        self.owner
+            .classify_current_intent(WalFence::Local(&self.lock), intent, authority, ctx)
+    }
+}
+
+const HISTORY_LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
+    payload_bytes: 1 << 20,
+    metadata_bytes: 1 << 20,
+    event_bytes: 1 << 20,
+};
+
+struct CborBytes<'a>(&'a [u8]);
+
+impl serde::Serialize for CborBytes<'_> {
+    fn serialize<S: serde::Serializer>(&self, encoder: S) -> Result<S::Ok, S::Error> {
+        encoder.serialize_bytes(self.0)
+    }
+}
+
+fn commit_original(
+    host: &mut Fixture,
+    tick: u64,
+    sequence: u64,
+    original: &[u8],
+    preceding: [u8; 32],
+) -> (IntentReceipt, [u8; 32]) {
+    let mut parent = RootSetV1::empty("fixture-world".into(), [7; 32]).unwrap();
+    parent.simulation_tick = tick - 1;
+    let mut next = parent.clone();
+    next.simulation_tick = tick;
+    let roots = |root: &RootSetV1| {
+        root.canonical_bytes_bounded_with_work(&host.memory, MemoryClass::Ordinary, &mut |_, _| {
+            Ok(())
+        })
+        .unwrap()
+    };
+    let parent = roots(&parent);
+    let next = roots(&next);
+    let digest = *blake3::hash(original).as_bytes();
+    let receipt = IntentReceipt {
+        actor_pubkey: ACTOR,
+        session_epoch: EPOCH,
+        client_seq: sequence.into(),
+        commit_tick: tick.into(),
+        original_intent_digest: digest,
+        receipt_hash: [tick as u8; 32],
+        outcome_code: 0,
+    };
+    let operations = [(
+        1u8, original, digest, 0u32, ACTOR, EPOCH, sequence, 0usize, 0usize, 0u64, &receipt,
+    )];
+    let consumed = [None::<([u8; 32], u64, u8)>; 8];
+    let mut io = quota();
+    let mut ctx =
+        ControlPageContext::new(&host.memory, &mut io, work(8 << 20), 1000, || false).unwrap();
+    // Encode the frozen Host original tuple independently of the readback.
+    let inner = ctx
+        .canonical_bytes(
+            &(
+                "oasis7.host.original.v1",
+                tick,
+                1u64,
+                tick * 1000,
+                parent.as_slice(),
+                next.as_slice(),
+                "state-root",
+                "authorization-root",
+                "receipts-root",
+                preceding,
+                [] as [WorldEvent; 0],
+                operations,
+                (0usize, 0usize),
+                consumed,
+            ),
+            HISTORY_LIMITS.payload_bytes,
+        )
+        .unwrap();
+    let ledger = *blake3::hash(&inner).as_bytes();
+    let payload = ctx
+        .canonical_bytes(
+            &("oasis7.host.sealed-original.v1", CborBytes(&inner), ledger),
+            HISTORY_LIMITS.payload_bytes,
+        )
+        .unwrap();
+    let frame = PreparedWalFrame::prepare_with_work(tick, 1, &payload, &host.memory, |v, b| {
+        ctx.charge_work(v, b).map_err(std::io::Error::other)
+    })
+    .unwrap();
+    host.owner
+        .writer
+        .commit_prepared(frame, ledger, WalFence::Local(&host.lock))
+        .unwrap();
+    (receipt, ledger)
+}
+
+fn read_history(
+    host: &mut Fixture,
+    sequence: u64,
+    original: &[u8],
+    frames: u64,
+    read_work: u64,
+) -> Result<Option<IntentReceipt>, HostAdmissionError> {
+    let authority = host.authority();
+    let mut classify_io = quota();
+    let mut classify =
+        ControlPageContext::new(&host.memory, &mut classify_io, work(8 << 20), 1000, || {
+            false
+        })
+        .unwrap();
+    let query = host.owner.classify_current_intent(
+        WalFence::Local(&host.lock),
+        intent(host.world, sequence, 4, authority, original),
+        authority,
+        &mut classify,
+    )?;
+    assert!(matches!(query.path(), IntentPath::HistoryRequired));
+    let mut read_io = quota();
+    let mut read =
+        ControlPageContext::new(&host.memory, &mut read_io, work(read_work), 1000, || false)
+            .unwrap();
+    query.read_retained_original(
+        WalFence::Local(&host.lock),
+        &mut AnchorRecoveryWork {
+            frames,
+            metadata_ops: 256,
+            bytes: 8 << 20,
+        },
+        HISTORY_LIMITS,
+        &mut read,
+    )
+}
+
+#[test]
+fn retained_history_returns_the_exact_old_receipt_only_after_all_frames_pass() {
+    let mut host = Fixture::new();
+    let first = host.encoded(host.world, 1, 4, "first");
+    let second = host.encoded(host.world, 2, 4, "second");
+    let (receipt, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32]);
+    host.record_watermark(1, 1, receipt.receipt_hash);
+    let (head, _) = commit_original(&mut host, 2, 2, &second, ledger);
+    host.record_watermark(2, 2, head.receipt_hash);
+
+    let exact = read_history(&mut host, 1, &first, 2, 8 << 20).unwrap();
+    assert_eq!(exact, Some(receipt));
+    let changed = host.encoded(host.world, 1, 4, "different valid signature");
+    assert!(matches!(
+        read_history(&mut host, 1, &changed, 2, 8 << 20),
+        Err(HostAdmissionError::Invalid(_))
+    ));
+    for (frames, bytes) in [(1, 8 << 20), (2, 32)] {
+        assert!(matches!(
+            read_history(&mut host, 1, &first, frames, bytes),
+            Err(HostAdmissionError::Persistence(ref error))
+                if error.kind() == std::io::ErrorKind::Other
+        ));
+        assert!(!host.owner.writer.is_poisoned());
+    }
+}
+
+#[test]
+fn retained_history_refuses_duplicate_or_wrong_predecessor_after_a_match() {
+    for duplicate in [true, false] {
+        let mut host = Fixture::new();
+        let first = host.encoded(host.world, 1, 4, "first");
+        let second = host.encoded(host.world, 2, 4, "second");
+        let (receipt, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32]);
+        host.record_watermark(1, 1, receipt.receipt_hash);
+        if duplicate {
+            commit_original(&mut host, 2, 1, &first, ledger);
+        } else {
+            commit_original(&mut host, 2, 2, &second, [0xff; 32]);
+        }
+        // Inject a logically invalid committed suffix without allowing the
+        // warm table to fabricate a new valid receipt.
+        host.owner.watermark_tick = 2;
+        assert!(matches!(
+            read_history(&mut host, 1, &first, 2, 8 << 20),
+            Err(HostAdmissionError::Persistence(ref error))
+                if error.kind() == std::io::ErrorKind::InvalidData
+        ));
+        assert!(host.owner.writer.is_poisoned());
+    }
+}
+
+#[test]
+fn retained_history_does_not_substitute_a_watermark_for_missing_original() {
+    let mut host = Fixture::new();
+    let first = host.encoded(host.world, 1, 4, "missing");
+    let second = host.encoded(host.world, 2, 4, "retained");
+    let (receipt, _) = commit_original(&mut host, 1, 2, &second, [0; 32]);
+    // Simulate a warm high-water indication beyond the only retained match.
+    // No original bytes for sequence one were installed in this fixture.
+    host.record_watermark(1, 1, [9; 32]);
+    host.record_watermark(1, 2, receipt.receipt_hash);
+    assert_eq!(
+        read_history(&mut host, 1, &first, 1, 8 << 20).unwrap(),
+        None
+    );
+    assert!(!host.owner.writer.is_poisoned());
+}
+
+fn intent(
+    world: [u8; 16],
+    seq: u64,
+    expiry: u64,
+    authority: SessionAuthorityView,
+    signed_bytes: &[u8],
+) -> VerifiedIntent<'_> {
+    VerifiedIntent {
+        world_wire_id: world,
+        actor_pubkey: ACTOR,
+        session_epoch: EPOCH,
+        client_seq: seq,
+        max_tick_expiry: expiry,
+        signed_bytes,
+        delegation: DelegationLimits {
+            session_pubkey: authority.session_pubkey,
+            certificate_digest: authority.certificate_digest,
+            allowed_scope_mask: authority.allowed_scope_mask,
+            max_quota_spend: authority.max_quota_spend,
+        },
+    }
+}
+
+fn quota() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    }
+}
+fn work(bytes_remaining: u64) -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 100_000,
+        bytes_remaining,
+        max_depth: 64,
+        max_map_keys: 64,
+        max_key_bytes: 512,
+    }
+}
+
+#[test]
+fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
+    let mut host = Fixture::new();
+    for tick in 1..=40 {
+        host.advance_watermark(tick);
+    }
+    let world = host.world;
+    let authority = host.authority();
+    let memory = host.memory.clone();
+    let baseline = memory.used();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(1 << 20), 1000, || false).unwrap();
+
+    let signed = host.encoded(world, 41, 40, "expired");
+    {
+        let expired = host
+            .admit(
+                intent(world, 41, 40, authority, &signed),
+                authority,
+                &mut ctx,
+            )
+            .unwrap();
+        assert!(matches!(
+            expired.path(),
+            IntentPath::Expired { commit_tick: 41 }
+        ));
+        assert_eq!(expired.original().signed_bytes, signed);
+        assert!(expired.fresh_blob_refs().is_none());
+    }
+    // Preparing a tombstone does not install it or advance the watermark.
+    let signed = host.encoded(world, 42, 42, "gap");
+    assert!(matches!(
+        host.admit(
+            intent(world, 42, 42, authority, &signed),
+            authority,
+            &mut ctx
+        ),
+        Err(HostAdmissionError::Sequence(
+            SequenceDecision::GapDetected { expected: 41 }
+        ))
+    ));
+    for seq in [39, 40] {
+        let signed = host.encoded(world, seq, 40, "different signed original");
+        let historical = host
+            .admit(
+                intent(world, seq, 40, authority, &signed),
+                authority,
+                &mut ctx,
+            )
+            .unwrap();
+        assert!(matches!(historical.path(), IntentPath::HistoryRequired));
+        assert_eq!(historical.original().signed_bytes, signed);
+        assert!(historical.fresh_blob_refs().is_none());
+    }
+    assert_eq!(host.owner.writer.last_tick(), 40);
+    assert_eq!(host.owner.watermarks.slots()[0].last_seq, 40);
+    // The fixture's real durable transition is separate from classification.
+    host.advance_watermark(41);
+    let authority = host.authority();
+    let signed = host.encoded(world, 42, 42, "fresh at inclusive deadline");
+    let fresh = host
+        .admit(
+            intent(world, 42, 42, authority, &signed),
+            authority,
+            &mut ctx,
+        )
+        .unwrap();
+    assert_eq!(
+        fresh
+            .fresh_blob_refs()
+            .unwrap()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [BlobRef {
+            cid: [0xff; 32],
+            byte_len: 900,
+            kind: BlobKind::Blueprint
+        }]
+    );
+    let (owner, original, path) = fresh.into_inputs();
+    assert_eq!(owner.writer.last_tick(), 41);
+    assert_eq!(owner.watermarks.slots()[0].last_seq, 41);
+    assert_eq!(original.signed_bytes, signed);
+    assert!(matches!(path, IntentPath::Fresh { commit_tick: 42 }));
+    drop(ctx);
+    assert_eq!(memory.used(), baseline);
+}
+
+#[test]
+fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
+    let mut host = Fixture::new();
+    host.advance_watermark(1);
+    let authority = host.authority();
+    let world = host.world;
+    let memory = host.memory.clone();
+    let baseline = memory.used();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    let signed = host.encoded(world, 1, 1, "watermarked");
+    let stale_authority = SessionAuthorityView {
+        current_tick: 0,
+        ..authority
+    };
+    assert!(matches!(
+        host.admit(
+            intent(world, 1, 1, authority, &signed),
+            stale_authority,
+            &mut ctx
+        ),
+        Err(HostAdmissionError::RecoveryRequired)
+    ));
+    let foreign_world = world_wire_id("not-this-writer", "fixture-genesis");
+    let other = host.encoded(foreign_world, 1, 1, "wrong world");
+    assert!(matches!(
+        host.admit(
+            intent(foreign_world, 1, 1, authority, &other),
+            authority,
+            &mut ctx
+        ),
+        Err(HostAdmissionError::Invalid(_))
+    ));
+    let mut forged = signed.clone();
+    *forged.last_mut().unwrap() ^= 1;
+    assert!(matches!(
+        host.admit(intent(world, 1, 1, authority, &forged), authority, &mut ctx),
+        Err(HostAdmissionError::Unauthorized(_))
+    ));
+    assert!(!ctx.is_poisoned());
+    let foreign = LocalFlockSequencer::acquire(&host.directory.0.join("foreign")).unwrap();
+    assert!(matches!(
+        host.owner.classify_current_intent(
+            WalFence::Local(&foreign),
+            intent(world, 1, 1, authority, &signed),
+            authority,
+            &mut ctx,
+        ),
+        Err(HostAdmissionError::Persistence(_))
+    ));
+    assert!(ctx.is_poisoned());
+    drop(ctx);
+
+    let foreign_memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut ctx =
+        ControlPageContext::new(&foreign_memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    assert!(matches!(
+        host.admit(intent(world, 1, 1, authority, &signed), authority, &mut ctx),
+        Err(HostAdmissionError::Persistence(_))
+    ));
+    assert!(ctx.is_poisoned());
+    drop(ctx);
+
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(64), 1000, || false).unwrap();
+    assert!(matches!(
+        host.admit(intent(world, 1, 1, authority, &signed), authority, &mut ctx),
+        Err(HostAdmissionError::Persistence(_))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(host.owner.writer.last_tick(), 1);
+    assert_eq!(host.owner.watermarks.slots()[0].last_seq, 1);
+    drop(ctx);
+    assert_eq!(memory.used(), baseline);
+}
+
+#[test]
+fn advanced_writer_without_its_watermark_publication_requires_recovery() {
+    let mut host = Fixture::new();
+    host.advance_watermark(1);
+    host.owner
+        .writer
+        .commit(
+            &WalFrame {
+                epoch: 1,
+                tick: 2,
+                payload: vec![2],
+            },
+            [2; 32],
+            WalFence::Local(&host.lock),
+        )
+        .unwrap();
+
+    // The real endpoint has advanced, but its paired watermark has not.
+    let authority = host.authority();
+    let world = host.world;
+    let signed = host.encoded(world, 2, 3, "already durable writer endpoint");
+    let memory = host.memory.clone();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    assert!(matches!(
+        host.admit(intent(world, 2, 3, authority, &signed), authority, &mut ctx),
+        Err(HostAdmissionError::RecoveryRequired)
+    ));
+    assert_eq!(host.owner.writer.last_tick(), 2);
+    assert_eq!(host.owner.watermarks.slots()[0].last_seq, 1);
+    assert!(!host.owner.writer.is_poisoned());
+}

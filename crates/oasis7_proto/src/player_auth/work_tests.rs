@@ -226,3 +226,75 @@ fn paid_protocol_refusal_retains_its_original_pool_until_drop() {
     drop(error);
     assert_eq!(meter.memory.used(), 0);
 }
+
+#[test]
+fn raw_collect_data_action_uses_original_signature_with_caller_work_limits() {
+    use crate::collect_data_auth::{
+        COLLECT_DATA_SUBMIT_OPERATION, CollectDataAuthorizationV1, sign_authorization,
+        verify_authorization, verify_authorization_with_work_v1,
+    };
+
+    let (public, private) = credentials();
+    let signature = sign_authorization(
+        COLLECT_DATA_SUBMIT_OPERATION,
+        11,
+        13,
+        "player",
+        &public,
+        17,
+        &private,
+    )
+    .unwrap();
+    let request = CollectDataAuthorizationV1 {
+        operation: COLLECT_DATA_SUBMIT_OPERATION,
+        electricity_cost: 11,
+        data_amount: 13,
+        player_id: "player",
+        public_key: &public,
+        nonce: 17,
+        signature: &signature,
+    };
+    let complete = Meter::new(usize::MAX, false);
+    assert!(verify_authorization_with_work_v1(request, &complete).is_ok());
+    assert_eq!(complete.memory.used(), 0);
+    let calls = complete.calls.get();
+    assert!(calls > 1);
+
+    let changed = CollectDataAuthorizationV1 {
+        nonce: 18,
+        ..request
+    };
+    let expected = verify_authorization(
+        changed.operation,
+        changed.electricity_cost,
+        changed.data_amount,
+        changed.player_id,
+        changed.public_key,
+        changed.nonce,
+        changed.signature,
+    )
+    .unwrap_err();
+    let refusal = verify_authorization_with_work_v1(changed, &complete).unwrap_err();
+    assert!(matches!(&refusal, PlayerAuthWorkErrorV1::Protocol(_)));
+    assert_eq!(refusal.to_string(), expected);
+    assert!(complete.memory.used() > 0);
+    drop(refusal);
+    assert_eq!(complete.memory.used(), 0);
+
+    for cancelled in [false, true] {
+        let meter = Meter::new(calls, cancelled);
+        let error = verify_authorization_with_work_v1(request, &meter).unwrap_err();
+        if cancelled {
+            assert!(matches!(
+                error,
+                PlayerAuthWorkErrorV1::Work(CanonicalCborStreamError::Cancelled)
+            ));
+        } else {
+            assert!(matches!(
+                error,
+                PlayerAuthWorkErrorV1::Work(CanonicalCborStreamError::ResourceLimited(_))
+            ));
+        }
+        assert_eq!(meter.memory.used(), 0);
+    }
+}

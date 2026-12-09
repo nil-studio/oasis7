@@ -1,12 +1,20 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
-use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
-use crate::{ModuleRuntimeChargeEvent, World, WorldEventBody};
+use crate::world::{
+    effect_event_stage::StageError,
+    paged_actions::{PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome},
+};
+use crate::{
+    CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
+    WorldEventBody,
+};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_world_state::control_page_cbor::{ControlPageError, OwnedTickEvent, TickEventMeta};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, ControlPageError, OwnedTickEvent, TickEventMeta,
+};
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -40,12 +48,44 @@ where
     fatal(io, PagedActionError::Invalid(reason))
 }
 
+#[derive(Clone, Copy)]
 enum Domain {
     Ordinary,
     Charge,
+    ModuleInstance(u64),
+    Rule(u64),
+    ActionOverride(u64),
+    OrganizationActivityClose,
+    StageS1Authority(u64),
+    GovernedRegistry,
+    GovernedProposal,
+    GovernedManifest,
+    ActionOutcome(u64),
+    ActorAction(u64),
+    FactoryService(u64),
 }
 
 impl Domain {
+    fn has_cause(self, event: &WorldEvent) -> bool {
+        match self {
+            Self::ModuleInstance(action_id)
+            | Self::Rule(action_id)
+            | Self::ActionOverride(action_id)
+            | Self::ActionOutcome(action_id)
+            | Self::ActorAction(action_id)
+            | Self::FactoryService(action_id) => {
+                event.caused_by == Some(CausedBy::Action(action_id))
+            }
+            Self::Ordinary
+            | Self::Charge
+            | Self::OrganizationActivityClose
+            | Self::StageS1Authority(_)
+            | Self::GovernedRegistry
+            | Self::GovernedProposal
+            | Self::GovernedManifest => event.caused_by.is_none(),
+        }
+    }
+
     fn accepts(self, body: &WorldEventBody) -> bool {
         match self {
             Self::Ordinary => matches!(
@@ -57,11 +97,202 @@ impl Domain {
                     | WorldEventBody::ModuleCallFailed(_)
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
+            Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
+            Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
+            Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
+            Self::ActorAction(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::AgentRegistered { .. }
+                        | crate::DomainEvent::AgentMoved { .. }
+                        | crate::DomainEvent::BodyAttributesUpdated { .. }
+                        | crate::DomainEvent::BodyAttributesRejected { .. }
+                        | crate::DomainEvent::BodyInterfaceExpanded { .. }
+                        | crate::DomainEvent::BodyInterfaceExpandRejected { .. }
+                )
+            ),
+            Self::FactoryService(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::FactoryMaintained { .. }
+                        | crate::DomainEvent::FactoryRecycled { .. }
+                        | crate::DomainEvent::FactoryProductionPaused { .. }
+                )
+            ),
+            Self::ActionOutcome(id) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ActionAccepted { action_id, .. }
+                        | crate::DomainEvent::ActionRejected { action_id, .. }
+                ) if *action_id == id
+            ),
+            Self::GovernedProposal => matches!(
+                body,
+                WorldEventBody::Governance(
+                    GovernanceEvent::Proposed { .. }
+                        | GovernanceEvent::ShadowReport { .. }
+                        | GovernanceEvent::Approved { .. }
+                        | GovernanceEvent::Queued { .. }
+                        | GovernanceEvent::Applied { .. }
+                )
+            ),
+            Self::StageS1Authority(commit_tick) => matches!(
+                body,
+                WorldEventBody::CapabilityAuthorization(
+                    crate::CapabilityAuthorizationEvent::SessionDelegationRegistered { host_tick, .. }
+                    | crate::CapabilityAuthorizationEvent::SessionDelegationRevoked { host_tick, .. }
+                ) if *host_tick == commit_tick && commit_tick != 0
+            ),
+            Self::ModuleInstance(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ModuleInstalled { .. }
+                        | crate::DomainEvent::ModuleUpgraded { .. }
+                        | crate::DomainEvent::ModuleRollbackApplied { .. }
+                )
+            ),
+            Self::Rule(action_id) => matches!(
+                body,
+                WorldEventBody::RuleDecisionRecorded(record) if record.action_id == action_id
+            ),
+            Self::ActionOverride(action_id) => matches!(
+                body,
+                WorldEventBody::ActionOverridden(record) if record.action_id == action_id
+            ),
         }
     }
 }
 
+fn organization_close_predecessor(body: &WorldEventBody) -> Option<u64> {
+    use oasis7_agent_api::world_action::{OrganizationContinuityCommandV1, WorldRuleCommandV1};
+    let WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted {
+        action_id: 0,
+        governance_epoch: 0,
+        command:
+            WorldRuleCommandV1::OrganizationContinuity {
+                command:
+                    OrganizationContinuityCommandV1::CloseActivityTick {
+                        through_event_id, ..
+                    },
+            },
+        ..
+    }) = body
+    else {
+        return None;
+    };
+    Some(*through_event_id)
+}
+
 impl TrustedCommandStage<'_> {
+    fn latest_journal_event(&self) -> Option<&WorldEvent> {
+        self.events
+            .last()
+            .or_else(|| self.base.journal.events.last())
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn organization_activity_close_anchor<R, W, C>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&WorldEvent>, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(4, 0)?;
+        if !matches!(self.control, CommandControl::Indexed(actual)
+            if std::ptr::addr_eq(actual, io as &dyn CommandEffectBackend))
+            || !self
+                .indexed_allocations
+                .as_ref()
+                .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+            || (!self.events.is_empty()
+                && !self
+                    .indexed_event_fee
+                    .as_ref()
+                    .is_some_and(|fee| fee.uses_budget(ctx.memory_budget())))
+        {
+            return Err(PagedActionError::Invalid(
+                "organization activity close journal pool",
+            ));
+        }
+        Ok(self.latest_journal_event())
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_organization_activity_close<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::OrganizationActivityClose,
+            |stage, next| {
+                let prior = stage
+                    .latest_journal_event()
+                    .ok_or(PagedActionError::Invalid(
+                        "organization activity close predecessor missing",
+                    ))?;
+                if organization_close_predecessor(&next.body) != Some(prior.id) {
+                    return Err(PagedActionError::Invalid(
+                        "organization activity close predecessor moved",
+                    ));
+                }
+                Ok(())
+            },
+            |_, _| Ok(()),
+        )
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn stage_s1_authority_event_cursor(&self) -> (u64, u64, usize) {
+        (
+            self.next_event_id,
+            self.next_event_id_era,
+            self.events.len(),
+        )
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn reserve_stage_s1_authority_events(
+        &mut self,
+        count: usize,
+    ) -> Result<(), PagedActionError> {
+        self.ensure_indexed_event_capacity(count)
+            .map_err(Into::into)
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_stage_s1_authority<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        commit_tick: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::StageS1Authority(commit_tick),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
     pub(in crate::world) fn module_event_metadata(&self) -> TickEventMeta<'static> {
         let (id, _, _) = World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
         TickEventMeta {
@@ -81,16 +312,22 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(io, event, Domain::Ordinary, |stage, body| match body {
-            WorldEventBody::PolicyDecisionRecorded(_)
-            | WorldEventBody::ModuleStateUpdated(_)
-            | WorldEventBody::ModuleEmitted(_)
-            | WorldEventBody::EffectQueued(_) => {
-                stage.apply_event_effects(body).map_err(Into::into)
-            }
-            WorldEventBody::ModuleCallFailed(_) => Ok(()),
-            _ => Err(PagedActionError::Invalid("ordinary module event body")),
-        })
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::Ordinary,
+            |_, _| Ok(()),
+            |stage, body| match body {
+                WorldEventBody::PolicyDecisionRecorded(_)
+                | WorldEventBody::ModuleStateUpdated(_)
+                | WorldEventBody::ModuleEmitted(_)
+                | WorldEventBody::EffectQueued(_) => {
+                    stage.apply_event_effects(body).map_err(Into::into)
+                }
+                WorldEventBody::ModuleCallFailed(_) => Ok(()),
+                _ => Err(PagedActionError::Invalid("ordinary module event body")),
+            },
+        )
     }
 
     /// Consume a fee event only through its prepared latest-stock reducer.
@@ -105,14 +342,230 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(io, event, Domain::Charge, |stage, body| {
-            let WorldEventBody::ModuleRuntimeCharged(charge) = body else {
-                return Err(PagedActionError::Invalid(
-                    "ordinary module charge event body",
-                ));
-            };
-            apply(stage, charge)
-        })
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::Charge,
+            |_, _| Ok(()),
+            |stage, body| {
+                let WorldEventBody::ModuleRuntimeCharged(charge) = body else {
+                    return Err(PagedActionError::Invalid(
+                        "ordinary module charge event body",
+                    ));
+                };
+                apply(stage, charge)
+            },
+        )
+    }
+
+    pub(super) fn append_indexed_module_instance_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ModuleInstance(action_id),
+            precheck,
+            apply,
+        )
+    }
+
+    pub(super) fn append_indexed_rule_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::Rule(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    pub(super) fn append_indexed_action_override<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActionOverride(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_governed_module_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&mut Self, &ModuleEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::GovernedRegistry,
+            |_, _| Ok(()),
+            |stage, body| {
+                let WorldEventBody::ModuleEvent(event) = body else {
+                    return Err(PagedActionError::Invalid("governed module event body"));
+                };
+                apply(stage, event)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_governed_proposal_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        install: impl FnOnce() -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::GovernedProposal,
+            |_, _| Ok(()),
+            |_, _| install(),
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_governed_manifest_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        install: impl FnOnce(&oasis7_world_state::manifest::Manifest) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::GovernedManifest,
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::ManifestUpdated(update) = body else {
+                    return Err(PagedActionError::Invalid("governed manifest event body"));
+                };
+                install(&update.manifest)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_action_outcome_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        outcome: PreparedActionOutcome<'_>,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let (action_id, event) = outcome.into_parts();
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActionOutcome(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary action outcome body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_actor_action_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActorAction(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary actor action body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_factory_service_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::FactoryService(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary Factory service body"));
+                };
+                apply(body)
+            },
+        )
     }
 
     fn append_owned_module_event<R, W, C>(
@@ -120,6 +573,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         event: OwnedTickEvent,
         domain: Domain,
+        precheck: impl FnOnce(&Self, &WorldEvent) -> Result<(), PagedActionError>,
         apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -155,11 +609,17 @@ impl TrustedCommandStage<'_> {
         let (expected_id, next_event_id, next_event_id_era) =
             World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
         let value = event.value();
-        if value.id != expected_id || value.time != self.now || value.caused_by.is_some() {
+        if value.id != expected_id || value.time != self.now || !domain.has_cause(value) {
             return Err(invalid(io, "ordinary module event metadata mismatch"));
         }
         if !domain.accepts(&value.body) {
             return Err(invalid(io, "ordinary module event domain mismatch"));
+        }
+        if let Err(error) = precheck(self, value) {
+            let _ = io.with_control::<()>(|_, _, _, _| {
+                Err(ControlPageError::Invalid("private module event precheck"))
+            });
+            return Err(fatal(io, error));
         }
         if let Err(error) = self.ensure_indexed_event_capacity(1) {
             let _ = io.with_control::<()>(|_, _, _, _| {

@@ -23,6 +23,8 @@ mod key_model;
 mod keys;
 #[path = "canonical_cbor_stream_replay.rs"]
 mod replay;
+#[path = "canonical_cbor_stream_static_keys.rs"]
+mod static_keys;
 
 #[derive(Debug)]
 pub enum CanonicalCborStreamError {
@@ -55,6 +57,11 @@ type Error = CanonicalCborStreamError;
 /// drops. The ABI deliberately has no dependency on a native/proto allocator.
 pub trait CanonicalCborAllocator {
     type Charge;
+    /// Admit plain Serde struct keys as borrowed static text rows.
+    /// Dynamic maps and enum variants retain their original key admission.
+    fn use_static_struct_keys(&self) -> bool {
+        false
+    }
     /// Optional continuing caller meter. Implementations debit before returning;
     /// the codec never refunds these debits or treats them as authority.
     fn charge_work(&self, _steps: u64, _bytes: u64) -> Result<(), CanonicalCborStreamError> {
@@ -156,6 +163,7 @@ pub fn stream_canonical_cbor_v1<
         work: &mut context.work,
         cancelled: &mut context.cancelled,
         depth: 0,
+        static_struct_keys: context.allocator.use_static_struct_keys(),
         metrics: &mut context.metrics,
     };
     engine.encode(value, &mut out)?;
@@ -207,11 +215,36 @@ pub fn compare_canonical_cbor_v1<
     stream_canonical_cbor_v1(value, context, &mut out)?;
     Ok(out.equal && out.offset == expected.len())
 }
+fn encoded_head(major: u8, n: u64) -> ([u8; 9], usize) {
+    let mut b = [0u8; 9];
+    let len = if n < 24 {
+        b[0] = (major << 5) | n as u8;
+        1
+    } else if n <= u8::MAX as u64 {
+        b[0] = (major << 5) | 24;
+        b[1] = n as u8;
+        2
+    } else if n <= u16::MAX as u64 {
+        b[0] = (major << 5) | 25;
+        b[1..3].copy_from_slice(&(n as u16).to_be_bytes());
+        3
+    } else if n <= u32::MAX as u64 {
+        b[0] = (major << 5) | 26;
+        b[1..5].copy_from_slice(&(n as u32).to_be_bytes());
+        5
+    } else {
+        b[0] = (major << 5) | 27;
+        b[1..9].copy_from_slice(&n.to_be_bytes());
+        9
+    };
+    (b, len)
+}
 struct Engine<'a, A: CanonicalCborAllocator, C: FnMut() -> bool> {
     allocator: &'a A,
     work: &'a mut CanonicalCborWorkV1,
     cancelled: &'a mut C,
     depth: usize,
+    static_struct_keys: bool,
     metrics: &'a mut CanonicalCborStreamMetricsV1,
 }
 impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
@@ -229,12 +262,7 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
     }
     fn emit(&mut self, out: &mut dyn Write, bytes: &[u8]) -> Result<(), Error> {
         self.step()?;
-        self.allocator.charge_work(0, bytes.len() as u64)?;
-        self.work.bytes_remaining = self
-            .work
-            .bytes_remaining
-            .checked_sub(bytes.len() as u64)
-            .ok_or(Error::ResourceLimited("encoded bytes"))?;
+        self.encoded_bytes(bytes.len())?;
         let mut remaining = bytes;
         while !remaining.is_empty() {
             self.step()?;
@@ -249,29 +277,18 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
         }
         self.step()
     }
+    fn encoded_bytes(&mut self, len: usize) -> Result<(), Error> {
+        self.allocator.charge_work(0, len as u64)?;
+        self.work.bytes_remaining = self
+            .work
+            .bytes_remaining
+            .checked_sub(len as u64)
+            .ok_or(Error::ResourceLimited("encoded bytes"))?;
+        Ok(())
+    }
     fn head(&mut self, out: &mut dyn Write, major: u8, n: u64) -> Result<(), Error> {
-        let mut b = [0u8; 9];
-        let len = if n < 24 {
-            b[0] = (major << 5) | n as u8;
-            1
-        } else if n <= u8::MAX as u64 {
-            b[0] = (major << 5) | 24;
-            b[1] = n as u8;
-            2
-        } else if n <= u16::MAX as u64 {
-            b[0] = (major << 5) | 25;
-            b[1..3].copy_from_slice(&(n as u16).to_be_bytes());
-            3
-        } else if n <= u32::MAX as u64 {
-            b[0] = (major << 5) | 26;
-            b[1..5].copy_from_slice(&(n as u32).to_be_bytes());
-            5
-        } else {
-            b[0] = (major << 5) | 27;
-            b[1..9].copy_from_slice(&n.to_be_bytes());
-            9
-        };
-        self.emit(out, &b[..len])
+        let (bytes, len) = encoded_head(major, n);
+        self.emit(out, &bytes[..len])
     }
     fn text(&mut self, out: &mut dyn Write, value: &str) -> Result<(), Error> {
         self.head(out, 3, value.len() as u64)?;
