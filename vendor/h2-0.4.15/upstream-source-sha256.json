@@ -38,7 +38,6 @@
     "src/frame/window_update.rs": "05c1b84478208802d09154f5d6fb5eb886d45397f43ccc6ccbf40bf3be912819",
     "src/fuzz_bridge.rs": "c1570c12528effecbb65b1046d0756cb4b213ee0cfa17bccb44801f30bf304ca",
     "src/hpack/encoder.rs": "36586c14f2c2f98143fda5b45494c6282c887ef81cef32680ce0b1d233c290f0",
-    "src/hpack/header.rs": "49bf5e638fb43223540aad2612d20dea051ea2fdbab62da1671c002ec81ba201",
     "src/hpack/huffman/table.rs": "0efbc957b1c983af4948f6678d202b36d9225f9210c31639207706778878924d",
     "src/hpack/table.rs": "cac4ed7dec7b9a5d92ab7d139a4500698206ca8eff1fbd569f0e6c29d4747a59",
     "src/hpack/test/fixture.rs": "0b67a2c9eeb4762baa75156925d689b8828cd23b335a08b3a6b310882d78daba",
