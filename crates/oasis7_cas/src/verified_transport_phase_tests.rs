@@ -81,13 +81,17 @@ fn terminal_asset_lease_uses_only_its_matching_publication_phase_at_full_admissi
     let terminal = scope
         .lease_assets_from_publication_phase(&refs, 0, &mut phase)
         .unwrap();
-    assert!(phase.workspace.bytes() < available);
+    let terminal_bytes =
+        std::mem::size_of::<AssetLease<'_>>() + std::mem::size_of::<TicketCore>() + 128;
+    assert_eq!(phase.workspace.bytes(), available - terminal_bytes);
+    assert_eq!(scope.lock().unwrap().leases, 1);
     assert_eq!(f.budget.used(), limit);
     assert_eq!(scope.expire(601), Err(Error::Backpressure));
     drop(publication);
     drop(phase);
     assert_eq!(f.budget.used(), limit);
     drop(terminal);
+    assert_eq!(scope.lock().unwrap().leases, 0);
     assert_eq!(f.budget.used(), limit - 512 * 1024);
     drop(pressure);
     assert_eq!(f.budget.used(), baseline);
