@@ -4,26 +4,32 @@ use crate::{
     world::{
         World,
         cognition_expiry::{
-            continuation_writes::tests::{genesis, keys, read_work},
+            continuation_writes::tests::{genesis, keys, read_work, record_limits, write_work},
             originals::read_typed_originals,
             paid::tests::{policy, row, wake},
         },
-        paged_actions::tests::{limits, pages, quota, work},
+        paged_actions::tests::{Pages, limits, pages, quota, work},
     },
 };
 use oasis7_formal_protocol::{
-    incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1},
-    incremental_state::StateScanBudget,
+    controlled_authority::formal::bounded_context::FormalBoundedWorkV1,
+    incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, ExecutionParent},
+    incremental_state::{StateNamespaceV1, StateScanBudget},
     incremental_value::{ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_incremental::{
-    incremental_cognition_family::qualify_cognition_current_state_v1,
+    incremental_cognition_family::{
+        CognitionCurrentStateQualificationV1, qualify_cognition_current_state_v1,
+    },
     incremental_cognition_fields::CognitionEnvelopeRefV1,
     incremental_cognition_json_overlay::{
         CognitionTickOriginalsRequestV1, read_cognition_tick_originals_v1,
     },
-    incremental_cognition_proof_binding::test_support::signed_binding_for_state,
+    incremental_cognition_proof_binding::test_support::{
+        signed_binding_for_state, signed_whole_proof_ledger_for_state,
+    },
+    incremental_field_member::MemberRecordWriteContext,
     incremental_field_overlay::WorldFieldOverlayContextV1,
     incremental_field_read::WorldFieldReadContextV1,
 };
@@ -348,6 +354,225 @@ fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
             assert_eq!(memory.used(), baseline);
         }
         if !matches!(case, Case::Valid | Case::Positional | Case::InFlightOnly) {
+            assert!(matches!(
+                tx.validate_guard(&guard, &live),
+                Err(ExecutionError::Aborted)
+            ));
+        }
+    }
+    if matches!(cases[0], Case::Valid | Case::InFlightOnly) {
+        run_whole_proof_ledger_cases(&graph, &parent, &family, &pages, cases[0]);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum WholeCase {
+    Valid,
+    NativeRefusal,
+    WrongSignedParent,
+    Short,
+    NoPending,
+}
+
+fn run_whole_proof_ledger_cases(
+    graph: &World,
+    current: &ExecutionParent,
+    family: &ReservedValue<CognitionCurrentStateQualificationV1>,
+    pages: &Pages,
+    graph_case: Case,
+) {
+    let memory = &pages.memory;
+    let mut io = quota();
+    let mut key_work = keys();
+    let mut reader = WorldFieldReadContextV1 {
+        root: current.roots.state_root(StateNamespaceV1::Artifacts),
+        state: pages,
+        values: ValueReadContext {
+            source: pages,
+            memory,
+            class: MemoryClass::Ordinary,
+            io: &mut io,
+        },
+        key_work: &mut key_work,
+        semantic_bytes: 4096,
+        record_bytes: 128 << 10,
+        take_state_error: || None,
+        cancelled: || false,
+    };
+    let mut sign = |source: &Value| {
+        let mut sink = pages.clone();
+        signed_whole_proof_ledger_for_state(
+            current.roots.state.clone(),
+            source,
+            &mut MemberRecordWriteContext {
+                sink: &mut sink,
+                memory,
+                io: &mut quota(),
+                key_work: &mut keys(),
+                limits: record_limits(),
+                cancelled: || false,
+            },
+            &mut write_work(),
+            &mut reader,
+            &mut read_work(),
+        )
+    };
+    let mut null = graph.clone();
+    null.cognition["runtime_binding"] = Value::Null;
+    let (null_parent, null_binding) = sign(&null.cognition);
+    let valid = matches!(graph_case, Case::Valid).then(|| {
+        let mut world = graph.clone();
+        let wake = &world.cognition["scheduler_state"]["active"][0];
+        world.cognition["runtime_binding"] = json!({
+            "world_id": wake["world_id"], "branch_id": wake["branch_id"],
+            "finality_epoch": wake["finality_epoch"], "finality_block_hash": wake["finality_block_hash"],
+            "finality_status": wake["finality_status"], "reorg_epoch": wake["reorg_epoch"],
+            "runtime_manifest_hash": wake["runtime_manifest_hash"],
+        });
+        assert!(world.validate_persisted_cognition_wakes(&world.cognition["scheduler_state"]).is_ok());
+        sign(&world.cognition)
+    });
+    let cases = if valid.is_some() {
+        &[
+            WholeCase::Valid,
+            WholeCase::NativeRefusal,
+            WholeCase::WrongSignedParent,
+            WholeCase::Short,
+        ][..]
+    } else {
+        &[WholeCase::NoPending][..]
+    };
+    for &case in cases {
+        let (parent, binding) = match case {
+            WholeCase::Valid => {
+                let (parent, binding) = valid.as_ref().unwrap();
+                (parent, binding)
+            }
+            WholeCase::NativeRefusal | WholeCase::Short => (&null_parent, &null_binding),
+            WholeCase::WrongSignedParent | WholeCase::NoPending => (current, &null_binding),
+        };
+        let live = parent.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent.clone(),
+            [121 + case as u8; 32],
+            pages,
+            memory,
+            limits(),
+        )
+        .unwrap();
+        let guard = tx.guard();
+        let raw = read_cognition_tick_originals_v1(
+            CognitionTickOriginalsRequestV1 {
+                current: family,
+                latest_scheduler: None,
+                latest_continuations: None,
+                scheduler_heap_bytes: 1 << 20,
+                continuations_heap_bytes: 1 << 20,
+            },
+            &mut WorldFieldOverlayContextV1 {
+                transaction: &mut tx,
+                values: ValueReadContext {
+                    source: pages,
+                    memory,
+                    class: MemoryClass::Ordinary,
+                    io: &mut quota(),
+                },
+                key_work: &mut keys(),
+                semantic_bytes: 4096,
+                record_bytes: 128 << 10,
+                take_state_error: || None,
+                cancelled: || false,
+            },
+            &mut read_work(),
+            &guard,
+            &live,
+        )
+        .unwrap();
+        let mut control_io = quota();
+        let mut control =
+            ControlPageContext::new(memory, &mut control_io, work(), 4096, || false).unwrap();
+        let original = read_typed_originals(&raw, &mut control).unwrap().unwrap();
+        let effort = if matches!(case, WholeCase::NoPending) {
+            1
+        } else {
+            1 << 22
+        };
+        let formal_work = FormalBoundedWorkV1::new(effort, 4 << 20).unwrap();
+        let mut stop = || false;
+        let mut common = FormalBoundedContextV1::new(memory, &formal_work, &mut stop);
+        let mut page_work = read_work();
+        if matches!(case, WholeCase::Short) {
+            page_work.json_nodes_remaining = 0;
+        }
+        let field_nodes = reader.values.io.nodes_remaining;
+        let result = validate_whole_ledger_persisted_wakes(
+            &original,
+            CurrentProofLedgerBindingRequestV1 {
+                accepted: binding,
+                guard: &guard,
+                live: &live,
+                max_heap_bytes: 64 << 10,
+            },
+            &mut tx,
+            &mut common,
+            &mut reader,
+            &mut page_work,
+            &mut control,
+        );
+        match case {
+            WholeCase::Valid => {
+                let validated = result.unwrap().unwrap();
+                validated.validate_current(&tx, &live).unwrap();
+                assert!(std::ptr::eq(validated.original, &original));
+                assert!(validated.runtime_binding.uses_budget(memory));
+                tx.append_fact(ExecutionFactRefV1 {
+                    kind: ExecutionFactKindV1::Event,
+                    id: [122; 32],
+                })
+                .unwrap();
+                assert!(matches!(
+                    validated.validate_current(&tx, &live),
+                    Err(ExecutionError::StaleGuard)
+                ));
+            }
+            WholeCase::NativeRefusal => {
+                let Err(WholeLedgerWakeError::Native(PagedActionError::Effects(paid))) = result
+                else {
+                    panic!("expected the native wake binding diagnostic");
+                };
+                let expected = null
+                    .validate_persisted_cognition_wakes(&null.cognition["scheduler_state"])
+                    .unwrap_err();
+                assert_eq!(paid.world_error(), Some(&expected));
+            }
+            WholeCase::WrongSignedParent => assert!(matches!(
+                result,
+                Err(WholeLedgerWakeError::Source(
+                    CurrentProofLedgerBindingErrorV1::Value(ValueTreeError::Invalid(
+                        "Cognition ProofLedger parent/pool"
+                    )),
+                ))
+            )),
+            WholeCase::Short => assert!(matches!(
+                result,
+                Err(WholeLedgerWakeError::Source(
+                    CurrentProofLedgerBindingErrorV1::Value(ValueTreeError::ResourceLimited(
+                        "effect JSON closure nodes"
+                    )),
+                ))
+            )),
+            WholeCase::NoPending => {
+                assert!(result.unwrap().is_none());
+                assert_eq!(formal_work.remaining_steps(), effort);
+                assert_eq!(reader.values.io.nodes_remaining, field_nodes);
+                tx.validate_guard(&guard, &live).unwrap();
+            }
+        }
+        if matches!(
+            case,
+            WholeCase::NativeRefusal | WholeCase::WrongSignedParent | WholeCase::Short
+        ) {
+            assert!(control.is_poisoned());
             assert!(matches!(
                 tx.validate_guard(&guard, &live),
                 Err(ExecutionError::Aborted)

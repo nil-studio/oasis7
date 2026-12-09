@@ -164,7 +164,7 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                 &mut transaction,
                 &live,
                 &mut common,
-                |raw, _| {
+                |raw, _| -> Result<(), Error> {
                     assert_eq!(raw, expected.as_ref());
                     Ok(())
                 },
