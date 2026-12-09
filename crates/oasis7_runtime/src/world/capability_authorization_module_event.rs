@@ -1,6 +1,9 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
-use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
+use crate::world::{
+    effect_event_stage::StageError,
+    paged_actions::{PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome},
+};
 use crate::{
     CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
     WorldEventBody,
@@ -57,6 +60,7 @@ enum Domain {
     GovernedRegistry,
     GovernedProposal,
     GovernedManifest,
+    ActionOutcome(u64),
 }
 
 impl Domain {
@@ -64,7 +68,8 @@ impl Domain {
         match self {
             Self::ModuleInstance(action_id)
             | Self::Rule(action_id)
-            | Self::ActionOverride(action_id) => {
+            | Self::ActionOverride(action_id)
+            | Self::ActionOutcome(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
             Self::Ordinary
@@ -91,6 +96,13 @@ impl Domain {
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
             Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
+            Self::ActionOutcome(id) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ActionAccepted { action_id, .. }
+                        | crate::DomainEvent::ActionRejected { action_id, .. }
+                ) if *action_id == id
+            ),
             Self::GovernedProposal => matches!(
                 body,
                 WorldEventBody::Governance(
@@ -451,6 +463,32 @@ impl TrustedCommandStage<'_> {
                     return Err(PagedActionError::Invalid("governed manifest event body"));
                 };
                 install(&update.manifest)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_action_outcome_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        outcome: PreparedActionOutcome<'_>,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let (action_id, event) = outcome.into_parts();
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActionOutcome(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary action outcome body"));
+                };
+                apply(body)
             },
         )
     }

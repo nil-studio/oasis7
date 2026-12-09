@@ -11,12 +11,13 @@ use crate::world::capability_authorization_command_stage::{
     },
 };
 use crate::world::paged_actions::PagedActionError;
-use crate::{ActionEnvelope, CausedBy, DomainEvent};
+use crate::{ActionEnvelope, CausedBy, DomainEvent, RejectReason};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
+use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::{
     control_page_cbor::{ManifestUpdateParts, OwnedTickEnvelope, WorldEventBodyParts},
     manifest::ManifestUpdate,
@@ -28,6 +29,22 @@ use std::collections::BTreeMap;
 pub(super) struct TickRulePrefix<'a, C> {
     pub(super) treasury: &'a BTreeMap<ResourceKind, i64>,
     pub(super) read_reducer_state: &'a ReadReducerState<'a, C>,
+}
+
+/// A native fee refusal for this actual selected front, with immutable DATA.
+pub(super) struct FrontRuleFeeRejection<'a> {
+    front: &'a FrontData,
+    rejection: PaidRuleFeeRejection,
+}
+
+impl FrontRuleFeeRejection<'_> {
+    pub(super) fn matches(&self, front: &FrontData, memory: &MemoryBudget) -> bool {
+        std::ptr::eq(self.front, front) && self.rejection._fee.uses_budget(memory)
+    }
+
+    pub(super) fn reason(&self) -> &RejectReason {
+        &self.rejection.reason
+    }
 }
 
 impl<'frame, R, W, C> TickFrame<'frame, '_, '_, '_, R, W, C>
@@ -172,14 +189,14 @@ where
         stage.prepare_final_rule_action(self.control, &front.original, outcome, maximum)
     }
 
-    pub(super) fn apply_final_rule_fee(
+    pub(super) fn apply_final_rule_fee<'front>(
         &mut self,
-        front: &FrontData,
+        front: &'front FrontData,
         final_action: Option<&OwnedTickEnvelope>,
         outcome: &PaidRuleOutcome,
         movement: Option<(u64, &DomainEvent)>,
         treasury: &BTreeMap<ResourceKind, i64>,
-    ) -> Result<Option<PaidRuleFeeRejection>, PagedActionError> {
+    ) -> Result<Option<FrontRuleFeeRejection<'front>>, PagedActionError> {
         let envelope = self.checked_rule_action(front, final_action)?;
         self.ensure_tick_journal_stage()?;
         let stage = self
@@ -187,7 +204,8 @@ where
             .stage
             .as_mut()
             .expect("admitted ordinary command stage");
-        stage.apply_final_rule_fee(self.control, envelope, outcome, movement, treasury)
+        Ok(stage.apply_final_rule_fee(self.control, envelope, outcome, movement, treasury)?
+            .map(|rejection| FrontRuleFeeRejection { front, rejection }))
     }
 
     #[allow(clippy::too_many_arguments)]
