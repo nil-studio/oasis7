@@ -212,9 +212,10 @@ mod tests {
             serde_cbor::to_vec(&absent).unwrap()
         );
 
+        let repeated = [("alias", Some(&release)), ("alias", None)];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_fields(TickClaimFields {
-                claims: &[("alias", Some(&release)), ("alias", None)],
+                claims: &repeated,
                 acquisition_sequences: &[],
                 last_epoch: 7,
             });
