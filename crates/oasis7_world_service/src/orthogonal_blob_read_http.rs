@@ -15,7 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HEADER_LIMIT: usize = 16384;
+#[path = "orthogonal_blob_header_framing.rs"]
+mod header_framing;
+use header_framing::{HEADER_LIMIT, HeaderFraming, HeaderProgress};
 const HEADER_CHARGE: usize = 24 * 1024;
 /// Same-parent startup admission for configuration and eight complete header/wait slots.
 pub const HTTP_ADMISSION_BYTES: usize = 8192 + 8 * HEADER_CHARGE + 16 * 4096;
@@ -83,12 +85,12 @@ pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
     }
     hex::decode(value).map_err(|_| 400_u16)
 }
-pub(crate) fn read_head(input: &mut Timed<'_>) -> Result<Vec<u8>> {
+pub(crate) fn read_head(input: &mut impl Read) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(HEADER_LIMIT);
-    while !bytes.ends_with(b"\r\n\r\n") {
-        if bytes.len() == HEADER_LIMIT {
-            return Err(413);
-        }
+    let mut framing = HeaderFraming::new();
+    loop {
+        // The plaintext transport has no pushback. A record carrier can feed
+        // an entire authenticated slice and keep its unconsumed body.
         let mut byte = [0];
         input.read_exact(&mut byte).map_err(|e| {
             if matches!(
@@ -101,8 +103,13 @@ pub(crate) fn read_head(input: &mut Timed<'_>) -> Result<Vec<u8>> {
             }
         })?;
         bytes.push(byte[0]);
+        match framing.feed(&byte).1 {
+            HeaderProgress::Incomplete => {}
+            HeaderProgress::Complete => return Ok(bytes),
+            HeaderProgress::InvalidUtf8 => return Err(400),
+            HeaderProgress::TooLarge => return Err(413),
+        }
     }
-    Ok(bytes)
 }
 pub(crate) struct Head<'a> {
     pub(crate) method: &'a str,
@@ -501,5 +508,53 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_> {
     fn abort(&mut self) {
         drop(self.metadata.take());
         drop(self.admission.take());
+    }
+}
+
+#[cfg(test)]
+mod header_transport_tests {
+    use super::{HEADER_LIMIT, read_head};
+    use std::io::{self, Cursor, Read};
+
+    #[test]
+    fn read_head_stops_before_the_same_input_body() {
+        let head = b"POST /v1/blobs HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        let body = b"\xff\r\n\r\nbody";
+        let mut input = Cursor::new([head.as_slice(), body.as_slice()].concat());
+        assert_eq!(read_head(&mut input).unwrap(), head);
+        let mut unread = Vec::new();
+        input.read_to_end(&mut unread).unwrap();
+        assert_eq!(unread, body);
+    }
+
+    #[test]
+    fn read_head_keeps_the_existing_length_and_io_status_order() {
+        let invalid = b"GET / HTTP/1.1\r\nX-Header: \xff";
+        let complete = [invalid.as_slice(), b"\r\n\r\n"].concat();
+        assert_eq!(read_head(&mut complete.as_slice()), Err(400));
+        assert_eq!(read_head(&mut invalid.as_slice()), Err(400));
+
+        for kind in [io::ErrorKind::TimedOut, io::ErrorKind::WouldBlock] {
+            let mut timed_out = invalid.as_slice().chain(TestReadError(kind));
+            assert_eq!(read_head(&mut timed_out), Err(408));
+        }
+
+        let mut full = vec![b'x'; HEADER_LIMIT];
+        full[0] = 0xff;
+        let mut capped = Cursor::new(full);
+        assert_eq!(read_head(&mut capped), Err(413));
+        assert_eq!(capped.position(), HEADER_LIMIT as u64);
+        capped.get_mut()[0] = b'G';
+        capped.get_mut()[HEADER_LIMIT - 4..].copy_from_slice(b"\r\n\r\n");
+        capped.set_position(0);
+        assert_eq!(read_head(&mut capped).unwrap().len(), HEADER_LIMIT);
+    }
+
+    struct TestReadError(io::ErrorKind);
+
+    impl Read for TestReadError {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(self.0.into())
+        }
     }
 }
