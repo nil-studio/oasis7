@@ -80,6 +80,12 @@ impl Write for Timed<'_> {
         self.socket.flush()
     }
 }
+fn is_lower_hex(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+}
+
 pub(crate) struct Request<'slot> {
     cid: [u8; 32],
     raw: Option<HeaderBytes<'slot>>,

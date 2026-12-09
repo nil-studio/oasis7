@@ -162,7 +162,8 @@ impl Deref for HeaderBytes<'_> {
 mod tests {
     use super::*;
     use crate::orthogonal_blob_read_http::{
-        StagedHead, head_hex::HexPayload, header_framing::HeaderProgress, read_head,
+        AuthorityPayloads, StagedHead, head_hex::HexPayload, header_framing::HeaderProgress,
+        read_head,
     };
     use oasis7_proto::memory_budget::MemoryBudget;
     use std::io::Cursor;
@@ -238,9 +239,15 @@ mod tests {
             (header_len - split, HeaderProgress::Complete)
         );
         assert_eq!(&chunk[header_len..], body);
-        let (_, payloads) = staged.parse(&mut String::new()).unwrap();
-        assert_eq!(payloads.signed_request.unwrap().unwrap().len(), 48);
-        assert_eq!(payloads.certificate.unwrap().unwrap().len(), 1);
+        let (
+            _,
+            AuthorityPayloads {
+                signed_request,
+                certificate,
+            },
+        ) = staged.parse(&mut String::new()).unwrap();
+        assert_eq!(signed_request.unwrap().unwrap().len(), 48);
+        assert_eq!(certificate.unwrap().unwrap().len(), 1);
         assert!(admission.buffer(room - record_bytes).is_ok());
 
         drop(retained_record);

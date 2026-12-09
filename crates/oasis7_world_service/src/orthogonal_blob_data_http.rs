@@ -290,20 +290,24 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         let upload = head.route == read::BlobRoute::Upload;
         let length = head.fields.content_length()?;
-        let certificate = authorities.certificate.ok_or(400_u16)??;
+        let read::AuthorityPayloads {
+            signed_request,
+            certificate,
+        } = authorities;
+        let certificate = certificate.ok_or(400_u16)??;
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
             .map_err(|_| 400_u16)?;
-        let raw = match (upload, authorities.signed_request) {
-            (true, signed) => Some(signed.ok_or(400_u16)??),
-            (false, _) => {
-                if length > 4096 {
-                    return Err(413);
-                }
-                if length == 0 || head.fields.has_signed_request || head.fields.has_upload_token() {
-                    return Err(400);
-                }
-                None
+        let raw = if upload {
+            Some(signed_request.ok_or(400_u16)??)
+        } else {
+            drop(signed_request);
+            if length > 4096 {
+                return Err(413);
             }
+            if length == 0 || head.fields.has_signed_request || head.fields.has_upload_token() {
+                return Err(400);
+            }
+            None
         };
         let expected_type = if upload {
             read::NativeContentType::OctetStream
