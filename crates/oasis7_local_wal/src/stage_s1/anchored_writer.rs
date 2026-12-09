@@ -83,6 +83,16 @@ pub struct QualifiedIntentAppend<'writer> {
     tip: QualifiedIntentTip,
 }
 
+/// Failure at the qualified append boundary, including the state of the writer.
+// dark: #8601
+#[derive(Debug)]
+pub enum PreparedAppendError {
+    /// The writer remains available and this append changed no durable state.
+    Rejected(io::Error),
+    /// Stop using the writer and retain the input pins for authoritative recovery.
+    RecoveryRequired(io::Error),
+}
+
 impl QualifiedIntentAppend<'_> {
     pub fn tip(&self) -> &QualifiedIntentTip {
         &self.tip
@@ -110,6 +120,22 @@ impl QualifiedIntentAppend<'_> {
         fence: WalFence<'_>,
         work: impl FnOnce(u64, u64) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.commit_prepared_with_outcome(frame, ledger, fence, work)
+            .map_err(|error| match error {
+                PreparedAppendError::Rejected(error)
+                | PreparedAppendError::RecoveryRequired(error) => error,
+            })
+    }
+
+    /// Report whether the actual writer needs recovery so a caller can keep
+    /// its input retention closed after an uncertain write or release.
+    pub fn commit_prepared_with_outcome(
+        self,
+        frame: PreparedWalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+        work: impl FnOnce(u64, u64) -> io::Result<()>,
+    ) -> Result<(), PreparedAppendError> {
         let prefix_and_inventory = PREFIX_LEN + INVENTORY_LEN as u64;
         // In addition to the endpoint I/O, bound the live metadata digest
         // checks and the header digest, guard digest, and guard write.
@@ -124,14 +150,22 @@ impl QualifiedIntentAppend<'_> {
         }
         work_for_intent_endpoint(&fence, |visits, bytes| {
             work(visits + extra_visits, bytes + extra_bytes)
-        })?;
-        self.writer.commit_frame_with_io(
+        })
+        .map_err(PreparedAppendError::Rejected)?;
+        let result = self.writer.commit_frame_with_io(
             AppendFrame::Qualified(&frame, self.tip),
             ledger,
             fence,
             |file| file.sync_data(),
             &mut |_| Ok(()),
-        )
+        );
+        result.map_err(|error| {
+            if self.writer.is_poisoned() {
+                PreparedAppendError::RecoveryRequired(error)
+            } else {
+                PreparedAppendError::Rejected(error)
+            }
+        })
     }
 }
 
