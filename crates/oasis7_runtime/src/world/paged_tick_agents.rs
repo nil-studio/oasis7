@@ -145,6 +145,18 @@ impl<'a> AgentRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
         mut visit: impl FnMut(&'loan str, &'loan AgentCell) -> Result<(), PagedActionError>,
     ) -> Result<(), PagedActionError> {
+        self.visit_registered_actors(ctx, |key, row, _| visit(key, row))
+    }
+
+    pub(super) fn visit_registered_actors<'loan, C: FnMut() -> bool>(
+        &'loan self,
+        ctx: &mut ControlPageContext<'_, C>,
+        mut visit: impl FnMut(
+            &'loan str,
+            &'loan AgentCell,
+            &mut ControlPageContext<'_, C>,
+        ) -> Result<(), PagedActionError>,
+    ) -> Result<(), PagedActionError> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, 0)?;
         for (key, row) in &self.registered {
@@ -154,7 +166,7 @@ impl<'a> AgentRows<'a> {
             {
                 return Err(PagedActionError::Invalid("tick organization Actor source"));
             }
-            visit(key, row.value.cell())?;
+            visit(key, row.value.cell(), ctx)?;
         }
         Ok(())
     }
