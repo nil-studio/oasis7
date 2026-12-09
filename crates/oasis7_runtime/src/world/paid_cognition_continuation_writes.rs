@@ -410,4 +410,4 @@ where
 
 #[cfg(test)]
 #[path = "paid_cognition_continuation_writes_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;

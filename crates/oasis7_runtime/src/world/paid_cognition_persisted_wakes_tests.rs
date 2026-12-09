@@ -235,7 +235,7 @@ fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
                 assert!(ready.runtime_binding.is_none());
                 let order = ready
                     .original
-                    .scheduler
+                    .scheduler()
                     .persisted_wakes()
                     .map(|wake| wake.wake_id.as_str())
                     .collect::<Vec<_>>();

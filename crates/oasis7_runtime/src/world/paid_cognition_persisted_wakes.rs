@@ -53,11 +53,11 @@ where
     tx.contribute(|tx| {
         ctx.contribute(|ctx| {
             tx.validate_guard(guard, live)?;
-            original.raw.validate_read_source(tx, live)?;
+            original.raw().validate_read_source(tx, live)?;
             if !tx.uses_budget(ctx.memory_budget()) || !original.uses_budget(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid(POOL));
             }
-            let raw = original.raw.scheduler().value();
+            let raw = original.raw().scheduler().value();
             charge_object_keys(raw, 2, ctx)?;
             if !has_pending_wakes(raw) {
                 return Ok(None);
@@ -72,14 +72,14 @@ where
             let binding = runtime_binding.map(|value| &**value);
             // The typed source has already validated wake shape and scheduler
             // constraints. Native persisted binding walks these three buckets.
-            for wake in original.scheduler.persisted_wakes() {
+            for wake in original.scheduler().persisted_wakes() {
                 if let Some(raw) = binding {
                     charge_object_keys(raw, 7, ctx)?;
                 }
                 charge_comparisons(wake, ctx)?;
                 validate_runtime_binding(wake, binding).map_err(|code| validation(ctx, code))?;
                 let mut matched = None;
-                for row in original.continuations.iter() {
+                for row in original.continuations().iter() {
                     ctx.charge_work(
                         1,
                         wake.continuation_id.len().min(row.continuation_id.len()) as u64,
