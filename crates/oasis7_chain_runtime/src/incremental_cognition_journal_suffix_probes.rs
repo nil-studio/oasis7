@@ -86,6 +86,7 @@ impl PreparedCognitionJournalSuffixProbesV2<'_> {
         work: &mut CognitionHistoryCborWorkV1,
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<Option<([u8; 32], bool)>, WorldFieldOverlayErrorV1> {
+        spend_guard(work)?;
         spend(work, 65)?;
         transaction.validate_guard(&self.frontier.operation, live)?;
         if cancelled() {
@@ -112,6 +113,7 @@ pub fn prepare_cognition_journal_suffix_probes_v2<'a, K: MerkleNodeReader, C: Fn
 ) -> Result<PreparedCognitionJournalSuffixProbesV2<'a>, WorldFieldOverlayErrorV1> {
     let cancelled = RefCell::new(cancelled);
     transaction.contribute(|tx| {
+        spend_guard(&mut work.cbor)?;
         tx.validate_guard(request.guard, request.live)?;
         if !tx.uses_budget(source.memory) {
             return Err(ValueTreeError::Invalid("Cognition Journal probe source pool").into());
@@ -144,5 +146,14 @@ fn spend(work: &mut CognitionHistoryCborWorkV1, bytes: u64) -> Result<(), ValueT
         .key_bytes_remaining
         .checked_sub(bytes)
         .ok_or_else(limit)?;
+    Ok(())
+}
+
+fn spend_guard(work: &mut CognitionHistoryCborWorkV1) -> Result<(), ValueTreeError> {
+    // Two whole-fence comparisons and fixed branch/revision and pool checks.
+    const BYTES: u64 = (4 * size_of::<ExecutionFence>()
+        + size_of::<PreparedGuard>()
+        + 2 * size_of::<MemoryBudget>()) as u64;
+    work.bytes_remaining = work.bytes_remaining.checked_sub(BYTES).ok_or_else(limit)?;
     Ok(())
 }
