@@ -627,6 +627,7 @@ pub(crate) fn check_json_scalar_path_expected_records_v1<R: ValueNodeReader, C: 
 }
 
 /// Whole-node replacement is explicit; member edits never compare a whole DTO.
+#[derive(Clone, Copy)]
 pub enum JsonSubtreeEditV1<'a> {
     ObjectMember {
         name: &'a str,
