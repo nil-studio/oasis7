@@ -32,6 +32,11 @@ use oasis7_world_state::{
 };
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_tick_claim_token_treasury.rs"]
+mod terminal_treasury;
+use terminal_treasury::OtherTreasuries;
+pub(super) use terminal_treasury::PreparedTerminalTokens;
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick starter claim capacity or source pool";
 fn invalid() -> PagedActionError {
@@ -58,6 +63,7 @@ pub(super) struct StarterRows<'a> {
     supply: Option<MainTokenSupplyState>,
     ecosystem_treasury: Option<u64>,
     liveops_treasury: Option<u64>,
+    other_treasury: OtherTreasuries,
     memory: MemoryBudget,
 }
 
@@ -72,6 +78,7 @@ impl<'a> StarterRows<'a> {
             supply: None,
             ecosystem_treasury: None,
             liveops_treasury: None,
+            other_treasury: OtherTreasuries::default(),
             memory: memory.clone(),
         }
     }
@@ -193,9 +200,7 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<u64> {
-        self.qualify(ctx)?;
-        ctx.charge_work(1, key.len() as u64)?;
-        if let Some(value) = self.accepted_treasury(key) {
+        if let Some(value) = self.accepted_terminal_treasury(key, ctx)? {
             return Ok(value);
         }
         pay_lookup(self.base.main_token_treasury_balances.len(), key, ctx)?;
@@ -393,6 +398,13 @@ pub(super) struct PreparedTokens {
 }
 
 impl PreparedTokens {
+    /// Loan the funded detached upkeep result to its actual terminal followup.
+    pub(super) fn projected(
+        &self,
+    ) -> (&MainTokenAccountBalance, &MainTokenSupplyState, Option<u64>) {
+        (&self.account.value, &self.supply, self.ecosystem)
+    }
+
     pub(super) fn apply(self, rows: &mut StarterRows<'_>) {
         let Self {
             mut account,

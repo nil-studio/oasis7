@@ -1,4 +1,4 @@
-//! Paid native upkeep, grace and idle warnings for one due claim slot.
+//! Paid native upkeep, warnings and terminal settlement for one due claim slot.
 
 use super::{
     TickFrame,
@@ -18,7 +18,7 @@ use crate::world::{
 };
 use crate::{
     AgentClaimState, DomainEvent, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL as ECOSYSTEM,
-    MaterialLedgerId, WorldError,
+    MaterialLedgerId, RestrictedStarterClaimGrantState, WorldError,
     agent_claims::{AgentClaimFundingSplit, split_agent_claim_spend},
 };
 use oasis7_formal_protocol::{
@@ -35,6 +35,10 @@ use oasis7_world_state::{
 };
 use std::{fmt::Display, mem::size_of};
 
+#[path = "paged_tick_claim_due_terminal.rs"]
+mod terminal;
+use terminal::{PreparedTerminalEffects, TerminalPrelude, is_terminal};
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick due claim capacity or source pool";
 
@@ -46,10 +50,16 @@ pub(super) struct PaidClaimDueEvents {
 type DueOutcome = std::result::Result<Option<PaidClaimDueEvents>, ClaimTerminalDue>;
 type PreparedOutcome = std::result::Result<Option<PreparedDue>, ClaimTerminalDue>;
 
+/// Earlier accepted restricted grants at their exact outer keys, in order.
+/// The most recent explicit removal shadows the committed grant.
+pub(super) type ClaimGrantStages<'a> =
+    &'a [(&'a str, Option<&'a RestrictedStarterClaimGrantState>)];
+
 struct PreparedDue {
     events: PaidClaimDueEvents,
-    claim: PreparedClaim,
+    claim: Option<PreparedClaim>,
     tokens: Option<PreparedTokens>,
+    terminal: Option<PreparedTerminalEffects>,
     materials: PreparedBuildMaterials,
 }
 
@@ -58,6 +68,8 @@ struct PaidDue<'view, 'rows, 'io, 'ctx, C> {
     claims: &'view ClaimRows<'rows>,
     tokens: &'view StarterRows<'rows>,
     mats: &'view MaterialRows<'rows>,
+    terminal_grants: Option<ClaimGrantStages<'view>>,
+    now: u64,
     epoch: u64,
     maximum: usize,
     ctx: &'io mut ControlPageContext<'ctx, C>,
@@ -124,6 +136,33 @@ where
         maximum: usize,
         admit: impl FnOnce(&PaidClaimDueEvents, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<DueOutcome> {
+        self.contribute_claim_due_slot(scheduled_target, None, maximum, admit)
+    }
+
+    /// Publish one complete native due slot from the latest paid claim, Actor,
+    /// account and restricted grant. The surrounding roster checks the epoch
+    /// once, and retains its original sorted embedded IDs across slot writes.
+    // dark: #8600
+    pub(super) fn contribute_claim_due(
+        &mut self,
+        scheduled_target: &str,
+        grants: ClaimGrantStages<'_>,
+        maximum: usize,
+        admit: impl FnOnce(&PaidClaimDueEvents, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<PaidClaimDueEvents>> {
+        match self.contribute_claim_due_slot(scheduled_target, Some(grants), maximum, admit)? {
+            Ok(events) => Ok(events),
+            Err(_) => unreachable!("all terminal events have a paid consumer"),
+        }
+    }
+
+    fn contribute_claim_due_slot(
+        &mut self,
+        scheduled_target: &str,
+        terminal_grants: Option<ClaimGrantStages<'_>>,
+        maximum: usize,
+        admit: impl FnOnce(&PaidClaimDueEvents, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<DueOutcome> {
         let epoch = self.claim_due_epoch();
         let prepared = self.contribute(|ctx| {
             let mut paid = PaidDue {
@@ -131,6 +170,8 @@ where
                 claims: &self.claims,
                 tokens: &self.starter_claims,
                 mats: &self.materials,
+                terminal_grants,
+                now: self.clock.time(),
                 epoch,
                 maximum,
                 ctx,
@@ -147,9 +188,14 @@ where
             Ok(None) => return Ok(Ok(None)),
             Err(terminal) => return Ok(Err(terminal)),
         };
-        prepared.claim.apply(&mut self.claims);
+        if let Some(claim) = prepared.claim {
+            claim.apply(&mut self.claims);
+        }
         if let Some(tokens) = prepared.tokens {
             tokens.apply(&mut self.starter_claims);
+        }
+        if let Some(terminal) = prepared.terminal {
+            terminal.apply(&mut self.claims, &mut self.starter_claims, &mut self.agents);
         }
         prepared.materials.apply(&mut self.materials);
         Ok(Ok(Some(prepared.events)))
@@ -172,7 +218,13 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
             return Ok(Ok(None));
         };
         if let ClaimDue::Terminal(terminal) = decision {
-            return Ok(Err(terminal));
+            if self.terminal_grants.is_none() {
+                return Ok(Err(terminal));
+            }
+            let event = self.terminal_event(source, terminal)?;
+            return self
+                .prepare_terminal(event, None)
+                .map(|prepared| Ok(Some(prepared)));
         }
         let first = self.event(source, decision)?;
         let (actor, target) = claim_event_keys(first.value());
@@ -239,13 +291,26 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
             self.maximum,
             self.ctx,
         )?;
-        self.finish(
-            row,
-            Some(plan.settled_at_epoch),
-            Some(token_write),
-            PaidClaimDueEvents { first, followup },
-        )
-        .map(|prepared| Ok(Some(prepared)))
+        match followup {
+            Some(event) if is_terminal(event.value()) => self
+                .prepare_terminal(
+                    event,
+                    Some(TerminalPrelude {
+                        first,
+                        row,
+                        tokens: token_write,
+                    }),
+                )
+                .map(|prepared| Ok(Some(prepared))),
+            followup => self
+                .finish(
+                    row,
+                    Some(plan.settled_at_epoch),
+                    Some(token_write),
+                    PaidClaimDueEvents { first, followup },
+                )
+                .map(|prepared| Ok(Some(prepared))),
+        }
     }
 
     fn followup(
@@ -271,7 +336,11 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
             return Ok(Ok(None));
         };
         if let ClaimDue::Terminal(terminal) = decision {
-            return Ok(Err(terminal));
+            return if self.terminal_grants.is_some() {
+                Ok(Ok(Some(self.terminal_event(refreshed, terminal)?)))
+            } else {
+                Ok(Err(terminal))
+            };
         }
         let event = self.event(refreshed, decision)?;
         let (actor, target) = claim_event_keys(event.value());
@@ -384,8 +453,9 @@ impl<'view, 'rows, C: FnMut() -> bool> PaidDue<'view, 'rows, '_, '_, C> {
         )?;
         Ok(PreparedDue {
             events,
-            claim,
+            claim: Some(claim),
             tokens,
+            terminal: None,
             materials,
         })
     }
