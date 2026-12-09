@@ -266,18 +266,18 @@ pub(super) fn restore(
     )
     .map_err(error)
 }
-// Replay visits each verified history height exactly once. Newly retained
-// batches are already in reconstructed, so validating the final live cache
-// also validates every pre-start original, without an independent snapshot.
+// Replay visits each verified history height exactly once. Keep the cache
+// as the only retained batch owner and record only verified replay heights.
 fn retain_replayed_completion(
     cache: &mut Vec<crate::NodeCommittedActionBatch>,
-    reconstructed: &mut Vec<crate::NodeCommittedActionBatch>,
+    reconstructed: &mut Vec<u64>,
     batch: crate::NodeCommittedActionBatch,
 ) -> Result<(), NodeError> {
-    if let Some(original) = cache
-        .iter()
-        .find(|original| original.height == batch.height)
-    {
+    let height = batch.height;
+    if reconstructed.contains(&height) {
+        return Err(error("wire-3 repeated recovery completion height"));
+    }
+    if let Some(original) = cache.iter().find(|original| original.height == height) {
         if original != &batch {
             return Err(error(
                 "wire-3 retained recovery completion differs from replay",
@@ -286,25 +286,31 @@ fn retain_replayed_completion(
     } else {
         // Keep the confirmed completion before any subsequent replay,
         // signer, journal or network failure can abort startup.
-        cache.push(batch.clone());
+        cache.push(batch);
     }
-    reconstructed.push(batch);
+    reconstructed.push(height);
     Ok(())
 }
 
 fn finish_replayed_completions(
     cache: &mut Vec<crate::NodeCommittedActionBatch>,
-    reconstructed: Vec<crate::NodeCommittedActionBatch>,
+    reconstructed: Vec<u64>,
 ) -> Result<(), NodeError> {
-    if cache
-        .iter()
-        .any(|cached| !reconstructed.iter().any(|batch| batch == cached))
-    {
+    // The first batch at each recorded height was compared to actual replay.
+    // Check every duplicate against that same original before mutating cache.
+    if cache.iter().any(|cached| {
+        !reconstructed.contains(&cached.height)
+            || cache
+                .iter()
+                .find(|original| original.height == cached.height)
+                .is_none_or(|original| original != cached)
+    }) {
         return Err(error(
             "wire-3 retained recovery completion lost its original history",
         ));
     }
-    *cache = reconstructed;
+    cache.sort_unstable_by_key(|batch| reconstructed.iter().position(|h| *h == batch.height));
+    cache.dedup_by_key(|batch| batch.height);
     Ok(())
 }
 
@@ -655,12 +661,33 @@ mod recovery_original_tests {
         let mut cache = vec![prior.clone()];
         let pointer = cache[0].actions[0].payload_cbor.as_ptr();
         let mut replayed = Vec::new();
-        retain_replayed_completion(&mut cache, &mut replayed, earlier.clone()).unwrap();
+        let new_original = earlier.clone();
+        let new_pointer = new_original.actions[0].payload_cbor.as_ptr();
+        retain_replayed_completion(&mut cache, &mut replayed, new_original).unwrap();
         retain_replayed_completion(&mut cache, &mut replayed, prior.clone()).unwrap();
         assert_eq!(cache[0].actions[0].payload_cbor.as_ptr(), pointer);
         assert_eq!(cache, vec![prior.clone(), earlier.clone()]);
         finish_replayed_completions(&mut cache, replayed).unwrap();
         assert_eq!(cache, vec![earlier, prior]);
+        assert_eq!(cache[0].actions[0].payload_cbor.as_ptr(), new_pointer);
+        assert_eq!(cache[1].actions[0].payload_cbor.as_ptr(), pointer);
+    }
+
+    #[test]
+    fn replay_checks_all_duplicate_cached_originals_before_reordering() {
+        let prior = batch(2, 2);
+        let mut cache = vec![prior.clone(), batch(2, 9)];
+        let mut replayed = Vec::new();
+        retain_replayed_completion(&mut cache, &mut replayed, prior.clone()).unwrap();
+        let before = cache.clone();
+        assert!(finish_replayed_completions(&mut cache, replayed).is_err());
+        assert_eq!(cache, before);
+
+        let mut cache = vec![prior.clone(), prior.clone()];
+        let mut replayed = Vec::new();
+        retain_replayed_completion(&mut cache, &mut replayed, prior.clone()).unwrap();
+        finish_replayed_completions(&mut cache, replayed).unwrap();
+        assert_eq!(cache, vec![prior]);
     }
 
     #[test]

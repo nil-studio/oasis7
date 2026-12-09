@@ -1,13 +1,82 @@
 use std::{
     cell::Cell,
-    io::{BufReader, Read, Write},
+    fs::File,
+    io::{self, BufReader, Read, Write},
 };
 #[path = "local_blob_decode_operation.rs"]
 mod operation;
 
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use sha2::{Digest, Sha256};
 
-use crate::{HashAlgorithm, WorldError, validate_hash};
+use crate::{
+    COMPRESSED_BLOB_HEADER_LEN, COMPRESSED_BLOB_MAGIC, HashAlgorithm, WorldError, validate_hash,
+};
+
+fn is_compressed_header(prefix: &[u8], expected_hash: &str) -> bool {
+    prefix.len() == COMPRESSED_BLOB_HEADER_LEN
+        && prefix.starts_with(COMPRESSED_BLOB_MAGIC)
+        && &prefix[16..] == expected_hash.as_bytes()
+}
+
+/// Read one admitted native file and charge the original bytes, including a
+/// single growth probe. Pass the already-read magic to the codec unchanged.
+pub(super) fn read_paid_blake3_file<T>(
+    mut file: File,
+    hash: &str,
+    maximum: usize,
+    memory: &MemoryBudget,
+    physical_bytes: &mut u64,
+    decoder_budget_error: &'static str,
+    consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+) -> Result<(T, BlobReadReceipt), WorldError> {
+    let mut prefix = [0; COMPRESSED_BLOB_HEADER_LEN];
+    let length = file.metadata()?.len();
+    let maximum_wrapped = crate::COMPRESSED_BLOB_HEADER_LEN
+        .checked_add(zstd::zstd_safe::compress_bound(maximum))
+        .ok_or_else(|| invalid("retained local blob physical length"))?
+        as u64;
+    if length == 0 || length > maximum_wrapped {
+        return Err(invalid("retained local blob physical length"));
+    }
+    let with_probe = length
+        .checked_add(1)
+        .ok_or_else(|| invalid("retained local blob physical length"))?;
+    *physical_bytes = physical_bytes
+        .checked_sub(with_probe)
+        .ok_or_else(|| invalid("retained local blob physical read budget"))?;
+    let prefix_len = length.min(prefix.len() as u64) as usize;
+    let prefix = &mut prefix[..prefix_len];
+    file.read_exact(prefix)?;
+    let _decoder = if is_compressed_header(prefix, hash) {
+        Some(
+            memory
+                .reserve(
+                    crate::verified_retention::PREPARATION_BYTES,
+                    MemoryClass::Ordinary,
+                )
+                .map_err(|_| invalid(decoder_budget_error))?,
+        )
+    } else {
+        if length > maximum as u64 {
+            return Err(invalid("retained raw blob physical length"));
+        }
+        None
+    };
+    let mut bounded = (&mut file).take(length - prefix_len as u64);
+    let result = decode_local_blob_with(
+        HashAlgorithm::Blake3,
+        hash,
+        io::Cursor::new(&*prefix).chain(&mut bounded),
+        maximum,
+        Some(23),
+        consume,
+    )?;
+    if bounded.limit() != 0 || file.read(&mut [0])? != 0 {
+        return Err(invalid("retained local blob length changed"));
+    }
+    Ok(result)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobReadReceipt {
@@ -126,17 +195,14 @@ fn decode_observed<R: Read, T>(
     consume: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
 ) -> Result<(T, BlobReadReceipt), WorldError> {
     validate_hash(expected_hash)?;
-    let mut prefix = Vec::with_capacity(80);
-    input.by_ref().take(80).read_to_end(&mut prefix)?;
+    let mut prefix = Vec::with_capacity(COMPRESSED_BLOB_HEADER_LEN);
+    input
+        .by_ref()
+        .take(COMPRESSED_BLOB_HEADER_LEN as u64)
+        .read_to_end(&mut prefix)?;
     // A raw blob may share the magic prefix; only the complete CID-bound
     // header selects compression. Every raw fallback still checks final CID.
-    let compressed = prefix.starts_with(b"O7CBLOB1")
-        && prefix.len() == 80
-        && &prefix[16..80] == expected_hash.as_bytes();
-    let expected_len = if compressed {
-        if prefix.len() != 80 || &prefix[16..80] != expected_hash.as_bytes() {
-            return Err(invalid("invalid compressed blob header"));
-        }
+    let expected_len = if is_compressed_header(&prefix, expected_hash) {
         let length = u64::from_le_bytes(prefix[8..16].try_into().expect("fixed header"));
         if length > max_decoded_bytes as u64 {
             return Err(invalid(
@@ -148,10 +214,13 @@ fn decode_observed<R: Read, T>(
         None
     };
     let raw = std::io::Cursor::new(prefix).chain(input);
-    let reader: Box<dyn Read + '_> = if compressed {
+    let reader: Box<dyn Read + '_> = if expected_len.is_some() {
         // Drop the consumed header; the remainder is the zstd stream.
         let mut raw = raw;
-        std::io::copy(&mut raw.by_ref().take(80), &mut std::io::sink())?;
+        std::io::copy(
+            &mut raw.by_ref().take(COMPRESSED_BLOB_HEADER_LEN as u64),
+            &mut std::io::sink(),
+        )?;
         let capacity = decoder_input_capacity(max_window_log);
         let context = match context {
             Some(context) => context,

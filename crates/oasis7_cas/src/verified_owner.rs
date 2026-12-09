@@ -109,6 +109,10 @@ fn named(file: &File, path: &Path, length: u64) -> Result<Vec<u8>> {
     Ok(id)
 }
 impl Owner {
+    pub(super) fn world(&self) -> [u8; 16] {
+        self.world
+    }
+
     pub(super) fn acquire(path: PathBuf, world: [u8; 16], create: bool) -> Result<Self> {
         let binding_path = path.with_extension("binding");
         if create {

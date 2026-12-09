@@ -543,12 +543,13 @@ pub mod unbuffered {
     // dark: #8602, wire streamed ClientHello extension framing into the native Gateway.
     pub use crate::msgs::handshake::{
         CLIENT_HELLO_EXTENSION_BITMAP_BYTES, ClientHelloExtensionFlags, ClientHelloExtensionStep,
-        ClientHelloExtensionStream, ClientHelloFlagExtension, check_client_hello_server_name_on_retry,
+        ClientHelloExtensionStream, ClientHelloFlagExtension, ClientHelloPskOfferShape,
+        check_client_hello_server_name_on_retry,
     };
     #[cfg(feature = "ring")]
     // dark: #8602, wire streamed ClientHello input through the native Gateway.
     pub use crate::msgs::handshake::{
-        ClientHelloServerName, ClientHelloServerNameDecoder, RingClientHelloGroups,
+        ClientHelloPskOfferDecoder, ClientHelloServerName, ClientHelloServerNameDecoder, RingClientHelloGroups,
         RingClientHelloKeyShare, RingClientHelloKeyShares,
         RingClientHelloPrefix, RingClientHelloPrefixFields, RingClientHelloSignatures,
         RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
@@ -655,6 +656,9 @@ pub mod server {
     #[cfg(any(feature = "std", feature = "hashbrown"))]
     pub use handy::ServerSessionMemoryCache;
     pub use handy::{AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage};
+    #[cfg(feature = "ring")]
+    // dark: #8602, select native TLS 1.3 from streamed ClientHello fields.
+    pub use hs::RingTls13ServerSelection;
     pub use server_conn::{
         Accepted, ClientHello, ProducesTickets, ResolvesServerCert, ServerConfig,
         ServerConnectionData, StoresServerSessions, UnbufferedServerConnection,

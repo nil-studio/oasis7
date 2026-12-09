@@ -8,6 +8,10 @@ use super::{
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
+    capability_authorization_command_stage::{
+        TrustedCommandStage,
+        module_charge::{ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks},
+    },
     economic_contract_admission::{
         self as admission, ContractRead, ContractView, Decision, Denial, OpenContract,
         RewardWindow, Rule, SettleContract,
@@ -18,11 +22,12 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    Action, ActionEnvelope, CausedBy, DomainEvent, EconomicContractState, EconomicContractStatus,
+    Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, EconomicContractState, EconomicContractStatus,
     MaterialLedgerId, RejectReason, WorldError, WorldState, WorldTime,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_formal_protocol::{
+    incremental_execution::PreparedGuard,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
@@ -31,6 +36,7 @@ use oasis7_world_state::control_page_cbor::{
     ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickEventMeta,
     TickTextList,
 };
+use oasis7_world_state::state::CommandAgentResourceUpdate;
 use oasis7_world_state::world_rules::{
     OrganizationActivityStage, OrganizationAvailabilityRead, OwnedOrganizationAtomicSettlementDelta,
 };
@@ -232,11 +238,29 @@ impl PreparedContract {
     }
 }
 
+struct ContractStage<'a, 'base> {
+    stage: &'a TrustedCommandStage<'base>,
+    stock_guard: PreparedGuard,
+    action_id: ActionId,
+    treasury: &'a BTreeMap<ResourceKind, i64>,
+    stocks: &'a BTreeMap<String, CommandAgentResourceUpdate>,
+}
+
 struct ContractSource<'a, 'base, 'c, 'tx, C> {
     contracts: &'a ContractRows<'base>,
     actors: &'a AgentRows<'base>,
-    treasury: Option<&'a BTreeMap<ResourceKind, i64>>,
+    stage: Option<ContractStage<'a, 'base>>,
     ctx: &'c mut ControlPageContext<'tx, C>,
+}
+
+impl<'a, C: FnMut() -> bool> ContractSource<'a, '_, '_, '_, C> {
+    fn stage_stock(&mut self, id: &str) -> Result<Option<&'a CommandAgentResourceUpdate>> {
+        let Some(stage) = &self.stage else {
+            return Ok(None);
+        };
+        pay_lookup(stage.stocks.len(), id, self.ctx)?;
+        Ok(stage.stocks.get(id))
+    }
 }
 
 impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_, C> {
@@ -325,6 +349,10 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
         admission::tax_bps(self.contracts.base, kind)
     }
     fn balance(&mut self, id: &str, kind: ResourceKind) -> Result<Option<i64>> {
+        if let Some(stock) = self.stage_stock(id)? {
+            self.work(4, 2 * size_of::<(ResourceKind, i64)>())?;
+            return Ok(Some(stock.resources.get(kind)));
+        }
         self.actors.latest_actor_stock(id, kind, self.ctx)
     }
     fn reward_window(&mut self, id: &str) -> Result<RewardWindow> {
@@ -347,7 +375,7 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
 }
 impl<'a, C: FnMut() -> bool> SettlementRead<'a> for ContractSource<'a, '_, '_, '_, C> {
     fn treasury(&mut self, kind: ResourceKind) -> Result<i64> {
-        if let Some(treasury) = self.treasury {
+        if let Some(treasury) = self.stage.as_ref().map(|stage| stage.treasury) {
             self.work(3, size_of::<i64>())?;
             if let Some(balance) = treasury.get(&kind) {
                 return Ok(*balance);
@@ -601,7 +629,7 @@ where
             let mut read = ContractSource {
                 contracts: &self.contracts,
                 actors: &self.agents,
-                treasury: None,
+                stage: None,
                 ctx,
             };
             let (event, writes) = match admission::decide(&envelope.action, now, &mut read)? {
@@ -704,7 +732,7 @@ where
         &self,
         envelope: &ActionEnvelope,
         earlier_organization: &[OrganizationActivityStage<'_>],
-        treasury: Option<&BTreeMap<ResourceKind, i64>>,
+        stage: Option<ContractStage<'_, '_>>,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedAtomicWrites>)>> {
@@ -713,7 +741,7 @@ where
             let mut read = ContractSource {
                 contracts: &self.contracts,
                 actors: &self.agents,
-                treasury,
+                stage,
                 ctx,
             };
             let Some(DetachedSettlement { event, writes }) = prepare_native_settlement(envelope, now, maximum, &mut read)? else {
@@ -751,8 +779,11 @@ where
         maximum: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let envelope = self.admitted_rule_action(front, &settled)?;
-        if let Some((event, writes)) = self.prepare_contract_admission(envelope, maximum, |_, _| Ok(true))? {
-            let published = self.append_contract_result(front, event, writes.is_some(), maximum)?;
+        if let Some((event, writes)) =
+            self.prepare_contract_admission(envelope, maximum, |_, _| Ok(true))?
+        {
+            let published =
+                self.append_contract_result(front, event, writes.is_some(), None, maximum)?;
             if let Some(writes) = writes {
                 self.install_contract_admission(writes);
             }
@@ -771,7 +802,29 @@ where
         self.ensure_tick_journal_stage()?;
         let stage = self.commands.stage.as_ref().expect("admitted economic contract Stage");
         let fields = stage.indexed_state_root_fields(self.control)?;
-        let Some((event, writes)) = self.prepare_contract_result(envelope, earlier_organization, Some(fields.treasury), maximum, |_, _| Ok(true))? else {
+        let stock_guard = self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(1, size_of::<PreparedGuard>() as u64)?;
+                    Ok::<_, PagedActionError>(tx.guard())
+                })
+            })
+        })?;
+        let source = ContractStage {
+            stage,
+            stock_guard,
+            action_id: envelope.id,
+            stocks: fields.agent_resources,
+            treasury: fields.treasury,
+        };
+        let Some((event, mut writes)) = self.prepare_contract_result(
+            envelope,
+            earlier_organization,
+            Some(source),
+            maximum,
+            |_, _| Ok(true),
+        )?
+        else {
             return Ok(None);
         };
         let treasury = writes.as_ref().map(|writes| {
@@ -780,7 +833,11 @@ where
         if let Some(treasury) = &treasury {
             treasury.qualify(stage, self.control)?;
         }
-        let published = self.append_contract_result(front, event, writes.is_some(), maximum)?;
+        let stocks = writes
+            .as_mut()
+            .and_then(|writes| writes.stage_stocks.take());
+        let published =
+            self.append_contract_result(front, event, writes.is_some(), stocks, maximum)?;
         if let Some(treasury) = treasury {
             treasury.install(self.commands.stage.as_mut().expect("published economic contract Stage"));
         }
@@ -795,6 +852,7 @@ where
         front: &FrontData,
         body: OwnedTickDomainEvent,
         writes: bool,
+        stocks: Option<PreparedNativeActorStocks>,
         maximum: usize,
     ) -> Result<PublishedActionResult> {
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
@@ -803,6 +861,9 @@ where
         self.ensure_tick_journal_stage()?;
         let index = self.commands.stage.as_ref().expect("admitted economic contract Stage").private_event_count();
         if !writes {
+            if stocks.is_some() {
+                return self.contribute(|_| Err(invalid()));
+            }
             let rejection = self.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
                 let DomainEvent::ActionRejected { action_id, reason } = body.value() else {
@@ -827,9 +888,17 @@ where
             tx.contribute(|_| ctx.wrap_tick_domain_event(meta, body, maximum).map_err(PagedActionError::from))
         })?;
         let agents = &mut self.agents;
-        let id = stage.append_indexed_economic_contract_using(control, front.original.id, event, |result| {
-            control.with_io(|tx, _, _, ctx| tx.contribute(|_| agents.route_mailbox_data(result, maximum, ctx)))
-        })?;
+        let id = stage.append_indexed_economic_contract_using(
+            control,
+            front.original.id,
+            event,
+            stocks,
+            |result| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(result, maximum, ctx))
+                })
+            },
+        )?;
         Ok(PublishedActionResult { id, index })
     }
 
@@ -854,7 +923,7 @@ where
             let mut read = ContractSource {
                 contracts: &self.contracts,
                 actors: &self.agents,
-                treasury: None,
+                stage: None,
                 ctx,
             };
             prepare_native_settlement(&front.original, self.clock.time(), maximum, &mut read)
@@ -896,6 +965,7 @@ struct PreparedAtomicWrites {
     contract: PreparedContract,
     economy: PreparedEconomy,
     actors: [Option<PreparedBuildActor>; 2],
+    stage_stocks: Option<PreparedNativeActorStocks>,
     materials: PreparedBuildMaterials,
 }
 
@@ -943,9 +1013,44 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
     });
     let economy = read.contracts.economy.prepare(writes, read.ctx)?;
     let mut actors = [None, None];
+    let mut stage_stocks = [None, None];
     for (index, (party, slot)) in [&writes.creator, &writes.counterparty].into_iter().zip(&mut actors).enumerate() {
         if index == 1 && party.id == writes.creator.id {
             continue;
+        }
+        if let (Some(_), Some(amount)) = (&read.stage, party.balance) {
+            let current = read.stage_stock(party.id)?;
+            let actor = read.actors.read(party.id, read.ctx)?.ok_or_else(invalid)?;
+            let other_kind = match writes.kind {
+                ResourceKind::Electricity => ResourceKind::Data,
+                ResourceKind::Data => ResourceKind::Electricity,
+            };
+            let (stock, other_edit) = if let Some(current) = current {
+                (&current.resources, None)
+            } else {
+                let stock = read
+                    .actors
+                    .resources(party.id, read.ctx)?
+                    .ok_or_else(invalid)?;
+                let other_edit = read
+                    .actors
+                    .actor_stock_override(party.id, other_kind, read.ctx)?
+                    .map(|value| (other_kind, value));
+                (stock, other_edit)
+            };
+            read.ctx.charge_work(4, size_of::<u64>() as u64)?;
+            stage_stocks[index] = Some(NativeActorStock {
+                id: party.id,
+                stock,
+                kind: writes.kind,
+                amount,
+                other_edit,
+                last_active: if party.id == operator_agent_id {
+                    now
+                } else {
+                    actor.last_active_with_stock(current.map(|stock| stock.last_active))
+                },
+            });
         }
         *slot = Some(read.actors.prepare_actor_stock(
             party.id,
@@ -954,6 +1059,23 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
             read.ctx,
         )?);
     }
+    let stage_stocks = read
+        .stage
+        .take()
+        .filter(|_| stage_stocks.iter().any(Option::is_some))
+        .map(|source| {
+            source.stage.prepare_native_actor_stocks(
+                ContractActorStockSource {
+                    action_id: source.action_id,
+                    contract_id,
+                    guard: source.stock_guard,
+                },
+                stage_stocks,
+                maximum,
+                read.ctx,
+            )
+        })
+        .transpose()?;
     let materials = materials.prepare_ledger_writes(
         &MaterialLedgerId::World,
         std::iter::empty,
@@ -981,7 +1103,13 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
         },
         read.ctx,
     )?;
-    Ok(PreparedAtomicWrites { contract, economy, actors, materials })
+    Ok(PreparedAtomicWrites {
+        contract,
+        economy,
+        actors,
+        stage_stocks,
+        materials,
+    })
 }
 
 #[cfg(test)]

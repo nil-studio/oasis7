@@ -4,6 +4,7 @@ use super::{
     FrontData, TickFrame, actor_dispatch::PreparedActorBody, build_factory::FactoryBuildRejection,
     factory_service::FactoryServiceRejection, material_transit::MaterialTransferRejection,
     recipe::RecipeStartRejection, rule_frame::FrontRuleFeeRejection,
+    starter_claims::StarterClaimRejection,
 };
 use crate::world::capability_authorization_command_stage::rule_phase::PaidRuleOutcome;
 use crate::world::{
@@ -76,6 +77,50 @@ where
             ctx.charge_work(1, 0)?;
             rejection.reason_for(front).ok_or(PagedActionError::Invalid(
                 "Product validation rejection original front",
+            ))
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::borrow_fields(reason),
+            },
+            maximum,
+        )
+    }
+
+    pub(super) fn prepare_claim_release_rejected<'front>(
+        &mut self,
+        front: &'front FrontData,
+        rejection: &super::claims::ClaimReleaseRejection<'_>,
+        maximum: usize,
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
+        let reason = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            rejection.reason_for(front).ok_or(PagedActionError::Invalid(
+                "claim release rejection original front",
+            ))
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::borrow_fields(reason),
+            },
+            maximum,
+        )
+    }
+
+    pub(super) fn prepare_starter_claim_rejected<'front>(
+        &mut self,
+        front: &'front FrontData,
+        rejection: &StarterClaimRejection<'_>,
+        maximum: usize,
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
+        let reason = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            rejection.reason_for(front).ok_or(PagedActionError::Invalid(
+                "starter claim rejection original front",
             ))
         })?;
         self.prepare_outcome(

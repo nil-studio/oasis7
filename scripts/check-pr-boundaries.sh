@@ -34,7 +34,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     -h|--help)
-      echo "Usage: $0 [--base origin/main] [--head HEAD] [--slice Dark|Adapter|Cutover|Bugfix|Docs|Chore] [--allowed-crates crate_a,crate_b|none]"
+      echo "Usage: $0 [--base origin/main] [--head HEAD] [--slice Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release] [--allowed-crates crate_a,crate_b|none]"
       exit 0
       ;;
     *)
@@ -48,13 +48,14 @@ normalize_slice_name() {
   local lower
   lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   case "$lower" in
-    dark)    echo "Dark" ;;
-    adapter) echo "Adapter" ;;
-    cutover) echo "Cutover" ;;
-    bugfix)  echo "Bugfix" ;;
-    docs)    echo "Docs" ;;
-    chore)   echo "Chore" ;;
-    *)       printf '%s' "$1" ;;
+    dark)       echo "Dark" ;;
+    adapter)    echo "Adapter" ;;
+    cutover)    echo "Cutover" ;;
+    bugfix)     echo "Bugfix" ;;
+    docs)       echo "Docs" ;;
+    chore)      echo "Chore" ;;
+    ci-release) echo "CI-Release" ;;
+    *)          printf '%s' "$1" ;;
   esac
 }
 
@@ -238,6 +239,17 @@ is_disallowed_docs_path() {
   esac
 }
 
+is_allowed_ci_release_path() {
+  case "$1" in
+    third_party/oasis7-ci/*|ci/policy.toml|.github/workflows/rust.yml|.github/workflows/rust-full.yml|docker/ci-base/*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 load_workspace_tool_members() {
   local ref members="," parsed=""
   local has_root_manifest=0
@@ -374,7 +386,7 @@ if [[ -z "$SLICE_TYPE" && -n "$PR_TITLE" ]]; then
     {
       line = $0
       sub(/\r$/, "", line)
-      if (match(tolower(line), /\[slice:[[:space:]]*(dark|adapter|cutover|bugfix|docs|chore)\]/)) {
+      if (match(tolower(line), /\[slice:[[:space:]]*(dark|adapter|cutover|bugfix|docs|chore|ci-release)\]/)) {
         seg = substr(line, RSTART, RLENGTH)
         sub(/^\[[Ss][Ll][Ii][Cc][Ee]:[[:space:]]*/, "", seg)
         sub(/\]$/, "", seg)
@@ -393,14 +405,14 @@ if [[ -z "$SLICE_TYPE" && -n "$PR_BODY" ]]; then
   if [[ -n "$PARSED_BODY_SLICE" ]]; then
     CANDIDATE_SLICE="$(normalize_slice_name "$PARSED_BODY_SLICE")"
     case "$CANDIDATE_SLICE" in
-      Dark|Adapter|Cutover|Bugfix|Docs|Chore) SLICE_TYPE="$CANDIDATE_SLICE" ;;
+      Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release) SLICE_TYPE="$CANDIDATE_SLICE" ;;
     esac
   fi
 fi
 
 if [[ -z "$SLICE_TYPE" ]]; then
   if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-    echo "[FAIL] Missing Slice Type! Add '[Slice: Dark|Adapter|Cutover|Bugfix|Docs|Chore]' to PR title or 'Slice-Type: <Type>' in PR body." >&2
+    echo "[FAIL] Missing Slice Type! Add '[Slice: Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release]' to PR title or 'Slice-Type: <Type>' in PR body." >&2
     exit 1
   else
     echo "[INFO] No --slice provided in local mode; defaulting to 'Dark' threshold check."
@@ -409,7 +421,7 @@ if [[ -z "$SLICE_TYPE" ]]; then
 fi
 
 case "$SLICE_TYPE" in
-  Dark|Adapter|Cutover|Bugfix|Docs|Chore) ;;
+  Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release) ;;
   *)
     echo "[FAIL] Unsupported Slice-Type '$SLICE_TYPE'." >&2
     exit 1
@@ -421,7 +433,7 @@ if [[ -z "$ALLOWED_CRATES_RAW" && -n "$PR_BODY" ]]; then
   ALLOWED_CRATES_RAW="$(extract_body_field "Allowed-Crates")"
 fi
 
-if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" =~ ^(Dark|Adapter|Cutover|Bugfix)$ && -z "$ALLOWED_CRATES_RAW" ]]; then
+if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" =~ ^(Dark|Adapter|Cutover|Bugfix|CI-Release)$ && -z "$ALLOWED_CRATES_RAW" ]]; then
   echo "[FAIL] Missing 'Allowed-Crates:' scope contract in PR body (lock target crates or 'none' at Draft PR creation)." >&2
   exit 1
 fi
@@ -434,6 +446,7 @@ case "$SLICE_TYPE" in
   Cutover)    MAX_LOC="$MAX_LOC_CUTOVER" ;;
   Bugfix)     MAX_LOC="$MAX_LOC_BUGFIX" ;;
   Docs|Chore) MAX_LOC="$MAX_LOC_CHORE" ;;
+  CI-Release) MAX_LOC="$MAX_LOC_CI_RELEASE" ;;
 esac
 
 ALLOWED_NORM=""
@@ -444,6 +457,10 @@ if [[ -n "$ALLOWED_CRATES_RAW" ]]; then
     ALLOWED_NORM=",__none__,"
   else
     ALLOWED_NORM=",${ALLOWED_COMPACT},"
+    if [[ "$SLICE_TYPE" == "CI-Release" ]]; then
+      echo "[FAIL] [Slice: CI-Release] must declare 'Allowed-Crates: none' (zero workspace crates allowed; got '${ALLOWED_CRATES_RAW}')." >&2
+      exit 1
+    fi
     # Validate declared Allowed-Crates upfront (including Zero-Diff Contract Draft PRs)
     DECLARED_COUNT=0
     DECLARED_MIN_RING=99
@@ -485,7 +502,12 @@ TOUCHED_CRATES=()
 while IFS= read -r -d '' path; do
   [[ -z "$path" ]] && continue
   CHANGED_FILES_COUNT=$((CHANGED_FILES_COUNT + 1))
-  if [[ "$path" == "third_party" || "$path" == third_party/* ]]; then
+  if [[ "$SLICE_TYPE" == "CI-Release" ]]; then
+    if ! is_allowed_ci_release_path "$path"; then
+      echo "[FAIL] [Slice: CI-Release] cannot modify path outside release whitelist ('$path')." >&2
+      exit 1
+    fi
+  elif [[ "$path" == "third_party" || "$path" == third_party/* ]]; then
     echo "[FAIL] 'third_party/' is read-only ('$path'). Revert or request maintainer 'pr-boundary-override'." >&2
     exit 1
   fi

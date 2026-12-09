@@ -298,6 +298,7 @@ MANAGED_SCRIPTS_STRUCTURED_INPUTS = {
     'scripts/public-testnet-validator-triad-inventory.v1.json': ('actions-repo', 'python-repo'),
     'scripts/rust-duplicate-dependency-baseline.json': ('actions-repo', 'python-repo'),
     'scripts/tests/fixtures/engineering-telemetry/input.json': ('python-repo',),
+    'scripts/governance/ci_replay/curated_corpus.json': ('python-repo',),
     'scripts/p2p-public-testnet-triad-sequencer.service': ('actions-repo',),
     'scripts/provider-remote-https/oasis7-remote-provider-bridge.service': ('actions-repo',),
     'scripts/public-testnet-faucet/oasis7-public-testnet-faucet.service': ('actions-repo',),

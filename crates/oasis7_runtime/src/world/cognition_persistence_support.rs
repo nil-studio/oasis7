@@ -12,10 +12,7 @@ use super::{
     CognitionJournalEvent, CognitionJournalProjection, CognitionProjection, CognitionReceiptViewV1,
     IdempotencyProjection, WORLD_COMMIT_SCHEMA, append_cognition_event,
 };
-use crate::cognition::{
-    AgentDecisionEnvelopeV1, finality_binding_digest_v1, finality_binding_is_legal,
-    world_state_binding_digest_v1,
-};
+use crate::cognition::{AgentDecisionEnvelopeV1, world_state_binding_digest_v1};
 use crate::cognition_recovery::{
     RuntimeCognitionCommitRequestV1, RuntimeCognitionResponseArtifactV1, RuntimeReceiptLineageV1,
     WorldCommitRecordV1, WorldRootViewV1, cognition_digest_v1,
@@ -388,8 +385,7 @@ impl World {
         }
         let mut transaction = self.clone();
         let envelope = AgentDecisionEnvelopeV1 {
-            schema_version: crate::cognition::AGENT_DECISION_ENVELOPE_V1_SCHEMA
-                .to_string(),
+            schema_version: crate::cognition::AGENT_DECISION_ENVELOPE_V1_SCHEMA.to_string(),
             world_id: base_binding.world_id.clone(),
             agent_id: request.agent_id,
             branch_id: base_binding.branch_id.clone(),
@@ -937,147 +933,9 @@ pub(super) fn select_commit_record(
         .max_by_key(|record| (record.cognition_journal_seq, record.commit_id.as_str()))
 }
 
-pub(super) fn validate_marker(marker: &WorldCommitRecordV1) -> Result<(), WorldError> {
-    let valid_abort_reason = marker.abort_reason.as_deref().is_some_and(|reason| {
-        matches!(
-            reason,
-            "stale_base"
-                | "cancelled"
-                | "late_response_after_cancel"
-                | "recovery_operator_abort"
-                | "reorg_invalidated"
-        )
-    });
-    let abort_shape_valid = match marker.status.as_str() {
-        "aborted" => valid_abort_reason,
-        "prepared" | "committed" => marker.abort_reason.is_none(),
-        _ => false,
-    };
-    if marker.schema_version != WORLD_COMMIT_SCHEMA
-        || marker.commit_id.trim().is_empty()
-        || marker.envelope_idempotency_key.trim().is_empty()
-        || marker.envelope_digest.trim().is_empty()
-        || marker.world_id.trim().is_empty()
-        || marker.branch_id.trim().is_empty()
-        || marker
-            .finality_block_hash
-            .as_deref()
-            .is_some_and(|hash| hash.trim().is_empty())
-        || marker.finality_status.trim().is_empty()
-        || marker.finality_binding_digest.trim().is_empty()
-        || marker.runtime_manifest_hash.trim().is_empty()
-        || marker.action_id.trim().is_empty()
-        || marker.parent_world_hash.trim().is_empty()
-        || marker.staged_event_root.trim().is_empty()
-        || marker.staged_state_root.trim().is_empty()
-        || marker.receipt_id.trim().is_empty()
-        || marker.receipt_digest.trim().is_empty()
-        || !abort_shape_valid
-    {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "invalid_commit_record".to_string(),
-        });
-    }
-    if !finality_binding_is_legal(
-        &marker.finality_status,
-        marker.finality_block_hash.as_deref(),
-    ) {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "invalid_commit_record_finality".to_string(),
-        });
-    }
-    let dense = [
-        &marker.agent_id,
-        &marker.agent_session_id,
-        &marker.agent_turn_id,
-        &marker.decision_request_id,
-        &marker.request_digest,
-        &marker.feedback_id,
-    ];
-    if marker.agent_id.is_empty() != dense.iter().all(|value| value.is_empty())
-        || (!marker.agent_id.is_empty() && dense.iter().any(|value| value.trim().is_empty()))
-    {
-        return Err(WorldError::DistributedValidationFailed {
-            reason: "invalid_commit_record_identity".to_string(),
-        });
-    }
-    if !marker.agent_id.is_empty() {
-        let expected_commit_id = cognition_digest_v1(
-            "oasis7.cognition.commit-id.v1",
-            &json!({
-                "envelope_digest": marker.envelope_digest,
-                "envelope_idempotency_key": marker.envelope_idempotency_key,
-            }),
-        );
-        let expected_receipt_id = cognition_digest_v1(
-            "oasis7.cognition.receipt-id.v1",
-            &json!({"commit_id": expected_commit_id}),
-        );
-        let expected_receipt_digest = if marker.response_artifact_digest.is_empty() {
-            cognition_digest_v1(
-                "oasis7.cognition.receipt.v1",
-                &json!({
-                    "receipt_id": expected_receipt_id,
-                    "envelope_digest": marker.envelope_digest,
-                    "action_id": marker.action_id,
-                    "world_root": marker.parent_world_hash,
-                }),
-            )
-        } else {
-            cognition_digest_v1(
-                "oasis7.cognition.receipt.v1",
-                &json!({
-                    "receipt_id": expected_receipt_id,
-                    "envelope_digest": marker.envelope_digest,
-                    "action_id": marker.action_id,
-                    "world_root": marker.parent_world_hash,
-                    "response_artifact_digest": marker.response_artifact_digest,
-                }),
-            )
-        };
-        let expected_staged_event_root = cognition_digest_v1(
-            "oasis7.cognition.staged-event-root.v1",
-            &json!({
-                "world_root": marker.parent_world_hash,
-                "envelope_digest": marker.envelope_digest,
-            }),
-        );
-        let expected_finality_binding = finality_binding_digest_v1(
-            &marker.branch_id,
-            marker.finality_epoch,
-            marker.finality_block_hash.as_deref(),
-            &marker.finality_status,
-            marker.reorg_epoch,
-        );
-        let expected_feedback_id =
-            cognition_digest_v1("oasis7.cognition.feedback-id.v1", &marker.envelope_digest);
-        if marker.commit_id != expected_commit_id
-            || marker.receipt_id != expected_receipt_id
-            || marker.receipt_digest != expected_receipt_digest
-            || marker.staged_event_root != expected_staged_event_root
-            || marker.finality_binding_digest != expected_finality_binding
-            || marker.feedback_id != expected_feedback_id
-        {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: "invalid_commit_record_digest".to_string(),
-            });
-        }
-        if !marker.response_artifact_digest.is_empty()
-            && (!canonical_cognition_digest(&marker.response_artifact_digest)
-                || marker.response_context_discriminator
-                    != RuntimeCognitionResponseArtifactV1::CONTEXT_DISCRIMINATOR
-                || marker.response_context_version
-                    != RuntimeCognitionResponseArtifactV1::CONTEXT_VERSION
-                || marker.response_retry_seq == 0
-                || marker.transport_attempt == 0)
-        {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: "invalid_response_artifact_binding".to_string(),
-            });
-        }
-    }
-    Ok(())
-}
+#[path = "cognition_commit_marker.rs"]
+mod marker;
+pub(super) use marker::validate_marker;
 
 pub(super) fn marker_root_conflict(marker: &WorldCommitRecordV1, root: &WorldRootViewV1) -> bool {
     if root.world_id != marker.world_id || root.branch_id != marker.branch_id {
