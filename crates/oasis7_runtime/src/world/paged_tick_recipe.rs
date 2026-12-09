@@ -6,7 +6,7 @@ use super::{
     material_transit::TransitRows,
     materials::{MaterialRows, PreparedBuildMaterials},
     recipe_rows::{PreparedRecipeRows, invalid, pay_id_lookup},
-    rule_settlement::SettledRuleAction,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     effect_event_stage::StageError, paged_actions::PagedActionError, paid_diagnostic,
@@ -278,19 +278,19 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_recipe_start(
+    pub(super) fn publish_recipe_start<'front>(
         &mut self,
-        front: &FrontData,
-        settled: SettledRuleAction<'_>,
+        front: &'front FrontData,
+        settled: SettledRuleAction<'front>,
         maximum: usize,
-    ) -> Result<Option<PublishedActionResult>> {
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some((event, writes)) =
             self.prepare_recipe_start(selected, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
-        drop(settled);
+        let origin = settled.into_origin();
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -316,7 +316,7 @@ where
             let outcome = self.prepare_recipe_start_rejected(front, &refusal, maximum)?;
             drop(event);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
-            return Ok(Some(PublishedActionResult { id, index }));
+            return Ok(Some((PublishedActionResult { id, index }, origin)));
         };
         let control = self.control;
         let agents = &mut self.agents;
@@ -343,7 +343,7 @@ where
                 })
             })?;
         writes.apply(&mut self.factories, &mut self.agents, &mut self.materials);
-        Ok(Some(PublishedActionResult { id, index }))
+        Ok(Some((PublishedActionResult { id, index }, origin)))
     }
 }
 

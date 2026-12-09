@@ -468,10 +468,14 @@ fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
                 let id = hot
                     .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
                     .unwrap();
+                let mut pending = Some(settled);
                 let actual = frame
-                    .publish_recipe_start(&front, settled, MAX)
+                    .dispatch_settled_action(&front, &mut pending, MAX)
                     .unwrap()
                     .unwrap();
+                assert!(pending.is_none());
+                assert!(actual.route_before_post_action());
+                assert_eq!(actual.has_replacement(), index == 0);
                 let events = frame
                     .commands
                     .stage
@@ -479,9 +483,24 @@ fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
                     .unwrap()
                     .indexed_lifecycle_fields_for_test()
                     .2;
-                assert_eq!(events[actual.index].id, id);
-                assert_eq!(actual.id, id);
+                assert_eq!(events[actual.result().index].id, id);
+                assert_eq!(actual.result().id, id);
                 assert_eq!(events, hot.journal.events.as_slice());
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(
+                            &front,
+                            actual,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer
+                            },
+                            &mut worker,
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native Recipe PostAction provenance")),
+                    0
+                );
                 assert_eq!(
                     frame.factories.recipes.pending_len(),
                     hot.state.pending_recipe_jobs.len()
