@@ -84,6 +84,28 @@ pub struct QualifiedIntentAppend<'writer> {
     tip: QualifiedIntentTip,
 }
 
+/// Evidence returned only after the actual prepared append is synced and the
+/// writer fence finishes. Consumers must match the exact staged original.
+// dark: #8601
+pub struct ConfirmedIntentAppend(PreparedIntentAppendIdentity);
+
+/// Identity of one actual prepared frame in the original writer's scope.
+// dark: #8601
+#[derive(PartialEq, Eq)]
+pub struct PreparedIntentAppendIdentity {
+    scope: WalScope,
+    tick: u64,
+    epoch: u64,
+    ledger: [u8; 32],
+    frame_digest: [u8; 32],
+}
+
+impl ConfirmedIntentAppend {
+    pub fn matches(&self, expected: &PreparedIntentAppendIdentity) -> bool {
+        &self.0 == expected
+    }
+}
+
 /// Failure at the qualified append boundary, including the state of the writer.
 // dark: #8601
 #[derive(Debug)]
@@ -166,6 +188,56 @@ impl QualifiedIntentAppend<'_> {
             } else {
                 PreparedAppendError::Rejected(error)
             }
+        })
+    }
+
+    /// Produce confirmation from this same writer after the native durability
+    /// path succeeds. An unknown release withholds confirmation even when the
+    /// original bytes survived and will be adopted by recovery.
+    // dark: #8601
+    pub fn commit_prepared_confirmed(
+        self,
+        frame: PreparedWalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+        work: impl FnOnce(u64, u64) -> io::Result<()>,
+    ) -> Result<ConfirmedIntentAppend, PreparedAppendError> {
+        let writer = self.writer;
+        QualifiedIntentAppend {
+            writer: &mut *writer,
+            tip: self.tip,
+        }
+        .commit_prepared_with_outcome(frame, ledger, fence, |visits, bytes| {
+            work(
+                visits + 1,
+                bytes + size_of::<ConfirmedIntentAppend>() as u64,
+            )
+        })?;
+        Ok(ConfirmedIntentAppend(PreparedIntentAppendIdentity {
+            scope: writer.scope,
+            tick: writer.guard.tick,
+            epoch: writer.guard.epoch,
+            ledger: writer.guard.ledger,
+            frame_digest: writer.guard.frame_digest,
+        }))
+    }
+
+    /// Bind the exact encoded original without re-reading its already paid bytes.
+    // dark: #8601
+    pub fn prepared_identity(
+        &self,
+        frame: &PreparedWalFrame,
+        ledger: [u8; 32],
+        work: impl FnOnce(u64, u64) -> io::Result<()>,
+    ) -> io::Result<PreparedIntentAppendIdentity> {
+        work(1, size_of::<PreparedIntentAppendIdentity>() as u64)?;
+        let (tick, epoch) = frame.tick_epoch();
+        Ok(PreparedIntentAppendIdentity {
+            scope: self.writer.scope,
+            tick,
+            epoch,
+            ledger,
+            frame_digest: frame.digest(),
         })
     }
 }
