@@ -535,6 +535,16 @@ mod candidate {
     ) -> IndexedCommandParts {
         let pages = pages(memory);
         let owner = bootstrap(world.clone(), &pages);
+        let mut sink = pages.clone();
+        let owner = {
+            let mut quota = quota();
+            let mut ctx =
+                ControlPageContext::new(memory, &mut quota, work(), 1_000_000, || false).unwrap();
+            owner
+                .bootstrap_effects(&mut sink, &mut ctx)
+                .map_err(|(_, error)| error)
+                .unwrap()
+        };
         assert_eq!(owner_world(&owner).state.time, world.state.time);
         let mut quota = quota();
         let mut ctx =
@@ -547,7 +557,6 @@ mod candidate {
             limits(),
         )
         .unwrap();
-        let mut sink = pages.clone();
         let control =
             IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAXIMUM)
                 .unwrap();
