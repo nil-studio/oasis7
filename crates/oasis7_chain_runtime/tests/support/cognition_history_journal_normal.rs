@@ -6,13 +6,13 @@ use oasis7_chain_runtime::incremental_cognition_history_store::{
     CognitionExpiryHistorySealV2, CognitionJournalFrontierReadV2,
     CognitionJournalFrontierRequestV2, CognitionJournalFrontierWorkV2,
     contribute_cognition_journal_current_head_v2, prepare_cognition_expiry_journal_frontier_v2,
-    prepare_cognition_journal_frontier_v2, seal_cognition_expiry_history_result_v2,
+    prepare_cognition_journal_frontier_v2,
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal,
     incremental_execution::{
         ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionParent,
-        ExecutionTransaction, SealWithFinalFactError, TransactionLimits, TransitionVerifier,
+        ExecutionTransaction, TransactionLimits, TransitionVerifier,
     },
     incremental_history::{CommitBodyV1, HeaderPreparation, HistoryPrefixV1},
     incremental_material::{FactReadContextV1, FactRequestV1, verify_fact_occurrence_v1},
@@ -26,6 +26,10 @@ use oasis7_world_incremental::{
     incremental_cognition_lifecycle_qualification_v2::*,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
 };
+#[path = "cognition_history_journal_expiry_seal.rs"]
+mod expiry_seal;
+use expiry_seal::{hash_work, recover_parent_caches};
+
 pub(super) struct JournalFrame<'a> {
     pub source: normal::Source<'a>,
     pub head: &'a formal::VerifiedFormalCommitV1,
@@ -42,12 +46,6 @@ fn index_work() -> CognitionHistoryIndexWorkV1 {
     CognitionHistoryIndexWorkV1 {
         cells_remaining: 64,
         max_pending_node_bytes: 1 << 20,
-    }
-}
-fn hash_work() -> CognitionHeadHashWorkV1 {
-    CognitionHeadHashWorkV1 {
-        input_bytes_remaining: 16 << 20,
-        hash_nodes_remaining: 1000000,
     }
 }
 fn cbor_work() -> CognitionHistoryCborWorkV1 {
@@ -71,29 +69,6 @@ fn journal_records(events: &[serde_json::Value; 2]) -> [CognitionHistoryRecordRe
     })
 }
 
-fn recover_parent_caches<V: oasis7_formal_protocol::incremental_value::ValueNodeReader>(
-    view: &oasis7_proto::memory_budget::ReservedValue<AcceptedCognitionHistoryViewV1>,
-    current: &oasis7_proto::memory_budget::ReservedValue<CognitionHistoryCurrentBindingV1>,
-    read: &mut ValueReadContext<'_, V>,
-) -> oasis7_proto::memory_budget::ReservedValue<BoundPersistedCognitionHeadCachesV2> {
-    let mut caches = std::array::from_fn(|_| None);
-    for (index, reference) in view.derived().unwrap().caches.into_iter().enumerate() {
-        if let Some(id) = reference {
-            caches[index] = Some(
-                recover_cognition_head_cache_v1(id, read, &mut hash_work(), || false).unwrap(),
-            );
-        }
-    }
-    bind_persisted_cognition_head_caches_v2(
-        caches,
-        view,
-        current,
-        read.memory,
-        &mut hash_work(),
-        || false,
-    )
-    .unwrap()
-}
 pub(super) fn append_two_events(
     frame: JournalFrame<'_>,
     store: &IncrementalPageStore,
@@ -608,16 +583,7 @@ pub(super) fn append_two_events(
                 &fence,
             )
             .unwrap();
-            if stale_current {
-                caught
-                    .append_fact(ExecutionFactRefV1 {
-                        kind: ExecutionFactKindV1::Event,
-                        id: [84; 32],
-                    })
-                    .unwrap();
-            }
-            let guard = caught.guard();
-            let sealed = seal_cognition_expiry_history_result_v2(
+            expiry_seal::assert_seal(
                 CognitionExpiryHistorySealV2 {
                     view,
                     frontier: &derived,
@@ -628,65 +594,14 @@ pub(super) fn append_two_events(
                 },
                 caught,
                 store,
-                &mut *frontier_source.io,
-                &mut hash_work(),
-                || false,
+                &mut frontier_source,
+                &mut read.values,
+                &append,
+                stale_current,
             );
             if stale_current {
-                assert!(matches!(
-                    sealed,
-                    Err(SealWithFinalFactError::Execution(
-                        ExecutionError::StaleGuard
-                    ))
-                ));
                 continue;
             }
-            let sealed = sealed.unwrap();
-            let result = sealed.record.facts.last().unwrap();
-            assert_eq!(result.kind, ExecutionFactKindV1::Result);
-            assert_eq!(sealed.record.facts.len(), 3);
-            assert_eq!(
-                sealed.record.facts[1].id,
-                append.rows()[1].location.original
-            );
-            let original = objects
-                .read_object_owned(
-                    &result.id,
-                    COGNITION_HISTORY_VIEW_V2_BYTES,
-                    &mut *frontier_source.io,
-                )
-                .unwrap();
-            let begin = COGNITION_HISTORY_VIEW_V2_MAGIC.len();
-            let end = begin + COGNITION_HISTORY_VIEW_BYTES;
-            assert_eq!(&original[..begin], COGNITION_HISTORY_VIEW_V2_MAGIC);
-            let manifest = CognitionHistoryViewV1::from_canonical_bytes(
-                &original[begin..end],
-                memory,
-                MemoryClass::Ordinary,
-                || false,
-            )
-            .unwrap();
-            assert_eq!(manifest.roots, sealed.record.after.digest().unwrap());
-            assert_eq!(manifest.previous_view, Some(view.occurrence().location()));
-            assert_eq!(manifest.revision, view.manifest().revision + 1);
-            assert_eq!(&manifest.heads[0], current.head());
-            assert_eq!(&manifest.heads[1..], &view.manifest().heads[1..]);
-            assert_eq!(&manifest.indexes[0].root, append.index().root());
-            assert_eq!(&manifest.indexes[1..], &view.manifest().indexes[1..]);
-            assert_eq!(original[end], 1);
-            let id: [u8; 32] = original[end + 1..end + 33].try_into().unwrap();
-            let cache =
-                recover_cognition_head_cache_v1(id, &mut read.values, &mut hash_work(), || false)
-                    .unwrap();
-            assert_eq!(
-                cache.state().body_bytes(),
-                derived.frontier().state().body_bytes()
-            );
-            let mut expected = view.derived().unwrap().clone();
-            expected.caches[0] = Some(id);
-            let expected =
-                cognition_history_view_v2_bytes(&manifest, &expected, memory, || false).unwrap();
-            assert_eq!(original.as_slice(), expected.as_slice());
         } else {
             assert!(matches!(
                 derived,
