@@ -170,6 +170,7 @@ where
         pages.values.io.read_bytes_remaining,
         pages.key_work.bytes_remaining,
     ];
+    let mut cancelled = || (pages.cancelled)() || stop();
     let result = materialize_records(
         profile(CognitionProofLedgerFieldV1::RuntimeBinding),
         proof,
@@ -178,7 +179,7 @@ where
             key_work: &mut *pages.key_work,
             semantic_bytes: pages.semantic_bytes,
             record_bytes: pages.record_bytes,
-            cancelled: || (pages.cancelled)() || stop(),
+            cancelled: &mut cancelled,
         },
         page_work,
         max_heap_bytes,
