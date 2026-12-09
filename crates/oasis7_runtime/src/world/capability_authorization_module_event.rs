@@ -2,7 +2,9 @@
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
 use crate::world::{
     effect_event_stage::StageError,
-    paged_actions::{PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome},
+    paged_actions::{
+        PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome,
+    },
 };
 use crate::{
     CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,

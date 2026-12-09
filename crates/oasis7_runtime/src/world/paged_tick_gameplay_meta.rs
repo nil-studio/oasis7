@@ -386,11 +386,11 @@ mod tests {
     use super::super::build_factory::tests::with_frame;
     use super::super::rule_frame::TickRulePrefix;
     use super::*;
-    use crate::{Action, AgentCell, DomainEvent, World, WorldEventBody, agent_state::AgentState};
     use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use crate::{Action, AgentCell, DomainEvent, World, WorldEventBody, agent_state::AgentState};
+    use oasis7_agent_api::world_action::GeoPos;
     use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
     use std::{path::Path, sync::atomic::AtomicBool};
-    use oasis7_agent_api::world_action::GeoPos;
 
     #[test]
     fn meta_progress_preserves_native_first_rejection_and_negative_grant() {
@@ -583,7 +583,9 @@ mod tests {
                 let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
                 let cancelled = AtomicBool::new(false);
                 let mut worker = RawCommandWorker {
-                    executable: WorkerExecutableV1::FixturePath(Path::new("no-progress-rule-module")),
+                    executable: WorkerExecutableV1::FixturePath(Path::new(
+                        "no-progress-rule-module",
+                    )),
                     limits: WorkerLimitsV1 {
                         address_space_bytes: CAP as u64,
                         max_request_bytes: CAP as u64,
@@ -597,7 +599,12 @@ mod tests {
                     let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
                     let settled = if index == 0 {
                         frame
-                            .settle_rule_override_for_test(&front, grant("recipient", 100), &treasury, CAP)
+                            .settle_rule_override_for_test(
+                                &front,
+                                grant("recipient", 100),
+                                &treasury,
+                                CAP,
+                            )
                             .unwrap()
                     } else {
                         frame
