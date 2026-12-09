@@ -257,6 +257,7 @@ fn paid_original_writer_matches_the_frozen_wire_and_checks_its_full_extent() {
     };
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let context_bytes = memory.used();
     let exact = StageS1OriginalLimits {
         payload_bytes: native.len(),
         ..LIMITS
@@ -266,11 +267,14 @@ fn paid_original_writer_matches_the_frozen_wire_and_checks_its_full_extent() {
         .unwrap();
     assert_eq!(output.payload(), native.as_slice());
     assert_eq!(output.ledger(), existing.ledger);
-    assert!(memory.used() >= reader_bytes + native.len());
+    assert!(memory.used() >= context_bytes + native.len());
     drop(output);
+    assert_eq!(memory.used(), context_bytes);
+    drop(ctx);
     assert_eq!(memory.used(), reader_bytes);
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let context_bytes = memory.used();
     let short = StageS1OriginalLimits {
         payload_bytes: native.len() - 1,
         ..LIMITS
@@ -279,16 +283,21 @@ fn paid_original_writer_matches_the_frozen_wire_and_checks_its_full_extent() {
         ctx.encode_stage_s1_original_record(&original, short)
             .is_err()
     );
+    assert_eq!(memory.used(), context_bytes);
+    drop(ctx);
     assert_eq!(memory.used(), reader_bytes);
 
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let context_bytes = memory.used();
     // Keep the outer extent canonical and violate the native operation/tail partition.
     original.tail.start -= 1;
     assert!(matches!(
         ctx.encode_stage_s1_original_record(&original, exact),
         Err(StageS1OriginalReadError::Malformed)
     ));
+    assert_eq!(memory.used(), context_bytes);
+    drop(ctx);
     assert_eq!(memory.used(), reader_bytes);
 }
 
