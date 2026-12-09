@@ -251,6 +251,7 @@ fn signed_results(
     test(
         &CognitionProofBindingRequestV1 {
             head: &head,
+            candidate: &candidate,
             core: &core,
             originals: &observed,
         },

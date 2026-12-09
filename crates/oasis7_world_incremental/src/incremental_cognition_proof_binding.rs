@@ -2,7 +2,7 @@
 use crate::incremental_cognition_fields::CognitionEnvelopeRefV1;
 use oasis7_formal_protocol::{
     controlled_authority::formal::{
-        FormalError, VerifiedFormalCommitV1,
+        FormalError, VerifiedCandidateContextV1, VerifiedFormalCommitV1,
         bounded_cbor_data::{
             BoundedCborDataErrorV1, CborDataLayoutV1, CborDataLimitsV1, PaidCborDataV1,
             decode_closed_cbor_data_v1,
@@ -13,8 +13,9 @@ use oasis7_formal_protocol::{
         ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionFence, RootSetV1,
     },
     incremental_material::{
-        CheckedCommitCore, CheckedFactOriginals, CoreError, CurrentFactRequestV1, FactBudget,
-        OriginalObjectReader, VerifiedFactOccurrenceV1, bind_checked_current_fact_v1,
+        CandidateFactRequestV1, CheckedCommitCore, CheckedFactOriginals, CoreError, FactBudget,
+        OriginalObjectReader, VerifiedFactOccurrenceV1, check_candidate_fact_bounded_v1,
+        finish_prepared_fact_promotion_v1, prepare_candidate_fact_promotion_v1,
     },
     incremental_value::{VALUE_CHUNK_BYTES, ValueTreeError},
 };
@@ -139,6 +140,7 @@ pub fn prepare_cognition_proof_binding_original_v1(
 
 pub struct CognitionProofBindingRequestV1<'a> {
     pub head: &'a VerifiedFormalCommitV1,
+    pub candidate: &'a VerifiedCandidateContextV1,
     pub core: &'a ReservedValue<CheckedCommitCore>,
     pub originals: &'a ReservedValue<CheckedFactOriginals>,
 }
@@ -232,19 +234,27 @@ pub fn qualify_cognition_proof_binding_v1<O: OriginalObjectReader>(
     let (ordinal, original_id, bytes) = selected.ok_or(ValueTreeError::Invalid(
         "missing Cognition ProofLedger binding",
     ))?;
-    let (memory_ref, _, cancelled) = common.parts();
-    let occurrence = bind_checked_current_fact_v1(
-        &CurrentFactRequestV1 {
+    let (memory_ref, work, cancelled) = common.parts();
+    let cancelled = RefCell::new(cancelled);
+    let mut metered = || (cancelled.borrow_mut())();
+    let mut check_context = FormalBoundedContextV1::new(memory_ref, work, &mut metered);
+    let checked = check_candidate_fact_bounded_v1(
+        &CandidateFactRequestV1 {
             kind: ExecutionFactKindV1::Result,
-            head: request.head,
+            candidate: request.candidate,
             core: request.core,
             originals: request.originals,
             ordinal,
         },
-        memory_ref,
-        cancelled,
+        &mut check_context,
+        || (cancelled.borrow_mut())(),
     )
     .map_err(CognitionProofBindingErrorV1::Formal)?;
+    let promotion =
+        prepare_candidate_fact_promotion_v1(&checked, &memory, || (cancelled.borrow_mut())())
+            .map_err(CognitionProofBindingErrorV1::Formal)?;
+    let occurrence = finish_prepared_fact_promotion_v1(promotion, request.head)
+        .map_err(CognitionProofBindingErrorV1::Formal)?;
     common.charge(1, HEADER as u64)?;
     if occurrence.allocation_class() != MemoryClass::Ordinary
         || occurrence.fact_body_id() != occurrence.head_body_id()
