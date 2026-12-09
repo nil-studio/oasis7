@@ -95,7 +95,7 @@ fn frozen_ordinary_seal_carries_exact_signed_binding_into_the_physical_original_
             &[genesis_original.fact()],
         );
         let (originals, catalog) = incremental::core_objects(&setup, &setup.history);
-        for bytes in &originals {
+        for bytes in originals.iter() {
             put(&objects, bytes, &mut io);
         }
         let mut no_stop = || false;
