@@ -5,6 +5,7 @@ use super::{
     command_wal::{self, PreparedWalFrame, WalFrame},
     sequencer::{EpochFencedSequencer, LocalFlockSequencer, WalWritePermit},
 };
+use oasis7_proto::memory_budget::MemoryBudget;
 use std::{
     borrow::Cow,
     fs::{self, File, OpenOptions},
@@ -85,6 +86,19 @@ pub struct QualifiedIntentAppend<'writer> {
 impl QualifiedIntentAppend<'_> {
     pub fn tip(&self) -> &QualifiedIntentTip {
         &self.tip
+    }
+
+    /// Consume the writer loan in the original history path without exposing
+    /// unqualified append access to callers holding the loan.
+    pub fn scan_committed_linked(
+        self,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+    ) -> io::Result<()> {
+        self.writer
+            .scan_committed_linked(memory, work, fence, visit)
     }
 
     /// Reacquire the physical fence and write the staged frame under the same

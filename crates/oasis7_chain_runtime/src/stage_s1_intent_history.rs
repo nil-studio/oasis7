@@ -34,11 +34,11 @@ impl ClassifiedIntent<'_, '_> {
         let memory = ctx.memory_budget().clone();
         let mut found = None;
         ctx.contribute(|ctx| -> Result<(), super::PreflightError> {
-            if !self.owner.watermarks.uses_paid_budget(&memory) {
+            if !self.parent.watermarks.uses_paid_budget(&memory) {
                 return Err(ControlPageError::Invalid("Stage S1 original history pool").into());
             }
-            self.owner
-                .writer
+            self.parent
+                .append
                 .scan_committed_linked(&memory, anchor_work, fence, |frame, parent_ledger| {
                     let decoded = ctx
                         .decode_stage_s1_original_record(
