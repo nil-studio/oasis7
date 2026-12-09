@@ -18,7 +18,7 @@ use crate::runtime_util::now_unix_ms;
 use crate::{
     NodeCommittedActionBatch, NodeCommittedActionBatchesHandle, NodeConfig, NodeConsensusAction,
     NodeConsensusProgressObserver, NodeError, NodeExecutionHook,
-    NodeMainTokenControllerBindingConfig, NodeMainTokenControllerSignerPolicy,
+    NodeMainTokenControllerBindingConfig,
     NodeReplicationNetworkHandle, NodeRuntime, REPLICATED_EXECUTION_INPUT_ACTION_ID,
     REPLICATED_EXECUTION_INPUT_SUBMITTER, compute_consensus_action_root,
     validate_consensus_action_root, validate_replicated_execution_input_actions,
@@ -32,6 +32,11 @@ mod gameplay_origin;
 #[path = "node_runtime_cleanup_v2_catalog.rs"]
 mod cleanup_v2_catalog;
 use cleanup_v2_catalog::decode_local_consensus_action_payload_envelope;
+#[path = "node_runtime_main_token_policy.rs"]
+mod main_token_policy;
+use main_token_policy::{
+    enforce_local_controller_signer_policy, validate_local_main_token_action_account_binding,
+};
 
 const CONSENSUS_ACTION_PAYLOAD_ENVELOPE_VERSION: u8 = 1;
 const MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION: u8 = 1;
@@ -851,221 +856,6 @@ fn build_local_main_token_action_signing_action(
         other => Err(format!(
             "main token auth is not supported for action {other}"
         )),
-    }
-}
-
-fn validate_local_main_token_action_account_binding(
-    action: &JsonValue,
-    account_id: &str,
-    public_key: Option<&str>,
-    controller_binding: &NodeMainTokenControllerBindingConfig,
-) -> Result<(), String> {
-    let action_kind = local_runtime_action_kind(action).unwrap_or("unknown");
-    let data = local_runtime_action_data(action)?;
-    match action_kind {
-        "TransferMainToken" => {
-            let from_account_id = data
-                .get("from_account_id")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| "transfer action missing from_account_id".to_string())?
-                .trim();
-            if account_id != from_account_id {
-                return Err(format!(
-                    "main token auth account_id does not match transfer from_account_id: expected={from_account_id} actual={account_id}"
-                ));
-            }
-            let public_key = public_key.ok_or_else(|| {
-                "main token auth public key is required for transfer binding".to_string()
-            })?;
-            let expected = main_token_account_id_from_public_key(public_key);
-            if account_id != expected {
-                return Err(format!(
-                    "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
-                ));
-            }
-        }
-        "ClaimMainTokenVesting" => {
-            let beneficiary = data
-                .get("beneficiary")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| "claim action missing beneficiary".to_string())?
-                .trim();
-            if account_id != beneficiary {
-                return Err(format!(
-                    "main token auth account_id does not match claim beneficiary: expected={beneficiary} actual={account_id}"
-                ));
-            }
-            if beneficiary.starts_with("oc:pk:") {
-                let public_key = public_key.ok_or_else(|| {
-                    "main token auth public key is required for oc:pk claim binding".to_string()
-                })?;
-                let expected = main_token_account_id_from_public_key(public_key);
-                if account_id != expected {
-                    return Err(format!(
-                        "main token auth account_id does not match signer public key: expected={expected} actual={account_id}"
-                    ));
-                }
-            }
-        }
-        "InitializeMainTokenGenesis" => {
-            let expected = controller_binding.genesis_controller_account_id.trim();
-            if account_id != expected {
-                return Err(format!(
-                    "main token auth account_id does not match genesis controller slot: expected={expected} actual={account_id}"
-                ));
-            }
-        }
-        "DistributeMainTokenTreasury" => {
-            let bucket_id = data
-                .get("bucket_id")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| "treasury action missing bucket_id".to_string())?
-                .trim();
-            let expected = controller_binding
-                .treasury_bucket_controller_slots
-                .get(bucket_id)
-                .map(String::as_str)
-                .ok_or_else(|| {
-                    format!(
-                        "main token treasury controller slot is not configured for bucket {bucket_id}"
-                    )
-                })?;
-            if account_id != expected {
-                return Err(format!(
-                    "main token auth account_id does not match treasury controller slot: bucket={bucket_id} expected={expected} actual={account_id}"
-                ));
-            }
-        }
-        "TopUpRestrictedStarterClaimLiveopsPool" => {
-            let controller_account_id = data
-                .get("controller_account_id")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| {
-                    "restricted claim liveops pool top-up action missing controller_account_id"
-                        .to_string()
-                })?
-                .trim();
-            if account_id != controller_account_id {
-                return Err(format!(
-                    "main token auth account_id does not match restricted claim liveops pool top-up controller_account_id: expected={controller_account_id} actual={account_id}"
-                ));
-            }
-            let expected = controller_binding
-                .treasury_bucket_controller_slots
-                .get("ecosystem_pool")
-                .map(String::as_str)
-                .ok_or_else(|| {
-                    "restricted claim liveops pool top-up controller slot is not configured for bucket ecosystem_pool".to_string()
-                })?;
-            if account_id != expected {
-                return Err(format!(
-                    "main token auth account_id does not match restricted claim liveops pool top-up controller slot: expected={expected} actual={account_id}"
-                ));
-            }
-        }
-        "UpdateRestrictedStarterClaimAdminRegistry" => {
-            let controller_account_id = data
-                .get("controller_account_id")
-                .and_then(JsonValue::as_str)
-                .ok_or_else(|| {
-                    "restricted claim admin registry action missing controller_account_id"
-                        .to_string()
-                })?
-                .trim();
-            if account_id != controller_account_id {
-                return Err(format!(
-                    "main token auth account_id does not match restricted claim admin registry controller_account_id: expected={controller_account_id} actual={account_id}"
-                ));
-            }
-            let expected = controller_binding
-                .treasury_bucket_controller_slots
-                .get("ecosystem_pool")
-                .map(String::as_str)
-                .ok_or_else(|| {
-                    "restricted claim admin registry controller slot is not configured for bucket ecosystem_pool".to_string()
-                })?;
-            if account_id != expected {
-                return Err(format!(
-                    "main token auth account_id does not match restricted claim admin registry controller slot: expected={expected} actual={account_id}"
-                ));
-            }
-        }
-        other => {
-            return Err(format!(
-                "main token auth is not supported for action {other}"
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn enforce_local_controller_signer_policy(
-    action: &JsonValue,
-    account_id: &str,
-    controller_binding: &NodeMainTokenControllerBindingConfig,
-    proof_threshold: u16,
-    signer_public_keys: &[&str],
-) -> Result<(), String> {
-    let Some(policy) =
-        local_controller_signer_policy_for_action(action, account_id, controller_binding)?
-    else {
-        return Ok(());
-    };
-    if policy.allowed_public_keys.is_empty() {
-        return Err(format!(
-            "main token controller signer allowlist is empty: controller_account_id={account_id}"
-        ));
-    }
-    if policy.threshold != proof_threshold {
-        return Err(format!(
-            "main token controller signer threshold mismatch: controller_account_id={account_id} expected={} actual={proof_threshold}",
-            policy.threshold
-        ));
-    }
-    let mut unique = std::collections::BTreeSet::new();
-    for public_key in signer_public_keys {
-        if !unique.insert((*public_key).to_string()) {
-            continue;
-        }
-        if !policy.allowed_public_keys.contains(*public_key) {
-            return Err(format!(
-                "main token controller signer is not allowlisted: controller_account_id={account_id} public_key={public_key}"
-            ));
-        }
-    }
-    if unique.len() < usize::from(policy.threshold) {
-        return Err(format!(
-            "main token controller signer threshold not met: controller_account_id={account_id} unique_signers={} threshold={}",
-            unique.len(),
-            policy.threshold
-        ));
-    }
-    Ok(())
-}
-
-fn local_controller_signer_policy_for_action<'a>(
-    action: &JsonValue,
-    account_id: &str,
-    controller_binding: &'a NodeMainTokenControllerBindingConfig,
-) -> Result<Option<&'a NodeMainTokenControllerSignerPolicy>, String> {
-    match local_runtime_action_kind(action) {
-        Some("InitializeMainTokenGenesis")
-        | Some("DistributeMainTokenTreasury")
-        | Some("TopUpRestrictedStarterClaimLiveopsPool")
-        | Some("UpdateRestrictedStarterClaimAdminRegistry") => {
-            controller_binding
-                .controller_signer_policies
-                .get(account_id)
-                .ok_or_else(|| {
-                    format!(
-                        "main token controller signer policy is not configured: controller_account_id={account_id}"
-                    )
-                })
-                .map(Some)
-        }
-        Some("TransferMainToken") | Some("ClaimMainTokenVesting") => Ok(None),
-        Some(other) => Err(format!("main token auth is not supported for action {other}")),
-        None => Err("runtime action missing type".to_string()),
     }
 }
 
