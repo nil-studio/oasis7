@@ -253,6 +253,22 @@ impl VerifiedAssetScope {
         })
     }
 
+    /// Lease the signed references from an authority sharing this exact World
+    /// and Ordinary budget. The underlying lease rechecks the physical owner.
+    // dark: #8601
+    pub fn lease_assets_for_world(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        world: [u8; 16],
+        budget: &MemoryBudget,
+    ) -> Result<AssetLease<'_>> {
+        if self.core._owner.world() != world || !self.core.budget.same_pool(budget) {
+            return Err(Error::Invalid);
+        }
+        self.lease_assets(refs, tick)
+    }
+
     /// Take a terminal asset lease from a publication's existing Ordinary phase.
     /// The phase funds the actual lease backing but grants no asset authority.
     // dark: #8602, use for the native same-phase acknowledgement.
