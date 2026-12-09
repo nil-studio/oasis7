@@ -291,7 +291,7 @@ fn anchored_missing_replaced_corrupt_names_and_epoch_are_rejected_before_write()
 
 #[test]
 fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
-    use crate::stage_s1::commit_record::CommitRecord;
+    use crate::stage_s1::{archive_inventory::ArchiveInventoryV2, commit_record::CommitRecord};
     use oasis7_cas::{
         LocalCasStore,
         archive_manifest::WalOriginalV1,
@@ -390,6 +390,44 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
             ((index - 1) * 7 + 1, index * 7)
         );
         assert_eq!((info.previous_ledger, info.last_ledger), (previous, ledger));
+        let proposed = segment
+            .prepare_archive_inventory([3; 32], [4; 32], &mut work)
+            .unwrap();
+        let image = proposed.encode();
+        let decoded = ArchiveInventoryV2::decode(image, f.scope).unwrap();
+        assert_eq!(decoded, proposed);
+        assert_eq!(decoded.retired_up_to_index(), index);
+        assert_eq!(decoded.checkpoint_tick(), info.last_tick);
+        assert_eq!(decoded.archive_manifest_digest(), [3; 32]);
+        assert_eq!(decoded.latest_checkpoint_cid(), [4; 32]);
+        assert!(
+            ArchiveInventoryV2::decode(image, WalScope::new("other", "genesis").unwrap()).is_err()
+        );
+        let mut dirty = image;
+        dirty[248] = 1;
+        assert!(ArchiveInventoryV2::decode(dirty, f.scope).is_err());
+        let mut wrong = open_regular(&segment_path(&f.path(), index), false).unwrap();
+        assert!(
+            decoded
+                .verify_first_retained(&mut wrong, &mut work)
+                .is_err()
+        );
+        let mut successor = open_regular(&segment_path(&f.path(), index + 1), false).unwrap();
+        let mut short = AnchorRecoveryWork {
+            metadata_ops: 2,
+            frames: 0,
+            bytes: PREFIX_LEN - 1,
+        };
+        assert!(
+            decoded
+                .verify_first_retained(&mut successor, &mut short)
+                .is_err()
+        );
+        assert_eq!(successor.stream_position().unwrap(), 0);
+        assert_eq!(short.metadata_ops, 2);
+        decoded
+            .verify_first_retained(&mut successor, &mut work)
+            .unwrap();
         let original = WalOriginalV1 {
             byte_len: info.byte_len,
             hash: info.byte_digest,
