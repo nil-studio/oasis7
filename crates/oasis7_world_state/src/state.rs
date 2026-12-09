@@ -840,9 +840,23 @@ impl WorldState {
         agent_id: &str,
         snapshot_tick: WorldTime,
     ) -> GovernanceVoteWeightSnapshotState {
-        let reputation_score = self.reputation_scores.get(agent_id).copied().unwrap_or(0);
-        if let Some(profile) = self.governance_identity_profiles.get(agent_id) {
-            let vote_weight_cap = self.governance_vote_weight_cap_from_profile(
+        Self::governance_identity_snapshot(
+            agent_id,
+            self.reputation_scores.get(agent_id).copied().unwrap_or(0),
+            self.governance_identity_profiles.get(agent_id),
+            snapshot_tick,
+        )
+    }
+
+    /// Resolve the original weight from the identity facts at the caller's clock.
+    pub fn governance_identity_snapshot(
+        agent_id: &str,
+        reputation_score: i64,
+        profile: Option<&GovernanceIdentityProfileState>,
+        snapshot_tick: WorldTime,
+    ) -> GovernanceVoteWeightSnapshotState {
+        if let Some(profile) = profile {
+            let vote_weight_cap = Self::governance_vote_weight_cap_from_profile(
                 reputation_score,
                 profile,
                 snapshot_tick,
@@ -880,7 +894,6 @@ impl WorldState {
     }
 
     fn governance_vote_weight_cap_from_profile(
-        &self,
         reputation_score: i64,
         profile: &GovernanceIdentityProfileState,
         snapshot_tick: WorldTime,
