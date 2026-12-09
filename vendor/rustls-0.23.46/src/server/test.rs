@@ -454,6 +454,56 @@ mod tests {
     }
 
     #[test]
+    fn second_client_hello_preserves_the_lowercase_sni_and_trailing_dot() {
+        let config = Arc::new(
+            ServerConfig::builder_with_provider(super::provider::default_provider().into())
+                .with_protocol_versions(&[&version::TLS13])
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(server_cert(), server_key())
+                .unwrap(),
+        );
+        let encode = |hello| {
+            Message {
+                version: ProtocolVersion::TLSv1_3,
+                payload: MessagePayload::handshake(HandshakeMessagePayload(
+                    HandshakePayload::ClientHello(hello),
+                )),
+            }
+            .into_wire_bytes()
+        };
+        let name = |host| {
+            ServerNamePayload::SingleDnsName(crate::pki_types::DnsName::try_from(host).unwrap())
+        };
+        for (second_name, expected) in [
+            (Some("example.TEST."), None),
+            (
+                Some("example.test"),
+                Some(PeerMisbehaved::ServerNameDifferedOnRetry.into()),
+            ),
+            (None, Some(PeerMisbehaved::ServerNameDifferedOnRetry.into())),
+        ] {
+            let mut conn = ServerConnection::new(config.clone()).unwrap();
+            let mut first = minimal_client_hello();
+            first.extensions.key_shares = Some(Vec::new());
+            first.extensions.server_name = Some(name("ExAmPle.test."));
+            conn.read_tls(&mut encode(first).as_slice()).unwrap();
+            conn.process_new_packets().unwrap();
+            ::core::assert_eq!(conn.server_name(), Some("example.test."));
+            ::core::assert_eq!(
+                conn.handshake_kind(),
+                Some(crate::HandshakeKind::FullWithHelloRetryRequest)
+            );
+
+            let mut second = minimal_client_hello();
+            second.extensions.server_name = second_name.map(name);
+            conn.read_tls(&mut encode(second).as_slice()).unwrap();
+            ::core::assert_eq!(conn.process_new_packets().err(), expected);
+            ::core::assert_eq!(conn.server_name(), Some("example.test."));
+        }
+    }
+
+    #[test]
     fn second_client_hello_cannot_change_cipher_suite() {
         // RFC 9846 section 4.2.4 requires the server to negotiate the same cipher suite it
         // named in its HelloRetryRequest, and section 4.2.2 does not let the client vary its

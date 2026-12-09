@@ -16,7 +16,7 @@ use crate::enums::{
     CertificateCompressionAlgorithm, CertificateType, CipherSuite, EchClientHelloType,
     HandshakeType, ProtocolVersion, SignatureScheme,
 };
-use crate::error::InvalidMessage;
+use crate::error::{InvalidMessage, PeerMisbehaved};
 #[cfg(feature = "tls12")]
 use crate::ffdhe_groups::FfdheGroup;
 use crate::log::warn;
@@ -289,10 +289,42 @@ impl ServerNamePayload<'_> {
         }
     }
 
+    pub(crate) fn client_hello_dns_name(&self) -> Result<Option<DnsName<'_>>, PeerMisbehaved> {
+        let name = match self {
+            Self::SingleDnsName(dns) => ServerNamePayload::SingleDnsName(dns.borrow()),
+            Self::IpAddress => ServerNamePayload::IpAddress,
+            Self::Invalid => ServerNamePayload::Invalid,
+        };
+        name.into_client_hello_dns_name()
+    }
+
     /// RFC6066: `ServerName server_name_list<1..2^16-1>`
     const SIZE_LEN: ListLength = ListLength::NonZeroU16 {
         empty_error: InvalidMessage::IllegalEmptyList("ServerNames"),
     };
+}
+
+impl<'a> ServerNamePayload<'a> {
+    fn into_client_hello_dns_name(self) -> Result<Option<DnsName<'a>>, PeerMisbehaved> {
+        match self {
+            Self::SingleDnsName(dns) => Ok(Some(dns)),
+            Self::IpAddress => Ok(None),
+            Self::Invalid => Err(PeerMisbehaved::ServerNameMustContainOneHostName),
+        }
+    }
+}
+
+/// Compares ClientHello names for HelloRetryRequest using the server's DNS-name equality.
+///
+/// Pass `None` for an absent extension or a host name that decoded to an IP address.
+pub fn check_client_hello_server_name_on_retry(
+    current: Option<&DnsName<'_>>,
+    initial: Option<&DnsName<'_>>,
+) -> Result<(), PeerMisbehaved> {
+    if current == initial {
+        return Ok(());
+    }
+    Err(PeerMisbehaved::ServerNameDifferedOnRetry)
 }
 
 /// Simplified encoding/decoding for a `ServerName` extension payload to/from `DnsName`
@@ -388,12 +420,16 @@ impl HostNamePayload {
         use pki_types::ServerName;
         let raw = PayloadU16::<NonEmpty>::read(r)?;
 
-        match ServerName::try_from(raw.0.as_slice()) {
-            Ok(ServerName::DnsName(d)) => Ok(Self::HostName(d.to_owned())),
-            Ok(ServerName::IpAddress(_)) => Ok(Self::IpAddress(raw)),
-            Ok(_) | Err(_) => Ok(Self::Invalid(raw)),
+        match classify_client_hello_hostname(&raw.0) {
+            Some(ServerName::DnsName(d)) => Ok(Self::HostName(d.to_owned())),
+            Some(ServerName::IpAddress(_)) => Ok(Self::IpAddress(raw)),
+            _ => Ok(Self::Invalid(raw)),
         }
     }
+}
+
+fn classify_client_hello_hostname(raw: &[u8]) -> Option<pki_types::ServerName<'_>> {
+    pki_types::ServerName::try_from(raw).ok()
 }
 
 wrapped_payload!(
@@ -1466,8 +1502,9 @@ impl ClientHelloFlagExtension {
 
 #[cfg(feature = "ring")]
 pub use bounded_ring_hello_lists::{
-    RingClientHelloGroups, RingClientHelloKeyShare, RingClientHelloKeyShares,
-    RingClientHelloSignatures, RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
+    ClientHelloServerName, ClientHelloServerNameDecoder, RingClientHelloGroups,
+    RingClientHelloKeyShare, RingClientHelloKeyShares, RingClientHelloSignatures, RingGroupDecoder,
+    RingKeyShareDecoder, RingSignatureDecoder,
 };
 
 #[cfg(feature = "ring")]
@@ -1505,7 +1542,7 @@ mod bounded_ring_hello_lists {
             }
         }
 
-        fn begin<T: TlsListElement>(&mut self, input: &mut &[u8]) -> Result<bool, InvalidMessage> {
+        fn begin(&mut self, input: &mut &[u8], codec: ListLength) -> Result<bool, InvalidMessage> {
             if let Some(error) = self.failure {
                 return Err(error);
             }
@@ -1521,7 +1558,7 @@ mod bounded_ring_hello_lists {
             if self.length_bytes < self.length.len() && self.remaining_body != 0 {
                 return Ok(false);
             }
-            let len = T::SIZE_LEN.read(&mut Reader::init(&self.length[..self.length_bytes]))?;
+            let len = codec.read(&mut Reader::init(&self.length[..self.length_bytes]))?;
             self.remaining_items = Some(checked_hello_list_len(len, self.remaining_body)?);
             Ok(true)
         }
@@ -1563,6 +1600,160 @@ mod bounded_ring_hello_lists {
         }
     }
 
+    // The locked pki-types validator's DNS limit. IPv6 with an embedded
+    // IPv4 address also fits (at most 45 bytes of text).
+    const MAX_SERVER_NAME_BYTES: usize = 253;
+
+    enum ServerNameKind {
+        Dns(u8),
+        IpAddress,
+        Invalid,
+    }
+
+    /// Parsed ClientHello SNI, retaining lowercase bytes only for a valid DNS name.
+    pub struct ClientHelloServerName {
+        kind: ServerNameKind,
+        bytes: [u8; MAX_SERVER_NAME_BYTES],
+    }
+
+    impl ClientHelloServerName {
+        /// Returns the name used by Rustls for the session or its deferred SNI error.
+        /// An IP literal has the same session meaning as an absent extension.
+        pub fn session_dns_name(&self) -> Result<Option<DnsName<'_>>, PeerMisbehaved> {
+            let payload = match self.kind {
+                ServerNameKind::Dns(len) => ServerNamePayload::SingleDnsName(
+                    DnsName::try_from(&self.bytes[..usize::from(len)])
+                        .expect("validated and normalized ClientHello DNS name"),
+                ),
+                ServerNameKind::IpAddress => ServerNamePayload::IpAddress,
+                ServerNameKind::Invalid => ServerNamePayload::Invalid,
+            };
+            payload.into_client_hello_dns_name()
+        }
+    }
+
+    enum ServerNameState {
+        NameType,
+        HostLength { bytes: [u8; 2], filled: usize },
+        HostBody { len: usize, received: usize },
+        UnknownSuffix,
+    }
+
+    /// Incremental decoder for the framed server-name extension.
+    pub struct ClientHelloServerNameDecoder {
+        list: U16List,
+        state: ServerNameState,
+        name: Option<ServerNameKind>,
+        bytes: [u8; MAX_SERVER_NAME_BYTES],
+    }
+
+    impl ClientHelloServerNameDecoder {
+        /// Prepares decoding for the exact extension body length.
+        pub fn new(body_len: usize) -> Self {
+            Self {
+                list: U16List::new(body_len),
+                state: ServerNameState::NameType,
+                name: None,
+                bytes: [0; MAX_SERVER_NAME_BYTES],
+            }
+        }
+
+        /// Consumes one fragment, validating name-list and host-name lengths.
+        /// Any encoding error is terminal.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            let result = self.advance(input);
+            self.list.remember(result)
+        }
+
+        fn advance(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
+            use ServerNameState::*;
+            if !self.list.begin(&mut input, ServerNamePayload::SIZE_LEN)? {
+                return Ok(());
+            }
+            while self.list.remaining() != 0 && !input.is_empty() {
+                match self.state {
+                    NameType => {
+                        let typ = ServerNameType::read_bytes(self.list.take(&mut input, 1))?;
+                        self.state = if typ == ServerNameType::HostName {
+                            HostLength {
+                                bytes: [0; 2],
+                                filled: 0,
+                            }
+                        } else {
+                            // The unknown type has no known body width. Match Rustls and
+                            // consume the whole remaining list after seeing it.
+                            UnknownSuffix
+                        };
+                    }
+                    HostLength { mut bytes, filled } => {
+                        let head = self.list.take(&mut input, bytes.len() - filled);
+                        let end = filled + head.len();
+                        bytes[filled..end].copy_from_slice(head);
+                        if end == bytes.len() {
+                            let len =
+                                PayloadU16::<NonEmpty>::read_length(&mut Reader::init(&bytes))?;
+                            checked_hello_list_len(len, self.list.remaining())?;
+                            self.state = HostBody { len, received: 0 };
+                        } else {
+                            self.state = HostLength { bytes, filled: end };
+                        }
+                    }
+                    HostBody { len, received } => {
+                        let chunk = self.list.take(&mut input, len - received);
+                        let end = received + chunk.len();
+                        if self.name.is_none() && len <= self.bytes.len() {
+                            self.bytes[received..end].copy_from_slice(chunk);
+                        }
+                        if end == len {
+                            if self.name.is_some() {
+                                return Err(InvalidMessage::InvalidServerName);
+                            }
+                            self.name = Some(self.classify(len));
+                            self.state = NameType;
+                        } else {
+                            self.state = HostBody { len, received: end };
+                        }
+                    }
+                    UnknownSuffix => {
+                        self.list.take(&mut input, usize::MAX);
+                    }
+                }
+            }
+            if self.list.remaining() == 0 {
+                if let HostLength { .. } = self.state {
+                    return Err(InvalidMessage::MissingData("u16"));
+                }
+                return self.list.finish();
+            }
+            Ok(())
+        }
+
+        fn classify(&mut self, len: usize) -> ServerNameKind {
+            let Some(bytes) = self.bytes.get_mut(..len) else {
+                return ServerNameKind::Invalid;
+            };
+            match classify_client_hello_hostname(bytes) {
+                Some(pki_types::ServerName::DnsName(_)) => {
+                    bytes.make_ascii_lowercase();
+                    ServerNameKind::Dns(len as u8)
+                }
+                Some(pki_types::ServerName::IpAddress(_)) => ServerNameKind::IpAddress,
+                _ => ServerNameKind::Invalid,
+            }
+        }
+
+        /// Returns the name status after decoding the complete extension.
+        pub fn finish(self) -> Result<ClientHelloServerName, InvalidMessage> {
+            self.list.finish()?;
+            let kind = self.name.unwrap_or(ServerNameKind::Invalid);
+            let bytes = match kind {
+                ServerNameKind::Dns(_) => self.bytes,
+                _ => [0; MAX_SERVER_NAME_BYTES],
+            };
+            Ok(ClientHelloServerName { kind, bytes })
+        }
+    }
+
     struct EnumOffers {
         list: U16List,
         first: Option<u8>,
@@ -1592,7 +1783,7 @@ mod bounded_ring_hello_lists {
             mut input: &[u8],
             mut record: impl FnMut(T, u16),
         ) -> Result<(), InvalidMessage> {
-            if !self.list.begin::<T>(&mut input)? {
+            if !self.list.begin(&mut input, T::SIZE_LEN)? {
                 return Ok(());
             }
             for &octet in self.list.take(&mut input, usize::MAX) {
@@ -1794,7 +1985,7 @@ mod bounded_ring_hello_lists {
         }
 
         fn advance(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
-            if !self.list.begin::<KeyShareEntry>(&mut input)? {
+            if !self.list.begin(&mut input, KeyShareEntry::SIZE_LEN)? {
                 return Ok(());
             }
             while self.list.remaining() != 0 && !input.is_empty() {
@@ -4276,6 +4467,172 @@ fn low_quality_integer_hash(mut x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ring")]
+    fn sni_list(payload: &[u8]) -> Vec<u8> {
+        let mut wire = Vec::new();
+        u16::try_from(payload.len()).unwrap().encode(&mut wire);
+        wire.extend_from_slice(payload);
+        wire
+    }
+
+    #[cfg(feature = "ring")]
+    fn sni_hostname(host: &[u8]) -> Vec<u8> {
+        let mut wire = Vec::from([0]);
+        u16::try_from(host.len()).unwrap().encode(&mut wire);
+        wire.extend_from_slice(host);
+        wire
+    }
+
+    #[cfg(feature = "ring")]
+    fn stream_sni(wire: &[u8], width: usize) -> Result<ClientHelloServerName, InvalidMessage> {
+        let mut reducer = ClientHelloServerNameDecoder::new(wire.len());
+        for chunk in wire.chunks(width) {
+            reducer.push(chunk)?;
+        }
+        reducer.finish()
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_sni_keeps_the_first_encoding_error() {
+        let wire = sni_list(&[0]);
+        let error = ServerNamePayload::read_bytes(&wire).err().unwrap();
+        let mut reducer = ClientHelloServerNameDecoder::new(wire.len());
+        ::core::assert_eq!(reducer.push(&wire[..2]), Ok(()));
+        ::core::assert_eq!(reducer.push(&wire[2..]), Err(error));
+        ::core::assert_eq!(reducer.push(&[]), Err(error));
+        ::core::assert_eq!(reducer.push(&wire), Err(error));
+        ::core::assert_eq!(reducer.finish().err(), Some(error));
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_sni_keeps_original_name_classification_and_normalization() {
+        for (wire, expected) in [
+            (
+                sni_list(&sni_hostname(b"ExAmPle.test")),
+                Ok(Some("example.test")),
+            ),
+            (
+                sni_list(&sni_hostname(b"ExAmPle.test.")),
+                Ok(Some("example.test.")),
+            ),
+            (
+                sni_list(&sni_hostname(b"_ExAmPle.test")),
+                Ok(Some("_example.test")),
+            ),
+            (sni_list(&sni_hostname(b"127.0.0.1")), Ok(None)),
+            (
+                sni_list(&sni_hostname(
+                    b"1111:2222:3333:4444:5555:6666:192.168.0.123",
+                )),
+                Ok(None),
+            ),
+            (
+                sni_list(&sni_hostname(b"127.0.0.1.")),
+                Err(PeerMisbehaved::ServerNameMustContainOneHostName),
+            ),
+            (
+                sni_list(&sni_hostname(b"bad\xff.test")),
+                Err(PeerMisbehaved::ServerNameMustContainOneHostName),
+            ),
+            (
+                sni_list(&[0x42, 0, 0, 0]),
+                Err(PeerMisbehaved::ServerNameMustContainOneHostName),
+            ),
+        ] {
+            let mut original = Reader::init(&wire);
+            let original = ServerNamePayload::read(&mut original).unwrap();
+            let original = original
+                .client_hello_dns_name()
+                .map(|dns| dns.map(|dns| dns.to_lowercase_owned()));
+            for width in 1..=wire.len() + 1 {
+                let name = stream_sni(&wire, width).unwrap();
+                let session_name = name.session_dns_name();
+                ::core::assert_eq!(
+                    session_name
+                        .as_ref()
+                        .map(|dns| dns.as_ref().map(|dns| dns.as_ref())),
+                    expected.as_ref().map(|dns| *dns)
+                );
+                ::core::assert_eq!(
+                    session_name,
+                    original
+                        .as_ref()
+                        .map(|dns| dns.as_ref().map(|dns| dns.borrow()))
+                        .map_err(Clone::clone)
+                );
+            }
+        }
+
+        let mut host = Vec::new();
+        for _ in 0..3 {
+            host.extend_from_slice(&[b'A'; 63]);
+            host.push(b'.');
+        }
+        host.extend_from_slice(&[b'B'; 61]);
+        let max_name = stream_sni(&sni_list(&sni_hostname(&host)), 1).unwrap();
+        ::core::assert_eq!(
+            max_name.session_dns_name().unwrap().unwrap().as_ref().len(),
+            253
+        );
+        host.push(b'.');
+        let too_long = stream_sni(&sni_list(&sni_hostname(&host)), 13).unwrap();
+        ::core::assert_eq!(
+            too_long.session_dns_name().err(),
+            Some(PeerMisbehaved::ServerNameMustContainOneHostName)
+        );
+        host.resize(60_000, b'a');
+        let oversized = sni_list(&sni_hostname(&host));
+        let name = stream_sni(&oversized, 79).unwrap();
+        ::core::assert_eq!(
+            name.session_dns_name().err(),
+            Some(PeerMisbehaved::ServerNameMustContainOneHostName)
+        );
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_sni_preserves_original_wire_errors_and_unknown_suffix() {
+        let first = sni_hostname(b"Good.test.");
+        let mut duplicate = first.clone();
+        duplicate.extend(sni_hostname(b"bad\xff.test"));
+        let mut empty_duplicate = first.clone();
+        empty_duplicate.extend_from_slice(&[0, 0, 0]);
+        let mut truncated_duplicate = first.clone();
+        truncated_duplicate.extend_from_slice(&[0, 0, 3, b'a']);
+        let mut opaque_suffix = first;
+        opaque_suffix.extend_from_slice(&[0xf1, 0, 0, 0xff]);
+        let encoded_suffix = sni_list(&opaque_suffix);
+        let name = stream_sni(&encoded_suffix, 1).unwrap();
+        ::core::assert_eq!(
+            name.session_dns_name().unwrap().unwrap().as_ref(),
+            "good.test."
+        );
+
+        for wire in [
+            Vec::new(),
+            Vec::from([0]),
+            Vec::from([0, 0]),
+            Vec::from([0, 2, 0]),
+            sni_list(&[0]),
+            sni_list(&[0, 0]),
+            sni_list(&duplicate),
+            sni_list(&empty_duplicate),
+            sni_list(&truncated_duplicate),
+            encoded_suffix,
+            Vec::from([0, 1, 0xff, 0]),
+        ] {
+            let mut original = Reader::init(&wire);
+            let expected = ServerNamePayload::read(&mut original)
+                .and_then(|_| original.expect_empty("ClientExtensions"))
+                .err();
+            for width in 1..=wire.len() + 1 {
+                ::core::assert_eq!(stream_sni(&wire, width).err(), expected);
+            }
+        }
+    }
 
     #[cfg(feature = "ring")]
     #[test]

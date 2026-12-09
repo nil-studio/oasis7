@@ -23,7 +23,7 @@ use crate::msgs::handshake::SessionId;
 use crate::msgs::handshake::{
     ClientHelloPayload, HandshakePayload, KeyExchangeAlgorithm, ProtocolName, Random,
     ServerExtensions, ServerExtensionsInput, ServerNamePayload, SingleProtocolName,
-    TransportParameters,
+    TransportParameters, check_client_hello_server_name_on_retry,
 };
 use crate::msgs::message::{Message, MessagePayload};
 use crate::msgs::persist;
@@ -744,26 +744,25 @@ pub(super) fn process_client_hello<'m>(
     // but then act like the client sent no `server_name` extension.
     //
     // [RFC6066]: https://datatracker.ietf.org/doc/html/rfc6066#section-3
-    let sni = match &client_hello.server_name {
-        Some(ServerNamePayload::SingleDnsName(dns_name)) => Some(dns_name.to_lowercase_owned()),
-        Some(ServerNamePayload::IpAddress) => None,
-        Some(ServerNamePayload::Invalid) => {
-            return Err(cx.common.send_fatal_alert(
-                AlertDescription::IllegalParameter,
-                PeerMisbehaved::ServerNameMustContainOneHostName,
-            ));
-        }
-        None => None,
-    };
+    let sni = client_hello
+        .server_name
+        .as_ref()
+        .map(ServerNamePayload::client_hello_dns_name)
+        .transpose()
+        .map_err(|error| {
+            cx.common
+                .send_fatal_alert(AlertDescription::IllegalParameter, error)
+        })?
+        .flatten();
 
     // save only the first SNI
     if let (Some(sni), false) = (&sni, done_retry) {
         // Save the SNI into the session.
         // The SNI hostname is immutable once set.
         assert!(cx.data.sni.is_none());
-        cx.data.sni = Some(sni.clone());
-    } else if cx.data.sni != sni {
-        return Err(PeerMisbehaved::ServerNameDifferedOnRetry.into());
+        cx.data.sni = Some(sni.to_lowercase_owned());
+    } else {
+        check_client_hello_server_name_on_retry(sni.as_ref(), cx.data.sni.as_ref())?;
     }
 
     let sig_schemes = client_hello
