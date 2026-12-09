@@ -16,6 +16,15 @@ pub enum WalFence<'a> {
     Fenced(&'a EpochFencedSequencer, u64),
 }
 impl WalFence<'_> {
+    pub(super) fn binding_check_work(&self) -> (u64, u64) {
+        // Permit validation reads the binding once. The epoch lock also
+        // verifies the binding and reads the lease before granting a permit.
+        match self {
+            Self::Local(lock) => (32, lock.binding_record_bytes()),
+            Self::Fenced(lock, _) => (64, 2 * lock.binding_record_bytes() + 32),
+        }
+    }
+
     pub(super) fn run<T>(
         &self,
         action: impl FnOnce(WalWritePermit<'_>) -> io::Result<T>,
@@ -211,6 +220,25 @@ impl AnchoredWriter {
         super::local_files::confirm_namespace(&self.directory, &self.directory.join("INVENTORY"))?;
         hook(3)
     }
+
+    pub(super) fn rotate(&mut self, hook: &mut dyn FnMut(u8) -> io::Result<()>) -> io::Result<()> {
+        let header = Header {
+            scope: self.scope.digest,
+            index: self.header.index.checked_add(1).ok_or_else(invalid)?,
+            previous: self.header.index,
+            previous_seal: self.guard.seal(self.header),
+            base_tick: self.guard.tick,
+            base_epoch: self.guard.epoch,
+            base_ledger: self.guard.ledger,
+        };
+        let file = Self::prepare_segment(&self.directory, header, hook)?;
+        let old = std::mem::replace(&mut self.file, file);
+        self.header = header;
+        self.guard = Guard::initial(header);
+        self.publish_inventory(hook)?;
+        drop(old);
+        Ok(())
+    }
     pub(super) fn check_live(&mut self) -> io::Result<()> {
         let inventory = read_inventory(&self.directory, self.scope)?;
         if inventory.active != self.header.index || inventory.header_digest != self.header.digest()
@@ -289,21 +317,7 @@ impl AnchoredWriter {
             }
             self.poisoned = true;
             if self.guard.end + bytes.len() as u64 > command_wal::SEGMENT_BYTES {
-                let header = Header {
-                    scope: self.scope.digest,
-                    index: self.header.index.checked_add(1).ok_or_else(invalid)?,
-                    previous: self.header.index,
-                    previous_seal: self.guard.seal(self.header),
-                    base_tick: self.guard.tick,
-                    base_epoch: self.guard.epoch,
-                    base_ledger: self.guard.ledger,
-                };
-                let file = Self::prepare_segment(&self.directory, header, hook)?;
-                let old = std::mem::replace(&mut self.file, file);
-                self.header = header;
-                self.guard = Guard::initial(header);
-                self.publish_inventory(hook)?;
-                drop(old);
+                self.rotate(hook)?;
             }
             self.file.seek(SeekFrom::Start(self.guard.end))?;
             self.file.write_all(&bytes)?;
@@ -348,10 +362,7 @@ impl AnchoredWriter {
         // lease read when acquiring an epoch permit. The binding buffer and
         // native identity bytes are fixed stack storage. Separately bound
         // namespace and metadata visits for permit and live-file verification.
-        let (fence_visits, fence_bytes) = match &fence {
-            WalFence::Local(lock) => (32, lock.binding_record_bytes()),
-            WalFence::Fenced(lock, _) => (64, 2 * lock.binding_record_bytes() + 32),
-        };
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
         work(
             32 + fence_visits,
             fence_bytes + INVENTORY_LEN as u64 + PREFIX_LEN,

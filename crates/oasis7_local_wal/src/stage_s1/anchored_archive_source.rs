@@ -164,7 +164,7 @@ impl AnchoredWriter {
     }
 }
 
-fn open_predecessor(
+pub(super) fn open_predecessor(
     directory: &Path,
     scope: WalScope,
     next: Header,
