@@ -81,13 +81,29 @@ pub(crate) struct Admission<'a> {
     bit: usize,
 }
 
-impl Admission<'_> {
+impl<'pool> Admission<'pool> {
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn test_buffer_capacity(&self) -> usize {
         HeaderPool::prepaid_slot_bytes() - Account::prepaid_control_bytes()
     }
 
     pub(crate) fn buffer(&self, capacity: usize) -> Result<HeaderBytes<'_>> {
+        Ok(HeaderBytes {
+            backing: self.reserve_backing(capacity)?,
+            _admission: PhantomData,
+        })
+    }
+
+    pub(super) fn owned_zeroed_buffer(self, capacity: usize) -> Result<OwnedHeaderBytes<'pool>> {
+        let mut backing = self.reserve_backing(capacity)?;
+        extend_backing(&mut backing, capacity)?;
+        Ok(OwnedHeaderBytes {
+            backing,
+            _admission: self,
+        })
+    }
+
+    fn reserve_backing(&self, capacity: usize) -> Result<HeaderBacking> {
         #[cfg(target_os = "linux")]
         let backing = {
             let account = &self.pool.physical[self.bit.trailing_zeros() as usize];
@@ -100,10 +116,7 @@ impl Admission<'_> {
         };
         #[cfg(not(target_os = "linux"))]
         let backing = Vec::with_capacity(capacity);
-        Ok(HeaderBytes {
-            backing,
-            _admission: PhantomData,
-        })
+        Ok(backing)
     }
 }
 
@@ -113,23 +126,55 @@ impl Drop for Admission<'_> {
     }
 }
 
+#[cfg(target_os = "linux")]
+type HeaderBacking = Buffer<u8>;
+#[cfg(not(target_os = "linux"))]
+type HeaderBacking = Vec<u8>;
+
+pub(super) struct OwnedHeaderBytes<'pool> {
+    // Backing is physically returned before the slot becomes available.
+    backing: HeaderBacking,
+    _admission: Admission<'pool>,
+}
+
+impl AsRef<[u8]> for OwnedHeaderBytes<'_> {
+    fn as_ref(&self) -> &[u8] {
+        self.backing.as_slice()
+    }
+}
+
+impl Deref for OwnedHeaderBytes<'_> {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.as_ref()
+    }
+}
+
+impl DerefMut for OwnedHeaderBytes<'_> {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        self.backing.as_mut_slice()
+    }
+}
+
 pub(crate) struct HeaderBytes<'slot> {
     _admission: PhantomData<&'slot ()>,
+    backing: HeaderBacking,
+}
+
+fn extend_backing(backing: &mut HeaderBacking, length: usize) -> Result<()> {
     #[cfg(target_os = "linux")]
-    backing: Buffer<u8>,
+    backing
+        .try_extend_zeroed(length, |_, _| Ok::<(), std::convert::Infallible>(()))
+        .map_err(|_| 503_u16)?;
     #[cfg(not(target_os = "linux"))]
-    backing: Vec<u8>,
+    backing.resize(backing.len() + length, 0);
+    Ok(())
 }
 
 impl HeaderBytes<'_> {
     pub(crate) fn extend_zeroed(&mut self, length: usize) -> Result<()> {
-        #[cfg(target_os = "linux")]
-        self.backing
-            .try_extend_zeroed(length, |_, _| Ok::<(), std::convert::Infallible>(()))
-            .map_err(|_| 503_u16)?;
-        #[cfg(not(target_os = "linux"))]
-        self.backing.resize(self.backing.len() + length, 0);
-        Ok(())
+        extend_backing(&mut self.backing, length)
     }
 
     pub(super) fn push(&mut self, byte: u8) -> Result<()> {
@@ -310,7 +355,20 @@ mod tests {
             Some(400)
         );
         assert!(admission.buffer(room).is_ok());
-        drop(admission);
+        let occupied = admission.bit;
+        let mut metadata = admission.owned_zeroed_buffer(room).unwrap();
+        assert_eq!(metadata.len(), room);
+        assert!(metadata.iter().all(|&byte| byte == 0));
+        metadata[room - 1] = 0x7f;
+        assert_eq!(pool.active(), 2);
+        assert_eq!(metadata[room - 1], 0x7f);
+        drop(metadata);
+        assert_eq!(pool.active(), 1);
+        let reclaimed = pool.admit().unwrap();
+        assert_eq!(reclaimed.bit, occupied);
+        assert!(reclaimed.buffer(room).is_ok());
+        assert!(reclaimed.owned_zeroed_buffer(room + 1).is_err());
+        assert_eq!(pool.active(), 1);
         drop(other);
         assert_eq!(pool.active(), 0);
         drop(pool);
