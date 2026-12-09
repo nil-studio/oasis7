@@ -24,12 +24,24 @@ const MAXIMUM_DEPTH: usize = 64;
 type Result<T> = std::result::Result<T, PagedActionError>;
 
 pub(in crate::world) struct PaidCognitionOriginals<'a> {
-    pub(in crate::world) raw: &'a ReservedValue<CognitionTickOriginalsV1<'a>>,
-    pub(in crate::world) scheduler: ReservedValue<CognitionScheduler>,
-    pub(in crate::world) continuations: ReservedValue<Vec<AgentContinuation>>,
+    raw: &'a ReservedValue<CognitionTickOriginalsV1<'a>>,
+    scheduler: ReservedValue<CognitionScheduler>,
+    continuations: ReservedValue<Vec<AgentContinuation>>,
 }
 
-impl PaidCognitionOriginals<'_> {
+impl<'a> PaidCognitionOriginals<'a> {
+    pub(in crate::world) fn raw(&self) -> &'a ReservedValue<CognitionTickOriginalsV1<'a>> {
+        self.raw
+    }
+
+    pub(in crate::world) fn scheduler(&self) -> &CognitionScheduler {
+        &self.scheduler
+    }
+
+    pub(in crate::world) fn continuations(&self) -> &[AgentContinuation] {
+        &self.continuations
+    }
+
     pub(in crate::world) fn prepare_expiry<C: FnMut() -> bool>(
         &self,
         tick: u64,
