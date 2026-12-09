@@ -2004,18 +2004,58 @@ class L0FeatureUnificationRuleTests(unittest.TestCase):
         self.assertEqual(parsed['cc v1.4.2'], {('parallel',)})
         self.assertEqual(parsed['block-buffer v0.12.1'], {()})
 
-    def test_real_workspace_l0_feature_floor_passes(self):
+    def test_hermetic_offline_workspace_l0_feature_floor_passes_and_catches_drift(self):
         host = next(
             line.split(': ', 1)[1].strip()
             for line in checker.run(HERE.parent, ['rustc', '-vV']).splitlines()
             if line.startswith('host: ')
         )
-        actual = checker.inspect_l0_feature_unification_rule(HERE.parent, host)
-        self.assertEqual([r['status'] for r in actual], ['pass'])
-        self.assertEqual(actual[0]['rule'], 'l0-third-party-feature-unification-floor')
-        self.assertGreater(actual[0]['checked_normal_crates'], 20)
-        self.assertGreater(actual[0]['checked_build_crates'], 0)
-        self.assertEqual(actual[0]['checked_roots'], 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nresolver = "2"\nmembers = [\n'
+                '  "leaf", "bdep", "oasis7_proto", "oasis7_world_state", "oasis7_client_api", "oasis7_launcher_backend"\n'
+                ']\n',
+                encoding='utf-8',
+            )
+            for name, toml in [
+                ('leaf', '[package]\nname = "leaf"\nversion = "0.1.0"\nedition = "2024"\n[features]\nfloor = []\n'),
+                ('bdep', '[package]\nname = "bdep"\nversion = "0.1.0"\nedition = "2024"\n[features]\nparallel = []\n'),
+                ('oasis7_proto',
+                 '[package]\nname = "oasis7_proto"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\nleaf = { path = "../leaf", features = ["floor"] }\n'
+                 '[build-dependencies]\nbdep = { path = "../bdep", features = ["parallel"] }\n'),
+                ('oasis7_world_state',
+                 '[package]\nname = "oasis7_world_state"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\noasis7_proto = { path = "../oasis7_proto" }\n'
+                 'leaf = { path = "../leaf", features = ["floor"] }\n'),
+                ('oasis7_client_api',
+                 '[package]\nname = "oasis7_client_api"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\noasis7_proto = { path = "../oasis7_proto" }\n'),
+                ('oasis7_launcher_backend',
+                 '[package]\nname = "oasis7_launcher_backend"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\noasis7_proto = { path = "../oasis7_proto" }\n'),
+            ]:
+                (root / name / 'src').mkdir(parents=True)
+                (root / name / 'Cargo.toml').write_text(toml, encoding='utf-8')
+                (root / name / 'src' / 'lib.rs').write_text('', encoding='utf-8')
+            (root / 'oasis7_proto' / 'build.rs').write_text('fn main() {}\n', encoding='utf-8')
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            actual = checker.inspect_l0_feature_unification_rule(root, host)
+            self.assertEqual([r['status'] for r in actual], ['pass'], actual)
+            self.assertEqual(actual[0]['rule'], 'l0-third-party-feature-unification-floor')
+            self.assertEqual(actual[0]['checked_normal_crates'], 2)
+            self.assertEqual(actual[0]['checked_build_crates'], 1)
+            self.assertEqual(actual[0]['checked_roots'], 3)
+            # Now remove floor from oasis7_proto while oasis7_world_state still enables it -> violation!
+            (root / 'oasis7_proto' / 'Cargo.toml').write_text(
+                '[package]\nname = "oasis7_proto"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[dependencies]\nleaf = { path = "../leaf" }\n'
+                '[build-dependencies]\nbdep = { path = "../bdep", features = ["parallel"] }\n',
+                encoding='utf-8',
+            )
+            drift = checker.inspect_l0_feature_unification_rule(root, host)
+            self.assertTrue(any(r['status'] == 'violation' and 'leaf' in r['package'] for r in drift), drift)
 
     def test_normal_and_build_drift_and_wasm_leak_fail_closed(self):
         proto_closures = {
