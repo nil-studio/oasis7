@@ -286,3 +286,82 @@ fn canonical_producer_candidate_preserves_complete_typed_payloads() {
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn simulator_power_plant_canonical_producer_preserves_float_bits_and_submitter() {
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    // Include half-width, single-width, double-width and signed zero.
+    for (efficiency, degradation) in [
+        (0.5_f64, 0.25_f64),
+        (f64::from(0.1_f32), 0.1_f64),
+        (1.0_f64, -0.0_f64),
+    ] {
+        for submitter in [
+            ActionSubmitter::System,
+            ActionSubmitter::Agent {
+                agent_id: "agent".into(),
+            },
+            ActionSubmitter::Player {
+                player_id: "player".into(),
+            },
+        ] {
+            let envelope = ConsensusActionPayloadEnvelope::from_simulator_action(
+                SimulatorAction::RegisterPowerPlant {
+                    facility_id: "plant".into(),
+                    location_id: "location".into(),
+                    owner: oasis7_simulator::ResourceOwner::Location {
+                        location_id: "location".into(),
+                    },
+                    capacity_per_tick: 100,
+                    fuel_cost_per_pu: 1,
+                    maintenance_cost: 2,
+                    efficiency,
+                    degradation,
+                },
+                submitter,
+            );
+            let original = encode_consensus_action_payload(&envelope).unwrap();
+            let expected = oasis7_wasm_abi::encode_canonical_cbor(&envelope).unwrap();
+            let mut work = CanonicalCborWorkV1 {
+                visits_remaining: 1_000_000,
+                bytes_remaining: 16 << 20,
+                max_depth: 64,
+                max_map_keys: 256,
+                max_key_bytes: 4096,
+            };
+            let paid = encode_paid_canonical_consensus_payload_v1(
+                &envelope,
+                &memory,
+                &mut work,
+                &mut || false,
+                expected.len(),
+            )
+            .unwrap();
+            assert_eq!(paid.as_slice(), expected);
+            assert!(paid.uses_budget(&memory));
+            for bytes in [original.as_slice(), paid.as_slice()] {
+                let decoded = decode_consensus_action_payload_envelope(bytes).unwrap();
+                assert_eq!(decoded, envelope);
+                let ConsensusActionPayloadBody::SimulatorAction {
+                    action:
+                        SimulatorAction::RegisterPowerPlant {
+                            efficiency: actual_efficiency,
+                            degradation: actual_degradation,
+                            ..
+                        },
+                    ..
+                } = decoded.body
+                else {
+                    panic!("expected simulator power plant");
+                };
+                assert_eq!(actual_efficiency.to_bits(), efficiency.to_bits());
+                assert_eq!(actual_degradation.to_bits(), degradation.to_bits());
+            }
+            drop(paid);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}
