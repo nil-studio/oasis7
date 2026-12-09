@@ -4305,10 +4305,14 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
             manifest['binaries'][name].get('target_kind'), manifest['binaries'][name].get('variant')) == (
                 _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')}
         if plan.get('ordinary_universal_sharding_version') == 1:
-            split_entries = targeted_ordinary_split_entries(
-                manifest, plan, expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries']), owners)
-            expected_shared = {entry['binary'] for entry in split_entries}
-            if shared != expected_shared or any(ownership[name] != set(owners) for name in shared):
+            expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+            split_entries = targeted_ordinary_split_entries(manifest, plan, expanded, owners)
+            environment = ordinary_environment_requirements(manifest, plan, expanded, owners)
+            split_owners = {entry['binary']: set(ordinary_environment_lanes(
+                plan, owners, environment, entry['binary'])) for entry in split_entries}
+            expected_shared = {name for name, eligible in split_owners.items() if len(eligible) > 1}
+            if shared != expected_shared or any(ownership[name] != eligible
+                                                for name, eligible in split_owners.items()):
                 raise ValueError('universal ordinary delivery must share exactly the authorized complete batch targets across all owners')
             for name in shared:
                 if manifest['binaries'][name].get('ordinary') is not True:
@@ -5735,6 +5739,74 @@ def targeted_ordinary_split_entries(manifest, effective_plan, entries, owners):
     return split_entries
 
 
+def ordinary_environment_requirements(manifest, plan, entries, owners):
+    """Match the trusted environment classification to actual Cargo harness identities."""
+    if not isinstance(plan, dict) or 'ordinary_environment_placement' not in plan:
+        return None
+    raw = plan['ordinary_environment_placement']
+    if (not isinstance(raw, dict) or set(raw) != {'version', 'targets'}
+            or type(raw['version']) is not int or raw['version'] != 1
+            or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or plan.get('ordinary_universal_sharding_version') != 1
+            or plan.get('ordinary_artifact_delivery_version') != 2
+            or not isinstance(raw['targets'], list) or not raw['targets']):
+        raise ValueError('invalid ordinary environment placement contract')
+    contract = resolve_ordinary_execution_contract(plan)
+    host_parts = set(contract.get('host_docker_partitions', ()))
+    if not host_parts <= set(owners):
+        raise ValueError('invalid environment host partitions')
+    expected = {}
+    for row in raw['targets']:
+        if (not isinstance(row, dict)
+                or set(row) != {'package', 'target_kind', 'target_name', 'variant',
+                                'features', 'requires_host'}
+                or any(not isinstance(row[key], str) or not row[key]
+                       for key in ('package', 'target_kind', 'target_name', 'variant'))
+                or not isinstance(row['features'], list)
+                or any(not isinstance(feature, str) or not feature for feature in row['features'])
+                or row['features'] != sorted(set(row['features']))
+                or type(row['requires_host']) is not bool):
+            raise ValueError('invalid environment target classification')
+        ident = tuple(row[key] for key in ('package', 'target_kind', 'target_name', 'variant'))
+        if ident in expected:
+            raise ValueError('duplicate environment target classification')
+        expected[ident] = row
+    registered = plan.get('ordinary_host_docker_targets',
+                          _DEFAULT_SCOPE_CONFIG.get('ordinary_host_docker_targets', ()))
+    known_host = {(row['package'], row['target_kind'], row['target_name']) for row in registered}
+    observed, requirements = set(), {}
+    for name in sorted({entry['binary'] for entry in entries}):
+        binary = manifest['binaries'][name]
+        kinds, features = binary.get('target_kind'), binary.get('features')
+        if (not isinstance(kinds, list) or len(kinds) != 1
+                or not isinstance(features, list) or any(not isinstance(f, str) for f in features)):
+            raise ValueError('unproven Cargo environment identity')
+        ident = (binary.get('package'), kinds[0], binary.get('target'), binary.get('variant'))
+        row = expected.get(ident)
+        if row is None or ident in observed or sorted(features) != row['features']:
+            raise ValueError('environment classification differs from Cargo artifact')
+        caps = _DEFAULT_CAPS.get(ident[0], {})
+        if ((ident[:3] in known_host
+                or (caps.get('full_tier_requires_host_docker') is True
+                    and 'test_tier_full' in features)) and not row['requires_host']):
+            raise ValueError('environment classification contradicts known Docker requirement')
+        observed.add(ident)
+        requirements[name] = row['requires_host']
+    if observed != set(expected) or (any(requirements.values()) and not host_parts):
+        raise ValueError('incomplete or unplaceable environment inventory')
+    return requirements
+
+
+def ordinary_environment_lanes(plan, owners, requirements, name):
+    if requirements is None:
+        return tuple(owners)
+    host = set(resolve_ordinary_execution_contract(plan).get('host_docker_partitions', ()))
+    if requirements[name]:
+        return tuple(owner for owner in owners if owner in host)
+    return tuple(owner for owner in owners if owner not in host) or tuple(owners)
+
+
 def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     """Partition real runtime cases or multi-harness packages, retaining every complete harness."""
     effective_plan = manifest.get('execution_plan') if plan is None else plan
@@ -5744,6 +5816,7 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
         raise ValueError('unsupported targeted ordinary native owners')
     entries = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+    environment = ordinary_environment_requirements(manifest, effective_plan, entries, owners)
 
     def behavior_count(entry):
         target = manifest['binaries'][entry['binary']]
@@ -5831,7 +5904,7 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         pinned_owner = host_parts[0] if host_parts else ('native-0' if 'native-0' in owners else owners[0])
 
     def is_host_docker_entry(entry):
-        if not host_docker_identities:
+        if environment is not None or not host_docker_identities:
             return False
         target = manifest['binaries'][entry['binary']]
         return (target.get('package'), '-'.join(target.get('target_kind') or ()), target.get('target')) in host_docker_identities
@@ -5852,11 +5925,12 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
 
     for split_entry in split_entries:
         binary = manifest['binaries'][split_entry['binary']]
+        eligible = ordinary_environment_lanes(effective_plan, owners, environment, split_entry['binary'])
         if len(binary['tests']) != len(set(binary['tests'])):
             raise ValueError('duplicate runtime case inventory')
         skipped = set(split_entry.get('skip', ())) | set(split_entry.get('skip_exact', ()))
         entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        if len(entry_cases) < len(owners):
+        if len(entry_cases) < len(eligible):
             raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
         # Hash ordering avoids clustering names from one module deterministically.
         ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
@@ -5906,33 +5980,33 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         if has_case_costs:
             # Place heaviest known cases first using cumulative shard loads across
             # pinned items and prior --lib targets so heavy cases never stack on native-0.
-            owner_lists = {owner: [] for owner in owners}
-            owner_loads = {owner: 0 for owner in owners}
+            owner_lists = {owner: [] for owner in eligible}
+            owner_loads = {owner: 0 for owner in eligible}
             heavy = sorted((name for name in ordered if case_weights[name] > 0),
                            key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
             light = [name for name in ordered if case_weights[name] == 0]
             for name in heavy:
-                target_owner = min(owners, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), owners.index(o)))
+                target_owner = min(eligible, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), eligible.index(o)))
                 owner_lists[target_owner].append(name)
                 owner_loads[target_owner] += case_weights[name]
             for name in light:
-                target_owner = min(owners, key=lambda o: (len(owner_lists[o]), loads[o] + owner_loads[o], owners.index(o)))
+                target_owner = min(eligible, key=lambda o: (len(owner_lists[o]), loads[o] + owner_loads[o], eligible.index(o)))
                 owner_lists[target_owner].append(name)
-            while any(not owner_lists[o] for o in owners):
-                empty_owner = next(o for o in owners if not owner_lists[o])
+            while any(not owner_lists[o] for o in eligible):
+                empty_owner = next(o for o in eligible if not owner_lists[o])
                 donor = max(
-                    (o for o in owners if len(owner_lists[o]) > 1),
-                    key=lambda o: (len(owner_lists[o]), -(loads[o] + owner_loads[o]), -owners.index(o)),
+                    (o for o in eligible if len(owner_lists[o]) > 1),
+                    key=lambda o: (len(owner_lists[o]), -(loads[o] + owner_loads[o]), -eligible.index(o)),
                 )
                 moved = owner_lists[donor].pop()
                 owner_lists[empty_owner].append(moved)
                 owner_loads[donor] -= case_weights[moved]
                 owner_loads[empty_owner] += case_weights[moved]
-            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+            entry_selected = {owner: set(owner_lists[owner]) for owner in eligible}
         else:
-            owner_lists = {owner: ordered[index::len(owners)] for index, owner in enumerate(owners)}
-            owner_loads = {owner: 0 for owner in owners}
-            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+            owner_lists = {owner: ordered[index::len(eligible)] for index, owner in enumerate(eligible)}
+            owner_loads = {owner: 0 for owner in eligible}
+            entry_selected = {owner: set(owner_lists[owner]) for owner in eligible}
         if (set.union(*entry_selected.values()) != entry_cases
                 or sum(map(len, entry_selected.values())) != len(entry_cases)
                 or any(not names for names in entry_selected.values())):
@@ -5940,19 +6014,19 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         measured_total = sum(case_weights.values())
         residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
         light_set = {name for name in ordered if case_weights[name] == 0}
-        owner_residuals = {owner: 0 for owner in owners}
+        owner_residuals = {owner: 0 for owner in eligible}
         if residual_total > 0:
             denom = len(light_set) if light_set else len(entry_cases)
             cum_count = 0
             prev_share = 0
-            for owner in owners:
+            for owner in eligible:
                 cnt = len(entry_selected[owner] & light_set) if light_set else len(entry_selected[owner])
                 cum_count += cnt
                 next_share = round(residual_total * cum_count / denom)
                 owner_residuals[owner] = next_share - prev_share
                 prev_share = next_share
-        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(owners)
-        for index, owner in enumerate(owners):
+        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(eligible)
+        for index, owner in enumerate(eligible):
             names = entry_selected[owner]
             shard_res = owner_residuals[owner]
             if sub_batch and len(names) >= 2:
@@ -5994,17 +6068,28 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
             counts[owner] += len(names)
         if split_entry is parent:
             cases = entry_cases
-            selected = entry_selected
+            selected = {owner: entry_selected.get(owner, set()) for owner in owners}
 
     sliced_counts = {owner: len(buckets[owner]) for owner in owners}
     for entry, count in pinned_counts:
         buckets[pinned_owner].append(dict(entry, estimated_ms=weight(entry)) if profile is not None else entry)
         counts[pinned_owner] += count
-    for entry in lpt_entries:
+    if environment is None:
+        placements = [(entry, None) for entry in lpt_entries]
+    else:
+        from ci_engine.shard_scheduler import assign_environment_shards
+        item_map = {f'{index:08d}': entry for index, entry in enumerate(lpt_entries)}
+        host_parts = set(resolve_ordinary_execution_contract(effective_plan).get('host_docker_partitions', ()))
+        assignment = assign_environment_shards(
+            {key: weight(entry) for key, entry in item_map.items()},
+            {key: environment[entry['binary']] for key, entry in item_map.items()},
+            owners, host_parts, initial_loads=loads)
+        placements = [(item_map[key], owner) for owner in owners for key in assignment[owner]]
+    for entry, assigned in placements:
         count = behavior_count(entry)
         if count < 1:
             raise ValueError('empty ordinary execution item')
-        owner = min(owners, key=lambda name: (loads[name], name))
+        owner = assigned if assigned is not None else min(owners, key=lambda name: (loads[name], name))
         item_weight = weight(entry)
         buckets[owner].append(dict(entry, estimated_ms=item_weight) if profile is not None else entry)
         loads[owner] += item_weight
