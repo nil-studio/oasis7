@@ -46,6 +46,7 @@ impl LocalCasStore {
     /// The caller selects the manifest CID from its authenticated archive. The
     /// output is provisional until success and is rewound for the replay reader.
     /// This operation neither changes retention state nor selects a replay head.
+    // dark: #8601
     pub fn restore_checkpoint_file(
         &self,
         scope: &str,
