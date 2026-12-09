@@ -108,6 +108,32 @@ pub struct BlobUpload<'a> {
     _phase: OrdinaryPhase,
 }
 impl BlobProvider {
+    pub(crate) fn reserve_transport_ordinary(
+        &self,
+        bytes: usize,
+    ) -> Result<oasis7_proto::memory_budget::OrdinaryReservation> {
+        self.transfers
+            .0
+            .budget
+            .reserve_ordinary(bytes)
+            .map_err(|_| RetentionError::Backpressure.into())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn transport_account(
+        &self,
+        credit: oasis7_proto::memory_budget::OrdinaryReservation,
+    ) -> std::result::Result<
+        oasis7_transport_storage::Account,
+        oasis7_transport_storage::Error<std::convert::Infallible>,
+    > {
+        oasis7_transport_storage::Account::from_ordinary_credit(
+            &self.transfers.0.budget,
+            credit,
+            |_, _| Ok(()),
+        )
+    }
+
     pub(crate) fn reserve_transport(&self, bytes: usize) -> Result<MemoryReservation> {
         self.transfers
             .0
