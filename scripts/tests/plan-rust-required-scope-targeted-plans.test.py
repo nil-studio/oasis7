@@ -466,7 +466,7 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
                 self.assertTrue(current['ordinary_risk_targets'])
                 self.assertEqual(current['ordinary_risk_targets'],
                                  current_config['ordinary_scale_contract']['targets'])
-                self.assertEqual(sum(len(target['cases']) for target in current['ordinary_risk_targets']), 7)
+                self.assertEqual(sum(len(target['cases']) for target in current['ordinary_risk_targets']), 9)
 
     def test_main_fast_cache_capability_preserves_complete_v1_v2_and_expanded_builds(self):
         field = 'ordinary_main_fast_cache_writer_version'
