@@ -84,6 +84,7 @@ fn current_with_result(prepare: impl FnOnce(&RootSetV1) -> Vec<u8>) -> Current {
     )
     .unwrap();
     let stopped = Cell::new(false);
+    let mut allowance = exact_original_budget(&core, &objects);
     let originals = verify_fact_originals(
         &core,
         &mut EventStream {
@@ -92,11 +93,7 @@ fn current_with_result(prepare: impl FnOnce(&RootSetV1) -> Vec<u8>) -> Current {
             final_cancel: &stopped,
         },
         &s.memory,
-        &mut FactBudget {
-            facts_remaining: 3,
-            original_bytes_remaining: 4096,
-            max_fact_bytes: 4096,
-        },
+        &mut allowance,
         || false,
     )
     .unwrap();
@@ -110,6 +107,20 @@ fn current_with_result(prepare: impl FnOnce(&RootSetV1) -> Vec<u8>) -> Current {
         core,
         originals,
     }
+}
+
+fn exact_original_budget(core: &CheckedCommitCore, objects: &Objects) -> FactBudget {
+    let mut budget = FactBudget {
+        facts_remaining: core.facts().facts.len() as u64,
+        original_bytes_remaining: 0,
+        max_fact_bytes: 0,
+    };
+    for fact in &core.facts().facts {
+        let bytes = objects.values[&fact.id].len() as u64;
+        budget.original_bytes_remaining += bytes;
+        budget.max_fact_bytes = budget.max_fact_bytes.max(bytes);
+    }
+    budget
 }
 
 #[test]

@@ -53,8 +53,10 @@ fn signed_ordinary_runtime_history_retains_the_actual_current_manifest() {
         &[b"other genuine Result".to_vec(), original.to_vec()],
     );
     assert_eq!(&*roots, &next_roots);
-    let mut budget = event_budget();
+    let mut budget = exact_original_budget(&core, &f.objects);
     let observed = select_originals(&mut f, &core, &mut budget, |_, _| Ok(()), || false).unwrap();
+    assert_eq!(budget.facts_remaining, 0);
+    assert_eq!(budget.original_bytes_remaining, 0);
     let request = OrdinaryRuntimeHistoryResultRequestV1 {
         candidate: &candidate,
         core: &core,
@@ -161,19 +163,28 @@ fn ordinary_runtime_history_rejects_duplicate_wrong_roots_and_missing_previous()
         let baseline = f.s.memory.used();
         let mut short = FactBudget {
             facts_remaining: 1,
-            ..event_budget()
+            ..exact_original_budget(&core, &f.objects)
         };
         assert!(matches!(
             select_originals(&mut f, &core, &mut short, |_, _| Ok(()), || false),
             Err(CoreError::ResourceLimited("fact occurrences"))
         ));
         assert_eq!(f.s.memory.used(), baseline);
+        let mut cancelled_allowance = exact_original_budget(&core, &f.objects);
         assert!(matches!(
-            select_originals(&mut f, &core, &mut event_budget(), |_, _| Ok(()), || true),
+            select_originals(
+                &mut f,
+                &core,
+                &mut cancelled_allowance,
+                |_, _| Ok(()),
+                || true
+            ),
             Err(CoreError::Cancelled)
         ));
+        let mut exact = exact_original_budget(&core, &f.objects);
         let originals =
-            select_originals(&mut f, &core, &mut event_budget(), |_, _| Ok(()), || false).unwrap();
+            select_originals(&mut f, &core, &mut exact, |_, _| Ok(()), || false).unwrap();
+        assert_eq!(exact.original_bytes_remaining, 0);
         let request = OrdinaryRuntimeHistoryResultRequestV1 {
             candidate: &candidate,
             core: &core,
