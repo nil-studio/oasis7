@@ -197,6 +197,11 @@ fn pay_projection<T, C: FnMut() -> bool>(
 }
 
 impl ContractRows<'_> {
+    pub(in crate::world) fn treasury_updates(&self) -> [Option<(ResourceKind, i64)>; 2] {
+        [ResourceKind::Electricity, ResourceKind::Data]
+            .map(|kind| self.economy.treasury(kind).map(|balance| (kind, balance)))
+    }
+
     pub(in crate::world) fn project_contracts<'a, C: FnMut() -> bool>(
         &'a self,
         base: &WorldState,

@@ -1,6 +1,5 @@
 //! Current implemented Tick fields through the original canonical root kernel.
 //! No root here qualifies unimplemented action families, publication or Ready.
-use super::economic_contracts::ContractRows;
 use super::factories::FactoryRows;
 use super::governance_rows::GovernanceRows;
 use super::material_transit::TransitRows;
@@ -8,11 +7,13 @@ use super::materials::MaterialRows;
 use super::module_read_view::ModuleRows;
 use super::product_validation::ProductRows;
 use super::{TickFrame, agents::AgentRows};
+use super::{build_factory::MapGrowth, economic_contracts::ContractRows};
 use crate::world::capability_authorization_command_stage::{
     IndexedCommandControl, TrustedCommandStage,
 };
 use crate::world::paged_actions::{PagedActionError, effects::stage_error};
 use crate::world::{World, step_staged_clock::TickClockDelta};
+use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -207,6 +208,27 @@ where
                     .then(|| transit.projection(materials, ctx))
                     .transpose()?;
                 let material_view = materials.projection(ctx)?;
+                ctx.charge_work(2, 2 * std::mem::size_of::<i64>() as u64)?;
+                let contract_treasury = contracts.treasury_updates();
+                let treasury_overlay = if contract_treasury.iter().any(Option::is_some) {
+                    let changes = MapGrowth::prepare::<ResourceKind, i64, _>(2, None, ctx)?;
+                    // Both resources fit in a single paid map node. Until the
+                    // writers share an ordered source, refuse an absolute
+                    // balance from two independent edits to the same resource.
+                    ctx.charge_work(24, 24 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
+                    let mut treasury = fields.treasury.clone();
+                    for (kind, balance) in contract_treasury.into_iter().flatten() {
+                        if treasury.insert(kind, balance).is_some() {
+                            return Err(PagedActionError::Invalid("unordered Tick treasury edits"));
+                        }
+                    }
+                    Some((treasury, changes))
+                } else {
+                    None
+                };
+                let treasury = treasury_overlay
+                    .as_ref()
+                    .map_or(fields.treasury, |(values, _)| values);
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let modules = modules.projection(maximum_projection, ctx)?;
@@ -232,8 +254,7 @@ where
                     .resources
                     .len()
                     .checked_add(
-                        fields
-                            .treasury
+                        treasury
                             .len()
                             .checked_mul(2)
                             .ok_or(PagedActionError::Invalid("tick root resource work"))?,
@@ -244,7 +265,7 @@ where
                         .state
                         .resources
                         .len()
-                        .max(fields.treasury.len())
+                        .max(treasury.len())
                         .max(1)
                         .leading_zeros()) as usize;
                 let comparisons = count
@@ -294,7 +315,7 @@ where
                 let mut projection = WorldStateProjection::borrowed(validation.state())
                     .with_command_overlay(CommandStateOverlay {
                         module_states: fields.module_states,
-                        resources: fields.treasury,
+                        resources: treasury,
                         agents: fields.legacy_agents,
                     })
                     .with_module_visual_entities_overlay(fields.visuals)

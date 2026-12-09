@@ -459,7 +459,6 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
     source.chain_resource_manifest.chain_id = "economic-chain".into();
     source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
     source.state.gameplay_policy.max_open_contracts_per_agent = 1;
-    source.state.gameplay_policy.data_tax_bps = 0;
     source.state.resources.insert(ResourceKind::Data, 11);
     source.state.reputation_scores.insert("retained-reputation".into(), 17);
     source.state.data_access_permissions.insert(CREATOR.into(), BTreeSet::from([PEER.into()]));
@@ -495,6 +494,7 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
         let event = frame.contribute_contract_settlement(&front, &[], MAX, |_, _| Ok(true)).unwrap().unwrap();
         assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
         hot.state.apply_domain_event(event.value(), now).unwrap();
+        assert!(hot.state.resources[&ResourceKind::Data] > 11);
         frame.contribute(|ctx| {
             let staged = frame.contracts.settled_stages(ID, ctx)?.collect::<Vec<_>>();
             assert!(matches!(staged.as_slice(), [OrganizationActivityStage::EconomicContract {
@@ -516,7 +516,7 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
         assert_eq!(
             &*frame.prefix_state_root(MAX).unwrap(),
             &hot.current_state_root_hash().unwrap(),
-            "canonical settled contract, reward windows and payer stock"
+            "canonical settled contract, reward windows, treasury and payer stock"
         );
         // A stock-only change cannot shadow a later native Actor touch.
         frame.contribute_movement(PEER, GeoPos::new(1, 2, 3)).unwrap();
