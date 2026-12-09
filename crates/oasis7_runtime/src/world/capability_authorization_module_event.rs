@@ -772,6 +772,14 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        let gate =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(3, std::mem::size_of::<u64>() as u64));
+        if io.record(gate).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("claim release event work"),
+            ));
+        }
         self.append_owned_module_event(
             io,
             event,

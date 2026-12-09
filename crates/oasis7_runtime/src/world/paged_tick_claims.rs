@@ -462,6 +462,7 @@ where
     ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedRelease>)>> {
         let now = self.clock.time();
         self.claims.qualify(ctx)?;
+        ctx.charge_work(1, size_of::<ActionEnvelope>() as u64)?;
         let Action::ReleaseAgentClaim {
             claimer_agent_id,
             target_agent_id,
@@ -571,18 +572,22 @@ where
             .stage
             .as_ref()
             .expect("admitted claim release Stage");
-        let index = stage.private_event_count();
+        let index = self.contribute(|ctx| {
+            ctx.charge_work(1, size_of::<usize>() as u64)?;
+            Ok(stage.private_event_count())
+        })?;
         let Some(writes) = writes else {
-            let DomainEvent::ActionRejected { action_id, reason } = body.value() else {
-                return self.contribute(|_| {
-                    Err(PagedActionError::Invalid("native claim release refusal"))
-                });
-            };
-            if *action_id != front.original.id {
-                return self
-                    .contribute(|_| Err(PagedActionError::Invalid("native claim release action")));
-            }
-            let rejection = ClaimReleaseRejection { front, reason };
+            let rejection = self.contribute(|ctx| {
+                ctx.charge_work(3, size_of::<u64>() as u64)?;
+                match body.value() {
+                    DomainEvent::ActionRejected { action_id, reason }
+                        if *action_id == front.original.id =>
+                    {
+                        Ok(ClaimReleaseRejection { front, reason })
+                    }
+                    _ => Err(PagedActionError::Invalid("native claim release refusal")),
+                }
+            })?;
             let outcome = self.prepare_claim_release_rejected(front, &rejection, maximum)?;
             drop(body);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
@@ -594,6 +599,7 @@ where
             ..stage.module_event_metadata()
         };
         let (event, mailbox) = self.contribute(|ctx| {
+            ctx.charge_work(2, 0)?;
             let recipient = body
                 .value()
                 .agent_id()
