@@ -409,6 +409,7 @@ name = "oasis7_proto"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cc",
  "crypto-common",
  "digest",
  "ed25519-dalek",

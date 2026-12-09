@@ -27,7 +27,8 @@ getrandom.workspace = true
 libc.workspace = true
 
 [build-dependencies]
-# Host proc-macro syn feature floor so shared derives keep one fingerprint across invocations (#8828).
+# Host build/proc-macro feature floors so blake3 build-script and shared derives keep one fingerprint (#8828).
+cc = { version = "1", features = ["parallel"] }
 syn = { version = "2", features = ["full", "extra-traits", "fold", "visit", "visit-mut"] }
 syn3 = { package = "syn", version = "3", features = ["full", "extra-traits", "fold", "visit", "visit-mut"] }
 

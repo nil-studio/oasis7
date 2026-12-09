@@ -1,5 +1,7 @@
 //! Preserve the original action's Accepted and Rejected journal results.
-use super::{FrontData, TickFrame, rule_frame::FrontRuleFeeRejection};
+use super::{
+    FrontData, TickFrame, actor_dispatch::PreparedActorBody, rule_frame::FrontRuleFeeRejection,
+};
 use crate::world::capability_authorization_command_stage::rule_phase::PaidRuleOutcome;
 use crate::world::{
     World, module_runtime_labels::action_kind_label, paged_actions::PagedActionError,
@@ -101,7 +103,9 @@ where
         self.contribute(|ctx| {
             ctx.charge_work(1, 0)?;
             if !failure.matches(front, ctx.memory_budget()) {
-                return Err(PagedActionError::Invalid("outcome fee rejection front or pool"));
+                return Err(PagedActionError::Invalid(
+                    "outcome fee rejection front or pool",
+                ));
             }
             Ok(())
         })?;
@@ -110,6 +114,33 @@ where
             DomainEventParts::ActionRejected {
                 action_id: front.original.id,
                 reason: RejectReasonParts::borrow_fields(failure.reason()),
+            },
+            maximum,
+        )
+    }
+
+    pub(super) fn prepare_actor_rejected<'front>(
+        &mut self,
+        front: &'front FrontData,
+        prepared: &PreparedActorBody<'_>,
+        maximum: usize,
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
+        let reason = self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(2, 0)?;
+                    tx.validate_exact_transaction_identity(prepared.guard())?;
+                    prepared
+                        .rejection_for(front, ctx.memory_budget())
+                        .ok_or(PagedActionError::Invalid("Actor rejection original front"))
+                })
+            })
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::borrow_fields(reason),
             },
             maximum,
         )
