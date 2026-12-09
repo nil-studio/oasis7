@@ -1,11 +1,14 @@
-//! Request-line and CORS decisions over framed Native HTTP header chunks.
+//! Request-line, CORS and field decisions over framed Native HTTP header chunks.
 
 use super::{
-    Result,
-    header_framing::{HeaderFraming, HeaderProgress},
+    Head, Result,
+    head_fields::FieldScan,
+    header_framing::{HEADER_LIMIT, HeaderFraming, HeaderProgress},
     origin_match::OriginMatch,
     request_line::{BlobMethod, BlobRoute, RequestLine},
 };
+
+const _: () = assert!(HEADER_LIMIT < u16::MAX as usize);
 
 enum Line<'o> {
     Request(RequestLine),
@@ -16,6 +19,8 @@ pub(crate) struct HeadScan<'o> {
     framing: HeaderFraming,
     line: Line<'o>,
     pending_cr: bool,
+    offset: u16,
+    fields: FieldScan,
     origins: &'o [String],
     request: Result<(BlobMethod, BlobRoute)>,
     origin: Result<Option<&'o str>>,
@@ -27,6 +32,8 @@ impl<'o> HeadScan<'o> {
             framing: HeaderFraming::new(),
             line: Line::Request(RequestLine::new()),
             pending_cr: false,
+            offset: 0,
+            fields: FieldScan::new(),
             origins,
             request: Err(400),
             origin: Ok(None),
@@ -38,27 +45,30 @@ impl<'o> HeadScan<'o> {
     pub(crate) fn feed(&mut self, chunk: &[u8]) -> (usize, HeaderProgress) {
         let (consumed, progress) = self.framing.feed(chunk);
         for &byte in &chunk[..consumed] {
+            let at = self.offset;
+            self.offset += 1;
             if std::mem::take(&mut self.pending_cr) {
                 if byte == b'\n' {
-                    self.end_line();
+                    self.end_line(at - 1);
                     continue;
                 }
-                self.feed_byte(b'\r');
+                self.feed_byte(b'\r', at - 1);
             }
             if byte == b'\r' {
                 self.pending_cr = true;
             } else {
-                self.feed_byte(byte);
+                self.feed_byte(byte, at);
             }
         }
         (consumed, progress)
     }
 
-    pub(super) fn finish(
+    pub(super) fn finish<'a>(
         &self,
+        bytes: &'a [u8],
         data: bool,
         accept_origin: impl FnOnce(Option<&'o str>),
-    ) -> Result<(BlobMethod, BlobRoute)> {
+    ) -> Result<Head<'a>> {
         match self.framing.progress() {
             HeaderProgress::Complete => {}
             HeaderProgress::Incomplete | HeaderProgress::InvalidUtf8 => return Err(400),
@@ -74,23 +84,32 @@ impl<'o> HeadScan<'o> {
                 return Err(405);
             }
         }
-        Ok((method, route))
+        Ok(Head {
+            method,
+            route,
+            fields: self.fields.finish(bytes, data)?,
+        })
     }
 
-    fn feed_byte(&mut self, byte: u8) {
+    fn feed_byte(&mut self, byte: u8, at: u16) {
         match &mut self.line {
             Line::Request(request) => request.feed(&[byte]),
-            Line::Header(header) => header.feed(byte, self.origins, &mut self.origin),
+            Line::Header(header) => {
+                header.feed(byte, self.origins, &mut self.origin);
+                self.fields.feed(byte, at);
+            }
         }
     }
 
-    fn end_line(&mut self) {
+    fn end_line(&mut self, end: u16) {
         match std::mem::replace(&mut self.line, Line::Header(OriginHeader::new())) {
             Line::Request(request) => self.request = request.finish(),
-            Line::Header(OriginHeader::Value { candidate, .. }) => {
-                self.origin = candidate.finish().map(Some).ok_or(403);
+            Line::Header(header) => {
+                self.fields.end_line(end);
+                if let OriginHeader::Value { candidate, .. } = header {
+                    self.origin = candidate.finish().map(Some).ok_or(403);
+                }
             }
-            Line::Header(_) => {}
         }
     }
 }

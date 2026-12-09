@@ -7,13 +7,14 @@ use oasis7_client_api::{
 use oasis7_proto::{memory_budget::MemoryReservation, orthogonal_intent::SessionDelegationCert};
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 
+#[path = "orthogonal_blob_head_fields.rs"]
+mod head_fields;
 #[path = "orthogonal_blob_head_semantics.rs"]
 mod head_semantics;
 #[path = "orthogonal_blob_header_framing.rs"]
@@ -22,6 +23,7 @@ mod header_framing;
 mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
+use head_fields::HeadFields;
 use head_semantics::HeadScan;
 use header_framing::{HEADER_LIMIT, HeaderProgress};
 use origin_match::MAX_ORIGINS;
@@ -103,12 +105,11 @@ pub(crate) struct WireHead<'o> {
 
 impl WireHead<'_> {
     pub(crate) fn parse(&self, cors: &mut String, data: bool) -> Result<Head<'_>> {
-        let (method, route) = self.scan.finish(data, |origin| {
+        self.scan.finish(&self.bytes, data, |origin| {
             if let Some(origin) = origin {
                 *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
             }
-        })?;
-        parse_fields(&self.bytes, method, route, data)
+        })
     }
 }
 
@@ -141,65 +142,9 @@ pub(crate) fn read_head<'o>(input: &mut impl Read, origins: &'o [String]) -> Res
 pub(crate) struct Head<'a> {
     pub(crate) method: BlobMethod,
     pub(crate) route: BlobRoute,
-    pub(crate) fields: HashMap<&'static str, &'a str>,
+    pub(crate) fields: HeadFields<'a>,
 }
 
-fn parse_fields(
-    bytes: &[u8],
-    method: BlobMethod,
-    route: BlobRoute,
-    data: bool,
-) -> Result<Head<'_>> {
-    let text = std::str::from_utf8(bytes.strip_suffix(b"\r\n\r\n").ok_or(400_u16)?)
-        .map_err(|_| 400_u16)?;
-    let lines = text.split("\r\n").skip(1);
-    let known = [
-        "host",
-        "content-length",
-        "transfer-encoding",
-        "content-encoding",
-        "origin",
-        "x-oasis7-signed-request",
-        "x-oasis7-session-certificate",
-        "x-oasis7-upload-token",
-        "access-control-request-method",
-        "access-control-request-headers",
-        "content-type",
-    ];
-    let mut fields = HashMap::new();
-    for line in lines {
-        let (name, value) = line.split_once(':').ok_or(400_u16)?;
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-            || !value.bytes().all(|b| (32..=126).contains(&b))
-        {
-            return Err(400);
-        }
-        if let Some(name) = known.iter().find(|known| name.eq_ignore_ascii_case(known))
-            && (data || *name != "content-type")
-            && fields
-                .insert(*name, value.strip_prefix(' ').unwrap_or(value))
-                .is_some()
-        {
-            return Err(400);
-        }
-    }
-    if fields.get("host").is_none_or(|v| v.is_empty())
-        || fields.contains_key("transfer-encoding")
-        || fields
-            .get("content-encoding")
-            .is_some_and(|v| *v != "identity")
-    {
-        return Err(400);
-    }
-    Ok(Head {
-        method,
-        route,
-        fields,
-    })
-}
 pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
     let Head {
         method,
