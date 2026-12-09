@@ -73,6 +73,8 @@ pub(crate) enum HeaderKind {
     Status,
 }
 
+pub(crate) const MAX_PSEUDO_NAME_LEN: usize = b":authority".len();
+
 pub(crate) fn classify_name(name: &[u8]) -> Result<HeaderKind, DecoderError> {
     let (first, remaining) = name
         .split_first()
