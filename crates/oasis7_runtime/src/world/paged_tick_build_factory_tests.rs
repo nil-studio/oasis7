@@ -554,10 +554,13 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                 let id = hot
                     .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
                     .unwrap();
-                let actual = frame
-                    .publish_factory_build(&front, settled, MAXIMUM)
+                let mut pending = Some(settled);
+                let published = frame
+                    .dispatch_settled_action(&front, &mut pending, MAXIMUM)
                     .unwrap()
                     .unwrap();
+                assert!(pending.is_none());
+                let actual = published.result();
                 assert_eq!(actual.id, id);
                 {
                     let stage = frame.commands.stage.as_ref().unwrap();

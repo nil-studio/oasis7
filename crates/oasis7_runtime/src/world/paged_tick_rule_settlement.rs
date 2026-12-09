@@ -122,8 +122,8 @@ where
         })
     }
 
-    /// Apply the Actor and Factory service families already connected to the
-    /// native frame. Another family receives the still-unspent Rule selection.
+    /// Publish the selected native result in this frame. Another producer
+    /// receives the still-unspent Rule selection.
     // dark: #8600
     pub(super) fn dispatch_settled_action<'front>(
         &mut self,
@@ -143,14 +143,15 @@ where
             }));
         }
         let selected = self.admitted_rule_action(front, &settled)?;
-        let result = match &selected.action {
+        let published = match &selected.action {
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
                     return self.contribute(|_| {
                         Err(PagedActionError::Invalid("priced movement body missing"))
                     });
                 };
-                self.publish_actor_action(front, prepared, maximum)?
+                let result = self.publish_actor_action(front, prepared, maximum)?;
+                Some((result, settled.into_origin()))
             }
             Action::RegisterAgent { .. }
             | Action::EmitBodyAttributes { .. }
@@ -162,32 +163,33 @@ where
                         Err(PagedActionError::Invalid("selected Actor body missing"))
                     });
                 };
-                self.publish_actor_action(front, prepared, maximum)?
+                let result = self.publish_actor_action(front, prepared, maximum)?;
+                Some((result, settled.into_origin()))
             }
             Action::MaintainFactory { .. }
             | Action::RecycleFactory { .. }
-            | Action::PauseFactoryProduction { .. } => {
-                let Some(published) = self.publish_factory_service(front, settled, maximum)? else {
-                    return self.contribute(|_| {
-                        Err(PagedActionError::Invalid(
-                            "selected Factory service result missing",
-                        ))
-                    });
-                };
-                let (result, origin) = published.into_parts();
-                return Ok(Some(PublishedSettledAction {
-                    result,
-                    origin,
-                    route_before_post_action: true,
-                }));
+            | Action::PauseFactoryProduction { .. } => self
+                .publish_factory_service(front, settled, maximum)?
+                .map(|published| published.into_parts()),
+            Action::BuildFactory { .. } => self.publish_factory_build(front, settled, maximum)?,
+            Action::GrantMetaProgress { .. } => {
+                self.publish_meta_progress(front, settled, maximum)?
             }
+            Action::FormAlliance { .. } => self.publish_form_alliance(front, settled, maximum)?,
             _ => {
                 *pending = Some(settled);
                 return Ok(None);
             }
         };
+        let Some((result, origin)) = published else {
+            return self.contribute(|_| {
+                Err(PagedActionError::Invalid(
+                    "selected native action result missing",
+                ))
+            });
+        };
         Ok(Some(PublishedSettledAction {
-            origin: settled.into_origin(),
+            origin,
             result,
             route_before_post_action: true,
         }))

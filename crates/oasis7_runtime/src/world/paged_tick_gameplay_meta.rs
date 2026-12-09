@@ -1,10 +1,10 @@
 //! Prepare the paid original meta progression grant or typed refusal.
 use super::super::{Admitted, Update};
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedActivityBatch, PreparedAgentMailbox, pay_lookup},
     build_factory::MapGrowth,
-    rule_settlement::SettledRuleAction,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     gameplay_meta_admission::{Denial, Grant, Read, admit},
@@ -27,11 +27,6 @@ use oasis7_world_state::{
 use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
-
-pub(super) struct MetaProgressResult {
-    pub(super) id: u64,
-    pub(super) index: usize,
-}
 
 pub(super) struct MetaProgressRejection<'a> {
     front: &'a FrontData,
@@ -201,17 +196,16 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_meta_progress(
+    pub(super) fn publish_meta_progress<'front>(
         &mut self,
         front: &FrontData,
-        settled: SettledRuleAction<'_>,
+        settled: SettledRuleAction<'front>,
         maximum: usize,
-    ) -> Result<Option<MetaProgressResult>> {
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some(event) = self.prepare_meta_progress(selected, maximum)? else {
             return Ok(None);
         };
-        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -233,7 +227,10 @@ where
             let outcome = self.prepare_meta_progress_rejected(front, &rejection, maximum)?;
             drop(event);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
-            return Ok(Some(MetaProgressResult { id, index }));
+            return Ok(Some((
+                PublishedActionResult { id, index },
+                settled.into_origin(),
+            )));
         };
         // The Accepted body may already have written Actor state or a mailbox.
         // Prepare the grant against those exact latest rows.
@@ -263,7 +260,10 @@ where
         let id = stage.append_indexed_meta_progress(control, front.original.id, event)?;
         normalization.apply();
         writes.apply(&mut self.meta_progress, &mut self.agents);
-        Ok(Some(MetaProgressResult { id, index }))
+        Ok(Some((
+            PublishedActionResult { id, index },
+            settled.into_origin(),
+        )))
     }
 
     fn prepare_meta_progress_row(
@@ -638,10 +638,13 @@ mod tests {
                     let id = hot
                         .append_event(body, Some(CausedBy::Action(front.original.id)))
                         .unwrap();
-                    let result = frame
-                        .publish_meta_progress(&front, settled, CAP)
+                    let mut pending = Some(settled);
+                    let published = frame
+                        .dispatch_settled_action(&front, &mut pending, CAP)
                         .unwrap()
                         .unwrap();
+                    assert!(pending.is_none());
+                    let result = published.result();
                     let stage = frame.commands.stage.as_ref().unwrap();
                     let events = stage.indexed_lifecycle_fields_for_test().2;
                     assert_eq!(result.id, id);
