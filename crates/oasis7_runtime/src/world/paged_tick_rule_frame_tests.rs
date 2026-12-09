@@ -236,8 +236,8 @@ fn governed_manifest_updates_feed_the_actual_next_rule_route() {
         content: serde_json::json!({"too_large": ["some manifest content"]}),
     };
     let update = ManifestUpdate {
+        manifest_hash: oasis7_world_state::util::hash_json(&manifest).unwrap(),
         manifest,
-        manifest_hash: "fixture".into(),
     };
     assert!(frame.publish_governed_manifest(&update, 1).is_err());
     let stage = frame.commands.stage.as_ref().unwrap();
