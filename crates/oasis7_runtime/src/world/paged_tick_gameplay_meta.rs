@@ -200,6 +200,7 @@ where
         Ok(Some(event))
     }
 
+    // dark: #8600
     pub(super) fn publish_meta_progress(
         &mut self,
         front: &FrontData,
