@@ -186,6 +186,22 @@ impl Fixture {
         self.owner
             .classify_current_intent(WalFence::Local(&self.lock), intent, authority, ctx)
     }
+
+    fn admit_with_assets<'owner, 'wire, 'cas>(
+        &'owner mut self,
+        original: VerifiedIntent<'wire>,
+        authority: SessionAuthorityView,
+        scope: &'cas VerifiedAssetScope,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<AssetAdmittedIntent<'owner, 'wire, 'cas>, AssetAdmissionError> {
+        self.owner.classify_intent_with_assets(
+            WalFence::Local(&self.lock),
+            original,
+            authority,
+            scope,
+            ctx,
+        )
+    }
 }
 
 const HISTORY_LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
@@ -658,6 +674,8 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
 #[test]
 fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     use oasis7_cas::{BlobStore, LocalCasStore};
+    use oasis7_formal_protocol::incremental_value::ValueTreeError;
+    use std::cell::Cell;
 
     let mut host = Fixture::new();
     host.advance_watermark(1);
@@ -689,11 +707,8 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
         (&scope, RetentionError::MissingBlob),
     ] {
         let before = memory.used();
-        let classified = host
-            .admit(intent(world, 2, 2, authority, &signed), authority, &mut ctx)
-            .unwrap();
         assert!(matches!(
-            classified.lease_for_preparation(source, &mut ctx),
+            host.admit_with_assets(intent(world, 2, 2, authority, &signed), authority, source, &mut ctx),
             Err(AssetAdmissionError::Retention(error)) if error == failure
         ));
         assert_eq!(memory.used(), before);
@@ -710,10 +725,30 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
             .unwrap()
     );
     let baseline = memory.used();
-    let classified = host
-        .admit(intent(world, 2, 2, authority, &signed), authority, &mut ctx)
+    let calls = Cell::new(0usize);
+    let stop_after = Cell::new(usize::MAX);
+    let poll = || {
+        let n = calls.get() + 1;
+        calls.set(n);
+        if n == stop_after.get() {
+            // The last poll is still inside admission with the real lease held.
+            assert_eq!(scope.expire(601), Err(RetentionError::Backpressure));
+            return true;
+        }
+        false
+    };
+    let mut measured_io = quota();
+    let mut measured_ctx =
+        ControlPageContext::new(&memory, &mut measured_io, work(2 << 20), 1000, &poll).unwrap();
+    let admitted = host
+        .admit_with_assets(
+            intent(world, 2, 2, authority, &signed),
+            authority,
+            &scope,
+            &mut measured_ctx,
+        )
         .unwrap();
-    let admitted = classified.lease_for_preparation(&scope, &mut ctx).unwrap();
+    let final_poll = calls.get();
     let lease = admitted.lease().unwrap();
     assert_eq!(
         lease.references().iter().copied().collect::<Vec<_>>(),
@@ -729,6 +764,24 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 2 }));
     drop(lease);
     assert_eq!(memory.used(), baseline);
+
+    calls.set(0);
+    stop_after.set(final_poll);
+    let mut late_io = quota();
+    let mut late_ctx =
+        ControlPageContext::new(&memory, &mut late_io, work(2 << 20), 1000, &poll).unwrap();
+    assert!(matches!(
+        host.admit_with_assets(
+            intent(world, 2, 2, authority, &signed),
+            authority,
+            &scope,
+            &mut late_ctx
+        ),
+        Err(AssetAdmissionError::Control(ControlPageError::Value(
+            ValueTreeError::Cancelled
+        )))
+    ));
+    assert_eq!(memory.used(), baseline);
     assert_eq!(scope.expire(601).unwrap(), 1);
     assert_eq!(
         store.prune_orphan_blobs().unwrap(),
@@ -739,14 +792,14 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     scope.require_recovery();
     for (sequence, expiry) in [(1, 1), (2, 1)] {
         let signed = host.encoded(world, sequence, expiry, "original references absent CAS");
-        let classified = host
-            .admit(
+        let admitted = host
+            .admit_with_assets(
                 intent(world, sequence, expiry, authority, &signed),
                 authority,
+                &scope,
                 &mut ctx,
             )
             .unwrap();
-        let admitted = classified.lease_for_preparation(&scope, &mut ctx).unwrap();
         let (_, original, path, lease) = admitted.into_inputs();
         assert_eq!(original.signed_bytes, signed);
         assert!(lease.is_none());
@@ -755,11 +808,13 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
             (1, IntentPath::HistoryRequired) | (2, IntentPath::Expired { commit_tick: 2 })
         ));
     }
-    let classified = host
-        .admit(intent(world, 2, 2, authority, &signed), authority, &mut ctx)
-        .unwrap();
     assert!(matches!(
-        classified.lease_for_preparation(&scope, &mut ctx),
+        host.admit_with_assets(
+            intent(world, 2, 2, authority, &signed),
+            authority,
+            &scope,
+            &mut ctx
+        ),
         Err(AssetAdmissionError::Retention(
             RetentionError::RecoveryRequired
         ))

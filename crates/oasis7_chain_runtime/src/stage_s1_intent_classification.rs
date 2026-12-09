@@ -54,6 +54,21 @@ impl StageS1IntentOwner {
         })
     }
 
+    /// Use the same continuing Control run for signature, sequence, and the
+    /// optional Fresh CAS admission while borrowing the actual writer.
+    pub(crate) fn classify_intent_with_assets<'owner, 'wire, 'cas, C: FnMut() -> bool>(
+        &'owner mut self,
+        fence: WalFence<'_>,
+        intent: VerifiedIntent<'wire>,
+        authority: SessionAuthorityView,
+        scope: &'cas VerifiedAssetScope,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<AssetAdmittedIntent<'owner, 'wire, 'cas>, AssetAdmissionError> {
+        self.classify_current_intent(fence, intent, authority, ctx)
+            .map_err(AssetAdmissionError::Host)?
+            .lease_for_preparation(scope, ctx)
+    }
+
     pub(crate) fn classify_current_intent<'owner, 'wire, C: FnMut() -> bool>(
         &'owner mut self,
         fence: WalFence<'_>,
@@ -156,7 +171,7 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         &self.original
     }
 
-    pub(crate) fn lease_for_preparation<'cas, C: FnMut() -> bool>(
+    fn lease_for_preparation<'cas, C: FnMut() -> bool>(
         self,
         scope: &'cas VerifiedAssetScope,
         ctx: &mut ControlPageContext<'_, C>,
@@ -186,6 +201,9 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
                         ctx.memory_budget(),
                     )
                     .map_err(AssetAdmissionError::Retention)?;
+                // The physical owner check can outlast the preceding poll.
+                // A cancelled cut refunds the private lease before returning.
+                ctx.charge_work(0, 0)?;
                 Some(lease)
             }
             IntentPath::Expired { .. } | IntentPath::HistoryRequired => None,
@@ -234,6 +252,7 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
 
 #[derive(Debug)]
 pub(crate) enum AssetAdmissionError {
+    Host(HostAdmissionError),
     Source,
     Control(ControlPageError),
     Retention(RetentionError),
