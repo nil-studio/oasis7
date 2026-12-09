@@ -84,6 +84,16 @@ impl ArchiveInventoryV2 {
         self.latest_checkpoint_cid
     }
 
+    pub(super) fn matches_active(&self, scope: WalScope, header: Header) -> bool {
+        self.scope == scope
+            && self.active_segment == header.index
+            && self.active_header == header.digest()
+    }
+
+    pub(super) fn matches_retired(&self, retired: RetiredArchivePrefix) -> bool {
+        self.retired == retired
+    }
+
     pub fn encode(&self) -> [u8; ARCHIVE_INVENTORY_LEN] {
         packet(
             MAGIC,

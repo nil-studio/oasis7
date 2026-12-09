@@ -1,7 +1,8 @@
 use super::super::anchored_writer::{
-    read_inventory, segment_path,
+    open_regular, read_inventory, read_prefix, segment_path,
     tests::{Fixture, frame},
 };
+use super::super::archive_inventory::{ArchiveInventoryV2, RetiredArchivePrefix};
 use super::*;
 use oasis7_proto::memory_budget::MemoryBudget;
 use std::fs;
@@ -82,6 +83,128 @@ fn checkpoint_seal_preserves_acked_original_and_same_tip_is_idempotent() {
             .is_err()
     );
     assert_eq!(writer.last_tick(), 2);
+}
+
+#[test]
+fn archive_boundary_rechecks_the_physical_retained_chain_and_live_header() {
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let fence = || WalFence::Local(&f.lock);
+    for (tick, ledger) in [(1, [2; 32]), (2, [3; 32])] {
+        writer.commit(&frame(tick), ledger, fence()).unwrap();
+        writer
+            .seal_at_checkpoint(tick, ledger, &mut work(), fence())
+            .unwrap();
+    }
+    let propose = |writer: &mut AnchoredWriter| {
+        writer
+            .open_sealed_segment(
+                1,
+                &MemoryBudget::new(1 << 20, 0).unwrap(),
+                &mut work(),
+                fence(),
+                |parent, original| {
+                    assert_eq!(parent, [1; 32]);
+                    assert_eq!(original, &frame(1));
+                    Ok([2; 32])
+                },
+            )
+            .unwrap()
+            .prepare_archive_inventory([4; 32], [5; 32], &mut work())
+            .unwrap()
+    };
+    let proposed = propose(&mut writer);
+
+    writer.commit(&frame(3), [6; 32], fence()).unwrap();
+    let original_inventory = fs::read(f.path().join("INVENTORY")).unwrap();
+    let mut exact = work();
+    writer
+        .check_archive_boundary(&proposed, &mut exact, fence())
+        .unwrap();
+    assert_eq!(exact.frames, work().frames);
+
+    let second = segment_path(&f.path(), 2);
+    let (first_retained, _) =
+        read_prefix(&mut open_regular(&second, false).unwrap(), f.scope, 2).unwrap();
+    let wrong_ledger = ArchiveInventoryV2::for_sealed_segment(
+        f.scope,
+        writer.header,
+        RetiredArchivePrefix {
+            segment: 1,
+            tick: first_retained.base_tick,
+            epoch: first_retained.base_epoch,
+            ledger: [99; 32],
+            seal: first_retained.previous_seal,
+        },
+        [4; 32],
+        [5; 32],
+        &mut work(),
+    )
+    .unwrap();
+    assert_eq!(
+        writer
+            .check_archive_boundary(&wrong_ledger, &mut work(), fence())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert!(!writer.is_poisoned());
+
+    let original = fs::read(&second).unwrap();
+    fs::write(
+        &second,
+        &original[..usize::try_from(PREFIX_LEN).unwrap() - 1],
+    )
+    .unwrap();
+    let mut short = AnchorRecoveryWork {
+        bytes: work().bytes - exact.bytes - 8 * PREFIX_LEN - 1,
+        ..work()
+    };
+    assert_eq!(
+        writer
+            .check_archive_boundary(&proposed, &mut short, fence())
+            .unwrap_err()
+            .to_string(),
+        "anchor work exhausted"
+    );
+    assert!(!writer.is_poisoned());
+    fs::write(&second, &original).unwrap();
+    writer
+        .check_archive_boundary(&proposed, &mut work(), fence())
+        .unwrap();
+    assert_eq!(fs::read(&second).unwrap(), original);
+    assert_eq!(
+        fs::read(f.path().join("INVENTORY")).unwrap(),
+        original_inventory
+    );
+
+    writer
+        .seal_at_checkpoint(3, [6; 32], &mut work(), fence())
+        .unwrap();
+    assert_eq!(
+        writer
+            .check_archive_boundary(&proposed, &mut work(), fence())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert!(!writer.is_poisoned());
+    assert_eq!(writer.last_tick(), 3);
+
+    let current = propose(&mut writer);
+    fs::write(
+        &second,
+        &original[..usize::try_from(PREFIX_LEN).unwrap() - 1],
+    )
+    .unwrap();
+    assert_eq!(
+        writer
+            .check_archive_boundary(&current, &mut work(), fence())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert!(writer.is_poisoned());
 }
 
 #[test]
