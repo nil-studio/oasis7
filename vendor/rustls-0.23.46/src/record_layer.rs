@@ -108,13 +108,29 @@ impl RecordLayer {
         &mut self,
         plain: OutboundPlainMessage<'_>,
     ) -> OutboundOpaqueMessage {
+        let seq = self.take_write_sequence();
+        self.message_encrypter
+            .encrypt(plain, seq)
+            .unwrap()
+    }
+
+    pub(crate) fn encrypt_outgoing_to(
+        &mut self,
+        plain: OutboundPlainMessage<'_>,
+        output: &mut [u8],
+    ) -> usize {
+        let seq = self.take_write_sequence();
+        self.message_encrypter
+            .encrypt_to(plain, seq, output)
+            .unwrap()
+    }
+
+    fn take_write_sequence(&mut self) -> u64 {
         debug_assert!(self.encrypt_state == DirectionState::Active);
         assert!(self.next_pre_encrypt_action() != PreEncryptAction::Refuse);
         let seq = self.write_seq;
         self.write_seq += 1;
-        self.message_encrypter
-            .encrypt(plain, seq)
-            .unwrap()
+        seq
     }
 
     /// Prepare to use the given `MessageEncrypter` for future message encryption.
