@@ -102,7 +102,8 @@ pub use projection::{
     BodyOverlay, TickAllianceRows, TickContractFields, TickMaterialCellEdit,
     TickMaterialLedgerEdits, TickMaterialReplayFields, TickMembershipBinding,
     TickMembershipInterval, TickMembershipMember, TickModuleStateFields,
-    TickOrganizationMembership, TickOrganizationMembershipRow, TickWarFields, WorldStateProjection,
+    TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
+    TickWarFields, WorldStateProjection,
 };
 pub use tick_projection::{
     TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,

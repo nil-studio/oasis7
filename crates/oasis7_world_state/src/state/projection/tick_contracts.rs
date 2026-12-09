@@ -9,6 +9,7 @@ pub struct TickContractFields<'a> {
     pub window_started: &'a [(&'a str, &'a WorldTime)],
     pub window_accumulated: &'a [(&'a str, &'a i64)],
     pub scores: &'a [(&'a str, &'a i64)],
+    pub organization_settlements: &'a [TickOrganizationSettlement<'a>],
 }
 
 impl TickContractFields<'_> {

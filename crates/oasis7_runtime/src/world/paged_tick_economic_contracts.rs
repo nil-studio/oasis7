@@ -53,6 +53,7 @@ struct ContractPatch {
 struct TerminalContract {
     row: ReservedValue<EconomicContractState>,
     evidence: Option<OwnedOrganizationAtomicSettlementDelta>,
+    prior_organization_edits: bool,
 }
 
 pub(super) struct ContractRows<'a> {
@@ -826,7 +827,11 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
         contract_id,
         ContractPatch {
             open_or_accepted: None,
-            terminal: Some(TerminalContract { row: settled, evidence }),
+            terminal: Some(TerminalContract {
+                row: settled,
+                evidence,
+                prior_organization_edits: !earlier_organization.is_empty(),
+            }),
         },
         read.ctx,
     )?;
