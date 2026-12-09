@@ -1,6 +1,7 @@
 mod governance;
 mod tick_material_replay;
 mod tick_modules;
+mod tick_organization_membership;
 mod tick_war;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
@@ -19,6 +20,10 @@ pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
 };
 pub use tick_modules::TickModuleStateFields;
+pub use tick_organization_membership::{
+    TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickOrganizationMembership, TickOrganizationMembershipRow,
+};
 pub use tick_war::TickWarFields;
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
