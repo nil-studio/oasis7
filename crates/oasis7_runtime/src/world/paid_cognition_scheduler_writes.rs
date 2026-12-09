@@ -12,7 +12,7 @@ use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_world_incremental::incremental_cognition_json_overlay::CognitionTickOriginalsV1;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use serde_json::{Map, Value};
-use std::mem::size_of;
+use std::{cell::Cell, mem::size_of};
 
 const LIMIT: &str = "tick scheduler expiry allocation";
 const MAP_BUCKETS: [&str; 3] = ["in_flight", "backpressure", "backpressure_priority"];
@@ -41,6 +41,7 @@ struct SchedulerEdits<'a> {
 pub(in crate::world) struct PreparedSchedulerExpiry<'a> {
     raw: &'a ReservedValue<CognitionTickOriginalsV1<'a>>,
     plan: SchedulerEdits<'a>,
+    used: Cell<bool>,
 }
 
 pub(in crate::world) fn prepare_scheduler_expiry<'source, C: FnMut() -> bool>(
@@ -68,7 +69,11 @@ pub(in crate::world) fn prepare_scheduler_expiry<'source, C: FnMut() -> bool>(
         if plan.edits.is_empty() && plan.removed_active.is_empty() {
             return Ok(None);
         }
-        Ok(Some(fee.retain(PreparedSchedulerExpiry { raw, plan })))
+        Ok(Some(fee.retain(PreparedSchedulerExpiry {
+            raw,
+            plan,
+            used: Cell::new(false),
+        })))
     })
 }
 
@@ -124,13 +129,9 @@ fn prepare<'a, C: FnMut() -> bool>(
     let after = retain_json_image(phase, after, ctx)?;
     let mut edits = vector(capacity)?;
     if let Some(raw) = raw.as_object() {
-        prepare_object_edits(
-            raw,
-            after.as_object().expect("closed native scheduler"),
-            &removed_active,
-            &mut edits,
-            ctx,
-        )?;
+        let after = after.as_object().expect("closed native scheduler");
+        prepare_object_edits(raw, after, &removed_active, &mut edits, ctx)?;
+        pay_deferred_probes(raw, after, &edits, !removed_active.is_empty(), ctx)?;
     } else {
         // Serde accepts the old positional struct form. Native snapshot
         // output is always an object, so this is one authenticated root edit.
@@ -190,6 +191,7 @@ fn remove_member<C: FnMut() -> bool>(
     key: &str,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<()> {
+    pay_lookup(object.len(), bucket, ctx)?;
     let map = object
         .get_mut(bucket)
         .and_then(Value::as_object_mut)
@@ -221,12 +223,18 @@ fn expire_native_buckets<C: FnMut() -> bool>(
                 remove_member(object, "backpressure_priority", &wake.wake_id, ctx)?;
             }
             Some((ExpiryWakeBucket::Active(index), wake)) => {
-                let id = object
+                pay_lookup(object.len(), "active", ctx)?;
+                ctx.charge_work(16, 4 * wake.wake_id.len() as u64)?;
+                let row = object
                     .get("active")
                     .and_then(|active| active.get(index))
-                    .and_then(|raw| raw.get("wake_id"))
+                    .and_then(Value::as_object);
+                if let Some(row) = row {
+                    pay_lookup(row.len(), "wake_id", ctx)?;
+                }
+                let id = row
+                    .and_then(|row| row.get("wake_id"))
                     .and_then(Value::as_str);
-                ctx.charge_work(16, 4 * wake.wake_id.len() as u64)?;
                 if id != Some(wake.wake_id.as_str()) {
                     return Err(PagedActionError::Invalid(
                         "tick scheduler expiry active ordinal",
@@ -251,6 +259,7 @@ fn expire_native_buckets<C: FnMut() -> bool>(
             }
         }
     }
+    pay_lookup(object.len(), "active", ctx)?;
     let active = object
         .get_mut("active")
         .and_then(Value::as_array_mut)
@@ -268,6 +277,7 @@ fn expire_native_buckets<C: FnMut() -> bool>(
         ordinal += 1;
         keep
     });
+    pay_lookup(object.len(), "backpressure", ctx)?;
     let count = object
         .get("backpressure")
         .and_then(Value::as_object)
@@ -275,6 +285,7 @@ fn expire_native_buckets<C: FnMut() -> bool>(
             "tick scheduler native backpressure bucket",
         ))?
         .len();
+    pay_lookup(object.len(), "backpressure_count", ctx)?;
     *object
         .get_mut("backpressure_count")
         .expect("native snapshot includes count") =
@@ -319,6 +330,51 @@ fn prepare_object_edits<'a, C: FnMut() -> bool>(
             name: "backpressure_count",
             present: false,
         });
+    }
+    Ok(())
+}
+
+// The overlay will revisit the immutable private image after these graph
+// edits are planned. Account for each exact target, including absent members.
+fn pay_deferred_probes<C: FnMut() -> bool>(
+    raw: &Map<String, Value>,
+    after: &Map<String, Value>,
+    edits: &[SchedulerEdit<'_>],
+    removes_active: bool,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    for edit in edits {
+        ctx.charge_work(1, 0)?;
+        match *edit {
+            SchedulerEdit::ReplaceRoot => {}
+            SchedulerEdit::Active { .. } => {
+                pay_lookup(after.len(), "active", ctx)?;
+                ctx.charge_work(1, 0)?;
+            }
+            SchedulerEdit::Member {
+                bucket: Some(bucket),
+                name,
+                ..
+            } => {
+                // This pass finds the bucket size. The second lookup is the
+                // overlay's lookup, followed by the actual member comparison.
+                pay_lookup(after.len(), bucket, ctx)?;
+                let entries = after
+                    .get(bucket)
+                    .and_then(Value::as_object)
+                    .map_or(0, Map::len);
+                pay_lookup(after.len(), bucket, ctx)?;
+                pay_lookup(entries, name, ctx)?;
+            }
+            SchedulerEdit::Member {
+                bucket: None, name, ..
+            } => {
+                pay_lookup(after.len(), name, ctx)?;
+            }
+        }
+    }
+    if removes_active {
+        pay_lookup(raw.len(), "active", ctx)?;
     }
     Ok(())
 }

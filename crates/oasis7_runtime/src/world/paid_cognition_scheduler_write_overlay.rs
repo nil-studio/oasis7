@@ -194,6 +194,9 @@ where
         {
             return Err(ValueTreeError::Invalid("tick scheduler expiry source pool/class").into());
         }
+        if prepared.used.replace(true) {
+            return Err(ValueTreeError::Invalid("tick scheduler expiry plan used").into());
+        }
         let mut current = WorldFieldOverlayContextV1 {
             transaction: tx,
             values: ValueReadContext {
@@ -253,6 +256,9 @@ where
         .map_err(ValueTreeError::Memory)?;
     let mut qualified = vector(plan.edits.len()).map_err(|_| bounded())?;
     for &edit in &plan.edits {
+        if (context.cancelled)() {
+            return Err(ValueTreeError::Cancelled.into());
+        }
         qualified.push(qualify_edit(
             edit,
             &plan.after,

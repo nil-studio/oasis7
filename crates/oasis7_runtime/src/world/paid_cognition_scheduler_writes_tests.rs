@@ -11,7 +11,7 @@ use crate::world::{
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionTransaction, TransactionLimits},
     incremental_state::StateScanBudget,
-    incremental_value::ValueReadContext,
+    incremental_value::{ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_incremental::{
@@ -24,6 +24,7 @@ use oasis7_world_incremental::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_json_records::{JsonChangeWorkV1, JsonScalarPathReadWorkV1},
 };
+use oasis7_world_state::control_page_cbor::ControlPageError;
 use serde_json::json;
 
 fn world(positional: bool) -> World {
@@ -183,33 +184,35 @@ fn scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images() {
             &*prepared.plan.after,
             &expected.cognition["scheduler_state"]
         );
+        let mut write = MemberRecordWriteContext {
+            sink: &mut pages.clone(),
+            memory: &memory,
+            io: &mut quota(),
+            key_work: &mut keys(),
+            limits: record_limits(),
+            cancelled: || false,
+        };
+        let mut write_work = SchedulerExpiryWork {
+            original: JsonScalarPathReadWorkV1 {
+                cells_remaining: 8192,
+                json_nodes_remaining: 256,
+                max_depth: 16,
+            },
+            write: CognitionJsonPointWorkV1 {
+                point: write_work(),
+                changed: JsonChangeWorkV1 {
+                    json: read_work(),
+                    paths_remaining: 65_536,
+                    max_pending_pairs: 64,
+                },
+            },
+        };
         let guard = overlay.transaction.guard();
         let result = contribute_scheduler_expiry(
             &prepared,
             &mut overlay,
-            &mut MemberRecordWriteContext {
-                sink: &mut pages.clone(),
-                memory: &memory,
-                io: &mut quota(),
-                key_work: &mut keys(),
-                limits: record_limits(),
-                cancelled: || false,
-            },
-            &mut SchedulerExpiryWork {
-                original: JsonScalarPathReadWorkV1 {
-                    cells_remaining: 8192,
-                    json_nodes_remaining: 256,
-                    max_depth: 16,
-                },
-                write: CognitionJsonPointWorkV1 {
-                    point: write_work(),
-                    changed: JsonChangeWorkV1 {
-                        json: read_work(),
-                        paths_remaining: 65_536,
-                        max_pending_pairs: 64,
-                    },
-                },
-            },
+            &mut write,
+            &mut write_work,
             &guard,
             &live,
         );
@@ -260,5 +263,61 @@ fn scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images() {
             &**raw.scheduler().value(),
             &base.cognition["scheduler_state"]
         );
+        let guard = overlay.transaction.guard();
+        assert!(matches!(
+            contribute_scheduler_expiry(
+                &prepared,
+                &mut overlay,
+                &mut write,
+                &mut write_work,
+                &guard,
+                &live,
+            ),
+            Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
+                "tick scheduler expiry plan used"
+            )))
+        ));
     }
+}
+
+#[test]
+fn deferred_scheduler_member_probes_charge_even_when_the_child_is_absent() {
+    let key = "long-common-wake-prefix".repeat(12);
+    let before = json!({"backpressure": Value::Object(Map::from_iter([(key, json!(1))]))});
+    let after = json!({"backpressure": {}, "backpressure_count": 0});
+    let before = before.as_object().unwrap();
+    let after = after.as_object().unwrap();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 8192, || false).unwrap();
+    let mut edits = Vec::new();
+    prepare_object_edits(before, after, &[], &mut edits, &mut ctx).unwrap();
+    assert!(matches!(
+        edits.as_slice(),
+        [
+            SchedulerEdit::Member {
+                bucket: Some("backpressure"),
+                present: true,
+                ..
+            },
+            SchedulerEdit::Member {
+                bucket: None,
+                name: "backpressure_count",
+                present: false
+            }
+        ]
+    ));
+    pay_deferred_probes(before, after, &edits, false, &mut ctx).unwrap();
+    drop(ctx);
+
+    let mut budget = work();
+    budget.bytes_remaining = 2048;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, budget, 8192, || false).unwrap();
+    assert!(matches!(
+        ctx.contribute(|ctx| pay_deferred_probes(before, after, &edits, false, ctx)),
+        Err(PagedActionError::Page(ControlPageError::Value(
+            ValueTreeError::ResourceLimited("control consumer bytes")
+        )))
+    ));
+    assert!(ctx.is_poisoned());
 }
