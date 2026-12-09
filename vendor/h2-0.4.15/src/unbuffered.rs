@@ -1,6 +1,7 @@
 //! Inspect HTTP/2 frames backed by an already admitted caller-owned transport.
 
 use crate::frame::{self, DataHeader, Head, Kind};
+use crate::proto::{FlowControl, MAX_WINDOW_SIZE};
 use std::{num::NonZeroU32, ops::Range};
 
 /// Length of an HTTP/2 frame's wire header.
@@ -224,6 +225,123 @@ impl SettingsBody {
     }
 }
 
+/// Default send credit for a connection or a stream with no override.
+pub const DEFAULT_SEND_WINDOW: u32 = frame::DEFAULT_INITIAL_WINDOW_SIZE;
+
+/// Failure to change the credit of an outbound DATA window.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SendWindowError {
+    /// The peer has granted fewer bytes than this DATA payload needs.
+    InsufficientCredit,
+    /// The operation exceeds the protocol's 31-bit window range.
+    FlowControl,
+}
+
+/// A peer-granted connection or stream send window using the original h2 ledger.
+#[derive(Debug)]
+pub struct SendWindow(FlowControl);
+
+impl SendWindow {
+    /// Initialize the window from the peer's advertised credit.
+    pub fn new(initial: u32) -> Result<Self, SendWindowError> {
+        let mut window = Self(FlowControl::new());
+        if let Some(initial) = NonZeroU32::new(initial) {
+            window.grant(initial)?;
+        }
+        Ok(window)
+    }
+
+    /// The current nonnegative credit available for outbound DATA.
+    pub fn available(&self) -> u32 {
+        self.0.window_size()
+    }
+
+    /// Apply a WINDOW_UPDATE to this window, preserving it on overflow.
+    pub fn grant(&mut self, increment: NonZeroU32) -> Result<(), SendWindowError> {
+        let increment = increment.get();
+        if increment > MAX_WINDOW_SIZE {
+            return Err(SendWindowError::FlowControl);
+        }
+        let mut next = self.0;
+        next.inc_window(increment)
+            .map_err(|_| SendWindowError::FlowControl)?;
+        next.assign_capacity(increment)
+            .map_err(|_| SendWindowError::FlowControl)?;
+        self.0 = next;
+        Ok(())
+    }
+
+    /// Apply the peer's changed initial size to an already open stream.
+    ///
+    /// Apply this only to stream windows. Reductions preserve negative credit,
+    /// so later granting bytes does not permit DATA until the debt is paid.
+    pub fn adjust_stream_initial(
+        &mut self,
+        previous: u32,
+        initial: u32,
+    ) -> Result<(), SendWindowError> {
+        if previous > MAX_WINDOW_SIZE || initial > MAX_WINDOW_SIZE {
+            return Err(SendWindowError::FlowControl);
+        }
+        if initial >= previous {
+            return NonZeroU32::new(initial - previous)
+                .map_or(Ok(()), |increment| self.grant(increment));
+        }
+        let reduction = previous - initial;
+        let mut next = self.0;
+        next.dec_send_window(reduction)
+            .map_err(|_| SendWindowError::FlowControl)?;
+        next.claim_capacity(reduction)
+            .map_err(|_| SendWindowError::FlowControl)?;
+        self.0 = next;
+        Ok(())
+    }
+
+    /// Check and stage both windows before the application emits a DATA frame.
+    /// The number of octets includes any outbound padding.
+    pub fn stage_data<'a>(
+        connection: &'a mut Self,
+        stream: &'a mut Self,
+        octets: usize,
+    ) -> Result<SendDebit<'a>, SendWindowError> {
+        let octets = u32::try_from(octets).map_err(|_| SendWindowError::InsufficientCredit)?;
+        if octets > connection.available().min(stream.available()) {
+            return Err(SendWindowError::InsufficientCredit);
+        }
+        let mut next_connection = connection.0;
+        let mut next_stream = stream.0;
+        next_connection
+            .send_data(octets)
+            .map_err(|_| SendWindowError::FlowControl)?;
+        next_stream
+            .send_data(octets)
+            .map_err(|_| SendWindowError::FlowControl)?;
+        Ok(SendDebit {
+            connection,
+            stream,
+            next_connection,
+            next_stream,
+        })
+    }
+}
+
+/// A pending DATA debit. Dropping it preserves both original windows.
+#[derive(Debug)]
+pub struct SendDebit<'a> {
+    connection: &'a mut SendWindow,
+    stream: &'a mut SendWindow,
+    next_connection: FlowControl,
+    next_stream: FlowControl,
+}
+
+impl SendDebit<'_> {
+    /// Record the DATA debit after the complete frame was accepted by the writer.
+    pub fn commit(self) {
+        self.connection.0 = self.next_connection;
+        self.stream.0 = self.next_stream;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,6 +429,70 @@ mod tests {
             .finish()
             .unwrap()
             .is_ack());
+    }
+
+    #[test]
+    fn outbound_data_changes_both_windows_after_commit_and_preserves_failed_grants() {
+        let mut connection = SendWindow::new(8).unwrap();
+        let mut stream = SendWindow::new(4).unwrap();
+        ::core::assert_eq!(
+            SendWindow::stage_data(&mut connection, &mut stream, 5).err(),
+            Some(SendWindowError::InsufficientCredit),
+        );
+        {
+            let _pending = SendWindow::stage_data(&mut connection, &mut stream, 3).unwrap();
+        }
+        ::core::assert_eq!((connection.available(), stream.available()), (8, 4));
+        SendWindow::stage_data(&mut connection, &mut stream, 4)
+            .unwrap()
+            .commit();
+        ::core::assert_eq!((connection.available(), stream.available()), (4, 0));
+        SendWindow::stage_data(&mut connection, &mut stream, 0)
+            .unwrap()
+            .commit();
+        stream.grant(NonZeroU32::new(3).unwrap()).unwrap();
+        SendWindow::stage_data(&mut connection, &mut stream, 3)
+            .unwrap()
+            .commit();
+        ::core::assert_eq!((connection.available(), stream.available()), (1, 0));
+
+        let mut full = SendWindow::new(MAX_WINDOW_SIZE).unwrap();
+        ::core::assert_eq!(
+            full.grant(NonZeroU32::new(1).unwrap()),
+            Err(SendWindowError::FlowControl),
+        );
+        ::core::assert_eq!(full.available(), MAX_WINDOW_SIZE);
+    }
+
+    #[test]
+    fn reduced_initial_stream_window_preserves_negative_credit() {
+        let mut connection = SendWindow::new(8).unwrap();
+        let mut stream = SendWindow::new(4).unwrap();
+        SendWindow::stage_data(&mut connection, &mut stream, 4)
+            .unwrap()
+            .commit();
+        stream.adjust_stream_initial(4, 1).unwrap();
+        stream.grant(NonZeroU32::new(2).unwrap()).unwrap();
+        ::core::assert_eq!(stream.available(), 0);
+        ::core::assert_eq!(
+            SendWindow::stage_data(&mut connection, &mut stream, 1).err(),
+            Some(SendWindowError::InsufficientCredit),
+        );
+        stream.grant(NonZeroU32::new(2).unwrap()).unwrap();
+        ::core::assert_eq!(stream.available(), 1);
+        stream.adjust_stream_initial(1, 3).unwrap();
+        ::core::assert_eq!((connection.available(), stream.available()), (4, 3));
+        SendWindow::stage_data(&mut connection, &mut stream, 3)
+            .unwrap()
+            .commit();
+        ::core::assert_eq!((connection.available(), stream.available()), (1, 0));
+
+        let mut full = SendWindow::new(MAX_WINDOW_SIZE).unwrap();
+        ::core::assert_eq!(
+            full.adjust_stream_initial(0, 1),
+            Err(SendWindowError::FlowControl),
+        );
+        ::core::assert_eq!(full.available(), MAX_WINDOW_SIZE);
     }
 
     #[test]
