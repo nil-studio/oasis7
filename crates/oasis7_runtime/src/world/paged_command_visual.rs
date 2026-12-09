@@ -112,7 +112,7 @@ impl TrustedCommandStage<'_> {
             .visuals;
         apply_paid_visual_event(
             self.base,
-            self.base.state.time,
+            self.now,
             event,
             io,
             &mut PaidVisualTarget {

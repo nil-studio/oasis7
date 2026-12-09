@@ -330,28 +330,57 @@ impl<'a> CaseFacts<'a> {
         expected: &BTreeSet<String>,
         meter: &mut Meter<'_>,
     ) -> Result<bool> {
-        meter.lookup(self.read.world.alliances.len(), organization_id.len())?;
-        let alliance = self
-            .read
-            .world
-            .alliances
-            .get(organization_id)
-            .ok_or_else(|| invalid("organization_missing"))?;
+        let alliance = self.recipient_alliance(organization_id, meter)?;
         // The supplied set bounds the retained dedup index. Each expected
         // recipient must be backed by a live member or an eligible asset.
         let _fee = meter.reserve(
             requested_btree_bytes::<&str, ()>(expected.len()).ok_or_else(allocation_limit)?,
         )?;
         let mut seen = BTreeSet::new();
-        let mut recipient = |id: &'a str, meter: &mut Meter<'_>| -> Result<bool> {
-            meter.lookup(expected.len(), id.len())?;
-            if !expected.contains(id) {
-                return Ok(false);
-            }
-            meter.lookup(seen.len(), id.len())?;
-            seen.insert(id);
-            Ok(true)
-        };
+        let matched =
+            self.visit_recipients_from(alliance, organization_id, meter, |id, meter| {
+                meter.lookup(expected.len(), id.len())?;
+                if !expected.contains(id) {
+                    return Ok(false);
+                }
+                meter.lookup(seen.len(), id.len())?;
+                seen.insert(id);
+                Ok(true)
+            })?;
+        Ok(matched && seen.len() == expected.len())
+    }
+
+    pub(super) fn visit_recipients(
+        self,
+        organization_id: &str,
+        meter: &mut Meter<'_>,
+        recipient: impl FnMut(&'a str, &mut Meter<'_>) -> Result<bool>,
+    ) -> Result<bool> {
+        let alliance = self.recipient_alliance(organization_id, meter)?;
+        self.visit_recipients_from(alliance, organization_id, meter, recipient)
+    }
+
+    fn recipient_alliance(
+        self,
+        organization_id: &str,
+        meter: &mut Meter<'_>,
+    ) -> Result<&'a crate::AllianceState> {
+        meter.lookup(self.read.world.alliances.len(), organization_id.len())?;
+        Ok(self
+            .read
+            .world
+            .alliances
+            .get(organization_id)
+            .ok_or_else(|| invalid("organization_missing"))?)
+    }
+
+    fn visit_recipients_from(
+        self,
+        alliance: &'a crate::AllianceState,
+        organization_id: &str,
+        meter: &mut Meter<'_>,
+        mut recipient: impl FnMut(&'a str, &mut Meter<'_>) -> Result<bool>,
+    ) -> Result<bool> {
         for member in &alliance.members {
             if !recipient(member, meter)? {
                 return Ok(false);
@@ -391,7 +420,7 @@ impl<'a> CaseFacts<'a> {
                 }
             }
         }
-        Ok(seen.len() == expected.len())
+        Ok(true)
     }
 }
 

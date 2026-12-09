@@ -292,28 +292,8 @@ fn selected_debit(
     let id_fee = meter.reserve(fields.actor.len())?;
     meter.charge(1, fields.actor.len())?;
     let id = MaterialLedgerId::agent(fields.actor);
-    let amount = if let Some((_, amount)) =
-        cases::staged_amount(read, &id, fields.actor, fields.material, meter)?
-    {
-        amount
-    } else {
-        let mut values = None;
-        if let Some(ledgers) = prepared_ledgers {
-            meter.lookup(ledgers.len(), fields.actor.len())?;
-            values = ledgers.get(&id);
-        }
-        if values.is_none() {
-            let ledgers = &read.world.material_ledgers;
-            meter.lookup(ledgers.len(), fields.actor.len())?;
-            values = ledgers.get(&id);
-        }
-        if let Some(values) = values {
-            meter.lookup(values.len(), fields.material.len())?;
-            values.get(fields.material).copied().unwrap_or_default()
-        } else {
-            0
-        }
-    };
+    let amount =
+        read.raw_material_balance(&id, fields.actor, fields.material, prepared_ledgers, meter)?;
     if amount < fields.amount {
         return Err(invalid(format!("insufficient_material:{}", fields.material)).into());
     }

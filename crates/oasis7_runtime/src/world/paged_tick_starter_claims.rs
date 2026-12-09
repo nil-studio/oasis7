@@ -32,23 +32,38 @@ use oasis7_world_state::{
 };
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_tick_claim_token_treasury.rs"]
+mod terminal_treasury;
+use terminal_treasury::OtherTreasuries;
+pub(super) use terminal_treasury::PreparedTerminalTokens;
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick starter claim capacity or source pool";
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid(CAPACITY)
 }
 
-struct StarterWrite {
-    claim: StarterOcClaimState,
-    account: MainTokenAccountBalance,
+pub(super) struct ClaimTokenWrite<'a> {
+    pub key: &'a str,
+    pub account_id: &'a str,
+    pub liquid: u64,
+    pub vested: u64,
+    pub restricted: u64,
+    pub supply: MainTokenSupplyState,
+    pub ecosystem: Option<u64>,
+    pub liveops: Option<u64>,
 }
 
 pub(super) struct StarterRows<'a> {
     base: &'a WorldState,
-    rows: BTreeMap<String, Update<StarterWrite>>,
+    rows: BTreeMap<String, Update<StarterOcClaimState>>,
     nodes: Option<MemoryReservation>,
+    accounts: BTreeMap<String, Update<MainTokenAccountBalance>>,
+    account_nodes: Option<MemoryReservation>,
     supply: Option<MainTokenSupplyState>,
     ecosystem_treasury: Option<u64>,
+    liveops_treasury: Option<u64>,
+    other_treasury: OtherTreasuries,
     memory: MemoryBudget,
 }
 
@@ -58,8 +73,12 @@ impl<'a> StarterRows<'a> {
             base,
             rows: BTreeMap::new(),
             nodes: None,
+            accounts: BTreeMap::new(),
+            account_nodes: None,
             supply: None,
             ecosystem_treasury: None,
+            liveops_treasury: None,
+            other_treasury: OtherTreasuries::default(),
             memory: memory.clone(),
         }
     }
@@ -73,8 +92,8 @@ impl<'a> StarterRows<'a> {
         Ok(())
     }
 
-    fn check_row<C: FnMut() -> bool>(
-        row: &Update<StarterWrite>,
+    fn check_row<T, C: FnMut() -> bool>(
+        row: &Update<T>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<()> {
         ctx.charge_work(1, 0)?;
@@ -90,7 +109,7 @@ impl<'a> StarterRows<'a> {
         &self,
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<(&str, &StarterWrite)>> {
+    ) -> Result<Option<(&str, &StarterOcClaimState)>> {
         self.qualify(ctx)?;
         pay_lookup(self.rows.len(), key, ctx)?;
         let Some((key, row)) = self.rows.get_key_value(key) else {
@@ -107,7 +126,7 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<(&str, &StarterOcClaimState)>> {
-        Ok(self.write_at(key, ctx)?.map(|(key, row)| (key, &row.claim)))
+        self.write_at(key, ctx)
     }
 
     pub(super) fn account<C: FnMut() -> bool>(
@@ -115,11 +134,57 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<&MainTokenAccountBalance>> {
-        if let Some((_, row)) = self.write_at(key, ctx)? {
-            return Ok(Some(&row.account));
+        if let Some(row) = self.accepted_account(key, ctx)? {
+            return Ok(Some(row));
         }
         pay_lookup(self.base.main_token_balances.len(), key, ctx)?;
         Ok(self.base.main_token_balances.get(key))
+    }
+
+    pub(super) fn accepted_account<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&MainTokenAccountBalance>> {
+        self.qualify(ctx)?;
+        pay_lookup(self.accounts.len(), key, ctx)?;
+        let Some(row) = self.accounts.get(key) else {
+            return Ok(None);
+        };
+        Self::check_row(row, ctx)?;
+        Ok(Some(&row.value))
+    }
+
+    pub(super) fn accepted_supply(&self) -> Option<&MainTokenSupplyState> {
+        self.supply.as_ref()
+    }
+
+    pub(super) fn accepted_treasury(&self, key: &str) -> Option<u64> {
+        match key {
+            ECOSYSTEM => self.ecosystem_treasury,
+            crate::world::claim_acquisition_admission::LIVEOPS => self.liveops_treasury,
+            _ => None,
+        }
+    }
+
+    pub(super) fn starter_stage_count(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(super) fn append_starter_stages<'row, C: FnMut() -> bool>(
+        &'row self,
+        stages: &mut Vec<(&'row str, Option<&'row StarterOcClaimState>)>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        self.qualify(ctx)?;
+        if stages.capacity().saturating_sub(stages.len()) < self.rows.len() {
+            return Err(invalid());
+        }
+        for (key, row) in &self.rows {
+            Self::check_row(row, ctx)?;
+            stages.push((key, Some(&row.value)));
+        }
+        Ok(())
     }
 
     pub(super) fn supply<C: FnMut() -> bool>(
@@ -135,12 +200,8 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<u64> {
-        self.qualify(ctx)?;
-        ctx.charge_work(1, key.len() as u64)?;
-        if key == ECOSYSTEM
-            && let Some(absolute) = self.ecosystem_treasury
-        {
-            return Ok(absolute);
+        if let Some(value) = self.accepted_terminal_treasury(key, ctx)? {
+            return Ok(value);
         }
         pay_lookup(self.base.main_token_treasury_balances.len(), key, ctx)?;
         Ok(self
@@ -163,6 +224,50 @@ impl<'a> StarterRows<'a> {
         Ok(self.base.starter_oc_claims.contains_key(key))
     }
 
+    /// Lend the native signed collection decision the count of matching
+    /// latest claims and whether its sole match belongs to this collector.
+    // dark: #8600 wires this latest binding into native signed collection.
+    pub(super) fn collect_data_binding<C: FnMut() -> bool>(
+        &self,
+        player: &str,
+        public_key: &str,
+        collector: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(usize, bool)> {
+        self.qualify(ctx)?;
+        let mut matches = 0_usize;
+        let mut last = None;
+        let mut record = |row: &StarterOcClaimState, ctx: &mut ControlPageContext<'_, C>| -> Result<bool> {
+            ctx.charge_work(2, player.len().min(row.player_id.len()) as u64)?;
+            if row.player_id != player {
+                return Ok(false);
+            }
+            let expected = row.public_key.as_deref().unwrap_or_default();
+            ctx.charge_work(1, public_key.len().min(expected.len()) as u64)?;
+            let matched = row.public_key.as_deref() == Some(public_key);
+            matches = matches.checked_add(usize::from(matched)).ok_or_else(invalid)?;
+            Ok(matched)
+        };
+        for (key, row) in &self.base.starter_oc_claims {
+            if self.write_at(key, ctx)?.is_none() && record(row, ctx)? {
+                last = Some(row.agent_id.as_str());
+            }
+        }
+        for row in self.rows.values() {
+            Self::check_row(row, ctx)?;
+            if record(&row.value, ctx)? {
+                last = Some(row.value.agent_id.as_str());
+            }
+        }
+        let belongs = if let (1, Some(sole)) = (matches, last) {
+            ctx.charge_work(1, collector.len().min(sole.len()) as u64)?;
+            sole == collector
+        } else {
+            false
+        };
+        Ok((matches, belongs))
+    }
+
     fn claimed_value<C: FnMut() -> bool>(
         &self,
         value: &str,
@@ -183,7 +288,7 @@ impl<'a> StarterRows<'a> {
         for row in self.rows.values() {
             Self::check_row(row, ctx)?;
             ctx.charge_work(1, value.len() as u64)?;
-            if select(&row.value.claim) == Some(value) {
+            if select(&row.value) == Some(value) {
                 return Ok(true);
             }
         }
@@ -235,9 +340,8 @@ impl<'a> StarterRows<'a> {
                 .into());
             }
         };
-        let mut bytes = size_of::<StarterWrite>();
+        let mut bytes = size_of::<StarterOcClaimState>();
         for text in [
-            Some(input.agent),
             Some(input.agent),
             Some(input.player),
             input.key,
@@ -249,46 +353,127 @@ impl<'a> StarterRows<'a> {
             ctx.charge_work(1, text.len() as u64)?;
             bytes = bytes.checked_add(text.len()).ok_or_else(invalid)?;
         }
-        if bytes > maximum {
-            return Err(invalid());
-        }
+        let token_maximum = maximum.checked_sub(bytes).ok_or_else(invalid)?;
         let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-        let row = StarterWrite {
-            claim: StarterOcClaimState {
-                agent_id: input.agent.into(),
-                player_id: input.player.into(),
-                public_key: input.key.map(str::to_owned),
-                amount: STARTER_OC_CLAIM_AMOUNT,
-                claimed_at: now,
-                source_treasury_bucket_id: input.source.map(str::to_owned),
+        let tokens = self.prepare_token_write(
+            ClaimTokenWrite {
+                key: input.agent,
+                account_id: input.agent,
+                liquid: token.liquid,
+                vested: account.map_or(0, |row| row.vested_balance),
+                restricted: account.map_or(0, |row| row.restricted_starter_claim_balance),
+                supply: token.supply,
+                ecosystem: token.treasury,
+                liveops: None,
             },
-            account: MainTokenAccountBalance {
-                account_id: input.agent.into(),
-                liquid_balance: token.liquid,
-                vested_balance: account.map_or(0, |row| row.vested_balance),
-                restricted_starter_claim_balance: account
-                    .map_or(0, |row| row.restricted_starter_claim_balance),
-            },
+            token_maximum,
+            ctx,
+        )?;
+        let row = StarterOcClaimState {
+            agent_id: input.agent.into(),
+            player_id: input.player.into(),
+            public_key: input.key.map(str::to_owned),
+            amount: STARTER_OC_CLAIM_AMOUNT,
+            claimed_at: now,
+            source_treasury_bucket_id: input.source.map(str::to_owned),
         };
         let count = self.rows.len().checked_add(1).ok_or_else(invalid)?;
         pay_lookup(count, input.agent, ctx)?;
-        let growth =
-            MapGrowth::prepare::<String, Update<StarterWrite>, _>(count, self.nodes.as_ref(), ctx)?;
+        let growth = MapGrowth::prepare::<String, Update<StarterOcClaimState>, _>(
+            count,
+            self.nodes.as_ref(),
+            ctx,
+        )?;
         let row = Update::new(input.agent, Admitted::new(row, fee), ctx)?;
         Ok(PreparedStarter {
             row,
             growth,
-            supply: token.supply,
-            treasury: token.treasury,
+            tokens,
+        })
+    }
+
+    pub(super) fn prepare_token_write<C: FnMut() -> bool>(
+        &self,
+        write: ClaimTokenWrite<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedTokens> {
+        let present = self.accepted_account(write.key, ctx)?.is_some();
+        let count = self
+            .accounts
+            .len()
+            .checked_add(usize::from(!present))
+            .ok_or_else(invalid)?;
+        pay_lookup(count, write.key, ctx)?;
+        let growth = MapGrowth::prepare::<String, Update<MainTokenAccountBalance>, _>(
+            count,
+            self.account_nodes.as_ref(),
+            ctx,
+        )?;
+        ctx.charge_work(1, write.account_id.len() as u64)?;
+        let bytes = size_of::<MainTokenAccountBalance>()
+            .checked_add(write.account_id.len())
+            .filter(|bytes| *bytes <= maximum)
+            .ok_or_else(invalid)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let row = MainTokenAccountBalance {
+            account_id: write.account_id.into(),
+            liquid_balance: write.liquid,
+            vested_balance: write.vested,
+            restricted_starter_claim_balance: write.restricted,
+        };
+        let account = Update::new(write.key, Admitted::new(row, fee), ctx)?;
+        Ok(PreparedTokens {
+            account,
+            growth,
+            supply: write.supply,
+            ecosystem: write.ecosystem,
+            liveops: write.liveops,
         })
     }
 }
 
-struct PreparedStarter {
-    row: Update<StarterWrite>,
+pub(super) struct PreparedTokens {
+    account: Update<MainTokenAccountBalance>,
     growth: MapGrowth,
     supply: MainTokenSupplyState,
-    treasury: Option<u64>,
+    ecosystem: Option<u64>,
+    liveops: Option<u64>,
+}
+
+impl PreparedTokens {
+    /// Loan the funded detached upkeep result to its actual terminal followup.
+    pub(super) fn projected(
+        &self,
+    ) -> (&MainTokenAccountBalance, &MainTokenSupplyState, Option<u64>) {
+        (&self.account.value, &self.supply, self.ecosystem)
+    }
+
+    pub(super) fn apply(self, rows: &mut StarterRows<'_>) {
+        let Self {
+            mut account,
+            growth,
+            supply,
+            ecosystem,
+            liveops,
+        } = self;
+        growth.apply(&mut rows.account_nodes);
+        rows.accounts
+            .insert(std::mem::take(&mut account.key), account);
+        rows.supply = Some(supply);
+        if let Some(treasury) = ecosystem {
+            rows.ecosystem_treasury = Some(treasury);
+        }
+        if let Some(treasury) = liveops {
+            rows.liveops_treasury = Some(treasury);
+        }
+    }
+}
+
+struct PreparedStarter {
+    row: Update<StarterOcClaimState>,
+    growth: MapGrowth,
+    tokens: PreparedTokens,
 }
 
 impl PreparedStarter {
@@ -296,16 +481,12 @@ impl PreparedStarter {
         let Self {
             mut row,
             growth,
-            supply,
-            treasury,
+            tokens,
         } = self;
         growth.apply(&mut rows.nodes);
         let prior = rows.rows.insert(std::mem::take(&mut row.key), row);
         debug_assert!(prior.is_none());
-        rows.supply = Some(supply);
-        if let Some(treasury) = treasury {
-            rows.ecosystem_treasury = Some(treasury);
-        }
+        tokens.apply(rows);
     }
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::{TickMaterialCellEdit, TickMaterialLedgerEdits};
 use crate::world_rules::request_key;
 use activity_close::tests::{assert_bytes, continuity, continuity_mut, registered};
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -278,6 +279,68 @@ fn two_custody_credits_feed_staged_disposition_and_keep_raw_zero() {
     );
     assert_eq!(continuity(&installed).consumed_effects[&key], first_key);
     assert_bytes(&installed, &expected);
+}
+
+#[test]
+fn typed_material_cells_override_stale_organization_amounts_in_custody() {
+    let mut base = setup();
+    let clock = continuity(&base).continuity_clock_at("org", NOW);
+    custody(&mut base, clock);
+    let [key, _] = asset_keys(&base);
+    let request = settle("shared-material", 1, &key, "owner", 1);
+    approve(&mut base, &request);
+    let ledger = MaterialLedgerId::agent("member");
+    let stale = BTreeMap::from([("ore".into(), 41)]);
+    let prior = [OrganizationActivityStage::Material {
+        ledger: &ledger,
+        balances: &stale,
+    }];
+    let pool = MemoryBudget::new(LIMIT, 0).unwrap();
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&pool, &mut quota, work(), 1 << 20, || false).unwrap();
+    for (changes, native_amount) in [
+        (BTreeMap::new(), Some(41)),
+        (
+            BTreeMap::from([("ore".into(), TickMaterialCellEdit::Remove)]),
+            None,
+        ),
+        (
+            BTreeMap::from([("ore".into(), TickMaterialCellEdit::Set(0))]),
+            Some(0),
+        ),
+        (
+            BTreeMap::from([("ore".into(), TickMaterialCellEdit::Set(-7))]),
+            Some(-7),
+        ),
+    ] {
+        let edits = TickMaterialLedgerEdits::from([(ledger.clone(), changes)]);
+        let paid = ctx
+            .prepare_organization_case(
+                OrganizationAvailabilityRead::from_world(&base)
+                    .with_staged_activity(&prior)
+                    .with_latest_material_edits(&edits),
+                &request,
+                NOW,
+                LIMIT,
+            )
+            .unwrap()
+            .unwrap();
+        let OrganizationCaseChange::Custody(change) = &paid.change().change else {
+            panic!("custody")
+        };
+        let mut native = base.clone();
+        let row = native.material_ledgers.entry(ledger.clone()).or_default();
+        if let Some(amount) = native_amount {
+            row.insert("ore".into(), amount);
+        } else {
+            row.remove("ore");
+        }
+        hot_install(&mut native, &request, NOW);
+        assert_eq!(
+            native.material_ledgers[&ledger].get("ore"),
+            Some(&change.credit.balance)
+        );
+    }
 }
 
 #[test]
