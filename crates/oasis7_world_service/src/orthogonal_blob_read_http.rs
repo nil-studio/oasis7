@@ -12,6 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "orthogonal_blob_compact_fields.rs"]
+pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
 mod head_fields;
 #[path = "orthogonal_blob_head_semantics.rs"]
@@ -166,24 +168,15 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
     if method != BlobMethod::Get && !options {
         return Err(405);
     }
-    if fields.contains_key("x-oasis7-upload-token")
-        || fields.get("content-length").is_some_and(|v| *v != "0")
-    {
+    if fields.contains_key("x-oasis7-upload-token") || !fields.content_length_is_zero_or_missing() {
         return Err(400);
     }
     if options {
         if fields.get("access-control-request-method") != Some(&"GET") {
             return Err(400);
         }
-        if let Some(headers) = fields.get("access-control-request-headers") {
-            for field in headers.split(',').map(str::trim) {
-                if !["x-oasis7-signed-request", "x-oasis7-session-certificate"]
-                    .iter()
-                    .any(|known| field.eq_ignore_ascii_case(known))
-                {
-                    return Err(400);
-                }
-            }
+        if !fields.allows_requested_headers(compact_fields::HeaderList::Get) {
+            return Err(400);
         }
     }
     let raw = fields
