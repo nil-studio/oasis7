@@ -14,7 +14,7 @@ const CAP: usize = 1 << 24;
 const LIMITS: DepositActionLimits = DepositActionLimits { event_bytes: CAP, delta_bytes: CAP };
 const ORG: &str = "estates";
 
-fn setup(state: WorldState, actor: &str, amount: i64) -> World {
+pub(in super::super) fn setup(state: WorldState, actor: &str, amount: i64) -> World {
     let mut world = World::new_with_state(state);
     world.state.time = 37;
     world.governance_execution_policy.epoch_length_ticks = 6;
@@ -73,7 +73,7 @@ fn setup(state: WorldState, actor: &str, amount: i64) -> World {
     world
 }
 
-fn envelope(actor: &str, request: &str, id: u64, amount: i64) -> ActionEnvelope {
+pub(in super::super) fn envelope(actor: &str, request: &str, id: u64, amount: i64) -> ActionEnvelope {
     ActionEnvelope {
         id,
         governance_authorization: None,

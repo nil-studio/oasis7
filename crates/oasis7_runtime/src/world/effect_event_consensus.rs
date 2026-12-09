@@ -4,6 +4,9 @@ use super::*;
 
 pub(super) struct Inputs<'a, I> {
     pub(super) tick: u64,
+    // Historical replay retains its current-world context; ordinary adoption
+    // uses the actual candidate tick to resolve height and parent.
+    pub(super) context_tick: u64,
     pub(super) events: I,
     pub(super) scan_events: usize,
     pub(super) state_root: &'a str,
@@ -57,6 +60,7 @@ where
     }
     let Inputs {
         tick,
+        context_tick,
         events,
         scan_events,
         state_root,
@@ -114,7 +118,7 @@ where
         candidate_fee
             .merge(&mut extra)
             .map_err(|error| latch(&failure, StageError::Invalid(error)))?;
-        let context = world.prepare_event_tick_context(&mut charge)?;
+        let context = world.prepare_event_tick_context(context_tick, &mut charge)?;
         let candidate = world.build_tick_consensus_record_from_event_refs(
             crate::world::tick_consensus::EventTickBlockInputs {
                 tick,

@@ -248,6 +248,41 @@ impl VerifiedAssetScope {
     }
     /// Hold verified assets across data IO; maintenance waits for every lease.
     pub fn lease_assets(&self, refs: &BlobRefList, tick: u64) -> Result<AssetLease<'_>> {
+        self.lease_assets_with(refs, tick, |bytes| {
+            reserve(&self.core.budget, bytes, MemoryClass::Ordinary)
+        })
+    }
+
+    /// Take a terminal asset lease from a publication's existing Ordinary phase.
+    /// The phase funds the actual lease backing but grants no asset authority.
+    // dark: #8602, use for the native same-phase acknowledgement.
+    pub fn lease_assets_from_publication_phase(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        phase: &mut OrdinaryPhase,
+    ) -> Result<AssetLease<'_>> {
+        let guard = phase.guard.upgrade().ok_or(Error::Invalid)?;
+        if guard.ticket.input || !Arc::ptr_eq(&guard.ticket.index.core, &self.core) {
+            return Err(Error::Invalid);
+        }
+        self.lease_assets_with(refs, tick, |bytes| {
+            phase
+                .transport_credit(bytes)
+                .map(OrdinaryReservation::downgrade)
+                .map_err(|error| match error {
+                    PhaseCreditError::InvalidScope => Error::Invalid,
+                    PhaseCreditError::Capacity { .. } => Error::Backpressure,
+                })
+        })
+    }
+
+    fn lease_assets_with(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        charge: impl FnOnce(usize) -> Result<MemoryReservation>,
+    ) -> Result<AssetLease<'_>> {
         let mut state = self.lock()?;
         if state.leases == MAX_ASSET_LEASES {
             return Err(Error::Backpressure);
@@ -261,10 +296,8 @@ impl VerifiedAssetScope {
                 return Err(Error::MissingBlob);
             }
         }
-        let charge = reserve(
-            &self.core.budget,
+        let charge = charge(
             std::mem::size_of::<AssetLease<'_>>() + std::mem::size_of::<TicketCore>() + 128,
-            MemoryClass::Ordinary,
         )?;
         state.leases += 1;
         Ok(AssetLease {
@@ -509,31 +542,10 @@ impl AssetLease<'_> {
     }
 }
 
-// Persist every newly created directory, including its entry in the first
-// existing ancestor. No scope or upload receipt is returned on sync failure.
 fn create_directory_durable(path: &std::path::Path) -> Result<()> {
-    let absolute = std::env::current_dir().map_err(storage)?.join(path);
-    let path = absolute.as_path();
-    #[cfg(windows)]
-    crate::windows_local::validate_path(path).map_err(storage)?;
-    let mut ancestor = path;
-    while !ancestor.try_exists().map_err(storage)? {
-        ancestor = ancestor.parent().ok_or(Error::Invalid)?;
-    }
-    std::fs::create_dir_all(path).map_err(storage)?;
-    let mut directory = path;
-    loop {
-        #[cfg(unix)]
-        lease_store::sync_parent(&directory.join("entry"))?;
-        #[cfg(windows)]
-        crate::windows_local::confirm_directory(directory).map_err(storage)?;
-        if directory == ancestor {
-            break;
-        }
-        directory = directory.parent().ok_or(Error::Invalid)?;
-    }
-    Ok(())
+    crate::create_directory_durable(path).map_err(storage)
 }
+
 #[cfg(all(test, any(unix, windows)))]
 #[path = "verified_publication_tests.rs"]
 mod tests;

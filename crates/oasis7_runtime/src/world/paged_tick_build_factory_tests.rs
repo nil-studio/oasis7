@@ -1,13 +1,18 @@
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
-use crate::world::capability_authorization_command_stage::IndexedCommandControl;
-use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work};
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, RawCommandWorker,
+};
+use crate::world::paged_actions::PagedActionWorld;
+use crate::world::paged_actions::tests::{Pages, limits, pages, parent, quota, work};
 use crate::{RejectReason, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
-use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_formal_protocol::incremental_execution::{ExecutionTransaction, RootSetV1};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{FactoryModuleSpec, FactoryProfileV1, MaterialStack};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_state::AgentState,
     state::{
@@ -15,7 +20,11 @@ use oasis7_world_state::{
         FactorySiteAuthorityV1, LocationAnchorV1,
     },
 };
-use std::cell::Cell;
+use std::{
+    cell::Cell,
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 const BUILDER: &str = "build-actor";
 const SITE: &str = "build-site";
@@ -122,10 +131,33 @@ pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
     cancelled: C,
     run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
 ) -> T {
+    with_frame_owner(world, cancelled, run).1
+}
+
+pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
+    world: World,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> (PagedActionWorld<Pages>, T) {
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
     let mut sink = pages.clone();
-    let owner = bootstrap(world, &pages);
+    let owner = {
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut roots = RootSetV1::empty("owner".into(), [9; 32]).unwrap();
+        roots.simulation_tick = world.state.time;
+        PagedActionWorld::bootstrap(
+            Box::new(world),
+            &roots,
+            Arc::new(pages.clone()),
+            &mut sink,
+            &mut ctx,
+        )
+        .map_err(|(_, error)| error)
+        .unwrap()
+    };
     let owner = {
         let mut io = quota();
         let mut ctx =
@@ -135,20 +167,33 @@ pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
             .map_err(|(_, error)| error)
             .unwrap()
     };
+    with_live_owner_frame(owner, cancelled, run)
+}
+
+pub(in super::super) fn with_live_owner_frame<C: FnMut() -> bool, T>(
+    owner: PagedActionWorld<Pages>,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> (PagedActionWorld<Pages>, T) {
+    let memory = owner.state().memory.clone();
+    let pages = owner.state().source.clone();
+    let mut sink = (*pages).clone();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
-        &pages,
+        &*pages,
         &memory,
         limits(),
     )
     .unwrap();
     let control =
-        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+        IndexedCommandControl::new(&mut tx, &*pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
     let mut frame = TickFrame::begin(&owner, &control).unwrap();
-    run(&mut frame, &memory)
+    let result = run(&mut frame, &memory);
+    drop(frame);
+    (owner, result)
 }
 
 fn environment(
@@ -428,6 +473,120 @@ fn action_admission_can_succeed_before_exact_paid_replay_rejection() {
             assert!(frame.pending_builds.jobs.is_empty());
             drop(failure);
             assert_eq!(memory.used(), before);
+        },
+    );
+}
+
+#[test]
+fn actual_selected_build_journal_and_latest_queue_match_hot() {
+    let mut source = world(&["first", "second"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 3)
+        .unwrap();
+    source.pending_actions[0].action = Action::MoveAgent {
+        agent_id: BUILDER.into(),
+        to: GeoPos::new(2, 0, 0),
+    };
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-build-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAXIMUM as u64,
+                    max_request_bytes: MAXIMUM as u64,
+                    max_output_bytes: MAXIMUM as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAXIMUM,
+            };
+            for index in 0..2 {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let settled = if index == 0 {
+                    frame
+                        .settle_rule_override_for_test(&front, action("first"), &treasury, MAXIMUM)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAXIMUM,
+                        )
+                        .unwrap_or_else(|_| panic!("native Factory build Rule admission"))
+                };
+                let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
+                if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: action("first"),
+                        },
+                        Some(crate::CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                }
+                let expected = hot.action_to_event(envelope).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let actual = frame
+                    .publish_factory_build(&front, settled, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(actual.id, id);
+                {
+                    let stage = frame.commands.stage.as_ref().unwrap();
+                    let events = stage.indexed_lifecycle_fields_for_test().2;
+                    assert_eq!(events[actual.index].id, id);
+                    assert_eq!(events, hot.journal.events.as_slice());
+                }
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame.pending_builds.get(front.original.id, ctx)?,
+                            hot.state.pending_factory_builds.get(&front.original.id)
+                        );
+                        assert_eq!(
+                            frame.materials.raw_balance(&actor_ledger(), "ore", ctx)?,
+                            hot.ledger_material_balance(&actor_ledger(), "ore")
+                        );
+                        assert_eq!(
+                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            hot.state.agents[BUILDER]
+                                .state
+                                .resources
+                                .get(ResourceKind::Electricity)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(hot.state.pending_factory_builds.len(), 1);
         },
     );
 }
