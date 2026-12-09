@@ -100,7 +100,7 @@ impl ClassifiedIntent<'_, '_> {
     }
 }
 
-fn data_error(error: StageS1OriginalReadError) -> io::Error {
+pub(super) fn data_error(error: StageS1OriginalReadError) -> io::Error {
     match error {
         StageS1OriginalReadError::Control(error) => io::Error::other(error),
         error => io::Error::new(io::ErrorKind::InvalidData, error),

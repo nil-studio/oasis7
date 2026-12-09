@@ -8,6 +8,9 @@ pub(super) mod continuation_writes;
 #[path = "paid_cognition_expiry_fields.rs"]
 #[allow(dead_code)] // dark: #8600, final Journal coupling follows.
 pub(super) mod fields;
+#[path = "paid_cognition_expiry_journal_append.rs"]
+#[allow(dead_code)] // dark: #8600, final accepted Journal frontier follows.
+pub(super) mod journal_append;
 #[path = "paid_cognition_json_image.rs"]
 mod json_image;
 #[path = "paid_cognition_originals.rs"]

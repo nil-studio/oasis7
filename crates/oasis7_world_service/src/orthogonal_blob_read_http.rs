@@ -10,6 +10,7 @@ use oasis7_client_api::{
 use oasis7_proto::{memory_budget::OrdinaryReservation, orthogonal_intent::SessionDelegationCert};
 use serde::Deserialize;
 use std::{
+    fmt,
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
     time::{Duration, Instant},
@@ -31,6 +32,14 @@ mod header_framing;
 mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
+#[cfg(target_os = "linux")]
+// dark: #8602, attach funded record input to the native TLS carrier.
+#[allow(
+    dead_code,
+    reason = "bounded TLS record input precedes listener wiring"
+)]
+#[path = "orthogonal_blob_tls13_input.rs"]
+pub(crate) mod tls13_input;
 pub(crate) use head_fields::NativeContentType;
 use head_fields::{AuthorityEvent, AuthorityField, HeadFields};
 use head_hex::HexPayload;
@@ -151,6 +160,22 @@ impl<'slot> AuthorityPayloads<'slot> {
     }
 }
 
+/// Renders the matched configuration entry without retaining request bytes.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CorsHeaders<'origin>(Option<&'origin str>);
+
+impl fmt::Display for CorsHeaders<'_> {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(origin) = self.0 {
+            write!(
+                output,
+                "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"
+            )?;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) struct StagedHead<'origin, 'slot, 'pool> {
     scan: HeadScan<'origin>,
     data: bool,
@@ -189,10 +214,13 @@ impl<'origin, 'slot, 'pool> StagedHead<'origin, 'slot, 'pool> {
         })
     }
 
-    pub(crate) fn parse(self, cors: &mut String) -> Result<(Head, AuthorityPayloads<'slot>)> {
+    pub(crate) fn parse(
+        self,
+        cors: &mut CorsHeaders<'origin>,
+    ) -> Result<(Head, AuthorityPayloads<'slot>)> {
         let head = self.scan.finish(self.data, |origin| {
             if let Some(origin) = origin {
-                *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
+                cors.0 = Some(origin);
             }
         })?;
         Ok((head, self.authorities))
@@ -285,10 +313,10 @@ pub(crate) fn get_request<'slot>(
     Ok(request)
 }
 
-fn request<'slot>(
+fn request<'origin, 'slot>(
     input: &mut Timed<'_>,
-    origins: &[String],
-    cors: &mut String,
+    origins: &'origin [String],
+    cors: &mut CorsHeaders<'origin>,
     admission: &'slot Admission<'_>,
 ) -> Result<Request<'slot>> {
     let (head, authorities) = read_head(input, origins, admission, false)?.parse(cors)?;
@@ -398,7 +426,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
                 deadline: Instant::now() + self.timeout,
             };
             let mut started = false;
-            let mut cors = String::new();
+            let mut cors = CorsHeaders::default();
             let result = self.serve(&mut timed, &mut started, &mut cors);
             if let Err(status) = result
                 && !started
@@ -419,7 +447,12 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         result.and(closed)
     }
 
-    fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
+    fn serve<'origin>(
+        &'origin self,
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &mut CorsHeaders<'origin>,
+    ) -> Result<()> {
         let admission = self.admit()?;
         let request = request(output, &self.origins, cors, &admission)?;
         let Some(prepared) = self.prepare_read(output, started, cors, request)? else {
@@ -432,7 +465,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         &self,
         output: &mut Timed<'_>,
         started: &mut bool,
-        cors: &str,
+        cors: &CorsHeaders<'_>,
         request: Request<'_>,
     ) -> Result<Option<PreparedRead>> {
         no_extra(output)?;
@@ -482,7 +515,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         &self,
         output: &mut Timed<'_>,
         started: &mut bool,
-        cors: &mut String,
+        cors: &mut CorsHeaders<'_>,
         prepared: PreparedRead,
         admission: Admission<'_>,
     ) -> Result<()> {
@@ -507,15 +540,15 @@ pub(crate) struct PreparedRead {
     metadata: String,
 }
 
-struct HttpReadSink<'output, 'socket, 'headers> {
+struct HttpReadSink<'output, 'socket, 'headers, 'origin> {
     output: &'output mut Timed<'socket>,
     started: &'output mut bool,
-    cors: &'output mut String,
+    cors: &'output mut CorsHeaders<'origin>,
     metadata: Option<String>,
     admission: Option<Admission<'headers>>,
 }
 
-impl ReadTransportSink for HttpReadSink<'_, '_, '_> {
+impl ReadTransportSink for HttpReadSink<'_, '_, '_, '_> {
     fn begin_phase(&mut self, _: &mut OrdinaryPhase) -> io::Result<()> {
         Ok(())
     }
@@ -526,7 +559,7 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_> {
         }
         if let Some(metadata) = self.metadata.take() {
             *self.started = true;
-            let cors = self.cors.as_str();
+            let cors = *self.cors;
             write!(
                 self.output,
                 "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
@@ -542,7 +575,7 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_> {
 
     fn finish(&mut self) -> io::Result<()> {
         self.abort();
-        *self.cors = String::new();
+        *self.cors = CorsHeaders::default();
         if !*self.started {
             return Err(io::ErrorKind::InvalidData.into());
         }

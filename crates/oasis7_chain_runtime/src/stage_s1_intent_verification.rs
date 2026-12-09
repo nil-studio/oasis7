@@ -29,40 +29,31 @@ fn array<const N: usize>(bytes: &[u8], at: usize) -> Result<[u8; N], HostAdmissi
         .try_into()
         .map_err(|_| invalid())
 }
-/// The sole writer supplies its own world and actual current Runtime authority.
-/// Claim fields are checked against original fixed wire fields, never trusted.
-/// The returned refs are merely signed request DATA; only a fresh classification
-/// may lease them, and only Runtime's actual consumed subset becomes permanent.
-pub(crate) fn verify_current_intent<C: FnMut() -> bool>(
-    actual_world: [u8; 16],
-    intent: &VerifiedIntent<'_>,
-    authority: SessionAuthorityView,
-    ctx: &mut ControlPageContext<'_, C>,
-) -> Result<BlobRefList, HostAdmissionError> {
-    let bytes = intent.signed_bytes;
-    if bytes.len() > MAX_INTENT_BYTES
-        || bytes.len() < ACTION_OFFSET + 1 + SIGNATURE_BYTES
-        || !bytes.starts_with(b"O7I1")
-    {
-        return Err(invalid());
-    }
-    ctx.charge_work(1, bytes.len() as u64)
-        .map_err(|e| HostAdmissionError::Persistence(std::io::Error::other(e)))?;
-    let world = array::<16>(bytes, 4)?;
-    let actor = array::<32>(bytes, 20)?;
-    let epoch = u32::from_le_bytes(array(bytes, 52)?);
-    let sequence = u64::from_le_bytes(array(bytes, 56)?);
-    let expiry = u64::from_le_bytes(array(bytes, 64)?);
-    if world != actual_world
-        || world != intent.world_wire_id
-        || actor != intent.actor_pubkey
-        || epoch != intent.session_epoch
-        || sequence == 0
-        || sequence != intent.client_seq
-        || expiry != intent.max_tick_expiry
-    {
-        return Err(invalid());
-    }
+
+fn has_intent_original_prefix(bytes: &[u8]) -> bool {
+    (ACTION_OFFSET + 1 + SIGNATURE_BYTES..=MAX_INTENT_BYTES).contains(&bytes.len())
+        && bytes.starts_with(b"O7I1")
+}
+
+struct IntentHeader {
+    world: [u8; 16],
+    actor: [u8; 32],
+    epoch: u32,
+    sequence: u64,
+    expiry: u64,
+}
+
+fn intent_header(bytes: &[u8]) -> Result<IntentHeader, HostAdmissionError> {
+    Ok(IntentHeader {
+        world: array(bytes, 4)?,
+        actor: array(bytes, 20)?,
+        epoch: u32::from_le_bytes(array(bytes, 52)?),
+        sequence: u64::from_le_bytes(array(bytes, 56)?),
+        expiry: u64::from_le_bytes(array(bytes, 64)?),
+    })
+}
+
+fn intent_tail(bytes: &[u8]) -> Result<(usize, usize, usize), HostAdmissionError> {
     let action_len = u32::from_le_bytes(array(bytes, 72)?) as usize;
     let refs_at = ACTION_OFFSET.checked_add(action_len).ok_or_else(invalid)?;
     let count = usize::from(*bytes.get(refs_at).ok_or_else(invalid)?);
@@ -76,6 +67,63 @@ pub(crate) fn verify_current_intent<C: FnMut() -> bool>(
     if signature_at.checked_add(SIGNATURE_BYTES) != Some(bytes.len()) {
         return Err(invalid());
     }
+    Ok((refs_at, count, signature_at))
+}
+
+/// Match the fixed signed-original fields to a guarded receipt's own identity.
+/// Historical session and action semantics remain with Runtime replay.
+pub(super) fn retained_intent_has_identity<C: FnMut() -> bool>(
+    bytes: &[u8],
+    world: [u8; 16],
+    actor: [u8; 32],
+    epoch: u32,
+    sequence: u64,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool, ControlPageError> {
+    ctx.charge_work(3, ACTION_OFFSET as u64 + 1)?;
+    if !has_intent_original_prefix(bytes) || sequence == 0 {
+        return Ok(false);
+    }
+    Ok(intent_header(bytes).is_ok_and(|header| {
+        (header.world, header.actor, header.epoch, header.sequence)
+            == (world, actor, epoch, sequence)
+    }) && intent_tail(bytes).is_ok())
+}
+
+/// The sole writer supplies its own world and actual current Runtime authority.
+/// Claim fields are checked against original fixed wire fields, never trusted.
+/// The returned refs are merely signed request DATA; only a fresh classification
+/// may lease them, and only Runtime's actual consumed subset becomes permanent.
+pub(crate) fn verify_current_intent<C: FnMut() -> bool>(
+    actual_world: [u8; 16],
+    intent: &VerifiedIntent<'_>,
+    authority: SessionAuthorityView,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<BlobRefList, HostAdmissionError> {
+    let bytes = intent.signed_bytes;
+    if !has_intent_original_prefix(bytes) {
+        return Err(invalid());
+    }
+    ctx.charge_work(1, bytes.len() as u64)
+        .map_err(|e| HostAdmissionError::Persistence(std::io::Error::other(e)))?;
+    let IntentHeader {
+        world,
+        actor,
+        epoch,
+        sequence,
+        expiry,
+    } = intent_header(bytes)?;
+    if world != actual_world
+        || world != intent.world_wire_id
+        || actor != intent.actor_pubkey
+        || epoch != intent.session_epoch
+        || sequence == 0
+        || sequence != intent.client_seq
+        || expiry != intent.max_tick_expiry
+    {
+        return Err(invalid());
+    }
+    let (refs_at, count, signature_at) = intent_tail(bytes)?;
     if !authority.active
         || authority.active_session_epoch != epoch
         || authority.session_pubkey != intent.delegation.session_pubkey

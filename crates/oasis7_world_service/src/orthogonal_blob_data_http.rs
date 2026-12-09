@@ -2,7 +2,7 @@
 use crate::{
     orthogonal_auth::AuthorizedBlobRead,
     orthogonal_blob::{BlobProvider, CurrentWorld, TransportAdmission, UploadPermit},
-    orthogonal_blob_read_http::{self as read, BlobReadHttp, Head, Timed},
+    orthogonal_blob_read_http::{self as read, BlobReadHttp, CorsHeaders, Head, Timed},
 };
 use oasis7_client_api::orthogonal_blob_upload::{
     CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UploadTicket,
@@ -236,7 +236,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 deadline: Instant::now() + self.get.timeout,
             };
             let mut started = false;
-            let mut cors = String::new();
+            let mut cors = CorsHeaders::default();
             if let Err(status) = self.serve(&mut output, &mut started, &mut cors)
                 && !started
             {
@@ -255,7 +255,12 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let closed = socket.shutdown(Shutdown::Both);
         result.and(closed)
     }
-    fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
+    fn serve<'origin>(
+        &'origin self,
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &mut CorsHeaders<'origin>,
+    ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
@@ -452,7 +457,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         &self,
         output: &mut Timed<'_>,
         started: &mut bool,
-        cors: &str,
+        cors: &CorsHeaders<'_>,
         expected: &ExpectedStorageReply,
         tick: u64,
         result: StorageResult,
