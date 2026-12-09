@@ -10,6 +10,7 @@ use crate::{
 use ed25519_dalek::SigningKey;
 use oasis7_proto::orthogonal_intent::world_wire_id;
 use serde::{Deserialize, Serialize};
+use std::{io, ops::DerefMut};
 
 pub const MAX_METADATA_BYTES: usize = 4096;
 type Result<T> = std::result::Result<T, String>;
@@ -48,6 +49,18 @@ mod tests {
         let signed = expected.sign(u64::MAX, &secret).unwrap();
         let typed = SigningKey::from_bytes(&[7; 32]);
         assert_eq!(expected.sign_with_key(u64::MAX, &typed).unwrap(), signed);
+        let paid = expected
+            .sign_with_backing(u64::MAX, &typed, |length| {
+                assert_eq!(length, signed.len());
+                Ok(vec![0; length])
+            })
+            .unwrap();
+        assert_eq!(paid, signed);
+        assert!(
+            expected
+                .sign_with_backing(u64::MAX, &typed, |length| { Ok(vec![0; length - 1]) })
+                .is_err()
+        );
         assert!(
             expected
                 .sign_with_key(1, &SigningKey::from_bytes(&[8; 32]))
@@ -239,24 +252,50 @@ impl ExpectedReadMetadata {
         Ok(())
     }
     pub fn sign(&self, tick: u64, secret: &str) -> Result<Vec<u8>> {
-        self.sign_metadata(tick, |payload| {
-            sign_service_response(&self.path, self.digest.clone(), payload, secret)
-        })
+        let signed =
+            sign_service_response(&self.path, self.digest.clone(), self.payload(tick), secret)?;
+        self.serialize_and_verify(&signed)
     }
 
     /// Sign the same read metadata with the server's existing Ed25519 key.
     pub fn sign_with_key(&self, tick: u64, key: &SigningKey) -> Result<Vec<u8>> {
-        self.sign_metadata(tick, |payload| {
-            sign_service_response_with_key(&self.path, self.digest.clone(), payload, key)
-        })
+        self.serialize_and_verify(&self.sign_payload(tick, key)?)
     }
 
-    fn sign_metadata(
+    /// Write the verified signed metadata to caller-owned initialized backing.
+    /// The callback receives its exact serialized byte length.
+    pub fn sign_with_backing<B: DerefMut<Target = [u8]>>(
         &self,
         tick: u64,
-        sign: impl FnOnce(ReadMetadata) -> Result<SignedServiceResponse<ReadMetadata>>,
-    ) -> Result<Vec<u8>> {
-        let payload = ReadMetadata {
+        key: &SigningKey,
+        allocate: impl FnOnce(usize) -> Result<B>,
+    ) -> Result<B> {
+        let signed = self.sign_payload(tick, key)?;
+        let mut count = MetadataLength(0);
+        serde_json::to_writer(&mut count, &signed).map_err(|_| "download metadata size")?;
+        let mut backing = allocate(count.0)?;
+        if backing.len() != count.0 {
+            return Err("download metadata backing length".into());
+        }
+        let mut remaining = &mut *backing;
+        serde_json::to_writer(&mut remaining, &signed).map_err(|e| e.to_string())?;
+        if !remaining.is_empty() {
+            return Err("download metadata length changed".into());
+        }
+        self.verify(&backing)?;
+        Ok(backing)
+    }
+
+    fn sign_payload(
+        &self,
+        tick: u64,
+        key: &SigningKey,
+    ) -> Result<SignedServiceResponse<ReadMetadata>> {
+        sign_service_response_with_key(&self.path, self.digest.clone(), self.payload(tick), key)
+    }
+
+    fn payload(&self, tick: u64) -> ReadMetadata {
+        ReadMetadata {
             schema_revision: 1,
             world: self.world.clone(),
             world_wire_id: world_wire_id(&self.world.world_id, &self.world.genesis_digest),
@@ -264,9 +303,14 @@ impl ExpectedReadMetadata {
             current_tick: tick.into(),
             cid: self.cid,
             byte_len: self.length,
-        };
-        let signed = sign(payload)?;
-        let bytes = serde_json::to_vec(&signed).map_err(|e| e.to_string())?;
+        }
+    }
+
+    fn serialize_and_verify(
+        &self,
+        signed: &SignedServiceResponse<ReadMetadata>,
+    ) -> Result<Vec<u8>> {
+        let bytes = serde_json::to_vec(signed).map_err(|e| e.to_string())?;
         self.verify(&bytes)?;
         Ok(bytes)
     }
@@ -287,5 +331,22 @@ impl ExpectedReadMetadata {
             &signed.signature_hex,
         )?;
         Ok(signed.payload)
+    }
+}
+
+struct MetadataLength(usize);
+
+impl io::Write for MetadataLength {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .filter(|&size| size <= MAX_METADATA_BYTES)
+            .ok_or(io::ErrorKind::WriteZero)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }

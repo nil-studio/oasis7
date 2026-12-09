@@ -46,8 +46,8 @@ pub(crate) use head_fields::NativeContentType;
 use head_fields::{AuthorityEvent, AuthorityField, HeadFields};
 use head_hex::HexPayload;
 use head_semantics::HeadScan;
-use header_admission::HeaderPool;
 pub(crate) use header_admission::{Admission, HeaderBytes};
+use header_admission::{HeaderPool, OwnedHeaderBytes};
 use header_framing::HeaderProgress;
 use origin_match::MAX_ORIGINS;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
@@ -518,12 +518,11 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             token.request().byte_len,
         )
         .map_err(|_| 503_u16)?;
-        let metadata = ReadMetadataHeader(
-            expected
-                .sign_with_key(tick, self.signer)
-                .map_err(|_| 503_u16)?,
-        );
-        Ok(Some(PreparedRead { token, metadata }))
+        Ok(Some(PreparedRead {
+            token,
+            expected,
+            tick,
+        }))
     }
 
     pub(crate) fn serve_read(
@@ -534,12 +533,19 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         prepared: PreparedRead,
         admission: Admission<'_>,
     ) -> Result<()> {
+        let metadata = prepared
+            .expected
+            .sign_with_backing(prepared.tick, self.signer, |length| {
+                admission
+                    .owned_zeroed_buffer(length)
+                    .map_err(|_| "download metadata backing unavailable".to_owned())
+            })
+            .map_err(|_| 503_u16)?;
         let mut sink = HttpReadSink {
             output,
             started,
             cors,
-            metadata: Some(prepared.metadata),
-            admission: Some(admission),
+            metadata: Some(ReadMetadataHeader(metadata)),
         };
         self.provider
             .read_transport_sink(self.current, &prepared.token, &mut sink)
@@ -548,21 +554,22 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     }
 }
 
-// Authority owns the verified request and reply metadata before the header
-// guard moves to the CAS stream, so request bytes can borrow that guard.
+// Authority releases the request backings before response output is admitted
+// from that same header slot.
 pub(crate) struct PreparedRead {
     token: AuthorizedBlobRead,
-    metadata: ReadMetadataHeader,
+    expected: ExpectedReadMetadata,
+    tick: u64,
 }
 
 /// Retain the original signed serialization until the writer emits the header.
-struct ReadMetadataHeader(Vec<u8>);
+struct ReadMetadataHeader<B>(B);
 
-impl fmt::Display for ReadMetadataHeader {
+impl<B: AsRef<[u8]>> fmt::Display for ReadMetadataHeader<B> {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         const SOURCE_BYTES: usize = 512;
         let mut hex = [0; SOURCE_BYTES * 2];
-        for bytes in self.0.chunks(SOURCE_BYTES) {
+        for bytes in self.0.as_ref().chunks(SOURCE_BYTES) {
             let encoded = &mut hex[..bytes.len() * 2];
             hex::encode_to_slice(bytes, encoded).map_err(|_| fmt::Error)?;
             output.write_str(std::str::from_utf8(encoded).map_err(|_| fmt::Error)?)?;
@@ -575,8 +582,7 @@ struct HttpReadSink<'output, 'socket, 'headers, 'origin> {
     output: &'output mut Timed<'socket>,
     started: &'output mut bool,
     cors: &'output mut CorsHeaders<'origin>,
-    metadata: Option<ReadMetadataHeader>,
-    admission: Option<Admission<'headers>>,
+    metadata: Option<ReadMetadataHeader<OwnedHeaderBytes<'headers>>>,
 }
 
 impl ReadTransportSink for HttpReadSink<'_, '_, '_, '_> {
@@ -596,9 +602,6 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_, '_> {
                 "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
             )?;
         }
-        // The read owns the paid CAS phase. Keep the header slot until its
-        // final owned metadata bytes have left the writer.
-        drop(self.admission.take());
         write!(self.output, "{:x}\r\n", bytes.len())?;
         self.output.write_all(bytes)?;
         self.output.write_all(b"\r\n")
@@ -615,7 +618,6 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_, '_> {
 
     fn abort(&mut self) {
         drop(self.metadata.take());
-        drop(self.admission.take());
     }
 }
 
