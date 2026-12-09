@@ -470,7 +470,36 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
             PREFIX_LEN + command_wal::HEADER_BYTES as u64,
         ))
         .unwrap();
-    corruption.write_all(&[0xff]).unwrap();
+    let mutated_after_replay = writer
+        .open_sealed_segment(
+            1,
+            &memory,
+            &mut AnchorRecoveryWork {
+                metadata_ops: 64,
+                frames: 7,
+                bytes: 4 * command_wal::SEGMENT_BYTES,
+            },
+            WalFence::Local(&f.lock),
+            |_, frame| {
+                let record = CommitRecord::decode(&frame.payload)?;
+                let state = *blake3::hash(&record.original_events).as_bytes();
+                let receipts = *blake3::hash(&record.original_receipts).as_bytes();
+                record.verify_roots(state, receipts)?;
+                if frame.tick == 1 {
+                    corruption.write_all(&[0xff])?;
+                }
+                Ok(receipts)
+            },
+        )
+        .unwrap();
+    let info = mutated_after_replay.info();
+    let original = WalOriginalV1 {
+        byte_len: info.byte_len,
+        hash: info.byte_digest,
+    };
+    assert!(
+        seal_wal_segment_to_cas(&cas, "archive-recheck", original, mutated_after_replay).is_err()
+    );
     assert!(
         writer
             .open_sealed_segment(

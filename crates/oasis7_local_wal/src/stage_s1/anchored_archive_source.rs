@@ -91,8 +91,12 @@ impl AnchoredWriter {
             if first_tick > guard.tick {
                 return Err(invalid());
             }
-            // Prepay the streaming raw read/hash and the replay-side frame digest.
-            charge(work, 0, 3 * guard.end)?;
+            // Prepay the raw digest and the replay-side frame digest. Hash the
+            // authenticated canonical prefix and the same bytes that pass replay.
+            charge(work, 0, 2 * guard.end)?;
+            let mut digest = blake3::Hasher::new();
+            digest.update(&header.encode());
+            digest.update(&guard.encode(header));
             let minimum_epoch = if maximum_epoch.is_some() {
                 header.base_epoch.max(1)
             } else {
@@ -122,19 +126,15 @@ impl AnchoredWriter {
                         epoch: frame.epoch,
                         end,
                         frame_digest: hash(&raw_header, &frame.payload),
-                        ledger: ledger_after(observed.ledger, &frame)?,
+                        ledger: ledger_after(observed.ledger, frame)?,
                     };
+                    digest.update(&raw_header);
+                    digest.update(&frame.payload);
                     Ok(())
                 },
             )?;
             if scan.repair || scan.tick != guard.tick || scan.end != guard.end || observed != guard
             {
-                return Err(invalid());
-            }
-            let mut digest = blake3::Hasher::new();
-            file.rewind()?;
-            let copied = io::copy(&mut (&mut file).take(guard.end), &mut digest)?;
-            if copied != guard.end {
                 return Err(invalid());
             }
             charge(work, 2, INVENTORY_LEN as u64 + PREFIX_LEN)?;
