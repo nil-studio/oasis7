@@ -101,8 +101,8 @@ pub use logistics_path_authority::{
 pub use projection::{
     BodyOverlay, TickAllianceRows, TickMaterialCellEdit, TickMaterialLedgerEdits,
     TickMaterialReplayFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
-    TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow, TickWarFields,
-    WorldStateProjection,
+    TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow,
+    TickWarFields, WorldStateProjection,
 };
 pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 
