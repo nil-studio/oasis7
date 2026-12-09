@@ -45,6 +45,7 @@ pub fn scan_archived_wal_segment(
 
 /// Verify the original segment and its link to the preceding verified segment
 /// or checkpoint. The all-zero predecessor is the genesis link.
+// dark: #8601
 pub fn scan_archived_wal_segment_linked(
     input: &mut dyn Read,
     scope: WalScope,

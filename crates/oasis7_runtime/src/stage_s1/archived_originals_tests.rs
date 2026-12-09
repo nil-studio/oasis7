@@ -80,6 +80,39 @@ fn retain_checkpoint_roots(
     *blake3::Hash::from_hex(cid).unwrap().as_bytes()
 }
 
+fn restore_checkpoint_roots(
+    store: &LocalCasStore,
+    directory: &Path,
+    epoch: u64,
+    cid: [u8; 32],
+    memory: &MemoryBudget,
+) -> RootSetV1 {
+    let mut output = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(directory.join(format!("private-restored-roots-{epoch}")))
+        .unwrap();
+    store
+        .restore_checkpoint_file(
+            "archive",
+            &format!("checkpoint-{epoch}"),
+            PinnedCheckpoint {
+                world_id: "archive-world",
+                epoch,
+                manifest_cid: blake3::Hash::from_bytes(cid),
+                max_bytes: 1024,
+                max_chunks: 1,
+            },
+            &mut output,
+            memory,
+        )
+        .unwrap();
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes).unwrap();
+    RootSetV1::from_canonical_bytes(&bytes).unwrap()
+}
+
 #[test]
 fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -253,30 +286,8 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         .unwrap();
     store.prune_orphan_blobs().unwrap();
     let store = LocalCasStore::new(store.root());
-    let mut recovered = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(root_path.0.join("private-restored-roots"))
-        .unwrap();
-    store
-        .restore_checkpoint_file(
-            "archive",
-            "checkpoint-0",
-            PinnedCheckpoint {
-                world_id: &roots.world_id,
-                epoch: 0,
-                manifest_cid: blake3::Hash::from_bytes(checkpoint_cids[0]),
-                max_bytes: 1024,
-                max_chunks: 1,
-            },
-            &mut recovered,
-            &memory,
-        )
-        .unwrap();
-    let mut recovered_bytes = Vec::new();
-    recovered.read_to_end(&mut recovered_bytes).unwrap();
-    let recovered_roots = RootSetV1::from_canonical_bytes(&recovered_bytes).unwrap();
+    let recovered_roots =
+        restore_checkpoint_roots(&store, &root_path.0, 0, checkpoint_cids[0], &memory);
     let checkpoint = ArchivedOriginalParent {
         checkpoint_cid: checkpoint_cids[0],
         durable_tick: 0,
@@ -327,6 +338,61 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     );
     assert_eq!(endpoint.state_root, [8; 32]);
     assert_eq!(endpoint.receipts_root, [12; 32]);
+
+    let first_end = scan_archived_originals(
+        &store,
+        ArchivedOriginalSelection {
+            segments: 1..=1,
+            ..select()
+        },
+        checkpoint,
+        ArchivedOriginalWork {
+            physical_bytes: &mut physical_bytes,
+            frame_work: &mut budget(),
+            original_limits: LIMITS,
+        },
+        &mut ctx,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let second_checkpoint_roots = restore_checkpoint_roots(
+        &store,
+        &root_path.0,
+        first_end.tick,
+        checkpoint_cids[1],
+        &memory,
+    );
+    let second_checkpoint = ArchivedOriginalParent {
+        checkpoint_cid: checkpoint_cids[1],
+        durable_tick: first_end.tick,
+        ledger: first_end.ledger,
+        wal_link: first_end.wal_link,
+        roots: &second_checkpoint_roots,
+        state_root: first_end.state_root,
+    };
+    let mut suffix_ticks = Vec::new();
+    let suffix = scan_archived_originals(
+        &store,
+        ArchivedOriginalSelection {
+            segments: 2..=3,
+            ..select()
+        },
+        second_checkpoint,
+        ArchivedOriginalWork {
+            physical_bytes: &mut physical_bytes,
+            frame_work: &mut budget(),
+            original_limits: LIMITS,
+        },
+        &mut ctx,
+        |original, _| {
+            suffix_ticks.push(original.metadata().tick);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(suffix_ticks, [3, 4]);
+    assert_eq!(suffix, endpoint);
+
     let mut wrong_segments = manifest.segments().to_vec();
     wrong_segments[2].end_receipts_root = [99; 32];
     let wrong_manifest =
