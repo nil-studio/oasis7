@@ -408,6 +408,7 @@ class DependabotCoverageGuardTests(unittest.TestCase):
         **({
             '/crates/oasis7': 'retired umbrella crate removed from workspace members (#6152); pending physical deletion',
         } if (ROOT / 'crates/oasis7/Cargo.toml').is_file() else {}),
+        '/tools/oasis7-ci': 'zero-dependency standalone pure-std CI foundation workspace (#8985)',
         '/tools/wasm_build_suite/templates/minimal_module': 'zero-dependency minimal template',
         '/vendor/if-watch-3.2.2': 'vendored crate patched by root Cargo.toml',
         '/vendor/libp2p-quic-0.15.0': 'vendored crate patched by root Cargo.toml',
@@ -581,6 +582,57 @@ class DependabotCoverageGuardTests(unittest.TestCase):
             docker_dirs,
             updates.get('docker', []),
             self.EXCLUDED_DOCKER_DIRECTORIES,
+        )
+
+    def test_zero_dependency_cargo_exclusions_declare_zero_external_dependencies(self):
+        import tomllib
+
+        zero_dep_dirs = (
+            '/tools/oasis7-ci',
+            '/tools/wasm_build_suite/templates/minimal_module',
+        )
+        for rel_dir in zero_dep_dirs:
+            with self.subTest(directory=rel_dir):
+                self.assertIn(rel_dir, self.EXCLUDED_CARGO_DIRECTORIES)
+                manifest_path = ROOT / rel_dir.lstrip('/') / 'Cargo.toml'
+                self.assertTrue(manifest_path.is_file(), f'missing Cargo.toml for {rel_dir}')
+                manifest = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
+                guidance = (
+                    f'{rel_dir} is excluded from .github/dependabot.yml only while it remains '
+                    f'zero-dependency; add {rel_dir!r} to .github/dependabot.yml cargo directories '
+                    f'if external dependencies are introduced'
+                )
+                for section in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                    self.assertEqual(manifest.get(section) or {}, {}, f'{section} not empty: {guidance}')
+                ws_tbl = manifest.get('workspace')
+                if isinstance(ws_tbl, dict):
+                    self.assertEqual(ws_tbl.get('dependencies') or {}, {}, f'workspace.dependencies not empty: {guidance}')
+                target_tbl = manifest.get('target')
+                if isinstance(target_tbl, dict):
+                    for cfg_name, cfg_tbl in sorted(target_tbl.items()):
+                        if isinstance(cfg_tbl, dict):
+                            for section in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                                self.assertEqual(
+                                    cfg_tbl.get(section) or {},
+                                    {},
+                                    f'target.{cfg_name}.{section} not empty: {guidance}',
+                                )
+
+        lock_path = ROOT / 'tools/oasis7-ci/Cargo.lock'
+        self.assertTrue(lock_path.is_file(), 'missing tools/oasis7-ci/Cargo.lock')
+        lock_data = tomllib.loads(lock_path.read_text(encoding='utf-8'))
+        packages = lock_data.get('package')
+        self.assertIsInstance(packages, list)
+        self.assertEqual(
+            len(packages),
+            1,
+            'tools/oasis7-ci/Cargo.lock has external crate packages; add "/tools/oasis7-ci" to .github/dependabot.yml',
+        )
+        self.assertEqual(packages[0].get('name'), 'oasis7-ci')
+        self.assertEqual(
+            packages[0].get('dependencies') or [],
+            [],
+            'oasis7-ci declared dependencies in Cargo.lock; add "/tools/oasis7-ci" to .github/dependabot.yml',
         )
 
 
