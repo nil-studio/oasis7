@@ -25,7 +25,42 @@ pub struct CognitionScheduler {
     metrics: SchedulerExecutionMetrics,
 }
 
+/// The exact scheduler location removed by a terminal transition. The active
+/// index is in the original snapshot, before this batch's removals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // dark: #8600
+pub(crate) enum ExpiryWakeBucket {
+    InFlight,
+    Active(usize),
+    Backpressure,
+}
+
 impl CognitionScheduler {
+    /// Borrow the evidence a native deactivation would remove. Walk the
+    /// authoritative keys so the caller pays each attempted comparison.
+    #[allow(dead_code)] // dark: #8600, paid expiry writer follows this preparation.
+    pub(crate) fn read_expiry_wake<E>(
+        &self,
+        mut matches: impl FnMut(&str) -> Result<bool, E>,
+    ) -> Result<Option<(ExpiryWakeBucket, &SchedulerWakeV1)>, E> {
+        for (key, wake) in &self.in_flight {
+            if matches(key)? {
+                return Ok(Some((ExpiryWakeBucket::InFlight, wake)));
+            }
+        }
+        for (index, wake) in self.active.iter().enumerate() {
+            if matches(&wake.wake_id)? {
+                return Ok(Some((ExpiryWakeBucket::Active(index), wake)));
+            }
+        }
+        for (key, wake) in &self.backpressure {
+            if matches(key)? {
+                return Ok(Some((ExpiryWakeBucket::Backpressure, wake)));
+            }
+        }
+        Ok(None)
+    }
+
     pub fn try_new(policy: SchedulerPolicyV1, capacity: usize) -> Result<Self, SchedulerError> {
         policy.validate()?;
         if capacity == 0 {
