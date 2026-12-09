@@ -1,5 +1,10 @@
 //! Standalone `oasis7-ci` foundation package library and CLI command dispatcher.
 
+pub mod graph_reconcile;
+mod graph_reconcile_cli;
+pub mod graph_reconcile_model;
+mod graph_reconcile_paths;
+mod graph_reconcile_workspace;
 pub mod policy;
 pub mod policy_pins;
 pub mod r1_audit;
@@ -45,6 +50,8 @@ where
         "validate-config" => cmd_validate_config(&argv[2..]),
         "render-workflows" => cmd_render_workflows(&argv[2..]),
         "verify-workflows" => cmd_verify_workflows(&argv[2..]),
+        "check-graph" => graph_reconcile::cmd_check_graph(&argv[2..]),
+        "reconcile" => graph_reconcile::cmd_reconcile(&argv[2..]),
         "r1-audit" => cmd_r1_audit(&argv[2..]),
         "health" => tier2_health::cmd_health(&argv[2..]),
         "partition-tier2" => tier2_health::cmd_partition_tier2(&argv[2..]),
@@ -341,6 +348,8 @@ Usage:
   oasis7-ci validate-config [--policy <path>] [--json]
   oasis7-ci render-workflows [--policy <path>] --out-dir <dir>
   oasis7-ci verify-workflows [--check] [--policy <path>] [--workflows-dir <dir>]
+  oasis7-ci check-graph --workspace-manifest <path> [--legacy-capabilities <path>] [--json]
+  oasis7-ci reconcile --baseline-graph <policy_sha_toml> --candidate-workspace <manifest_path> [--candidate-legacy-capabilities <path>] [--json]
   oasis7-ci r1-audit [--repo-root <dir>] [--json]
   oasis7-ci partition-tier2 --input <tier2_suites.toml> [--candidate-preview] [--enforce-budget] [--json]
   oasis7-ci health --input <runs_telemetry.toml> [--json]"
