@@ -63,6 +63,8 @@ mod materials;
 pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_instance_prepare.rs"]
 mod module_instance_prepare;
+#[path = "paged_tick_module_instance_publication.rs"]
+mod module_instance_publication;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_selection.rs"]
