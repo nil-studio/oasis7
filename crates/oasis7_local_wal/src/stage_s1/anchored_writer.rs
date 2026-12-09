@@ -332,6 +332,42 @@ impl AnchoredWriter {
         }
         result
     }
+    /// Check the actual live endpoint before a Host attempts CAS admission.
+    /// The returned world and tick describe this writer; they do not authorize
+    /// a later append, which must perform its own durable fence check.
+    // dark: #8601
+    pub fn qualify_intent_endpoint(
+        &mut self,
+        fence: WalFence<'_>,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<([u8; 16], u64)> {
+        if self.poisoned {
+            return Err(invalid());
+        }
+        // The permit reads at most one 32-byte lease; the live check reads the
+        // fixed inventory and the exact active segment's header and guard.
+        work(4, 32 + INVENTORY_LEN as u64 + PREFIX_LEN)?;
+        let result = fence.run(|permit| {
+            let parent = self.directory.parent().ok_or_else(invalid)?;
+            permit.check(parent, self.scope.wire, None)?;
+            if permit
+                .maximum_epoch()
+                .is_some_and(|epoch| self.guard.epoch > epoch)
+            {
+                return Err(invalid());
+            }
+            self.check_live().inspect_err(|_| self.poisoned = true)?;
+            Ok((self.scope.wire, self.guard.tick))
+        });
+        if result
+            .as_ref()
+            .is_err_and(super::owned_lock::release_unknown)
+        {
+            self.poisoned = true;
+        }
+        result
+    }
+
     pub fn last_tick(&self) -> u64 {
         self.guard.tick
     }

@@ -1,0 +1,374 @@
+use super::*;
+use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use oasis7_proto::{
+    memory_budget::MemoryBudget,
+    orthogonal_intent::{BlobKind, BlobRef, IntentEnvelope, SCOPE_GAMEPLAY, world_wire_id},
+    viewer::GameplayActionRequest,
+};
+use oasis7_runtime::stage_s1::{
+    anchored_writer::WalScope, command_wal::WalFrame, dedup_table::DedupSlot64,
+    host_contract::DelegationLimits, sequencer::LocalFlockSequencer,
+};
+use oasis7_wasm_abi::CanonicalCborWorkV1;
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const ACTOR: [u8; 32] = [3; 32];
+const EPOCH: u32 = 2;
+
+struct Directory(PathBuf);
+impl Directory {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!(
+            "o7-stage-s1-intent-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        );
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+struct Fixture {
+    writer: AnchoredWriter,
+    lock: LocalFlockSequencer,
+    table: DedupTable,
+    memory: MemoryBudget,
+    world: [u8; 16],
+    key: ed25519_dalek::SigningKey,
+    directory: Directory,
+}
+impl Fixture {
+    fn new() -> Self {
+        let directory = Directory::new();
+        let lock = LocalFlockSequencer::acquire(&directory.0).unwrap();
+        let scope = WalScope::new("fixture-world", "fixture-genesis").unwrap();
+        let writer = AnchoredWriter::create_genesis(
+            &directory.0.join("wal"),
+            scope,
+            [0; 32],
+            WalFence::Local(&lock),
+        )
+        .unwrap();
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let table = DedupTable::new_paid(&memory).unwrap();
+        let world = world_wire_id("fixture-world", "fixture-genesis");
+        Self {
+            writer,
+            lock,
+            table,
+            memory,
+            world,
+            key: ed25519_dalek::SigningKey::from_bytes(&[9; 32]),
+            directory,
+        }
+    }
+
+    fn advance_watermark(&mut self, tick: u64) {
+        let receipt = [tick as u8; 32];
+        self.writer
+            .commit(
+                &WalFrame {
+                    tick,
+                    epoch: 1,
+                    payload: vec![tick as u8],
+                },
+                receipt,
+                WalFence::Local(&self.lock),
+            )
+            .unwrap();
+        // The fixture seeds only a durable watermark. The missing original
+        // receipt proof is deliberate and must always require history.
+        self.table
+            .prepare_publish_batch(
+                &[DedupSlot64 {
+                    last_seq: tick,
+                    session_epoch: EPOCH,
+                    outcome_code: 0,
+                    last_active_window: 0,
+                    actor_key_digest: actor_key_digest(self.world, ACTOR),
+                    receipt_hash: receipt,
+                }],
+                &self.memory,
+                &mut |_, _| Ok(()),
+            )
+            .unwrap()
+            .install();
+    }
+
+    fn authority(&self) -> SessionAuthorityView {
+        SessionAuthorityView {
+            active: true,
+            active_session_epoch: EPOCH,
+            next_registration_epoch: Some(EPOCH + 1),
+            next_revocation_nonce: Some(1),
+            session_pubkey: self.key.verifying_key().to_bytes(),
+            certificate_digest: [4; 32],
+            allowed_scope_mask: SCOPE_GAMEPLAY,
+            cumulative_quota_spend: 100,
+            max_quota_spend: 100,
+            current_tick: self.writer.last_tick(),
+        }
+    }
+
+    fn encoded(&self, world: [u8; 16], seq: u64, expiry: u64, target: &str) -> Vec<u8> {
+        let mut blob_refs = BlobRefList::default();
+        blob_refs
+            .push(BlobRef {
+                cid: [0xff; 32],
+                byte_len: 900,
+                kind: BlobKind::Blueprint,
+            })
+            .unwrap();
+        let mut request = IntentEnvelope {
+            world_id: world,
+            actor_id: ACTOR,
+            session_epoch: EPOCH,
+            client_seq: seq,
+            max_tick_expiry: expiry,
+            action: GameplayActionRequest {
+                action_id: "move".into(),
+                target_agent_id: target.into(),
+                actor_agent_id: None,
+                player_id: "player".into(),
+                public_key: None,
+                auth: None,
+            },
+            blob_refs,
+            signature: [0; 64],
+        };
+        request.sign(&self.key).unwrap();
+        request.encode().unwrap()
+    }
+
+    fn admit<'owner, 'wire>(
+        &'owner mut self,
+        intent: VerifiedIntent<'wire>,
+        authority: SessionAuthorityView,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<ClassifiedIntent<'owner, 'wire>, HostAdmissionError> {
+        classify_current_intent(
+            &mut self.writer,
+            &self.table,
+            WalFence::Local(&self.lock),
+            intent,
+            authority,
+            ctx,
+        )
+    }
+}
+
+fn intent(
+    world: [u8; 16],
+    seq: u64,
+    expiry: u64,
+    authority: SessionAuthorityView,
+    signed_bytes: &[u8],
+) -> VerifiedIntent<'_> {
+    VerifiedIntent {
+        world_wire_id: world,
+        actor_pubkey: ACTOR,
+        session_epoch: EPOCH,
+        client_seq: seq,
+        max_tick_expiry: expiry,
+        signed_bytes,
+        delegation: DelegationLimits {
+            session_pubkey: authority.session_pubkey,
+            certificate_digest: authority.certificate_digest,
+            allowed_scope_mask: authority.allowed_scope_mask,
+            max_quota_spend: authority.max_quota_spend,
+        },
+    }
+}
+
+fn quota() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    }
+}
+fn work(bytes_remaining: u64) -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 100_000,
+        bytes_remaining,
+        max_depth: 64,
+        max_map_keys: 64,
+        max_key_bytes: 512,
+    }
+}
+
+#[test]
+fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
+    let mut host = Fixture::new();
+    for tick in 1..=40 {
+        host.advance_watermark(tick);
+    }
+    let world = host.world;
+    let authority = host.authority();
+    let memory = host.memory.clone();
+    let baseline = memory.used();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(1 << 20), 1000, || false).unwrap();
+
+    let signed = host.encoded(world, 41, 40, "expired");
+    let expired = host
+        .admit(
+            intent(world, 41, 40, authority, &signed),
+            authority,
+            &mut ctx,
+        )
+        .unwrap();
+    assert!(matches!(
+        expired.path(),
+        IntentPath::Expired { commit_tick: 41 }
+    ));
+    assert_eq!(expired.original().signed_bytes, signed);
+    assert!(expired.fresh_blob_refs().is_none());
+    drop(expired);
+    // Preparing a tombstone does not install it or advance the watermark.
+    let signed = host.encoded(world, 42, 42, "gap");
+    assert!(matches!(
+        host.admit(
+            intent(world, 42, 42, authority, &signed),
+            authority,
+            &mut ctx
+        ),
+        Err(HostAdmissionError::Sequence(
+            SequenceDecision::GapDetected { expected: 41 }
+        ))
+    ));
+    for seq in [39, 40] {
+        let signed = host.encoded(world, seq, 40, "different signed original");
+        let historical = host
+            .admit(
+                intent(world, seq, 40, authority, &signed),
+                authority,
+                &mut ctx,
+            )
+            .unwrap();
+        assert!(matches!(historical.path(), IntentPath::HistoryRequired));
+        assert_eq!(historical.original().signed_bytes, signed);
+        assert!(historical.fresh_blob_refs().is_none());
+    }
+    assert_eq!(host.writer.last_tick(), 40);
+    assert_eq!(host.table.slots()[0].last_seq, 40);
+    // The fixture's real durable transition is separate from classification.
+    host.advance_watermark(41);
+    let authority = host.authority();
+    let signed = host.encoded(world, 42, 42, "fresh at inclusive deadline");
+    let fresh = host
+        .admit(
+            intent(world, 42, 42, authority, &signed),
+            authority,
+            &mut ctx,
+        )
+        .unwrap();
+    assert_eq!(
+        fresh
+            .fresh_blob_refs()
+            .unwrap()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [BlobRef {
+            cid: [0xff; 32],
+            byte_len: 900,
+            kind: BlobKind::Blueprint
+        }]
+    );
+    let (writer, table, original, path) = fresh.into_inputs();
+    assert_eq!(writer.last_tick(), 41);
+    assert_eq!(table.slots()[0].last_seq, 41);
+    assert_eq!(original.signed_bytes, signed);
+    assert!(matches!(path, IntentPath::Fresh { commit_tick: 42 }));
+    drop(ctx);
+    assert_eq!(memory.used(), baseline);
+}
+
+#[test]
+fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
+    let mut host = Fixture::new();
+    host.advance_watermark(1);
+    let authority = host.authority();
+    let world = host.world;
+    let memory = host.memory.clone();
+    let baseline = memory.used();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    let signed = host.encoded(world, 1, 1, "watermarked");
+    let stale_authority = SessionAuthorityView {
+        current_tick: 0,
+        ..authority
+    };
+    assert!(matches!(
+        host.admit(
+            intent(world, 1, 1, authority, &signed),
+            stale_authority,
+            &mut ctx
+        ),
+        Err(HostAdmissionError::RecoveryRequired)
+    ));
+    let foreign_world = world_wire_id("not-this-writer", "fixture-genesis");
+    let other = host.encoded(foreign_world, 1, 1, "wrong world");
+    assert!(matches!(
+        host.admit(
+            intent(foreign_world, 1, 1, authority, &other),
+            authority,
+            &mut ctx
+        ),
+        Err(HostAdmissionError::Invalid(_))
+    ));
+    let mut forged = signed.clone();
+    *forged.last_mut().unwrap() ^= 1;
+    assert!(matches!(
+        host.admit(intent(world, 1, 1, authority, &forged), authority, &mut ctx),
+        Err(HostAdmissionError::Unauthorized(_))
+    ));
+    assert!(!ctx.is_poisoned());
+    let foreign = LocalFlockSequencer::acquire(&host.directory.0.join("foreign")).unwrap();
+    assert!(matches!(
+        classify_current_intent(
+            &mut host.writer,
+            &host.table,
+            WalFence::Local(&foreign),
+            intent(world, 1, 1, authority, &signed),
+            authority,
+            &mut ctx,
+        ),
+        Err(HostAdmissionError::Persistence(_))
+    ));
+    assert!(ctx.is_poisoned());
+    drop(ctx);
+
+    let foreign_memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut ctx =
+        ControlPageContext::new(&foreign_memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    assert!(matches!(
+        host.admit(intent(world, 1, 1, authority, &signed), authority, &mut ctx),
+        Err(HostAdmissionError::Persistence(_))
+    ));
+    assert!(ctx.is_poisoned());
+    drop(ctx);
+
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(543), 1000, || false).unwrap();
+    assert!(matches!(
+        host.admit(intent(world, 1, 1, authority, &signed), authority, &mut ctx),
+        Err(HostAdmissionError::Persistence(_))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(host.writer.last_tick(), 1);
+    assert_eq!(host.table.slots()[0].last_seq, 1);
+    drop(ctx);
+    assert_eq!(memory.used(), baseline);
+}
