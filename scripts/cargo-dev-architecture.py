@@ -1371,6 +1371,7 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                     results.append(dict(scope, status='inspection_error', reason=str(error), command=command))
     results.extend(inspect_source_rules(root, config))
     results.extend(inspect_runtime_seed_rule(root))
+    results.extend(inspect_l0_feature_unification_rule(root, host, packages))
     return {'evidence': evidence, 'timings': timings, 'commands': commands, 'results': results}
 
 
@@ -1608,6 +1609,133 @@ def inspect_runtime_seed_rule(root):
             if candidate.is_file():
                 yield path, candidate.read_text(encoding='utf-8')
     return inspect_runtime_seed_references(sources(), _load_rust_tokenizer(root))
+
+
+L0_FEATURE_FLOOR_REQUIRED_MEMBERS = (
+    'oasis7_proto',
+    'oasis7_world_state',
+    'oasis7_client_api',
+    'oasis7_launcher_backend',
+)
+L0_FEATURE_FLOOR_ROOTS = (
+    ('oasis7_world_state', ['-p', 'oasis7_world_state']),
+    ('oasis7_client_api --no-default-features', ['-p', 'oasis7_client_api', '--no-default-features']),
+    ('oasis7_launcher_backend', ['-p', 'oasis7_launcher_backend']),
+)
+L0_WASM_FORBIDDEN_CRATES = frozenset({
+    'getrandom',
+    'libc',
+    'tracing',
+    'tokio',
+    'reqwest',
+    'wasmtime',
+})
+
+
+def _parse_cargo_tree_features(output):
+    """Parse `cargo tree --prefix none -f "{p}|{f}"` output into {pkg_spec: {feature_tuple, ...}}."""
+    resolved = {}
+    for raw in output.splitlines():
+        line = raw.strip()
+        if line.endswith(' (*)'):
+            line = line[:-4].strip()
+        if '|' not in line:
+            continue
+        pkg, feats = line.rsplit('|', 1)
+        pkg = pkg.replace(' (proc-macro)', '').strip()
+        if not pkg:
+            continue
+        fset = tuple(sorted(f.strip() for f in feats.split(',') if f.strip()))
+        resolved.setdefault(pkg, set()).add(fset)
+    return resolved
+
+
+def evaluate_l0_feature_unification(proto_closures, root_maps, wasm_closure):
+    """Verify L0 oasis7_proto transitive deps keep identical feature sets across representative roots and stay WASM-clean."""
+    context = {
+        'rule': 'l0-third-party-feature-unification-floor',
+        'view': 'source_rule',
+        'level': 'error',
+        'upstream': 'doc/engineering/rust-governance/rust-engineering-contracts.design.md#third-party-feature-unification-floor',
+    }
+    findings = []
+    baseline_name = L0_FEATURE_FLOOR_ROOTS[0][0]
+    for edge_kind in ('normal', 'build'):
+        closure = set(proto_closures.get(edge_kind, ()))
+        by_root = root_maps.get(edge_kind, {})
+        baseline = by_root.get(baseline_name, {})
+        for root_name, _ in L0_FEATURE_FLOOR_ROOTS[1:]:
+            observed = by_root.get(root_name, {})
+            for pkg in sorted(closure):
+                if pkg in baseline and pkg in observed and baseline[pkg] != observed[pkg]:
+                    findings.append(dict(
+                        context,
+                        status='violation',
+                        edge_kind=edge_kind,
+                        root_variant=root_name,
+                        package=pkg,
+                        baseline_features=[list(f) for f in sorted(baseline[pkg])],
+                        observed_features=[list(f) for f in sorted(observed[pkg])],
+                        reason=(
+                            f'L0 {edge_kind} transitive dependency `{pkg}` resolved to different feature sets '
+                            f'between `{baseline_name}` and `{root_name}`'
+                        ),
+                    ))
+    for pkg in sorted(wasm_closure):
+        crate_name = pkg.split(' ', 1)[0]
+        if crate_name in L0_WASM_FORBIDDEN_CRATES:
+            findings.append(dict(
+                context,
+                status='violation',
+                edge_kind='wasm32-normal',
+                package=pkg,
+                reason=f'forbidden native/heavy crate `{crate_name}` leaked into oasis7_proto wasm32-unknown-unknown closure',
+            ))
+    if findings:
+        return findings
+    return [dict(
+        context,
+        status='pass',
+        checked_normal_crates=len(proto_closures.get('normal', ())),
+        checked_build_crates=len(proto_closures.get('build', ())),
+        checked_roots=len(L0_FEATURE_FLOOR_ROOTS),
+    )]
+
+
+def inspect_l0_feature_unification_rule(root, host, members=None):
+    """Run real Cargo tree resolution across representative roots to guard L0 third-party feature floors (#8828)."""
+    if members is not None:
+        member_names = {pkg['name'] for pkg in (members.values() if isinstance(members, dict) else members)}
+        if any(name not in member_names for name in L0_FEATURE_FLOOR_REQUIRED_MEMBERS):
+            return []
+    context = {
+        'rule': 'l0-third-party-feature-unification-floor',
+        'view': 'source_rule',
+        'level': 'error',
+        'upstream': 'doc/engineering/rust-governance/rust-engineering-contracts.design.md#third-party-feature-unification-floor',
+    }
+    def query(extra_args, edges, target):
+        command = [
+            'cargo', 'tree', '--locked', '--offline',
+            '--target', target, '-e', edges,
+            '--prefix', 'none', '-f', '{p}|{f}',
+            *extra_args,
+        ]
+        return _parse_cargo_tree_features(run(root, command))
+
+    try:
+        proto_closures = {}
+        root_maps = {}
+        for edge_kind in ('normal', 'build'):
+            proto_closures[edge_kind] = set(query(['-p', 'oasis7_proto'], edge_kind, host))
+            root_maps[edge_kind] = {
+                name: query(args, edge_kind, host)
+                for name, args in L0_FEATURE_FLOOR_ROOTS
+            }
+        wasm_closure = set(query(['-p', 'oasis7_proto'], 'normal', 'wasm32-unknown-unknown'))
+    except InspectionError as error:
+        return [dict(context, status='inspection_error', reason=str(error))]
+    return evaluate_l0_feature_unification(proto_closures, root_maps, wasm_closure)
 
 
 def inspect_source_rules(root, config):
