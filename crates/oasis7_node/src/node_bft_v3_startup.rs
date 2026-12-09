@@ -274,7 +274,10 @@ fn retain_replayed_completion(
     reconstructed: &mut Vec<crate::NodeCommittedActionBatch>,
     batch: crate::NodeCommittedActionBatch,
 ) -> Result<(), NodeError> {
-    if let Some(original) = cache.iter().find(|original| original.height == batch.height) {
+    if let Some(original) = cache
+        .iter()
+        .find(|original| original.height == batch.height)
+    {
         if original != &batch {
             return Err(error(
                 "wire-3 retained recovery completion differs from replay",
@@ -640,8 +643,7 @@ mod recovery_original_tests {
             action_root: "b".repeat(64),
             committed_at_unix_ms: 10,
             actions: vec![
-                crate::NodeConsensusAction::from_payload(height, "reader", vec![marker])
-                    .unwrap(),
+                crate::NodeConsensusAction::from_payload(height, "reader", vec![marker]).unwrap(),
             ],
         }
     }
