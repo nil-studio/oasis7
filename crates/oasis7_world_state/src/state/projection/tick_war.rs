@@ -1,6 +1,7 @@
 //! Serialize native declarations plus exact settled rows and reputation edits.
 use super::tick_material_replay::visit_sorted;
 use super::*;
+use crate::gameplay_state::WarParticipantOutcome;
 use crate::world::alliance_war_publication::WarConclusionFields;
 use serde::ser::SerializeMap;
 
