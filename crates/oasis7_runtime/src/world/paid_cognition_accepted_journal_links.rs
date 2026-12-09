@@ -85,7 +85,7 @@ where
     tx.contribute(|tx| {
         ctx.contribute(|ctx| {
             tx.validate_guard(guard, live)?;
-            request.original.raw.validate_transaction(tx)?;
+            request.original.raw().validate_transaction(tx)?;
             let parent = tx.parent_fence();
             let original = request.original;
             let expiry = request.expiry;
@@ -100,7 +100,7 @@ where
                     .is_some_and(|row| !in_pool(row, ctx))
                 || accepted.roots_id() != parent.parent_roots
                 || accepted.head_body_id() != parent.parent_commit
-                || !std::ptr::eq(&*original.scheduler, expiry.scheduler)
+                || !std::ptr::eq(original.scheduler(), expiry.scheduler)
                 || expiry.is_empty()
             {
                 return Err(PagedActionError::Invalid("Cognition expiry Journal source"));
@@ -108,7 +108,7 @@ where
             for edit in expiry.iter() {
                 ctx.charge_work(1, 0)?;
                 if !original
-                    .continuations
+                    .continuations()
                     .get(edit.index)
                     .is_some_and(|row| std::ptr::eq(row, edit.original))
                 {
