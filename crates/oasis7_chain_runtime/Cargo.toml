@@ -73,6 +73,7 @@ oasis7_executable_image = { path = "../oasis7_executable_image", optional = true
 oasis7_game_client = { path = "../oasis7_game_client" }
 zeroize = "1"
 libc = "0.2"
+oasis7_cas = { path = "../oasis7_cas" }
 oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
 oasis7_protected_bft = { version = "0.1.0", path = "../oasis7_protected_bft" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false }

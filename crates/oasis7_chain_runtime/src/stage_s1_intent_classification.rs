@@ -1,6 +1,9 @@
 //! Classify one authenticated original against the actual writer before CAS.
 use crate::stage_s1_intent_verification::verify_current_intent;
-use oasis7_proto::orthogonal_intent::BlobRefList;
+use oasis7_cas::verified_retention::{
+    AssetLease, MeteredAssetLeaseError, RetentionError, VerifiedAssetScope,
+};
+use oasis7_proto::{memory_budget::MemoryBudget, orthogonal_intent::BlobRefList};
 use oasis7_runtime::stage_s1::{
     anchored_writer::{AnchoredWriter, WalFence, WalScope},
     dedup_table::{DedupTable, SequenceDecision},
@@ -51,6 +54,21 @@ impl StageS1IntentOwner {
             watermarks,
             watermark_tick: 0,
         })
+    }
+
+    /// Use the same continuing Control run for signature, sequence, and the
+    /// optional Fresh CAS admission while borrowing the actual writer.
+    pub(crate) fn classify_intent_with_assets<'owner, 'wire, 'cas, C: FnMut() -> bool>(
+        &'owner mut self,
+        fence: WalFence<'_>,
+        intent: VerifiedIntent<'wire>,
+        authority: SessionAuthorityView,
+        scope: &'cas VerifiedAssetScope,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<AssetAdmittedIntent<'owner, 'wire, 'cas>, AssetAdmissionError> {
+        self.classify_current_intent(fence, intent, authority, ctx)
+            .map_err(AssetAdmissionError::Host)?
+            .lease_for_preparation(scope, ctx)
     }
 
     pub(crate) fn classify_current_intent<'owner, 'wire, C: FnMut() -> bool>(
@@ -155,6 +173,52 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         &self.original
     }
 
+    fn lease_for_preparation<'cas, C: FnMut() -> bool>(
+        self,
+        scope: &'cas VerifiedAssetScope,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<AssetAdmittedIntent<'owner, 'wire, 'cas>, AssetAdmissionError> {
+        let lease = match self.path {
+            IntentPath::Fresh { commit_tick } => {
+                let refs = self
+                    .fresh_blob_refs
+                    .as_ref()
+                    .ok_or(AssetAdmissionError::Source)?;
+                let budget = ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    ctx.charge_work(1, size_of::<MemoryBudget>() as u64)?;
+                    if !self.owner.watermarks.uses_paid_budget(ctx.memory_budget()) {
+                        return Err(AssetAdmissionError::Source);
+                    }
+                    Ok(ctx.memory_budget().clone())
+                })?;
+                let lease = scope
+                    .lease_assets_for_world_metered(
+                        refs,
+                        commit_tick,
+                        self.original.world_wire_id,
+                        &budget,
+                        |visits, bytes| ctx.charge_work(visits, bytes),
+                    )
+                    .map_err(|error| match error {
+                        MeteredAssetLeaseError::Work(error) => AssetAdmissionError::Control(error),
+                        MeteredAssetLeaseError::Retention(error) => {
+                            AssetAdmissionError::Retention(error)
+                        }
+                    })?;
+                // The physical owner check can outlast the preceding poll.
+                // A cancelled cut refunds the private lease before returning.
+                ctx.charge_work(0, 0)?;
+                Some(lease)
+            }
+            IntentPath::Expired { .. } | IntentPath::HistoryRequired => None,
+        };
+        Ok(AssetAdmittedIntent {
+            classified: self,
+            lease,
+        })
+    }
+
     pub(crate) fn into_inputs(
         self,
     ) -> (
@@ -163,6 +227,45 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         IntentPath,
     ) {
         (self.owner, self.original, self.path)
+    }
+}
+
+/// Keep the original writer exclusively borrowed beside its actual input lease
+/// until Stage S1 hands both owners into batch preparation.
+pub(crate) struct AssetAdmittedIntent<'owner, 'wire, 'cas> {
+    classified: ClassifiedIntent<'owner, 'wire>,
+    lease: Option<AssetLease<'cas>>,
+}
+
+impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
+    pub(crate) fn lease(&self) -> Option<&AssetLease<'cas>> {
+        self.lease.as_ref()
+    }
+
+    pub(crate) fn into_inputs(
+        self,
+    ) -> (
+        &'owner mut StageS1IntentOwner,
+        VerifiedIntent<'wire>,
+        IntentPath,
+        Option<AssetLease<'cas>>,
+    ) {
+        let (owner, original, path) = self.classified.into_inputs();
+        (owner, original, path, self.lease)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum AssetAdmissionError {
+    Host(HostAdmissionError),
+    Source,
+    Control(ControlPageError),
+    Retention(RetentionError),
+}
+
+impl From<ControlPageError> for AssetAdmissionError {
+    fn from(error: ControlPageError) -> Self {
+        Self::Control(error)
     }
 }
 
