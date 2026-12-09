@@ -152,9 +152,7 @@ impl Codec<'_> for SessionId {
 
     fn read(r: &mut Reader<'_>) -> Result<Self, InvalidMessage> {
         let len = u8::read(r)? as usize;
-        if len > 32 {
-            return Err(InvalidMessage::TrailingData("SessionID"));
-        }
+        Self::check_len(len)?;
 
         let Some(bytes) = r.take(len) else {
             return Err(InvalidMessage::MissingData("SessionID"));
@@ -167,6 +165,13 @@ impl Codec<'_> for SessionId {
 }
 
 impl SessionId {
+    fn check_len(len: usize) -> Result<(), InvalidMessage> {
+        if len > 32 {
+            return Err(InvalidMessage::TrailingData("SessionID"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn random(secure_random: &dyn SecureRandom) -> Result<Self, rand::GetRandomFailed> {
         let mut data = [0u8; 32];
         secure_random.fill(&mut data)?;
@@ -1119,19 +1124,338 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
 
         let mut checker = DuplicateExtensionChecker::new();
 
-        let len = usize::from(u16::read(r)?);
+        let len = read_client_hello_extension_list_len(r)?;
         let mut sub = r.sub(len)?;
 
         while sub.any_left() {
             let typ = out.read_one(&mut sub, |unknown| checker.check(unknown))?;
-
-            // PreSharedKey offer must come last
-            if typ == ExtensionType::PreSharedKey && sub.any_left() {
-                return Err(InvalidMessage::PreSharedKeyIsNotFinalExtension);
-            }
+            check_client_hello_psk_last(typ, sub.left())?;
         }
 
         Ok(out)
+    }
+}
+
+fn read_client_hello_extension_list_len(r: &mut Reader<'_>) -> Result<usize, InvalidMessage> {
+    Ok(usize::from(u16::read(r)?))
+}
+
+fn read_client_hello_extension_header(
+    r: &mut Reader<'_>,
+) -> Result<(ExtensionType, usize), InvalidMessage> {
+    let typ = ExtensionType::read(r)?;
+    Ok((typ, usize::from(u16::read(r)?)))
+}
+
+fn check_client_hello_psk_last(typ: ExtensionType, remaining: usize) -> Result<(), InvalidMessage> {
+    if typ == ExtensionType::PreSharedKey && remaining != 0 {
+        return Err(InvalidMessage::PreSharedKeyIsNotFinalExtension);
+    }
+    Ok(())
+}
+
+/// Number of bytes required for an exact bitmap over the extension type wire domain.
+pub const CLIENT_HELLO_EXTENSION_BITMAP_BYTES: usize = 8192;
+
+/// An incremental ClientHello extension list reader using caller-owned duplicate-check storage.
+///
+/// The caller supplies sequential fragments of the framed handshake body after the prefix.
+/// The caller validates every recognized extension body before asking for another extension.
+pub struct ClientHelloExtensionStream<'storage> {
+    seen: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+    wire_len: usize,
+    list_remaining: usize,
+    state: ExtensionStreamState,
+    header: [u8; 4],
+    header_bytes: usize,
+}
+
+enum ExtensionStreamState {
+    ListLength,
+    Header,
+    Body {
+        typ: ExtensionType,
+        len: usize,
+        emitted: usize,
+    },
+    AfterBody(ExtensionType),
+    End,
+    Failed(InvalidMessage),
+}
+
+/// A single result of reading the ClientHello extension stream.
+pub enum ClientHelloExtensionStep<'a> {
+    /// All supplied bytes were consumed; the field needs more bytes.
+    NeedMore,
+    /// One portion of a length-delimited extension body.
+    Body {
+        /// Extension type as encoded on the wire.
+        typ: u16,
+        /// The ordinary Rustls ClientHello parser recognizes the extension.
+        recognized: bool,
+        /// Declared length of the entire body.
+        body_len: usize,
+        /// Offset in the body of the yielded bytes.
+        offset: usize,
+        /// Borrowed body bytes from this fragment.
+        bytes: &'a [u8],
+        /// Available bytes for the next call, after processing this event.
+        rest: &'a [u8],
+    },
+    /// The entire list was read, including the check after its final extension.
+    End,
+}
+
+impl<'storage> ClientHelloExtensionStream<'storage> {
+    /// Starts a list with the exact number of handshake-body bytes remaining after its prefix.
+    ///
+    /// Clears the supplied bitmap. A body with no extension-list length is accepted as empty.
+    pub fn new(
+        wire_len: usize,
+        seen: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+    ) -> Self {
+        seen.fill(0);
+        Self {
+            seen,
+            wire_len,
+            list_remaining: 0,
+            state: if wire_len == 0 {
+                ExtensionStreamState::End
+            } else {
+                ExtensionStreamState::ListLength
+            },
+            header: [0; 4],
+            header_bytes: 0,
+        }
+    }
+
+    /// Advances to a body fragment or the end of the list.
+    ///
+    /// A body event may end exactly at a fragment boundary. Pass its `rest` in the
+    /// next call after validating those body bytes, including an empty `rest` at
+    /// the end of the handshake. The caller validates receipt of the complete
+    /// framed handshake before reporting its first parsing error to the peer.
+    /// A framing error is terminal and remains the result of later calls.
+    pub fn push<'a>(
+        &mut self,
+        input: &'a [u8],
+    ) -> Result<ClientHelloExtensionStep<'a>, InvalidMessage> {
+        if let ExtensionStreamState::Failed(error) = self.state {
+            return Err(error);
+        }
+        let result = self.advance(input);
+        if let Err(error) = result {
+            self.state = ExtensionStreamState::Failed(error);
+        }
+        result
+    }
+
+    fn advance<'a>(
+        &mut self,
+        mut input: &'a [u8],
+    ) -> Result<ClientHelloExtensionStep<'a>, InvalidMessage> {
+        use ExtensionStreamState::*;
+        if input.len() > self.wire_len {
+            return Err(InvalidMessage::TrailingData("ClientHelloPayload"));
+        }
+
+        loop {
+            match self.state {
+                ListLength => {
+                    if !self.fill_header(&mut input, 2) {
+                        if self.wire_len == 0 {
+                            return Err(InvalidMessage::MissingData("u16"));
+                        }
+                        return Ok(ClientHelloExtensionStep::NeedMore);
+                    }
+                    let len =
+                        read_client_hello_extension_list_len(&mut Reader::init(&self.header[..2]))?;
+                    self.list_remaining = checked_hello_list_len(len, self.wire_len)?;
+                    self.state = Header;
+                }
+                Header if self.list_remaining == 0 => self.state = End,
+                Header => {
+                    let width = self.list_remaining.min(self.header.len());
+                    if !self.fill_header(&mut input, width) {
+                        return Ok(ClientHelloExtensionStep::NeedMore);
+                    }
+                    let (typ, len) = read_client_hello_extension_header(&mut Reader::init(
+                        &self.header[..width],
+                    ))?;
+                    self.list_remaining -= width;
+                    checked_hello_list_len(len, self.list_remaining)?;
+                    self.check_duplicate(typ)?;
+                    self.state = Body {
+                        typ,
+                        len,
+                        emitted: 0,
+                    };
+                }
+                Body { typ, len, emitted } => {
+                    let count = (len - emitted).min(input.len());
+                    if count == 0 && emitted < len {
+                        return Ok(ClientHelloExtensionStep::NeedMore);
+                    }
+                    let (bytes, rest) = input.split_at(count);
+                    self.list_remaining -= count;
+                    self.wire_len -= count;
+                    let end = emitted + count;
+                    self.state = if end == len {
+                        AfterBody(typ)
+                    } else {
+                        Body {
+                            typ,
+                            len,
+                            emitted: end,
+                        }
+                    };
+                    return Ok(ClientHelloExtensionStep::Body {
+                        typ: u16::from(typ),
+                        recognized: ClientExtensions::ALL_EXTENSIONS.contains(&typ),
+                        body_len: len,
+                        offset: emitted,
+                        bytes,
+                        rest,
+                    });
+                }
+                AfterBody(typ) => {
+                    // A body-specific error precedes PSK-last, just as in the ordinary codec.
+                    check_client_hello_psk_last(typ, self.list_remaining)?;
+                    self.state = Header;
+                }
+                End => {
+                    if self.wire_len != 0 {
+                        return Err(InvalidMessage::TrailingData("ClientHelloPayload"));
+                    }
+                    return Ok(ClientHelloExtensionStep::End);
+                }
+                Failed(error) => return Err(error),
+            }
+        }
+    }
+
+    fn fill_header(&mut self, input: &mut &[u8], width: usize) -> bool {
+        let count = copy_hello_prefix(&mut self.header[self.header_bytes..width], input);
+        self.wire_len -= count;
+        self.header_bytes += count;
+        if self.header_bytes == width {
+            self.header_bytes = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn check_duplicate(&mut self, typ: ExtensionType) -> Result<(), InvalidMessage> {
+        let id = u16::from(typ);
+        let byte = &mut self.seen[usize::from(id / 8)];
+        let bit = 1 << (id % 8);
+        if *byte & bit != 0 {
+            return Err(InvalidMessage::DuplicateExtension(id));
+        }
+        *byte |= bit;
+        Ok(())
+    }
+}
+
+/// Streaming validator for ClientHello extensions whose values reduce to flags.
+pub struct ClientHelloFlagExtension {
+    typ: ExtensionType,
+    declared: usize,
+    received: Option<usize>,
+    // Both version and mode lists start with a one-byte length.
+    encoded: [u8; 256],
+}
+
+/// Decoded values of the supported flag extensions.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClientHelloExtensionFlags {
+    /// Versions relevant to this Rustls server.
+    SupportedVersions {
+        /// The client offered TLS 1.2.
+        tls12: bool,
+        /// The client offered TLS 1.3.
+        tls13: bool,
+    },
+    /// Proposed pre-shared key exchange modes.
+    PskKeyExchangeModes {
+        /// The client offered PSK without an ephemeral key exchange.
+        psk: bool,
+        /// The client offered PSK with an ephemeral key exchange.
+        psk_dhe: bool,
+    },
+    /// The client offered early data.
+    EarlyData,
+}
+
+impl ClientHelloFlagExtension {
+    /// Starts validating a supported flag extension from an extension-stream body event.
+    /// An unhandled extension still requires its own body validator when recognized by Rustls.
+    pub fn new(typ: u16, body_len: usize) -> Option<Self> {
+        let typ = ExtensionType::from(typ);
+        match typ {
+            ExtensionType::SupportedVersions
+            | ExtensionType::PSKKeyExchangeModes
+            | ExtensionType::EarlyData => Some(Self {
+                typ,
+                declared: body_len,
+                received: Some(0),
+                encoded: [0; 256],
+            }),
+            _ => None,
+        }
+    }
+
+    /// Accepts the next bytes of this extension body, retaining only its codec's maximum prefix.
+    /// Any rejected length is terminal.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), InvalidMessage> {
+        let invalid = InvalidMessage::TrailingData("ClientExtensions");
+        let received = self.received.ok_or(invalid)?;
+        if bytes.len() > self.declared - received {
+            self.received = None;
+            return Err(invalid);
+        }
+        let start = received.min(self.encoded.len());
+        let count = (self.encoded.len() - start).min(bytes.len());
+        self.encoded[start..start + count].copy_from_slice(&bytes[..count]);
+        self.received = Some(received + bytes.len());
+        Ok(())
+    }
+
+    /// Validates the complete body with the ordinary Rustls field codec.
+    pub fn finish(self) -> Result<ClientHelloExtensionFlags, InvalidMessage> {
+        let received = self
+            .received
+            .ok_or(InvalidMessage::TrailingData("ClientExtensions"))?;
+        if received != self.declared {
+            return Err(InvalidMessage::MessageTooShort);
+        }
+        let mut reader = Reader::init(&self.encoded[..received.min(self.encoded.len())]);
+        let value = match self.typ {
+            ExtensionType::SupportedVersions => {
+                let versions = SupportedProtocolVersions::read(&mut reader)?;
+                ClientHelloExtensionFlags::SupportedVersions {
+                    tls12: versions.tls12,
+                    tls13: versions.tls13,
+                }
+            }
+            ExtensionType::PSKKeyExchangeModes => {
+                let modes = PskKeyExchangeModes::read(&mut reader)?;
+                ClientHelloExtensionFlags::PskKeyExchangeModes {
+                    psk: modes.psk,
+                    psk_dhe: modes.psk_dhe,
+                }
+            }
+            _ => {
+                <()>::read(&mut reader)?;
+                ClientHelloExtensionFlags::EarlyData
+            }
+        };
+        reader.expect_empty("ClientExtensions")?;
+        if received > self.encoded.len() {
+            return Err(InvalidMessage::TrailingData("ClientExtensions"));
+        }
+        Ok(value)
     }
 }
 
@@ -1401,13 +1725,20 @@ impl Codec<'_> for ClientHelloPayload {
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, InvalidMessage> {
+        let mut prefix = ClientHelloPrefixDecoder::new(r.left());
+        let mut offers = AllClientHelloOffers::default();
+        let remaining = prefix
+            .push(r.rest(), &mut offers)?
+            .ok_or_else(|| prefix.incomplete_error())?;
+        let legacy = prefix.legacy_fields()?;
+        let mut r = Reader::init(remaining);
         let ret = Self {
-            client_version: ProtocolVersion::read(r)?,
-            random: Random::read(r)?,
-            session_id: SessionId::read(r)?,
-            cipher_suites: Vec::read(r)?,
-            compression_methods: Vec::read(r)?,
-            extensions: Box::new(ClientExtensions::read(r)?.into_owned()),
+            client_version: legacy.version,
+            random: legacy.random,
+            session_id: legacy.session_id,
+            cipher_suites: offers.ciphers,
+            compression_methods: offers.compressions,
+            extensions: Box::new(ClientExtensions::read(&mut r)?.into_owned()),
         };
 
         match r.any_left() {
@@ -1442,6 +1773,341 @@ impl TlsListElement for Compression {
     const SIZE_LEN: ListLength = ListLength::NonZeroU8 {
         empty_error: InvalidMessage::IllegalEmptyList("Compressions"),
     };
+}
+
+/// Offsets of the session id length and the bytes preceding the offer lists.
+const CLIENT_HELLO_SESSION_ID_LEN_OFFSET: usize = 2 + 32;
+const CLIENT_HELLO_LEGACY_START_BYTES: usize = CLIENT_HELLO_SESSION_ID_LEN_OFFSET + 1;
+
+struct ClientHelloLegacyFields {
+    version: ProtocolVersion,
+    random: Random,
+    session_id: SessionId,
+}
+
+impl ClientHelloLegacyFields {
+    fn read(encoded: &[u8]) -> Result<Self, InvalidMessage> {
+        let mut reader = Reader::init(encoded);
+        Ok(Self {
+            version: ProtocolVersion::read(&mut reader)?,
+            random: Random::read(&mut reader)?,
+            session_id: SessionId::read(&mut reader)?,
+        })
+    }
+}
+
+trait ClientHelloOfferSink {
+    fn cipher(&mut self, suite: CipherSuite);
+    fn compression(&mut self, compression: Compression);
+}
+
+#[derive(Default)]
+struct AllClientHelloOffers {
+    ciphers: Vec<CipherSuite>,
+    compressions: Vec<Compression>,
+}
+
+impl ClientHelloOfferSink for AllClientHelloOffers {
+    fn cipher(&mut self, suite: CipherSuite) {
+        self.ciphers.push(suite);
+    }
+
+    fn compression(&mut self, compression: Compression) {
+        self.compressions.push(compression);
+    }
+}
+
+struct ClientHelloPrefixDecoder {
+    state: ClientHelloPrefixState,
+    remaining_body: usize,
+    legacy: [u8; CLIENT_HELLO_LEGACY_START_BYTES + 32],
+}
+
+enum ClientHelloPrefixState {
+    Legacy(usize),
+    CipherLength(Option<u8>),
+    Ciphers { remaining: usize, first: Option<u8> },
+    CompressionLength,
+    Compressions(usize),
+    Extensions,
+}
+
+impl ClientHelloPrefixDecoder {
+    fn new(body_len: usize) -> Self {
+        Self {
+            state: ClientHelloPrefixState::Legacy(0),
+            remaining_body: body_len,
+            legacy: [0; CLIENT_HELLO_LEGACY_START_BYTES + 32],
+        }
+    }
+
+    fn push<'a>(
+        &mut self,
+        mut input: &'a [u8],
+        offers: &mut impl ClientHelloOfferSink,
+    ) -> Result<Option<&'a [u8]>, InvalidMessage> {
+        use ClientHelloPrefixState::*;
+        let outside_chunk = self
+            .remaining_body
+            .checked_sub(input.len())
+            .ok_or(InvalidMessage::TrailingData("ClientHelloPayload"))?;
+
+        loop {
+            match self.state {
+                Legacy(mut filled) => {
+                    if filled < CLIENT_HELLO_LEGACY_START_BYTES {
+                        filled += copy_hello_prefix(
+                            &mut self.legacy[filled..CLIENT_HELLO_LEGACY_START_BYTES],
+                            &mut input,
+                        );
+                        if filled < CLIENT_HELLO_LEGACY_START_BYTES {
+                            self.state = Legacy(filled);
+                            break;
+                        }
+                    }
+                    let session_len = usize::from(self.legacy[CLIENT_HELLO_SESSION_ID_LEN_OFFSET]);
+                    SessionId::check_len(session_len)?;
+                    let end = CLIENT_HELLO_LEGACY_START_BYTES + session_len;
+                    filled += copy_hello_prefix(&mut self.legacy[filled..end], &mut input);
+                    if filled < end {
+                        self.state = Legacy(filled);
+                        break;
+                    }
+                    self.state = CipherLength(None);
+                }
+                CipherLength(first) => {
+                    let first = match first.or_else(|| take_hello_octet(&mut input)) {
+                        Some(first) => first,
+                        None => break,
+                    };
+                    let Some(second) = take_hello_octet(&mut input) else {
+                        self.state = CipherLength(Some(first));
+                        break;
+                    };
+                    let length = CipherSuite::SIZE_LEN.read(&mut Reader::init(&[first, second]))?;
+                    self.state = Ciphers {
+                        remaining: checked_hello_list_len(length, outside_chunk + input.len())?,
+                        first: None,
+                    };
+                }
+                Ciphers {
+                    remaining,
+                    mut first,
+                } => {
+                    let (chunk, rest) = input.split_at(remaining.min(input.len()));
+                    input = rest;
+                    for &octet in chunk {
+                        if let Some(first) = first.take() {
+                            offers.cipher(CipherSuite::from(u16::from_be_bytes([first, octet])));
+                        } else {
+                            first = Some(octet);
+                        }
+                    }
+                    let remaining = remaining - chunk.len();
+                    if remaining != 0 {
+                        self.state = Ciphers { remaining, first };
+                        break;
+                    }
+                    if let Some(octet) = first {
+                        CipherSuite::read_bytes(&[octet])?;
+                    }
+                    self.state = CompressionLength;
+                }
+                CompressionLength => {
+                    let Some(length) = take_hello_octet(&mut input) else {
+                        break;
+                    };
+                    let length = Compression::SIZE_LEN.read(&mut Reader::init(&[length]))?;
+                    self.state =
+                        Compressions(checked_hello_list_len(length, outside_chunk + input.len())?);
+                }
+                Compressions(remaining) => {
+                    let (chunk, rest) = input.split_at(remaining.min(input.len()));
+                    input = rest;
+                    for &octet in chunk {
+                        offers.compression(Compression::from(octet));
+                    }
+                    let remaining = remaining - chunk.len();
+                    if remaining != 0 {
+                        self.state = Compressions(remaining);
+                        break;
+                    }
+                    self.state = Extensions;
+                }
+                Extensions => {
+                    self.remaining_body = outside_chunk;
+                    return Ok(Some(input));
+                }
+            }
+        }
+        self.remaining_body = outside_chunk;
+        Ok(None)
+    }
+
+    fn legacy_fields(&self) -> Result<ClientHelloLegacyFields, InvalidMessage> {
+        ClientHelloLegacyFields::read(&self.legacy)
+    }
+
+    fn incomplete_error(&self) -> InvalidMessage {
+        use ClientHelloPrefixState::*;
+        match self.state {
+            Legacy(filled) => ClientHelloLegacyFields::read(&self.legacy[..filled])
+                .err()
+                .unwrap_or(InvalidMessage::MessageTooShort),
+            CipherLength(_) => InvalidMessage::MissingData("u16"),
+            CompressionLength => InvalidMessage::MissingData("u8"),
+            Ciphers { .. } | Compressions(_) | Extensions => InvalidMessage::MessageTooShort,
+        }
+    }
+}
+
+fn copy_hello_prefix(destination: &mut [u8], input: &mut &[u8]) -> usize {
+    let count = destination.len().min(input.len());
+    let (prefix, rest) = input.split_at(count);
+    destination[..count].copy_from_slice(prefix);
+    *input = rest;
+    count
+}
+
+fn take_hello_octet(input: &mut &[u8]) -> Option<u8> {
+    let (&octet, rest) = input.split_first()?;
+    *input = rest;
+    Some(octet)
+}
+
+fn checked_hello_list_len(length: usize, available_body: usize) -> Result<usize, InvalidMessage> {
+    if length > available_body {
+        return Err(InvalidMessage::MessageTooShort);
+    }
+    Ok(length)
+}
+
+#[cfg(feature = "ring")]
+#[derive(Default)]
+struct RingClientHelloOffers {
+    first_suite_offers: [u16; crate::crypto::ring::ALL_CIPHER_SUITES.len()],
+    cipher_count: u16,
+    compression_count: u8,
+    has_null_compression: bool,
+}
+
+#[cfg(feature = "ring")]
+impl ClientHelloOfferSink for RingClientHelloOffers {
+    fn cipher(&mut self, suite: CipherSuite) {
+        self.cipher_count += 1;
+        if let Some(position) = ring_tls13_suite_position(suite)
+            .filter(|position| self.first_suite_offers[*position] == 0)
+        {
+            self.first_suite_offers[position] = self.cipher_count;
+        }
+    }
+
+    fn compression(&mut self, compression: Compression) {
+        self.compression_count += 1;
+        self.has_null_compression |= compression == Compression::Null;
+    }
+}
+
+#[cfg(feature = "ring")]
+fn ring_tls13_suite_position(offered: CipherSuite) -> Option<usize> {
+    crate::crypto::ring::ALL_CIPHER_SUITES
+        .iter()
+        .position(|suite| {
+            suite.version().version == ProtocolVersion::TLSv1_3 && suite.suite() == offered
+        })
+}
+
+/// Incrementally decodes the prefix of a framed ClientHello for the stock Ring TLS 1.3 profile.
+///
+/// The decoder retains the fixed legacy fields and the first position of each supported
+/// Ring TLS 1.3 offer. The extensions and handshake policy are handled by the caller.
+#[cfg(feature = "ring")]
+pub struct RingClientHelloPrefix {
+    decoder: Result<ClientHelloPrefixDecoder, InvalidMessage>,
+    offers: RingClientHelloOffers,
+}
+
+#[cfg(feature = "ring")]
+impl RingClientHelloPrefix {
+    /// Creates a decoder for the body length declared by the handshake framer.
+    pub fn new(body_len: u16) -> Self {
+        Self {
+            decoder: Ok(ClientHelloPrefixDecoder::new(usize::from(body_len))),
+            offers: RingClientHelloOffers::default(),
+        }
+    }
+
+    /// Consumes the next body fragment and returns the bytes starting at the extensions.
+    ///
+    /// A result of `None` means the prefix needs more fragments. A result of `Some` ends
+    /// prefix decoding; call [`Self::finish`] and pass the returned slice to the extension parser.
+    /// A decoding error is terminal and is returned by later calls.
+    pub fn push<'a>(&mut self, input: &'a [u8]) -> Result<Option<&'a [u8]>, InvalidMessage> {
+        let result = self
+            .decoder
+            .as_mut()
+            .map_err(|error| *error)?
+            .push(input, &mut self.offers);
+        if let Err(error) = result {
+            self.decoder = Err(error);
+        }
+        result
+    }
+
+    /// Returns the prefix fields or the error from an invalid or incomplete prefix.
+    pub fn finish(self) -> Result<RingClientHelloPrefixFields, InvalidMessage> {
+        let decoder = self.decoder?;
+        match decoder.state {
+            ClientHelloPrefixState::Extensions => Ok(RingClientHelloPrefixFields {
+                legacy: decoder.legacy_fields()?,
+                offers: self.offers,
+            }),
+            _ => Err(decoder.incomplete_error()),
+        }
+    }
+}
+
+/// Legacy fields and compact offers from a ClientHello for the stock Ring TLS 1.3 profile.
+#[cfg(feature = "ring")]
+pub struct RingClientHelloPrefixFields {
+    legacy: ClientHelloLegacyFields,
+    offers: RingClientHelloOffers,
+}
+
+#[cfg(feature = "ring")]
+impl RingClientHelloPrefixFields {
+    /// The legacy version field from the handshake body.
+    pub fn legacy_version(&self) -> ProtocolVersion {
+        self.legacy.version
+    }
+
+    /// The 32-byte ClientHello random from the wire.
+    pub fn random(&self) -> &[u8; 32] {
+        &self.legacy.random.0
+    }
+
+    /// The full legacy session ID, including the valid empty case.
+    pub fn legacy_session_id(&self) -> &[u8] {
+        self.legacy.session_id.as_ref()
+    }
+
+    /// The zero-based position of a supported suite's first offer in the original list.
+    pub fn first_suite_offer(&self, suite: CipherSuite) -> Option<usize> {
+        let position = ring_tls13_suite_position(suite)?;
+        self.offers.first_suite_offers[position]
+            .checked_sub(1)
+            .map(usize::from)
+    }
+
+    /// The advertised number of compression methods, including unknown values.
+    pub fn compression_count(&self) -> u8 {
+        self.offers.compression_count
+    }
+
+    /// Whether the client offered the null compression method.
+    pub fn offers_null_compression(&self) -> bool {
+        self.offers.has_null_compression
+    }
 }
 
 /// draft-ietf-tls-esni-17: `ExtensionType OuterExtensions<2..254>;`
@@ -1845,7 +2511,7 @@ impl<'a> CertificatePayloadTls13<'a> {
                         .chain(iter::repeat(None)),
                 )
                 .map(|(cert, ocsp)| {
-                    let mut e = CertificateEntry::new(cert.clone());
+                    let mut e = CertificateEntry::new(CertificateDer::from_slice(cert.as_ref()));
                     if let Some(ocsp) = ocsp {
                         e.extensions.status = Some(CertificateStatus::new(ocsp));
                     }
@@ -3215,6 +3881,348 @@ fn low_quality_integer_hash(mut x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn extension_wire(fields: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut wire = Vec::from([0, 0]);
+        for (typ, bytes) in fields {
+            typ.encode(&mut wire);
+            u16::try_from(bytes.len()).unwrap().encode(&mut wire);
+            wire.extend_from_slice(bytes);
+        }
+        let length = u16::try_from(wire.len() - 2).unwrap();
+        wire[..2].copy_from_slice(&length.to_be_bytes());
+        wire
+    }
+
+    fn collect_streamed_extension_flags(
+        wire: &[u8],
+        width: usize,
+    ) -> Result<Vec<ClientHelloExtensionFlags>, InvalidMessage> {
+        let mut bitmap = [0xff; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut stream = ClientHelloExtensionStream::new(wire.len(), &mut bitmap);
+        let mut flag = None;
+        let mut other_body = Vec::new();
+        let mut results = Vec::new();
+        for mut chunk in wire.chunks(width).chain([&[][..]]) {
+            loop {
+                match stream.push(chunk)? {
+                    ClientHelloExtensionStep::NeedMore => break,
+                    ClientHelloExtensionStep::End => return Ok(results),
+                    ClientHelloExtensionStep::Body {
+                        typ,
+                        recognized,
+                        body_len,
+                        offset,
+                        bytes,
+                        rest,
+                    } => {
+                        if offset == 0 {
+                            flag = ClientHelloFlagExtension::new(typ, body_len);
+                            other_body.clear();
+                        }
+                        if let Some(flag) = &mut flag {
+                            flag.push(bytes)?;
+                        } else if recognized {
+                            // This collector is the ordinary decoder oracle. Other field reducers
+                            // will have to validate their own syntax before advancing the stream.
+                            other_body.extend_from_slice(bytes);
+                        }
+                        if offset + bytes.len() == body_len {
+                            if let Some(flag) = flag.take() {
+                                results.push(flag.finish()?);
+                            } else if recognized {
+                                let mut reader = Reader::init(&other_body);
+                                ClientExtensions::default()
+                                    .read_extension_body(ExtensionType::from(typ), &mut reader)?;
+                                reader.expect_empty("ClientExtensions")?;
+                            }
+                        }
+                        chunk = rest;
+                    }
+                }
+            }
+        }
+        Err(InvalidMessage::MessageTooShort)
+    }
+
+    #[test]
+    fn streamed_client_hello_extension_errors_are_terminal() {
+        let ty = 12345;
+        let wire = extension_wire(&[(ty, &[]), (ty, &[])]);
+        let mut seen = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut stream = ClientHelloExtensionStream::new(wire.len(), &mut seen);
+        let remainder = match stream.push(&wire).unwrap() {
+            ClientHelloExtensionStep::Body { rest, .. } => rest,
+            _ => &[],
+        };
+        ::core::assert!(!remainder.is_empty());
+        let duplicate = Some(InvalidMessage::DuplicateExtension(ty));
+        ::core::assert_eq!(stream.push(remainder).err(), duplicate);
+        ::core::assert_eq!(stream.push(&[]).err(), duplicate);
+        ::core::assert_eq!(stream.push(&wire).err(), duplicate);
+
+        let early_data = u16::from(ExtensionType::EarlyData);
+        let mut flag = ClientHelloFlagExtension::new(early_data, 0).unwrap();
+        let invalid = InvalidMessage::TrailingData("ClientExtensions");
+        ::core::assert_eq!(flag.push(&[0]), Err(invalid));
+        ::core::assert_eq!(flag.push(&[]), Err(invalid));
+        ::core::assert_eq!(flag.finish().err(), Some(invalid));
+    }
+
+    #[test]
+    fn streamed_client_hello_extensions_keep_duplicate_and_codec_error_order() {
+        const SUPPORTED_VERSIONS: u16 = 43;
+        const EARLY_DATA: u16 = 42;
+        const PSK: u16 = 41;
+        let mut trailing = extension_wire(&[(0xffff, &[1, 2, 3])]);
+        trailing.push(0);
+        let mut bad_duplicate_len = extension_wire(&[(0xffff, &[]), (0xffff, &[])]);
+        *bad_duplicate_len.last_mut().unwrap() = 1;
+        let cases = [
+            Vec::new(),
+            Vec::from([0]),
+            Vec::from([0, 1, 0xff]),
+            Vec::from([0, 3, 0xff, 0xff, 0]),
+            Vec::from([0, 4, 0xff, 0xff, 0]),
+            extension_wire(&[(0xffff, &[1]), (0xfffe, &[]), (0x8000, &[]), (0xffff, &[])]),
+            extension_wire(&[(EARLY_DATA, &[]), (EARLY_DATA, &[0])]),
+            extension_wire(&[(SUPPORTED_VERSIONS, &[0]), (SUPPORTED_VERSIONS, &[2, 3, 4])]),
+            extension_wire(&[(PSK, &[]), (EARLY_DATA, &[])]),
+            extension_wire(&[(PSK, &[0, 0, 0, 0]), (EARLY_DATA, &[])]),
+            trailing,
+            bad_duplicate_len,
+        ];
+
+        for wire in cases {
+            let mut reader = Reader::init(&wire);
+            let expected = ClientExtensions::read(&mut reader)
+                .and_then(|_| reader.expect_empty("ClientHelloPayload"))
+                .err();
+            for width in 1..=wire.len() + 1 {
+                ::core::assert_eq!(
+                    collect_streamed_extension_flags(&wire, width).err(),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn streamed_client_hello_extension_flags_reuse_ordinary_codecs() {
+        let mut modes = Vec::from([255, 0, 1]);
+        modes.resize(256, 0xff);
+        let wire = extension_wire(&[
+            (43, &[4, 3, 4, 3, 3]),
+            (0xffff, &[9]),
+            (45, &modes),
+            (42, &[]),
+        ]);
+        for width in 1..=wire.len() + 1 {
+            ::core::assert_eq!(
+                collect_streamed_extension_flags(&wire, width).unwrap(),
+                [
+                    ClientHelloExtensionFlags::SupportedVersions {
+                        tls12: true,
+                        tls13: true
+                    },
+                    ClientHelloExtensionFlags::PskKeyExchangeModes {
+                        psk: true,
+                        psk_dhe: true
+                    },
+                    ClientHelloExtensionFlags::EarlyData,
+                ]
+            );
+        }
+
+        let mut long = Vec::from([255]);
+        long.resize(1_025, 0xff);
+        for (typ, leading, expected) in [
+            (43, 255, InvalidMessage::MissingData("ProtocolVersion")),
+            (45, 255, InvalidMessage::TrailingData("ClientExtensions")),
+            (42, 255, InvalidMessage::TrailingData("Empty")),
+            (43, 0, InvalidMessage::IllegalEmptyList("ProtocolVersions")),
+        ] {
+            long[0] = leading;
+            let wire = extension_wire(&[(typ, &long)]);
+            ::core::assert_eq!(ClientExtensions::read_bytes(&wire).err(), Some(expected));
+            ::core::assert_eq!(
+                collect_streamed_extension_flags(&wire, 23).err(),
+                Some(expected)
+            );
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    fn bounded_client_hello_prefix(
+        body: &[u8],
+        chunk_size: usize,
+    ) -> Result<(RingClientHelloPrefixFields, &[u8]), InvalidMessage> {
+        let mut decoder = RingClientHelloPrefix::new(body.len().try_into().unwrap());
+        for (offset, chunk) in body.chunks(chunk_size).enumerate() {
+            if let Some(rest) = decoder.push(chunk)? {
+                let extension_start = offset * chunk_size + chunk.len() - rest.len();
+                return Ok((decoder.finish()?, &body[extension_start..]));
+            }
+        }
+        decoder.finish().map(|fields| (fields, &body[body.len()..]))
+    }
+
+    #[cfg(feature = "ring")]
+    fn original_client_hello_prefix(
+        r: &mut Reader<'_>,
+    ) -> Result<(ClientHelloLegacyFields, Vec<CipherSuite>, Vec<Compression>), InvalidMessage> {
+        Ok((
+            ClientHelloLegacyFields {
+                version: ProtocolVersion::read(r)?,
+                random: Random::read(r)?,
+                session_id: SessionId::read(r)?,
+            },
+            Vec::read(r)?,
+            Vec::read(r)?,
+        ))
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn malformed_fragment_keeps_its_original_prefix_error() {
+        let mut body = [0; CLIENT_HELLO_LEGACY_START_BYTES + 5];
+        body[CLIENT_HELLO_LEGACY_START_BYTES..].copy_from_slice(&[0, 3, 0x13, 1, 0xff]);
+        let (prefix, offers) = body.split_at(CLIENT_HELLO_LEGACY_START_BYTES + 2);
+        let mut decoder = RingClientHelloPrefix::new(body.len().try_into().unwrap());
+        ::core::assert_eq!(decoder.push(prefix), Ok(None));
+        let error = decoder.push(offers).unwrap_err();
+        ::core::assert_eq!(error, InvalidMessage::MissingData("CipherSuite"));
+        ::core::assert_eq!(decoder.push(offers), Err(error));
+        ::core::assert_eq!(decoder.push(&[]), Err(error));
+        ::core::assert_eq!(decoder.finish().err(), Some(error));
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    #[test]
+    fn client_hello_prefix_matches_the_original_codec_on_a_real_ring_client() {
+        let config = crate::ClientConfig::builder_with_provider(Arc::new(
+            crate::crypto::ring::default_provider(),
+        ))
+        .with_protocol_versions(&[&crate::version::TLS13])
+        .unwrap()
+        .with_root_certificates(crate::RootCertStore::empty())
+        .with_no_client_auth();
+        let mut client =
+            crate::ClientConnection::new(Arc::new(config), "localhost".try_into().unwrap())
+                .unwrap();
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        let wire_len = crate::unbuffered::record_wire_len(&wire).unwrap().unwrap();
+        ::core::assert_eq!(wire_len, wire.len());
+        let body = &wire[crate::unbuffered::TLS_RECORD_HEADER_BYTES + 4..];
+        let mut original = Reader::init(body);
+        let (legacy, ciphers, compressions) = original_client_hello_prefix(&mut original).unwrap();
+        let prefix_len = original.used();
+        let extensions = original.rest();
+        let full = ClientHelloPayload::read_bytes(body).unwrap();
+        ::core::assert_eq!(full.cipher_suites, ciphers);
+        ::core::assert_eq!(full.compression_methods, compressions);
+
+        for size in 1..=prefix_len + 1 {
+            let (bounded, rest) = bounded_client_hello_prefix(body, size).unwrap();
+            ::core::assert!(core::ptr::eq(rest, extensions));
+            ::core::assert_eq!(bounded.legacy_version(), legacy.version);
+            ::core::assert_eq!(bounded.random(), &legacy.random.0);
+            ::core::assert_eq!(bounded.legacy_session_id(), legacy.session_id.as_ref());
+            ::core::assert_eq!(usize::from(bounded.compression_count()), compressions.len());
+            ::core::assert_eq!(
+                bounded.offers_null_compression(),
+                compressions.contains(&Compression::Null)
+            );
+            for suite in crate::crypto::ring::ALL_CIPHER_SUITES {
+                let expected = (suite.version().version == ProtocolVersion::TLSv1_3)
+                    .then(|| ciphers.iter().position(|value| *value == suite.suite()))
+                    .flatten();
+                ::core::assert_eq!(bounded.first_suite_offer(suite.suite()), expected);
+            }
+        }
+        for length in 0..prefix_len {
+            let expected = original_client_hello_prefix(&mut Reader::init(&body[..length])).err();
+            ::core::assert!(expected.is_some());
+            ::core::assert_eq!(
+                bounded_client_hello_prefix(&body[..length], 1).err(),
+                expected
+            );
+            ::core::assert_eq!(
+                ClientHelloPayload::read_bytes(&body[..length]).err(),
+                expected
+            );
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn client_hello_prefix_preserves_frame_errors_and_large_offer_sets() {
+        let mut body = Vec::from([0x03, 0x03]);
+        body.extend_from_slice(&[0x37; 32]);
+        body.push(0);
+        let legacy = body.clone();
+        for (malformed, expected) in [
+            (
+                &[0, 0][..],
+                InvalidMessage::IllegalEmptyList("CipherSuites"),
+            ),
+            (&[0, 3, 0x13, 0x02][..], InvalidMessage::MessageTooShort),
+            (
+                &[0, 3, 0x13, 0x02, 0xff][..],
+                InvalidMessage::MissingData("CipherSuite"),
+            ),
+            (
+                &[0, 2, 0x13, 0x02, 0][..],
+                InvalidMessage::IllegalEmptyList("Compressions"),
+            ),
+            (
+                &[0, 2, 0x13, 0x02, 2, 1][..],
+                InvalidMessage::MessageTooShort,
+            ),
+        ] {
+            let mut input = legacy.clone();
+            input.extend_from_slice(malformed);
+            ::core::assert_eq!(
+                original_client_hello_prefix(&mut Reader::init(&input)).err(),
+                Some(expected)
+            );
+            ::core::assert_eq!(bounded_client_hello_prefix(&input, 1).err(), Some(expected));
+        }
+        let mut overlong_session_id = legacy;
+        overlong_session_id[CLIENT_HELLO_SESSION_ID_LEN_OFFSET] = 33;
+        ::core::assert_eq!(
+            bounded_client_hello_prefix(&overlong_session_id, 3).err(),
+            Some(InvalidMessage::TrailingData("SessionID"))
+        );
+
+        body.extend_from_slice(&65_000u16.to_be_bytes());
+        for offer in 0..32_496 {
+            body.extend_from_slice(&[0xfe, (offer % 256) as u8]);
+        }
+        body.extend_from_slice(&[0x13, 0x02, 0x13, 0x01, 0x13, 0x02, 0xfe, 0xee]);
+        body.push(255);
+        body.extend_from_slice(&[0xff; 254]);
+        body.push(0);
+        body.extend_from_slice(&[0, 0]);
+        let (fields, extensions) = bounded_client_hello_prefix(&body, 37).unwrap();
+        ::core::assert_eq!(fields.legacy_session_id(), &[]);
+        ::core::assert_eq!(
+            fields.first_suite_offer(CipherSuite::TLS13_AES_256_GCM_SHA384),
+            Some(32_496)
+        );
+        ::core::assert_eq!(
+            fields.first_suite_offer(CipherSuite::TLS13_AES_128_GCM_SHA256),
+            Some(32_497)
+        );
+        ::core::assert_eq!(
+            fields.first_suite_offer(CipherSuite::TLS13_CHACHA20_POLY1305_SHA256),
+            None
+        );
+        ::core::assert_eq!(fields.compression_count(), 255);
+        ::core::assert!(fields.offers_null_compression());
+        ::core::assert_eq!(extensions, &[0, 0]);
+    }
 
     #[test]
     fn test_ech_config_dupe_exts() {

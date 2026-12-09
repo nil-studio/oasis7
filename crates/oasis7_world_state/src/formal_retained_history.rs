@@ -85,7 +85,9 @@ mod snapshot_parent;
 #[path = "formal_retained_history_tick.rs"]
 mod tick_archive;
 pub use snapshot_parent::VerifiedFormalRetainedHistoryParentV1;
-pub use tick_archive::retained_tick_consensus_leaves;
+pub use tick_archive::{
+    PaidRetainedTickOriginalV1, PaidRetainedTickReadErrorV1, retained_tick_consensus_leaves,
+};
 #[path = "formal_retained_history_task_control.rs"]
 mod task_control;
 pub use task_control::{

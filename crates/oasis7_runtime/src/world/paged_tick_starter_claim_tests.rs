@@ -311,3 +311,35 @@ fn one_short_or_late_refusal_or_cancel_keeps_all_starter_writes_detached() {
     assert_eq!(exercise(Some(paid - 1), false), (false, 0));
     assert_eq!(exercise(None, true), (false, paid));
 }
+
+#[test]
+fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
+    let mut source = fixture(true);
+    for id in [ALICE, CAROL] {
+        source.state.starter_oc_claims.insert(id.into(), StarterOcClaimState {
+            agent_id: id.into(),
+            player_id: "old-player".into(),
+            public_key: Some("old-key".into()),
+            amount: AWARD,
+            claimed_at: 0,
+            source_treasury_bucket_id: None,
+        });
+    }
+    source.submit_action(claim(BOB, "new-player", Some("new-key")));
+    with_frame(source, || false, |frame, _| {
+        frame.contribute(|ctx| {
+            assert_eq!(frame.starter_claims.collect_data_binding("old-player", "old-key", ALICE, ctx)?, (2, false));
+            assert_eq!(frame.starter_claims.collect_data_binding("new-player", "new-key", BOB, ctx)?, (0, false));
+            Ok(())
+        }).unwrap();
+        let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+        let event = frame.contribute_starter_claim(&front, MAX, |_, _| Ok(true)).unwrap().unwrap();
+        assert!(matches!(event.value(), DomainEvent::StarterOcClaimed { .. }));
+        frame.contribute(|ctx| {
+            assert_eq!(frame.starter_claims.collect_data_binding("new-player", "new-key", BOB, ctx)?, (1, true));
+            assert_eq!(frame.starter_claims.collect_data_binding("new-player", "new-key", ALICE, ctx)?, (1, false));
+            assert_eq!(frame.starter_claims.collect_data_binding("old-player", "new-key", ALICE, ctx)?, (0, false));
+            Ok(())
+        }).unwrap();
+    });
+}

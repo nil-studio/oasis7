@@ -1,0 +1,8 @@
+{
+  "src/frame/data.rs": "589b234eb596a709827d282056e24578576c6c585a635d69c384a5ff1fd857d5",
+  "src/frame/mod.rs": "d6af944a4405cf8a5fdc11fe1ce9f2bb752e88f66be7ede62277900ebeea7a61",
+  "src/frame/settings.rs": "e19d31bb057120bcfc1df945e7ebb0166607bcbe94b52dc2c93edb7996e64cef",
+  "src/frame/util.rs": "9420d13d58ba7a384015cfc5d17f077b8cadf0eb1bfec9e7a39eda7734a1c10b",
+  "src/lib.rs": "6061a38ee800294bc5f177044de4092400b1eafdc4514c7ac46685ec5a93671f",
+  "src/unbuffered.rs": "431923aa0ea9a034cf867596c991ae8ac94ee0edc55a924dfb9324ebd685ecab"
+}

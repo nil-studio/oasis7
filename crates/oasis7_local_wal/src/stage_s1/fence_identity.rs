@@ -5,6 +5,10 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
+const COORDINATION_ID_BYTES: usize = if cfg!(windows) { 24 } else { 8 };
+const MAX_LEAF_BYTES: usize = 255;
+const MAX_BINDING_RECORD_BYTES: usize = 4 + COORDINATION_ID_BYTES + 1 + 2 + MAX_LEAF_BYTES;
+
 pub(super) fn coordinate(directory: &Path) -> io::Result<OwnedLock> {
     let create = match fs::symlink_metadata(directory.join("BINDING")) {
         Ok(_) => false,
@@ -51,7 +55,7 @@ pub(super) struct Binding {
     file: File,
     path: PathBuf,
     record: Vec<u8>,
-    coordination_id: Vec<u8>,
+    coordination_id: [u8; COORDINATION_ID_BYTES],
 }
 impl Binding {
     pub fn acquire(directory: &Path, leaf: Option<&str>, coordination: &File) -> io::Result<Self> {
@@ -69,7 +73,7 @@ impl Binding {
         mut sync: impl FnMut(&Path) -> io::Result<()>,
     ) -> io::Result<Self> {
         let name = leaf.unwrap_or("");
-        if name.len() > 255
+        if name.len() > MAX_LEAF_BYTES
             || leaf.is_some_and(|v| v.is_empty() || matches!(v, "LOCK" | "BINDING" | "BINDING.tmp"))
         {
             return Err(invalid());
@@ -122,26 +126,31 @@ impl Binding {
         }
         Ok(())
     }
+    pub fn record_bytes(&self) -> u64 {
+        self.record.len() as u64
+    }
+
     pub fn check(&self) -> io::Result<()> {
         same_file(&self.file, &self.path)?;
         let mut file = open_regular(&self.path, false)?;
         if file.metadata()?.len() != self.record.len() as u64 {
             return Err(invalid());
         }
-        let mut bytes = vec![0; self.record.len()];
-        file.read_exact(&mut bytes)?;
-        if bytes != self.record {
+        let mut buffer = [0; MAX_BINDING_RECORD_BYTES];
+        let bytes = buffer.get_mut(..self.record.len()).ok_or_else(invalid)?;
+        file.read_exact(bytes)?;
+        if &*bytes != self.record.as_slice() {
             return Err(invalid());
         }
         Ok(())
     }
 }
 
-pub(super) fn coordination_identity(file: &File) -> io::Result<Vec<u8>> {
+pub(super) fn coordination_identity(file: &File) -> io::Result<[u8; COORDINATION_ID_BYTES]> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Ok(file.metadata()?.ino().to_le_bytes().to_vec())
+        Ok(file.metadata()?.ino().to_le_bytes())
     }
     #[cfg(windows)]
     {

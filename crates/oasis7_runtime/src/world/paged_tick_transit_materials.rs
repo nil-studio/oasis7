@@ -17,6 +17,10 @@ pub(super) struct SparseMaterials {
 }
 
 impl SparseMaterials {
+    pub(super) fn has_edits(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
     pub(super) fn normalized(&self) -> bool {
         self.normalized
     }
@@ -240,12 +244,8 @@ impl MaterialRows<'_> {
         normalized: bool,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<i64>> {
-        self.qualify(ctx)?;
-        if let Some(row) = self.sparse.lookup(id, ctx)? {
-            pay_lookup(row.len(), kind, ctx)?;
-            if let Some(&value) = row.get(kind) {
-                return Ok(value.value());
-            }
+        if let Some(edit) = self.raw_sparse_edit(id, kind, ctx)? {
+            return Ok(edit.value());
         }
         let ledger = if *id == MaterialLedgerId::World && (normalized || self.sparse.normalized()) {
             Some(self.normalized_world_base(ctx)?)
@@ -254,6 +254,31 @@ impl MaterialRows<'_> {
         };
         pay_lookup(ledger.map_or(0, Balances::len), kind, ctx)?;
         Ok(ledger.and_then(|row| row.get(kind)).copied())
+    }
+
+    /// Return only an accepted edit. A removal must remain distinguishable
+    /// from an unchanged retained cell when composing ordered candidate facts.
+    pub(in super::super) fn raw_sparse_edit<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        kind: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<TickMaterialCellEdit>> {
+        self.qualify(ctx)?;
+        let Some(row) = self.sparse.lookup(id, ctx)? else {
+            return Ok(None);
+        };
+        pay_lookup(row.len(), kind, ctx)?;
+        Ok(row.get(kind).copied())
+    }
+
+    /// Lend actual paid edits without normalizing the retained World ledger.
+    pub(in super::super) fn organization_material_edits<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<&TickMaterialLedgerEdits> {
+        self.qualify(ctx)?;
+        Ok(&self.sparse.rows)
     }
 
     pub(in super::super) fn prepare_transit_materials<C: FnMut() -> bool>(
