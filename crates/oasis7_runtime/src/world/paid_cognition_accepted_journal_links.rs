@@ -91,13 +91,13 @@ where
             let expiry = request.expiry;
             let accepted = request.accepted;
             if !tx.uses_budget(ctx.memory_budget())
-                || !ordinary(original, ctx)
-                || !ordinary(expiry, ctx)
-                || !ordinary(accepted, ctx)
-                || !ordinary(accepted.frontier(), ctx)
+                || !in_pool(original, ctx)
+                || !in_pool(expiry, ctx)
+                || !in_pool(accepted, ctx)
+                || !in_pool(accepted.frontier(), ctx)
                 || request
                     .original_binding
-                    .is_some_and(|row| !ordinary(row, ctx))
+                    .is_some_and(|row| !in_pool(row, ctx))
                 || accepted.roots_id() != parent.parent_roots
                 || accepted.head_body_id() != parent.parent_commit
                 || !std::ptr::eq(&*original.scheduler, expiry.scheduler)
@@ -153,11 +153,11 @@ where
     })
 }
 
-fn ordinary<T, C: FnMut() -> bool>(
+fn in_pool<T, C: FnMut() -> bool>(
     value: &ReservedValue<T>,
     ctx: &ControlPageContext<'_, C>,
 ) -> bool {
-    value.class() == MemoryClass::Ordinary && value.uses_budget(ctx.memory_budget())
+    value.uses_budget(ctx.memory_budget())
 }
 
 #[cfg(test)]
