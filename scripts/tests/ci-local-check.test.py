@@ -504,16 +504,18 @@ print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 1 filt
                    ['git', 'diff', '--check', '--no-ext-diff', '--no-textconv'],
                    ['python3', '-']]
         helper = str(driver.with_name('check-governance-hygiene-whitespace.py'))
+        python = '/tools with spaces/bin/python42'
         for committed, valid in (
             (['git', 'diff', '--check', base, head], True),
-            (['/tools/bin/python3.13', '-I', helper, base, head], True),
-            (['python3', '-I', '/other/' + Path(helper).name, base, head], False),
-            (['python3', '-I', helper, head, base], False),
-            (['python3', helper, base, head], False),
+            ([python, '-I', helper, base, head], True),
+            (['/tools/bin/python3.13', '-I', helper, base, head], False),
+            ([python, '-I', '/other/' + Path(helper).name, base, head], False),
+            ([python, '-I', helper, head, base], False),
+            ([python, helper, base, head], False),
         ):
             with self.subTest(command=committed):
                 records = [{'argv': argv} for argv in [*common, committed]]
-                self.assertEqual(entry.baseline_complete(records, base, head, driver), valid)
+                self.assertEqual(entry.baseline_complete(records, base, head, driver, python), valid)
 
 
 class Entry(GitFixture):
