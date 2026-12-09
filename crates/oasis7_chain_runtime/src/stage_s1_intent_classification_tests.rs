@@ -1,3 +1,4 @@
+use super::recovery::RecoveredIntentLedger;
 use super::*;
 use oasis7_client_api::orthogonal_response::IntentReceipt;
 use oasis7_formal_protocol::{incremental_execution::RootSetV1, incremental_value::ValueIoBudget};
@@ -196,6 +197,7 @@ fn commit_original(
     sequence: u64,
     original: &[u8],
     preceding: [u8; 32],
+    outcome_code: u16,
 ) -> (IntentReceipt, [u8; 32]) {
     let mut parent = RootSetV1::empty("fixture-world".into(), [7; 32]).unwrap();
     parent.simulation_tick = tick - 1;
@@ -217,7 +219,7 @@ fn commit_original(
         commit_tick: tick.into(),
         original_intent_digest: digest,
         receipt_hash: [tick as u8; 32],
-        outcome_code: 0,
+        outcome_code,
     };
     let operations = [(
         1u8, original, digest, 0u32, ACTOR, EPOCH, sequence, 0usize, 0usize, 0u64, &receipt,
@@ -308,9 +310,9 @@ fn retained_history_returns_the_exact_old_receipt_only_after_all_frames_pass() {
     let mut host = Fixture::new();
     let first = host.encoded(host.world, 1, 4, "first");
     let second = host.encoded(host.world, 2, 4, "second");
-    let (receipt, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32]);
+    let (receipt, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32], 0);
     host.record_watermark(1, 1, receipt.receipt_hash);
-    let (head, _) = commit_original(&mut host, 2, 2, &second, ledger);
+    let (head, _) = commit_original(&mut host, 2, 2, &second, ledger, 0);
     host.record_watermark(2, 2, head.receipt_hash);
 
     let exact = read_history(&mut host, 1, &first, 2, 8 << 20).unwrap();
@@ -336,12 +338,12 @@ fn retained_history_refuses_duplicate_or_wrong_predecessor_after_a_match() {
         let mut host = Fixture::new();
         let first = host.encoded(host.world, 1, 4, "first");
         let second = host.encoded(host.world, 2, 4, "second");
-        let (receipt, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32]);
+        let (receipt, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32], 0);
         host.record_watermark(1, 1, receipt.receipt_hash);
         if duplicate {
-            commit_original(&mut host, 2, 1, &first, ledger);
+            commit_original(&mut host, 2, 1, &first, ledger, 0);
         } else {
-            commit_original(&mut host, 2, 2, &second, [0xff; 32]);
+            commit_original(&mut host, 2, 2, &second, [0xff; 32], 0);
         }
         // Inject a logically invalid committed suffix without allowing the
         // warm table to fabricate a new valid receipt.
@@ -360,7 +362,7 @@ fn retained_history_does_not_substitute_a_watermark_for_missing_original() {
     let mut host = Fixture::new();
     let first = host.encoded(host.world, 1, 4, "missing");
     let second = host.encoded(host.world, 2, 4, "retained");
-    let (receipt, _) = commit_original(&mut host, 1, 2, &second, [0; 32]);
+    let (receipt, _) = commit_original(&mut host, 1, 2, &second, [0; 32], 0);
     // Simulate a warm high-water indication beyond the only retained match.
     // No original bytes for sequence one were installed in this fixture.
     host.record_watermark(1, 1, [9; 32]);
@@ -370,6 +372,146 @@ fn retained_history_does_not_substitute_a_watermark_for_missing_original() {
         None
     );
     assert!(!host.owner.writer.is_poisoned());
+}
+
+fn recover_original_ledger(
+    directory: &Directory,
+    lock: &LocalFlockSequencer,
+    memory: &MemoryBudget,
+    initial_ledger: [u8; 32],
+    frames: u64,
+) -> Result<RecoveredIntentLedger, HostAdmissionError> {
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(memory, &mut io, work(16 << 20), 1000, || false).unwrap();
+    RecoveredIntentLedger::recover(
+        &directory.0.join("wal"),
+        WalScope::new("fixture-world", "fixture-genesis").unwrap(),
+        initial_ledger,
+        &mut AnchorRecoveryWork {
+            frames,
+            metadata_ops: 256,
+            bytes: 8 << 20,
+        },
+        WalFence::Local(lock),
+        HISTORY_LIMITS,
+        &mut ctx,
+    )
+}
+
+#[test]
+fn recovery_rebuilds_the_paid_original_watermark_and_native_endpoint() {
+    for last_sequence in [2, 3] {
+        let mut host = Fixture::new();
+        let mut ledger = [0; 32];
+        let mut expected = None;
+        for sequence in 1..=last_sequence {
+            let expiry = if sequence == 2 { 1 } else { 4 };
+            // An expired signed original is retained as an Intent operation.
+            // Keep the fixture's stored outcome opaque to recovery.
+            let outcome = if sequence == 2 { 17 } else { 0 };
+            let wire = host.encoded(host.world, sequence, expiry, "recovered intent");
+            let (receipt, next) =
+                commit_original(&mut host, sequence, sequence, &wire, ledger, outcome);
+            ledger = next;
+            expected = Some(receipt);
+        }
+        let expected = expected.unwrap();
+        let Fixture {
+            owner,
+            lock,
+            memory,
+            world,
+            directory,
+            ..
+        } = host;
+        drop(owner);
+        drop(lock);
+        assert_eq!(memory.used(), 0);
+
+        let lock = LocalFlockSequencer::acquire(&directory.0).unwrap();
+        let recovered = recover_original_ledger(&directory, &lock, &memory, [0; 32], 3).unwrap();
+        let (owner, actual_ledger) = recovered.observed();
+        assert_eq!(actual_ledger, ledger);
+        assert_eq!(owner.writer.last_tick(), last_sequence);
+        assert_eq!(owner.watermark_tick, last_sequence);
+        assert!(owner.watermarks.uses_paid_budget(&memory));
+        let identity = actor_key_digest(world, ACTOR);
+        assert_eq!(
+            owner.watermarks.slots(),
+            &[DedupSlot64 {
+                last_seq: last_sequence,
+                session_epoch: EPOCH,
+                outcome_code: expected.outcome_code,
+                last_active_window: 0,
+                actor_key_digest: identity,
+                receipt_hash: expected.receipt_hash,
+            }]
+        );
+        assert_eq!(
+            owner
+                .watermarks
+                .classify(&identity, EPOCH, last_sequence + 1),
+            SequenceDecision::Execute
+        );
+        drop(recovered);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn recovery_never_releases_a_prefix_after_a_foreign_or_noncontinuous_original() {
+    for (last_sequence, wrong_world, stale_ledger) in [
+        (1, false, false),
+        (3, false, false),
+        (2, true, false),
+        (2, false, true),
+    ] {
+        let mut host = Fixture::new();
+        let first = host.encoded(host.world, 1, 4, "first");
+        let (_, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32], 0);
+        let next_world = if wrong_world { [0xaa; 16] } else { host.world };
+        let next_ledger = if stale_ledger { [0xff; 32] } else { ledger };
+        let last = host.encoded(next_world, last_sequence, 4, "late refusal");
+        commit_original(&mut host, 2, last_sequence, &last, next_ledger, 0);
+        let Fixture {
+            owner,
+            lock,
+            memory,
+            directory,
+            ..
+        } = host;
+        drop(owner);
+        let path = directory.0.join("wal/wal_00000000000000000001.seg");
+        let snapshot = std::fs::read(&path).unwrap();
+        assert!(recover_original_ledger(&directory, &lock, &memory, [0; 32], 3).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), snapshot);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn recovery_refuses_wrong_initial_ledger_and_late_work_without_repair() {
+    let mut host = Fixture::new();
+    let first = host.encoded(host.world, 1, 4, "first");
+    let second = host.encoded(host.world, 2, 4, "second");
+    let (_, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32], 0);
+    commit_original(&mut host, 2, 2, &second, ledger, 0);
+    let Fixture {
+        owner,
+        lock,
+        memory,
+        directory,
+        ..
+    } = host;
+    drop(owner);
+    let path = directory.0.join("wal/wal_00000000000000000001.seg");
+    let snapshot = std::fs::read(&path).unwrap();
+    for (ledger, frames) in [([5; 32], 2), ([0; 32], 1)] {
+        assert!(recover_original_ledger(&directory, &lock, &memory, ledger, frames).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), snapshot);
+        assert_eq!(memory.used(), 0);
+    }
+    assert!(recover_original_ledger(&directory, &lock, &memory, [0; 32], 2).is_ok());
 }
 
 fn intent(
