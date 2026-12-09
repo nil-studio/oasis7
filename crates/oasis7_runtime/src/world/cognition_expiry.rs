@@ -2,6 +2,9 @@
 use super::World;
 use crate::cognition_wake::AgentContinuation;
 
+#[path = "paid_cognition_continuation_writes.rs"]
+#[allow(dead_code)] // dark: #8600, the paired scheduler and Journal contribution follows.
+pub(super) mod continuation_writes;
 #[path = "paid_cognition_originals.rs"]
 #[allow(dead_code)] // dark: #8600, consumed by the scoped expiry writer.
 pub(super) mod originals;
