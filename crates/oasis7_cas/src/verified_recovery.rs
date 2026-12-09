@@ -1,6 +1,6 @@
 //! Explicit recovery from a complete, already durable Host asset closure.
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 pub const PREPARATION_BYTES: usize = 14 * 1024 * 1024;
 const MAX_RECOVERY_PINS: usize = 2 * MAX_VERIFIED_BLOBS + MAX_PUBLICATIONS;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +73,7 @@ impl VerifiedAssetScope {
                 return Err(Error::Invalid);
             }
         }
-        let mut entries = HashMap::with_capacity(MAX_VERIFIED_BLOBS);
+        let mut entries = Entries::new();
         for descriptor in proof.references {
             if descriptor.expiry.is_some() {
                 return Err(Error::Invalid);
@@ -165,7 +165,7 @@ impl VerifiedAssetScope {
         if state.leases != 0 || state.publications != 0 {
             return Err(Error::Backpressure);
         }
-        let mut retained = HashMap::with_capacity(MAX_VERIFIED_BLOBS);
+        let mut retained = Entries::new();
         for reference in references {
             if reference.expiry.is_some()
                 || state

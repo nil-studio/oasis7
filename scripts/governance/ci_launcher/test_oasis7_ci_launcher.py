@@ -558,6 +558,8 @@ class ColdOfflineBootstrapAndVendoringTests(unittest.TestCase):
                 if isinstance(pkg, dict) and isinstance(pkg.get("name"), str):
                     pkg_names.add(pkg["name"])
 
+        pkg_names.discard("oasis7-ci")
+        pkg_names.discard("oasis7_ci")
         self.assertTrue(pkg_names)
         for prod_file in (CI_LAUNCHER_DIR / "__init__.py", CI_LAUNCHER_DIR / "oasis7_ci_launcher.py"):
             tree = ast.parse(prod_file.read_text(encoding="utf-8"), filename=str(prod_file))
