@@ -790,8 +790,7 @@ mod tests {
         // Test-only independent completion records; not an authority proof.
         let completed = [
             (*first).clone(),
-            crate::NodeConsensusAction::from_payload(8, "different-player", bytes.clone())
-                .unwrap(),
+            crate::NodeConsensusAction::from_payload(8, "different-player", bytes.clone()).unwrap(),
         ];
         let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len() * 2).unwrap();
         assert!(queue.try_push(first).is_ok());
