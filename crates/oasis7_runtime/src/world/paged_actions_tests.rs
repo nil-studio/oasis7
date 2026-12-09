@@ -363,7 +363,8 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     ).unwrap_err();
     assert!(matches!(
         error,
-        crate::WorldError::Io(message) if message == "checkpoint namespace root digest"
+        oasis7_proto::world_error::WorldError::Io(message)
+            if message == "checkpoint namespace root digest"
     ));
     assert_eq!(restored_file.metadata().unwrap().len(), 0);
     assert!(denied_roots.nodes.lock().unwrap().is_empty());
