@@ -180,7 +180,7 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                     &mut twin,
                     &live,
                     &mut common,
-                    |_, _| panic!("a same-pool twin reached the original")
+                    |_, _| -> Result<(), Error> { panic!("a same-pool twin reached the original") }
                 ),
                 Err(Error::Transaction(ExecutionError::StaleGuard))
             ));
@@ -206,7 +206,9 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                         &mut wrong_meter,
                         &live,
                         &mut FormalBoundedContextV1::new(&memory, &replacement, &mut || false),
-                        |_, _| panic!("a replaced Work owner reached the original"),
+                        |_, _| -> Result<(), Error> {
+                            panic!("a replaced Work owner reached the original")
+                        },
                     ),
                     Err(Error::Value(ValueTreeError::Invalid(
                         "Cognition ProofLedger binding source pool/work"
@@ -229,7 +231,7 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                     &mut transaction,
                     &live,
                     &mut common,
-                    |_, _| panic!("a changed cut reached the original")
+                    |_, _| -> Result<(), Error> { panic!("a changed cut reached the original") }
                 ),
                 Err(Error::Transaction(ExecutionError::StaleGuard))
             ));
