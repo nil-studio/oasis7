@@ -238,6 +238,16 @@ impl NodeRuntime {
     /// The worker must use the same installed execution hook as the runtime so
     /// governance preflight cannot drift between ingress paths.
     pub fn new(config: NodeConfig) -> Self {
+        let budget = config.consensus_memory_budget();
+        Self::new_with_memory_budget(config, budget)
+    }
+
+    /// Inject the existing Host pool at construction, before any worker or
+    /// retained allocation exists. This does not change logical queue limits.
+    pub fn new_with_memory_budget(
+        config: NodeConfig,
+        memory_budget: oasis7_proto::memory_budget::MemoryBudget,
+    ) -> Self {
         let feedback_store = config.feedback_p2p.as_ref().and_then(|feedback_config| {
             config.replication.as_ref().map(|replication_config| {
                 Arc::new(FeedbackStore::new(
@@ -248,6 +258,7 @@ impl NodeRuntime {
         });
         Self {
             config,
+            memory_budget,
             bft_config: None,
             bft_v2_config: None,
             bft_v3_config: None,
