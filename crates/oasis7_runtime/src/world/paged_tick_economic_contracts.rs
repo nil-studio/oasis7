@@ -38,13 +38,16 @@ use oasis7_world_state::control_page_cbor::{
 };
 use oasis7_world_state::state::CommandAgentResourceUpdate;
 use oasis7_world_state::world_rules::{
-    OrganizationActivityStage, OrganizationAvailabilityRead, OwnedOrganizationAtomicSettlementDelta,
+    OrganizationActivityStage, OwnedOrganizationAtomicSettlementDelta,
 };
 use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_tick_contract_economy.rs"]
 mod economy;
 use economy::{ContractEconomy, PreparedEconomy, pair_key};
+#[path = "paged_tick_contract_organization.rs"]
+mod contract_organization;
+use contract_organization::ContractOrganizationSource;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick economic contract capacity or source pool";
@@ -72,6 +75,7 @@ struct ContractPatch {
 struct TerminalContract {
     row: ReservedValue<EconomicContractState>,
     evidence: Option<OwnedOrganizationAtomicSettlementDelta>,
+    observation_ordinal: Option<usize>,
     prior_organization_edits: bool,
 }
 
@@ -80,6 +84,7 @@ pub(super) struct ContractRows<'a> {
     patches: BTreeMap<String, Update<ContractPatch>>,
     nodes: Option<MemoryReservation>,
     economy: ContractEconomy,
+    observation_count: usize,
     pool: MemoryBudget,
 }
 
@@ -90,6 +95,7 @@ impl<'a> ContractRows<'a> {
             patches: BTreeMap::new(),
             nodes: None,
             economy: ContractEconomy::default(),
+            observation_count: 0,
             pool: pool.clone(),
         }
     }
@@ -220,6 +226,15 @@ impl PreparedContract {
             growth,
             present,
         } = self;
+        if let Some(ordinal) = change
+            .value
+            .terminal
+            .as_ref()
+            .and_then(|row| row.observation_ordinal)
+        {
+            debug_assert_eq!(rows.observation_count, ordinal);
+            rows.observation_count = ordinal + 1;
+        }
         growth.apply(&mut rows.nodes);
         if present {
             let prior = rows
@@ -719,7 +734,14 @@ where
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         self.require_original_contract_front(front)?;
-        let Some((event, writes)) = self.prepare_contract_result(&front.original, earlier_organization, None, maximum, admit)? else {
+        let Some((event, writes)) = self.prepare_contract_result(
+            &front.original,
+            ContractOrganizationSource::Detached(earlier_organization),
+            None,
+            maximum,
+            admit,
+        )?
+        else {
             return Ok(None);
         };
         if let Some(writes) = writes {
@@ -731,7 +753,7 @@ where
     fn prepare_contract_result(
         &self,
         envelope: &ActionEnvelope,
-        earlier_organization: &[OrganizationActivityStage<'_>],
+        organization: ContractOrganizationSource<'_>,
         stage: Option<ContractStage<'_, '_>>,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
@@ -747,16 +769,19 @@ where
             let Some(DetachedSettlement { event, writes }) = prepare_native_settlement(envelope, now, maximum, &mut read)? else {
                 return Ok(None);
             };
-            let prepared = writes.as_ref().map(|writes| {
-                prepare_atomic_writes(
-                    &mut read,
-                    &self.materials,
-                    event.value(),
-                    (writes, earlier_organization),
-                    now,
-                    maximum,
-                )
-            }).transpose()?;
+            let prepared = writes
+                .as_ref()
+                .map(|writes| {
+                    prepare_atomic_writes(
+                        &mut read,
+                        &self.materials,
+                        event.value(),
+                        (writes, organization),
+                        now,
+                        maximum,
+                    )
+                })
+                .transpose()?;
             Ok(admit(&event, read.ctx)?.then_some((event, prepared)))
         })
     }
@@ -775,7 +800,6 @@ where
         &mut self,
         front: &'front FrontData,
         settled: SettledRuleAction<'front>,
-        earlier_organization: &[OrganizationActivityStage<'_>],
         maximum: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let envelope = self.admitted_rule_action(front, &settled)?;
@@ -819,7 +843,7 @@ where
         };
         let Some((event, mut writes)) = self.prepare_contract_result(
             envelope,
-            earlier_organization,
+            ContractOrganizationSource::Current(&self.organization),
             Some(source),
             maximum,
             |_, _| Ok(true),
@@ -973,7 +997,7 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
     read: &mut ContractSource<'_, '_, '_, '_, C>,
     materials: &super::materials::MaterialRows<'_>,
     event: &crate::DomainEvent,
-    (writes, earlier_organization): (&SettlementWrites<'_>, &[OrganizationActivityStage<'_>]),
+    (writes, organization): (&SettlementWrites<'_>, ContractOrganizationSource<'_>),
     now: WorldTime,
     maximum: usize,
 ) -> Result<PreparedAtomicWrites> {
@@ -1083,14 +1107,20 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
         maximum,
         read.ctx,
     )?;
-    let evidence = read.ctx.prepare_atomic_settlement_observation(
-        OrganizationAvailabilityRead::from_world(read.contracts.base)
-            .with_staged_activity(earlier_organization),
+    let (evidence, prior_organization_edits) = read.observe_settlement(
+        organization,
         &settled,
         now,
         world_binding.as_deref(),
         maximum,
     )?;
+    let observation_ordinal = if evidence.is_some() {
+        let ordinal = read.contracts.observation_count;
+        ordinal.checked_add(1).ok_or_else(invalid)?;
+        Some(ordinal)
+    } else {
+        None
+    };
     let contract = read.contracts.prepare(
         contract_id,
         ContractPatch {
@@ -1098,7 +1128,8 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
             terminal: Some(TerminalContract {
                 row: settled,
                 evidence,
-                prior_organization_edits: !earlier_organization.is_empty(),
+                observation_ordinal,
+                prior_organization_edits,
             }),
         },
         read.ctx,

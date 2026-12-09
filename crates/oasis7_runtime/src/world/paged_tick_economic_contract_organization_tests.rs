@@ -1,0 +1,349 @@
+use super::super::super::{organization::OrganizationPreparation, rule_frame::TickRulePrefix};
+use super::*;
+use crate::world::capability_authorization_command_stage::RawCommandWorker;
+use crate::{GovernanceProposalState, GovernanceProposalStatus};
+use oasis7_agent_api::world_action::{
+    OrganizationContinuityCommandV1, WorldRuleCommandV1, world_rule_proposal_description,
+};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+use oasis7_world_state::world_rules::economic_contract_terms_hash;
+use std::{path::Path, sync::atomic::AtomicBool};
+
+#[test]
+fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() {
+    const APPROVAL: &str = "native-contract-registration-approval";
+    let mut source = bound_source(false);
+    let rules = source.state.world_rules.as_mut().unwrap();
+    let registration = rules
+        .organization_continuity
+        .registrations
+        .get_mut(ORG)
+        .unwrap();
+    let previous = registration.activity_sources.remove(ID).unwrap();
+    registration
+        .controller_bindings
+        .insert(CREATOR.into(), previous.creator_binding);
+    registration.activity_observation_started_at_world_tick = None;
+
+    let command = WorldRuleCommandV1::OrganizationContinuity {
+        command: OrganizationContinuityCommandV1::RegisterActivityContract {
+            organization_id: ORG.into(),
+            contract_id: ID.into(),
+            expected_terms_hash: economic_contract_terms_hash(&source.state.economic_contracts[ID])
+                .unwrap(),
+            governance_proposal_key: APPROVAL.into(),
+        },
+    };
+    source.state.governance_proposals.insert(
+        APPROVAL.into(),
+        GovernanceProposalState {
+            proposal_key: APPROVAL.into(),
+            proposer_agent_id: CREATOR.into(),
+            title: "Register the existing atomic contract".into(),
+            description: world_rule_proposal_description(&command).unwrap(),
+            options: vec!["approve".into()],
+            voting_window_ticks: 1,
+            quorum_weight: 1,
+            pass_threshold_bps: 5001,
+            opened_at: 0,
+            closes_at: 1,
+            status: GovernanceProposalStatus::Passed,
+            finalized_at: Some(1),
+            winning_option: Some("approve".into()),
+            winning_weight: 1,
+            total_weight_at_finalize: 1,
+            snapshot_at_tick: 0,
+            vote_weight_snapshot: BTreeMap::new(),
+        },
+    );
+    let mut hot = source.clone();
+    let mut missing_registration = source.clone();
+    let treasury = source.state.resources.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            hot.state.time = now;
+            missing_registration.state.time = now;
+            let registered = DomainEvent::WorldRuleCommitted {
+                action_id: 0,
+                actor_id: CREATOR.into(),
+                request_id: "actual-atomic-source-registration".into(),
+                command,
+                governance_epoch: hot.current_governance_epoch(),
+                world_binding: hot.world_rule_binding(),
+            };
+            hot.append_event(WorldEventBody::Domain(registered.clone()), None)
+                .unwrap();
+            frame
+                .control
+                .with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| {
+                        let OrganizationPreparation::Changed(original) =
+                            frame.organization.prepare_with_actor_rows(
+                                &registered,
+                                now,
+                                Some(&frame.agents),
+                                MAX,
+                                ctx,
+                            )?
+                        else {
+                            panic!("expected the original paid Organization registration");
+                        };
+                        frame.organization.accept(*original, MAX, ctx)
+                    })
+                })
+                .unwrap();
+
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new(
+                    "no-contract-organization-rule",
+                )),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let settled = frame
+                .run_and_settle_front_rule(
+                    &front,
+                    TickRulePrefix {
+                        treasury: &treasury,
+                        read_reducer_state: &no_reducer,
+                    },
+                    &mut worker,
+                    &[],
+                    MAX,
+                )
+                .unwrap_or_else(|_| panic!("native Contract Rule admission"));
+            let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+            let expected_body = hot.action_to_event(selected).unwrap();
+            missing_registration
+                .append_event(
+                    expected_body.clone(),
+                    Some(CausedBy::Action(front.original.id)),
+                )
+                .unwrap();
+            let unregistered = &missing_registration
+                .state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .organization_continuity;
+            assert!(!unregistered.activity_receipts.contains_key(ORG));
+            hot.append_action_accepted_event(&front.original).unwrap();
+            hot.append_event(
+                expected_body.clone(),
+                Some(CausedBy::Action(front.original.id)),
+            )
+            .unwrap();
+            let mut pending = Some(settled);
+            let ordinary = frame
+                .dispatch_settled_action(&front, &mut pending, MAX)
+                .unwrap()
+                .unwrap();
+            assert!(pending.is_none());
+            let output = frame
+                .commands
+                .stage
+                .as_ref()
+                .unwrap()
+                .indexed_lifecycle_fields_for_test()
+                .2;
+            assert_eq!(output[ordinary.result().index].body, expected_body);
+            assert_eq!(
+                output[ordinary.result().index].caused_by,
+                Some(CausedBy::Action(front.original.id))
+            );
+            frame
+                .contribute(|ctx| {
+                    let mut staged = frame.contracts.settled_stages(ID, ctx)?;
+                    let Some(OrganizationActivityStage::EconomicContract { row, .. }) =
+                        staged.next()
+                    else {
+                        panic!("the real economic contract must precede its evidence");
+                    };
+                    assert_eq!(row, &hot.state.economic_contracts[ID]);
+                    let Some(OrganizationActivityStage::Settlement {
+                        organization_id: ORG,
+                        receipt: Some((key, row)),
+                        paused_reason: None,
+                    }) = staged.next()
+                    else {
+                        panic!("the newly registered source must issue the original receipt");
+                    };
+                    let continuity = &hot
+                        .state
+                        .world_rules
+                        .as_ref()
+                        .unwrap()
+                        .organization_continuity;
+                    assert_eq!(row, &continuity.activity_receipts[ORG][key]);
+                    assert!(staged.next().is_none());
+                    Ok(())
+                })
+                .unwrap();
+            assert!(matches!(
+                frame.prefix_state_root(8 << 20),
+                Err(PagedActionError::Invalid(
+                    "unprojected Tick organization candidate"
+                ))
+            ));
+        },
+    );
+}
+
+#[test]
+fn accepted_contract_observations_lend_the_actual_order_before_id_order() {
+    use oasis7_world_state::world_rules::OrganizationControllerBindingV1;
+    const EARLIER_KEY: &str = "a-lexically-earlier-contract";
+    const OTHER_PEER: &str = "other-external-buyer";
+    assert!(EARLIER_KEY < ID);
+    let mut source = bound_source(false);
+    source.state.agents.insert(
+        OTHER_PEER.into(),
+        AgentCell::new(AgentState::new(OTHER_PEER, GeoPos::new(0, 0, 0)), 0),
+    );
+    source.state.starter_oc_claims.insert(
+        OTHER_PEER.into(),
+        oasis7_world_state::StarterOcClaimState {
+            agent_id: OTHER_PEER.into(),
+            player_id: "independent-buyer-player".into(),
+            claimed_at: 1,
+            ..Default::default()
+        },
+    );
+    let owner = source.state.resolved_agent_owner(OTHER_PEER).unwrap();
+    let owner = OrganizationControllerBindingV1 {
+        root_agent_id: owner.primary_agent_id,
+        player_id: owner.player_id,
+        source_id: owner.source_id,
+        generation: owner.generation,
+    };
+    let mut second = source.state.economic_contracts[ID].clone();
+    second.contract_id = EARLIER_KEY.into();
+    second.counterparty_agent_id = OTHER_PEER.into();
+    let terms = economic_contract_terms_hash(&second).unwrap();
+    source
+        .state
+        .economic_contracts
+        .insert(EARLIER_KEY.into(), second);
+    let registrations = &mut source
+        .state
+        .world_rules
+        .as_mut()
+        .unwrap()
+        .organization_continuity
+        .registrations;
+    let sources = &mut registrations.get_mut(ORG).unwrap().activity_sources;
+    let mut registered = sources[ID].clone();
+    registered.contract_id = EARLIER_KEY.into();
+    registered.terms_hash = terms;
+    registered.counterparty_binding = owner;
+    sources.insert(EARLIER_KEY.into(), registered);
+    let mut second = settle();
+    let Action::SettleEconomicContract { contract_id, .. } = &mut second else {
+        unreachable!();
+    };
+    *contract_id = EARLIER_KEY.into();
+    source.submit_action(second);
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-ordered-contract-rule")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let mut expected_keys = Vec::new();
+            for action_contract in [ID, EARLIER_KEY] {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = frame
+                    .run_and_settle_front_rule(
+                        &front,
+                        TickRulePrefix {
+                            treasury: &treasury,
+                            read_reducer_state: &no_reducer,
+                        },
+                        &mut worker,
+                        &[],
+                        MAX,
+                    )
+                    .unwrap_or_else(|_| panic!("native ordered Contract Rule"));
+                let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+                let body = hot.action_to_event(selected).unwrap();
+                assert!(
+                    matches!(&body, WorldEventBody::Domain(DomainEvent::EconomicContractSettled { contract_id, .. }) if contract_id == action_contract)
+                );
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let hot_id = hot
+                    .append_event(body, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut pending = Some(settled);
+                let actual = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(actual.result().id, hot_id);
+                let continuity = &hot
+                    .state
+                    .world_rules
+                    .as_ref()
+                    .unwrap()
+                    .organization_continuity;
+                let key = format!("economic-contract-settlement:{action_contract}");
+                assert!(continuity.activity_receipts[ORG].contains_key(&key));
+                expected_keys.push(key);
+                frame
+                    .contribute(|ctx| {
+                        let prior = frame.contracts.prior_observations(MAX, ctx)?;
+                        let actual = prior
+                            .ordered()
+                            .flat_map(|observation| observation.change().stages())
+                            .map(|stage| {
+                                let OrganizationActivityStage::Settlement {
+                                    receipt: Some((key, _)),
+                                    ..
+                                } = stage
+                                else {
+                                    panic!("genuine accepted receipt required");
+                                };
+                                key
+                            })
+                            .collect::<Vec<_>>();
+                        assert_eq!(
+                            actual,
+                            expected_keys.iter().map(String::as_str).collect::<Vec<_>>()
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+                assert_eq!(
+                    &*frame.prefix_state_root(8 << 20).unwrap(),
+                    &hot.current_state_root_hash().unwrap()
+                );
+            }
+        },
+    );
+}
