@@ -191,3 +191,81 @@ fn anchored_release_uncertainty_preserves_the_synced_tick_and_requires_recovery(
     drop(child);
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+fn prepared_append_reports_recovery_required_for_a_real_synced_tick() {
+    use super::super::{
+        anchored_writer::{
+            AnchorRecoveryWork, AnchoredWriter, PreparedAppendError, WalFence, WalScope,
+        },
+        command_wal::PreparedWalFrame,
+    };
+    use oasis7_proto::memory_budget::MemoryBudget;
+
+    let path = root();
+    let directory = path.join("wal");
+    let scope = WalScope::new("world", "genesis").unwrap();
+    let epoch = EpochFencedSequencer::acquire(&path.join("LEASE"), scope.wire, 0, 100).unwrap();
+    let fence = || WalFence::Fenced(&epoch, 1);
+    let mut writer = AnchoredWriter::create_genesis(&directory, scope, [0; 32], fence()).unwrap();
+    let memory = MemoryBudget::new(1024, 0).unwrap();
+    let first = frame(1);
+    let prepare = || {
+        PreparedWalFrame::prepare_with_work(
+            first.tick,
+            first.epoch,
+            &first.payload,
+            &memory,
+            |_, _| Ok(()),
+        )
+        .unwrap()
+    };
+    let loan = writer
+        .qualify_intent_append(fence(), |_, _| Ok(()))
+        .unwrap();
+    assert!(matches!(
+        loan.commit_prepared_with_outcome(prepare(), [1; 32], fence(), |_, _| Err(
+            io::Error::other("work refused")
+        )),
+        Err(PreparedAppendError::Rejected(_))
+    ));
+    assert_eq!(writer.last_tick(), 0);
+    assert!(!writer.is_poisoned());
+
+    let loan = writer
+        .qualify_intent_append(fence(), |_, _| Ok(()))
+        .unwrap();
+    super::super::owned_lock::fail_next_release();
+    let error = loan.commit_prepared_with_outcome(prepare(), [1; 32], fence(), |_, _| Ok(()));
+    assert!(
+        matches!(error, Err(PreparedAppendError::RecoveryRequired(error)) if super::super::owned_lock::release_unknown(&error))
+    );
+    assert!(writer.is_poisoned());
+    assert_eq!(writer.last_tick(), 1);
+    drop(writer);
+
+    let mut restored = 0;
+    let writer = AnchoredWriter::recover_genesis_paid(
+        &directory,
+        scope,
+        [0; 32],
+        &memory,
+        &mut AnchorRecoveryWork {
+            metadata_ops: 256,
+            frames: 4,
+            bytes: 1 << 20,
+        },
+        fence(),
+        |record| {
+            assert_eq!(record, &first);
+            restored += 1;
+            Ok([1; 32])
+        },
+    )
+    .unwrap();
+    assert_eq!(restored, 1);
+    assert_eq!(writer.last_tick(), 1);
+    drop(writer);
+    drop(epoch);
+    std::fs::remove_dir_all(path).unwrap();
+}
