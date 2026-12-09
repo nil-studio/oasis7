@@ -278,7 +278,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
             };
-            drop(head);
             drop(wire);
             read::no_extra(output)?;
             *started = true;
@@ -341,7 +340,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         } else {
             None
         };
-        drop(head);
         drop(wire);
         if !upload {
             raw.resize(length as usize, 0);
