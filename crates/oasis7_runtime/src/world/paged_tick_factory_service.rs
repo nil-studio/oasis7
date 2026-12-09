@@ -498,6 +498,7 @@ where
         }
     }
 
+    // dark: #8600
     pub(super) fn publish_factory_service(
         &mut self,
         front: &FrontData,
