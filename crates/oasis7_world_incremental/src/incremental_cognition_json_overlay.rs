@@ -18,6 +18,10 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+#[path = "incremental_cognition_tick_originals.rs"]
+mod tick_originals;
+pub use tick_originals::*;
+
 pub struct CognitionJsonScalarChangeV1<'a> {
     pub field: CognitionJsonFieldV1,
     pub qualification: &'a ReservedValue<CognitionJsonEntryQualificationV1>,
