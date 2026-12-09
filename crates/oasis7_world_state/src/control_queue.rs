@@ -552,9 +552,10 @@ mod effects_order;
 
 pub use effects_order::{
     CommandAuthorizationOverlay, EffectBootstrapView, EffectOwnerMetadata, IndexedEffectSnapshot,
-    MixedCommandAuthorizationOverlay, ReceiptClosure, bootstrap_indexed_effects,
-    indexed_command_authorization_root, indexed_effect_authorization_root,
-    indexed_mixed_authorization_root,
+    MixedCommandAuthorizationOverlay, ReceiptClosure, StageS1AuthorizationOverlay,
+    bootstrap_indexed_effects, indexed_command_authorization_root,
+    indexed_effect_authorization_root, indexed_mixed_authorization_root,
+    indexed_stage_s1_authorization_root,
 };
 
 pub use effects_order::{
