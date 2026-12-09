@@ -21,16 +21,15 @@ fn work() -> CognitionHeadHashWorkV1 {
         hash_nodes_remaining: 1000000,
     }
 }
-#[cfg(all(feature = "test_tier_required", not(feature = "test_tier_full")))]
-#[test]
-fn paid_journal_suffix_matches_native_digests_from_a_real_signed_parent() {
-    signed_v2(false, [PageCompression::Raw]);
-}
-
-#[cfg(feature = "test_tier_full")]
 #[test]
 fn accepted_v2_retains_cache_references_through_cold_normal_continuation() {
-    signed_v2(false, [PageCompression::Raw, PageCompression::Zstd]);
+    let compressions = [PageCompression::Raw, PageCompression::Zstd];
+    let count = if cfg!(feature = "test_tier_full") {
+        2
+    } else {
+        1
+    };
+    signed_v2(false, compressions.into_iter().take(count));
 }
 
 #[cfg(feature = "test_tier_full")]
