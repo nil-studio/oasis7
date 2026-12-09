@@ -131,6 +131,8 @@ pub use governance_history_snapshot::{
     GovernanceHistoryVerificationError, VerifiedGovernanceHistorySnapshot,
 };
 #[cfg(test)]
+pub(crate) mod formal_parent_test_support;
+#[cfg(test)]
 pub(crate) mod governance_authorization_test_support;
 #[cfg(test)]
 mod governance_registry_publication_transaction_regressions;

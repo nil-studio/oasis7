@@ -489,9 +489,7 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
     }
     let expected = current_control(&world, "agent").unwrap().unwrap();
     let nodes = archive_task_history(&mut world);
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     let mut world = World::from_verified_formal_snapshot(
         world.snapshot(),
