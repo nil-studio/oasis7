@@ -42,7 +42,7 @@ pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
 pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
 const WAR_MAX_INTENSITY: u32 = 10;
 const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
-const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
+pub(super) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
 const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
 const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
 const WAR_DECLARE_BASE_DATA_COST: i64 = 8;
@@ -82,7 +82,7 @@ impl World {
     // Internal helpers
     // ---------------------------------------------------------------------
 
-    fn agent_alliance_id(&self, agent_id: &str) -> Option<&str> {
+    pub(super) fn agent_alliance_id(&self, agent_id: &str) -> Option<&str> {
         self.state
             .alliances
             .iter()
