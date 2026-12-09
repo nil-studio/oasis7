@@ -192,12 +192,18 @@ fn admit_policy(
 struct PaidPendingOwnerV1 {
     entries: std::collections::VecDeque<Box<ReservedValue<crate::NodeConsensusAction>>>,
     capacity: usize,
+    max_payload_bytes: usize,
+    payload_bytes: usize,
     pool: MemoryBudget,
     _backing: MemoryReservation,
 }
 
 impl PaidPendingOwnerV1 {
-    fn new(pool: &MemoryBudget, capacity: usize) -> Result<Self, WorkError> {
+    fn new(
+        pool: &MemoryBudget,
+        capacity: usize,
+        max_payload_bytes: usize,
+    ) -> Result<Self, WorkError> {
         let bytes = mul(
             capacity,
             std::mem::size_of::<Box<ReservedValue<crate::NodeConsensusAction>>>(),
@@ -215,35 +221,100 @@ impl PaidPendingOwnerV1 {
         Ok(Self {
             entries,
             capacity,
+            max_payload_bytes,
+            payload_bytes: 0,
             pool: pool.clone(),
             _backing: fee,
         })
     }
 
-    // Keep the entire owner on refusal. This method does not establish
-    // action identity, stateful admission or authorization.
-    fn try_push(
-        &mut self,
-        entry: ReservedValue<crate::NodeConsensusAction>,
-    ) -> Result<(), ReservedValue<crate::NodeConsensusAction>> {
+    fn valid_entry(&self, entry: &ReservedValue<crate::NodeConsensusAction>) -> bool {
         let required = add(
             std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>(),
             entry.payload_cbor.capacity(),
         )
         .and_then(|n| add(n, entry.submitter_player_id.capacity()))
         .and_then(|n| add(n, entry.payload_hash.capacity()));
+        entry.uses_budget(&self.pool) && required.is_ok_and(|n| entry.reserved_bytes() >= n)
+    }
+
+    // Storage admission alone does not establish authorization.
+    fn try_push(
+        &mut self,
+        entry: ReservedValue<crate::NodeConsensusAction>,
+    ) -> Result<(), ReservedValue<crate::NodeConsensusAction>> {
+        let Some(next) = self.payload_bytes.checked_add(entry.payload_cbor.len()) else {
+            return Err(entry);
+        };
         if self.entries.len() == self.capacity
-            || !entry.uses_budget(&self.pool)
-            || !required.is_ok_and(|n| entry.reserved_bytes() >= n)
+            || next > self.max_payload_bytes
+            || !self.valid_entry(&entry)
         {
             return Err(entry);
         }
         self.entries.push_back(Box::new(entry));
+        self.payload_bytes = next;
         Ok(())
     }
 
+    // The caller still owns the complete candidate on every refusal. As in
+    // the live BFT queue, exact duplicates succeed before capacity checks.
+    fn admit_bft(
+        &mut self,
+        candidate: &mut Option<ReservedValue<crate::NodeConsensusAction>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<bool, WorkError> {
+        use super::super::bft_action_validation::{QueueIdStatus, classify_queue_id};
+        let entry = candidate
+            .as_ref()
+            .ok_or(WorkError::Invalid("missing Node pending owner"))?;
+        if !self.valid_entry(entry) {
+            return Err(WorkError::Invalid("foreign or short Node pending owner"));
+        }
+        let source = Work {
+            memory: &self.pool,
+            counters: RefCell::new(work),
+            cancelled: RefCell::new(cancelled),
+        };
+        // Conservatively charge all inspected record bytes before comparing.
+        // No error message allocates from the compared records.
+        let entry_bytes = add(
+            add(entry.payload_cbor.len(), entry.payload_hash.len())?,
+            entry.submitter_player_id.len(),
+        )?;
+        for existing in &self.entries {
+            let existing_bytes = add(
+                add(existing.payload_cbor.len(), existing.payload_hash.len())?,
+                existing.submitter_player_id.len(),
+            )?;
+            charge(&source, 2, add(entry_bytes, existing_bytes)?)?;
+        }
+        let status = classify_queue_id(self.entries.iter().map(|item| &***item), entry);
+        source.charge_work(1, 0)?;
+        match status {
+            QueueIdStatus::Conflict => Err(WorkError::Invalid("conflicting BFT queued action")),
+            QueueIdStatus::Exact => {
+                drop(candidate.take());
+                Ok(false)
+            }
+            QueueIdStatus::New => {
+                let entry = candidate.take().expect("validated pending owner");
+                match self.try_push(entry) {
+                    Ok(()) => Ok(true),
+                    Err(entry) => {
+                        *candidate = Some(entry);
+                        Err(WorkError::ResourceLimited("Node pending queue capacity"))
+                    }
+                }
+            }
+        }
+    }
+
     fn pop(&mut self) -> Option<ReservedValue<crate::NodeConsensusAction>> {
-        self.entries.pop_front().map(|entry| *entry)
+        let entry = self.entries.pop_front()?;
+        self.payload_bytes -= entry.payload_cbor.len();
+        Some(*entry)
     }
 }
 
@@ -539,15 +610,15 @@ mod tests {
 
         let backing = std::mem::size_of::<Box<ReservedValue<crate::NodeConsensusAction>>>();
         let short = MemoryBudget::new(backing - 1, 0).unwrap();
-        assert!(PaidPendingOwnerV1::new(&short, 1).is_err());
+        assert!(PaidPendingOwnerV1::new(&short, 1, usize::MAX).is_err());
         assert_eq!(short.used(), 0);
         let exact = MemoryBudget::new(backing, 0).unwrap();
-        let empty = PaidPendingOwnerV1::new(&exact, 1).unwrap();
+        let empty = PaidPendingOwnerV1::new(&exact, 1, usize::MAX).unwrap();
         assert_eq!(exact.used(), backing);
         drop(empty);
         assert_eq!(exact.used(), 0);
 
-        let mut queue = PaidPendingOwnerV1::new(&pool, 1).unwrap();
+        let mut queue = PaidPendingOwnerV1::new(&pool, 1, usize::MAX).unwrap();
         assert!(queue.try_push(first).is_ok());
         let rejected = queue.try_push(second).unwrap_err();
         assert_eq!(rejected.payload_cbor.as_ptr(), second_ptr);
@@ -576,6 +647,83 @@ mod tests {
         drop(queue);
         assert_eq!(pool.used(), second_fee);
         drop(moved);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
+    fn paid_bft_pending_admission_keeps_logical_bytes_and_original_owner() {
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let input = raw(&bytes, &pool);
+        let make = |id| {
+            runtime
+                .prepare_paid_main_token_original_v1(id, &input, &mut allowance(), &mut || false)
+                .unwrap()
+        };
+        let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len()).unwrap();
+        let mut first = Some(make(7));
+        let pointer = first.as_ref().unwrap().payload_cbor.as_ptr();
+        assert!(
+            queue
+                .admit_bft(&mut first, &mut allowance(), &mut || false)
+                .unwrap()
+        );
+        assert!(first.is_none());
+        assert_eq!(queue.payload_bytes, bytes.len());
+
+        let before = pool.used();
+        let mut duplicate = Some(make(7));
+        assert!(
+            !queue
+                .admit_bft(&mut duplicate, &mut allowance(), &mut || false)
+                .unwrap()
+        );
+        assert!(duplicate.is_none());
+        assert_eq!(pool.used(), before);
+        assert_eq!(queue.payload_bytes, bytes.len());
+
+        let mut other_config = config;
+        other_config.player_id = "other-player".into();
+        let other = NodeRuntime::new_with_memory_budget(other_config, pool.clone());
+        let mut conflict = Some(
+            other
+                .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
+                .unwrap(),
+        );
+        assert!(matches!(
+            queue.admit_bft(&mut conflict, &mut allowance(), &mut || false),
+            Err(WorkError::Invalid(_))
+        ));
+        assert!(conflict.is_some());
+        drop(conflict);
+
+        let mut second = Some(make(8));
+        let second_ptr = second.as_ref().unwrap().payload_cbor.as_ptr();
+        assert!(matches!(
+            queue.admit_bft(&mut second, &mut allowance(), &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert_eq!(second.as_ref().unwrap().payload_cbor.as_ptr(), second_ptr);
+        assert!(matches!(
+            queue.admit_bft(&mut second, &mut allowance(), &mut || true),
+            Err(WorkError::Cancelled)
+        ));
+        assert_eq!(queue.payload_bytes, bytes.len());
+        let moved = queue.pop().unwrap();
+        assert_eq!(moved.payload_cbor.as_ptr(), pointer);
+        assert_eq!(queue.payload_bytes, 0);
+        assert!(
+            queue
+                .admit_bft(&mut second, &mut allowance(), &mut || false)
+                .unwrap()
+        );
+        assert!(second.is_none());
+        assert_eq!(queue.pop().unwrap().payload_cbor.as_ptr(), second_ptr);
+        assert_eq!(queue.payload_bytes, 0);
+        drop(moved);
+        drop(queue);
+        drop(input);
         assert_eq!(pool.used(), 0);
     }
 
