@@ -74,6 +74,7 @@ enum Domain {
     ActorAction(u64),
     FactoryService(u64),
     FactoryBuild(u64),
+    EconomicContract(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RecipeStart(u64),
@@ -92,6 +93,7 @@ impl Domain {
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
             | Self::FactoryService(action_id)
+            | Self::EconomicContract(action_id)
             | Self::MaterialTransferResult(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
@@ -155,6 +157,14 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
+            ),
+            Self::EconomicContract(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::EconomicContractOpened { .. }
+                        | crate::DomainEvent::EconomicContractAccepted { .. }
+                        | crate::DomainEvent::EconomicContractSettled { .. }
+                )
             ),
             Self::MaterialTransferResult(id) => match body {
                 WorldEventBody::Domain(crate::DomainEvent::MaterialTransferred {
@@ -801,6 +811,39 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("material transfer domain body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let charge = io.with_control(|_, _, _, ctx| ctx.charge_work(1, 0));
+        if io.record(charge).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("economic contract event work"),
+            ));
+        }
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::EconomicContract(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("economic contract domain body"));
                 };
                 apply(body)
             },
