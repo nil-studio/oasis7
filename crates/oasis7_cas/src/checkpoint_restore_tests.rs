@@ -122,7 +122,10 @@ fn checkpoint_physical_read_budget_charges_the_manifest_and_every_chunk() {
             fixture.descriptor(),
             &mut output,
             &fixture.memory,
-            &mut exact,
+            CheckpointReadBudget {
+                physical_bytes: &mut exact,
+                charge_work: &mut |_, _| Ok(()),
+            },
         )
         .unwrap();
     assert_eq!(exact, 0);
@@ -142,7 +145,10 @@ fn checkpoint_physical_read_budget_charges_the_manifest_and_every_chunk() {
             fixture.descriptor(),
             &mut output,
             &fixture.memory,
-            &mut short,
+            CheckpointReadBudget {
+                physical_bytes: &mut short,
+                charge_work: &mut |_, _| Ok(()),
+            },
         )
         .unwrap_err();
     assert!(matches!(
@@ -150,6 +156,40 @@ fn checkpoint_physical_read_budget_charges_the_manifest_and_every_chunk() {
         WorldError::DistributedValidationFailed { reason }
             if reason == "retained local blob physical read budget"
     ));
+    assert_eq!(output.metadata().unwrap().len(), 0);
+    assert_eq!(output.stream_position().unwrap(), 0);
+    assert_eq!(fixture.memory.used(), 0);
+
+    let mut physical = physical_bytes;
+    let mut output = fixture.output("restored-stopped-before-final-chunk");
+    let error = fixture
+        .store
+        .restore_paid_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &fixture.memory,
+            CheckpointReadBudget {
+                physical_bytes: &mut physical,
+                charge_work: &mut |visits, bytes| {
+                    if (visits, bytes) == (4, 4) {
+                        return Err(std::io::Error::other("checkpoint test cancellation"));
+                    }
+                    Ok(())
+                },
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(error, WorldError::Io(message) if message == "checkpoint test cancellation"));
+    let final_cid = &manifest.chunks.last().unwrap().content_hash;
+    assert_eq!(
+        physical,
+        fs::metadata(fixture.store.blob_path(final_cid).unwrap())
+            .unwrap()
+            .len()
+            + 1
+    );
     assert_eq!(output.metadata().unwrap().len(), 0);
     assert_eq!(output.stream_position().unwrap(), 0);
     assert_eq!(fixture.memory.used(), 0);

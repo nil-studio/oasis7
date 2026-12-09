@@ -344,6 +344,30 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     drop(source_nodes);
     drop(restored_nodes);
 
+    restored_file.set_len(0).unwrap();
+    let wrong_roots = CheckpointNamespacePrefix {
+        byte_len: image.byte_len,
+        root_set_digest: blake3::hash(b"other canonical RootSet"),
+        blake3: image.blake3,
+    };
+    let mut wrong = selected();
+    wrong.image = &wrong_roots;
+    let mut denied_roots = self::pages(&memory);
+    let error = restore_archived_checkpoint_namespace(
+        &store,
+        wrong,
+        &mut restored_file,
+        &mut denied_roots,
+        &mut physical_bytes,
+        &mut ctx,
+    ).unwrap_err();
+    assert!(matches!(
+        error,
+        crate::WorldError::Io(message) if message == "checkpoint namespace root digest"
+    ));
+    assert_eq!(restored_file.metadata().unwrap().len(), 0);
+    assert!(denied_roots.nodes.lock().unwrap().is_empty());
+
     let wrong_image = CheckpointNamespacePrefix {
         byte_len: image.byte_len,
         root_set_digest: image.root_set_digest,
