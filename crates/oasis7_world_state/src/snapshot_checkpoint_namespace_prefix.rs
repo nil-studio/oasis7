@@ -1,15 +1,20 @@
 //! Stream the top-level namespace and direct Value-tree pages into a private file.
 use super::{SnapshotRoots, SnapshotView};
 use oasis7_formal_protocol::{
-    incremental_execution::ExecutionError,
-    incremental_state::{MerkleNodeReader, StateScanBudget, StateScanContext, StateScanError},
-    incremental_value::{ValueIoBudget, ValueNodeReader, ValueReadContext, ValueTreeError},
+    incremental_execution::{ExecutionError, RootSetV1},
+    incremental_state::{
+        MerkleNodeReader, STATE_MAX_PAGE_BYTES, StateScanBudget, StateScanContext, StateScanError,
+    },
+    incremental_value::{
+        VALUE_MAX_NODE_BYTES, ValueIoBudget, ValueNodeReader, ValueNodeWriter, ValueReadContext,
+        ValueTreeError,
+    },
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::{
     cell::RefCell,
     fs::File,
-    io::{self, Seek, Write},
+    io::{self, Read, Seek, Write},
     sync::Arc,
 };
 
@@ -32,6 +37,130 @@ pub struct CheckpointNamespacePrefix {
     pub byte_len: u64,
     pub blake3: blake3::Hash,
     pub root_set_digest: blake3::Hash,
+}
+
+impl CheckpointNamespacePrefix {
+    /// Restore the directly captured pages to a private staging sink. Every
+    /// read and content hash is paid before work; the root is returned only
+    /// after the entire scoped source matches. The sink is provisional, so
+    /// content-addressed pages placed before an error cannot select a head.
+    // dark: #8601
+    pub fn restore_pages(
+        &self,
+        source: &mut File,
+        sink: &mut impl ValueNodeWriter,
+        memory: &MemoryBudget,
+        work: &mut impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<ReservedValue<RootSetV1>> {
+        work(2, 0)?;
+        let metadata = source.metadata()?;
+        if !metadata.is_file() || metadata.len() != self.byte_len {
+            return Err(invalid("checkpoint namespace source length"));
+        }
+        source.rewind()?;
+        let mut image = ImageReader {
+            source,
+            remaining: self.byte_len,
+            digest: blake3::Hasher::new(),
+        };
+        let mut header = [0; 12];
+        image.read(&mut header, work)?;
+        if &header[..8] != MAGIC {
+            return Err(invalid("checkpoint namespace format"));
+        }
+        let root_len = u32::from_be_bytes(header[8..].try_into().unwrap()) as usize;
+        let mut root_bytes = [0; 1024];
+        let canonical = root_bytes
+            .get_mut(..root_len)
+            .ok_or_else(|| invalid("checkpoint namespace root length"))?;
+        image.read(canonical, work)?;
+        work(1, root_len as u64)?;
+        if blake3::hash(canonical) != self.root_set_digest {
+            return Err(invalid("checkpoint namespace root digest"));
+        }
+        let mut work_error = None;
+        let roots = RootSetV1::from_canonical_bytes_bounded_with_work(
+            canonical,
+            memory,
+            MemoryClass::Ordinary,
+            &mut |visits, bytes| {
+                work(visits, bytes).map_err(|error| {
+                    work_error = Some(error);
+                    ExecutionError::Aborted
+                })
+            },
+        )
+        .map_err(|error| work_error.unwrap_or_else(|| io::Error::other(error)))?;
+
+        loop {
+            let mut tag = [0; 1];
+            image.read(&mut tag, work)?;
+            let maximum = match tag[0] {
+                END_OF_PAGES => break,
+                STATE_PAGE => STATE_MAX_PAGE_BYTES,
+                VALUE_PAGE => VALUE_MAX_NODE_BYTES,
+                _ => return Err(invalid("checkpoint namespace page tag")),
+            };
+            let mut prefix = [0; 36];
+            image.read(&mut prefix, work)?;
+            let id: [u8; 32] = prefix[..32].try_into().unwrap();
+            let length = u32::from_be_bytes(prefix[32..].try_into().unwrap()) as usize;
+            if length == 0 || length > maximum || length as u64 > image.remaining {
+                return Err(invalid("checkpoint namespace page length"));
+            }
+            // Initialize and verify one page before yielding it to the sink.
+            work(2, 2 * length as u64)?;
+            let charge = memory
+                .reserve(length, MemoryClass::Ordinary)
+                .map_err(io::Error::other)?;
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(length).map_err(io::Error::other)?;
+            if bytes.capacity() > charge.bytes() {
+                return Err(invalid("checkpoint namespace page capacity"));
+            }
+            bytes.resize(length, 0);
+            image.read(&mut bytes, work)?;
+            if blake3::hash(&bytes).as_bytes() != &id {
+                return Err(invalid("checkpoint namespace page digest"));
+            }
+            sink.put_node(id, charge.retain(bytes))
+                .map_err(io::Error::other)?;
+        }
+        work(1, 1)?;
+        if image.remaining != 0
+            || image.source.read(&mut [0])? != 0
+            || image.digest.finalize() != self.blake3
+        {
+            return Err(invalid(
+                "checkpoint namespace image digest or trailing bytes",
+            ));
+        }
+        Ok(roots)
+    }
+}
+
+struct ImageReader<'a> {
+    source: &'a mut File,
+    remaining: u64,
+    digest: blake3::Hasher,
+}
+
+impl ImageReader<'_> {
+    fn read(
+        &mut self,
+        bytes: &mut [u8],
+        work: &mut impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let length = bytes.len() as u64;
+        self.remaining = self
+            .remaining
+            .checked_sub(length)
+            .ok_or_else(|| invalid("checkpoint namespace truncated image"))?;
+        work(1, 2 * length)?;
+        self.source.read_exact(bytes)?;
+        self.digest.update(bytes);
+        Ok(())
+    }
 }
 
 struct ImageWriter<'a> {
