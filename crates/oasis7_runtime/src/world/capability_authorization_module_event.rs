@@ -71,9 +71,7 @@ impl Domain {
             | Self::Rule(action_id)
             | Self::ActionOverride(action_id)
             | Self::ActionOutcome(action_id)
-            | Self::ActorAction(action_id) => {
-                event.caused_by == Some(CausedBy::Action(action_id))
-            }
+            | Self::ActorAction(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose

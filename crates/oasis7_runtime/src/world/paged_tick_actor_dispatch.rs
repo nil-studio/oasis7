@@ -174,7 +174,7 @@ where
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
-        self.ensure_ordinary_command_stage()?;
+        self.ensure_tick_journal_stage()?;
         let control = self.control;
         let stage = self.commands.stage.as_mut().expect("admitted actor Stage");
         let index = stage.private_event_count();
