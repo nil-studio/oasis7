@@ -162,11 +162,11 @@ impl Deref for HeaderBytes<'_> {
 mod tests {
     use super::*;
     use crate::orthogonal_blob_read_http::{
-        AuthorityPayloads, StagedHead, head_hex::HexPayload, header_framing::HeaderProgress,
-        read_head,
+        AuthorityPayloads, CorsHeaders, StagedHead, head_hex::HexPayload,
+        header_framing::HeaderProgress, read_head,
     };
     use oasis7_proto::memory_budget::MemoryBudget;
-    use std::io::Cursor;
+    use std::io::{Cursor, Write};
 
     fn authority_head(signed: usize, certificate: usize) -> Vec<u8> {
         format!(
@@ -202,13 +202,35 @@ mod tests {
         let record_bytes = (1 << 14) + 256 + 5;
         let retained_record = admission.buffer(record_bytes).unwrap();
         let body = b"after the header";
+        let origins = [format!("https://{}", "x".repeat(504))];
         for (signed, certificate) in [(1, 1), (4096, 256)] {
-            let mut input = Cursor::new(authority_head(signed, certificate));
-            input.get_mut().extend_from_slice(body);
-            let (_, payloads) = read_head(&mut input, &[], &admission, false)
+            let head = authority_head(signed, certificate);
+            let input_bytes = [
+                &head[..head.len() - 2],
+                b"Origin: ",
+                origins[0].as_bytes(),
+                b"\r\n\r\n",
+                body,
+            ]
+            .concat();
+            let mut input = Cursor::new(input_bytes);
+            let mut cors = CorsHeaders::default();
+            let (_, payloads) = read_head(&mut input, &origins, &admission, false)
                 .unwrap()
-                .parse(&mut String::new())
+                .parse(&mut cors)
                 .unwrap();
+            assert_eq!(cors.0.unwrap().as_ptr(), origins[0].as_ptr());
+            let mut output = [0; 600];
+            let mut rendered = Cursor::new(output.as_mut_slice());
+            write!(rendered, "{cors}").unwrap();
+            let expected = format!(
+                "Access-Control-Allow-Origin: {}\r\nVary: Origin\r\n",
+                origins[0]
+            );
+            assert_eq!(
+                &rendered.get_ref()[..rendered.position() as usize],
+                expected.as_bytes()
+            );
             let request = payloads.signed_request.unwrap().unwrap();
             let delegation = payloads.certificate.unwrap().unwrap();
             assert_eq!(request.len(), signed);
@@ -245,7 +267,7 @@ mod tests {
                 signed_request,
                 certificate,
             },
-        ) = staged.parse(&mut String::new()).unwrap();
+        ) = staged.parse(&mut CorsHeaders::default()).unwrap();
         assert_eq!(signed_request.unwrap().unwrap().len(), 48);
         assert_eq!(certificate.unwrap().unwrap().len(), 1);
         assert!(admission.buffer(room - record_bytes).is_ok());
@@ -270,7 +292,7 @@ mod tests {
                 false,
             )
             .unwrap()
-            .parse(&mut String::new())
+            .parse(&mut CorsHeaders::default())
             .unwrap();
             assert_eq!(payloads.signed_request.unwrap().err(), Some(expected));
         }
