@@ -12,7 +12,7 @@ use crate::world::{
     factory_service_admission::{Request, ServiceFactory, ServiceRead, decide, service_paid},
     paged_actions::PagedActionError,
 };
-use crate::{CausedBy, DomainEvent, IndustryStage, MaterialLedgerId};
+use crate::{CausedBy, DomainEvent, IndustryStage, MaterialLedgerId, RejectReason};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -34,6 +34,17 @@ use oasis7_world_state::{
 use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
+
+pub(super) struct FactoryServiceRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl FactoryServiceRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ServiceRows {
@@ -501,14 +512,32 @@ where
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
-        self.ensure_ordinary_command_stage()?;
+        self.ensure_tick_journal_stage()?;
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted Factory service Stage")
+            .private_event_count();
+        let Some(writes) = writes else {
+            let DomainEvent::ActionRejected { action_id, reason } = event.value() else {
+                return self.contribute(|_| Err(invalid()));
+            };
+            if *action_id != front.original.id {
+                return self.contribute(|_| Err(invalid()));
+            }
+            let refusal = FactoryServiceRejection { front, reason };
+            let outcome = self.prepare_factory_rejected(front, &refusal, maximum)?;
+            drop(event);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some(PublishedActionResult { id, index }));
+        };
         let control = self.control;
         let stage = self
             .commands
             .stage
             .as_mut()
             .expect("admitted Factory service Stage");
-        let index = stage.private_event_count();
         let cause = CausedBy::Action(front.original.id);
         let meta = TickEventMeta {
             caused_by: Some(&cause),
@@ -520,23 +549,18 @@ where
                     .map_err(PagedActionError::from)
             })
         })?;
-        let id = if let Some(writes) = writes {
-            let agents = &mut self.agents;
-            let id = stage.append_indexed_factory_service_using(
-                control,
-                front.original.id,
-                event,
-                |body| {
-                    control.with_io(|tx, _, _, ctx| {
-                        tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
-                    })
-                },
-            )?;
-            self.install_factory_service(writes);
-            id
-        } else {
-            self.publish_action_outcome(front, event, maximum)?
-        };
+        let agents = &mut self.agents;
+        let id = stage.append_indexed_factory_service_using(
+            control,
+            front.original.id,
+            event,
+            |body| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
+        self.install_factory_service(writes);
         Ok(Some(PublishedActionResult { id, index }))
     }
 }

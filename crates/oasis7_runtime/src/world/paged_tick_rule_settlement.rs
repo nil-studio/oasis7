@@ -1,7 +1,7 @@
 //! Original Rule result and fee order at the private ordinary Tick FIFO.
 use super::{
-    FrontData, PublishedActionResult, TickFrame, action_outcome::PreparedActionOutcome, actor_dispatch::PreparedActorBody,
-    rule_frame::TickRulePrefix,
+    FrontData, PublishedActionResult, TickFrame, action_outcome::PreparedActionOutcome,
+    actor_dispatch::PreparedActorBody, rule_frame::TickRulePrefix,
 };
 use crate::world::capability_authorization_command_stage::rule_phase::{
     PaidRuleOutcome, RulePhaseFailure,
