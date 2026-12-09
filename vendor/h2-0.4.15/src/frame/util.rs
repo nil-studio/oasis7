@@ -18,24 +18,17 @@ use bytes::{Buf, Bytes};
 /// to the total length), returns `None`.
 pub fn strip_padding(payload: &mut Bytes) -> Result<u8, Error> {
     let payload_len = payload.len();
-    if payload_len == 0 {
-        // If this is the case, the frame is invalid as no padding length can be
-        // extracted, even though the frame should be padded.
-        return Err(Error::TooMuchPadding);
-    }
-
-    let pad_len = payload[0] as usize;
-
-    if pad_len >= payload_len {
-        // This is invalid: the padding length MUST be less than the
-        // total frame size.
-        return Err(Error::TooMuchPadding);
-    }
-
+    let pad_len = padding_length(payload_len, payload.first().copied())?;
     payload.advance(1);
-    payload.truncate(payload_len - pad_len - 1);
+    payload.truncate(payload_len - usize::from(pad_len) - 1);
+    Ok(pad_len)
+}
 
-    Ok(pad_len as u8)
+// The first octet suffices even when the payload has multiple transport fragments.
+pub(super) fn padding_length(payload_len: usize, first: Option<u8>) -> Result<u8, Error> {
+    first
+        .filter(|&padding| usize::from(padding) < payload_len)
+        .ok_or(Error::TooMuchPadding)
 }
 
 pub(super) fn debug_flags<'a, 'f: 'a>(

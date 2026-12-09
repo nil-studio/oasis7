@@ -2,7 +2,7 @@
 use crate::{
     orthogonal_auth::AuthorizedBlobRead,
     orthogonal_blob::{BlobProvider, CurrentWorld, TransportAdmission, UploadPermit},
-    orthogonal_blob_read_http::{self as read, BlobReadHttp, Head, Timed},
+    orthogonal_blob_read_http::{self as read, BlobReadHttp, CorsHeaders, Head, Timed},
 };
 use oasis7_client_api::orthogonal_blob_upload::{
     CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UploadTicket,
@@ -236,7 +236,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 deadline: Instant::now() + self.get.timeout,
             };
             let mut started = false;
-            let mut cors = String::new();
+            let mut cors = CorsHeaders::default();
             if let Err(status) = self.serve(&mut output, &mut started, &mut cors)
                 && !started
             {
@@ -255,21 +255,28 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let closed = socket.shutdown(Shutdown::Both);
         result.and(closed)
     }
-    fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
+    fn serve<'origin>(
+        &'origin self,
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &mut CorsHeaders<'origin>,
+    ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
-        let wire = read::read_head(output, &self.get.origins)?;
-        let head = wire.parse(cors, true)?;
+        let (head, mut authorities) =
+            read::read_head(output, &self.get.origins, &admission, true)?.parse(cors)?;
         if !matches!(
             head.route,
             read::BlobRoute::Presign | read::BlobRoute::Upload
         ) {
-            let request = read::get_request(head)?;
-            drop(wire);
+            let request = read::get_request(head, authorities)?;
+            let Some(prepared) = self.get.prepare_read(output, started, cors, request)? else {
+                return Ok(());
+            };
             return self
                 .get
-                .serve_read(output, started, cors, request, admission);
+                .serve_read(output, started, cors, prepared, admission);
         }
         if head.method == read::BlobMethod::Options {
             preflight(&head)?;
@@ -278,8 +285,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
             };
-            drop(head);
-            drop(wire);
             read::no_extra(output)?;
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
@@ -289,65 +294,48 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             return Err(405);
         }
         let upload = head.route == read::BlobRoute::Upload;
-        let length = content_length(&head)?;
-        let certificate = read::lower_hex(
-            head.fields
-                .get("x-oasis7-session-certificate")
-                .ok_or(400_u16)?,
-            256,
-        )?;
+        let length = head.fields.content_length()?;
+        let certificate = authorities.certificate.take().ok_or(400_u16)??;
+        let signed_request = authorities.signed_request.take();
+        drop(authorities);
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
             .map_err(|_| 400_u16)?;
-        let mut raw = if upload {
-            read::lower_hex(
-                head.fields.get("x-oasis7-signed-request").ok_or(400_u16)?,
-                4096,
-            )?
+        let staged_raw = if upload {
+            Some(signed_request.ok_or(400_u16)??)
         } else {
+            drop(signed_request);
             if length > 4096 {
                 return Err(413);
             }
-            if length == 0
-                || head.fields.contains_key("x-oasis7-signed-request")
-                || head.fields.contains_key("x-oasis7-upload-token")
-            {
+            if length == 0 || head.fields.has_signed_request || head.fields.has_upload_token() {
                 return Err(400);
             }
-            Vec::with_capacity(length as usize)
+            None
         };
         let expected_type = if upload {
-            "application/octet-stream"
+            read::NativeContentType::OctetStream
         } else {
-            "application/json"
+            read::NativeContentType::Json
         };
-        if head
-            .fields
-            .get("content-type")
-            .is_none_or(|value| !value.eq_ignore_ascii_case(expected_type))
-        {
+        if !head.fields.matches_content_type(expected_type) {
             return Err(415);
         }
         let supplied = if upload {
-            let value = head.fields.get("x-oasis7-upload-token").ok_or(400_u16)?;
-            let (generation, token) = value.split_once('.').ok_or(400_u16)?;
-            Some((
-                read::lower_hex(generation, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-                read::lower_hex(token, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-            ))
+            Some(head.fields.upload_token()?)
         } else {
             None
         };
-        drop(head);
-        drop(wire);
-        if !upload {
-            raw.resize(length as usize, 0);
-            output.read_exact(&mut raw).map_err(|_| 408_u16)?;
-            read::no_extra(output)?;
-        }
+        let raw = staged_raw.map_or_else(
+            || -> Result<_> {
+                let length = length as usize;
+                let mut raw = admission.buffer(length)?;
+                raw.extend_zeroed(length)?;
+                output.read_exact(&mut raw).map_err(|_| 408_u16)?;
+                read::no_extra(output)?;
+                Ok(raw)
+            },
+            Ok,
+        )?;
         let authority = self
             .get
             .current
@@ -391,27 +379,12 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .map_err(read::storage)?;
             drop(admission);
             let total = authority.request().byte_len;
-            let depth = depth(total);
-            let chunks = (total as usize).div_ceil(CHUNK_BYTES);
             let mut chunk = vec![0; CHUNK_BYTES];
-            for index in 0..chunks {
-                let mut frame = [0; 8];
-                output.read_exact(&mut frame).map_err(|_| 408_u16)?;
-                let size = CHUNK_BYTES.min(total as usize - index * CHUNK_BYTES);
-                if u32::from_le_bytes(frame[..4].try_into().unwrap()) != index as u32
-                    || u32::from_le_bytes(frame[4..].try_into().unwrap()) != size as u32
-                {
-                    return Err(422);
-                }
-                let mut siblings = [[0; 32]; 14];
-                for sibling in &mut siblings[..depth] {
-                    output.read_exact(sibling).map_err(|_| 408_u16)?;
-                }
-                output.read_exact(&mut chunk[..size]).map_err(|_| 408_u16)?;
+            read_upload_chunks(output, total, &mut chunk, |bytes, siblings| {
                 receiver
-                    .push_chunk(self.get.current, &chunk[..size], &siblings[..depth])
-                    .map_err(read::storage)?;
-            }
+                    .push_chunk(self.get.current, bytes, siblings)
+                    .map_err(read::storage)
+            })?;
             drop(chunk);
             drop(authority);
             read::no_extra(output)?;
@@ -469,7 +442,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         &self,
         output: &mut Timed<'_>,
         started: &mut bool,
-        cors: &str,
+        cors: &CorsHeaders<'_>,
         expected: &ExpectedStorageReply,
         tick: u64,
         result: StorageResult,
@@ -514,45 +487,98 @@ fn depth(length: u32) -> usize {
         .next_power_of_two()
         .trailing_zeros() as usize
 }
-fn encoded_length(length: u32) -> u64 {
+/// Read the signed upload's exact numbered payloads into the caller's I/O buffer.
+/// The transport checks its own end-of-stream after the final numbered payload.
+pub(crate) fn read_upload_chunks(
+    input: &mut impl Read,
+    total: u32,
+    buffer: &mut [u8],
+    mut consume: impl FnMut(&[u8], &[[u8; 32]]) -> Result<()>,
+) -> Result<()> {
+    let depth = depth(total);
+    let total = total as usize;
+    if buffer.len() < CHUNK_BYTES.min(total) {
+        return Err(503);
+    }
+    let mut siblings = [[0; 32]; 14];
+    for index in 0..total.div_ceil(CHUNK_BYTES) {
+        let mut frame = [0; 8];
+        input.read_exact(&mut frame).map_err(|_| 408_u16)?;
+        let size = CHUNK_BYTES.min(total - index * CHUNK_BYTES);
+        if u32::from_le_bytes(frame[..4].try_into().unwrap()) != index as u32
+            || u32::from_le_bytes(frame[4..].try_into().unwrap()) != size as u32
+        {
+            return Err(422);
+        }
+        for sibling in &mut siblings[..depth] {
+            input.read_exact(sibling).map_err(|_| 408_u16)?;
+        }
+        let bytes = &mut buffer[..size];
+        input.read_exact(bytes).map_err(|_| 408_u16)?;
+        consume(bytes, &siblings[..depth])?;
+    }
+    Ok(())
+}
+
+pub(crate) fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
-fn content_length(head: &Head<'_>) -> Result<u64> {
-    let raw = head.fields.get("content-length").ok_or(411_u16)?;
-    let length = raw.parse::<u64>().map_err(|_| 400_u16)?;
-    if length.to_string() != *raw {
-        return Err(400);
-    }
-    Ok(length)
-}
-fn preflight(head: &Head<'_>) -> Result<()> {
-    if head.fields.get("content-length").is_some_and(|v| *v != "0")
-        || head.fields.get("access-control-request-method") != Some(&"POST")
+
+fn preflight(head: &Head) -> Result<()> {
+    if !head.fields.content_length_is_zero_or_missing()
+        || !head.fields.matches_preflight_method(read::BlobMethod::Post)
     {
         return Err(400);
     }
-    if let Some(headers) = head.fields.get("access-control-request-headers") {
-        for field in headers.split(',').map(str::trim) {
-            if head.route == read::BlobRoute::Presign
-                && !["content-type", "x-oasis7-session-certificate"]
-                    .iter()
-                    .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
-            if ![
-                "content-type",
-                "x-oasis7-session-certificate",
-                "x-oasis7-signed-request",
-                "x-oasis7-upload-token",
-            ]
-            .iter()
-            .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
-        }
+    let scope = if head.route == read::BlobRoute::Presign {
+        read::compact_fields::HeaderList::Presign
+    } else {
+        read::compact_fields::HeaderList::Upload
+    };
+    if !head.fields.allows_requested_headers(scope) {
+        return Err(400);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod upload_body_tests {
+    use super::{encoded_length, read_upload_chunks};
+
+    #[test]
+    fn uploaded_chunks_consume_exact_authorized_body_and_keep_terminal_bytes() {
+        let wire = b"\0\0\0\0\x03\0\0\0abcnext";
+        let mut input = wire.as_slice();
+        let mut buffer = [0; 3];
+        let mut accepted = 0;
+        read_upload_chunks(&mut input, 3, &mut buffer, |bytes, siblings| {
+            assert_eq!(bytes, b"abc");
+            assert!(siblings.is_empty());
+            accepted += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(accepted, 1);
+        assert_eq!(input, b"next");
+        assert_eq!(encoded_length(3), (wire.len() - input.len()) as u64);
+
+        let mut input = wire.as_slice();
+        assert_eq!(
+            read_upload_chunks(&mut input, 3, &mut buffer[..2], |_, _| unreachable!()),
+            Err(503)
+        );
+        assert_eq!(input, wire);
+        let mut wrong_frame = b"\x01\0\0\0\x03\0\0\0abc".as_slice();
+        assert_eq!(
+            read_upload_chunks(&mut wrong_frame, 3, &mut buffer, |_, _| unreachable!()),
+            Err(422)
+        );
+        assert_eq!(wrong_frame, b"abc");
+        let mut truncated = &wire[..10];
+        assert_eq!(
+            read_upload_chunks(&mut truncated, 3, &mut buffer, |_, _| unreachable!()),
+            Err(408)
+        );
+    }
 }

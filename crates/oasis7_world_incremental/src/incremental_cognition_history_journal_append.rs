@@ -27,6 +27,37 @@ pub struct CognitionJournalAppendRequestV1<'a> {
     pub live: &'a ExecutionFence,
 }
 
+/// A bounded batch of new, individually paid Journal objects. The producer
+/// receives the zero-based order in this batch and the expected History ordinal.
+/// It owns admission of the generated value's complete graph before allocation.
+pub struct CognitionGeneratedJournalAppendRequestV1<'a, F> {
+    pub count: usize,
+    pub render: F,
+    pub parent_view: &'a ReservedValue<AcceptedCognitionHistoryViewV1>,
+    pub parent_current: &'a ReservedValue<CognitionHistoryCurrentBindingV1>,
+    pub parent_index: &'a ReservedValue<CognitionHistoryIndexQualificationV1>,
+    pub guard: &'a PreparedGuard,
+    pub live: &'a ExecutionFence,
+}
+
+type GeneratedJournalRow<'a> =
+    dyn FnMut(usize, u64) -> Result<ReservedValue<Value>, WorldFieldOverlayErrorV1> + 'a;
+
+enum JournalRows<'a> {
+    Borrowed(&'a [CognitionHistoryRecordRefV1<'a>]),
+    Generated {
+        count: usize,
+        render: &'a mut GeneratedJournalRow<'a>,
+    },
+}
+
+struct JournalAppendRequest<'a> {
+    rows: JournalRows<'a>,
+    parent: OrdinaryAppendParent<'a>,
+    guard: &'a PreparedGuard,
+    live: &'a ExecutionFence,
+}
+
 /// Provisional locator evidence for the lifecycle and original-head owners.
 /// The enclosing transaction still owns the actual ordered Event facts.
 pub struct CognitionJournalAppendV1 {
@@ -82,17 +113,101 @@ where
     O: FnMut() -> bool,
     S: CognitionHistoryOriginalSinkV1,
 {
+    contribute_journal_rows(
+        JournalAppendRequest {
+            rows: JournalRows::Borrowed(request.records),
+            parent: OrdinaryAppendParent {
+                view: request.parent_view,
+                current: request.parent_current,
+                index: request.parent_index,
+            },
+            guard: request.guard,
+            live: request.live,
+        },
+        transaction,
+        read,
+        write,
+        originals,
+        sink,
+        work,
+    )
+}
+
+/// Store and release each generated raw object before requesting the next.
+/// Qualification and publication remain with the existing History owners.
+// dark: #8600
+pub fn contribute_generated_cognition_journal_append_v1<K, M, R, E, C, W, D, O, S, F>(
+    mut request: CognitionGeneratedJournalAppendRequestV1<'_, F>,
+    transaction: &mut ExecutionTransaction<'_, K>,
+    read: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+    write: &mut MemberRecordWriteContext<'_, W, D>,
+    originals: &mut CognitionHistoryWriteContextV1<'_, O>,
+    sink: &mut S,
+    work: &mut CognitionHistoryIndexWorkV1,
+) -> Result<Option<ReservedValue<CognitionJournalAppendV1>>, WorldFieldOverlayErrorV1>
+where
+    K: MerkleNodeReader,
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    W: StatePageWriter + ValueNodeReader,
+    D: FnMut() -> bool,
+    O: FnMut() -> bool,
+    S: CognitionHistoryOriginalSinkV1,
+    F: FnMut(usize, u64) -> Result<ReservedValue<Value>, WorldFieldOverlayErrorV1>,
+{
+    contribute_journal_rows(
+        JournalAppendRequest {
+            rows: JournalRows::Generated {
+                count: request.count,
+                render: &mut request.render,
+            },
+            parent: OrdinaryAppendParent {
+                view: request.parent_view,
+                current: request.parent_current,
+                index: request.parent_index,
+            },
+            guard: request.guard,
+            live: request.live,
+        },
+        transaction,
+        read,
+        write,
+        originals,
+        sink,
+        work,
+    )
+}
+
+fn contribute_journal_rows<K, M, R, E, C, W, D, O, S>(
+    mut request: JournalAppendRequest<'_>,
+    transaction: &mut ExecutionTransaction<'_, K>,
+    read: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+    write: &mut MemberRecordWriteContext<'_, W, D>,
+    originals: &mut CognitionHistoryWriteContextV1<'_, O>,
+    sink: &mut S,
+    work: &mut CognitionHistoryIndexWorkV1,
+) -> Result<Option<ReservedValue<CognitionJournalAppendV1>>, WorldFieldOverlayErrorV1>
+where
+    K: MerkleNodeReader,
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    W: StatePageWriter + ValueNodeReader,
+    D: FnMut() -> bool,
+    O: FnMut() -> bool,
+    S: CognitionHistoryOriginalSinkV1,
+{
     transaction.contribute(|tx| {
         tx.validate_guard(request.guard, request.live)?;
         read.check()?;
         let field = CognitionHistoryFieldV1::JournalEvents;
         let memory = read.values.memory;
-        let height = OrdinaryAppendParent {
-            view: request.parent_view,
-            current: request.parent_current,
-            index: request.parent_index,
-        }
-        .validate(
+        let parent_index = request.parent.index;
+        let parent_head = request.parent.current.head_record_id();
+        let height = request.parent.validate(
             field,
             tx,
             AppendPools {
@@ -104,7 +219,11 @@ where
             "Cognition Journal append parent",
             "Cognition Journal append height",
         )?;
-        let count = u64::try_from(request.records.len())
+        let row_count = match &request.rows {
+            JournalRows::Borrowed(records) => records.len(),
+            JournalRows::Generated { count, .. } => *count,
+        };
+        let count = u64::try_from(row_count)
             .map_err(|_| ValueTreeError::Invalid("Cognition Journal append count"))?;
         if count == 0 {
             return Ok(None);
@@ -112,19 +231,30 @@ where
         if count > originals.records_remaining {
             return Err(ValueTreeError::ResourceLimited("Cognition original records").into());
         }
-        let mut next = request.parent_index.record_count();
-        for record in request.records {
-            check(read, write, originals)?;
-            if record.field() != field || record.ordinal() != next {
-                return Err(ValueTreeError::Invalid("Cognition Journal append order").into());
+        let first = parent_index.record_count();
+        let end = match &request.rows {
+            JournalRows::Borrowed(records) => {
+                let mut next = first;
+                // Preserve the existing full borrowed order preflight before
+                // touching the original store or adding a provisional fact.
+                for record in *records {
+                    check(read, write, originals)?;
+                    if record.field() != field || record.ordinal() != next {
+                        return Err(
+                            ValueTreeError::Invalid("Cognition Journal append order").into()
+                        );
+                    }
+                    next = next
+                        .checked_add(1)
+                        .ok_or(ValueTreeError::Invalid("Cognition Journal append count"))?;
+                }
+                next
             }
-            next = next
-                .checked_add(1)
-                .ok_or(ValueTreeError::Invalid("Cognition Journal append count"))?;
-        }
-        let bytes = request
-            .records
-            .len()
+            JournalRows::Generated { .. } => first
+                .checked_add(count)
+                .ok_or(ValueTreeError::Invalid("Cognition Journal append count"))?,
+        };
+        let bytes = row_count
             .checked_mul(size_of::<CognitionHistoryIndexRowV1>())
             .and_then(|bytes| bytes.checked_add(size_of::<CognitionJournalAppendV1>()))
             .ok_or(ValueTreeError::Invalid("Cognition Journal append capacity"))?;
@@ -132,18 +262,35 @@ where
             .reserve(bytes, MemoryClass::Ordinary)
             .map_err(ValueTreeError::Memory)?;
         let mut rows = Vec::new();
-        rows.try_reserve_exact(request.records.len())
+        rows.try_reserve_exact(row_count)
             .map_err(|_| ValueTreeError::ResourceLimited("Cognition Journal append capacity"))?;
-        if rows.capacity() != request.records.len() {
+        if rows.capacity() != row_count {
             return Err(ValueTreeError::Invalid("Cognition Journal append capacity").into());
         }
         let mut index = None;
-        for record in request.records {
+        for (offset, history_ordinal) in (first..end).enumerate() {
+            let paid;
+            let record = match &mut request.rows {
+                JournalRows::Borrowed(records) => records[offset],
+                JournalRows::Generated { render, .. } => {
+                    check(read, write, originals)?;
+                    paid = render(offset, history_ordinal)?;
+                    if !paid.uses_budget(memory) || paid.reserved_bytes() < size_of::<Value>() {
+                        return Err(ValueTreeError::Invalid(
+                            "Cognition generated Journal source pool",
+                        )
+                        .into());
+                    }
+                    check(read, write, originals)?;
+                    CognitionHistoryRecordRefV1::from_original(field, history_ordinal, &paid)
+                        .map_err(ValueTreeError::Invalid)?
+                }
+            };
             let ordinal = u64::try_from(tx.ordered_fact_count())
                 .map_err(|_| ValueTreeError::Invalid("Cognition Journal append fact ordinal"))?;
             let guard = tx.guard();
             let original = contribute_cognition_history_original_v1(
-                *record,
+                record,
                 tx,
                 originals,
                 sink,
@@ -165,7 +312,7 @@ where
                 encoded_bytes: original.encoded_bytes(),
             };
             index = Some(prepare_cognition_history_index_append_v1(
-                index.as_ref().unwrap_or(request.parent_index),
+                index.as_ref().unwrap_or(parent_index),
                 row,
                 read,
                 write,
@@ -179,7 +326,7 @@ where
             index,
             rows,
             operation: tx.guard(),
-            parent_head: request.parent_current.head_record_id(),
+            parent_head,
         })))
     })
 }

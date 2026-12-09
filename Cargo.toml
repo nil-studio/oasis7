@@ -86,10 +86,13 @@ memchr = "2"
 reqwest = { version = "0.13.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 # Maintained API-compatible fork; the serde_cbor alias preserves protocol call sites.
-serde_cbor = { package = "serde_cbor_2", version = "0.13" }
+# unsealed_read_write is already enabled by world_state/node/distfs and aligns L0-L1 fingerprints (#8828).
+serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
 serde_json = "1"
 sha2 = "0.11"
 subtle = { version = "2.6.1", default-features = false, features = ["const-generics", "std"] }
+# Native-only tracing floor aligned with tracing-subscriber/tracing-log (#8828).
+tracing = { version = "0.1", features = ["log"] }
 wasm-encoder = "0.258"
 wasmparser = "0.258"
 

@@ -1,7 +1,8 @@
-//! Request-line and CORS decisions over framed Native HTTP header chunks.
+//! Request-line, CORS and field decisions over framed Native HTTP header chunks.
 
 use super::{
-    Result,
+    Head, Result,
+    head_fields::{AuthorityEvent, FieldScan},
     header_framing::{HeaderFraming, HeaderProgress},
     origin_match::OriginMatch,
     request_line::{BlobMethod, BlobRoute, RequestLine},
@@ -16,6 +17,7 @@ pub(crate) struct HeadScan<'o> {
     framing: HeaderFraming,
     line: Line<'o>,
     pending_cr: bool,
+    fields: FieldScan,
     origins: &'o [String],
     request: Result<(BlobMethod, BlobRoute)>,
     origin: Result<Option<&'o str>>,
@@ -27,6 +29,7 @@ impl<'o> HeadScan<'o> {
             framing: HeaderFraming::new(),
             line: Line::Request(RequestLine::new()),
             pending_cr: false,
+            fields: FieldScan::new(),
             origins,
             request: Err(400),
             origin: Ok(None),
@@ -35,30 +38,40 @@ impl<'o> HeadScan<'o> {
 
     /// Consumes only the framed prefix. Decisions remain provisional until
     /// the completed header has passed the whole UTF-8 check.
-    pub(crate) fn feed(&mut self, chunk: &[u8]) -> (usize, HeaderProgress) {
+    pub(crate) fn feed(
+        &mut self,
+        chunk: &[u8],
+        mut authority: impl FnMut(BlobMethod, &BlobRoute, AuthorityEvent),
+    ) -> (usize, HeaderProgress) {
         let (consumed, progress) = self.framing.feed(chunk);
         for &byte in &chunk[..consumed] {
             if std::mem::take(&mut self.pending_cr) {
                 if byte == b'\n' {
-                    self.end_line();
+                    if let Some(event) = self.end_line()
+                        && let Ok((method, route)) = &self.request
+                    {
+                        authority(*method, route, event);
+                    }
                     continue;
                 }
                 self.feed_byte(b'\r');
             }
             if byte == b'\r' {
                 self.pending_cr = true;
-            } else {
-                self.feed_byte(byte);
+            } else if let Some(event) = self.feed_byte(byte)
+                && let Ok((method, route)) = &self.request
+            {
+                authority(*method, route, event);
             }
         }
         (consumed, progress)
     }
 
     pub(super) fn finish(
-        &self,
+        self,
         data: bool,
         accept_origin: impl FnOnce(Option<&'o str>),
-    ) -> Result<(BlobMethod, BlobRoute)> {
+    ) -> Result<Head> {
         match self.framing.progress() {
             HeaderProgress::Complete => {}
             HeaderProgress::Incomplete | HeaderProgress::InvalidUtf8 => return Err(400),
@@ -74,23 +87,38 @@ impl<'o> HeadScan<'o> {
                 return Err(405);
             }
         }
-        Ok((method, route))
+        Ok(Head {
+            method,
+            route,
+            fields: self.fields.finish(data)?,
+        })
     }
 
-    fn feed_byte(&mut self, byte: u8) {
+    fn feed_byte(&mut self, byte: u8) -> Option<AuthorityEvent> {
         match &mut self.line {
-            Line::Request(request) => request.feed(&[byte]),
-            Line::Header(header) => header.feed(byte, self.origins, &mut self.origin),
+            Line::Request(request) => {
+                request.feed(&[byte]);
+                None
+            }
+            Line::Header(header) => {
+                header.feed(byte, self.origins, &mut self.origin);
+                self.fields.feed(byte)
+            }
         }
     }
 
-    fn end_line(&mut self) {
+    fn end_line(&mut self) -> Option<AuthorityEvent> {
         match std::mem::replace(&mut self.line, Line::Header(OriginHeader::new())) {
-            Line::Request(request) => self.request = request.finish(),
-            Line::Header(OriginHeader::Value { candidate, .. }) => {
-                self.origin = candidate.finish().map(Some).ok_or(403);
+            Line::Request(request) => {
+                self.request = request.finish();
+                None
             }
-            Line::Header(_) => {}
+            Line::Header(header) => {
+                if let OriginHeader::Value { candidate, .. } = header {
+                    self.origin = candidate.finish().map(Some).ok_or(403);
+                }
+                self.fields.end_line()
+            }
         }
     }
 }

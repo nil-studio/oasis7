@@ -145,6 +145,15 @@ impl SessionDelegationCert {
         bytes.extend(self.master_signature);
         bytes
     }
+    /// Decode an immutable certificate and retain its original signed span.
+    pub fn decode_borrowed(bytes: &[u8]) -> Result<BorrowedSessionDelegationCert<'_>, WireError> {
+        let certificate = Self::decode(bytes)?;
+        let signed = &bytes[..bytes.len() - certificate.master_signature.len()];
+        Ok(BorrowedSessionDelegationCert {
+            certificate,
+            signed,
+        })
+    }
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
         if bytes.len() != SESSION_CERT_DOMAIN.len() + 180 {
             return Err(WireError::Invalid);
@@ -204,6 +213,16 @@ impl SessionDelegationCert {
         scope: u64,
         spend: u64,
     ) -> Result<(), WireError> {
+        self.check_authority(tick, current_epoch, scope, spend)?;
+        verify(self.actor_id, &self.payload(), self.master_signature)
+    }
+    fn check_authority(
+        &self,
+        tick: u64,
+        current_epoch: u32,
+        scope: u64,
+        spend: u64,
+    ) -> Result<(), WireError> {
         if tick < self.issued_at_tick
             || tick > self.expires_at_tick
             || self.session_epoch != current_epoch
@@ -213,9 +232,36 @@ impl SessionDelegationCert {
         {
             return Err(WireError::Unauthorized);
         }
-        verify(self.actor_id, &self.payload(), self.master_signature)
+        Ok(())
     }
 }
+
+/// Ties decoded fields to their exact immutable signing bytes.
+#[derive(Debug)]
+pub struct BorrowedSessionDelegationCert<'a> {
+    certificate: SessionDelegationCert,
+    signed: &'a [u8],
+}
+
+impl BorrowedSessionDelegationCert<'_> {
+    pub fn certificate(&self) -> &SessionDelegationCert {
+        &self.certificate
+    }
+
+    /// Verifies the original wire span after the shared delegation checks.
+    pub fn verify(
+        &self,
+        tick: u64,
+        current_epoch: u32,
+        scope: u64,
+        spend: u64,
+    ) -> Result<(), WireError> {
+        let cert = self.certificate();
+        cert.check_authority(tick, current_epoch, scope, spend)?;
+        verify(cert.actor_id, self.signed, cert.master_signature)
+    }
+}
+
 fn verify(key: [u8; 32], bytes: &[u8], signature: [u8; 64]) -> Result<(), WireError> {
     VerifyingKey::from_bytes(&key)
         .map_err(|_| WireError::Signature)?

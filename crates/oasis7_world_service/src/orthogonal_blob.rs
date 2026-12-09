@@ -3,7 +3,7 @@ use crate::orthogonal_auth::{AuthorizedBlob, AuthorizedBlobRead, WorldAuthority}
 use oasis7_cas::{LocalCasStore, bao_stream::BaoVerifiedStreamWriter, verified_retention::*};
 use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_proto::{
-    memory_budget::{MemoryBudget, MemoryReservation},
+    memory_budget::{MemoryBudget, MemoryReservation, OrdinaryReservation},
     orthogonal_intent::{BlobKind, BlobRef, BlobRefList, world_wire_id},
 };
 use std::{
@@ -102,12 +102,39 @@ pub(crate) enum TransportAdmission<T> {
 }
 pub struct BlobUpload<'a> {
     provider: &'a BlobProvider,
-    permit: UploadPermit,
     publication: Publication<'a>,
     writer: BaoVerifiedStreamWriter,
     _phase: OrdinaryPhase,
+    // Release the transfer slot after the physical workspace on cancellation.
+    permit: UploadPermit,
 }
 impl BlobProvider {
+    pub(crate) fn reserve_transport_ordinary(
+        &self,
+        bytes: usize,
+    ) -> Result<oasis7_proto::memory_budget::OrdinaryReservation> {
+        self.transfers
+            .0
+            .budget
+            .reserve_ordinary(bytes)
+            .map_err(|_| RetentionError::Backpressure.into())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn transport_account(
+        &self,
+        credit: oasis7_proto::memory_budget::OrdinaryReservation,
+    ) -> std::result::Result<
+        oasis7_transport_storage::Account,
+        oasis7_transport_storage::Error<std::convert::Infallible>,
+    > {
+        oasis7_transport_storage::Account::from_ordinary_credit(
+            &self.transfers.0.budget,
+            credit,
+            |_, _| Ok(()),
+        )
+    }
+
     pub(crate) fn reserve_transport(&self, bytes: usize) -> Result<MemoryReservation> {
         self.transfers
             .0
@@ -222,7 +249,7 @@ impl BlobProvider {
             }
             BlobAdmission::Existing(stored) => {
                 let _slot = reserved;
-                self.storage_ack(current, stored, reply)
+                self.storage_ack(current, stored, None, |stored, tick, _| reply(stored, tick))
                     .map(TransportAdmission::Existing)
             }
         }
@@ -231,7 +258,8 @@ impl BlobProvider {
         &self,
         current: &impl CurrentWorld,
         stored: StoredBlob,
-        reply: impl FnOnce(&StoredBlob, u64) -> io::Result<T>,
+        phase: Option<(&mut OrdinaryPhase, usize)>,
+        reply: impl FnOnce(&StoredBlob, u64, Option<OrdinaryReservation>) -> io::Result<T>,
     ) -> Result<T> {
         let tick = current.with_current(|a| self.check(a, &stored.0))?;
         let request = stored.request();
@@ -255,7 +283,18 @@ impl BlobProvider {
             .ok_or(RetentionError::Invalid)?,
         })
         .map_err(|_| RetentionError::Invalid)?;
-        let _lease = self.scope.lease_assets(&refs, tick)?;
+        let (_lease, reply_credit) = if let Some((phase, bytes)) = phase {
+            let lease = self
+                .scope
+                .lease_assets_from_publication_phase(&refs, tick, phase)?;
+            let credit = phase.transport_credit(bytes).map_err(|error| match error {
+                PhaseCreditError::InvalidScope => RetentionError::Invalid,
+                PhaseCreditError::Capacity { .. } => RetentionError::Backpressure,
+            })?;
+            (lease, Some(credit))
+        } else {
+            (self.scope.lease_assets(&refs, tick)?, None)
+        };
         let latest = current.with_current(|a| self.check(a, &stored.0))?;
         if !self
             .scope
@@ -267,7 +306,7 @@ impl BlobProvider {
         if stable != latest {
             return Err(BlobError::AdmissionExpired);
         }
-        reply(&stored, stable).map_err(stream)
+        reply(&stored, stable, reply_credit).map_err(stream)
     }
     pub fn start_upload(
         &self,
@@ -294,10 +333,10 @@ impl BlobProvider {
         .map_err(stream)?;
         Ok(BlobUpload {
             provider: self,
-            permit,
             publication,
             writer,
             _phase: phase,
+            permit,
         })
     }
     pub fn read(
@@ -378,7 +417,9 @@ impl<'a> BlobUpload<'a> {
     /// Transport must drop its inbound chunk before calling; workspace remains
     /// charged across finish, publish (including existing decode), and manifest commit.
     pub fn finish(self, current: &impl CurrentWorld) -> Result<StoredBlob> {
-        self.finish_storage(current).map(|(stored, _slot)| stored)
+        let (stored, _slot, phase) = self.finish_storage(current)?;
+        drop(phase);
+        Ok(stored)
     }
     pub(crate) fn finish_transport<T>(
         self,
@@ -386,16 +427,68 @@ impl<'a> BlobUpload<'a> {
         reply: impl FnOnce(&StoredBlob, u64) -> io::Result<T>,
     ) -> Result<T> {
         let provider = self.provider;
-        let (stored, _slot) = self.finish_storage(current)?;
-        provider.storage_ack(current, stored, reply)
+        let (stored, _slot, phase) = self.finish_storage(current)?;
+        drop(phase);
+        provider.storage_ack(current, stored, None, |stored, tick, _| reply(stored, tick))
     }
+
+    /// Keep the publication phase and terminal lease through the final write.
+    /// The reply borrows exact initialized backing funded by that same phase.
+    /// Workspace bytes include reply capacity, account control, and scratch.
+    #[cfg(target_os = "linux")]
+    // dark: #8602, native TLS will provide the synchronous terminal write.
+    #[allow(dead_code, reason = "funded ACK precedes native TLS response wiring")]
+    pub(crate) fn finish_transport_with_funded_ack<T>(
+        self,
+        current: &impl CurrentWorld,
+        workspace_bytes: usize,
+        reply_capacity: usize,
+        reply: impl FnOnce(&StoredBlob, u64, &mut [u8]) -> io::Result<T>,
+    ) -> Result<T> {
+        use oasis7_transport_storage::{Account, Buffer};
+
+        let backing_bytes = reply_capacity
+            .checked_add(Account::prepaid_control_bytes())
+            .filter(|&bytes| bytes <= workspace_bytes)
+            .ok_or(RetentionError::Backpressure)?;
+        let provider = self.provider;
+        let (stored, _slot, mut phase) = self.finish_storage(current)?;
+        let result = provider.storage_ack(
+            current,
+            stored,
+            Some((&mut phase, workspace_bytes)),
+            |stored, tick, credit| {
+                let mut credit = credit.ok_or(io::ErrorKind::InvalidData)?;
+                let body_credit = credit
+                    .split(backing_bytes)
+                    .map_err(|_| io::ErrorKind::WouldBlock)?;
+                let _scratch = credit;
+                let account = provider
+                    .transport_account(body_credit)
+                    .map_err(|_| io::ErrorKind::OutOfMemory)?;
+                let mut body = Buffer::from_account(account);
+                body.try_extend_zeroed(
+                    reply_capacity,
+                    |_, _| Ok::<_, std::convert::Infallible>(()),
+                )
+                .map_err(|_| io::ErrorKind::OutOfMemory)?;
+                reply(stored, tick, body.as_mut_slice())
+            },
+        );
+        drop(phase);
+        result
+    }
+
     #[cfg(test)]
     pub(crate) fn replace_with_foreign_phase_for_test(&mut self) -> Publication<'a> {
         let foreign = self.provider.scope.begin_publication(2).unwrap();
         self._phase = foreign.ordinary_phase().unwrap();
         foreign
     }
-    fn finish_storage(mut self, current: &impl CurrentWorld) -> Result<(StoredBlob, TransferSlot)> {
+    fn finish_storage(
+        mut self,
+        current: &impl CurrentWorld,
+    ) -> Result<(StoredBlob, TransferSlot, OrdinaryPhase)> {
         current.with_current(|a| self.provider.check(a, &self.permit.request))?;
         self.writer.finish().map_err(stream)?;
         let receipt = self
@@ -415,7 +508,10 @@ impl<'a> BlobUpload<'a> {
         {
             return Err(BlobError::AdmissionExpired);
         }
-        drop(self._phase);
-        Ok((StoredBlob(self.permit.request), self.permit._slot))
+        Ok((
+            StoredBlob(self.permit.request),
+            self.permit._slot,
+            self._phase,
+        ))
     }
 }

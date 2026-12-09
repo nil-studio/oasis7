@@ -1,5 +1,5 @@
 //! Frozen pre-gateway parser oracle: preserve global UTF8/Origin precedence.
-use super::*;
+use super::{header_framing::HEADER_LIMIT, *};
 use std::collections::HashMap;
 struct LegacyHead<'a> {
     method: &'a str,
@@ -100,6 +100,103 @@ fn legacy_parse_head<'a>(
         fields,
     })
 }
+fn assert_frozen_fields(actual: &HeadFields, expected: &LegacyHead<'_>) {
+    use compact_fields::HeaderList;
+
+    let length = expected.fields.get("content-length").copied();
+    let headers = expected
+        .fields
+        .get("access-control-request-headers")
+        .copied();
+    assert_eq!(
+        actual.content_length(),
+        length.ok_or(411_u16).and_then(|raw| {
+            raw.parse::<u64>()
+                .ok()
+                .filter(|value| value.to_string() == raw)
+                .ok_or(400_u16)
+        })
+    );
+    assert_eq!(
+        actual.content_length_is_zero_or_missing(),
+        length.is_none_or(|value| value == "0")
+    );
+    for (scope, allowed) in [
+        (
+            HeaderList::Get,
+            &["x-oasis7-signed-request", "x-oasis7-session-certificate"][..],
+        ),
+        (
+            HeaderList::Presign,
+            &["content-type", "x-oasis7-session-certificate"][..],
+        ),
+        (
+            HeaderList::Upload,
+            &[
+                "content-type",
+                "x-oasis7-signed-request",
+                "x-oasis7-session-certificate",
+                "x-oasis7-upload-token",
+            ][..],
+        ),
+    ] {
+        let expected = headers.is_none_or(|value| {
+            value.split(',').all(|name| {
+                allowed
+                    .iter()
+                    .any(|known| name.trim().eq_ignore_ascii_case(known))
+            })
+        });
+        assert_eq!(actual.allows_requested_headers(scope), expected);
+    }
+    let method = expected
+        .fields
+        .get("access-control-request-method")
+        .copied();
+    assert_eq!(
+        actual.matches_preflight_method(BlobMethod::Get),
+        method == Some("GET")
+    );
+    assert_eq!(
+        actual.matches_preflight_method(BlobMethod::Post),
+        method == Some("POST")
+    );
+
+    let mime = expected.fields.get("content-type").copied();
+    for (kind, literal) in [
+        (NativeContentType::Json, "application/json"),
+        (NativeContentType::OctetStream, "application/octet-stream"),
+    ] {
+        assert_eq!(
+            actual.matches_content_type(kind),
+            mime.is_some_and(|v| v.eq_ignore_ascii_case(literal))
+        );
+    }
+
+    let token = expected.fields.get("x-oasis7-upload-token").copied();
+    assert_eq!(actual.has_upload_token(), token.is_some());
+    assert_eq!(
+        actual.upload_token(),
+        token
+            .ok_or(400_u16)
+            .and_then(compact_fields::UploadToken::parse)
+    );
+
+    assert_eq!(
+        actual.has_signed_request,
+        expected.fields.contains_key("x-oasis7-signed-request")
+    );
+}
+
+fn observe_authority(events: &mut [Option<Vec<u8>>; 2], event: AuthorityEvent) {
+    let (field, byte) = match event {
+        AuthorityEvent::Value(field, byte) => (field, Some(byte)),
+        AuthorityEvent::End(field) => (field, None),
+    };
+    let index = usize::from(field == AuthorityField::Certificate);
+    events[index].get_or_insert_with(Vec::new).extend(byte);
+}
+
 fn assert_split_head_matches(
     head: &[u8],
     origins: &[String],
@@ -113,8 +210,13 @@ fn assert_split_head_matches(
     wire.extend_from_slice(body);
     for split in splits {
         let mut scan = HeadScan::new(origins);
-        let (first, _) = scan.feed(&wire[..split]);
-        let (last, progress) = scan.feed(&wire[split..]);
+        let mut authorities = Default::default();
+        let (first, _) = scan.feed(&wire[..split], |_, _, event| {
+            observe_authority(&mut authorities, event);
+        });
+        let (last, progress) = scan.feed(&wire[split..], |_, _, event| {
+            observe_authority(&mut authorities, event);
+        });
         assert_eq!(first + last, head.len(), "split {split}");
         assert_eq!(&wire[first + last..], body);
         assert_eq!(
@@ -127,11 +229,11 @@ fn assert_split_head_matches(
             "split {split}"
         );
         let mut cors = String::new();
-        let framed = WireHead {
-            bytes: head.to_vec(),
-            scan,
-        };
-        let actual = framed.parse(&mut cors, data);
+        let actual = scan.finish(data, |origin| {
+            if let Some(origin) = origin {
+                cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
+            }
+        });
         assert_eq!(
             actual.as_ref().err(),
             expected.as_ref().err(),
@@ -168,7 +270,17 @@ fn assert_split_head_matches(
                     .unwrap_or(BlobRoute::Other),
             };
             assert_eq!(actual.route, route);
-            assert_eq!(actual.fields, expected.fields);
+            assert_frozen_fields(&actual.fields, expected);
+            for (index, name) in ["x-oasis7-signed-request", "x-oasis7-session-certificate"]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(
+                    authorities[index].as_deref(),
+                    expected.fields.get(name).map(|value| value.as_bytes()),
+                    "{name}, split {split}"
+                );
+            }
         }
     }
 }
@@ -289,4 +401,154 @@ fn streamed_origin_does_not_need_to_retain_a_long_ignored_field() {
             head.len() + 1,
         ],
     );
+}
+
+#[test]
+fn streamed_field_ranges_match_frozen_native_grammar_at_every_split() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("GET /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    let all_retained = [
+        "hOsT: localhost",
+        "Content-Length:0",
+        "Content-Encoding: identity",
+        "X-Oasis7-Signed-Request:",
+        "X-Oasis7-Session-Certificate: ",
+        "X-Oasis7-Upload-Token:  two spaces ",
+        "Access-Control-Request-Method: GET",
+        "Access-Control-Request-Headers: a, b",
+        "CoNtEnT-tYpE: abc:def",
+        "X-!#$%&'*+-.^_`|~: first:second",
+        "Host-alias: ignored",
+        "Content-Type-Suffix: ignored",
+    ]
+    .join("\r\n");
+    for data in [false, true] {
+        for fields in [
+            all_retained.as_str(),
+            "Host: x\r\nHost: y",
+            "Host:",
+            "Host: ",
+            "Host:  ",
+            "Host: x\r\nContent-Encoding: identity ",
+            "Host: x\r\nContent-Encoding:  identity",
+            "Host: x\r\nTransfer-Encoding:",
+            "Host: x\r\nTransfer-Encoding: chunked\r\nContent-Encoding: identity",
+            "Host: x\r\nContent-Type: a\r\ncONTENT-tYPE: b",
+            "Host: x\r\nContent-Type: a\r\ncONTENT-tYPE: \tb",
+            "Host: x\r\nHost : ignored",
+            "Host: x\r\n:empty-name",
+            "Host: x\r\nContent-Encodin",
+            "Host: x\r\nUnknown\r: header",
+            "Host: x\r\nUnknown: val\r\r",
+            "Host: x\r\nUnknown: val\n",
+            "Host: x\r\nUnknown: \u{7f}",
+            "Host: x\r\nUnknown: ü",
+        ] {
+            let head = format!("{request}\r\n{fields}\r\n{origin}\r\n");
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
+    }
+}
+
+#[test]
+fn streamed_requested_headers_and_content_length_match_legacy_at_every_split() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("OPTIONS /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    for fields in [
+        "content-length: 0",
+        "CoNtEnT-LeNgTh:0",
+        "Content-Length:",
+        "Content-Length:  0",
+        "Content-Length: 0 ",
+        "Content-Length: 00",
+        "Content-Length: +0",
+        "Content-Length: \t0",
+        "Content-Length: 18446744073709551615",
+        "Content-Length: 18446744073709551616",
+        "Content-Length: 0\r\ncontent-length: 1",
+        "Access-Control-Request-Headers:  X-Oasis7-Signed-Request , X-Oasis7-Session-Certificate  ",
+        "Access-Control-Request-Headers: Content-Type, X-Oasis7-Session-Certificate",
+        "Access-Control-Request-Headers: Content-Type, X-Oasis7-Upload-Token",
+        "Access-Control-Request-Headers: content-type,content-type",
+        "Access-Control-Request-Headers: content-type,",
+        "Access-Control-Request-Headers: content-type\t",
+        "Access-Control-Request-Headers: content-type\u{2003}",
+        "Access-Control-Request-Headers:",
+        "Access-Control-Request-Headers: content-type\r\nAccess-Control-Request-Headers: content-type",
+    ] {
+        let head = format!("{request}\r\nHost: x\r\n{fields}\r\n{origin}\r\n");
+        for data in [false, true] {
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
+    }
+
+    let prefix = format!("{request}\r\nHost: x\r\nAccess-Control-Request-Headers: ");
+    let suffix = format!("\r\n{origin}\r\n");
+    let list = "X".repeat(HEADER_LIMIT - prefix.len() - suffix.len());
+    let head = format!("{prefix}{list}{suffix}");
+    assert_eq!(head.len(), HEADER_LIMIT);
+    assert_split_head_matches(
+        head.as_bytes(),
+        &origins,
+        false,
+        [
+            0,
+            prefix.len() - 1,
+            prefix.len(),
+            head.len() - 1,
+            head.len(),
+        ],
+    );
+}
+
+#[test]
+fn streamed_method_mime_token_and_carrier_fields_match_frozen_native_grammar() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("OPTIONS /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    let valid = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(32),
+        "cd".repeat(32)
+    );
+    let oversized_generation = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(33),
+        "cd".repeat(32)
+    );
+    let oversized_token = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(32),
+        "cd".repeat(33)
+    );
+    for fields in [
+        valid.as_str(),
+        oversized_generation.as_str(),
+        oversized_token.as_str(),
+        "X-Oasis7-Upload-Token:",
+        "X-Oasis7-Upload-Token: 00\r\nX-Oasis7-Upload-Token: 00",
+        "Access-Control-Request-Method: GET",
+        "Access-Control-Request-Method: POST",
+        "Access-Control-Request-Method: get",
+        "Access-Control-Request-Method: GET ",
+        "Access-Control-Request-Method:  GET",
+        "Access-Control-Request-Method: GET\r\nAccess-Control-Request-Method: POST",
+        "Content-Type: Application/JSON",
+        "Content-Type: APPLICATION/OCTET-STREAM",
+        "Content-Type: application/json; charset=utf-8",
+        "Content-Type: application/json ",
+        "Content-Type:  application/json",
+        "Content-Type: application/json\r\nContent-Type: application/octet-stream",
+        "Content-Encoding: identity",
+        "Content-Encoding: Identity",
+        "Content-Encoding:  identity",
+        "Transfer-Encoding:",
+    ] {
+        let head = format!("{request}\r\nHost: x\r\n{fields}\r\n{origin}\r\n");
+        for data in [false, true] {
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
+    }
 }

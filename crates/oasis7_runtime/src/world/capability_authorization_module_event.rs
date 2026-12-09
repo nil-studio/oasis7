@@ -1,6 +1,11 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
-use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
+use crate::world::{
+    effect_event_stage::StageError,
+    paged_actions::{
+        PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome,
+    },
+};
 use crate::{
     CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
     WorldEventBody,
@@ -53,20 +58,31 @@ enum Domain {
     Rule(u64),
     ActionOverride(u64),
     OrganizationActivityClose,
+    AllianceFounding(u64),
     StageS1Authority(u64),
     GovernedRegistry,
     GovernedProposal,
+    MetaProgress(u64),
     GovernedManifest,
+    ActionOutcome(u64),
+    ActorAction(u64),
+    FactoryService(u64),
+    FactoryBuild(u64),
+    RecipeStart(u64),
 }
 
 impl Domain {
     fn has_cause(self, event: &WorldEvent) -> bool {
         match self {
+            Self::MetaProgress(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::ModuleInstance(action_id)
             | Self::Rule(action_id)
-            | Self::ActionOverride(action_id) => {
-                event.caused_by == Some(CausedBy::Action(action_id))
-            }
+            | Self::ActionOverride(action_id)
+            | Self::ActionOutcome(action_id)
+            | Self::ActorAction(action_id)
+            | Self::FactoryService(action_id)
+            | Self::FactoryBuild(action_id)
+            | Self::RecipeStart(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
@@ -74,6 +90,9 @@ impl Domain {
             | Self::GovernedRegistry
             | Self::GovernedProposal
             | Self::GovernedManifest => event.caused_by.is_none(),
+            Self::AllianceFounding(action_id) => {
+                event.caused_by == Some(CausedBy::Action(action_id))
+            }
         }
     }
 
@@ -87,10 +106,50 @@ impl Domain {
                     | WorldEventBody::EffectQueued(_)
                     | WorldEventBody::ModuleCallFailed(_)
             ),
+            Self::AllianceFounding(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::AllianceFormed { .. })
+            ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
             Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
+            Self::ActorAction(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::AgentRegistered { .. }
+                        | crate::DomainEvent::AgentMoved { .. }
+                        | crate::DomainEvent::BodyAttributesUpdated { .. }
+                        | crate::DomainEvent::BodyAttributesRejected { .. }
+                        | crate::DomainEvent::BodyInterfaceExpanded { .. }
+                        | crate::DomainEvent::BodyInterfaceExpandRejected { .. }
+                )
+            ),
+            Self::FactoryService(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::FactoryMaintained { .. }
+                        | crate::DomainEvent::FactoryRecycled { .. }
+                        | crate::DomainEvent::FactoryProductionPaused { .. }
+                )
+            ),
+            Self::FactoryBuild(id) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted { job_id, .. })
+                    if *job_id == id
+            ),
+            Self::RecipeStart(id) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
+                    if *job_id == id
+            ),
+            Self::ActionOutcome(id) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ActionAccepted { action_id, .. }
+                        | crate::DomainEvent::ActionRejected { action_id, .. }
+                ) if *action_id == id
+            ),
             Self::GovernedProposal => matches!(
                 body,
                 WorldEventBody::Governance(
@@ -100,6 +159,10 @@ impl Domain {
                         | GovernanceEvent::Queued { .. }
                         | GovernanceEvent::Applied { .. }
                 )
+            ),
+            Self::MetaProgress(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
             ),
             Self::StageS1Authority(commit_tick) => matches!(
                 body,
@@ -410,6 +473,26 @@ impl TrustedCommandStage<'_> {
         )
     }
 
+    pub(in crate::world) fn append_indexed_meta_progress<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::MetaProgress(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
     pub(in crate::world) fn append_indexed_governed_proposal_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -451,6 +534,162 @@ impl TrustedCommandStage<'_> {
                     return Err(PagedActionError::Invalid("governed manifest event body"));
                 };
                 install(&update.manifest)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_action_outcome_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        outcome: PreparedActionOutcome<'_>,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let (action_id, event) = outcome.into_parts();
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActionOutcome(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary action outcome body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_alliance_founding_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::AllianceFounding(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary alliance founding body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_actor_action_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActorAction(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary actor action body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_factory_service_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::FactoryService(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary Factory service body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_factory_build_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::FactoryBuild(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary Factory build body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_recipe_start_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::RecipeStart(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary Recipe start body"));
+                };
+                apply(body)
             },
         )
     }

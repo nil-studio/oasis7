@@ -23,7 +23,10 @@ use oasis7_world_incremental::{
         CognitionHeadHashBuilderV1, CognitionHeadHashStateV1, CognitionHeadHashV1,
         CognitionHeadHashWorkV1,
     },
-    incremental_cognition_lifecycle_qualification_v2::CognitionJournalAppendParentV2,
+    incremental_cognition_history_lifecycle::is_cognition_lifecycle_kind_v1,
+    incremental_cognition_lifecycle_qualification_v2::{
+        CognitionJournalAppendParentV2, CognitionLifecycleQualificationV2,
+    },
     incremental_field_overlay::WorldFieldOverlayErrorV1,
 };
 use std::{
@@ -101,6 +104,61 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
     source: &mut CognitionJournalFrontierReadV2<'_, '_, '_>,
     work: &mut CognitionJournalFrontierWorkV2,
     cancelled: C,
+) -> Result<ReservedValue<PreparedCognitionJournalFrontierV2>, WorldFieldOverlayErrorV1> {
+    prepare_journal_frontier(request, transaction, source, work, cancelled, false)
+}
+
+/// Physical exact expiry suffix proof paired with its already qualified
+/// inherited lifecycle. This only proves lifecycle inheritance for this suffix.
+pub struct PreparedCognitionExpiryJournalFrontierV2<'a> {
+    frontier: ReservedValue<PreparedCognitionJournalFrontierV2>,
+    lifecycle: &'a ReservedValue<CognitionLifecycleQualificationV2>,
+    append: &'a ReservedValue<CognitionJournalAppendV1>,
+}
+
+impl PreparedCognitionExpiryJournalFrontierV2<'_> {
+    pub fn frontier(&self) -> &ReservedValue<PreparedCognitionJournalFrontierV2> {
+        &self.frontier
+    }
+
+    pub(super) fn append(&self) -> &ReservedValue<CognitionJournalAppendV1> {
+        self.append
+    }
+
+    pub fn unchanged_lifecycle<K: MerkleNodeReader>(
+        &self,
+        transaction: &ExecutionTransaction<'_, K>,
+    ) -> Result<&ReservedValue<CognitionLifecycleQualificationV2>, ExecutionError> {
+        self.frontier.validate_transaction(transaction)?;
+        Ok(self.lifecycle)
+    }
+}
+
+// dark: #8600
+pub fn prepare_cognition_expiry_journal_frontier_v2<'a, K: MerkleNodeReader, C: FnMut() -> bool>(
+    request: CognitionJournalFrontierRequestV2<'a>,
+    transaction: &mut ExecutionTransaction<'_, K>,
+    source: &mut CognitionJournalFrontierReadV2<'_, '_, '_>,
+    work: &mut CognitionJournalFrontierWorkV2,
+    cancelled: C,
+) -> Result<PreparedCognitionExpiryJournalFrontierV2<'a>, WorldFieldOverlayErrorV1> {
+    let lifecycle = request.parent.lifecycle();
+    let append = request.append;
+    let frontier = prepare_journal_frontier(request, transaction, source, work, cancelled, true)?;
+    Ok(PreparedCognitionExpiryJournalFrontierV2 {
+        frontier,
+        lifecycle,
+        append,
+    })
+}
+
+fn prepare_journal_frontier<K: MerkleNodeReader, C: FnMut() -> bool>(
+    request: CognitionJournalFrontierRequestV2<'_>,
+    transaction: &mut ExecutionTransaction<'_, K>,
+    source: &mut CognitionJournalFrontierReadV2<'_, '_, '_>,
+    work: &mut CognitionJournalFrontierWorkV2,
+    cancelled: C,
+    expiry_only: bool,
 ) -> Result<ReservedValue<PreparedCognitionJournalFrontierV2>, WorldFieldOverlayErrorV1> {
     let cancelled = RefCell::new(cancelled);
     transaction.contribute(|tx| {
@@ -209,6 +267,23 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
             }
             let schema = schema?;
             cursor.finish().map_err(store_error)?;
+            if expiry_only {
+                const EXPIRY: &str = "ContinuationExpired";
+                // The checked kind holds at most 256 bytes. Cover its second
+                // UTF-8 access, fixed-name comparison and native classifier.
+                work.cbor.key_bytes_remaining = work
+                    .cbor
+                    .key_bytes_remaining
+                    .checked_sub(256 + 16 * EXPIRY.len() as u64)
+                    .ok_or(ValueTreeError::ResourceLimited(
+                        "Cognition Journal expiry kind work",
+                    ))?;
+                if schema.event_kind() != Some(EXPIRY) || is_cognition_lifecycle_kind_v1(EXPIRY) {
+                    return Err(
+                        ValueTreeError::Invalid("Cognition Journal expiry suffix kind").into(),
+                    );
+                }
+            }
             let semantic = schema.semantic();
             sequence = sequence.saturating_add(1);
             if semantic.sequence() != Some(sequence) || semantic.parent() != Some(previous) {
