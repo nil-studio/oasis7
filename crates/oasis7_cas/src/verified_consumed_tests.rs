@@ -411,7 +411,11 @@ fn deferred_consumed_manifest_work_is_paid_before_promotion() {
     let memory_before = f.budget.used();
     let bound = lease_store::save_work_bound(&scope.core.lease_path).unwrap();
     assert!(matches!(
-        draft().precharge_commit(|_, bytes| if bytes < bound.1 { Ok(()) } else { Err("short") }),
+        draft().precharge_commit(|_, bytes| if bytes < bound.1 {
+            Ok(())
+        } else {
+            Err("short")
+        }),
         Err(MeteredAssetLeaseError::Work("short"))
     ));
     assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
