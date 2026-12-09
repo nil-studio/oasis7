@@ -1,6 +1,9 @@
 //! Private data preparation for the ordinary paid Tick.
 use super::super::{PagedActionError, PagedActionWorld};
-use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use super::mixed_commands::MixedCommands;
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, TrustedCommandStage,
+};
 use crate::world::effect_event_stage::StageError;
 use crate::world::step_staged_clock::TickClockDelta;
 use crate::{Action, ActionEnvelope, DomainEvent};
@@ -101,6 +104,8 @@ impl PreparedActorBody {
 
 struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+    base: &'frame crate::World,
+    commands: MixedCommands<'frame>,
     clock: TickClockDelta,
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
@@ -188,6 +193,8 @@ where
             })?;
         Ok(Self {
             control,
+            base: &state.world,
+            commands: MixedCommands::new(),
             clock,
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
@@ -207,6 +214,25 @@ where
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
             _fee: fee,
         })
+    }
+
+    /// Lazily admit the one provisional journal used by paid tick producers.
+    // dark: #8600
+    fn ensure_tick_journal_stage(&mut self) -> Result<(), PagedActionError> {
+        if self.commands.stage.is_some() {
+            return Ok(());
+        }
+        let stage = TrustedCommandStage::new_indexed_at(self.base, self.clock.time(), self.control)
+            .map_err(|fallback| -> PagedActionError {
+                if let Some((error, fee)) = self.control.take_owned_failure() {
+                    return StageError::PaidWorld { error, _fee: fee }.into();
+                }
+                self.control
+                    .take_failure()
+                    .map_or_else(|| fallback.into(), Into::into)
+            })?;
+        self.commands.stage = Some(stage);
+        Ok(())
     }
 
     fn contribute<T>(
@@ -430,3 +456,7 @@ where
         })
     }
 }
+
+#[cfg(test)]
+#[path = "paged_tick_journal_tests.rs"]
+mod journal_tests;
