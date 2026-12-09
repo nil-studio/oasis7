@@ -22,8 +22,8 @@ const POOL: &str = "tick persisted wake source pool";
 type Result<T> = std::result::Result<T, PagedActionError>;
 
 pub(in crate::world) struct ValidatedPersistedWakes<'a> {
-    pub(in crate::world) original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
-    pub(in crate::world) runtime_binding: &'a ReservedValue<AcceptedCognitionProofBindingV1>,
+    original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
+    runtime_binding: &'a ReservedValue<AcceptedCognitionProofBindingV1>,
     source: PreparedGuard,
 }
 
