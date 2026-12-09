@@ -74,6 +74,15 @@ pub fn sign_service_response<T: Serialize>(
     private_key_hex: &str,
 ) -> Result<SignedServiceResponse<T>, String> {
     let key = SigningKey::from_bytes(&decode(private_key_hex)?);
+    sign_service_response_with_key(domain, request_digest, payload, &key)
+}
+
+pub(crate) fn sign_service_response_with_key<T: Serialize>(
+    domain: &str,
+    request_digest: String,
+    payload: T,
+    key: &SigningKey,
+) -> Result<SignedServiceResponse<T>, String> {
     let bytes = signing_bytes(domain, &(&request_digest, &payload))?;
     Ok(SignedServiceResponse {
         request_digest,

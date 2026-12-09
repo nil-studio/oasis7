@@ -518,10 +518,11 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             token.request().byte_len,
         )
         .map_err(|_| 503_u16)?;
-        let secret = zeroize::Zeroizing::new(hex::encode(self.signer.to_bytes()));
-        let metadata = expected.sign(tick, &secret).map_err(|_| 503_u16)?;
-        drop(secret);
-        let metadata = hex::encode(metadata);
+        let metadata = ReadMetadataHeader(
+            expected
+                .sign_with_key(tick, self.signer)
+                .map_err(|_| 503_u16)?,
+        );
         Ok(Some(PreparedRead { token, metadata }))
     }
 
@@ -551,14 +552,30 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
 // guard moves to the CAS stream, so request bytes can borrow that guard.
 pub(crate) struct PreparedRead {
     token: AuthorizedBlobRead,
-    metadata: String,
+    metadata: ReadMetadataHeader,
+}
+
+/// Retain the original signed serialization until the writer emits the header.
+struct ReadMetadataHeader(Vec<u8>);
+
+impl fmt::Display for ReadMetadataHeader {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const SOURCE_BYTES: usize = 512;
+        let mut hex = [0; SOURCE_BYTES * 2];
+        for bytes in self.0.chunks(SOURCE_BYTES) {
+            let encoded = &mut hex[..bytes.len() * 2];
+            hex::encode_to_slice(bytes, encoded).map_err(|_| fmt::Error)?;
+            output.write_str(std::str::from_utf8(encoded).map_err(|_| fmt::Error)?)?;
+        }
+        Ok(())
+    }
 }
 
 struct HttpReadSink<'output, 'socket, 'headers, 'origin> {
     output: &'output mut Timed<'socket>,
     started: &'output mut bool,
     cors: &'output mut CorsHeaders<'origin>,
-    metadata: Option<String>,
+    metadata: Option<ReadMetadataHeader>,
     admission: Option<Admission<'headers>>,
 }
 
@@ -599,6 +616,42 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_, '_> {
     fn abort(&mut self) {
         drop(self.metadata.take());
         drop(self.admission.take());
+    }
+}
+
+#[cfg(test)]
+mod metadata_header_tests {
+    use super::*;
+    use oasis7_client_api::orthogonal_blob_read::MAX_METADATA_BYTES;
+
+    #[test]
+    fn signed_metadata_hex_is_exact_across_fixed_writer_chunks() {
+        let raw = (0..MAX_METADATA_BYTES)
+            .map(|byte| byte as u8)
+            .collect::<Vec<_>>();
+        let mut output = [0xa5; MAX_METADATA_BYTES * 2];
+        for length in [0, 1, 255, 511, 512, 513, 1256, MAX_METADATA_BYTES] {
+            output.fill(0xa5);
+            let expected = hex::encode(&raw[..length]);
+            let metadata = ReadMetadataHeader(raw[..length].to_vec());
+            let mut writer = io::Cursor::new(output.as_mut_slice());
+            write!(writer, "{metadata}").unwrap();
+            let written = writer.position() as usize;
+            assert_eq!(written, expected.len());
+            assert_eq!(&output[..written], expected.as_bytes());
+            assert!(output[written..].iter().all(|&byte| byte == 0xa5));
+        }
+
+        let expected = hex::encode(&raw);
+        let metadata = ReadMetadataHeader(raw);
+        let mut writer = io::Cursor::new(&mut output[..MAX_METADATA_BYTES * 2 - 1]);
+        assert_eq!(
+            write!(writer, "{metadata}").unwrap_err().kind(),
+            io::ErrorKind::WriteZero
+        );
+        let written = writer.position() as usize;
+        assert_eq!(written, expected.len() - 1);
+        assert_eq!(&output[..written], &expected.as_bytes()[..written]);
     }
 }
 

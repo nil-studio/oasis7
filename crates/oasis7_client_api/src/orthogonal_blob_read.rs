@@ -3,10 +3,11 @@ use crate::{
     orthogonal_control::blob_read_path,
     orthogonal_response::DecimalU64,
     world_service::{
-        WorldIdentity, private_goal::verify_owner_signature_strict, request_digest,
-        sign_service_response,
+        SignedServiceResponse, WorldIdentity, private_goal::verify_owner_signature_strict,
+        request_digest, sign_service_response, sign_service_response_with_key,
     },
 };
+use ed25519_dalek::SigningKey;
 use oasis7_proto::orthogonal_intent::world_wire_id;
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +32,6 @@ fn closed_world<'de, D: serde::Deserializer<'de>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::SigningKey;
 
     #[test]
     fn metadata_preserves_strict_trust_raw_binding_and_closed_wire_shape() {
@@ -46,6 +46,13 @@ mod tests {
         let make = || new(&key, b"original").unwrap();
         let expected = make();
         let signed = expected.sign(u64::MAX, &secret).unwrap();
+        let typed = SigningKey::from_bytes(&[7; 32]);
+        assert_eq!(expected.sign_with_key(u64::MAX, &typed).unwrap(), signed);
+        assert!(
+            expected
+                .sign_with_key(1, &SigningKey::from_bytes(&[8; 32]))
+                .is_err()
+        );
         assert_eq!(
             expected.verify(&signed).unwrap().current_tick.get(),
             u64::MAX
@@ -232,6 +239,23 @@ impl ExpectedReadMetadata {
         Ok(())
     }
     pub fn sign(&self, tick: u64, secret: &str) -> Result<Vec<u8>> {
+        self.sign_metadata(tick, |payload| {
+            sign_service_response(&self.path, self.digest.clone(), payload, secret)
+        })
+    }
+
+    /// Sign the same read metadata with the server's existing Ed25519 key.
+    pub fn sign_with_key(&self, tick: u64, key: &SigningKey) -> Result<Vec<u8>> {
+        self.sign_metadata(tick, |payload| {
+            sign_service_response_with_key(&self.path, self.digest.clone(), payload, key)
+        })
+    }
+
+    fn sign_metadata(
+        &self,
+        tick: u64,
+        sign: impl FnOnce(ReadMetadata) -> Result<SignedServiceResponse<ReadMetadata>>,
+    ) -> Result<Vec<u8>> {
         let payload = ReadMetadata {
             schema_revision: 1,
             world: self.world.clone(),
@@ -241,7 +265,7 @@ impl ExpectedReadMetadata {
             cid: self.cid,
             byte_len: self.length,
         };
-        let signed = sign_service_response(&self.path, self.digest.clone(), payload, secret)?;
+        let signed = sign(payload)?;
         let bytes = serde_json::to_vec(&signed).map_err(|e| e.to_string())?;
         self.verify(&bytes)?;
         Ok(bytes)
