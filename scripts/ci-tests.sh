@@ -2269,7 +2269,7 @@ run_required_gate_checks() {
   run python3 ./scripts/check-ci-scope-paths.py
   run python3 ./scripts/tests/check-governance-hygiene.test.py
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
-    run "$ci_python" -I ./scripts/check-governance-hygiene-whitespace.py \
+    run "$ci_python" -I "$driver_dir/check-governance-hygiene-whitespace.py" \
       "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
   else
     run git diff --check
