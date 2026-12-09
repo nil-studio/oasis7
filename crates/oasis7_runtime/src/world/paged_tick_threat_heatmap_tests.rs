@@ -129,9 +129,10 @@ fn exact_owned_heatmap_capacity_and_same_pool_sources_are_required() {
     let foreign_pool = MemoryBudget::new(MAX, 0).unwrap();
     let foreign = qualify(&foreign_pool, ThreatStages::default());
     let empty = qualify(&memory, ThreatStages::default());
-    let before = memory.used();
+    let before_context = memory.used();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let before = memory.used();
     assert!(matches!(
         prepare_heatmap(&raw, Some(&foreign), MAX, &mut ctx),
         Err(PagedActionError::Invalid(CAPACITY))
@@ -151,6 +152,8 @@ fn exact_owned_heatmap_capacity_and_same_pool_sources_are_required() {
     assert_eq!(prepared.rows["global:war"], 20);
     drop(prepared);
     assert_eq!(memory.used(), before);
+    drop(ctx);
+    assert_eq!(memory.used(), before_context);
 }
 
 fn claim_fixture() -> World {
