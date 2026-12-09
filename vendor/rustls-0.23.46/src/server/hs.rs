@@ -87,6 +87,49 @@ impl ExtensionProcessing {
         }
     }
 
+    /// Applies the peer's ALPN offer after preference selection.
+    /// `None` means no offer; `Some(None)` means no mutual protocol.
+    pub(super) fn process_alpn(
+        &mut self,
+        cx: &mut ServerContext<'_>,
+        server_expects_alpn: bool,
+        alpn: Option<Option<&[u8]>>,
+    ) -> Result<(), Error> {
+        if let Some(selected) = alpn {
+            cx.common.alpn_protocol = selected.map(|bytes| ProtocolName::from(bytes.to_vec()));
+            if let Some(selected_protocol) = &cx.common.alpn_protocol {
+                debug!("Chosen ALPN protocol {selected_protocol:?}");
+
+                self.extensions.selected_protocol =
+                    Some(SingleProtocolName::new(selected_protocol.clone()));
+            } else if server_expects_alpn {
+                return Err(cx.common.send_fatal_alert(
+                    AlertDescription::NoApplicationProtocol,
+                    Error::NoApplicationProtocol,
+                ));
+            }
+        }
+
+        // QUIC has strict ALPN, unlike TLS's more backwards-compatible behavior. RFC 9001
+        // says: "The server MUST treat the inability to select a compatible application
+        // protocol as a connection error of type 0x0178". We judge that ALPN was desired
+        // (rather than some out-of-band protocol negotiation mechanism) if and only if any ALPN
+        // protocols were configured locally or offered by the client. This helps prevent
+        // successful establishment of connections between peers that can't understand
+        // each other.
+        if cx.common.is_quic()
+            && cx.common.alpn_protocol.is_none()
+            && (server_expects_alpn || alpn.is_some())
+        {
+            return Err(cx.common.send_fatal_alert(
+                AlertDescription::NoApplicationProtocol,
+                Error::NoApplicationProtocol,
+            ));
+        }
+
+        Ok(())
+    }
+
     pub(super) fn process_common(
         &mut self,
         config: &ServerConfig,
@@ -95,47 +138,20 @@ impl ExtensionProcessing {
         hello: &ClientHelloPayload,
         resumedata: Option<&persist::ServerSessionValue>,
     ) -> Result<(), Error> {
-        // ALPN
         let our_protocols = &config.alpn_protocols;
-        if let Some(their_protocols) = &hello.protocols {
-            cx.common.alpn_protocol = our_protocols
+        let alpn = hello.protocols.as_ref().map(|their_protocols| {
+            our_protocols
                 .iter()
                 .find(|ours| {
                     their_protocols
                         .iter()
                         .any(|theirs| theirs.as_ref() == ours.as_slice())
                 })
-                .map(|bytes| ProtocolName::from(bytes.clone()));
-            if let Some(selected_protocol) = &cx.common.alpn_protocol {
-                debug!("Chosen ALPN protocol {selected_protocol:?}");
-
-                self.extensions.selected_protocol =
-                    Some(SingleProtocolName::new(selected_protocol.clone()));
-            } else if !our_protocols.is_empty() {
-                return Err(cx.common.send_fatal_alert(
-                    AlertDescription::NoApplicationProtocol,
-                    Error::NoApplicationProtocol,
-                ));
-            }
-        }
+                .map(Vec::as_slice)
+        });
+        self.process_alpn(cx, !our_protocols.is_empty(), alpn)?;
 
         if cx.common.is_quic() {
-            // QUIC has strict ALPN, unlike TLS's more backwards-compatible behavior. RFC 9001
-            // says: "The server MUST treat the inability to select a compatible application
-            // protocol as a connection error of type 0x0178". We judge that ALPN was desired
-            // (rather than some out-of-band protocol negotiation mechanism) if and only if any ALPN
-            // protocols were configured locally or offered by the client. This helps prevent
-            // successful establishment of connections between peers that can't understand
-            // each other.
-            if cx.common.alpn_protocol.is_none()
-                && (!our_protocols.is_empty() || hello.protocols.is_some())
-            {
-                return Err(cx.common.send_fatal_alert(
-                    AlertDescription::NoApplicationProtocol,
-                    Error::NoApplicationProtocol,
-                ));
-            }
-
             let transport_params = hello
                 .transport_parameters
                 .as_ref()
@@ -831,26 +847,13 @@ pub(super) fn process_client_hello<'m>(
     // but then act like the client sent no `server_name` extension.
     //
     // [RFC6066]: https://datatracker.ietf.org/doc/html/rfc6066#section-3
-    let sni = client_hello
+    let name = client_hello
         .server_name
         .as_ref()
         .map(ServerNamePayload::client_hello_dns_name)
         .transpose()
-        .map_err(|error| {
-            cx.common
-                .send_fatal_alert(AlertDescription::IllegalParameter, error)
-        })?
-        .flatten();
-
-    // save only the first SNI
-    if let (Some(sni), false) = (&sni, done_retry) {
-        // Save the SNI into the session.
-        // The SNI hostname is immutable once set.
-        assert!(cx.data.sni.is_none());
-        cx.data.sni = Some(sni.to_lowercase_owned());
-    } else {
-        check_client_hello_server_name_on_retry(sni.as_ref(), cx.data.sni.as_ref())?;
-    }
+        .map(Option::flatten);
+    check_client_hello_sni(name, done_retry, cx)?;
 
     let sig_schemes = client_hello
         .signature_schemes
@@ -863,6 +866,29 @@ pub(super) fn process_client_hello<'m>(
         })?;
 
     Ok((client_hello, sig_schemes.to_owned()))
+}
+
+/// Installs the first validated DNS name, or checks it against the original on retry.
+pub(super) fn check_client_hello_sni(
+    name: Result<Option<DnsName<'_>>, PeerMisbehaved>,
+    done_retry: bool,
+    cx: &mut ServerContext<'_>,
+) -> Result<bool, Error> {
+    let sni = name.map_err(|error| {
+        cx.common
+            .send_fatal_alert(AlertDescription::IllegalParameter, error)
+    })?;
+
+    if let (Some(sni), false) = (&sni, done_retry) {
+        // Save the SNI into the session.
+        // The SNI hostname is immutable once set.
+        assert!(cx.data.sni.is_none());
+        cx.data.sni = Some(sni.to_lowercase_owned());
+    } else {
+        check_client_hello_server_name_on_retry(sni.as_ref(), cx.data.sni.as_ref())?;
+    }
+
+    Ok(sni.is_some())
 }
 
 pub(crate) enum HandshakeHashOrBuffer {
