@@ -160,6 +160,10 @@ impl ExtensionProcessing {
                 })
                 .map(Vec::as_slice)
         });
+        let dns_name_offered = ::core::matches!(
+            &hello.server_name,
+            Some(ServerNamePayload::SingleDnsName(_))
+        );
         self.process_offers(
             config,
             cx,
@@ -171,10 +175,7 @@ impl ExtensionProcessing {
                     .as_ref()
                     .or(hello.transport_parameters_draft.as_ref())
                     .map(|payload| payload.bytes()),
-                dns_name_offered: ::core::matches!(
-                    &hello.server_name,
-                    Some(ServerNamePayload::SingleDnsName(_))
-                ),
+                dns_name_offered,
                 certificate_status_requested: hello.certificate_status_request.is_some(),
                 server_certificate_types: hello
                     .server_certificate_types

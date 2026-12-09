@@ -1730,12 +1730,13 @@ impl ClientHelloOpaqueExtension {
         }
 
         loop {
+            let in_name_list = ::core::matches!(self.stage, AuthorityName | ResponderName);
             if self.skip != 0 {
                 let count = input.len().min(usize::from(self.skip));
                 input = &input[count..];
                 self.body -= count;
                 self.skip -= count as u16;
-                if ::core::matches!(self.stage, AuthorityName | ResponderName) {
+                if in_name_list {
                     self.list -= count as u16;
                 }
                 if self.skip != 0 {
@@ -1772,7 +1773,7 @@ impl ClientHelloOpaqueExtension {
             let capacity = (width - start).min(available);
             let count = copy_hello_prefix(&mut self.header[start..start + capacity], &mut input);
             self.body -= count;
-            if ::core::matches!(self.stage, AuthorityName | ResponderName) {
+            if in_name_list {
                 self.list -= count as u16;
             }
             let received = start + count;
@@ -1799,14 +1800,16 @@ impl ClientHelloOpaqueExtension {
                 AuthorityList | ResponderList => {
                     let len = ListLength::U16.read(&mut reader)?;
                     self.list = checked_hello_list_len(len, self.body)? as u16;
-                    if ::core::matches!(self.stage, AuthorityList) {
+                    let is_authority_list = ::core::matches!(self.stage, AuthorityList);
+                    if is_authority_list {
                         AuthorityName
                     } else {
                         ResponderName
                     }
                 }
                 AuthorityName | ResponderName => {
-                    let len = if ::core::matches!(self.stage, AuthorityName) {
+                    let is_authority_name = ::core::matches!(self.stage, AuthorityName);
+                    let len = if is_authority_name {
                         PayloadU16::<NonEmpty>::read_length(&mut reader)?
                     } else {
                         PayloadU16::<MaybeEmpty>::read_length(&mut reader)?
@@ -1822,7 +1825,8 @@ impl ClientHelloOpaqueExtension {
                 EchEncapsulatedKey | OcspExtensions => {
                     let len = PayloadU16::<MaybeEmpty>::read_length(&mut reader)?;
                     self.skip = checked_hello_list_len(len, self.body)? as u16;
-                    if ::core::matches!(self.stage, EchEncapsulatedKey) {
+                    let is_encapsulated_key = ::core::matches!(self.stage, EchEncapsulatedKey);
+                    if is_encapsulated_key {
                         EchPayload
                     } else {
                         End
