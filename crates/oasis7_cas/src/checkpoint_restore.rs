@@ -21,6 +21,11 @@ use std::{
 const MANIFEST_HEADER_BOUND: usize = 512;
 const MANIFEST_ROW_BOUND: usize = 160;
 const CHECKPOINT_READ_SCRATCH_BYTES: usize = 128 * 1024;
+// Pinned Serde reserves at most 1 MiB on its initial sequence hint. The
+// per-wire-byte allowance additionally covers typed rows, canonical Value
+// maps, their keys, and the canonical comparison output.
+const MANIFEST_SERDE_INITIAL_BYTES: usize = 1024 * 1024;
+const MANIFEST_CANONICAL_SCRATCH_FACTOR: usize = 64;
 
 pub struct PinnedCheckpoint<'a> {
     pub world_id: &'a str,
@@ -81,10 +86,10 @@ impl LocalCasStore {
             .checked_mul(MANIFEST_ROW_BOUND)
             .and_then(|n| n.checked_add(MANIFEST_HEADER_BOUND))
             .ok_or_else(|| invalid("checkpoint manifest bound overflow"))?;
-        let _retention = self.lock_retention()?;
         let _scratch = memory
             .reserve(CHECKPOINT_READ_SCRATCH_BYTES, MemoryClass::Ordinary)
             .map_err(|_| invalid("checkpoint restore read scratch exceeds memory budget"))?;
+        let _retention = self.lock_retention()?;
         let manifest_cid = checkpoint.manifest_cid.to_hex().to_string();
         let _metadata_memory = memory
             .reserve(maximum, MemoryClass::Ordinary)
@@ -92,6 +97,13 @@ impl LocalCasStore {
         let mut bytes = buffer(maximum)?;
         let length = self.read_checkpoint_blob(&manifest_cid, &mut bytes, memory)?;
         let bytes = &bytes[..length];
+        let graph_workspace = maximum
+            .checked_mul(MANIFEST_CANONICAL_SCRATCH_FACTOR)
+            .and_then(|bytes| bytes.checked_add(MANIFEST_SERDE_INITIAL_BYTES))
+            .ok_or_else(|| invalid("checkpoint restore manifest workspace overflow"))?;
+        let _graph = memory
+            .reserve(graph_workspace, MemoryClass::Ordinary)
+            .map_err(|_| invalid("checkpoint restore manifest workspace exceeds memory budget"))?;
         let manifest: SnapshotManifest = serde_cbor::from_slice(bytes)?;
         if manifest.world_id != checkpoint.world_id
             || manifest.epoch != checkpoint.epoch

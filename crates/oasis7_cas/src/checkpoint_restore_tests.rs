@@ -25,6 +25,9 @@ impl Fixture {
         let memory = MemoryBudget::new(
             2 * CHECKPOINT_CHUNK_BYTES
                 + CHECKPOINT_READ_SCRATCH_BYTES
+                + MANIFEST_SERDE_INITIAL_BYTES
+                + (MANIFEST_HEADER_BOUND + 2 * MANIFEST_ROW_BOUND)
+                    * MANIFEST_CANONICAL_SCRATCH_FACTOR
                 + crate::verified_retention::PREPARATION_BYTES,
             0,
         )
@@ -196,4 +199,45 @@ fn checkpoint_restore_discards_a_verified_prefix_when_later_bytes_are_corrupt() 
     let mut bytes = Vec::new();
     output.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"preserve existing file");
+}
+
+#[test]
+fn checkpoint_restore_precharges_the_legacy_decoder_before_writing_output() {
+    let fixture = Fixture::new();
+    let manifest = fixture.manifest();
+    let first = fixture
+        .store
+        .blob_path(&manifest.chunks[0].content_hash)
+        .unwrap();
+    assert!(
+        fs::read(first)
+            .unwrap()
+            .starts_with(crate::COMPRESSED_BLOB_MAGIC)
+    );
+    let single_pass = MemoryBudget::new(
+        2 * CHECKPOINT_CHUNK_BYTES
+            + CHECKPOINT_READ_SCRATCH_BYTES
+            + MANIFEST_SERDE_INITIAL_BYTES
+            + (MANIFEST_HEADER_BOUND + 2 * MANIFEST_ROW_BOUND) * MANIFEST_CANONICAL_SCRATCH_FACTOR,
+        0,
+    )
+    .unwrap();
+    let mut output = fixture.output("short-decoder");
+    let error = fixture
+        .store
+        .restore_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &single_pass,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        WorldError::DistributedValidationFailed { reason }
+            if reason == "checkpoint compressed decoder exceeds memory budget"
+    ));
+    assert_eq!(output.metadata().unwrap().len(), 0);
+    assert_eq!(single_pass.used(), 0);
 }
