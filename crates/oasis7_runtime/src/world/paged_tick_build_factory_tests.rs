@@ -468,3 +468,87 @@ fn action_admission_can_succeed_before_exact_paid_replay_rejection() {
         },
     );
 }
+
+#[test]
+fn actual_selected_build_journal_and_latest_queue_match_hot() {
+    let mut source = world(&["first", "second"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 3)
+        .unwrap();
+    source.pending_actions[0].action = Action::MoveAgent {
+        agent_id: BUILDER.into(),
+        to: GeoPos::new(2, 0, 0),
+    };
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            for index in 0..2 {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let selected = (index == 0).then(|| {
+                    frame
+                        .contribute(|ctx| {
+                            Ok(ctx.clone_override_action_envelope(
+                                &action("first"),
+                                front.original.id,
+                                MAXIMUM,
+                            )?)
+                        })
+                        .unwrap()
+                });
+                let envelope = selected
+                    .as_ref()
+                    .map_or(&*front.original, OwnedTickEnvelope::envelope);
+                let expected = hot.action_to_event(envelope).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let actual = frame
+                    .publish_factory_build(&front, selected.as_ref(), None, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(actual.id, id);
+                {
+                    let stage = frame.commands.stage.as_ref().unwrap();
+                    let events = stage.indexed_lifecycle_fields_for_test().2;
+                    assert_eq!(events[actual.index].id, id);
+                    assert_eq!(events, hot.journal.events.as_slice());
+                }
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame.pending_builds.get(front.original.id, ctx)?,
+                            hot.state.pending_factory_builds.get(&front.original.id)
+                        );
+                        assert_eq!(
+                            frame.materials.raw_balance(&actor_ledger(), "ore", ctx)?,
+                            hot.ledger_material_balance(&actor_ledger(), "ore")
+                        );
+                        assert_eq!(
+                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            hot.state.agents[BUILDER]
+                                .state
+                                .resources
+                                .get(ResourceKind::Electricity)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(hot.state.pending_factory_builds.len(), 1);
+        },
+    );
+}
