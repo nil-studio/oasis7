@@ -1,4 +1,5 @@
 use super::super::anchored_writer::tests::{Fixture, frame};
+use super::super::archive_inventory::RetiredArchivePrefix;
 use super::*;
 use std::{fs, io::Write};
 fn work() -> AnchorRecoveryWork {
@@ -238,4 +239,226 @@ fn linked_cold_scan_pays_the_current_fence_and_both_live_endpoint_checks() {
         })
         .unwrap();
     assert_eq!(exact.bytes, 0);
+}
+
+#[test]
+fn archive_suffix_reads_real_committed_frames_without_replaying_the_older_prefix() {
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let memory = MemoryBudget::new(100, 0).unwrap();
+    let mut ledger = [1; 32];
+    let mut ledgers = vec![ledger];
+    let mut earlier = None;
+    for tick in 1..=4 {
+        let frame = frame(tick);
+        ledger = hash(&ledger, &frame.payload);
+        ledgers.push(ledger);
+        writer
+            .commit(&frame, ledger, WalFence::Local(&f.lock))
+            .unwrap();
+        if tick < 4 {
+            writer
+                .seal_at_checkpoint(tick, ledger, &mut work(), WalFence::Local(&f.lock))
+                .unwrap();
+        }
+        if tick == 1 {
+            earlier = Some(
+                writer
+                    .open_sealed_segment(
+                        1,
+                        &memory,
+                        &mut work(),
+                        WalFence::Local(&f.lock),
+                        |parent, frame| Ok(hash(&parent, &frame.payload)),
+                    )
+                    .unwrap()
+                    .prepare_archive_inventory([8; 32], [9; 32], &mut work())
+                    .unwrap(),
+            );
+        }
+    }
+    let current = writer
+        .open_sealed_segment(
+            2,
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |parent, frame| Ok(hash(&parent, &frame.payload)),
+        )
+        .unwrap()
+        .prepare_archive_inventory([10; 32], [11; 32], &mut work())
+        .unwrap();
+    let named = f.path().join("INVENTORY");
+    let inventory_bytes = fs::read(&named).unwrap();
+    let older = segment_path(&f.path(), 1);
+    fs::write(&older, b"physically unusable older prefix").unwrap();
+    let live = segment_path(&f.path(), 4);
+    let live_bytes = fs::read(&live).unwrap();
+
+    let stale = writer
+        .scan_after_archive_boundary(
+            &earlier.unwrap(),
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |_, _| panic!("stale archive proposal reached the visitor"),
+        )
+        .unwrap_err();
+    assert_eq!(stale.kind(), io::ErrorKind::InvalidInput);
+    assert!(!writer.is_poisoned());
+
+    let mut short = work();
+    short.frames = 0;
+    assert!(
+        writer
+            .scan_after_archive_boundary(
+                &current,
+                &memory,
+                &mut short,
+                WalFence::Local(&f.lock),
+                |_, _| panic!("unpaid frame reached the visitor"),
+            )
+            .is_err()
+    );
+    assert!(!writer.is_poisoned());
+
+    let mut seen = Vec::new();
+    writer
+        .scan_after_archive_boundary(
+            &current,
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |got, parent| {
+                assert_eq!(memory.used(), 100);
+                assert_eq!(parent, ledgers[got.tick as usize - 1]);
+                assert_eq!(got, &frame(got.tick));
+                seen.push(got.tick);
+                Ok(hash(&parent, &got.payload))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, [3, 4]);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(fs::read(&named).unwrap(), inventory_bytes);
+    assert_eq!(fs::read(&live).unwrap(), live_bytes);
+    assert_eq!(
+        fs::read(&older).unwrap(),
+        b"physically unusable older prefix"
+    );
+
+    let retired = segment_path(&f.path(), 2);
+    fs::remove_file(&retired).unwrap();
+    let mut first = open_regular(&segment_path(&f.path(), 3), false).unwrap();
+    let (first, _) = read_prefix(&mut first, f.scope, 3).unwrap();
+    let wrong_ledger = ArchiveInventoryV2::for_sealed_segment(
+        f.scope,
+        writer.header,
+        RetiredArchivePrefix {
+            segment: 2,
+            tick: first.base_tick,
+            epoch: first.base_epoch,
+            ledger: [99; 32],
+            seal: first.previous_seal,
+        },
+        current.archive_manifest_digest(),
+        current.latest_checkpoint_cid(),
+        &mut work(),
+    )
+    .unwrap();
+    assert_eq!(
+        writer
+            .scan_after_retired_archive_boundary(
+                &wrong_ledger,
+                &memory,
+                &mut work(),
+                WalFence::Local(&f.lock),
+                |_, _| panic!("wrong checkpoint ledger reached the visitor"),
+            )
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert!(!writer.is_poisoned());
+
+    let current = ArchiveInventoryV2::decode(current.encode(), f.scope).unwrap();
+    seen.clear();
+    writer
+        .scan_after_retired_archive_boundary(
+            &current,
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |got, parent| {
+                assert_eq!(memory.used(), 100);
+                assert_eq!(parent, ledgers[got.tick as usize - 1]);
+                assert_eq!(got, &frame(got.tick));
+                seen.push(got.tick);
+                Ok(hash(&parent, &got.payload))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, [3, 4]);
+    assert_eq!(memory.used(), 0);
+    assert!(!retired.exists());
+    assert_eq!(fs::read(&named).unwrap(), inventory_bytes);
+    assert_eq!(fs::read(&live).unwrap(), live_bytes);
+
+    let foreign_active = ArchiveInventoryV2::for_sealed_segment(
+        f.scope,
+        Header {
+            base_ledger: [99; 32],
+            ..writer.header
+        },
+        RetiredArchivePrefix {
+            segment: 2,
+            tick: first.base_tick,
+            epoch: first.base_epoch,
+            ledger: first.base_ledger,
+            seal: first.previous_seal,
+        },
+        current.archive_manifest_digest(),
+        current.latest_checkpoint_cid(),
+        &mut work(),
+    )
+    .unwrap();
+    writer
+        .seal_at_checkpoint(4, ledgers[4], &mut work(), WalFence::Local(&f.lock))
+        .unwrap();
+    let fifth = frame(5);
+    ledgers.push(hash(&ledgers[4], &fifth.payload));
+    writer
+        .commit(&fifth, ledgers[5], WalFence::Local(&f.lock))
+        .unwrap();
+    assert_eq!(
+        writer
+            .scan_after_retired_archive_boundary(
+                &foreign_active,
+                &memory,
+                &mut work(),
+                WalFence::Local(&f.lock),
+                |_, _| panic!("foreign historical active header reached the visitor"),
+            )
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert!(!writer.is_poisoned());
+    seen.clear();
+    writer
+        .scan_after_retired_archive_boundary(
+            &current,
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |got, parent| {
+                assert_eq!(parent, ledgers[got.tick as usize - 1]);
+                assert_eq!(got, &frame(got.tick));
+                seen.push(got.tick);
+                Ok(hash(&parent, &got.payload))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, [3, 4, 5]);
+    assert_eq!(memory.used(), 0);
 }

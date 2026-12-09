@@ -654,6 +654,7 @@ pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};
 // dark: #8601
 #[path = "verified_consumed.rs"]
 mod consumed;
+pub use consumed::PreparedConsumedAssetLease;
 #[path = "verified_existing.rs"]
 mod existing;
 #[cfg(all(test, unix))]

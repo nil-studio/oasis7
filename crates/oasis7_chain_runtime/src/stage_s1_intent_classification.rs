@@ -5,7 +5,9 @@ use oasis7_cas::verified_retention::{
 };
 use oasis7_proto::{memory_budget::MemoryBudget, orthogonal_intent::BlobRefList};
 use oasis7_runtime::stage_s1::{
-    anchored_writer::{AnchoredWriter, WalFence, WalScope},
+    anchored_writer::{
+        AnchoredWriter, QualifiedIntentAppend, QualifiedIntentTip, WalFence, WalScope,
+    },
     dedup_table::{DedupTable, SequenceDecision},
     host_contract::{HostAdmissionError, SessionAuthorityView, VerifiedIntent, actor_key_digest},
 };
@@ -85,13 +87,13 @@ impl StageS1IntentOwner {
         {
             return Err(HostAdmissionError::RecoveryRequired);
         }
-        let (world, current_tick) = ctx
+        let append = ctx
             .contribute(|ctx| -> Result<_, PreflightError> {
                 if !self.watermarks.uses_paid_budget(ctx.memory_budget()) {
                     return Err(ControlPageError::Invalid("Stage S1 watermark source pool").into());
                 }
                 self.writer
-                    .qualify_intent_endpoint(fence, |visits, bytes| {
+                    .qualify_intent_append(fence, |visits, bytes| {
                         ctx.charge_work(visits, bytes)
                             .map_err(std::io::Error::other)
                     })
@@ -99,6 +101,7 @@ impl StageS1IntentOwner {
             })
             .map_err(PreflightError::into_host)?;
 
+        let world = append.tip().world();
         let blob_refs = verify_current_intent(world, &intent, authority, ctx)?;
         let sequence = ctx
             .contribute(|ctx| -> Result<_, PreflightError> {
@@ -120,7 +123,9 @@ impl StageS1IntentOwner {
             .map_err(PreflightError::into_host)?;
         let (path, fresh_blob_refs) = match sequence {
             SequenceDecision::Execute => {
-                let commit_tick = current_tick
+                let commit_tick = append
+                    .tip()
+                    .tick()
                     .checked_add(1)
                     .ok_or(HostAdmissionError::Sequence(SequenceDecision::Exhausted))?;
                 if intent.max_tick_expiry < commit_tick {
@@ -135,7 +140,11 @@ impl StageS1IntentOwner {
             decision => return Err(HostAdmissionError::Sequence(decision)),
         };
         Ok(ClassifiedIntent {
-            owner: self,
+            parent: IntentParent {
+                append,
+                watermarks: &mut self.watermarks,
+                watermark_tick: &mut self.watermark_tick,
+            },
             original: intent,
             path,
             fresh_blob_refs,
@@ -151,10 +160,16 @@ fn prepare_intent_watermarks<C: FnMut() -> bool>(
     DedupTable::new_paid(ctx.memory_budget()).map_err(PreflightError::Io)
 }
 
+pub(crate) struct IntentParent<'owner> {
+    append: QualifiedIntentAppend<'owner>,
+    watermarks: &'owner mut DedupTable,
+    watermark_tick: &'owner mut u64,
+}
+
 /// Borrow the actual writer and private watermarks through pre-CAS admission.
 /// A classified original is never a durable result.
 pub(crate) struct ClassifiedIntent<'owner, 'wire> {
-    owner: &'owner mut StageS1IntentOwner,
+    parent: IntentParent<'owner>,
     original: VerifiedIntent<'wire>,
     path: IntentPath,
     fresh_blob_refs: Option<BlobRefList>,
@@ -173,6 +188,10 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         &self.original
     }
 
+    pub(crate) fn tip(&self) -> &QualifiedIntentTip {
+        self.parent.append.tip()
+    }
+
     fn lease_for_preparation<'cas, C: FnMut() -> bool>(
         self,
         scope: &'cas VerifiedAssetScope,
@@ -187,7 +206,7 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
                 let budget = ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
                     ctx.charge_work(1, size_of::<MemoryBudget>() as u64)?;
-                    if !self.owner.watermarks.uses_paid_budget(ctx.memory_budget()) {
+                    if !self.parent.watermarks.uses_paid_budget(ctx.memory_budget()) {
                         return Err(AssetAdmissionError::Source);
                     }
                     Ok(ctx.memory_budget().clone())
@@ -219,14 +238,8 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         })
     }
 
-    pub(crate) fn into_inputs(
-        self,
-    ) -> (
-        &'owner mut StageS1IntentOwner,
-        VerifiedIntent<'wire>,
-        IntentPath,
-    ) {
-        (self.owner, self.original, self.path)
+    pub(crate) fn into_inputs(self) -> (IntentParent<'owner>, VerifiedIntent<'wire>, IntentPath) {
+        (self.parent, self.original, self.path)
     }
 }
 
@@ -238,6 +251,10 @@ pub(crate) struct AssetAdmittedIntent<'owner, 'wire, 'cas> {
 }
 
 impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
+    pub(crate) fn tip(&self) -> &QualifiedIntentTip {
+        self.classified.tip()
+    }
+
     pub(crate) fn lease(&self) -> Option<&AssetLease<'cas>> {
         self.lease.as_ref()
     }
@@ -245,13 +262,13 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
     pub(crate) fn into_inputs(
         self,
     ) -> (
-        &'owner mut StageS1IntentOwner,
+        IntentParent<'owner>,
         VerifiedIntent<'wire>,
         IntentPath,
         Option<AssetLease<'cas>>,
     ) {
-        let (owner, original, path) = self.classified.into_inputs();
-        (owner, original, path, self.lease)
+        let (parent, original, path) = self.classified.into_inputs();
+        (parent, original, path, self.lease)
     }
 }
 

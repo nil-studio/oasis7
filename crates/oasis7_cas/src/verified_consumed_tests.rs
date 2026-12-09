@@ -270,6 +270,54 @@ fn every_consumed_reference_is_validated_before_any_expiry_or_manifest_change() 
     }
 }
 #[test]
+fn prepared_consumption_preserves_the_lease_through_the_wal_boundary() {
+    let f = Fixture::new();
+    let scope = f.create().unwrap();
+    let used = publish(&f, &scope, b"used by the candidate", 0);
+    let unused = publish(&f, &scope, b"not used by the candidate", 0);
+    let before = std::fs::read(&scope.core.lease_path).unwrap();
+    let held = refs(&[used, unused]);
+    let selected = refs(&[used]);
+    let foreign = refs(&[BlobRef {
+        byte_len: used.byte_len + 1,
+        ..used
+    }]);
+    let lease = || scope.lease_assets(&held, 1).unwrap();
+    assert!(matches!(
+        lease().prepare_consumed(&foreign, |_, _| Ok::<_, ()>(())),
+        Err(MeteredAssetLeaseError::Retention(Error::Invalid))
+    ));
+    let mut calls = 0;
+    assert!(matches!(
+        lease().prepare_consumed(&selected, |_, _| {
+            calls += 1;
+            if calls == 2 {
+                Err("stopped before matching")
+            } else {
+                Ok(())
+            }
+        }),
+        Err(MeteredAssetLeaseError::Work("stopped before matching"))
+    ));
+    let aborted = lease()
+        .prepare_consumed(&selected, |_, _| Ok::<_, ()>(()))
+        .unwrap();
+    assert_eq!(scope.expire(700), Err(Error::Backpressure));
+    drop(aborted);
+    assert_eq!(scope.lock().unwrap().leases, 0);
+    assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
+
+    lease()
+        .prepare_consumed(&selected, |_, _| Ok::<_, ()>(()))
+        .unwrap()
+        .commit_after_durable()
+        .unwrap();
+    assert_eq!(scope.expire(700).unwrap(), 1);
+    assert!(scope.contains(&used.cid, used.byte_len, 700).unwrap());
+    assert!(!scope.contains(&unused.cid, unused.byte_len, 700).unwrap());
+}
+
+#[test]
 fn known_abort_empty_and_already_permanent_resolution_do_not_publish_metadata() {
     let f = Fixture::new();
     let scope = f.create().unwrap();
@@ -308,12 +356,16 @@ fn uncertain_promotion_persistence_stops_retirement_and_preserves_physical_pin()
     let scope = f.create().unwrap();
     let item = publish(&f, &scope, b"protected", 0);
     let held = refs(&[item]);
-    let lease = scope.lease_assets(&held, 1).unwrap();
+    let lease = scope
+        .lease_assets(&held, 1)
+        .unwrap()
+        .prepare_consumed(&held, |_, _| Ok::<_, ()>(()))
+        .unwrap();
     let original = std::fs::read(&scope.core.lease_path).unwrap();
     let pending = scope.core.lease_path.with_extension("pending");
     std::fs::create_dir(&pending).unwrap();
     assert!(matches!(
-        lease.commit_consumed(&held),
+        lease.commit_after_durable(),
         Err(Error::Storage(_))
     ));
     assert_eq!(scope.expire(u64::MAX), Err(Error::RecoveryRequired));

@@ -2,9 +2,11 @@
 pub use super::anchored_metadata::WalScope;
 use super::{
     anchored_metadata::*,
+    archive_inventory::{ARCHIVE_INVENTORY_LEN, ArchiveInventoryV2},
     command_wal::{self, PreparedWalFrame, WalFrame},
     sequencer::{EpochFencedSequencer, LocalFlockSequencer, WalWritePermit},
 };
+use oasis7_proto::memory_budget::MemoryBudget;
 use std::{
     borrow::Cow,
     fs::{self, File, OpenOptions},
@@ -74,10 +76,119 @@ impl QualifiedIntentTip {
     }
 }
 
+/// Holds the original writer exclusively while the next frame is prepared.
+/// Dropping the loan leaves the durable parent unchanged.
+// dark: #8601
+pub struct QualifiedIntentAppend<'writer> {
+    writer: &'writer mut AnchoredWriter,
+    tip: QualifiedIntentTip,
+}
+
+/// Failure at the qualified append boundary, including the state of the writer.
+// dark: #8601
+#[derive(Debug)]
+pub enum PreparedAppendError {
+    /// The writer remains available and this append changed no durable state.
+    Rejected(io::Error),
+    /// Stop using the writer and retain the input pins for authoritative recovery.
+    RecoveryRequired(io::Error),
+}
+
+impl QualifiedIntentAppend<'_> {
+    pub fn tip(&self) -> &QualifiedIntentTip {
+        &self.tip
+    }
+
+    /// Consume the writer loan in the original history path without exposing
+    /// unqualified append access to callers holding the loan.
+    pub fn scan_committed_linked(
+        self,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+    ) -> io::Result<()> {
+        self.writer
+            .scan_committed_linked(memory, work, fence, visit)
+    }
+
+    /// Reacquire the physical fence and write the staged frame under the same
+    /// lease generation observed before preparation.
+    pub fn commit_prepared(
+        self,
+        frame: PreparedWalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+        work: impl FnOnce(u64, u64) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.commit_prepared_with_outcome(frame, ledger, fence, work)
+            .map_err(|error| match error {
+                PreparedAppendError::Rejected(error)
+                | PreparedAppendError::RecoveryRequired(error) => error,
+            })
+    }
+
+    /// Report whether the actual writer needs recovery so a caller can keep
+    /// its input retention closed after an uncertain write or release.
+    pub fn commit_prepared_with_outcome(
+        self,
+        frame: PreparedWalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+        work: impl FnOnce(u64, u64) -> io::Result<()>,
+    ) -> Result<(), PreparedAppendError> {
+        let prefix_and_inventory = PREFIX_LEN + self.writer.inventory_wire_len();
+        // In addition to the endpoint I/O, bound the live metadata digest
+        // checks and the header digest, guard digest, and guard write.
+        let mut extra_visits = 8;
+        let mut extra_bytes =
+            3 * prefix_and_inventory + (2 * HEADER_LEN - 32 + 2 * GUARD_LEN) as u64;
+        if self.writer.needs_rotation(frame.encoded().len()) {
+            // Rotation seals the old guard, builds and flushes a new prefix,
+            // then writes, flushes, and renames the new named inventory.
+            extra_visits += 32;
+            extra_bytes += 12 * prefix_and_inventory;
+        }
+        work_for_intent_endpoint(&fence, self.writer.inventory_wire_len(), |visits, bytes| {
+            work(visits + extra_visits, bytes + extra_bytes)
+        })
+        .map_err(PreparedAppendError::Rejected)?;
+        let result = self.writer.commit_frame_with_io(
+            AppendFrame::Qualified(&frame, self.tip),
+            ledger,
+            fence,
+            |file| file.sync_data(),
+            &mut |_| Ok(()),
+        );
+        result.map_err(|error| {
+            if self.writer.is_poisoned() {
+                PreparedAppendError::RecoveryRequired(error)
+            } else {
+                PreparedAppendError::Rejected(error)
+            }
+        })
+    }
+}
+
+fn work_for_intent_endpoint(
+    fence: &WalFence<'_>,
+    inventory_bytes: u64,
+    work: impl FnOnce(u64, u64) -> io::Result<()>,
+) -> io::Result<()> {
+    // The permit checks the real binding. A fenced permit also reads the
+    // lease. Both paths inspect the named inventory and live file header.
+    let (fence_visits, fence_bytes) = fence.binding_check_work();
+    work(
+        32 + fence_visits,
+        fence_bytes + inventory_bytes + PREFIX_LEN,
+    )
+}
+
 pub struct AnchoredWriter {
     pub(super) directory: PathBuf,
     pub(super) scope: WalScope,
     pub(super) initial_ledger: [u8; 32],
+    pub(super) archive: Option<ArchiveInventoryV2>,
     pub(super) header: Header,
     pub(super) guard: Guard,
     pub(super) file: File,
@@ -131,26 +242,27 @@ pub(super) fn read_prefix(
 enum AppendFrame<'a> {
     Legacy(&'a WalFrame),
     Prepared(&'a PreparedWalFrame),
+    Qualified(&'a PreparedWalFrame, QualifiedIntentTip),
 }
 impl AppendFrame<'_> {
     fn tick_epoch(&self) -> (u64, u64) {
         match self {
             Self::Legacy(frame) => (frame.tick, frame.epoch),
-            Self::Prepared(frame) => frame.tick_epoch(),
+            Self::Prepared(frame) | Self::Qualified(frame, _) => frame.tick_epoch(),
         }
     }
 
     fn bytes(&self) -> io::Result<Cow<'_, [u8]>> {
         match self {
             Self::Legacy(frame) => frame.encode().map(Cow::Owned),
-            Self::Prepared(frame) => Ok(Cow::Borrowed(frame.encoded())),
+            Self::Prepared(frame) | Self::Qualified(frame, _) => Ok(Cow::Borrowed(frame.encoded())),
         }
     }
 
     fn digest(&self, bytes: &[u8]) -> [u8; 32] {
         match self {
             Self::Legacy(_) => hash(&[], bytes),
-            Self::Prepared(frame) => frame.digest(),
+            Self::Prepared(frame) | Self::Qualified(frame, _) => frame.digest(),
         }
     }
 }
@@ -204,6 +316,7 @@ impl AnchoredWriter {
                 directory,
                 scope,
                 initial_ledger,
+                archive: None,
                 header,
                 guard: Guard::initial(header),
                 file,
@@ -238,14 +351,18 @@ impl AnchoredWriter {
             .write(true)
             .create_new(true)
             .open(&temporary)?;
-        file.write_all(
-            &Inventory {
-                scope: self.scope.digest,
-                active: self.header.index,
-                header_digest: self.header.digest(),
-            }
-            .encode(),
-        )?;
+        if let Some(archive) = self.archive {
+            file.write_all(&archive.encode())?;
+        } else {
+            file.write_all(
+                &Inventory {
+                    scope: self.scope.digest,
+                    active: self.header.index,
+                    header_digest: self.header.digest(),
+                }
+                .encode(),
+            )?;
+        }
         file.sync_all()?;
         hook(1)?;
         super::local_files::publish(&temporary, &self.directory.join("INVENTORY"))?;
@@ -268,12 +385,15 @@ impl AnchoredWriter {
         let old = std::mem::replace(&mut self.file, file);
         self.header = header;
         self.guard = Guard::initial(header);
+        if let Some(archive) = &mut self.archive {
+            archive.advance_active(header);
+        }
         self.publish_inventory(hook)?;
         drop(old);
         Ok(())
     }
     pub(super) fn check_live(&mut self) -> io::Result<()> {
-        let inventory = read_inventory(&self.directory, self.scope)?;
+        let inventory = self.read_current_inventory()?;
         if inventory.active != self.header.index || inventory.header_digest != self.header.digest()
         {
             return Err(invalid());
@@ -288,6 +408,32 @@ impl AnchoredWriter {
         }
         Ok(())
     }
+
+    pub(super) fn inventory_wire_len(&self) -> u64 {
+        if self.archive.is_some() {
+            ARCHIVE_INVENTORY_LEN as u64
+        } else {
+            INVENTORY_LEN as u64
+        }
+    }
+
+    pub(super) fn read_current_inventory(&self) -> io::Result<Inventory> {
+        if let Some(expected) = self.archive {
+            let observed =
+                ArchiveInventoryV2::read_named(&self.directory.join("INVENTORY"), self.scope)?;
+            if observed != expected {
+                return Err(invalid());
+            }
+            Ok(observed.writer_inventory())
+        } else {
+            read_inventory(&self.directory, self.scope)
+        }
+    }
+
+    fn needs_rotation(&self, frame_len: usize) -> bool {
+        self.guard.end + frame_len as u64 > command_wal::SEGMENT_BYTES
+    }
+
     pub fn commit(
         &mut self,
         frame: &WalFrame,
@@ -343,13 +489,18 @@ impl AnchoredWriter {
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, Some(epoch))?;
+            if let AppendFrame::Qualified(_, tip) = frame
+                && tip.fence_epoch() != permit.maximum_epoch()
+            {
+                return Err(io::Error::other("StaleEpochRejected"));
+            }
             let bytes = frame.bytes()?;
             if let Err(error) = self.check_live() {
                 self.poisoned = true;
                 return Err(error);
             }
             self.poisoned = true;
-            if self.guard.end + bytes.len() as u64 > command_wal::SEGMENT_BYTES {
+            if self.needs_rotation(bytes.len()) {
                 self.rotate(hook)?;
             }
             self.file.seek(SeekFrom::Start(self.guard.end))?;
@@ -414,24 +565,31 @@ impl AnchoredWriter {
         )
     }
 
-    fn inspect_intent_endpoint<T>(
+    /// Lend this writer to preparation after observing the actual durable tip.
+    // dark: #8601
+    pub fn qualify_intent_append(
         &mut self,
         fence: WalFence<'_>,
         mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<QualifiedIntentAppend<'_>> {
+        let tip = self.qualify_intent_tip(fence, |visits, bytes| {
+            let loan_bytes =
+                size_of::<QualifiedIntentAppend<'_>>() - size_of::<QualifiedIntentTip>();
+            work(visits + 1, bytes + loan_bytes as u64)
+        })?;
+        Ok(QualifiedIntentAppend { writer: self, tip })
+    }
+
+    fn inspect_intent_endpoint<T>(
+        &mut self,
+        fence: WalFence<'_>,
+        work: impl FnMut(u64, u64) -> io::Result<()>,
         read: impl FnOnce(&Self, Option<u64>) -> T,
     ) -> io::Result<T> {
         if self.poisoned {
             return Err(invalid());
         }
-        // One binding read for the permit, and an additional binding plus
-        // lease read when acquiring an epoch permit. The binding buffer and
-        // native identity bytes are fixed stack storage. Separately bound
-        // namespace and metadata visits for permit and live-file verification.
-        let (fence_visits, fence_bytes) = fence.binding_check_work();
-        work(
-            32 + fence_visits,
-            fence_bytes + INVENTORY_LEN as u64 + PREFIX_LEN,
-        )?;
+        work_for_intent_endpoint(&fence, self.inventory_wire_len(), work)?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
