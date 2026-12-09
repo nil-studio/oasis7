@@ -31,6 +31,37 @@ pub struct StageS1OriginalLimits {
     pub event_bytes: usize,
 }
 
+/// Borrowed originals from a prepared Runtime batch. Encoding this wire
+/// image grants no durable or installation authority.
+pub struct StageS1OriginalWrite<'a> {
+    pub identity: StageS1OriginalExpectation,
+    pub deterministic_time_ms: u64,
+    pub parent_roots: &'a [u8],
+    pub next_roots: &'a [u8],
+    pub state_root: &'a str,
+    pub authorization_root: &'a str,
+    pub receipts_root: &'a str,
+    pub operations: &'a [StageS1OriginalOperation],
+    pub events: &'a [WorldEvent],
+    pub tail: Range<usize>,
+    pub consumed: &'a BlobRefList,
+}
+
+pub struct StageS1OriginalImage {
+    payload: ReservedValue<Vec<u8>>,
+    ledger: [u8; 32],
+}
+
+impl StageS1OriginalImage {
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
+    }
+
+    pub fn ledger(&self) -> [u8; 32] {
+        self.ledger
+    }
+}
+
 #[derive(Debug)]
 pub enum StageS1OriginalReadError {
     Malformed,
@@ -189,6 +220,35 @@ impl Serialize for OriginalData {
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
         (SEALED, Bytes(&self.bytes), self.ledger).serialize(serializer)
+    }
+}
+
+impl Serialize for StageS1OriginalWrite<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        let mut consumed = [None; 8];
+        for (slot, item) in consumed.iter_mut().zip(self.consumed.iter()) {
+            *slot = Some((item.cid, item.byte_len, item.kind as u8));
+        }
+        (
+            ORIGINAL,
+            self.identity.tick,
+            self.identity.leader_epoch,
+            self.deterministic_time_ms,
+            self.parent_roots,
+            self.next_roots,
+            self.state_root,
+            self.authorization_root,
+            self.receipts_root,
+            self.identity.parent_ledger,
+            self.events,
+            Operations(self.operations),
+            (self.tail.start, self.tail.end),
+            consumed,
+        )
+            .serialize(serializer)
     }
 }
 
@@ -532,26 +592,23 @@ fn compare_inner<C: FnMut() -> bool>(
     data: &OriginalData,
     events: &[WorldEvent],
 ) -> std::result::Result<(), StageS1OriginalReadError> {
-    let mut consumed = [None; 8];
-    for (slot, item) in consumed.iter_mut().zip(data.consumed.iter()) {
-        *slot = Some((item.cid, item.byte_len, item.kind as u8));
-    }
-    let original = (
-        ORIGINAL,
-        data.tick,
-        data.epoch,
-        data.time,
-        data.parent_roots.as_slice(),
-        data.next_roots.as_slice(),
-        &data.state,
-        &data.authorization,
-        &data.receipts,
-        data.parent_ledger,
+    let original = StageS1OriginalWrite {
+        identity: StageS1OriginalExpectation {
+            tick: data.tick,
+            leader_epoch: data.epoch,
+            parent_ledger: data.parent_ledger,
+        },
+        deterministic_time_ms: data.time,
+        parent_roots: &data.parent_roots,
+        next_roots: &data.next_roots,
+        state_root: &data.state,
+        authorization_root: &data.authorization,
+        receipts_root: &data.receipts,
+        operations: &data.operations,
         events,
-        Operations(&data.operations),
-        data.tail,
-        consumed,
-    );
+        tail: data.tail.0..data.tail.1,
+        consumed: &data.consumed,
+    };
 
     // The actual wire depth has already been charged by DecodeFrame, including
     // event nodes. This comparison counts Serde frames, not wire depth.
@@ -585,6 +642,40 @@ fn data_error(error: ControlPageError) -> StageS1OriginalReadError {
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Prepare canonical owned WAL DATA while all source allocations remain
+    /// with the caller's batch. Reuse the actual reader's full shape checks
+    /// before any original image can leave this method.
+    // dark: #8601
+    pub fn encode_stage_s1_original_record(
+        &mut self,
+        original: &StageS1OriginalWrite<'_>,
+        limits: StageS1OriginalLimits,
+    ) -> std::result::Result<StageS1OriginalImage, StageS1OriginalReadError> {
+        self.contribute(|ctx| {
+            ctx.charge_work(4, 0)?;
+            if original.identity.tick == 0
+                || original.operations.len() as u64 > MAX_OPERATIONS
+                || original.tail.start > original.tail.end
+                || original.tail.end != original.events.len()
+                || original.operations.is_empty() && original.tail.is_empty()
+            {
+                return Err(StageS1OriginalReadError::Malformed);
+            }
+            let canonical = ctx.canonical_bytes(original, limits.payload_bytes)?;
+            let length = canonical.len();
+            let compressions = length.div_ceil(64) + length.div_ceil(1024);
+            ctx.charge_work(1 + compressions as u64, length as u64)?;
+            let ledger = *blake3::hash(&canonical).as_bytes();
+            let payload =
+                ctx.canonical_bytes(&(SEALED, Bytes(&canonical), ledger), limits.payload_bytes)?;
+            drop(canonical);
+            let verified =
+                ctx.decode_stage_s1_original_record(&payload, original.identity, limits)?;
+            drop(verified);
+            Ok(StageS1OriginalImage { payload, ledger })
+        })
+    }
+
     /// Decode actual O7 replay DATA while preserving the caller's work and pool.
     /// Both canonical comparisons stream directly without allocating a second record.
     pub fn decode_stage_s1_original_record(
