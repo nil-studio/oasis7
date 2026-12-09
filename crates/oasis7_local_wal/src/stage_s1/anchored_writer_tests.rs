@@ -715,6 +715,42 @@ fn intent_endpoint_prepays_the_actual_local_and_fenced_binding_reads() {
         (local.scope.wire, 0)
     );
 
+    let original = frame(1);
+    let ledger = *blake3::hash(&original.payload).as_bytes();
+    local_writer
+        .commit(&original, ledger, WalFence::Local(&local.lock))
+        .unwrap();
+    let qualified = local_writer
+        .qualify_intent_tip(WalFence::Local(&local.lock), |visits, bytes| {
+            assert_eq!(
+                (visits, bytes),
+                (65, local_required + size_of::<QualifiedIntentTip>() as u64)
+            );
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(qualified.world(), local.scope.wire);
+    assert_eq!(qualified.tick(), original.tick);
+    assert_eq!(qualified.committed_epoch(), original.epoch);
+    assert_eq!(qualified.ledger(), ledger);
+    assert_eq!(qualified.fence_epoch(), None);
+
+    let binding = local.root.join("BINDING");
+    let previous = fs::read(&binding).unwrap();
+    fs::write(&binding, &previous[..previous.len() - 1]).unwrap();
+    let short = local_writer
+        .qualify_intent_tip(WalFence::Local(&local.lock), |_, bytes| {
+            assert_eq!(
+                bytes,
+                local_required + size_of::<QualifiedIntentTip>() as u64
+            );
+            Err(io::Error::other("short tip work"))
+        })
+        .unwrap_err();
+    assert_eq!(short.to_string(), "short tip work");
+    assert!(!local_writer.is_poisoned());
+    fs::write(binding, previous).unwrap();
+
     let root = temporary_root();
     fs::create_dir_all(&root).unwrap();
     let leaf = "epoch-lease-".to_owned() + &"x".repeat(220);
@@ -750,6 +786,19 @@ fn intent_endpoint_prepays_the_actual_local_and_fenced_binding_reads() {
             .unwrap(),
         (local.scope.wire, 0)
     );
+    let qualified = fenced
+        .qualify_intent_tip(WalFence::Fenced(&lease, 3), |visits, bytes| {
+            assert_eq!(
+                (visits, bytes),
+                (97, required + size_of::<QualifiedIntentTip>() as u64)
+            );
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(qualified.tick(), 0);
+    assert_eq!(qualified.ledger(), [1; 32]);
+    assert_eq!(qualified.committed_epoch(), 0);
+    assert_eq!(qualified.fence_epoch(), Some(1));
     drop(fenced);
     drop(lease);
     fs::remove_dir_all(root).unwrap();
