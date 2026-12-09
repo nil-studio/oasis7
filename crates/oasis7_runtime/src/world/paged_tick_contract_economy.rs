@@ -140,16 +140,22 @@ pub(super) struct PreparedEconomy {
 }
 
 impl PreparedEconomy {
-    pub(super) fn apply(self, rows: &mut ContractEconomy) {
+    pub(super) fn treasury_update(&self) -> (ResourceKind, i64) {
+        (self.kind, self.treasury)
+    }
+
+    pub(super) fn apply(self, rows: &mut ContractEconomy, detached_treasury: bool) {
         self.party_growth.apply(&mut rows.party_nodes);
         self.pair_growth.apply(&mut rows.pair_nodes);
         for party in self.parties.into_iter().flatten() {
             insert(&mut rows.parties, party);
         }
         insert(&mut rows.pair_times, self.pair);
-        match self.kind {
-            ResourceKind::Electricity => rows.electricity = Some(self.treasury),
-            ResourceKind::Data => rows.data = Some(self.treasury),
+        if detached_treasury {
+            match self.kind {
+                ResourceKind::Electricity => rows.electricity = Some(self.treasury),
+                ResourceKind::Data => rows.data = Some(self.treasury),
+            }
         }
     }
 }
