@@ -496,7 +496,12 @@ impl World {
                 .checked_add(1)
                 .ok_or_else(missing)?
         } else {
-            return Err(missing());
+            let parent = self
+                .formal_history_reader
+                .as_ref()
+                .and_then(|attached| attached.parent.as_ref())
+                .ok_or_else(missing)?;
+            return self.qualify_archived_tick_append(parent.after_snapshot_root(), tick, work);
         };
         work(self.tick_consensus_records.len() as u64, 0)?;
         let parent_hash = if let Some(r) = self

@@ -392,9 +392,7 @@ fn paid_tick_append_uses_exact_signed_archive_count_and_hot_boundary() {
     let error = world
         .qualify_archived_tick_append(&snapshot, 3, &mut |_, _| Err(WorldError::JournalMismatch));
     assert!(matches!(error, Err(WorldError::JournalMismatch)));
-    let context = world
-        .qualify_archived_tick_append(&snapshot, 3, &mut charge)
-        .unwrap();
+    let context = world.prepare_event_tick_context(3, &mut charge).unwrap();
     let candidate = world
         .build_tick_consensus_record_from_event_refs(
             EventTickBlockInputs {
