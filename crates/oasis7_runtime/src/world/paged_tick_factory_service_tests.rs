@@ -1,17 +1,20 @@
 use super::super::build_factory::tests::{POOL_SIZE, with_frame};
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
 use crate::{
     Action, FactoryProductionState, RejectReason, WorldError, WorldEventBody,
     agent_cell::AgentCell,
     world::{
         World,
+        capability_authorization_command_stage::RawCommandWorker,
         paged_actions::tests::{quota, work},
     },
 };
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{agent_state::AgentState, state::FactoryProductionSnapshot};
-use std::cell::Cell;
+use std::{cell::Cell, path::Path, sync::atomic::AtomicBool};
 
 const ID: &str = "service-factory";
 const BUILDER: &str = "service-builder";
@@ -588,28 +591,48 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
     for action in [original, pause(), recycle(), maintain()] {
         source.submit_action(action);
     }
+    let treasury = source.state.resources.clone();
     let mut hot = source.clone();
     with_frame(
         source,
         || false,
         |frame, _| {
             hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-Factory-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
             for index in 0..4 {
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
-                let rewritten = (index == 0).then(|| {
+                let settled = if index == 0 {
                     frame
-                        .contribute(|ctx| {
-                            Ok(ctx.clone_override_action_envelope(
-                                &maintain(),
-                                front.original.id,
-                                MAX,
-                            )?)
-                        })
+                        .settle_rule_override_for_test(&front, maintain(), &treasury, MAX)
                         .unwrap()
-                });
-                let final_action = rewritten
-                    .as_ref()
-                    .map_or(&*front.original, OwnedTickEnvelope::envelope);
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            None,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native Factory Rule admission"))
+                };
+                let final_action = frame.admitted_rule_action(&front, &settled).unwrap();
                 let expected = hot.action_to_event(final_action).unwrap();
                 hot.preflight_domain_event(&expected).unwrap();
                 hot.append_action_accepted_event(&front.original).unwrap();
@@ -617,7 +640,7 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
                     .append_event(expected, Some(CausedBy::Action(front.original.id)))
                     .unwrap();
                 let published = frame
-                    .publish_factory_service(&front, rewritten.as_ref(), MAX)
+                    .publish_factory_service(&front, settled, MAX)
                     .unwrap()
                     .unwrap();
                 let stage = frame.commands.stage.as_ref().unwrap();
@@ -649,6 +672,44 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
                     Ok(())
                 })
                 .unwrap();
+        },
+    );
+}
+
+#[test]
+fn same_pool_same_action_id_cannot_rebind_a_settled_factory_selection() {
+    use oasis7_formal_protocol::incremental_execution::ExecutionError;
+
+    let mut source = world();
+    source.submit_action(pause());
+    let treasury = source.state.resources.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let twin = FrontData {
+                original: memory
+                    .reserve(1024, MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain((*front.original).clone()),
+            };
+            let settled = frame
+                .settle_rule_override_for_test(&front, maintain(), &treasury, MAX)
+                .unwrap();
+            let before = frame.commands.stage.as_ref().unwrap().private_event_count();
+            assert!(matches!(
+                frame.publish_factory_service(&twin, settled, MAX),
+                Err(PagedActionError::Invalid("settled Rule action source"))
+            ));
+            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), before);
+            frame.control.with_io(|tx, _, _, ctx| {
+                assert!(ctx.is_poisoned());
+                assert!(matches!(
+                    tx.contribute(|_| Ok::<(), PagedActionError>(())),
+                    Err(PagedActionError::Execution(ExecutionError::Aborted))
+                ));
+            });
         },
     );
 }

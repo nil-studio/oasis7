@@ -6,13 +6,14 @@ use super::{
     build_factory::MapGrowth,
     factories::{FactoryRows, PreparedFactoryDurability},
     materials::{MaterialRows, PreparedBuildMaterials},
+    rule_settlement::SettledRuleAction,
 };
 use crate::world::{
     factory_build_admission::paid_build_replay_error,
     factory_service_admission::{Request, ServiceFactory, ServiceRead, decide, service_paid},
     paged_actions::PagedActionError,
 };
-use crate::{CausedBy, DomainEvent, IndustryStage, MaterialLedgerId, RejectReason};
+use crate::{ActionEnvelope, CausedBy, DomainEvent, IndustryStage, MaterialLedgerId, RejectReason};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -21,7 +22,7 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue}
 use oasis7_world_state::state::{FactoryRecycleReceiptV1, FactoryState};
 use oasis7_world_state::{
     control_page_cbor::{
-        ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, TickEventMeta,
+        ControlPageContext, OwnedTickDomainEvent, TickEventMeta,
     },
     state::industry_transition::{
         factory_has_canonical_stable_line,
@@ -421,7 +422,7 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let Some((event, writes)) = self.prepare_factory_service(front, None, maximum, admit)?
+        let Some((event, writes)) = self.prepare_factory_service(&front.original, maximum, admit)?
         else {
             return Ok(None);
         };
@@ -433,8 +434,7 @@ where
 
     fn prepare_factory_service(
         &self,
-        front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        envelope: &ActionEnvelope,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedService>)>> {
@@ -442,17 +442,6 @@ where
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-            if !front.original.uses_budget(ctx.memory_budget())
-                || selected.is_some_and(|selected| {
-                    !selected.uses_budget(ctx.memory_budget())
-                        || selected.envelope().id != front.original.id
-                })
-            {
-                return Err(PagedActionError::Invalid(
-                    "tick Factory service original pool",
-                ));
-            }
-            let envelope = selected.map_or(&*front.original, OwnedTickEnvelope::envelope);
             let Some(request) = Request::from_action(envelope.id, &envelope.action) else {
                 return Ok(None);
             };
@@ -502,14 +491,16 @@ where
     pub(super) fn publish_factory_service(
         &mut self,
         front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        settled: SettledRuleAction<'_>,
         maximum: usize,
     ) -> Result<Option<PublishedActionResult>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
         let Some((event, writes)) =
-            self.prepare_factory_service(front, selected, maximum, |_, _| Ok(true))?
+            self.prepare_factory_service(selected, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
+        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
