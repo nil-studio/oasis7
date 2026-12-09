@@ -267,9 +267,12 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         ) {
             let request = read::get_request(head)?;
             drop(wire);
+            let Some(prepared) = self.get.prepare_read(output, started, cors, request)? else {
+                return Ok(());
+            };
             return self
                 .get
-                .serve_read(output, started, cors, request, admission);
+                .serve_read(output, started, cors, prepared, admission);
         }
         if head.method == read::BlobMethod::Options {
             preflight(&head)?;
