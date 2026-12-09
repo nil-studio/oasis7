@@ -14,6 +14,8 @@ use crate::events::LogisticsOwnerPayout;
 use oasis7_agent_api::world_action::ResourceKind;
 use std::collections::BTreeMap;
 
+pub(super) const ACCEPTED_ACTION_NOTE: &str = "accepted_for_gameplay_processing";
+
 #[derive(Debug, Clone, Default)]
 struct FactoryProductionFollowupContext {
     active_jobs: u16,
@@ -24,7 +26,7 @@ struct FactoryProductionFollowupContext {
 }
 
 impl World {
-    fn append_logistics_reroute_receipt(
+    pub(super) fn append_logistics_reroute_receipt(
         &mut self,
         action: &Action,
         event_body: &WorldEventBody,
@@ -97,7 +99,7 @@ impl World {
         Ok(self.journal.events.last().cloned())
     }
 
-    fn should_emit_action_accepted(action: &Action) -> bool {
+    pub(super) fn should_emit_action_accepted(action: &Action) -> bool {
         if matches!(
             action,
             Action::OpenEconomicContract {
@@ -136,7 +138,7 @@ impl World {
         )
     }
 
-    fn append_action_accepted_event(
+    pub(super) fn append_action_accepted_event(
         &mut self,
         envelope: &ActionEnvelope,
     ) -> Result<(), WorldError> {
@@ -151,7 +153,7 @@ impl World {
                     .to_string(),
                 actor_id: actor_id.to_string(),
                 eta_ticks: 0,
-                notes: vec!["accepted_for_gameplay_processing".to_string()],
+                notes: vec![ACCEPTED_ACTION_NOTE.to_string()],
             }),
             Some(CausedBy::Action(envelope.id)),
         )?;

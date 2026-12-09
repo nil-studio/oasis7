@@ -115,7 +115,7 @@ node-libp2p = ["dep:oasis7_executable_image", "oasis7_node/libp2p", "dep:oasis7_
 wasmtime = ["oasis7_world_service/wasmtime"]
 # Also turn on the native L4 Host's original required/full test tiers.
 # Unlike the old umbrella, these are explicit and must not be lost on cutover.
-test_tier_required = ["legacy-viewer-host", "oasis7_legacy_viewer_host/test_tier_required", "oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required", "oasis7_world_service/test_tier_required"]
+test_tier_required = ["legacy-viewer-host", "oasis7_legacy_viewer_host/test_tier_required", "oasis7_runtime_host/test_tier_required", "oasis7_simulator/test_tier_required"]
 test_tier_full = ["test_tier_required", "oasis7_legacy_viewer_host/test_tier_full", "oasis7_runtime_host/test_tier_full", "oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]
 ci_formal_required_features = [
     "dep:ci_formal_host_bitflags",
@@ -146,7 +146,7 @@ oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = f
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_legacy_viewer_host = { path = "../oasis7_legacy_viewer_host", features = ["test_tier_required"] }
 oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }
-oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["test_tier_required"] }
+oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
 tungstenite = "0.30.0"
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }

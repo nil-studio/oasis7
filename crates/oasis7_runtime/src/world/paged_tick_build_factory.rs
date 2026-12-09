@@ -2,12 +2,13 @@
 use super::agents::{AgentRows, PreparedBuildActor};
 use super::factories::FactoryRows;
 use super::materials::{MaterialRows, PreparedBuildMaterials};
-use super::{FrontData, TickFrame};
+use super::rule_settlement::{RuleActionOrigin, SettledRuleAction};
+use super::{FrontData, PublishedActionResult, TickFrame};
 use crate::world::factory_build_admission::{
     BuildRequest, PaidBuildAdmissionRead, paid_build_replay_error, prepare_paid_build_admission,
 };
 use crate::world::paged_actions::PagedActionError;
-use crate::{Action, ActionId, DomainEvent, WorldState};
+use crate::{Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, RejectReason, WorldState};
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -16,7 +17,9 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{
     MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
 };
-use oasis7_world_state::control_page_cbor::{ControlPageContext, OwnedTickDomainEvent};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, OwnedTickDomainEvent, TickEventMeta,
+};
 use oasis7_world_state::state::FactoryBuildJobState;
 use oasis7_world_state::state::industry_transition::factory_build_start::{
     FactoryBuildStart, FactoryBuildStartError, FactoryBuildStartSource, plan_factory_build_start,
@@ -25,6 +28,17 @@ use std::collections::BTreeMap;
 use std::mem::size_of;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
+
+pub(super) struct FactoryBuildRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl FactoryBuildRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
 
 /// A reservation delta admitted before any tree changes. The parent retains
 /// the existing fee until the new key and value have replaced the old entry.
@@ -130,11 +144,10 @@ impl PreparedPendingBuild {
     }
 }
 
-/// A module candidate may supply a paid replacement for the builder's power.
-/// It belongs to the same disposable child as the construction itself.
+/// The lower reducer fixture can exercise a proposed power replacement.
 pub(super) struct BuildEnvironment<'a> {
-    pub(super) builder: &'a str,
-    pub(super) electricity: i64,
+    builder: &'a str,
+    electricity: i64,
 }
 
 struct BuildRead<'a, 'base> {
@@ -318,8 +331,7 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    /// Admit the body after funding its exact private writes. A business
-    /// rejected body can be admitted without contributing child state.
+    #[cfg(test)]
     pub(super) fn contribute_build_factory(
         &mut self,
         front: &FrontData,
@@ -327,6 +339,31 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("tick build original pool"));
+            }
+            Ok(())
+        })?;
+        let Some((body, writes)) =
+            self.prepare_factory_build(&front.original, environment.as_ref(), maximum, admit)?
+        else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            self.install_factory_build(writes);
+        }
+        Ok(Some(body))
+    }
+
+    fn prepare_factory_build(
+        &self,
+        envelope: &ActionEnvelope,
+        environment: Option<&ReservedValue<BuildEnvironment<'_>>>,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedBuildWrites>)>> {
         let state = &self.agents.projection_base().state;
         let now = self.clock.time();
         let latest = BuildRead {
@@ -334,25 +371,23 @@ where
             factories: &self.factories,
             materials: &self.materials,
             pending: &self.pending_builds,
-            environment: environment.as_ref(),
+            environment,
         };
-        let prepared = self.control.with_io(|tx, _, _, ctx| {
+        self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
                     ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-                    if !front.original.uses_budget(ctx.memory_budget()) {
-                        return Err(PagedActionError::Invalid("tick build original pool"));
-                    }
                     let Action::BuildFactory {
                         builder_agent_id,
                         site_id,
                         spec,
-                    } = &front.original.action
+                    } = &envelope.action
                     else {
                         return Ok(None);
                     };
                     let request = BuildRequest {
-                        action_id: front.original.id,
+                        action_id: envelope.id,
                         builder: builder_agent_id,
                         site: site_id,
                         spec,
@@ -369,18 +404,92 @@ where
                     Ok(admit(&event, ctx)?.then_some((event, writes)))
                 })
             })
-        })?;
-        let Some((event, writes)) = prepared else {
+        })
+    }
+
+    fn install_factory_build(&mut self, writes: PreparedBuildWrites) {
+        writes.pending.apply(&mut self.pending_builds);
+        writes.actor.apply(&mut self.agents);
+        writes.materials.apply(&mut self.materials);
+    }
+
+    // dark: #8600
+    pub(super) fn publish_factory_build<'front>(
+        &mut self,
+        front: &FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((body, writes)) =
+            self.prepare_factory_build(selected, None, maximum, |_, _| Ok(true))?
+        else {
             return Ok(None);
         };
-        // Both the acceptance gate and the control context's final cancellation
-        // poll completed. Only ownership moves against pre-funded rows follow.
-        if let Some(writes) = writes {
-            writes.pending.apply(&mut self.pending_builds);
-            writes.actor.apply(&mut self.agents);
-            writes.materials.apply(&mut self.materials);
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
         }
-        Ok(Some(event))
+        self.ensure_tick_journal_stage()?;
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted Factory build Stage")
+            .private_event_count();
+        let Some(writes) = writes else {
+            let DomainEvent::ActionRejected { action_id, reason } = body.value() else {
+                return self
+                    .contribute(|_| Err(PagedActionError::Invalid("Factory build refusal")));
+            };
+            if *action_id != front.original.id {
+                return self.contribute(|_| {
+                    Err(PagedActionError::Invalid(
+                        "Factory build refusal original front",
+                    ))
+                });
+            }
+            let refusal = FactoryBuildRejection { front, reason };
+            let outcome = self.prepare_factory_build_rejected(front, &refusal, maximum)?;
+            drop(body);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some((
+                PublishedActionResult { id, index },
+                settled.into_origin(),
+            )));
+        };
+        let control = self.control;
+        let agents = &mut self.agents;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted Factory build Stage");
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.wrap_tick_domain_event(meta, body, maximum)
+                    .map_err(PagedActionError::from)
+            })
+        })?;
+        let id = stage.append_indexed_factory_build_using(
+            control,
+            front.original.id,
+            event,
+            |body| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
+        self.install_factory_build(writes);
+        Ok(Some((
+            PublishedActionResult { id, index },
+            settled.into_origin(),
+        )))
     }
 }
 

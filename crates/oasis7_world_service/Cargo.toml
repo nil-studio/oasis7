@@ -29,6 +29,8 @@ zeroize = "1"
 cap-std = "4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+oasis7_transport_storage = { path = "../oasis7_transport_storage" }
+bounded_h2 = { package = "h2", path = "../../vendor/h2-0.4.15", default-features = false }
 bounded_rustls = { package = "rustls", path = "../../vendor/rustls-0.23.46", default-features = false, features = ["std", "ring"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -44,5 +46,4 @@ libc = "0.2"
 [features]
 default = ["wasmtime"]
 wasmtime = ["oasis7_runtime/wasmtime"]
-test_tier_required = []
 test_tier_full = ["oasis7_runtime/test_tier_full"]

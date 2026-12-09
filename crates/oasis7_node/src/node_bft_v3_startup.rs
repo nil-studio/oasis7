@@ -266,6 +266,48 @@ pub(super) fn restore(
     )
     .map_err(error)
 }
+// Replay visits each verified history height exactly once. Newly retained
+// batches are already in reconstructed, so validating the final live cache
+// also validates every pre-start original, without an independent snapshot.
+fn retain_replayed_completion(
+    cache: &mut Vec<crate::NodeCommittedActionBatch>,
+    reconstructed: &mut Vec<crate::NodeCommittedActionBatch>,
+    batch: crate::NodeCommittedActionBatch,
+) -> Result<(), NodeError> {
+    if let Some(original) = cache
+        .iter()
+        .find(|original| original.height == batch.height)
+    {
+        if original != &batch {
+            return Err(error(
+                "wire-3 retained recovery completion differs from replay",
+            ));
+        }
+    } else {
+        // Keep the confirmed completion before any subsequent replay,
+        // signer, journal or network failure can abort startup.
+        cache.push(batch.clone());
+    }
+    reconstructed.push(batch);
+    Ok(())
+}
+
+fn finish_replayed_completions(
+    cache: &mut Vec<crate::NodeCommittedActionBatch>,
+    reconstructed: Vec<crate::NodeCommittedActionBatch>,
+) -> Result<(), NodeError> {
+    if cache
+        .iter()
+        .any(|cached| !reconstructed.iter().any(|batch| batch == cached))
+    {
+        return Err(error(
+            "wire-3 retained recovery completion lost its original history",
+        ));
+    }
+    *cache = reconstructed;
+    Ok(())
+}
+
 pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
     if runtime.running.load(Ordering::SeqCst) || runtime.worker.is_some() {
         return Err(NodeError::AlreadyRunning {
@@ -342,16 +384,22 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
                 .map_err(|_| error("wire-3 queued payload is unsupported"))?;
         }
     }
-    let original_pending = runtime
-        .pending_consensus_actions
-        .lock()
-        .map_err(|_| error("wire-3 pending queue poisoned"))?
-        .clone();
-    let cached_recovery = runtime
-        .bft_v3_recovery_batches
-        .lock()
-        .map_err(|_| error("wire-3 recovery completion cache poisoned"))?
-        .clone();
+    // Startup owns &mut NodeRuntime and rejects any existing worker above.
+    // These private queues have no concurrent writer before spawn. Preserve
+    // lock-health checks before provider acquisition, but borrow originals
+    // only during replay comparisons; never hold their locks across a hook.
+    drop(
+        runtime
+            .pending_consensus_actions
+            .lock()
+            .map_err(|_| error("wire-3 pending queue poisoned"))?,
+    );
+    drop(
+        runtime
+            .bft_v3_recovery_batches
+            .lock()
+            .map_err(|_| error("wire-3 recovery completion cache poisoned"))?,
+    );
     let mut lease = selected
         .provider
         .acquire(&selected.binding)
@@ -418,14 +466,21 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
                 }
             }
         }
-        let cached = cached_recovery
-            .iter()
-            .find(|batch| batch.height == result.height);
+        let pending_match = {
+            let pending = runtime
+                .pending_consensus_actions
+                .lock()
+                .map_err(|_| error("wire-3 pending queue poisoned"))?;
+            actions.iter().any(|action| pending.contains(action))
+        };
+        let mut cache = runtime
+            .bft_v3_recovery_batches
+            .lock()
+            .map_err(|_| error("wire-3 recovery completion cache poisoned"))?;
+        let cached = cache.iter().find(|batch| batch.height == result.height);
         if initial_pending_apply.as_ref().is_some_and(|pending| {
             pending.height == result.height && pending.header_id == result.header_id
-        }) || actions
-            .iter()
-            .any(|action| original_pending.contains(action))
+        }) || pending_match
             || cached.is_some()
         {
             let commitment = token.bound_header().commitment();
@@ -441,21 +496,9 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
                     }),
                 actions,
             };
-            if cached.is_some_and(|original| original != &batch) {
-                return Err(error(
-                    "wire-3 retained recovery completion differs from replay",
-                ));
-            }
-            recovery_batches.push(batch.clone());
-            // Retain eligibility before any later replay/network failure.
-            let mut cache = runtime
-                .bft_v3_recovery_batches
-                .lock()
-                .map_err(|_| error("wire-3 recovery completion cache poisoned"))?;
-            if !cache.contains(&batch) {
-                cache.push(batch);
-            }
+            retain_replayed_completion(&mut cache, &mut recovery_batches, batch)?;
         }
+        drop(cache);
         if let Some(receipt) = checkpoint
             .state
             .applied_installs
@@ -492,18 +535,13 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
     }
     // Preserve confirmed notification eligibility even if later current-journal
     // validation fails. A subsequent start replays and compares this cache again.
-    if cached_recovery
-        .iter()
-        .any(|cached| !recovery_batches.iter().any(|batch| batch == cached))
     {
-        return Err(error(
-            "wire-3 retained recovery completion lost its original history",
-        ));
+        let mut cache = runtime
+            .bft_v3_recovery_batches
+            .lock()
+            .map_err(|_| error("wire-3 recovery completion cache poisoned"))?;
+        finish_replayed_completions(&mut cache, recovery_batches)?;
     }
-    *runtime
-        .bft_v3_recovery_batches
-        .lock()
-        .map_err(|_| error("wire-3 recovery completion cache poisoned"))? = recovery_batches;
     if lock_hook(&hook)?
         .current_bft_v3_execution_context(&schedule)
         .map_err(|_| error("wire-3 context unavailable"))?
@@ -550,6 +588,7 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
         recovery_batches: runtime.bft_v3_recovery_batches.clone(),
         pending: runtime.pending_consensus_actions.clone(),
         pending_bytes: runtime.pending_consensus_action_queue_bytes.clone(),
+        memory_budget: runtime.memory_budget.clone(),
         state: runtime.state.clone(),
         last_commit: std::time::Instant::now(),
         batches: runtime.committed_action_batches.clone(),
@@ -588,5 +627,51 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
                 reason: e.to_string(),
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery_original_tests {
+    use super::*;
+
+    fn batch(height: u64, marker: u8) -> crate::NodeCommittedActionBatch {
+        crate::NodeCommittedActionBatch {
+            height,
+            slot: 0,
+            epoch: 1,
+            block_hash: "a".repeat(64),
+            action_root: "b".repeat(64),
+            committed_at_unix_ms: 10,
+            actions: vec![
+                crate::NodeConsensusAction::from_payload(height, "reader", vec![marker]).unwrap(),
+            ],
+        }
+    }
+
+    #[test]
+    fn replay_borrows_cached_original_and_preserves_new_eligibility() {
+        let prior = batch(2, 2);
+        let earlier = batch(1, 1);
+        let mut cache = vec![prior.clone()];
+        let pointer = cache[0].actions[0].payload_cbor.as_ptr();
+        let mut replayed = Vec::new();
+        retain_replayed_completion(&mut cache, &mut replayed, earlier.clone()).unwrap();
+        retain_replayed_completion(&mut cache, &mut replayed, prior.clone()).unwrap();
+        assert_eq!(cache[0].actions[0].payload_cbor.as_ptr(), pointer);
+        assert_eq!(cache, vec![prior.clone(), earlier.clone()]);
+        finish_replayed_completions(&mut cache, replayed).unwrap();
+        assert_eq!(cache, vec![earlier, prior]);
+    }
+
+    #[test]
+    fn replay_conflict_or_missing_history_does_not_destroy_retained_cache() {
+        let prior = batch(2, 2);
+        let mut cache = vec![prior.clone()];
+        let mut replayed = Vec::new();
+        assert!(retain_replayed_completion(&mut cache, &mut replayed, batch(2, 9)).is_err());
+        assert!(replayed.is_empty());
+        assert_eq!(cache, vec![prior.clone()]);
+        assert!(finish_replayed_completions(&mut cache, Vec::new()).is_err());
+        assert_eq!(cache, vec![prior]);
     }
 }

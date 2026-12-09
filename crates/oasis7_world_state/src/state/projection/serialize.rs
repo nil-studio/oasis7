@@ -1,4 +1,29 @@
 use super::*;
+use serde::ser::SerializeMap;
+
+struct MetaProgressProjection<'a> {
+    retained: &'a BTreeMap<String, MetaProgressState>,
+    rows: &'a [(&'a str, &'a MetaProgressState)],
+}
+
+impl Serialize for MetaProgressProjection<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let new_count = self
+            .rows
+            .iter()
+            .filter(|(key, _)| !self.retained.contains_key(*key))
+            .count();
+        let mut output = serializer.serialize_map(Some(self.retained.len() + new_count))?;
+        tick_material_replay::visit_sorted(
+            self.retained.iter().map(|(key, row)| (key.as_str(), row)),
+            self.rows.iter().copied(),
+            |key, retained, latest| {
+                output.serialize_entry(key, latest.or(retained).expect("MetaProgress row"))
+            },
+        )?;
+        output.end()
+    }
+}
 
 #[expect(clippy::too_many_arguments)]
 pub(super) fn serialize_world_state<S>(
@@ -17,6 +42,7 @@ pub(super) fn serialize_world_state<S>(
     >,
     agent_intent_overlay: Option<&crate::world::agent_intent_publication::PreparedAgentIntent>,
     economy_data_overlay: Option<&crate::world::economy_data_publication::PreparedEconomyDataEvent>,
+    tick_contract_fields: Option<&TickContractFields<'_>>,
     economic_contract_overlay: Option<
         &crate::world::economic_contract_publication::PreparedEconomicContractEvent,
     >,
@@ -61,6 +87,9 @@ pub(super) fn serialize_world_state<S>(
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
+    tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
+    tick_wars: Option<&TickWarFields<'_>>,
+    tick_alliances: Option<&TickAllianceRows<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -253,6 +282,19 @@ where
     serialize_prefix(&mut output, state, tick_overlay.map(|overlay| overlay.time))?;
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
+    } else if let Some(contract) =
+        tick_contract_fields.filter(|rows| !rows.organization_settlements.is_empty())
+    {
+        let rules = state.world_rules.as_ref().ok_or_else(|| {
+            serde::ser::Error::custom("missing Tick organization settlement rules")
+        })?;
+        output.serialize_field(
+            "world_rules",
+            &super::tick_organization_membership::project_settlement_rules(
+                rules,
+                contract.organization_settlements,
+            ),
+        )?;
     } else if let Some(continuity) =
         economic_contract_overlay.and_then(|overlay| overlay.organization_continuity_projection())
         && let Some(rules) = industry_overlay
@@ -604,6 +646,8 @@ where
         overlay.serialize_alliances(state, &mut output)?;
     } else if let Some(overlay) = alliance_war_overlay {
         overlay.serialize_alliances(state, &mut output)?;
+    } else if let Some(rows) = tick_alliances {
+        rows.serialize(state, &mut output)?;
     } else {
         output.serialize_field("alliances", &state.alliances)?;
     }
@@ -618,7 +662,9 @@ where
     } else {
         output.serialize_field("data_access_permissions", &state.data_access_permissions)?;
     }
-    if let Some(overlay) = economic_contract_overlay {
+    if let Some(fields) = tick_contract_fields {
+        fields.serialize_contracts(state, &mut output)?;
+    } else if let Some(overlay) = economic_contract_overlay {
         overlay.serialize_contracts(state, &mut output)?;
     } else {
         output.serialize_field("economic_contracts", &state.economic_contracts)?;
@@ -651,7 +697,9 @@ where
             &state.agent_claim_last_processed_epoch,
         )?;
     }
-    if let Some(overlay) = economic_contract_overlay {
+    if let Some(fields) = tick_contract_fields {
+        fields.serialize_reputation(state, tick_wars, &mut output)?;
+    } else if let Some(overlay) = economic_contract_overlay {
         overlay.serialize_reputation(state, &mut output)?;
     } else {
         output.serialize_field(
@@ -666,13 +714,17 @@ where
             "reputation_reward_window_accumulated",
             &state.reputation_reward_window_accumulated,
         )?;
-        if let Some(overlay) = alliance_war_overlay {
+        if let Some(fields) = tick_wars {
+            fields.serialize_reputation(state, &mut output)?;
+        } else if let Some(overlay) = alliance_war_overlay {
             overlay.serialize_reputation(state, &mut output)?;
         } else {
             output.serialize_field("reputation_scores", &state.reputation_scores)?;
         }
     }
-    if let Some(overlay) = alliance_war_overlay {
+    if let Some(fields) = tick_wars {
+        fields.serialize_wars(state, &mut output)?;
+    } else if let Some(overlay) = alliance_war_overlay {
         overlay.serialize_wars(state, &mut output)?;
     } else {
         output.serialize_field("wars", &state.wars)?;
@@ -709,9 +761,20 @@ where
     }
     if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_crises(state, &mut output)?;
-        overlay.serialize_meta(state, &mut output)?;
     } else {
         output.serialize_field("crises", &state.crises)?;
+    }
+    if let Some(rows) = tick_meta_progress {
+        output.serialize_field(
+            "meta_progress",
+            &MetaProgressProjection {
+                retained: &state.meta_progress,
+                rows,
+            },
+        )?;
+    } else if let Some(overlay) = governance_meta_overlay {
+        overlay.serialize_meta(state, &mut output)?;
+    } else {
         output.serialize_field("meta_progress", &state.meta_progress)?;
     }
     if let Some(command_overlay) = command_overlay {

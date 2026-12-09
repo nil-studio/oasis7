@@ -199,6 +199,147 @@ fn snapshot(owner: &PagedActionWorld<Pages>, p: &Pages) -> Snapshot {
     let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
     (*owner.snapshot(&mut ctx, 16 << 20).unwrap()).clone()
 }
+
+#[test]
+fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
+    use oasis7_formal_protocol::incremental_state::StateScanBudget;
+    use oasis7_world_state::snapshot_view::{
+        CheckpointNamespacePrefix, CheckpointNamespacePrefixWork,
+    };
+    use std::{
+        fs,
+        io::{Read, Seek, SeekFrom, Write},
+    };
+
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let mut world = World::new();
+    world.submit_action(Action::MoveAgent {
+        agent_id: "checkpoint-actor".into(),
+        to: GeoPos::new(1, 2, 3),
+    });
+    let owner = bootstrap(world, &pages);
+    let mut read_quota = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut read_quota, work(), 1000, || false).unwrap();
+    let before_capture = pages.reads.load(Ordering::SeqCst);
+    let retained = owner.capture_stage_s1_checkpoint_view(&mut ctx).unwrap();
+    assert!(std::ptr::eq(retained.roots(), owner.roots()));
+    assert_eq!(pages.reads.load(Ordering::SeqCst), before_capture);
+    drop(owner);
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!("o7-root-image-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let mut output = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
+    let allowance = || CheckpointNamespacePrefixWork {
+        root_visits_remaining: 100_000,
+        root_bytes_remaining: 16 << 20,
+        state: StateScanBudget {
+            nodes_remaining: 8192,
+            read_bytes_remaining: 16 << 20,
+            leaves_remaining: 128,
+        },
+        values: quota(),
+        max_logical_value_bytes: 1 << 20,
+        output_bytes_remaining: 16 << 20,
+    };
+    let image = retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut allowance(), || false).unwrap();
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes).unwrap();
+    assert_eq!(image.byte_len, bytes.len() as u64);
+    assert_eq!(image.blake3, blake3::hash(&bytes));
+    assert_eq!(&bytes[..8], b"O7NP\x01\0\0\0");
+    let length = u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    let canonical = &bytes[12..12 + length];
+    assert_eq!(RootSetV1::from_canonical_bytes(canonical).unwrap(), *retained.roots());
+    assert_eq!(image.root_set_digest, blake3::hash(canonical));
+
+    let mut remaining = &bytes[12 + length..];
+    let mut state_count = 0;
+    let mut value_id = None;
+    let mut included = std::collections::BTreeSet::new();
+    let nodes = pages.nodes.lock().unwrap();
+    while remaining[0] != 0 {
+        let id: [u8; 32] = remaining[1..33].try_into().unwrap();
+        let length = u32::from_be_bytes(remaining[33..37].try_into().unwrap()) as usize;
+        let raw = &remaining[37..37 + length];
+        assert_eq!(blake3::hash(raw).as_bytes(), &id);
+        assert_eq!(nodes[&id].as_slice(), raw);
+        included.insert(id);
+        match remaining[0] {
+            1 => state_count += 1,
+            2 => value_id = Some(id),
+            tag => panic!("unexpected checkpoint image record tag {tag}"),
+        }
+        remaining = &remaining[37 + length..];
+    }
+    drop(nodes);
+    assert_eq!(remaining, &[0]);
+    assert!(state_count > 0);
+    let value_id = value_id.expect("native value objects in checkpoint output");
+
+    let mut restored = self::pages(&memory);
+    let roots = image
+        .restore_pages(&mut output, &mut restored, &memory, &mut |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(&*roots, retained.roots());
+    let restored_nodes = restored.nodes.lock().unwrap();
+    assert_eq!(
+        restored_nodes.keys().copied().collect::<Vec<_>>(),
+        included.into_iter().collect::<Vec<_>>()
+    );
+    let source_nodes = pages.nodes.lock().unwrap();
+    for (id, page) in &*restored_nodes {
+        assert_eq!(page.as_slice(), source_nodes[id].as_slice());
+        assert!(page.uses_budget(&memory));
+    }
+    drop(source_nodes);
+    drop(restored_nodes);
+
+    let wrong_image = CheckpointNamespacePrefix {
+        byte_len: image.byte_len,
+        root_set_digest: image.root_set_digest,
+        blake3: blake3::hash(b"other complete prefix"),
+    };
+    let mut provisional = self::pages(&memory);
+    let error = wrong_image
+        .restore_pages(&mut output, &mut provisional, &memory, &mut |_, _| Ok(()))
+        .unwrap_err();
+    assert_eq!(error.to_string(), "checkpoint namespace image digest or trailing bytes");
+    assert!(!provisional.nodes.lock().unwrap().is_empty());
+    drop(provisional);
+
+    let mut denied = self::pages(&memory);
+    let error = image
+        .restore_pages(&mut output, &mut denied, &memory, &mut |_, _| {
+            Err(std::io::Error::other("checkpoint Work exhausted"))
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), "checkpoint Work exhausted");
+    assert!(denied.nodes.lock().unwrap().is_empty());
+
+    let first_page = 12 + length + 37;
+    output.seek(SeekFrom::Start(first_page as u64)).unwrap();
+    output.write_all(&[bytes[first_page] ^ 1]).unwrap();
+    let error = image
+        .restore_pages(&mut output, &mut denied, &memory, &mut |_, _| Ok(()))
+        .unwrap_err();
+    assert_eq!(error.to_string(), "checkpoint namespace page digest");
+    assert!(denied.nodes.lock().unwrap().is_empty());
+
+    output.set_len(0).unwrap();
+    let mut short = allowance();
+    short.output_bytes_remaining = image.byte_len - 1;
+    assert!(retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut short, || false).is_err());
+    assert_eq!(output.metadata().unwrap().len(), 0);
+    assert_eq!(output.stream_position().unwrap(), 0);
+
+    let removed = pages.nodes.lock().unwrap().remove(&value_id).unwrap();
+    assert!(retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut allowance(), || false).is_err());
+    assert_eq!(output.metadata().unwrap().len(), 0);
+    pages.nodes.lock().unwrap().insert(value_id, removed);
+    drop(output);
+    fs::remove_file(path).unwrap();
+}
 fn apply(
     owner: &mut PagedActionWorld<Pages>,
     p: &Pages,

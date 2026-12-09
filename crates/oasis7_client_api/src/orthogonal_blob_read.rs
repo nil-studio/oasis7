@@ -89,6 +89,43 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn server_digest_signs_the_exact_raw_request_binding() {
+        let world = WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        };
+        let secret = hex::encode([7; 32]);
+        let key = hex::encode(SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
+        let raw = br#"{ "request": 1 }"#;
+        let equivalent = br#"{"request":1}   "#;
+        assert_eq!(equivalent.len(), raw.len());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(raw).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(equivalent).unwrap(),
+        );
+        let client = ExpectedReadMetadata::new(&world, &key, raw, [1; 32], 32).unwrap();
+        let from_digest = |raw_len, digest| {
+            ExpectedReadMetadata::from_raw_digest(&world, &key, raw_len, digest, [1; 32], 32)
+        };
+        let mut hash = blake3::Hasher::new();
+        for chunk in raw.chunks(3) {
+            hash.update(chunk);
+        }
+        let digest = *hash.finalize().as_bytes();
+        let server = from_digest(raw.len(), digest).unwrap();
+        let signed = server.sign(12, &secret).unwrap();
+        assert_eq!(signed, client.sign(12, &secret).unwrap());
+        assert_eq!(
+            server.verify(&signed).unwrap(),
+            client.verify(&signed).unwrap()
+        );
+        let wrong = from_digest(raw.len(), *blake3::hash(equivalent).as_bytes()).unwrap();
+        assert!(client.verify(&wrong.sign(12, &secret).unwrap()).is_err());
+        assert!(from_digest(0, digest).is_err());
+        assert!(from_digest(4097, digest).is_err());
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -126,9 +163,34 @@ impl ExpectedReadMetadata {
         cid: [u8; 32],
         length: u32,
     ) -> Result<Self> {
+        Self::bind_raw_request(world, key, raw.len(), cid, length, || {
+            *blake3::hash(raw).as_bytes()
+        })
+    }
+
+    /// Build the server's reply binding from a streamed BLAKE3 digest.
+    /// The digest and length cover the exact raw authorized request bytes.
+    pub fn from_raw_digest(
+        world: &WorldIdentity,
+        key: &str,
+        raw_len: usize,
+        raw_digest: [u8; 32],
+        cid: [u8; 32],
+        length: u32,
+    ) -> Result<Self> {
+        Self::bind_raw_request(world, key, raw_len, cid, length, || raw_digest)
+    }
+
+    fn bind_raw_request(
+        world: &WorldIdentity,
+        key: &str,
+        raw_len: usize,
+        cid: [u8; 32],
+        length: u32,
+        raw_digest: impl FnOnce() -> [u8; 32],
+    ) -> Result<Self> {
         if key.len() != 64
-            || raw.is_empty()
-            || raw.len() > 4096
+            || !(1..=4096).contains(&raw_len)
             || world.world_id.len() > 512
             || world.genesis_digest.len() > 512
             || length == 0
@@ -146,10 +208,7 @@ impl ExpectedReadMetadata {
             return Err("download metadata binding bounds".into());
         }
         let path = blob_read_path(&cid);
-        let digest = request_digest(
-            &path,
-            &("oasis7.blob-http.v1", blake3::hash(raw).as_bytes()),
-        )?;
+        let digest = request_digest(&path, &("oasis7.blob-http.v1", &raw_digest()))?;
         Ok(Self {
             world: world.clone(),
             key: key.to_owned(),

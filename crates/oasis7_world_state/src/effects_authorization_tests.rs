@@ -13,6 +13,9 @@ mod snapshot_tests;
 #[path = "effects_mixed_authorization_tests.rs"]
 mod mixed_tests;
 
+#[path = "effects_session_authorization_tests.rs"]
+mod session_tests;
+
 #[test]
 fn permanent_terminal_validation_uses_root_context_before_scan_and_matches_hot_bytes() {
     let mut hot = Hot::populated(BTreeMap::new());
@@ -235,6 +238,7 @@ fn receipt_two_field_projection_matches_hot_for_optional_and_set_transitions() {
                     command: None,
                     mixed: None,
                 },
+                None,
                 1 << 20,
                 &mut actual,
             )?;
@@ -327,7 +331,7 @@ fn borrowed_revocation_preserves_original_serde_optional_fields_without_outcome_
             let mut expected = actual.clone();
             expected.world_service_results.clear();
             assert_eq!(
-                encode_canonical_cbor(&WithoutResults(&actual)).unwrap(),
+                encode_canonical_cbor(&WithoutResults(&actual, None)).unwrap(),
                 encode_canonical_cbor(&expected).unwrap()
             );
             assert_eq!(actual.world_service_results.is_empty(), !outcomes);
@@ -431,11 +435,13 @@ fn fill<'l>(
         Ok(())
     })
 }
+const AUTH_FIXTURE_MEMORY: usize = 256 << 20;
+
 fn with_order<T>(
     hot: &Hot,
     run: impl FnOnce(&mut FrozenOrder<'_, '_, '_, '_, Pages, Pages, fn() -> bool>) -> Result<T>,
 ) -> Result<T> {
-    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let memory = MemoryBudget::new(AUTH_FIXTURE_MEMORY, 0).unwrap();
     let source = Pages::new(&memory);
     let mut roots = RootSetV1::empty("root-byte-bank".into(), [7; 32]).unwrap();
     // Construct real committed history in bounded transactions. The final

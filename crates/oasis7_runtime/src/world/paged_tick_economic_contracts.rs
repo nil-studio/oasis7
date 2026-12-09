@@ -46,14 +46,14 @@ fn invalid() -> PagedActionError {
 
 #[derive(Default)]
 struct ContractPatch {
-    opened: Option<ReservedValue<EconomicContractState>>,
-    accepted_at: Option<WorldTime>,
+    open_or_accepted: Option<ReservedValue<EconomicContractState>>,
     terminal: Option<TerminalContract>,
 }
 
 struct TerminalContract {
     row: ReservedValue<EconomicContractState>,
     evidence: Option<OwnedOrganizationAtomicSettlementDelta>,
+    prior_organization_edits: bool,
 }
 
 pub(super) struct ContractRows<'a> {
@@ -84,6 +84,19 @@ impl<'a> ContractRows<'a> {
         Ok(())
     }
 
+    pub(super) fn current_reputation<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64> {
+        if let Some(latest) = self.economy.score(id, ctx)? {
+            return Ok(latest);
+        }
+        let scores = &self.base.reputation_scores;
+        pay_lookup(scores.len(), id, ctx)?;
+        Ok(scores.get(id).copied().unwrap_or_default())
+    }
+
     fn patch<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -96,7 +109,7 @@ impl<'a> ContractRows<'a> {
                 || !row._key_fee.uses_budget(ctx.memory_budget())
                 || row
                     .value
-                    .opened
+                    .open_or_accepted
                     .as_ref()
                     .is_some_and(|open| !open.uses_budget(ctx.memory_budget()))
                 || row.value.terminal.as_ref()
@@ -117,7 +130,7 @@ impl<'a> ContractRows<'a> {
         if let Some(terminal) = patch.and_then(|patch| patch.terminal.as_ref()) {
             return Ok(Some(ContractView { terms: &terminal.row, status: terminal.row.status }));
         }
-        let terms = if let Some(terms) = patch.and_then(|patch| patch.opened.as_deref()) {
+        let terms = if let Some(terms) = patch.and_then(|patch| patch.open_or_accepted.as_deref()) {
             Some(terms)
         } else {
             pay_lookup(self.base.economic_contracts.len(), id, ctx)?;
@@ -125,11 +138,7 @@ impl<'a> ContractRows<'a> {
         };
         Ok(terms.map(|terms| ContractView {
             terms,
-            status: if patch.is_some_and(|patch| patch.accepted_at.is_some()) {
-                EconomicContractStatus::Accepted
-            } else {
-                terms.status
-            },
+            status: terms.status,
         }))
     }
 
@@ -201,7 +210,7 @@ impl PreparedContract {
             if change.value.terminal.is_some() {
                 prior.value = change.value;
             } else {
-                prior.value.accepted_at = change.value.accepted_at;
+                prior.value.open_or_accepted = change.value.open_or_accepted;
             }
         } else {
             let key = std::mem::take(&mut change.key);
@@ -254,10 +263,13 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
             self.work(1, creator.len())?;
             if let Some(row) = self.contracts.patch(key, self.ctx)?
                 .filter(|patch| patch.terminal.is_none())
-                .and_then(|patch| patch.opened.as_ref())
+                .and_then(|patch| patch.open_or_accepted.as_ref())
                 && row.creator_agent_id == creator
             {
-                count = count.checked_add(1).ok_or_else(invalid)?;
+                pay_lookup(retained.len(), key, self.ctx)?;
+                if !retained.contains_key(key) {
+                    count = count.checked_add(1).ok_or_else(invalid)?;
+                }
             }
         }
         Ok(count)
@@ -335,12 +347,7 @@ impl<'a, C: FnMut() -> bool> SettlementRead<'a> for ContractSource<'a, '_, '_, '
             .unwrap_or_default())
     }
     fn reputation(&mut self, id: &str) -> Result<i64> {
-        if let Some(latest) = self.contracts.economy.score(id, self.ctx)? {
-            return Ok(latest);
-        }
-        let scores = &self.contracts.base.reputation_scores;
-        pay_lookup(scores.len(), id, self.ctx)?;
-        Ok(scores.get(id).copied().unwrap_or_default())
+        self.contracts.current_reputation(id, self.ctx)
     }
 }
 
@@ -442,8 +449,7 @@ fn prepare_open<C: FnMut() -> bool>(
     Ok((
         event,
         ContractPatch {
-            opened: Some(fee.retain(input.state())),
-            accepted_at: None,
+            open_or_accepted: Some(fee.retain(input.state())),
             terminal: None,
         },
     ))
@@ -571,6 +577,24 @@ where
                     (event, Some((input.id, input.creator, patch)))
                 }
                 Some(Decision::Accept { id, accepter }) => {
+                    let terms = self.contracts.current(id, read.ctx)?.ok_or_else(invalid)?.terms;
+                    let mut bytes = size_of::<EconomicContractState>();
+                    for field in [
+                        &terms.contract_id,
+                        &terms.creator_agent_id,
+                        &terms.counterparty_agent_id,
+                        &terms.description,
+                    ].into_iter().chain(terms.settlement_notes.iter()) {
+                        read.ctx.charge_work(1, (field.len() as u64).saturating_mul(2))?;
+                        bytes = bytes.checked_add(field.len()).ok_or_else(invalid)?;
+                    }
+                    if bytes > maximum {
+                        return Err(invalid());
+                    }
+                    let fee = read.ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                    let mut accepted = terms.clone();
+                    accepted.status = EconomicContractStatus::Accepted;
+                    accepted.accepted_at = Some(now);
                     let event = read.ctx.construct_tick_domain_event_body(
                         DomainEventParts::EconomicContractAccepted {
                             accepter_agent_id: accepter,
@@ -584,8 +608,7 @@ where
                             id,
                             accepter,
                             ContractPatch {
-                                opened: None,
-                                accepted_at: Some(now),
+                                open_or_accepted: Some(fee.retain(accepted)),
                                 terminal: None,
                             },
                         )),
@@ -745,8 +768,6 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
     };
     let row = read.contracts.current(contract_id, read.ctx)?.ok_or_else(invalid)?;
     let terms = row.terms;
-    let accepted_at = read.contracts.patch(contract_id, read.ctx)?
-        .and_then(|patch| patch.accepted_at).or(terms.accepted_at);
     let mut bytes = size_of::<EconomicContractState>();
     for text in [&terms.contract_id, &terms.creator_agent_id, &terms.counterparty_agent_id, &terms.description, notes] {
         read.ctx.charge_work(1, text.len() as u64)?;
@@ -767,7 +788,7 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
         expires_at: terms.expires_at,
         description: terms.description.clone(),
         status: EconomicContractStatus::Settled,
-        accepted_at,
+        accepted_at: terms.accepted_at,
         settled_at: Some(now),
         settlement_success: Some(*success),
         transfer_amount: *transfer_amount,
@@ -805,9 +826,12 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
     let contract = read.contracts.prepare(
         contract_id,
         ContractPatch {
-            opened: None,
-            accepted_at: None,
-            terminal: Some(TerminalContract { row: settled, evidence }),
+            open_or_accepted: None,
+            terminal: Some(TerminalContract {
+                row: settled,
+                evidence,
+                prior_organization_edits: !earlier_organization.is_empty(),
+            }),
         },
         read.ctx,
     )?;

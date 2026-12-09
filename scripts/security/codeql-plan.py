@@ -57,7 +57,21 @@ ISSUE_METADATA_INPUTS = {
 
 # Exact metadata and documentation inputs in fixed vendor patches. Neighboring or
 # version-bumped paths remain unregistered and fail closed until reviewed.
+PRISTINE_RING_DIRECTORY = 'vendor/ring-0.17.14'
+PRISTINE_RING_COUNT = 391
+PRISTINE_RING_TREE_SHA256 = '2effe890b0ab08b17f85a1fcbbf15c36eac539489036fbd92cdea8252028b3e9'
+
+
 VENDOR_RUST_METADATA_INPUTS = {
+    'vendor/h2-0.4.15/.cargo_vcs_info.json',
+    'vendor/h2-0.4.15/.github/FUNDING.yml',
+    'vendor/h2-0.4.15/.github/workflows/CI.yml',
+    'vendor/h2-0.4.15/.gitignore',
+    'vendor/h2-0.4.15/CHANGELOG.md',
+    'vendor/h2-0.4.15/CONTRIBUTING.md',
+    'vendor/h2-0.4.15/Cargo.toml.orig',
+    'vendor/h2-0.4.15/LICENSE',
+    'vendor/h2-0.4.15/README.md',
     'vendor/rustls-0.23.46/.cargo_vcs_info.json',
     'vendor/rustls-0.23.46/.clippy.toml',
     'vendor/rustls-0.23.46/Cargo.toml.orig',
@@ -79,6 +93,8 @@ VENDOR_RUST_METADATA_INPUTS = {
 }
 
 VENDOR_PROVENANCE_INPUTS = {
+    'vendor/h2-0.4.15/local-patch-sha256.json',
+    'vendor/h2-0.4.15/upstream-source-sha256.json',
     'vendor/rustls-0.23.46/local-patch-sha256.json',
     'vendor/rustls-0.23.46/upstream-source-sha256.json',
     'vendor/snow-0.10.0/upstream-source-sha256.json',
@@ -144,6 +160,39 @@ def _is_managed_ignore_or_license(path, name):
     if not (path == name or path.startswith(MANAGED_FIRST_PARTY_META_PREFIXES)):
         return False
     return name in MANAGED_IGNORE_OR_LICENSE_NAMES or _PLAIN_LICENSE_RE.fullmatch(name) is not None
+
+
+def _qualified_pristine_ring_inputs(root, trees, cache):
+    """Route authentic Ring C, assembly, tests and metadata to the Rust package unit."""
+    key = 'pristine_ring_inputs'
+    if cache is not None and key in cache:
+        return cache[key]
+    qualified = set()
+    prefix = PRISTINE_RING_DIRECTORY.encode() + b'/'
+    for ref, _, _ in trees:
+        tree = git(root, 'ls-tree', '-rz', ref, '--', PRISTINE_RING_DIRECTORY)
+        if not tree:
+            continue
+        entries = {}
+        for record in filter(None, tree.split(b'\0')):
+            metadata, name = record.split(b'\t', 1)
+            mode, kind, oid = metadata.split()
+            if mode != b'100644' or kind != b'blob' or not name.startswith(prefix):
+                raise ValueError(f'unqualified pristine Ring tree entry: {name!r}')
+            entries[name] = oid
+        if len(entries) != PRISTINE_RING_COUNT:
+            raise ValueError('pristine Ring archive file count differs from the trusted pin')
+        blobs = read_blobs(root, entries.values())
+        fingerprint = hashlib.sha256()
+        for name, oid in sorted(entries.items()):
+            digest = hashlib.sha256(blobs[oid]).hexdigest().encode()
+            fingerprint.update(name[len(prefix):] + b'\0' + digest + b'\n')
+        if fingerprint.hexdigest() != PRISTINE_RING_TREE_SHA256:
+            raise ValueError('pristine Ring archive content differs from the trusted pin')
+        qualified.update(name.decode() for name in entries)
+    if cache is not None:
+        cache[key] = qualified
+    return qualified
 
 
 def _patched_rust_vendor_dirs(root, trees, cache=None):
@@ -428,6 +477,10 @@ def _classify_path(
         all_units('Git checkout attributes: ' + path)
     elif path == '.gitmodules':
         all_units('Git submodule manifest: ' + path)
+    elif path == PRISTINE_RING_DIRECTORY or path.startswith(PRISTINE_RING_DIRECTORY + '/'):
+        if path not in _qualified_pristine_ring_inputs(root, trees, cross_lang_cache):
+            raise ValueError('unregistered pristine Ring input: ' + path)
+        add('rust-repo', path)
     elif path in VENDOR_RUST_METADATA_INPUTS:
         # Metadata travels with these fixed Rust dependencies; do not treat
         # neighboring unclassified files as registered or excluded.
@@ -454,7 +507,8 @@ def _classify_path(
     elif path.startswith('.github/workflows/') or name in ('action.yml', 'action.yaml'):
         add('actions-repo', path)
     elif path in ('scripts/ci-required-scope.json', 'scripts/cargo-dev-architecture.json',
-                  'scripts/ci-rustls-0.23.46-originals.json'):
+                  'scripts/ci-h2-0.4.15-originals.json', 'scripts/ci-rustls-0.23.46-originals.json',
+                  'scripts/ci-ring-0.17.14-originals.json'):
         # Fixed CI policies consumed by the Python planning/architecture
         # tools and rust.yml's selection or execution. This is not a blanket
         # JSON registration; possible Rust consumers are still added below.

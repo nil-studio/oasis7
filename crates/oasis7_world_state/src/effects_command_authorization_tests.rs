@@ -82,6 +82,7 @@ fn command_five_map_insert_replace_and_optional_context_match_hot_bytes_and_root
                         command: Some(&command),
                         mixed: None,
                     },
+                    None,
                     1 << 20,
                     &mut bytes,
                 )?;
