@@ -418,3 +418,43 @@ fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
     assert_eq!(memory.used(), baseline);
     assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
 }
+
+#[test]
+fn module_lifecycle_material_plan_leaves_current_rows_untouched_until_owned_apply() {
+    use oasis7_agent_api::world_action::{ModuleInstallTarget, ResourceKind};
+    let base = source(Some(balance(9)));
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = MaterialRows::new(&base.state, &memory);
+    let event = DomainEvent::ModuleInstalled {
+        installer_agent_id: "actor".into(),
+        instance_id: "instance".into(),
+        module_id: "module".into(),
+        module_version: "1".into(),
+        wasm_hash: "hash".into(),
+        install_target: ModuleInstallTarget::SelfAgent,
+        active: false,
+        proposal_id: 1,
+        manifest_hash: "manifest".into(),
+        fee_kind: ResourceKind::Data,
+        fee_amount: 0,
+    };
+    let before = memory.used();
+    drop(
+        rows.prepare_module_instance_event(&event, 1 << 20, &mut ctx)
+            .unwrap(),
+    );
+    assert_eq!(memory.used(), before);
+    assert_eq!(rows.compatibility(&mut ctx).unwrap(), &balance(3));
+    rows.prepare_module_instance_event(&event, 1 << 20, &mut ctx)
+        .unwrap()
+        .apply();
+    assert_eq!(rows.compatibility(&mut ctx).unwrap(), &balance(9));
+    assert_eq!(
+        rows.ledger(&MaterialLedgerId::agent("actor"), &mut ctx)
+            .unwrap(),
+        Some(&balance(41))
+    );
+    assert_eq!(base.state.materials, balance(3));
+}

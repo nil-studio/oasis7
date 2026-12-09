@@ -343,8 +343,7 @@ fn short_and_canceled_organization_publication_leave_the_candidate_and_world_int
     assert_eq!(serde_cbor::to_vec(&world.state).unwrap(), before);
 }
 
-#[test]
-fn staged_raw_custody_credit_deposits_and_case_revisions_match_hot() {
+pub(in super::super) fn custody_fixture() -> (World, DomainEvent, DomainEvent) {
     use oasis7_agent_api::world_action::{MaterialLedgerId, OrganizationEstateOperationV1};
     use oasis7_world_state::world_rules::{
         OrganizationEstateDepositV1, OrganizationManifestAssetV1,
@@ -453,6 +452,16 @@ fn staged_raw_custody_credit_deposits_and_case_revisions_match_hot() {
         .state
         .governance_proposals
         .insert("advance-approval".into(), approved(&advance));
+    (world, settle, advance)
+}
+
+#[test]
+fn staged_raw_custody_credit_deposits_and_case_revisions_match_hot() {
+    use oasis7_agent_api::world_action::MaterialLedgerId;
+
+    let (mut world, settle, advance) = custody_fixture();
+    let asset_key = "outer-asset";
+    let ledger = MaterialLedgerId::agent(ACTOR);
     let staged_credit_base = BTreeMap::from([("ore".into(), -7)]);
     let mut expected = world.state.clone();
     expected

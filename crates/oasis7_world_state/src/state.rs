@@ -100,7 +100,7 @@ pub use logistics_path_authority::{
 };
 pub use projection::{
     BodyOverlay, TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
-    TickModuleStateFields, WorldStateProjection,
+    TickModuleStateFields, TickWarFields, WorldStateProjection,
 };
 pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 

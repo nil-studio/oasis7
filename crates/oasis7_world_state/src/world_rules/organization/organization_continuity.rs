@@ -41,7 +41,7 @@ pub use registration::{
 mod activity_close;
 pub use activity_close::{
     OrganizationActivityCaseCancellation, OrganizationActivityCloseDelta,
-    OrganizationActivityCloseWatermark, OrganizationActivityStage,
+    OrganizationActivityCloseTarget, OrganizationActivityCloseWatermark, OrganizationActivityStage,
     OwnedOrganizationActivityCloseDelta,
 };
 
@@ -132,11 +132,33 @@ fn activity_close_preimage<'a>(
     through_event_id: u64,
     through_event_hash: &'a str,
 ) -> impl Serialize + 'a {
+    activity_close_preimage_for(
+        (
+            &registration.world_binding,
+            &registration.registration_receipt,
+            &registration.organization_id,
+        ),
+        through_world_tick,
+        previous_close_hash,
+        source_catalog_root,
+        through_event_id,
+        through_event_hash,
+    )
+}
+
+fn activity_close_preimage_for<'a>(
+    (world_binding, registration_receipt, organization_id): (&'a str, &'a str, &'a str),
+    through_world_tick: u64,
+    previous_close_hash: Option<&'a str>,
+    source_catalog_root: &'a str,
+    through_event_id: u64,
+    through_event_hash: &'a str,
+) -> impl Serialize + 'a {
     (
         "oasis7.organization-continuity.activity-close.v1",
-        &registration.world_binding,
-        &registration.registration_receipt,
-        &registration.organization_id,
+        world_binding,
+        registration_receipt,
+        organization_id,
         through_world_tick,
         previous_close_hash,
         source_catalog_root,
@@ -499,23 +521,14 @@ impl OrganizationContinuityStateV1 {
                             &case.organization_id,
                             case.notified_at_clock.unwrap_or(case.opened_at_clock),
                         );
-                        let phase_due = match case.phase {
-                            OrganizationContinuityPhaseV1::Notice => {
-                                current_activity.is_some()
-                                    || clock
-                                        >= case
-                                            .notified_at_clock
-                                            .unwrap_or(clock)
-                                            .saturating_add(ORGANIZATION_NOTICE_TICKS_V1)
-                            }
-                            OrganizationContinuityPhaseV1::Protection => case
-                                .candidate_window_starts_at_clock
-                                .is_some_and(|start| clock >= start),
-                            OrganizationContinuityPhaseV1::CandidateCollection => case
-                                .protection_ends_at_clock
-                                .is_some_and(|end| clock >= end),
-                            _ => false,
-                        };
+                        let phase_due = cases::lifecycle::phase_is_due(
+                            case.phase,
+                            clock,
+                            current_activity.is_some(),
+                            case.notified_at_clock,
+                            case.candidate_window_starts_at_clock,
+                            case.protection_ends_at_clock,
+                        );
                         phase_due.then(|| Command::AdvancePhase {
                             case_id: case.case_id.clone(),
                             expected_revision: case.revision,
