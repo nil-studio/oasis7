@@ -603,6 +603,13 @@ class SelectionPart6(unittest.TestCase):
                         selector.cargo_graph(drifted, policy_ref=drifted)
 
             self.git('checkout', '-q', good)
+            self.write('.cargo/config.toml', 'include = "../registry-selection.toml"\n')
+            self.write('registry-selection.toml', '[source.crates-io]\nreplace-with="local"\n')
+            inherited = self.commit()
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'Cargo config overrides'):
+                selector.cargo_graph(inherited, policy_ref=inherited)
+
+            self.git('checkout', '-q', good)
             self.write('config-proxy.toml', 'paths=["elsewhere"]\n')
             Path('.cargo').mkdir()
             Path('.cargo/config').symlink_to('../config-proxy.toml')

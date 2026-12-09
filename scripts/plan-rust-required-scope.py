@@ -4308,7 +4308,7 @@ def _verify_pristine_ring(source, root_manifest, policy_ref, source_cache):
                 raise ScopedVendorTopologyError('pristine Ring requires regular repository Cargo config files')
             raw = _git_regular_blob_bytes(source, path, repo=repo)
             config = tomllib.loads(raw.decode())
-            if (config.get('paths') or config.get('patch')
+            if (config.get('paths') or config.get('patch') or 'include' in config
                     or config.get('source', {}).get('crates-io')
                     or config.get('registries', {}).get('crates-io', {}).get('index')):
                 raise ScopedVendorTopologyError('pristine Ring cannot coexist with Cargo config overrides')
