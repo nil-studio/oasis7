@@ -1,7 +1,7 @@
 //! Real signed profile-2 parent enables formal birth; no synthetic scope token.
 use super::*;
-use crate::{CapabilityGrant, EffectOrigin, ReceiptSigner, RuntimeCommittedTickContext};
 use crate::formal_read_fixtures as fixtures;
+use crate::{CapabilityGrant, EffectOrigin, ReceiptSigner, RuntimeCommittedTickContext};
 use oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader;
 use oasis7_formal_protocol::controlled_authority::formal::*;
 use oasis7_formal_protocol::controlled_authority::replicated_protocol::ArtifactRole;
@@ -13,7 +13,7 @@ impl BusinessIndexNodeReader for Empty {
     }
 }
 fn formal_world() -> World {
-    let (mut world, mut trust, anchor, proof) = fixtures::actual_world_initial_fixture();
+    let (mut world, trust, anchor, proof) = fixtures::actual_world_initial_fixture();
     world.initialize_empty_formal_history().unwrap();
     world
         .capabilities
@@ -30,6 +30,26 @@ fn formal_world() -> World {
     });
     world.next_intent_id = u64::MAX;
     world.next_intent_id_era = 7;
+    attach_signed_profile2_parent(&mut world, trust, &anchor, &proof, Arc::new(Empty));
+    let context = RuntimeCommittedTickContext {
+        height: 1,
+        slot: 0,
+        epoch: 0,
+        node_block_hash: "a".repeat(64),
+        action_root: "fixture".into(),
+        authority_node_id: world.tick_consensus_authority_source().into(),
+        committed_at_unix_ms: 0,
+    };
+    world.begin_formal_execution_tick(&context).unwrap();
+    world
+}
+fn attach_signed_profile2_parent(
+    world: &mut World,
+    mut trust: InitialActivationTrustV1,
+    anchor: &VerifiedFormalReadAnchorV1,
+    proof: &FormalQualifiedCommitProofV1,
+    reader: Arc<dyn BusinessIndexNodeReader + Send + Sync>,
+) {
     let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
     let root = crate::blake3_hex(&bytes);
     let original = &proof.decision.record;
@@ -72,22 +92,10 @@ fn formal_world() -> World {
         .insert(ArtifactRole::Input, record.payload_digest.clone());
     let proof = fixtures::qualified_proof(record, None, &authority, None, None, 4, 5, 6);
     let anchor = VerifiedFormalReadAnchorV1::from_initial(&activation, &trust, &proof).unwrap();
-    let parent =
-        crate::VerifiedFormalRetainedHistoryParentV1::verify(&anchor, &bytes).unwrap();
+    let parent = crate::VerifiedFormalRetainedHistoryParentV1::verify(&anchor, &bytes).unwrap();
     world
-        .attach_verified_formal_history(parent, Arc::new(Empty))
+        .attach_verified_formal_history(parent, reader)
         .unwrap();
-    let context = RuntimeCommittedTickContext {
-        height: 1,
-        slot: 0,
-        epoch: 0,
-        node_block_hash: "a".repeat(64),
-        action_root: "fixture".into(),
-        authority_node_id: world.tick_consensus_authority_source().into(),
-        committed_at_unix_ms: 0,
-    };
-    world.begin_formal_execution_tick(&context).unwrap();
-    world
 }
 #[test]
 fn formal_effect_birth_rollover_keeps_same_payload_distinct_and_receipts_scoped() {
@@ -316,4 +324,103 @@ fn formal_effect_birth_linked_queue_survives_lowered_limit_and_replay_admission(
     extra.intent_id = "intent-99".into();
     assert!(world.push_pending_effect_bounded(extra).is_err());
     assert_eq!(world.pending_effects, originals);
+}
+
+#[test]
+fn paid_tick_append_uses_exact_signed_archive_count_and_hot_boundary() {
+    use crate::formal_retained_history::{
+        FormalRetainedHistoryRootV1, retained_tick_consensus_leaves,
+    };
+    use crate::world::tick_consensus::EventTickBlockInputs;
+    use oasis7_formal_protocol::controlled_authority::formal::business_index::{
+        BusinessIndexDeltaV1, BusinessIndexRootV1,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Archive {
+        nodes: BTreeMap<String, Vec<u8>>,
+        reads: AtomicUsize,
+    }
+    impl BusinessIndexNodeReader for Archive {
+        fn read_node(&self, digest: &str) -> Result<Option<Vec<u8>>, String> {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            Ok(self.nodes.get(digest).cloned())
+        }
+    }
+
+    let (mut world, trust, anchor, proof) = fixtures::actual_world_initial_fixture();
+    for time in [1, 2] {
+        world.state.time = time;
+        world.record_tick_consensus().unwrap();
+    }
+    let archived = world.tick_consensus_records.remove(0);
+    world.formal_archived_tick_consensus_count = 1;
+    let delta = BusinessIndexDeltaV1::build(
+        BusinessIndexRootV1::empty().unwrap(),
+        retained_tick_consensus_leaves(&archived).unwrap(),
+        &Empty,
+    )
+    .unwrap();
+    world.state.retained_history_root =
+        Some(FormalRetainedHistoryRootV1::from_index_root(delta.new).unwrap());
+    world.refresh_capability_authorization_root().unwrap();
+    let archive = Arc::new(Archive {
+        nodes: delta
+            .node_writes
+            .into_iter()
+            .map(|node| (node.digest, node.bytes))
+            .collect(),
+        reads: AtomicUsize::new(0),
+    });
+    attach_signed_profile2_parent(&mut world, trust, &anchor, &proof, archive.clone());
+
+    let snapshot = blake3::hash(&serde_cbor::to_vec(&world.snapshot()).unwrap())
+        .to_hex()
+        .to_string();
+    let before = archive.reads.load(Ordering::Relaxed);
+    let mut charge = |_, _| Ok(());
+    assert!(
+        world
+            .qualify_archived_tick_append("different", 3, &mut charge)
+            .is_err()
+    );
+    assert!(
+        world
+            .qualify_archived_tick_append(&snapshot, 2, &mut charge)
+            .is_err()
+    );
+    let error = world
+        .qualify_archived_tick_append(&snapshot, 3, &mut |_, _| Err(WorldError::JournalMismatch));
+    assert!(matches!(error, Err(WorldError::JournalMismatch)));
+    let context = world
+        .qualify_archived_tick_append(&snapshot, 3, &mut charge)
+        .unwrap();
+    let candidate = world
+        .build_tick_consensus_record_from_event_refs(
+            EventTickBlockInputs {
+                tick: 3,
+                source_node_id: world.tick_consensus_authority_source(),
+                submission_role: crate::TickConsensusSubmissionRole::Authority,
+                committed_context: None,
+                state_root: world.current_state_root_hash().unwrap(),
+            },
+            std::iter::empty(),
+            Some(&context),
+            &mut charge,
+        )
+        .unwrap();
+    assert_eq!(candidate.certificate.consensus_height, 3);
+    assert_eq!(
+        candidate.block.header.parent_hash,
+        world.tick_consensus_records[0].certificate.block_hash,
+    );
+    assert_eq!(archive.reads.load(Ordering::Relaxed), before);
+    assert_eq!(world.read_tick_consensus_record(1).unwrap(), Some(archived));
+
+    world.formal_archived_tick_consensus_count = 2;
+    assert!(
+        world
+            .qualify_archived_tick_append(&snapshot, 3, &mut charge)
+            .is_err()
+    );
 }
