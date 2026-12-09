@@ -1,5 +1,6 @@
 //! Current implemented Tick fields through the original canonical root kernel.
 //! No root here qualifies unimplemented action families, publication or Ready.
+use super::claims::ClaimRows;
 use super::factories::FactoryRows;
 use super::governance_rows::GovernanceRows;
 use super::material_transit::TransitRows;
@@ -148,6 +149,7 @@ fn pay_material_replay<C: FnMut() -> bool>(
 
 pub(super) struct TickRootRows<'a, 'base> {
     pub(super) contracts: &'a ContractRows<'base>,
+    pub(super) claims: &'a ClaimRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) transit: &'a TransitRows<'base>,
@@ -174,6 +176,7 @@ where
 {
     let TickRootRows {
         contracts,
+        claims,
         agents,
         materials,
         transit,
@@ -230,6 +233,7 @@ where
                     .as_ref()
                     .map_or(fields.treasury, |(values, _)| values);
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
+                let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
@@ -333,6 +337,9 @@ where
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
                 }
+                if let Some(claims) = &claims {
+                    projection = projection.with_tick_claim_fields(claims.fields());
+                }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
                 }
@@ -376,6 +383,7 @@ where
             stage,
             TickRootRows {
                 contracts: &self.contracts,
+                claims: &self.claims,
                 agents: &self.agents,
                 materials: &self.materials,
                 transit: &self.transit,

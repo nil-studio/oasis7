@@ -2,7 +2,7 @@
 use super::{
     FrontData, PublishedActionResult, TickFrame,
     agents::{PreparedAgentMailbox, PreparedBuildActor},
-    rule_settlement::SettledRuleAction,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     event_processing::{ProductReject, ProductResult},
@@ -173,11 +173,6 @@ impl ProductValidationRejection<'_> {
     }
 }
 
-pub(super) struct PublishedProductValidation {
-    pub(super) result: PublishedActionResult,
-    pub(super) event_id_era: Option<u64>,
-}
-
 struct PreparedProductWrites {
     summary: ReservedValue<LastProductValidationState>,
     activity: PreparedBuildActor,
@@ -288,17 +283,17 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_product_validation(
+    pub(super) fn publish_product_validation<'front>(
         &mut self,
-        front: &FrontData,
-        settled: SettledRuleAction<'_>,
+        front: &'front FrontData,
+        settled: SettledRuleAction<'front>,
         maximum: usize,
-    ) -> Result<Option<PublishedProductValidation>> {
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some((body, writes)) = self.prepare_product_result(selected, maximum)? else {
             return Ok(None);
         };
-        drop(settled);
+        let origin = settled.into_origin();
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -323,10 +318,7 @@ where
             let outcome = self.prepare_product_rejected(front, &refusal, maximum)?;
             drop(body);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
-            return Ok(Some(PublishedProductValidation {
-                result: PublishedActionResult { id, index },
-                event_id_era: None,
-            }));
+            return Ok(Some((PublishedActionResult { id, index }, origin)));
         };
         // The original Accepted may already have delivered to this requester.
         let mailbox =
@@ -352,19 +344,17 @@ where
             })
         })?;
         let id = stage.append_indexed_product_validation(control, front.original.id, event)?;
-        let era = self.contribute(|ctx| {
+        self.contribute(|ctx| {
             ctx.charge_work(2, (3 * std::mem::size_of::<u64>()) as u64)?;
             self.commands
                 .stage
                 .as_ref()
                 .and_then(|stage| stage.indexed_product_event_era(id))
+                .map(|_| ())
                 .ok_or(PagedActionError::Invalid("tick ProductValidated event era"))
         })?;
         self.install_product_result(writes, mailbox);
-        Ok(Some(PublishedProductValidation {
-            result: PublishedActionResult { id, index },
-            event_id_era: Some(era),
-        }))
+        Ok(Some((PublishedActionResult { id, index }, origin)))
     }
 }
 

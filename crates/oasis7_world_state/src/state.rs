@@ -99,7 +99,7 @@ pub use logistics_path_authority::{
     RecipePathSource, plan_recipe_path_amounts,
 };
 pub use projection::{
-    BodyOverlay, TickAllianceRows, TickContractFields, TickMaterialCellEdit,
+    BodyOverlay, TickAllianceRows, TickClaimFields, TickContractFields, TickMaterialCellEdit,
     TickMaterialLedgerEdits, TickMaterialReplayFields, TickMembershipBinding,
     TickMembershipInterval, TickMembershipMember, TickModuleStateFields,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,

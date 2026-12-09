@@ -379,27 +379,48 @@ fn selected_product_delivers_once_after_accepted_and_retains_native_era() {
                 let id = hot
                     .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
                     .unwrap();
-                let actual = frame
-                    .publish_product_validation(&front, settled, MAX)
+                let mut pending = Some(settled);
+                let mut actual = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
                     .unwrap()
                     .unwrap();
-                let events = frame
-                    .commands
-                    .stage
-                    .as_ref()
-                    .unwrap()
-                    .indexed_lifecycle_fields_for_test()
-                    .2;
-                assert_eq!(actual.result.id, id);
+                assert!(pending.is_none());
+                assert_eq!(actual.has_replacement(), i == 0);
+                assert!(actual.route_before_post_action());
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let events = stage.indexed_lifecycle_fields_for_test().2;
+                assert_eq!(actual.result().id, id);
                 if i == 0 {
                     assert_eq!(id, u64::MAX);
-                    assert_eq!(actual.event_id_era, Some(41));
+                    assert_eq!(stage.indexed_product_event_era(id), Some(41));
                 }
-                assert_eq!(events[actual.result.index].id, id);
+                assert_eq!(events[actual.result().index].id, id);
                 assert_eq!(events, hot.journal.events.as_slice());
                 assert_eq!(
-                    actual.event_id_era,
+                    stage.indexed_product_event_era(id),
                     (i == 0).then(|| hot.product_validation_event_id_era_after_append(id))
+                );
+                let prefix = || TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                };
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(
+                            &front,
+                            &mut actual,
+                            prefix(),
+                            &mut worker,
+                            MAX
+                        )
+                        .unwrap_or_else(|_| panic!("native Product PostEvent dispatch")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(&front, actual, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native Product PostAction dispatch")),
+                    0
                 );
                 frame
                     .contribute(|ctx| {
