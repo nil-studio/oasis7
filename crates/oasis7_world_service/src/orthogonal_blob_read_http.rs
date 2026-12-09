@@ -533,14 +533,19 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         prepared: PreparedRead,
         admission: Admission<'_>,
     ) -> Result<()> {
-        let metadata = prepared
-            .expected
-            .sign_with_backing(prepared.tick, self.signer, |length| {
+        let PreparedRead {
+            token,
+            expected,
+            tick,
+        } = prepared;
+        let metadata = expected
+            .sign_with_backing(tick, self.signer, |length| {
                 admission
                     .owned_zeroed_buffer(length)
                     .map_err(|_| "download metadata backing unavailable".to_owned())
             })
             .map_err(|_| 503_u16)?;
+        drop(expected);
         let mut sink = HttpReadSink {
             output,
             started,
@@ -548,7 +553,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             metadata: Some(ReadMetadataHeader(metadata)),
         };
         self.provider
-            .read_transport_sink(self.current, &prepared.token, &mut sink)
+            .read_transport_sink(self.current, &token, &mut sink)
             .map_err(storage)?;
         Ok(())
     }
