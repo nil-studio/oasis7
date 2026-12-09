@@ -6,12 +6,14 @@ use super::{
     material_transit::TransitRows,
     materials::{MaterialRows, PreparedBuildMaterials},
     recipe_rows::{PreparedRecipeRows, invalid, pay_id_lookup},
+    rule_settlement::SettledRuleAction,
 };
 use crate::world::{
     effect_event_stage::StageError, paged_actions::PagedActionError, paid_diagnostic,
 };
 use crate::{
-    ActionId, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldError, WorldTime,
+    ActionEnvelope, ActionId, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldError,
+    WorldTime,
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -20,7 +22,7 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::{
     control_page_cbor::{
-        ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, TickEventMeta,
+        ControlPageContext, OwnedTickDomainEvent, TickEventMeta,
     },
     state::{
         LogisticsPathAuthorityV1, RecipePathSource,
@@ -230,7 +232,7 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let Some((event, writes)) = self.prepare_recipe_start(front, None, maximum, admit)? else {
+        let Some((event, writes)) = self.prepare_recipe_start(&front.original, maximum, admit)? else {
             return Ok(None);
         };
         if let Some(writes) = writes {
@@ -241,8 +243,7 @@ where
 
     fn prepare_recipe_start(
         &self,
-        front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        envelope: &ActionEnvelope,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<(OwnedTickDomainEvent, Option<RecipeWrites>)>> {
@@ -250,15 +251,6 @@ where
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-            if !front.original.uses_budget(ctx.memory_budget())
-                || selected.is_some_and(|selected| {
-                    !selected.uses_budget(ctx.memory_budget())
-                        || selected.envelope().id != front.original.id
-                })
-            {
-                return Err(invalid());
-            }
-            let envelope = selected.map_or(&*front.original, OwnedTickEnvelope::envelope);
             let Some(request) = crate::world::recipe_schedule_admission::RecipeRequest::from_action(
                 &envelope.action,
             ) else {
@@ -279,17 +271,19 @@ where
         })
     }
 
+    // dark: #8600
     pub(super) fn publish_recipe_start(
         &mut self,
         front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        settled: SettledRuleAction<'_>,
         maximum: usize,
     ) -> Result<Option<PublishedActionResult>> {
-        let Some((event, writes)) =
-            self.prepare_recipe_start(front, selected, maximum, |_, _| Ok(true))?
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((event, writes)) = self.prepare_recipe_start(selected, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
+        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
