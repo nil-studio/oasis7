@@ -13,6 +13,11 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+#[path = "orthogonal_blob_read_sink.rs"]
+mod read_sink;
+pub(crate) use read_sink::ReadTransportSink;
+use read_sink::{CallbackSink, CheckedSink};
+
 #[derive(Debug)]
 pub enum BlobError {
     AdmissionExpired,
@@ -314,22 +319,13 @@ impl BlobProvider {
         token: &AuthorizedBlobRead,
         deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
-        self.read_transport_mode(current, token, false, deliver)
+        self.read_transport_sink(current, token, &mut CallbackSink(deliver))
     }
-    pub(crate) fn read_transport_leased(
+    pub(crate) fn read_transport_sink(
         &self,
         current: &impl CurrentWorld,
         token: &AuthorizedBlobRead,
-        deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
-    ) -> Result<VerifiedAssetReadReceipt> {
-        self.read_transport_mode(current, token, true, deliver)
-    }
-    fn read_transport_mode(
-        &self,
-        current: &impl CurrentWorld,
-        token: &AuthorizedBlobRead,
-        retain_tail: bool,
-        mut deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
+        sink: &mut impl ReadTransportSink,
     ) -> Result<VerifiedAssetReadReceipt> {
         let check = || {
             current.with_current(|a| {
@@ -350,31 +346,16 @@ impl BlobProvider {
         };
         let mut refs = BlobRefList::default();
         refs.push(asset).map_err(|_| RetentionError::Invalid)?;
-        let mut lease = if retain_tail {
-            Some(self.scope.lease_assets(&refs, tick)?)
-        } else {
-            None
+        let lease = self.scope.lease_assets(&refs, tick)?;
+        let mut checked = CheckedSink::new(sink, check);
+        let result = match lease.stream_to_completion_with_sink(&asset, &mut checked) {
+            Ok(completed) => completed.finish(|| checked.finish()).map_err(stream),
+            Err(error) => Err(BlobError::Retention(error)),
         };
-        let mut denied = None;
-        let mut output = |bytes: &[u8]| {
-            if let Err(error) = check() {
-                denied = Some(error);
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            // The canonical World borrow has ended before slow socket IO begins.
-            deliver(Some(bytes))
-        };
-        let result = match lease.as_mut() {
-            Some(lease) => lease.stream_verified_asset(&asset, &mut output),
-            None => self.scope.stream_verified_asset(&asset, tick, &mut output),
-        };
-        if let Some(error) = denied {
-            return Err(error);
+        match checked.take_denied() {
+            Some(error) => Err(error),
+            None => result,
         }
-        let receipt = result?;
-        check()?;
-        deliver(None).map_err(stream)?;
-        Ok(receipt)
     }
     /// Owner-only maintenance: drains active publications/leases in the real scope.
     pub fn prepare_existing_legacy(&self, cid: [u8; 32], length: u32, tick: u64) -> Result<bool> {

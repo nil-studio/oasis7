@@ -104,31 +104,6 @@ impl crate::World {
     }
 }
 impl crate::World {
-    pub(crate) fn industrial_acquisition_rejection(
-        &self,
-        claimer: &str,
-        target: &str,
-    ) -> Option<crate::RejectReason> {
-        if self.state().is_manufactured_agent(claimer) {
-            return Some(crate::RejectReason::RuleDenied {
-                notes: vec!["manufactured_actor_cannot_acquire_agent".into()],
-            });
-        }
-        let bound = self.state().starter_oc_claims.contains_key(claimer);
-        let note = if (bound || self.claimed_agent_count(claimer) > 0)
-            && !self.state().is_manufactured_agent(target)
-        {
-            Some("additional_agent_requires_industrial_delivery".to_owned())
-        } else if bound {
-            manufacturing_capacity_guard(self.state(), claimer, Some(target), false)
-                .err()
-                .map(|error| format!("{error:?}"))
-        } else {
-            None
-        };
-        note.map(|note| crate::RejectReason::RuleDenied { notes: vec![note] })
-    }
-
     pub(crate) fn add_manufacturing_factory_workload(
         &self,
         active_jobs_by_factory: &mut BTreeMap<String, i64>,

@@ -83,19 +83,25 @@ mod world_state_deserialize;
 mod domain_event_mailbox_recipients_tests;
 
 pub use self::starter_industrial::{
-    IndustryProgressState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_INDUSTRIAL_COMPLETION_BOUNDARY,
-    STARTER_INDUSTRIAL_PROFILE_ID, STARTER_INDUSTRIAL_PROFILE_REVISION, STARTER_SMELTER_FACTORY_ID,
-    STARTER_SMELTER_RECIPE_ID, StarterIndustrialFeasibilityResult,
-    StarterIndustrialFeasibilityStatus, StarterIndustrialMilestoneV1,
-    StarterIndustrialSettlementSummaryV1,
+    IndustryProgressState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_FEASIBILITY_SCRATCH_V1,
+    STARTER_INDUSTRIAL_COMPLETION_BOUNDARY, STARTER_INDUSTRIAL_PROFILE_ID,
+    STARTER_INDUSTRIAL_PROFILE_REVISION, STARTER_SMELTER_FACTORY_ID, STARTER_SMELTER_RECIPE_ID,
+    StarterIndustrialFeasibilityResult, StarterIndustrialFeasibilityStatus,
+    StarterIndustrialMilestoneV1, StarterIndustrialSettlementSummaryV1,
 };
 use self::support::*;
 pub use command_projection::{
     CommandAgentMapProjection, CommandAgentResourceUpdate, CommandModuleStateMapProjection,
     CommandResourceMapProjection, CommandStateOverlay,
 };
-pub use logistics_path_authority::LogisticsPathAuthorityV1;
-pub use projection::{BodyOverlay, TickModuleStateFields, WorldStateProjection};
+pub use logistics_path_authority::{
+    LogisticsPathAuthorityV1, RecipePathError, RecipePathPlan, RecipePathRejection,
+    RecipePathSource, plan_recipe_path_amounts,
+};
+pub use projection::{
+    BodyOverlay, TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
+    TickModuleStateFields, WorldStateProjection,
+};
 pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 
 pub use self::industry_state::{
@@ -864,45 +870,13 @@ impl WorldState {
         voter_agent_id: &str,
         requested_weight: u32,
     ) -> Result<u32, WorldError> {
-        if proposal.vote_weight_snapshot.is_empty() {
-            return Ok(requested_weight);
-        }
-        let Some(snapshot) = proposal.vote_weight_snapshot.get(voter_agent_id) else {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "voter is not in governance snapshot: proposal={} voter={}",
-                    proposal.proposal_key, voter_agent_id
-                ),
-            });
-        };
-        if snapshot.status != GovernanceIdentityStatus::Active {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "governance identity is not active: proposal={} voter={} status={:?}",
-                    proposal.proposal_key, voter_agent_id, snapshot.status
-                ),
-            });
-        }
-        if snapshot.vote_weight_cap == 0 {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "governance vote weight cap is zero: proposal={} voter={}",
-                    proposal.proposal_key, voter_agent_id
-                ),
-            });
-        }
-        if requested_weight > snapshot.vote_weight_cap {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!(
-                    "vote weight {} exceeds snapshot cap {} for voter {} in proposal {}",
-                    requested_weight,
-                    snapshot.vote_weight_cap,
-                    voter_agent_id,
-                    proposal.proposal_key
-                ),
-            });
-        }
-        Ok(requested_weight)
+        crate::world::governance_vote_transition::vote_weight(
+            proposal,
+            voter_agent_id,
+            requested_weight,
+            |_, _| Ok::<(), std::convert::Infallible>(()),
+        )
+        .map_err(crate::world::governance_vote_transition::VoteReplayError::into_world_error)
     }
 
     fn governance_vote_weight_cap_from_profile(

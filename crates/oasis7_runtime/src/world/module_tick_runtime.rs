@@ -74,48 +74,22 @@ impl World {
         event: &super::super::DomainEvent,
         time: u64,
     ) -> Result<Option<(String, Option<u64>)>, WorldError> {
-        use super::super::DomainEvent;
-        let (key, module_id, version, active) = match event {
-            DomainEvent::ModuleInstalled {
-                instance_id,
-                module_id,
-                module_version,
-                active,
-                ..
-            } => (
-                if instance_id.trim().is_empty() {
-                    module_id
-                } else {
-                    instance_id
-                },
-                module_id,
-                module_version,
-                active,
-            ),
-            DomainEvent::ModuleUpgraded {
-                instance_id,
-                module_id,
-                to_module_version,
-                active,
-                ..
-            } => (instance_id, module_id, to_module_version, active),
-            // Rollback historically adjusts only the module-id schedule via
-            // its governance events, never the instance-key schedule.
-            DomainEvent::ModuleRollbackApplied { .. } => return Ok(None),
-            _ => unreachable!("instance schedule requires a lifecycle event"),
-        };
-        let next = if *active {
-            let record_key = ModuleRegistry::record_key(module_id, version);
-            let record = registry.records.get(&record_key).ok_or_else(|| {
-                WorldError::ModuleChangeInvalid {
-                    reason: format!("module record missing {record_key}"),
-                }
-            })?;
-            module_has_tick_subscription(&record.manifest).then_some(time)
-        } else {
-            None
-        };
-        Ok(Some((key.clone(), next)))
+        let next = prepare_module_instance_schedule_with(
+            event,
+            time,
+            |module_id, version, _| {
+                let key = ModuleRegistry::record_key(module_id, version);
+                registry
+                    .records
+                    .get(&key)
+                    .map(|record| &record.manifest)
+                    .ok_or_else(|| WorldError::ModuleChangeInvalid {
+                        reason: format!("{MODULE_SCHEDULE_RECORD_MISSING}{key}"),
+                    })
+            },
+            &mut |_, _| Ok::<(), WorldError>(()),
+        )?;
+        Ok(next.map(|(key, next)| (key.to_owned(), next)))
     }
 
     pub(super) fn sync_tick_schedule_for_activation(
@@ -473,8 +447,87 @@ impl ModuleTickRoutingMetrics {
 }
 
 fn module_has_tick_subscription(manifest: &ModuleManifest) -> bool {
-    manifest
-        .subscriptions
-        .iter()
-        .any(|subscription| subscription.resolved_stage() == ModuleSubscriptionStage::Tick)
+    match module_has_tick_subscription_with_work(manifest, &mut |_, _| {
+        Ok::<(), core::convert::Infallible>(())
+    }) {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+pub(super) const MODULE_SCHEDULE_RECORD_MISSING: &str = "module record missing ";
+pub(super) fn module_has_tick_subscription_with_work<E>(
+    manifest: &ModuleManifest,
+    work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    let mut subscriptions = manifest.subscriptions.iter();
+    loop {
+        work(1, 0)?;
+        let Some(subscription) = subscriptions.next() else {
+            return Ok(false);
+        };
+        work(
+            3,
+            (std::mem::size_of::<Option<ModuleSubscriptionStage>>() + std::mem::size_of::<usize>())
+                as u64,
+        )?;
+        if subscription.resolved_stage() == ModuleSubscriptionStage::Tick {
+            return Ok(true);
+        }
+    }
+}
+/// One original schedule choice: nonempty install IDs remain untrimmed and
+/// rollback never reads registry or modifies the instance-key schedule.
+pub(super) fn prepare_module_instance_schedule_with<'e, 'm, E, F>(
+    event: &'e DomainEvent,
+    time: u64,
+    lookup: impl FnOnce(&str, &str, &mut F) -> Result<&'m ModuleManifest, E>,
+    work: &mut F,
+) -> Result<Option<(&'e str, Option<u64>)>, E>
+where
+    F: FnMut(u64, u64) -> Result<(), E>,
+{
+    work(1, 0)?;
+    let (key, module, version, active) = match event {
+        DomainEvent::ModuleInstalled {
+            instance_id,
+            module_id,
+            module_version,
+            active,
+            ..
+        } => {
+            work(instance_id.len() as u64 + 1, instance_id.len() as u64)?;
+            (
+                if instance_id.trim().is_empty() {
+                    module_id.as_str()
+                } else {
+                    instance_id.as_str()
+                },
+                module_id.as_str(),
+                module_version.as_str(),
+                *active,
+            )
+        }
+        DomainEvent::ModuleUpgraded {
+            instance_id,
+            module_id,
+            to_module_version,
+            active,
+            ..
+        } => (
+            instance_id.as_str(),
+            module_id.as_str(),
+            to_module_version.as_str(),
+            *active,
+        ),
+        DomainEvent::ModuleRollbackApplied { .. } => return Ok(None),
+        _ => unreachable!("instance schedule requires a lifecycle event"),
+    };
+    work(1, 1)?;
+    let next = if active {
+        module_has_tick_subscription_with_work(lookup(module, version, work)?, work)?
+            .then_some(time)
+    } else {
+        None
+    };
+    Ok(Some((key, next)))
 }

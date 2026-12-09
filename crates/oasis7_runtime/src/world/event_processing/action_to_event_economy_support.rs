@@ -1,5 +1,4 @@
 use super::*;
-use oasis7_wasm_abi::FactoryModuleSpec;
 
 impl World {
     pub(crate) fn schedule_recipe_local_scarcity_delay_for_quote(
@@ -51,26 +50,6 @@ impl World {
         };
         Ok((delay, reason.to_string()))
     }
-}
-
-pub(super) fn aggregate_material_stacks_for_admission(
-    label: &str,
-    stacks: &[MaterialStack],
-) -> Result<BTreeMap<String, i64>, String> {
-    let mut aggregated = BTreeMap::<String, i64>::new();
-    for stack in stacks {
-        if stack.kind.trim().is_empty() || stack.amount <= 0 {
-            return Err(format!(
-                "{label} must be positive and named: {}={}",
-                stack.kind, stack.amount
-            ));
-        }
-        let total = aggregated.entry(stack.kind.clone()).or_insert(0);
-        *total = (*total)
-            .checked_add(stack.amount)
-            .ok_or_else(|| format!("{label} amount overflow for material kind {}", stack.kind))?;
-    }
-    Ok(aggregated)
 }
 
 #[expect(
@@ -215,7 +194,7 @@ pub(crate) fn ensure_profile_field_whitelist<T: serde::Serialize>(
     Ok(())
 }
 
-pub(super) fn merge_recipe_consume_with_maintenance_sink(
+pub(in crate::world) fn merge_recipe_consume_with_maintenance_sink(
     world: &World,
     consume: &[MaterialStack],
     produce: &[MaterialStack],
@@ -283,7 +262,7 @@ pub(super) fn compute_local_scarcity_delay_ticks(
     if deficit_ratio_bps >= 7_000 { 2 } else { 1 }
 }
 
-fn governance_tax_bps_for_material_quotes(world: &World) -> u16 {
+pub(in crate::world) fn governance_tax_bps_for_material_quotes(world: &World) -> u16 {
     world
         .state
         .gameplay_policy
@@ -319,44 +298,55 @@ pub(crate) fn build_material_market_quotes(
         let world_available_amount = world
             .ledger_material_balance(&MaterialLedgerId::world(), kind.as_str())
             .max(0);
-        let local_deficit_amount = requested_amount
-            .saturating_sub(local_available_amount)
-            .max(0);
-        let deficit_ratio_bps = if requested_amount > 0 {
-            ((local_deficit_amount as i128)
-                .saturating_mul(10_000)
-                .saturating_div(requested_amount as i128)) as i64
-        } else {
-            0
-        };
-        let effective_cost_index_ppm = 1_000_000_i64
-            .saturating_add(deficit_ratio_bps.saturating_mul(100))
-            .saturating_add(transit_loss_bps.saturating_mul(100))
-            .saturating_add(i64::from(governance_tax_bps).saturating_mul(100));
-        quotes.push(MaterialMarketQuote {
+        quotes.push(material_market_quote(
             kind,
             requested_amount,
             local_available_amount,
             world_available_amount,
-            local_deficit_amount,
             transit_loss_bps,
             governance_tax_bps,
-            effective_cost_index_ppm,
-        });
+        ));
     }
     quotes
 }
 
-pub(crate) use oasis7_world_state::world::pure_helpers::recipe_stage_gate_allowed;
-
-pub(super) fn product_unlock_stage_allowed(
-    current_stage: crate::IndustryStage,
-    unlock_stage: &str,
-) -> bool {
-    recipe_stage_gate_allowed(current_stage, unlock_stage)
+pub(in crate::world) fn material_market_quote(
+    kind: String,
+    requested_amount: i64,
+    local_available_amount: i64,
+    world_available_amount: i64,
+    transit_loss_bps: i64,
+    governance_tax_bps: u16,
+) -> MaterialMarketQuote {
+    let local_deficit_amount = requested_amount
+        .saturating_sub(local_available_amount)
+        .max(0);
+    let deficit_ratio_bps = if requested_amount > 0 {
+        ((local_deficit_amount as i128)
+            .saturating_mul(10_000)
+            .saturating_div(requested_amount as i128)) as i64
+    } else {
+        0
+    };
+    let effective_cost_index_ppm = 1_000_000_i64
+        .saturating_add(deficit_ratio_bps.saturating_mul(100))
+        .saturating_add(transit_loss_bps.saturating_mul(100))
+        .saturating_add(i64::from(governance_tax_bps).saturating_mul(100));
+    MaterialMarketQuote {
+        kind,
+        requested_amount,
+        local_available_amount,
+        world_available_amount,
+        local_deficit_amount,
+        transit_loss_bps,
+        governance_tax_bps,
+        effective_cost_index_ppm,
+    }
 }
 
-pub(super) fn industry_stage_label(stage: crate::IndustryStage) -> &'static str {
+pub(crate) use oasis7_world_state::world::pure_helpers::recipe_stage_gate_allowed;
+
+pub(in crate::world) fn industry_stage_label(stage: crate::IndustryStage) -> &'static str {
     match stage {
         crate::IndustryStage::Bootstrap => "bootstrap",
         crate::IndustryStage::ScaleOut => "scale_out",
@@ -364,51 +354,7 @@ pub(super) fn industry_stage_label(stage: crate::IndustryStage) -> &'static str 
     }
 }
 
-pub(crate) use oasis7_world_state::world::pure_helpers::recipe_preferred_tags_compatible;
-
-pub(super) fn normalized_factory_tags(tags: &[String]) -> Vec<String> {
-    let normalized: BTreeSet<String> = tags
-        .iter()
-        .map(|tag| tag.trim().to_ascii_lowercase())
-        .filter(|tag| !tag.is_empty())
-        .collect();
-    normalized.into_iter().collect()
-}
-
-pub(super) fn factory_profile_matches_spec(
-    profile: &crate::FactoryProfileV1,
-    spec: &FactoryModuleSpec,
-) -> Result<(), String> {
-    if profile.factory_id != spec.factory_id {
-        return Err(format!(
-            "factory profile identity mismatch: profile={} spec={}",
-            profile.factory_id, spec.factory_id
-        ));
-    }
-    if profile.tier != spec.tier {
-        return Err(format!(
-            "factory profile tier mismatch: factory_id={} profile={} spec={}",
-            spec.factory_id, profile.tier, spec.tier
-        ));
-    }
-    if profile.recipe_slots != spec.recipe_slots {
-        return Err(format!(
-            "factory profile recipe_slots mismatch: factory_id={} profile={} spec={}",
-            spec.factory_id, profile.recipe_slots, spec.recipe_slots
-        ));
-    }
-    if normalized_factory_tags(&profile.tags) != normalized_factory_tags(&spec.tags) {
-        return Err(format!(
-            "factory profile tags mismatch: factory_id={} profile={:?} spec={:?}",
-            spec.factory_id,
-            normalized_factory_tags(&profile.tags),
-            normalized_factory_tags(&spec.tags)
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn resolve_recipe_bottleneck_tags(
+pub(in crate::world) fn resolve_recipe_bottleneck_tags(
     recipe_profile: Option<&crate::RecipeProfileV1>,
     consume: &[MaterialStack],
 ) -> Vec<String> {

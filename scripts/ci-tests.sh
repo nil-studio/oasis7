@@ -4,7 +4,7 @@
 
 usage() {
   cat <<'USAGE'
-Usage: ./scripts/ci-tests.sh [commit|required|full|full-standard|full-extended|full-core|full-support] [--repo-root PATH] [--group NAME] [--plan PATH] [--ordinary-partition NAME] [--support-plan-file PATH|--support-plan JSON|--support-profiles JSON] [--support-partition NAME] [--support-execution all|host|image] [--full-support-phase before-cross-uid|after-cross-uid] [--rust-baseline-phase checks]
+Usage: ./scripts/ci-tests.sh [commit|required|full|full-standard|full-extended|full-core|full-support] [--repo-root PATH] [--group NAME] [--plan PATH] [--ordinary-partition NAME] [--support-plan-file PATH|--support-plan JSON|--support-profiles JSON] [--support-partition NAME] [--support-execution all|host|image|image-action-seed|image-rest] [--full-support-phase before-cross-uid|after-cross-uid] [--rust-baseline-phase checks]
 
   commit        Run explicit local diagnostics; the ordinary pre-commit hook remains a no-op.
   required      Run the explicit heavier required gate for local validation and PR gate.
@@ -209,9 +209,9 @@ run_proto_frame_doc_command() {
       passed += $4
       summaries++
     }
-    END { exit !(summaries > 0 && !bad && declared == 5 && passed == 5) }
+    END { exit !(summaries > 0 && !bad && declared == 6 && passed == 6) }
   ' "$log"; then
-    echo "Proto frame rustdoc: expected five executed passing cases" >&2
+    echo "Proto rustdoc: expected six executed passing cases" >&2
     rm -f "$log"
     return 1
   fi
@@ -951,9 +951,16 @@ if (contract is not None and plan.get('scope') != 'full' and execution != 'all'
         and set(profiles).intersection(cand_host) - set(contract['host_profiles'])):
     raise SystemExit('candidate host promotion requires full support scheduling')
 if execution != 'all':
-    if partition != 'other' or execution not in ('host', 'image'):
+    if partition != 'other' or execution not in ('host', 'image', 'image-action-seed', 'image-rest'):
         raise SystemExit('support execution requires a trusted other partition')
-    profiles = [profile for profile in profiles if (profile in host_profiles) == (execution == 'host')]
+    if execution == 'host':
+        profiles = [profile for profile in profiles if profile in host_profiles]
+    elif execution == 'image':
+        profiles = [profile for profile in profiles if profile not in host_profiles]
+    elif execution == 'image-action-seed':
+        profiles = [profile for profile in profiles if profile not in host_profiles and profile == 'action_seed_codegen']
+    else:
+        profiles = [profile for profile in profiles if profile not in host_profiles and profile != 'action_seed_codegen']
 expanded = plan_input and plan.get('fast_plan_version') == 1 and plan.get('test_policy_changed') is True
 contract_features = contract['complete_features_by_profile'] if contract is not None else {}
 contract_wasm = contract.get('wasm_compile_checks', {}) if contract is not None else {}
@@ -2438,11 +2445,39 @@ run_rust_baseline() {
       --plan "$required_plan" --phase baseline-checks) || return
   fi
   if [[ "${OASIS7_SKIP_RUSTFMT:-0}" != 1 ]]; then
-    run env -u RUSTC_WRAPPER cargo fmt --all -- --check
+    run "$ci_python" -I "$driver_dir/ci-workspace-rustfmt.py" --repo-root "$repo_root"
   fi
   # Explicit preparation for the locked offline architecture inspector. A
   # restored cache is optional and cannot stand in for dependency availability.
   run_cargo fetch --locked
+  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
+      cd "$stage"
+      env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
+      env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+      env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+      env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
+    )
+  fi
+  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-h2-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$repo_root/target/h2-0.4.15-qualification"
+      cd "$stage"
+      env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+      env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/h2-0.4.15/Cargo.toml --no-default-features --lib
+    )
+  fi
   if [[ "${rust_baseline_phase:-all}" == all ]]; then
     local architecture_args=()
     if [[ "$tier" == required && -n "${required_plan:-}" ]]; then
@@ -2641,8 +2676,8 @@ if [[ "$support_partition" != all && ( "$tier" != required || "$group" != worksp
   echo '--support-partition requires required --group workspace_support --support-plan' >&2
   exit 2
 fi
-if [[ "$support_execution" != all && ( "$support_partition" != other || ( "$support_execution" != host && "$support_execution" != image ) ) ]]; then
-  echo '--support-execution requires --support-partition other and host or image' >&2
+if [[ "$support_execution" != all && ( "$support_partition" != other || ( "$support_execution" != host && "$support_execution" != image && "$support_execution" != image-action-seed && "$support_execution" != image-rest ) ) ]]; then
+  echo '--support-execution requires --support-partition other and host, image, image-action-seed or image-rest' >&2
   exit 2
 fi
 if [[ "$full_support_phase" != all &&

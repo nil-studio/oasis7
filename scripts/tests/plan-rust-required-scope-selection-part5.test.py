@@ -650,7 +650,7 @@ class SelectionPart5(unittest.TestCase):
         Path('crates/oasis7_agent_harness/src/lib.rs').unlink()
         head = self.commit()
 
-        def graph_for(ref, generated_inputs=(), *, source_cache=None):
+        def graph_for(ref, generated_inputs=(), *, source_cache=None, policy_ref=None):
             return ((old_manifests, old_reverse, {}) if ref == base
                     else (new_manifests, new_reverse, {}))
 
@@ -819,6 +819,590 @@ class SelectionPart5(unittest.TestCase):
             selector.patched_vendor_bootstrap_sources(base, good_head, ['vendor/demo-crypto-0.3.0/tests/vectors.rs']),
             set(),
         )
+
+
+    def test_scoped_h2_bootstrap_requires_pristine_bytes_and_trusted_execution(self):
+        directory = 'vendor/h2-0.4.15'
+        vendor_source = f'{directory}/src/lib.rs'
+        consumer = 'crates/oasis7_world_service/Cargo.toml'
+        preparer_path = 'scripts/ci-prepare-linux-gateway-h2-fixtures.py'
+        preparer = '# trusted stage helper\n'
+        registry = 'registry+https://github.com/rust-lang/crates.io-index'
+        archive = 'a' * 64
+        archived = {
+            'Cargo.toml': '[package]\nname="h2"\nversion="0.4.15"\nedition="2021"\n',
+            'Cargo.lock': 'version = 4\n',
+            '.gitignore': 'target\nCargo.lock\nh2spec\n',
+            'src/lib.rs': '#[cfg(test)]\nmod tests { #[test] fn original() {} }\n',
+            'LICENSE': 'original license\n',
+        }
+        pin = {
+            'crate': 'h2', 'version': '0.4.15', 'crate_archive_sha256': archive,
+            'upstream_git_revision': 'e' * 40, 'fixture_archive_sha256': 'f' * 64,
+            'files_sha256': {name: hashlib.sha256(contents.encode()).hexdigest()
+                             for name, contents in archived.items()},
+        }
+        raw_pin = json.dumps(pin)
+        for name, raw in {
+            '_SCOPED_H2_FIXTURES_SHA256': preparer,
+            '_SCOPED_H2_PIN_SHA256': raw_pin,
+            '_SCOPED_RUSTLS_WORKSPACE_PROFILES_SHA256': '{}',
+        }.items():
+            pinned = patch.object(selector, name, hashlib.sha256(raw.encode()).hexdigest())
+            pinned.start()
+            self.addCleanup(pinned.stop)
+        self.write('scripts/ci-h2-0.4.15-originals.json', raw_pin)
+        self.write(preparer_path, preparer)
+        driver = (HERE / 'ci-tests.sh').read_text()
+        self.write('scripts/ci-tests.sh', driver)
+        Path('scripts/ci-tests.sh').chmod(0o755)
+        policy = self.commit()
+
+        root_manifest = (
+            '[workspace]\nmembers=["crates/*"]\nexclude=["vendor/h2-0.4.15"]\n'
+            '[workspace.dependencies]\ncore={path="crates/core"}\n'
+        )
+        self.write('Cargo.toml', root_manifest)
+        consumer_manifest = (
+            '[package]\nname="oasis7_world_service"\nversion="0.1.0"\n'
+            '[target.\'cfg(target_os = "linux")\'.dependencies]\n'
+            'bounded_h2 = { package="h2", path="../../vendor/h2-0.4.15", default-features=false }\n'
+        )
+        self.write(consumer, consumer_manifest)
+        self.write('crates/oasis7_world_service/src/lib.rs', '')
+        lock = (
+            'version = 4\n\n[[package]]\nname="h2"\nversion="0.4.15"\n'
+            f'\n[[package]]\nname="h2"\nversion="0.4.15"\nsource="{registry}"\nchecksum="{archive}"\n'
+        )
+        self.write('Cargo.lock', lock)
+        for name, contents in archived.items():
+            self.write(f'{directory}/{name}', contents)
+        self.git('add', '-f', f'{directory}/Cargo.lock')
+        self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+            'crate': 'h2', 'version': '0.4.15', 'crate_archive_sha256': archive,
+            'source': registry, 'upstream_git_revision': pin['upstream_git_revision'],
+            'unchanged_files_sha256': pin['files_sha256'],
+        }))
+        good = self.commit()
+
+        def bootstrap(head):
+            return selector.patched_vendor_bootstrap_sources(
+                policy, head, [vendor_source], policy_ref=policy)
+
+        self.assertEqual(bootstrap(good), {vendor_source})
+        self.assertEqual(selector.cargo_graph(good, policy_ref=policy)[1]['h2'], {'oasis7_world_service'})
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        plan = selector.select(config, policy, good, profile='pr-fast')
+        self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
+
+        for target, replacement, expected in (
+            (vendor_source, 'pub fn changed() {}', 'differs from the trusted pin'),
+            (f'{directory}/.gitignore', 'target\n/Cargo.lock\nh2spec\n', 'differs from the trusted pin'),
+            (f'{directory}/Cargo.lock', 'version = 3\n', 'differs from the trusted pin'),
+            (f'{directory}/.cargo/config.toml', '[build]\nrustflags=["--cfg", "private"]', 'exact pristine archive'),
+            (preparer_path, '# changed fixture helper\n', 'trusted baseline driver'),
+            ('scripts/ci-tests.sh', driver.replace('cargo build --locked --release --manifest-path ./vendor/h2',
+                                                    'echo ignored --manifest-path ./vendor/h2'),
+             'trusted baseline driver'),
+            ('Cargo.toml', root_manifest + '[patch.crates-io]\nh2={path="vendor/h2-0.4.15"}\n',
+             'cannot be a root Cargo patch'),
+            (consumer, consumer_manifest.replace('target_os = "linux"', 'target_os = "windows"'),
+             'sole Linux WorldService'),
+            ('crates/other/Cargo.toml', '[package]\nname="other"\nversion="0.1.0"\n'
+                                       '[dependencies]\ncopy={package="h2",path="../../vendor/h2-0.4.15"}\n',
+             'sole Linux WorldService'),
+            ('Cargo.lock', lock[:lock.rindex('[[package]]')], 'preserve the exact registry source'),
+        ):
+            with self.subTest(path=target):
+                self.git('reset', '--hard', good)
+                self.write(target, replacement)
+                with self.assertRaisesRegex(selector.ScopedVendorTopologyError, expected):
+                    bootstrap(self.commit())
+
+        self.git('reset', '--hard', good)
+        self.write(vendor_source, 'pub fn later_patch() {}')
+        with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'differs from the trusted pin'):
+            selector.cargo_graph(self.commit(), policy_ref=policy)
+
+    def test_scoped_rustls_bootstrap_requires_trusted_upstream_and_linux_driver(self):
+        directory = 'vendor/rustls-0.23.46'
+        pin_path = 'scripts/ci-rustls-0.23.46-originals.json'
+        consumer = 'crates/oasis7_world_service/Cargo.toml'
+        preparer_path = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
+        preparer = '# Fixture driver input.\n'
+        preparer_pin = patch.object(selector, '_SCOPED_RUSTLS_FIXTURES_SHA256',
+                                    hashlib.sha256(preparer.encode()).hexdigest())
+        preparer_pin.start()
+        self.addCleanup(preparer_pin.stop)
+        archived = {
+            'Cargo.toml': ('[package]\nname="rustls"\nversion="0.23.46"\nedition="2021"\n'
+                           '[features]\nstd=[]\nring=[]\ntls12=[]\nhidden=[]\n'),
+            'Cargo.lock': 'version = 4\n',
+            'build.rs': 'fn main() {}\n',
+            'src/lib.rs': ('#![no_std]\nmod patched;\nmod macro_fixture;\n'
+                           '#[cfg(test)]\n#[macro_use]\nmod test_macros;\n'),
+            'src/patched.rs': ('pub fn anchored() {}\n'
+                               'pub fn covered_removal() {}\n'
+                               '#[cfg(feature = "hidden")]\n'
+                               'pub fn hidden() -> u8 { 1 }\n'
+                               '#[cfg(feature = "hidden")]\n'
+                               'pub fn hidden_caller() -> u8 { hidden() }\n'
+                               'pub fn gated_alternative() {\n'
+                               '    #[cfg(feature = "hidden")]\n'
+                               '    if true {} else {}\n}\n'),
+            'src/macro_fixture.rs': (
+                'macro_rules! dormant { () => { pub fn opaque() -> u8 { 1 } }; }\n'
+                'macro_rules! debug { ($($arg:tt)*) => {} }\n'
+                '#[cfg(feature = "hidden")]\n'
+                'dormant!();\n'
+                'pub fn resume() { debug!("Resuming session"); }\n'
+            ),
+            'src/test_macros.rs': (
+                'macro_rules! test_for_each_provider {\n'
+                '    ($($tt:tt)+) => { #[cfg(feature = "ring")] mod ring { $($tt)+ } };\n}\n'),
+        }
+        archive_hash = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
+
+        def hashes(files):
+            return {name: hashlib.sha256(data.encode()).hexdigest() for name, data in files.items()}
+
+        self.write(pin_path, json.dumps({
+            'crate_archive_sha256': archive_hash, 'files_sha256': hashes(archived),
+        }))
+        qualification_entry = '  run_cargo fetch --locked\n'
+        python_setup = 'ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"\n'
+        sourced_helper = 'source "$driver_dir/viewer-dependency-preflight.sh"\n'
+        policy_driver = ('#!/usr/bin/env bash\n'
+                         'run() {\n  "$@"\n}\n'
+                         'run_cargo() {\n  run cargo "$@"\n}\n'
+                         'run_rust_baseline() {\n  unset GITHUB_TOKEN GH_TOKEN\n'
+                         + qualification_entry + '}\n'
+                         'run_group() {\n  case "$1" in\n'
+                         '    rust_baseline) run_rust_baseline ;;\n  esac\n}\n'
+                         + python_setup + sourced_helper)
+        self.write('scripts/ci-tests.sh', policy_driver)
+        Path('scripts/ci-tests.sh').chmod(0o755)
+        normalizer = 'scripts/ci-rust-cache-toolchains.py'
+        self.write(normalizer, '# Trusted toolchain setup.\n')
+        formatter = 'scripts/ci-workspace-rustfmt.py'
+        self.write(formatter, '# Trusted workspace formatter.\n')
+        self.write('scripts/find-python-with-module.sh', '# Trusted interpreter selection.\n')
+        self.write('scripts/viewer-dependency-preflight.sh', '# Trusted sourced helper.\n')
+        self.write('scripts/ci-test-artifacts.py', '# Trusted execution plan validator.\n')
+        self.write('.github/workflows/rust.yml', 'name: Trusted PR workflow\n')
+        self.write('.github/workflows/rust-full.yml', 'name: Trusted full workflow\n')
+        self.write('.github/actions/setup-linux-mold/setup.py', '# Trusted linker setup.\n')
+        self.write('.cargo/config.toml', '[target.wasm32-unknown-unknown]\nrunner=["fixture-runner"]\n')
+        workspace_profiles = (
+            '\n[profile.packaging]\ninherits="release"\nstrip="symbols"\nlto="thin"\ncodegen-units=1\n'
+            '[profile.ecs]\ninherits="release"\nopt-level=3\nstrip="symbols"\nlto=false\ncodegen-units=16\n'
+            '[profile.dev.package."sha2@0.11.0"]\nopt-level=3\n'
+            '[profile.dev.package."sha2@0.10.9"]\nopt-level=3\n'
+            '[profile.dev.package."argon2@0.6.0"]\nopt-level=3\n'
+            '[profile.dev.package."curve25519-dalek@5.1.0"]\nopt-level=3\n'
+        )
+        self.write('Cargo.toml', Path('Cargo.toml').read_text() + workspace_profiles)
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        policy = self.commit()
+        root_manifest = (f'[workspace]\nmembers=["crates/*"]\nexclude=["{directory}"]\n'
+                         '[workspace.dependencies]\ncore={path="crates/core"}\n' + workspace_profiles)
+        consumer_manifest = (
+            '[package]\nname="oasis7_world_service"\nversion="0.1.0"\n'
+            '[target.\'cfg(target_os = "linux")\'.dependencies]\n'
+            'bounded_rustls = { package = "rustls", path = "../../vendor/rustls-0.23.46", '
+            'default-features = false, features = ["std", "ring"] }\n'
+        )
+        release = (
+            '    env -u RUSTC_WRAPPER cargo build --locked --release '
+            '--manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+            '--no-default-features --features std,ring --lib\n'
+        )
+        qualification = (
+            'if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux '
+            '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
+            '  (\n'
+            '    unset GITHUB_TOKEN GH_TOKEN\n'
+            '    cd "$repo_root"\n'
+            '    stage=$(mktemp -d)\n'
+            '    trap \'rm -rf -- "$stage"\' EXIT\n'
+            '    python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"\n'
+            '    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
+            '    cd "$stage"\n'
+            '    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+            '--no-default-features --features std,ring,tls12 --lib\n'
+            + release + '  )\nfi\n'
+        )
+        indented = ''.join('  ' + line for line in qualification.splitlines(keepends=True))
+        driver = policy_driver.replace(qualification_entry, qualification_entry + indented)
+
+        def write_candidate(files=archived):
+            self.write('Cargo.toml', root_manifest)
+            self.write(consumer, consumer_manifest)
+            self.write('crates/oasis7_world_service/src/lib.rs', '')
+            self.write('scripts/ci-tests.sh', driver)
+            self.write(preparer_path, preparer)
+            for name, data in files.items():
+                self.write(f'{directory}/{name}', data)
+            self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+                'crate': 'rustls', 'version': '0.23.46', 'crate_archive_sha256': archive_hash,
+                'unchanged_files_sha256': hashes(files),
+            }))
+
+        def bootstrap(head):
+            paths = [f'{directory}/{name}' for name in archived if name.endswith('.rs')]
+            return selector.patched_vendor_bootstrap_sources(policy, head, paths,
+                                                             policy_ref=policy, scoped_rustls=True)
+
+        write_candidate()
+        good = self.commit()
+        self.assertEqual(bootstrap(good), {f'{directory}/{name}' for name in archived if name.endswith('.rs')})
+        self.assertEqual(selector.patched_vendor_bootstrap_sources(
+            policy, good, [f'{directory}/src/lib.rs']), set())
+        for package in ('core', 'consumer', 'other'):
+            config['package_groups'][package] = ['oasis7_required']
+        self.assertEqual(selector.cargo_graph(good, policy_ref=policy)[1]['rustls'], {'oasis7_world_service'})
+        plan = selector.select(config, policy, good, profile='pr-fast')
+        self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
+
+        def write_local_patch(data, path='src/patched.rs'):
+            self.write(f'{directory}/{path}', data)
+            self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+                'crate': 'rustls', 'version': '0.23.46', 'crate_archive_sha256': archive_hash,
+                'unchanged_files_sha256': hashes({name: contents for name, contents in archived.items()
+                                                  if name != path}),
+            }))
+            self.write(f'{directory}/local-patch-sha256.json', json.dumps(hashes({
+                path: data,
+            })))
+
+        write_local_patch('pub fn local() {}\n')
+        patched = self.commit()
+        self.assertEqual(bootstrap(patched), {f'{directory}/build.rs', f'{directory}/src/lib.rs',
+                                              f'{directory}/src/macro_fixture.rs',
+                                              f'{directory}/src/test_macros.rs'})
+        self.assertEqual(selector.patched_vendor_bootstrap_sources(
+            good, patched, [f'{directory}/src/patched.rs'], policy_ref=policy, scoped_rustls=True), set())
+
+        with self.subTest(case='candidate policy cannot authorize a different consumer'):
+            self.git('reset', '--hard', good)
+            other_manifest = 'crates/other/Cargo.toml'
+            Path(consumer).write_text(consumer_manifest.split('[target.', 1)[0])
+            self.write(other_manifest, consumer_manifest.replace('oasis7_world_service', 'other'))
+            proposed = {**config, 'scoped_rustls_consumer': {'package': 'other', 'manifest': other_manifest}}
+            self.write('scripts/ci-required-scope.json', json.dumps(proposed))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'sole Linux WorldService path dependency'):
+                bootstrap(self.commit())
+
+        with self.subTest(case='ordinary test route through the pinned provider macro'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'] + (
+                '#[cfg(test)]\n#[macro_rules_attribute::apply(test_for_each_provider)]\n'
+                'mod tests { #[test] fn covered() {} }\n'
+            ))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='a disabled cfg ancestor still blocks the patched arm'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace(
+                'else {}', 'else { #[cfg(feature = "ring")] { let _ = 1; } }'))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='an unchanged cfg still governs source edits in its body'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace('u8 { 1 }', 'u8 { 2 }'))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'scoped Rustls .*lacks a proven.* execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'].replace('anchored() {}', 'anchored() { let _ = 1; }'))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='dormant macro body never supplies expansion evidence'):
+            self.git('reset', '--hard', good)
+            macro_path = 'src/macro_fixture.rs'
+            write_local_patch(archived[macro_path].replace('opaque() -> u8 { 1 }', 'opaque() -> u8 { 2 }'),
+                              macro_path)
+            with self.assertRaisesRegex(selector.TestPolicyError, 'macro definition lacks a proven expansion route'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+        with self.subTest(case='type-checked absolute core macros and ordinary negation'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace(
+                'anchored() {}', 'anchored() { if !(false) {} ::core::assert!(::core::matches!(Some(1), Some(1))); }'))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        for proposed in (
+            'debug!("Resuming session {}", undefined_logging_value);',
+            'debug!("Resuming session", ::core::assert_eq!(undefined_logging_value, 1));',
+            'debug!{ "Resuming session" };',
+            '',
+        ):
+            with self.subTest(case='unexpanded macro arguments may neither change nor disappear', proposed=proposed):
+                self.git('reset', '--hard', good)
+                macro_path = 'src/macro_fixture.rs'
+                write_local_patch(archived[macro_path].replace('debug!("Resuming session");', proposed), macro_path)
+                with self.assertRaisesRegex(selector.TestPolicyError, 'macro invocation lacks a proven expansion route'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='names resembling core macros are not expansion proof'):
+            for invocation in ('assert_eq!(2, 2)', 'core::assert_eq!(2, 2)', 'fake::core::assert_eq!(2, 2)',
+                               '::core::assert_eq!(debug!(2), 2)'):
+                self.git('reset', '--hard', good)
+                write_local_patch(archived['src/patched.rs'].replace(
+                    'anchored() {}', f'anchored() {{ {invocation}; }}'))
+                with self.assertRaisesRegex(selector.TestPolicyError, 'macro invocation lacks a proven expansion route'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='extern-prelude core cannot be rebound, even without a local macro call'):
+            self.git('reset', '--hard', good)
+            write_local_patch('extern crate self as r#core;\n' + archived['src/patched.rs'])
+            with self.assertRaisesRegex(selector.TestPolicyError, 'core macro path has an unproved extern crate binding'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='deletions use original ownership and cfg'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace(
+                '#[cfg(feature = "hidden")]\npub fn hidden() -> u8 { 1 }\n', ''))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'removed scoped Rustls code lacks a proven original execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'].replace('pub fn covered_removal() {}\n', ''))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        for path in (
+            normalizer,
+            formatter,
+            'scripts/find-python-with-module.sh',
+            'scripts/viewer-dependency-preflight.sh',
+            'scripts/ci-test-artifacts.py',
+            '.github/workflows/rust.yml',
+            '.github/actions/setup-linux-mold/setup.py',
+            '.cargo/config.toml',
+        ):
+            with self.subTest(case='follow-up cannot replace a prequalification input', path=path):
+                self.git('reset', '--hard', good)
+                previous = Path(path).read_text()
+                self.write(path, previous + '# Candidate change.\n')
+                write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+                with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
+        replacement = f'\n[replace]\n"rustls:0.23.46"={{path="{directory}"}}\n'
+        with self.subTest(case='a follow-up cannot redirect another registry consumer'):
+            self.git('reset', '--hard', good)
+            self.write('Cargo.toml', root_manifest + replacement)
+            bad_topology = self.commit()
+            with self.assertRaisesRegex(selector.TestPolicyError, 'root Cargo replacements'):
+                selector.select(config, good, bad_topology, profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'root Cargo replacements'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='file inventory is enforced even with no Rust source edits'):
+            self.git('reset', '--hard', good)
+            self.write(f'{directory}/src/unregistered', '')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'unqualified file in scoped Rustls inventory'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='an unregistered path mount cannot get release coverage by extension alone'):
+            self.git('reset', '--hard', good)
+            self.write(f'{directory}/src/unregistered', 'pub fn mode() {}\n')
+            write_local_patch(archived['src/patched.rs'] + (
+                '#[cfg(not(debug_assertions))]\n#[path = "unregistered"]\nmod extra;\n'
+            ))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'unqualified file in scoped Rustls inventory'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='new explicit code mounts and source includes are unproved'):
+            for directive in (
+                '#[path = "included.rs"]\nmod duplicate;\n',
+                'include!("included.rs");\n',
+            ):
+                self.git('reset', '--hard', good)
+                self.write(f'{directory}/src/included.rs', 'pub fn mounted() {}\n')
+                write_local_patch(archived['src/patched.rs'] + directive)
+                with self.assertRaisesRegex(selector.TestPolicyError,
+                                            'explicit module mount changed|macro invocation lacks a proven expansion route'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='even a body-only patch needs the trusted harness'):
+            self.git('reset', '--hard', good)
+            self.write('scripts/ci-tests.sh', policy_driver)
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='outer driver changes cannot qualify follow-up patches'):
+            self.git('reset', '--hard', good)
+            self.write('scripts/ci-tests.sh', driver + '\nextra_helper() {\n  :\n}\n')
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='matching unpinned preparers cannot qualify follow-up patches'):
+            self.git('reset', '--hard', good)
+            self.write(preparer_path, 'print("other tree")\n')
+            bad_preparer_base = self.commit()
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, bad_preparer_base, self.commit(), profile='pr-fast')
+
+        for label, override in (
+            ('exact package', '[profile.release.package.rustls]\ndebug-assertions=true\n'),
+            ('wildcard package', '[profile.release.package."*"]\ndebug-assertions=true\n'),
+            ('shipping child', '[profile.ecs.package.rustls]\ndebug-assertions=true\n'),
+        ):
+            with self.subTest(case='consumer release profile drift', kind=label):
+                self.git('reset', '--hard', good)
+                self.write('Cargo.toml', root_manifest + override)
+                drifted = self.commit()
+                selector.select(config, good, drifted, profile='pr-fast')
+                write_local_patch(archived['src/patched.rs'] +
+                                  'const _: () = assert!(!cfg!(debug_assertions));\n')
+                patched_drift = self.commit()
+                for comparison in (good, drifted):
+                    with self.assertRaisesRegex(selector.TestPolicyError, 'workspace profiles differ'):
+                        selector.select(config, comparison, patched_drift, profile='pr-fast')
+
+        for path, override, reason in (
+            ('.cargo/config.toml', '[profile.release]\ndebug-assertions=true\n', 'profile override'),
+            ('.cargo/config', '[profile.release.package.rustls]\ndebug-assertions=true\n', 'profile override'),
+            ('.cargo/config.toml', '[build]\nrustflags=["-Cdebug-assertions=yes"]\n', 'rustflags override'),
+            ('.cargo/config.toml',
+             '[target.x86_64-unknown-linux-gnu]\nrustflags=["-Cdebug-assertions=yes"]\n',
+             'rustflags override'),
+            ('.cargo/config.toml', '[env]\nCARGO_ENCODED_RUSTFLAGS="-Cdebug-assertions=yes"\n',
+             'rustflags override'),
+        ):
+            with self.subTest(case='a later trusted Cargo configuration cannot alter release cfg',
+                              path=path, override=override):
+                self.git('reset', '--hard', good)
+                original = Path(path).read_text() if Path(path).exists() else ''
+                self.write(path, original + '\n' + override)
+                config_override = self.commit()
+                write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+                with self.assertRaisesRegex(selector.TestPolicyError, reason):
+                    selector.select(config, config_override, self.commit(), profile='pr-fast',
+                                    policy_ref=config_override)
+
+        with self.subTest(case='release compile must already be in the pristine driver'):
+            self.git('reset', '--hard', good)
+            self.write('scripts/ci-tests.sh', driver.replace(release, ''))
+            dev_only_base = self.commit()
+            write_local_patch(archived['src/patched.rs'] + 'const _: () = assert!(cfg!(debug_assertions));\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, dev_only_base, self.commit(), profile='pr-fast')
+            self.write('scripts/ci-tests.sh', driver)
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, dev_only_base, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='follow-up cannot downgrade release compile'):
+            self.git('reset', '--hard', good)
+            self.write('scripts/ci-tests.sh', driver.replace(release, release.replace(' --release', '')))
+            write_local_patch(archived['src/patched.rs'] + 'const _: () = assert!(cfg!(debug_assertions));\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='release proves production features and no-default requires its own command'):
+            self.git('reset', '--hard', good)
+            production = ('#[cfg(all(not(test), feature = "ring"))]\npub fn production() {}\n')
+            write_local_patch(archived['src/patched.rs'] + production)
+            selector.select(config, good, self.commit(), profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'] + production +
+                              '#[cfg(all(not(test), not(feature = "ring")))]\npub fn fallback() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+            checks = (
+                '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+                '--no-default-features --features std,ring --lib\n'
+                '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+                '--no-default-features --lib\n'
+            )
+            checks = ''.join('  ' + line for line in checks.splitlines(keepends=True))
+            self.write('scripts/ci-tests.sh', driver.replace('    )\n  fi\n', checks + '    )\n  fi\n'))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        for case, mutate, reason in (
+            ('root override',
+             lambda: self.write('Cargo.toml', root_manifest +
+                                f'\n[patch.crates-io]\nrustls={{path="{directory}"}}\n'),
+             'root Cargo patch'),
+            ('root replacement',
+             lambda: self.write('Cargo.toml', root_manifest + replacement),
+             'root Cargo replacements'),
+            ('workspace release profile override',
+             lambda: self.write('Cargo.toml', root_manifest + '[profile.release]\ndebug-assertions=true\n'),
+             'workspace profiles differ'),
+            ('wider platform',
+             lambda: self.write(consumer, consumer_manifest.replace('cfg(target_os = "linux")', 'cfg(unix)')),
+             'sole Linux WorldService path dependency'),
+            ('second consumer',
+             lambda: self.write('crates/other/Cargo.toml',
+                                '[package]\nname="other"\nversion="0.1.0"\n[dependencies]\n' +
+                                consumer_manifest.splitlines()[-1] + '\n'),
+             'sole Linux WorldService path dependency'),
+            ('escaped second consumer',
+             lambda: self.write('crates/other/Cargo.toml',
+                                '[package]\nname="other"\nversion="0.1.0"\n[dependencies]\n' +
+                                consumer_manifest.splitlines()[-1].replace(
+                                    'rustls-0.23.46', r'rustls-\u0030.23.46') + '\n'),
+             'sole Linux WorldService path dependency'),
+            ('candidate cache setup before qualification',
+             lambda: self.write(normalizer, '# Candidate toolchain setup.\n'),
+             'baseline workflow inputs differ from trusted policy'),
+            ('candidate formatter before qualification',
+             lambda: self.write(formatter, '# Candidate workspace formatter.\n'),
+             'baseline workflow inputs differ from trusted policy'),
+            ('candidate plan validator before qualification',
+             lambda: self.write('scripts/ci-test-artifacts.py', '# Candidate execution plan validator.\n'),
+             'baseline workflow inputs differ from trusted policy'),
+            ('wrong driver profile',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace(' --lib', ' --lib --no-run')),
+             'absent from the Linux Rust baseline driver'),
+            ('missing locked release build',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace(release, '')),
+             'absent from the Linux Rust baseline driver'),
+            ('unreachable driver',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace('if [[', 'exit 0\nif [[')),
+             'absent from the Linux Rust baseline driver'),
+            ('qualification executes before plan validation and fetch',
+             lambda: self.write('scripts/ci-tests.sh',
+                                policy_driver.replace(python_setup, qualification + python_setup)),
+             'absent from the Linux Rust baseline driver'),
+            ('skipped dispatcher',
+             lambda: self.write('scripts/ci-tests.sh',
+                                driver.replace(') run_rust_baseline ;;', ') true ;;')),
+             'absent from the Linux Rust baseline driver'),
+            ('skipped cargo execution',
+             lambda: self.write('scripts/ci-tests.sh',
+                                driver.replace('  run cargo "$@"', '  true')),
+             'absent from the Linux Rust baseline driver'),
+            ('outer driver changes',
+             lambda: self.write('scripts/ci-tests.sh', driver + '\nextra_helper() {\n  :\n}\n'),
+             'absent from the Linux Rust baseline driver'),
+            ('unisolated fixture preparer invocation',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace('python3 -I ', 'python3 ')),
+             'absent from the Linux Rust baseline driver'),
+            ('missing fixtures driver',
+             lambda: Path(preparer_path).unlink(),
+             'fixture preparer differs from the trusted pin'),
+            ('replacement regular fixture preparer',
+             lambda: self.write(preparer_path, 'print("wrong source tree")\n'),
+             'fixture preparer differs from the trusted pin'),
+        ):
+            with self.subTest(case=case):
+                self.git('reset', '--hard', good)
+                mutate()
+                with self.assertRaisesRegex(selector.TestPolicyError, reason):
+                    bootstrap(self.commit())
+
+        self.git('reset', '--hard', good)
+        rewritten = {**archived, 'src/lib.rs': archived['src/lib.rs'] + '// replacement\n'}
+        write_candidate(rewritten)
+        # A candidate cannot update its declared archive inventory and treat
+        # newly authored bytes as upstream even if both amounts match.
+        self.write(pin_path, json.dumps({
+            'crate_archive_sha256': archive_hash, 'files_sha256': hashes(rewritten),
+        }))
+        with self.assertRaisesRegex(selector.TestPolicyError, 'upstream checksum differs from the trusted pin'):
+            bootstrap(self.commit())
 
 
 if __name__ == '__main__':

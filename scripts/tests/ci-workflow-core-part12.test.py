@@ -282,6 +282,8 @@ class WorkflowCorePart12(unittest.TestCase):
         job = JOBS['workspace-support-other']
         script = workflow_step_script(job, 'Execute selected group')
         lanes = [('host', 'host'), ('image', 'image')]
+        if "matrix.execution == 'image-action-seed'" in job:
+            lanes.extend([('image-action-seed', 'image-action-seed'), ('image-rest', 'image-rest')])
         if "matrix.execution == 'signer-image'" in job:
             lanes.append(('signer-image', 'host'))
         if 'workspace_support_signer_context' in job:
@@ -323,7 +325,7 @@ class WorkflowCorePart12(unittest.TestCase):
         writer = JOBS['full-regression']
         key = re.search(r'^          key: (wasm-bindgen-cli-v1-.*)$', writer, re.M)[1]
         self.assertIn(key.replace('steps.bindgen-meta.outputs', 'steps.worker-bindgen-meta.outputs'), job)
-        self.assertIn("if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''", job)
+        self.assertIn("if: (matrix.execution == 'image' || matrix.execution == 'image-rest') && steps.worker-image-meta.outputs.root != ''", job)
         self.assertIn('path: ${{ steps.worker-bindgen-meta.outputs.root }}', job)
         self.assertIn('WORKER_WASM_BINDGEN_BIN: ${{ steps.worker-bindgen.outputs.bin }}', job)
         execute = workflow_step_script(job, 'Execute selected group')
@@ -594,6 +596,184 @@ class EmptyWorkspaceCapabilityTests(unittest.TestCase):
                        {'fast_plan_version': True}, {'execution_profile': 'unknown'}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.validate(base | change)
+
+
+class ActionSeedSupportShardingTests(unittest.TestCase):
+    def test_action_seed_support_shard_projection_and_disjoint_driver_partition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / 'repo'
+            (repo / 'scripts').mkdir(parents=True)
+            git_env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@e',
+                           GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@e')
+            subprocess.run(['git', 'init', '-q'], cwd=repo, env=git_env, check=True)
+            driver_text = (ROOT / 'scripts/ci-tests.sh').read_text()
+            scope_text = (ROOT / 'scripts/ci-required-scope.json').read_text()
+
+            # Historical commit lacking image-action-seed / image-rest in ci-tests.sh
+            (repo / 'scripts/ci-tests.sh').write_text(
+                driver_text.replace('image-action-seed', 'legacy-placeholder').replace('image-rest', 'legacy-rest')
+            )
+            (repo / 'scripts/ci-required-scope.json').write_text(scope_text)
+            subprocess.run(['git', 'add', 'scripts/ci-tests.sh', 'scripts/ci-required-scope.json'],
+                           cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'legacy driver'], cwd=repo, env=git_env, check=True)
+            legacy_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            # Modern commit supporting image-action-seed / image-rest
+            (repo / 'scripts/ci-tests.sh').write_text(driver_text)
+            subprocess.run(['git', 'add', 'scripts/ci-tests.sh'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'modern driver'], cwd=repo, env=git_env, check=True)
+            modern_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            # Candidate commit promoting action_seed_codegen to requires_host_runner: true
+            cand_data = json.loads(scope_text)
+            cand_data['package_capabilities']['action_seed_codegen']['support_profile']['requires_host_runner'] = True
+            (repo / 'scripts/ci-required-scope.json').write_text(json.dumps(cand_data))
+            subprocess.run(['git', 'add', 'scripts/ci-required-scope.json'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'host seed candidate'], cwd=repo, env=git_env, check=True)
+            host_seed_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            for wf_path in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
+                wf_jobs = workflow_jobs((ROOT / wf_path).read_text())
+                project = workflow_step_script(wf_jobs['select'], 'Publish workflow scheduling projection')
+                base_plan = dict(
+                    scope='targeted',
+                    groups=['workspace_support'],
+                    execution_profile='pr-fast',
+                    fast_plan_version=1,
+                    workspace_support_direct_gate_version=3,
+                    workspace_support_partition_version=1,
+                    workspace_support_partitions=['other'],
+                    workspace_support_profile_version=1,
+                    test_policy_changed=False,
+                    source_sha=modern_sha,
+                    tested_sha=modern_sha,
+                    policy_sha=modern_sha,
+                )
+
+                def make_plan(selected_profiles, **overrides):
+                    hosts = [p for p in selected_profiles if p in ('oasis7_game_client', 'oasis7_local_signer')]
+                    images = [p for p in selected_profiles if p not in hosts]
+                    return dict(
+                        base_plan,
+                        workspace_support_profiles=list(selected_profiles),
+                        workspace_support_execution_contract=dict(
+                            version=1,
+                            selected_profiles=list(selected_profiles),
+                            host_profiles=hosts,
+                            image_profiles=images,
+                            partitions={'custody': [], 'other': list(selected_profiles)},
+                            complete_features_by_profile={},
+                            wasm_compile_checks={},
+                        ),
+                        **overrides,
+                    )
+
+                cases = (
+                    ('multi-image-with-seed', make_plan(['action_seed_codegen', 'oasis7_client_api', 'oasis7_dev_test_worker']), True),
+                    ('multi-image-plus-host', make_plan(['action_seed_codegen', 'oasis7_client_api', 'oasis7_game_client']), True),
+                    ('multi-image-policy-changed', make_plan(['action_seed_codegen', 'oasis7_client_api'], test_policy_changed=True), True),
+                    ('full-scope', make_plan(['action_seed_codegen', 'oasis7_client_api'], scope='full'), True),
+                    ('explicit-full-scope', make_plan(['action_seed_codegen', 'oasis7_client_api'], scope='explicit-full'), True),
+                    ('single-seed-only', make_plan(['action_seed_codegen']), False),
+                    ('seed-plus-host-only', make_plan(['action_seed_codegen', 'oasis7_game_client']), False),
+                    ('multi-image-without-seed', make_plan(['oasis7_client_api', 'oasis7_dev_test_worker']), False),
+                    ('signer-only-lane', make_plan(['oasis7_local_signer']), False),
+                    ('legacy-driver-tested-sha', make_plan(['action_seed_codegen', 'oasis7_client_api'], tested_sha=legacy_sha), False),
+                    ('legacy-driver-full', make_plan(['action_seed_codegen', 'oasis7_client_api'], scope='explicit-full', tested_sha=legacy_sha), False),
+                    ('host-promoted-seed-full', make_plan(['action_seed_codegen', 'oasis7_client_api'], scope='full', tested_sha=host_seed_sha), False),
+                    ('support-unselected', dict(base_plan, groups=['baseline'], workspace_support_direct_gate_version=3), False),
+                )
+                for label, plan_obj, expected_split in cases:
+                    if label == 'support-unselected':
+                        plan_obj = dict(plan_obj)
+                        plan_obj.pop('workspace_support_partition_version', None)
+                        plan_obj.pop('workspace_support_partitions', None)
+                        plan_obj.pop('workspace_support_profile_version', None)
+                    with self.subTest(workflow=wf_path, case=label):
+                        (root / 'selection.json').write_text(json.dumps(plan_obj))
+                        out_file = root / 'github_output'
+                        out_file.unlink(missing_ok=True)
+                        subprocess.run(
+                            ['bash', '-euo', 'pipefail', '-c', project],
+                            cwd=repo,
+                            env=dict(os.environ, RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(out_file)),
+                            check=True,
+                        )
+                        self.assertIn(
+                            f'workspace_support_split_action_seed={str(expected_split).lower()}\n',
+                            out_file.read_text(),
+                        )
+
+            # Verify ci-tests.sh partitions profiles disjointly and exhaustively across host, image-action-seed, and image-rest
+            selected_profiles = [
+                'action_seed_codegen',
+                'oasis7_client_api',
+                'oasis7_dev_test_worker',
+                'oasis7_game_client',
+                'oasis7_local_signer',
+                'oasis7_proto',
+            ]
+            plan_file = root / 'plan.json'
+            plan_file.write_text(json.dumps(dict(
+                scope='targeted',
+                groups=['workspace_support'],
+                execution_profile='pr-fast',
+                fast_plan_version=1,
+                test_policy_changed=False,
+                workspace_support_profile_version=1,
+                workspace_support_profiles=selected_profiles,
+                workspace_support_partition_version=1,
+                workspace_support_partitions=['other'],
+                workspace_support_execution_contract=dict(
+                    version=1,
+                    selected_profiles=selected_profiles,
+                    host_profiles=['oasis7_game_client', 'oasis7_local_signer'],
+                    image_profiles=['action_seed_codegen', 'oasis7_client_api', 'oasis7_dev_test_worker', 'oasis7_proto'],
+                    partitions={'custody': [], 'other': selected_profiles},
+                    complete_features_by_profile={},
+                    wasm_compile_checks={},
+                ),
+            )))
+            probe = (
+                'source scripts/ci-tests.sh\n'
+                'run() { :; }\n'
+                'run_cargo() { :; }\n'
+                'run_cargo_clippy() { :; }\n'
+                'run_dev_test_worker_checks() { :; }\n'
+                'run_game_client_hosted_cross_uid_test() { :; }\n'
+                'ci_python="$1"; driver_dir="$2"; support_profiles="$3"; support_partition="$4"; support_execution="$5"; repo_root="$6"\n'
+                'run_selected_workspace_support\n'
+            )
+            by_mode = {}
+            for mode in ('host', 'image', 'image-action-seed', 'image-rest'):
+                res = subprocess.run(
+                    ['bash', '-euo', 'pipefail', '-c', probe, 'probe',
+                     sys.executable, str(ROOT / 'scripts'), f'plan-file:{plan_file}', 'other', mode, str(ROOT)],
+                    cwd=ROOT, text=True, capture_output=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                by_mode[mode] = [
+                    line.removeprefix('+ support profile: ').strip()
+                    for line in res.stdout.splitlines()
+                    if line.startswith('+ support profile: ')
+                ]
+            self.assertEqual(by_mode['host'], ['oasis7_game_client', 'oasis7_local_signer'])
+            self.assertEqual(by_mode['image-action-seed'], ['action_seed_codegen'])
+            self.assertEqual(by_mode['image-rest'], ['oasis7_client_api', 'oasis7_dev_test_worker', 'oasis7_proto'])
+            self.assertEqual(sorted(by_mode['image-action-seed'] + by_mode['image-rest']), sorted(by_mode['image']))
+            self.assertTrue(set(by_mode['image-action-seed']).isdisjoint(by_mode['image-rest']))
+            self.assertEqual(
+                sorted(by_mode['host'] + by_mode['image-action-seed'] + by_mode['image-rest']),
+                sorted(selected_profiles),
+            )
+            bad_cli = subprocess.run(
+                ['bash', str(ROOT / 'scripts/ci-tests.sh'), 'required', '--group', 'workspace_support',
+                 '--support-plan-file', str(plan_file), '--support-partition', 'other', '--support-execution', 'image-bogus'],
+                cwd=ROOT, text=True, capture_output=True,
+            )
+            self.assertEqual(bad_cli.returncode, 2)
 
 
 if __name__ == '__main__':

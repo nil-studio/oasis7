@@ -140,6 +140,7 @@ jobs:
       workspace_support_signer_only: ${{ steps.workflow-plan.outputs.workspace_support_signer_only }}
       workspace_support_signer_context: ${{ steps.workflow-plan.outputs.workspace_support_signer_context }}
       workspace_support_signer_protocol: ${{ steps.workflow-plan.outputs.workspace_support_signer_protocol }}
+      workspace_support_split_action_seed: ${{ steps.workflow-plan.outputs.workspace_support_split_action_seed }}
       ordinary_candidate_image: ${{ steps.workflow-plan.outputs.ordinary_candidate_image }}
       command_center_package: ${{ steps.select.outputs.command_center_package || 'true' }}
       run_baseline: ${{ steps.select.outputs.run_baseline }}
@@ -457,6 +458,57 @@ jobs:
                   ['oasis7_context', 'oasis7_local_signer', 'oasis7_signer_protocol'],
               )
               output.write('workspace_support_signer_protocol=' + str(signer_protocol).lower() + '\n')
+              import subprocess
+              support_contract = plan.get('workspace_support_execution_contract')
+              image_profiles = None
+              if isinstance(support_contract, dict) and isinstance(support_contract.get('image_profiles'), list):
+                  image_profiles = {p for p in support_contract['image_profiles'] if isinstance(p, str)}
+              elif isinstance(profiles, list):
+                  image_profiles = {p for p in profiles if isinstance(p, str) and p not in {'oasis7_game_client', 'oasis7_local_signer'}}
+              tested_oid = plan.get('tested_sha')
+              driver_supports_split = False
+              cand_has_seed_and_rest = False
+              if isinstance(tested_oid, str) and len(tested_oid) == 40 and all(c in '0123456789abcdef' for c in tested_oid):
+                  try:
+                      driver_src = subprocess.check_output(
+                          ['git', 'show', f'{tested_oid}:scripts/ci-tests.sh'],
+                          stderr=subprocess.DEVNULL, text=True,
+                      )
+                      cand_scope = json.loads(subprocess.check_output(
+                          ['git', 'show', f'{tested_oid}:scripts/ci-required-scope.json'],
+                          stderr=subprocess.DEVNULL, text=True,
+                      ))
+                      cand_caps = cand_scope.get('package_capabilities') if isinstance(cand_scope, dict) else None
+                      cand_non_host = {
+                          pkg for pkg, entry in (cand_caps or {}).items()
+                          if isinstance(entry, dict)
+                          and isinstance(sp := entry.get('support_profile'), dict)
+                          and sp.get('requires_host_runner') is False
+                      }
+                      driver_supports_split = 'image-action-seed' in driver_src and 'image-rest' in driver_src
+                      cand_has_seed_and_rest = (
+                          'action_seed_codegen' in cand_non_host
+                          and len(cand_non_host - {'action_seed_codegen'}) >= 1
+                      )
+                  except (OSError, subprocess.SubprocessError, ValueError):
+                      driver_supports_split = False
+                      cand_has_seed_and_rest = False
+              split_action_seed = (
+                  driver_supports_split
+                  and cand_has_seed_and_rest
+                  and 'workspace_support' in plan.get('groups', [])
+                  and not (signer_only or signer_context or signer_protocol)
+                  and (
+                      plan.get('scope') in ('full', 'explicit-full')
+                      or (
+                          plan.get('scope') == 'targeted'
+                          and image_profiles is not None
+                          and 'action_seed_codegen' in image_profiles
+                          and len(image_profiles - {'action_seed_codegen'}) >= 1
+                      )
+                  )
+              )
+              output.write('workspace_support_split_action_seed=' + str(split_action_seed).lower() + '\n')
               contract = plan.get('ordinary_execution_contract')
               if isinstance(contract, dict) and type(contract.get('candidate_container_eligible')) is bool:
                   ordinary_candidate_image = contract['candidate_container_eligible']
@@ -950,7 +1002,7 @@ jobs:
       - name: Trust the checked-out workspace path in the job container
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify Rust formatting before launching heavyweight compile jobs
-        run: env -u RUSTC_WRAPPER cargo +"$RUST_TOOLCHAIN" fmt --all -- --check
+        run: python3 -I ./scripts/ci-workspace-rustfmt.py --toolchain "$RUST_TOOLCHAIN"
 
   rust-baseline:
     needs: [select, fast-preflight]
@@ -1011,7 +1063,13 @@ jobs:
       - &rust-baseline-normalize-cache-toolchains
         name: Stabilize Rust cache toolchains
         shell: bash
-        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
+        env:
+          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git show "${POLICY_SHA}:scripts/ci-rust-cache-toolchains.py" |
+            python3 -I - "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
       - &rust-baseline-restore
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -2901,14 +2959,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        execution: ${{ fromJSON(needs.select.outputs.workspace_support_signer_protocol == 'true' && '["signer-protocol-image"]' || needs.select.outputs.workspace_support_signer_context == 'true' && '["signer-context-image"]' || needs.select.outputs.workspace_support_signer_only == 'true' && '["signer-image"]' || needs.select.outputs.workspace_support_host != 'false' && '["host","image"]' || '["image"]') }}
+        execution: ${{ fromJSON(needs.select.outputs.workspace_support_signer_protocol == 'true' && '["signer-protocol-image"]' || needs.select.outputs.workspace_support_signer_context == 'true' && '["signer-context-image"]' || needs.select.outputs.workspace_support_signer_only == 'true' && '["signer-image"]' || needs.select.outputs.workspace_support_split_action_seed == 'true' && (needs.select.outputs.workspace_support_host != 'false' && '["host","image-action-seed","image-rest"]' || '["image-action-seed","image-rest"]') || needs.select.outputs.workspace_support_host != 'false' && '["host","image"]' || '["image"]') }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ matrix.execution == 'image' && (fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || fromJSON(needs.select.outputs.plan).test_policy_changed == true) && 60 || 35 }}
+    timeout-minutes: ${{ (matrix.execution == 'image' || matrix.execution == 'image-rest') && (fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full' || fromJSON(needs.select.outputs.plan).test_policy_changed == true) && 60 || 35 }}
     permissions:
       contents: read
       packages: read
     container:
-      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b' || '' }}
+      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || (matrix.execution == 'image' || matrix.execution == 'image-action-seed' || matrix.execution == 'image-rest') && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b' || '' }}
       options: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && '--user 1001:1001' || matrix.execution == 'signer-image' && '--user 1001:1001' || '' }}
       credentials:
         username: ${{ github.actor }}
@@ -2980,7 +3038,7 @@ jobs:
         if: matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image'
         run: /usr/local/bin/git --no-lazy-fetch --no-replace-objects --no-pager --no-optional-locks --version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.execution == 'host' || matrix.execution == 'image'
+        if: matrix.execution == 'host' || matrix.execution == 'image' || matrix.execution == 'image-rest'
         with:
           node-version: '26'
       - name: Install pinned Rust toolchains
@@ -2998,7 +3056,7 @@ jobs:
           SUPPORT_EXECUTION: ${{ matrix.execution }}
         run: |
           set -euo pipefail
-          if [[ "$SUPPORT_EXECUTION" == image ]]; then
+          if [[ "$SUPPORT_EXECUTION" == image || "$SUPPORT_EXECUTION" == image-action-seed || "$SUPPORT_EXECUTION" == image-rest ]]; then
             zstd --version
             ps -o pid= -p "$$"
           fi
@@ -3025,7 +3083,7 @@ jobs:
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: matrix.execution == 'image'
+        if: matrix.execution == 'image' || matrix.execution == 'image-action-seed' || matrix.execution == 'image-rest'
         with:
           save-if: false
           shared-key: ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b
@@ -3042,7 +3100,7 @@ jobs:
           cache-on-failure: false
       - name: Verify preinstalled image Worker build tool
         id: worker-image-meta
-        if: matrix.execution == 'image'
+        if: matrix.execution == 'image' || matrix.execution == 'image-rest'
         shell: bash
         timeout-minutes: 2
         run: |
@@ -3070,7 +3128,7 @@ jobs:
           PY
       - name: Identify pinned image Worker wasm-bindgen
         id: worker-bindgen-meta
-        if: matrix.execution == 'image' && steps.worker-image-meta.outputs.root != ''
+        if: (matrix.execution == 'image' || matrix.execution == 'image-rest') && steps.worker-image-meta.outputs.root != ''
         shell: bash
         run: |
           if [[ ! -f scripts/wasm-bindgen-cli-common.sh || ! -x scripts/ensure-wasm-bindgen-cli.sh ]]; then
@@ -3122,6 +3180,8 @@ jobs:
         shell: bash
         env:
           CI_VERBOSE: "1"
+          OASIS7_CI_PROFILE: ${{ fromJSON(needs.select.outputs.plan).execution_profile }}
+          OASIS7_CI_SCOPE: ${{ fromJSON(needs.select.outputs.plan).scope }}
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
           SUPPORT_PARTITION: other
@@ -3130,7 +3190,7 @@ jobs:
           WORKER_WASM_BINDGEN_BIN: ${{ steps.worker-bindgen.outputs.bin }}
         run: |
           source scripts/ci-tests.sh
-          if [[ "$SUPPORT_EXECUTION" == image ]]; then
+          if [[ "$SUPPORT_EXECUTION" == image || "$SUPPORT_EXECUTION" == image-action-seed || "$SUPPORT_EXECUTION" == image-rest ]]; then
             if [[ -n "${WORKER_WASM_BINDGEN_BIN:-}" ]]; then
               export WASM_BINDGEN_BIN="$WORKER_WASM_BINDGEN_BIN"
             fi

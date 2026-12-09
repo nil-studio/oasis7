@@ -45,6 +45,86 @@ impl TaskCleanupSubmitV2 {
             &self.original.signature_hex,
         )
     }
+    /// Dark #8337: same shape and strict signature checks as the original
+    /// entry, with continuous caller work and charged refusals/scratch.
+    /// No current World authority or execution admission is established.
+    pub fn verify_owner_signature_with_work_v1<A: oasis7_wasm_abi::CapabilityCanonicalWorkV1>(
+        &self,
+        source: &A,
+    ) -> Result<(), super::ServiceAuthorityWorkErrorV1<A::Charge>> {
+        use super::ServiceAuthorityWorkErrorV1 as Error;
+        use oasis7_wasm_abi::CanonicalCborStreamError;
+        if !source.is_metered() {
+            return Err(Error::Work(CanonicalCborStreamError::Invalid(
+                "cleanup signature requires metered source",
+            )));
+        }
+        source.charge_work(1, 0).map_err(Error::Work)?;
+        // Reuse the exact owner-side work inventory for all plan validators.
+        // World identity is a separate pair of trim scans; the binding
+        // comparisons below must charge both original strings as well.
+        for text in [
+            &self.expected_world.world_id,
+            &self.expected_world.genesis_digest,
+        ] {
+            source
+                .charge_work(1, text.len() as u64)
+                .map_err(Error::Work)?;
+        }
+        oasis7_agent_api::game::task_cleanup_plan_work(
+            &self.original.request,
+            &mut |visits, bytes| source.charge_work(visits, bytes),
+        )
+        .map_err(Error::Work)?;
+        let fence = &self
+            .original
+            .request
+            .permitted_branches
+            .exact_initial_active;
+        for (left, right) in [
+            (&self.expected_world.world_id, &fence.world_id),
+            (&self.expected_world.genesis_digest, &fence.genesis_digest),
+            (&self.original.subject_public_key, &fence.owner_public_key),
+        ] {
+            source
+                .charge_work(1, left.len() as u64)
+                .map_err(Error::Work)?;
+            source
+                .charge_work(1, right.len() as u64)
+                .map_err(Error::Work)?;
+        }
+        // All existing shape validators return fixed literal messages, never
+        // formatted input. Admit their String and the returned refusal before
+        // invoking the original predicates. Keep their pinned AST unchanged.
+        const SHAPE_ERROR_BYTES: usize = 256;
+        let layout = std::mem::size_of::<Error<A::Charge>>().max(std::mem::size_of::<
+            super::PaidServiceProtocolRefusalV1<A::Charge>,
+        >()) + SHAPE_ERROR_BYTES;
+        source.charge_work(1, layout as u64).map_err(Error::Work)?;
+        let fee = source.reserve(layout).map_err(Error::Work)?;
+        if let Err(reason) = self.validate() {
+            if reason.capacity() > SHAPE_ERROR_BYTES {
+                return Err(Error::Work(CanonicalCborStreamError::ResourceLimited(
+                    "cleanup shape refusal capacity",
+                )));
+            }
+            source
+                .charge_work(1, reason.len() as u64)
+                .map_err(Error::Work)?;
+            return Err(Error::Protocol(super::PaidServiceProtocolRefusalV1::owned(
+                reason,
+                Some(fee),
+            )));
+        }
+        drop(fee);
+        super::private_goal::verify_owner_signature_strict_with_work_v1(
+            oasis7_agent_api::game::GAME_TASK_CLEANUP_DOMAIN_V2,
+            &self.original.request,
+            &self.original.subject_public_key,
+            &self.original.signature_hex,
+            source,
+        )
+    }
     pub fn original_digest(&self) -> Result<String, String> {
         oasis7_wasm_abi::canonical_hash(&self.original).map_err(|e| e.to_string())
     }

@@ -402,6 +402,103 @@ fn nested_short_keys_fit_small_pool_with_large_allowed_key_count() {
     assert!(alloc.state.peak.get() <= 4 << 20);
     assert_eq!(alloc.state.used.get(), 0);
 }
+
+#[test]
+fn host_authority_receipt_fits_64_kib_with_a_4096_key_policy() {
+    #[derive(Serialize)]
+    struct AuthorityReceipt<'a> {
+        actor_pubkey: [u8; 32],
+        session_epoch: u32,
+        commit_tick: &'a str,
+        receipt_hash: [u8; 32],
+        repeated: bool,
+    }
+    // The Stage S1 receipt uses a decimal string for the tick.
+    let receipt = AuthorityReceipt {
+        actor_pubkey: [7; 32],
+        session_epoch: 0,
+        commit_tick: "1",
+        receipt_hash: [3; 32],
+        repeated: false,
+    };
+    let oracle = encode_canonical_cbor(&receipt).unwrap();
+    let attempt = |room, accepted| {
+        let alloc = Alloc::new(room);
+        let mut limits = work();
+        limits.max_map_keys = 4096;
+        let mut ctx = CanonicalCborStreamContextV1::new(&alloc, limits, || false);
+        let mut out = Vec::with_capacity(oracle.len());
+        let result = stream_canonical_cbor_v1(&receipt, &mut ctx, &mut out);
+        if accepted {
+            assert_eq!(result.unwrap().encoded_bytes, oracle.len() as u64);
+            assert_eq!(out, oracle);
+            assert!(!ctx.is_poisoned());
+        } else {
+            assert!(matches!(
+                result,
+                Err(CanonicalCborStreamError::ResourceLimited("test allocator"))
+            ));
+            assert!(ctx.is_poisoned());
+        }
+        assert_eq!(alloc.state.used.get(), 0);
+        alloc.state.peak.get()
+    };
+
+    let peak = attempt(64 << 10, true);
+    assert_eq!(attempt(peak, true), peak);
+    attempt(peak - 1, false);
+}
+
+#[test]
+fn maps_grow_from_actual_keys_and_keep_the_configured_limit() {
+    struct HintedMap(Option<usize>);
+    impl Serialize for HintedMap {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(self.0)?;
+            for (value, key) in ["long-first", "a", "z", "same", "same"]
+                .into_iter()
+                .enumerate()
+            {
+                map.serialize_entry(key, &value)?;
+            }
+            map.end()
+        }
+    }
+    let oracle = encode_canonical_cbor(&HintedMap(Some(5))).unwrap();
+    let mut measured = None;
+    for hint in [None, Some(0), Some(2), Some(5), Some(usize::MAX)] {
+        let alloc = Alloc::new(64 << 10);
+        let mut limits = work();
+        limits.max_map_keys = 5;
+        let mut ctx = CanonicalCborStreamContextV1::new(&alloc, limits, || false);
+        let mut out = Vec::new();
+        stream_canonical_cbor_v1(&HintedMap(hint), &mut ctx, &mut out).unwrap();
+        assert_eq!(out, oracle);
+        assert_eq!(alloc.state.used.get(), 0);
+        let current = (
+            alloc.state.peak.get(),
+            ctx.work.visits_remaining,
+            ctx.work.bytes_remaining,
+        );
+        assert_eq!(*measured.get_or_insert(current), current);
+    }
+
+    let alloc = Alloc::new(64 << 10);
+    let mut limits = work();
+    limits.max_map_keys = 4;
+    let mut ctx = CanonicalCborStreamContextV1::new(&alloc, limits, || false);
+    let mut out = Vec::new();
+    assert!(matches!(
+        stream_canonical_cbor_v1(&HintedMap(None), &mut ctx, &mut out),
+        Err(CanonicalCborStreamError::ResourceLimited(
+            "map keys/pending key"
+        ))
+    ));
+    assert!(ctx.is_poisoned());
+    assert!(out.is_empty());
+    assert_eq!(alloc.state.used.get(), 0);
+}
+
 #[test]
 fn empty_map_sort_scratch_does_not_reserve_unused_key_allowance() {
     let source = std::collections::BTreeMap::<String, u8>::new();

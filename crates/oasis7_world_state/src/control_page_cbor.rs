@@ -33,6 +33,8 @@ pub const CONTROL_PAGE_RECORDS: usize = 32;
 const META_MAX: usize = 8192;
 const PHASE_BYTES: usize = 512 << 10;
 const DOMAIN: &[u8] = b"oasis7.control-queue.v1\0";
+#[path = "control_collect_data_signature.rs"]
+mod collect_data_signature;
 #[path = "control_cbor_output.rs"]
 mod paid_output;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,6 +287,48 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             for byte in hash.0.finalize() {
                 write!(&mut result, "{byte:02x}").expect("String write");
             }
+            Ok(fee.retain(result))
+        })
+    }
+
+    /// Stream the original canonical CBOR DATA into BLAKE3 without retaining
+    /// an encoded copy. Both passes and the hash use the continuing context.
+    pub fn canonical_blake3<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+        maximum: Option<usize>,
+    ) -> Result<ReservedValue<String>> {
+        self.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            let length = canonical(
+                ctx.memory,
+                &mut ctx.work,
+                &ctx.cancelled,
+                value,
+                &mut io::sink(),
+            )?;
+            if maximum.is_some_and(|maximum| length > maximum as u64) {
+                return Err(ValueTreeError::ResourceLimited("canonical output bound").into());
+            }
+            // BLAKE3 processes 64-byte blocks and combines 1024-byte chunks.
+            ctx.charge_work(length.div_ceil(64) + length.div_ceil(1024) + 1, length)?;
+            let mut hash = blake3::Hasher::new();
+            let actual = canonical(ctx.memory, &mut ctx.work, &ctx.cancelled, value, &mut hash)?;
+            if actual != length {
+                return Err(ControlPageError::Invalid("canonical hash length changed"));
+            }
+            const TEXT_LENGTH: usize = "blake3:".len() + 64;
+            ctx.charge_work(32, TEXT_LENGTH as u64)?;
+            let fee = ctx.memory.reserve(
+                std::mem::size_of::<String>() + TEXT_LENGTH,
+                MemoryClass::Ordinary,
+            )?;
+            let mut result = String::with_capacity(TEXT_LENGTH);
+            if result.capacity() != TEXT_LENGTH {
+                return Err(ControlPageError::Invalid("hash output capacity"));
+            }
+            result.push_str("blake3:");
+            result.push_str(hash.finalize().to_hex().as_str());
             Ok(fee.retain(result))
         })
     }

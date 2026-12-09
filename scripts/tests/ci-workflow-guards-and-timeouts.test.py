@@ -63,7 +63,7 @@ def workspace_support_timeout_cases(job):
     assert match, 'support budget must declare its bounded expression'
     values = {}
     for execution, scope, changed in itertools.product(
-            ('image', 'host', 'signer-image', 'signer-context-image', 'signer-protocol-image'),
+            ('image', 'image-rest', 'image-action-seed', 'host', 'signer-image', 'signer-context-image', 'signer-protocol-image'),
             ('targeted', 'full', 'explicit-full', None), (True, False, None)):
         expr = match[1][3:-2].strip()
         for token, value in {
@@ -78,7 +78,7 @@ def workspace_support_timeout_cases(job):
         assert all(isinstance(n, (ast.Expression, ast.BoolOp, ast.And, ast.Or,
                                   ast.Compare, ast.Eq, ast.NotEq, ast.Constant)) for n in ast.walk(tree))
         actual = eval(compile(tree, '<support-timeout>', 'eval'), {'__builtins__': {}}, {})
-        expected = 60 if execution == 'image' and (scope in ('full', 'explicit-full') or changed is True) else 35
+        expected = 60 if execution in ('image', 'image-rest') and (scope in ('full', 'explicit-full') or changed is True) else 35
         assert type(actual) is int and actual == expected, (execution, scope, changed, actual)
         values[(execution, scope, changed)] = actual
     return values
@@ -327,8 +327,9 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                       for kw in n.keywords if kw.arg == 'timeout_seconds' and isinstance(kw.value, ast.Constant)]
             self.assertEqual(limits, [600])
             self.assertLess(limits[0], min(budgets.values()) * 60)
-            for old, new in (("matrix.execution == 'image'", "matrix.execution == 'host'"),
-                             ("matrix.execution == 'image'", "matrix.execution != 'host'"),
+            for old, new in (("(matrix.execution == 'image' || matrix.execution == 'image-rest')", "matrix.execution == 'host'"),
+                             ("(matrix.execution == 'image' || matrix.execution == 'image-rest')", "matrix.execution != 'host'"),
+                             ("matrix.execution == 'image-rest'", "matrix.execution == 'image-action-seed'"),
                              ("scope == 'full'", "scope == 'targeted'"),
                              ('test_policy_changed == true', 'test_policy_changed == false'),
                              ('&& 60 || 35', '&& 35 || 60'), ('&& 60 || 35', '&& 61 || 35')):
@@ -410,6 +411,12 @@ class DependabotCoverageGuardTests(unittest.TestCase):
         '/tools/wasm_build_suite/templates/minimal_module': 'zero-dependency minimal template',
         '/vendor/if-watch-3.2.2': 'vendored crate patched by root Cargo.toml',
         '/vendor/libp2p-quic-0.15.0': 'vendored crate patched by root Cargo.toml',
+        **({
+            '/vendor/rustls-0.23.46': 'archive-pinned Linux WorldService source; update checksum and provenance together',
+        } if (ROOT / 'vendor/rustls-0.23.46/Cargo.toml').is_file() else {}),
+        **({
+            '/vendor/h2-0.4.15': 'archive-pinned Linux WorldService source; update checksum and provenance together',
+        } if (ROOT / 'vendor/h2-0.4.15/Cargo.toml').is_file() else {}),
     }
     EXCLUDED_DOCKER_DIRECTORIES = {
         '/docker/ci-base': 'UBUNTU_BASE ARG is workflow-supplied with no Dockerfile default',
@@ -967,6 +974,130 @@ class WindowsWalContract(unittest.TestCase):
             self.assertEqual((staged / 'changed-files.txt').read_text(), '# unavailable\n')
             self.assertEqual((root / 'changed-files.txt').read_text(), '# unavailable\n')
             self.assertEqual((root / 'selection.json').read_text(), plan_payload)
+            self.assertIn('SOURCE_SHA: ${{ steps.select.outputs.source_sha }}', step)
+
+            # Real Git repo: verify dual-leg PR merge-commit isolation vs target-only main advances
+            repo = root / 'repo'
+            repo.mkdir()
+            git_env = {**os.environ, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@e',
+                       'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@e'}
+            subprocess.run(['git', 'init', '-q'], cwd=repo, env=git_env, check=True)
+            for seed_rel in (
+                'Cargo.toml',
+                'crates/oasis7_client_api/src/lib.rs',
+                'crates/oasis7_world_service/src/consensus_action_payload.rs',
+                'crates/oasis7_world_service/src/client_session.rs',
+            ):
+                p = repo / seed_rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text('// base\n')
+            subprocess.run(['git', 'add', '.'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'base'], cwd=repo, env=git_env, check=True)
+            base_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            # PR branch only modifies an irrelevant backend file in oasis7_world_service
+            subprocess.run(['git', 'checkout', '-qb', 'pr-branch', base_sha], cwd=repo, env=git_env, check=True)
+            (repo / 'crates/oasis7_world_service/src/consensus_action_payload.rs').write_text('// pr edit\n')
+            subprocess.run(['git', 'add', 'crates/oasis7_world_service/src/consensus_action_payload.rs'],
+                           cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'pr backend change'], cwd=repo, env=git_env, check=True)
+            source_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            # Meanwhile main advances after base_sha touching Cargo.toml and oasis7_client_api
+            subprocess.run(['git', 'checkout', '-qb', 'main-branch', base_sha], cwd=repo, env=git_env, check=True)
+            (repo / 'Cargo.toml').write_text('# main advanced\n')
+            (repo / 'crates/oasis7_client_api/src/lib.rs').write_text('// main client advance\n')
+            subprocess.run(['git', 'add', 'Cargo.toml', 'crates/oasis7_client_api/src/lib.rs'],
+                           cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'main advance'], cwd=repo, env=git_env, check=True)
+            target_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            # GitHub auto-merge commit of source_sha onto target_sha
+            subprocess.run(['git', 'merge', '--no-ff', '-qm', 'gh merge', source_sha],
+                           cwd=repo, env=git_env, check=True)
+            merge_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            def run_artifacts(range_oid, source_oid, tested_oid):
+                res_inner = subprocess.run(
+                    ['bash', '-euo', 'pipefail', '-c', script],
+                    env={**os.environ, 'RUNNER_TEMP': directory, 'GITHUB_RUN_ID': '42',
+                         'GITHUB_RUN_ATTEMPT': '2', 'GITHUB_OUTPUT': str(output),
+                         'RANGE_BASE': range_oid, 'SOURCE_SHA': source_oid, 'TESTED_SHA': tested_oid},
+                    cwd=repo, text=True, capture_output=True,
+                )
+                self.assertEqual(res_inner.returncode, 0, res_inner.stderr)
+                return (root / 'changed-files.txt').read_text()
+
+            # Clean PR merge commit excludes main-only Cargo.toml & oasis7_client_api advances
+            self.assertEqual(
+                run_artifacts(base_sha, source_sha, merge_sha),
+                'crates/oasis7_world_service/src/consensus_action_payload.rs\n',
+            )
+            # Verify &select-windows-client evaluates selected=false on this isolated changed-files.txt
+            client_code = self.code("python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n", '          PY_WINDOWS_CLIENT_SELECT')
+            win_plan = dict(
+                scope='targeted', execution_profile='pr-fast',
+                windows_qualification=dict(version=1, mode='targeted', packages=['oasis7_world_service']),
+            )
+            (root / 'selection.json').write_text(json.dumps(win_plan))
+            win_out = root / 'win_client_out'
+            win_out.unlink(missing_ok=True)
+            exec(client_code, dict(json=json, os=os, re=re, Path=Path), None) if False else None
+            res_win = subprocess.run(
+                [sys.executable, '-c', client_code],
+                env={**os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(win_out)},
+                cwd=repo, text=True, capture_output=True,
+            )
+            self.assertEqual(res_win.returncode, 0, res_win.stderr)
+            self.assertEqual(win_out.read_text(), 'selected=false\n')
+
+            # Merge-resolution edit on target_sha..tested_sha IS retained and triggers Windows client selection
+            subprocess.run(['git', 'checkout', '-q', target_sha], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'merge', '--no-ff', '--no-commit', '-q', source_sha],
+                           cwd=repo, env=git_env, check=True)
+            (repo / 'crates/oasis7_world_service/src/client_session.rs').write_text('// merge conflict edit\n')
+            subprocess.run(['git', 'add', 'crates/oasis7_world_service/src/client_session.rs'],
+                           cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'merge resolution edit'], cwd=repo, env=git_env, check=True)
+            resolution_merge_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+            self.assertEqual(
+                run_artifacts(base_sha, source_sha, resolution_merge_sha),
+                'crates/oasis7_world_service/src/client_session.rs\n'
+                'crates/oasis7_world_service/src/consensus_action_payload.rs\n',
+            )
+            win_out.unlink(missing_ok=True)
+            subprocess.run(
+                [sys.executable, '-c', client_code],
+                env={**os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(win_out)},
+                cwd=repo, text=True, capture_output=True, check=True,
+            )
+            self.assertEqual(win_out.read_text(), 'selected=true\n')
+
+            # Direct single-leg (source_sha == tested_sha) and --no-renames preservation
+            subprocess.run(['git', 'checkout', '-qb', 'rename-branch', base_sha], cwd=repo, env=git_env, check=True)
+            subprocess.run([
+                'git', 'mv',
+                'crates/oasis7_world_service/src/client_session.rs',
+                'crates/oasis7_world_service/src/server_session.rs',
+            ], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'rename client file'], cwd=repo, env=git_env, check=True)
+            rename_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+            self.assertEqual(
+                run_artifacts(base_sha, rename_sha, rename_sha),
+                'crates/oasis7_world_service/src/client_session.rs\n'
+                'crates/oasis7_world_service/src/server_session.rs\n',
+            )
+
+            # Fail-closed cases: missing SOURCE_SHA, swapped parents, non-ancestor RANGE_BASE, '#' path prefix
+            self.assertEqual(run_artifacts(base_sha, '', merge_sha), '# unavailable\n')
+            self.assertEqual(run_artifacts(base_sha, target_sha, merge_sha), '# unavailable\n')
+            self.assertEqual(run_artifacts(source_sha, source_sha, merge_sha), '# unavailable\n')
+            subprocess.run(['git', 'checkout', '-qb', 'hash-branch', base_sha], cwd=repo, env=git_env, check=True)
+            (repo / '#sneaky.rs').write_text('// bad\n')
+            subprocess.run(['git', 'add', '#sneaky.rs'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'hash prefix file'], cwd=repo, env=git_env, check=True)
+            hash_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+            self.assertEqual(run_artifacts(base_sha, hash_sha, hash_sha), '# unavailable\n')
 
     def gate(self, needs, selected='true', cas_selected='false', private_fs_selected='false'):
         from types import SimpleNamespace
@@ -1046,9 +1177,11 @@ class WindowsWalContract(unittest.TestCase):
         self.assertIn('int(results[0]) != len(names)', native)
         self.assertIn('windows-local-wal', jobs['required-gate'].split('    steps:', 1)[0])
         for wf_name, wf_jobs in (('rust.yml', jobs), ('rust-full.yml', workflow_jobs((ROOT / '.github/workflows/rust-full.yml').read_text()))):
-            for job_name in ('net', 'distfs'):
+            for job_name in ('net', 'distfs', 'workspace-support-other'):
                 self.assertIn('OASIS7_CI_PROFILE: ${{ fromJSON(needs.select.outputs.plan).execution_profile }}',
                               wf_jobs[job_name], f'{wf_name}:{job_name} must plumb OASIS7_CI_PROFILE')
+            self.assertIn('OASIS7_CI_SCOPE: ${{ fromJSON(needs.select.outputs.plan).scope }}',
+                          wf_jobs['workspace-support-other'], f'{wf_name}:workspace-support-other must plumb OASIS7_CI_SCOPE')
         cas_step = native.split('      - name: Execute existing CAS contracts on Windows', 1)[1].split('      - name: Execute complete private namespace', 1)[0]
         self.assertEqual(cas_step.count('test "$(git rev-parse HEAD)" = "$TESTED_SHA"'), 2)
         self.assertIn('args=(-p "$CAS_PACKAGE" --no-default-features --locked)', cas_step)

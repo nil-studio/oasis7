@@ -71,29 +71,104 @@ impl OwnedTickDomainEvent {
             2,
             add(size_of::<DomainEvent>(), size_of::<MemoryReservation>())? as u64,
         )?;
-        if events.len() == events.capacity() || graph_fees.len() == graph_fees.capacity() {
-            return Err(ControlPageError::Invalid("tick mailbox transfer capacity"));
-        }
-        if std::ptr::eq(event_backing, ledger_backing)
-            || !self.fee.uses_budget(ctx.memory_budget())
-            || !event_backing.uses_budget(ctx.memory_budget())
-            || !ledger_backing.uses_budget(ctx.memory_budget())
-        {
-            return Err(ControlPageError::Invalid(
-                "tick mailbox transfer pool or backing identity",
-            ));
-        }
-        let event_bytes = mul(events.capacity(), size_of::<DomainEvent>())?;
-        let ledger_bytes = mul(graph_fees.capacity(), size_of::<MemoryReservation>())?;
-        if event_backing.bytes() < event_bytes || ledger_backing.bytes() < ledger_bytes {
-            return Err(ControlPageError::Invalid("tick mailbox transfer backing"));
-        }
-        // Retain the graph charge before inserting the event.
+        validate_mailbox_destination(
+            &self,
+            events,
+            graph_fees,
+            event_backing,
+            ledger_backing,
+            ctx.memory_budget(),
+        )?;
+        self.install_mailbox_value(events, graph_fees);
+        Ok(())
+    }
+
+    /// Prepay the final event move while the caller holds its detached mailbox
+    /// capacity plan. The accepted attempt must install into those same buffers.
+    pub fn prepare_mailbox_install<C: FnMut() -> bool>(
+        self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedTickMailboxEvent> {
+        ctx.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(
+                2,
+                add(size_of::<DomainEvent>(), size_of::<MemoryReservation>())? as u64,
+            )?;
+            if !self.fee.uses_budget(ctx.memory_budget()) {
+                return Err(ControlPageError::Invalid("tick mailbox transfer pool"));
+            }
+            Ok(PreparedTickMailboxEvent {
+                event: self,
+                memory: ctx.memory_budget().clone(),
+            })
+        })
+    }
+
+    fn install_mailbox_value(
+        self,
+        events: &mut std::collections::VecDeque<DomainEvent>,
+        graph_fees: &mut Vec<MemoryReservation>,
+    ) {
         let Self { mut value, fee } = self;
         graph_fees.push(fee);
         events.push_back(value.take().expect("owned tick domain event"));
-        Ok(())
     }
+}
+
+/// An admitted event move without a control-context or cancellation dependency.
+pub struct PreparedTickMailboxEvent {
+    event: OwnedTickDomainEvent,
+    memory: MemoryBudget,
+}
+
+impl PreparedTickMailboxEvent {
+    pub fn install(
+        self,
+        events: &mut std::collections::VecDeque<DomainEvent>,
+        graph_fees: &mut Vec<MemoryReservation>,
+        event_backing: &MemoryReservation,
+        ledger_backing: &MemoryReservation,
+    ) {
+        validate_mailbox_destination(
+            &self.event,
+            events,
+            graph_fees,
+            event_backing,
+            ledger_backing,
+            &self.memory,
+        )
+        .expect("previously admitted mailbox storage");
+        self.event.install_mailbox_value(events, graph_fees);
+    }
+}
+
+fn validate_mailbox_destination(
+    event: &OwnedTickDomainEvent,
+    events: &std::collections::VecDeque<DomainEvent>,
+    graph_fees: &Vec<MemoryReservation>,
+    event_backing: &MemoryReservation,
+    ledger_backing: &MemoryReservation,
+    memory: &MemoryBudget,
+) -> Result<()> {
+    if events.len() == events.capacity() || graph_fees.len() == graph_fees.capacity() {
+        return Err(ControlPageError::Invalid("tick mailbox transfer capacity"));
+    }
+    if std::ptr::eq(event_backing, ledger_backing)
+        || !event.fee.uses_budget(memory)
+        || !event_backing.uses_budget(memory)
+        || !ledger_backing.uses_budget(memory)
+    {
+        return Err(ControlPageError::Invalid(
+            "tick mailbox transfer pool or backing identity",
+        ));
+    }
+    let event_bytes = mul(events.capacity(), size_of::<DomainEvent>())?;
+    let ledger_bytes = mul(graph_fees.capacity(), size_of::<MemoryReservation>())?;
+    if event_backing.bytes() < event_bytes || ledger_backing.bytes() < ledger_bytes {
+        return Err(ControlPageError::Invalid("tick mailbox transfer backing"));
+    }
+    Ok(())
 }
 
 pub(super) fn reserve(

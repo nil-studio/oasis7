@@ -18,12 +18,17 @@ pub fn parse_charter(raw: &str) -> Result<OrganizationContinuityCharterV1, World
     Ok(parsed)
 }
 
-pub fn validate_charter_authorities(
-    state: &WorldState,
+pub(super) fn validate_charter_role_shape(
     alliance: &crate::AllianceState,
     charter: &OrganizationContinuityCharterV1,
-) -> Result<(), WorldError> {
-    let members = alliance.members.iter().cloned().collect::<BTreeSet<_>>();
+    mut actor_present: impl FnMut(&str) -> crate::world_rules::availability_work::Result<bool>,
+) -> crate::world_rules::availability_work::Result<()> {
+    let members = alliance
+        .members
+        .iter()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    let invalid_shape = || invalid("organization_charter_authority_or_residual_rule_invalid");
     if alliance.members.is_empty()
         || members.len() != alliance.members.len()
         || charter.appointment_authorities.is_empty()
@@ -32,25 +37,26 @@ pub fn validate_charter_authorities(
         || charter
             .appointment_authorities
             .iter()
-            .any(|id| !members.contains(id))
-        || charter
-            .remedy_adjudicators
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .designated_successors
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .neutral_maintainers
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .residual_share_bps
-            .keys()
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            != members
+            .any(|id| !members.contains(id.as_str()))
+    {
+        return Err(invalid_shape().into());
+    }
+    for id in charter
+        .remedy_adjudicators
+        .iter()
+        .chain(&charter.designated_successors)
+        .chain(&charter.neutral_maintainers)
+    {
+        if !actor_present(id)? {
+            return Err(invalid_shape().into());
+        }
+    }
+    if charter
+        .residual_share_bps
+        .keys()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>()
+        != members
         || charter
             .residual_share_bps
             .values()
@@ -59,11 +65,8 @@ pub fn validate_charter_authorities(
             .sum::<u32>()
             != 10_000
     {
-        return Err(invalid(
-            "organization_charter_authority_or_residual_rule_invalid",
-        ));
+        return Err(invalid_shape().into());
     }
-    let _ = charter_controller_bindings(state, alliance, charter)?;
     Ok(())
 }
 
@@ -86,28 +89,6 @@ pub fn controller_binding_for(
         player_id: owner.player_id,
         source_id: owner.source_id,
         generation: owner.generation,
-    })
-}
-
-/// Returns false when any current member cannot be resolved or shares the
-/// counterparty's player or root controller. Membership is read from the live
-/// alliance, so joining after source registration invalidates externality.
-pub fn counterparty_is_external_to_current_members(
-    state: &WorldState,
-    organization_id: &str,
-    counterparty_agent_id: &str,
-) -> bool {
-    let Some(alliance) = state.alliances.get(organization_id) else {
-        return false;
-    };
-    let Ok(counterparty) = controller_binding_for(state, counterparty_agent_id) else {
-        return false;
-    };
-    alliance.members.iter().all(|member| {
-        controller_binding_for(state, member).is_ok_and(|binding| {
-            binding.player_id != counterparty.player_id
-                && binding.root_agent_id != counterparty.root_agent_id
-        })
     })
 }
 
@@ -168,27 +149,16 @@ pub fn member_controller_binding_matches(
         })
 }
 
-pub fn charter_controller_bindings(
-    state: &WorldState,
-    alliance: &crate::AllianceState,
-    charter: &OrganizationContinuityCharterV1,
-) -> Result<BTreeMap<String, OrganizationControllerBindingV1>, WorldError> {
-    let mut ids = BTreeSet::from([alliance.formed_by_agent_id.clone()]);
-    ids.extend(alliance.members.iter().cloned());
-    ids.extend(charter.designated_successors.iter().cloned());
-    ids.extend(charter.neutral_maintainers.iter().cloned());
-    ids.extend(charter.appointment_authorities.iter().cloned());
-    ids.extend(charter.remedy_adjudicators.iter().cloned());
-    ids.extend(charter.residual_share_bps.keys().cloned());
-    ids.into_iter()
-        .map(|id| Ok((id.clone(), controller_binding_for(state, &id)?)))
-        .collect()
-}
-
 pub fn economic_contract_terms_hash(
     contract: &crate::EconomicContractState,
 ) -> Result<String, WorldError> {
-    crate::util::hash_json(&(
+    crate::util::hash_json(&economic_contract_terms_preimage(contract))
+}
+
+pub(super) fn economic_contract_terms_preimage(
+    contract: &crate::EconomicContractState,
+) -> impl Serialize + '_ {
+    (
         "oasis7.organization-continuity.atomic-exchange-terms.v1",
         &contract.contract_id,
         &contract.creator_agent_id,
@@ -199,19 +169,29 @@ pub fn economic_contract_terms_hash(
         contract.reputation_stake,
         contract.expires_at,
         &contract.description,
-    ))
+    )
 }
 
 pub fn activity_catalog_root(
     registration: &OrganizationRegistrationV1,
 ) -> Result<String, WorldError> {
-    crate::util::hash_json(&(
+    crate::util::hash_json(&activity_catalog_preimage(
+        registration,
+        &registration.activity_sources,
+    ))
+}
+
+pub(super) fn activity_catalog_preimage<'a>(
+    registration: &'a OrganizationRegistrationV1,
+    sources: &'a (impl Serialize + ?Sized),
+) -> impl Serialize + 'a {
+    (
         "oasis7.organization-continuity.activity-catalog.v1",
         &registration.organization_id,
         &registration.world_binding,
         &registration.registration_receipt,
-        &registration.activity_sources,
-    ))
+        sources,
+    )
 }
 
 fn ensure_unique_ids<'a>(ids: impl Iterator<Item = &'a str>) -> Result<(), WorldError> {
@@ -222,18 +202,6 @@ fn ensure_unique_ids<'a>(ids: impl Iterator<Item = &'a str>) -> Result<(), World
         }
     }
     Ok(())
-}
-
-pub fn require_continuity_governance(
-    state: &WorldState,
-    actor: &str,
-    proposal_key: &str,
-    command: &Command,
-) -> Result<(), WorldError> {
-    let outer = WorldRuleCommandV1::OrganizationContinuity {
-        command: command.clone(),
-    };
-    require_governance(state, actor, proposal_key, &outer)
 }
 
 /// Every availability channel and interval is independently bound by this preimage.
@@ -350,35 +318,7 @@ pub fn manifest_commitment_root(
     crate::util::hash_json(&immutable)
 }
 
-pub fn require_current_manifest(
-    state: &WorldState,
-    registration: &OrganizationRegistrationV1,
-) -> Result<(), WorldError> {
-    let root = manifest_root_for_organization(state, registration)?;
-    if root != registration.manifest_root {
-        return Err(invalid("organization_manifest_drift"));
-    }
-    Ok(())
-}
-
-pub fn ensure_case_manifest_fresh(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    case: &OrganizationContinuityCaseV1,
-) -> Result<(), WorldError> {
-    let registration = continuity
-        .registrations
-        .get(&case.organization_id)
-        .ok_or_else(|| invalid("organization_registration_missing"))?;
-    require_current_manifest(state, registration)?;
-    if registration.manifest_root != case.manifest_root
-        || registration.manifest_asset_refs != case.manifest_asset_refs
-    {
-        return Err(invalid("organization_case_manifest_drift"));
-    }
-    Ok(())
-}
-
+#[cfg(test)]
 pub fn new_case(
     case_id: &str,
     organization_id: &str,
@@ -388,17 +328,43 @@ pub fn new_case(
     now: u64,
     clock: u64,
 ) -> Result<OrganizationContinuityCaseV1, WorldError> {
-    Ok(OrganizationContinuityCaseV1 {
+    Ok(new_case_with_manifest(
+        case_id,
+        organization_id,
+        &registration.registration_receipt,
+        deposit::ManifestView {
+            root: &registration.manifest_root,
+            refs: &registration.manifest_asset_refs,
+        },
+        origin,
+        trigger_activity_receipt,
+        now,
+        clock,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn new_case_with_manifest(
+    case_id: &str,
+    organization_id: &str,
+    registration_receipt: &str,
+    manifest: deposit::ManifestView<'_>,
+    origin: OrganizationCaseOriginV1,
+    trigger_activity_receipt: Option<String>,
+    now: u64,
+    clock: u64,
+) -> OrganizationContinuityCaseV1 {
+    OrganizationContinuityCaseV1 {
         case_id: case_id.to_owned(),
         organization_id: organization_id.to_owned(),
-        registration_receipt: registration.registration_receipt.clone(),
+        registration_receipt: registration_receipt.to_owned(),
         policy_version: ORGANIZATION_CONTINUITY_POLICY_VERSION_V1,
         origin,
         revision: 1,
         phase: OrganizationContinuityPhaseV1::AwaitingNotice,
         disposition_stage: OrganizationDispositionStageV1::None,
-        manifest_root: registration.manifest_root.clone(),
-        manifest_asset_refs: registration.manifest_asset_refs.clone(),
+        manifest_root: manifest.root.to_owned(),
+        manifest_asset_refs: manifest.refs.clone(),
         recipients: BTreeSet::new(),
         trigger_activity_receipt,
         opened_at_world_tick: now,
@@ -417,75 +383,7 @@ pub fn new_case(
         handoff_scope_refs: BTreeSet::new(),
         handoff_expires_at_clock: None,
         stage_receipts: vec![case_id.to_owned()],
-    })
-}
-
-pub fn checked_v1_case(
-    state: &OrganizationContinuityStateV1,
-    case_id: &str,
-    expected_revision: u64,
-) -> Result<OrganizationContinuityCaseV1, WorldError> {
-    let case = state
-        .cases
-        .get(case_id)
-        .ok_or_else(|| invalid("organization_continuity_case_missing"))?;
-    if case.revision != expected_revision
-        || matches!(
-            case.phase,
-            OrganizationContinuityPhaseV1::Resolved | OrganizationContinuityPhaseV1::Cancelled
-        )
-    {
-        return Err(invalid("organization_continuity_case_stale_or_terminal"));
     }
-    Ok(case.clone())
-}
-
-pub fn checked_v1_case_for_remedy_resolution(
-    state: &OrganizationContinuityStateV1,
-    case_id: &str,
-    expected_revision: u64,
-) -> Result<OrganizationContinuityCaseV1, WorldError> {
-    let case = state
-        .cases
-        .get(case_id)
-        .ok_or_else(|| invalid("organization_continuity_case_missing"))?;
-    if case.revision != expected_revision || case.phase == OrganizationContinuityPhaseV1::Resolved {
-        return Err(invalid("organization_continuity_case_stale_or_terminal"));
-    }
-    Ok(case.clone())
-}
-
-pub fn ensure_no_open_v1_case(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-) -> Result<(), WorldError> {
-    if continuity.cases.values().any(|case| {
-        case.organization_id == organization_id
-            && !matches!(
-                case.phase,
-                OrganizationContinuityPhaseV1::Resolved | OrganizationContinuityPhaseV1::Cancelled
-            )
-    }) {
-        return Err(invalid("organization_continuity_case_already_open"));
-    }
-    Ok(())
-}
-
-pub fn latest_activity(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-) -> Option<OrganizationActivityReceiptV1> {
-    let complete_through = continuity
-        .registrations
-        .get(organization_id)?
-        .activity_evidence_complete_through_world_tick;
-    continuity
-        .activity_receipts
-        .get(organization_id)?
-        .values()
-        .filter(|activity| activity.world_tick <= complete_through)
-        .max_by_key(|activity| (activity.world_tick, activity.source_ref.clone()))
-        .cloned()
 }
 
 pub fn activity_clock(
@@ -549,21 +447,27 @@ pub fn expected_recipients(
     Ok(recipients)
 }
 
+pub(super) const NOTICE_ALLOWED_ACTIONS: &[&str] =
+    &["submit_successor", "submit_reclaim", "submit_appeal"];
+pub(super) const NOTICE_RESTRICTED_ACTIONS: &[&str] = &[
+    "new_long_term_obligation",
+    "asset_sale_or_encumbrance",
+    "residual_distribution",
+    "scope_expansion",
+];
+
 pub fn default_notice_allowed_actions() -> BTreeSet<String> {
-    BTreeSet::from([
-        "submit_successor".into(),
-        "submit_reclaim".into(),
-        "submit_appeal".into(),
-    ])
+    NOTICE_ALLOWED_ACTIONS
+        .iter()
+        .map(|action| (*action).to_owned())
+        .collect()
 }
 
 pub fn default_notice_restricted_actions() -> BTreeSet<String> {
-    BTreeSet::from([
-        "new_long_term_obligation".into(),
-        "asset_sale_or_encumbrance".into(),
-        "residual_distribution".into(),
-        "scope_expansion".into(),
-    ])
+    NOTICE_RESTRICTED_ACTIONS
+        .iter()
+        .map(|action| (*action).to_owned())
+        .collect()
 }
 
 pub fn command_kind(command: &Command) -> &'static str {
@@ -577,522 +481,6 @@ pub fn command_kind(command: &Command) -> &'static str {
 
 pub fn short_id(value: &str) -> String {
     crate::util::sha256_hex(value.as_bytes())[..16].to_owned()
-}
-
-pub fn actor_is_organization_holder(
-    state: &WorldState,
-    rules: &WorldRulesStateV1,
-    organization_id: &str,
-    actor: &str,
-) -> bool {
-    let Some(registration) = rules
-        .organization_continuity
-        .registrations
-        .get(organization_id)
-    else {
-        return false;
-    };
-    if actor == registration.founder_id {
-        return controller_binding_matches(state, registration, actor)
-            && state
-                .alliances
-                .get(organization_id)
-                .is_some_and(|alliance| alliance.members.iter().any(|member| member == actor));
-    }
-    member_controller_binding_matches(state, &rules.organization_continuity, registration, actor)
-}
-
-pub fn known_evidence_reference(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    case: &OrganizationContinuityCaseV1,
-    reference: &str,
-) -> bool {
-    reference == case.case_id
-        || reference == case.registration_receipt
-        || reference == case.manifest_root
-        || case.stage_receipts.iter().any(|item| item == reference)
-        || continuity
-            .assets
-            .get(reference)
-            .is_some_and(|asset| case.manifest_asset_refs.contains(&asset.asset_ref))
-        || continuity
-            .activity_receipts
-            .get(&case.organization_id)
-            .is_some_and(|items| items.contains_key(reference))
-        || state.world_rules.as_ref().is_some_and(|rules| {
-            rules
-                .requests
-                .values()
-                .any(|receipt| receipt.request_id == reference || receipt.result_id == reference)
-        })
-}
-
-/// An adjudicator must be independent from the durable effect under review.
-/// Evidence labels alone do not prove who executed or benefited from an
-/// effect, so only recognized committed world-rule receipts can be adjudicated.
-pub fn ensure_remedy_adjudicator_independent(
-    state: &WorldState,
-    rules: &WorldRulesStateV1,
-    continuity: &OrganizationContinuityStateV1,
-    case: &OrganizationContinuityCaseV1,
-    remedy: &OrganizationRemedyRequestV1,
-    adjudicator_id: &str,
-) -> Result<(), WorldError> {
-    let mut matching_receipts = rules.requests.iter().filter(|(key, receipt)| {
-        key.as_str() == remedy.fact_ref
-            || receipt.request_id == remedy.fact_ref
-            || receipt.result_id == remedy.fact_ref
-    });
-    let Some((_, receipt)) = matching_receipts.next() else {
-        return Err(invalid("organization_remedy_review_blocked"));
-    };
-    if matching_receipts.next().is_some() {
-        return Err(invalid("organization_remedy_review_blocked"));
-    }
-
-    let mut disputed_parties =
-        BTreeSet::from([receipt.actor_id.clone(), remedy.requester_id.clone()]);
-    if let Some(candidate_id) = &case.handoff_candidate_id {
-        disputed_parties.insert(candidate_id.clone());
-    }
-
-    match &receipt.command {
-        WorldRuleCommandV1::OrganizationContinuity {
-            command:
-                Command::CommitHandoff {
-                    case_id,
-                    candidate_id,
-                    ..
-                },
-        } if case_id == &case.case_id => {
-            disputed_parties.insert(candidate_id.clone());
-        }
-        WorldRuleCommandV1::OrganizationContinuity {
-            command:
-                Command::SettleEstateAsset {
-                    case_id,
-                    asset_ref,
-                    allocations,
-                    ..
-                },
-        } if case_id == &case.case_id => {
-            if !case.manifest_asset_refs.contains(asset_ref) {
-                return Err(invalid("organization_remedy_review_blocked"));
-            }
-            disputed_parties.extend(allocations.keys().cloned());
-            if let Some(asset) = continuity.assets.get(asset_ref) {
-                disputed_parties.insert(asset.contributor_id.clone());
-            }
-        }
-        WorldRuleCommandV1::OrganizationContinuity {
-            command: Command::AdvanceDisposition { case_id, .. },
-        } if case_id == &case.case_id => {
-            disputed_parties.extend(case.recipients.iter().cloned());
-            disputed_parties.extend(case.candidates.keys().cloned());
-            disputed_parties.extend(
-                continuity
-                    .assets
-                    .values()
-                    .filter(|asset| case.manifest_asset_refs.contains(&asset.asset_ref))
-                    .map(|asset| asset.contributor_id.clone()),
-            );
-        }
-        WorldRuleCommandV1::OrganizationContinuity {
-            command:
-                Command::PublishNotice {
-                    case_id,
-                    recipient_ids,
-                    ..
-                },
-        } if case_id == &case.case_id => disputed_parties.extend(recipient_ids.iter().cloned()),
-        WorldRuleCommandV1::OrganizationContinuity {
-            command:
-                Command::SubmitSuccessor {
-                    case_id,
-                    candidate_id,
-                    ..
-                },
-        } if case_id == &case.case_id => {
-            disputed_parties.insert(candidate_id.clone());
-        }
-        WorldRuleCommandV1::OrganizationContinuity {
-            command:
-                Command::ResolveRemedy {
-                    case_id,
-                    request_id,
-                    ..
-                },
-        } if case_id == &case.case_id => {
-            let prior = case
-                .remedies
-                .get(request_id)
-                .ok_or_else(|| invalid("organization_remedy_review_blocked"))?;
-            disputed_parties.insert(prior.requester_id.clone());
-        }
-        _ => return Err(invalid("organization_remedy_review_blocked")),
-    }
-
-    if disputed_parties.is_empty() || disputed_parties.contains(adjudicator_id) {
-        return Err(invalid("organization_remedy_review_blocked"));
-    }
-    let adjudicator_owner = state
-        .resolved_agent_owner(adjudicator_id)
-        .ok_or_else(|| invalid("organization_remedy_review_blocked"))?;
-    for party in disputed_parties {
-        let party_owner = state
-            .resolved_agent_owner(&party)
-            .ok_or_else(|| invalid("organization_remedy_review_blocked"))?;
-        if party_owner.primary_agent_id == adjudicator_owner.primary_agent_id
-            || party_owner.player_id == adjudicator_owner.player_id
-        {
-            return Err(invalid("organization_remedy_review_blocked"));
-        }
-    }
-    Ok(())
-}
-
-pub fn remedy_requester_has_interest(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    case: &OrganizationContinuityCaseV1,
-    actor: &str,
-    kind: RemedyKind,
-) -> bool {
-    if !state.agents.contains_key(actor) {
-        return false;
-    }
-    match kind {
-        RemedyKind::Reclaim => state
-            .alliances
-            .get(&case.organization_id)
-            .is_some_and(|alliance| alliance.formed_by_agent_id == actor),
-        RemedyKind::Appeal => {
-            state
-                .alliances
-                .get(&case.organization_id)
-                .is_some_and(|alliance| alliance.members.iter().any(|member| member == actor))
-                || continuity.assets.values().any(|asset| {
-                    asset.organization_id == case.organization_id && asset.contributor_id == actor
-                })
-        }
-    }
-}
-
-pub fn has_pending_remedy(
-    case: &OrganizationContinuityCaseV1,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    case.remedies.values().any(|remedy| {
-        remedy.outcome.is_none()
-            && (remedy
-                .scope_refs
-                .contains(&format!("case:{}", case.case_id))
-                || !remedy.scope_refs.is_disjoint(scope_refs))
-    })
-}
-
-pub fn scope_quarantined(
-    case: &OrganizationContinuityCaseV1,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    case.quarantined_scope_refs
-        .contains(&format!("case:{}", case.case_id))
-        || !case.quarantined_scope_refs.is_disjoint(scope_refs)
-}
-
-pub fn has_pending_remedy_in_organization(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    continuity.cases.values().any(|case| {
-        case.organization_id == organization_id
-            && case.remedies.values().any(|remedy| {
-                if remedy.outcome.is_some() {
-                    return false;
-                }
-                if !remedy.scope_refs.is_disjoint(scope_refs) {
-                    return true;
-                }
-                remedy
-                    .scope_refs
-                    .contains(&format!("case:{}", case.case_id))
-                    && !case.manifest_asset_refs.is_disjoint(scope_refs)
-            })
-    })
-}
-
-pub fn scope_quarantined_in_organization(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    continuity.cases.values().any(|case| {
-        case.organization_id == organization_id
-            && (case
-                .quarantined_scope_refs
-                .iter()
-                .any(|scope| scope_refs.contains(scope))
-                || case
-                    .quarantined_scope_refs
-                    .contains(&format!("case:{}", case.case_id))
-                    && !case.manifest_asset_refs.is_disjoint(scope_refs))
-    })
-}
-
-pub fn conflicted_with_case(
-    case: &OrganizationContinuityCaseV1,
-    candidate_id: &str,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    case.remedies.values().any(|remedy| {
-        remedy.outcome.is_none()
-            && remedy.requester_id == candidate_id
-            && !remedy.scope_refs.is_disjoint(scope_refs)
-    })
-}
-
-pub fn eligible_delivery_receipts(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-    candidate_id: &str,
-    clock: u64,
-) -> BTreeSet<String> {
-    let Some(rules) = &state.world_rules else {
-        return BTreeSet::new();
-    };
-    rules
-        .agent_orders
-        .values()
-        .filter_map(|order| {
-            let delivered_world_tick = order.delivered_at?;
-            let delivered_clock =
-                activity_clock(continuity, organization_id, delivered_world_tick)?;
-            (order.owner_id == candidate_id
-                && order.phase == crate::world_rules::AgentIndustrialPhaseV1::Delivered
-                && continuity
-                    .registrations
-                    .get(organization_id)
-                    .is_some_and(|registration| {
-                        order.quote.world_binding.as_deref()
-                            == Some(registration.world_binding.as_str())
-                    })
-                && delivered_clock <= clock
-                && clock.saturating_sub(delivered_clock)
-                    <= 120 * ORGANIZATION_CONTINUITY_PERIOD_TICKS_V1)
-                .then(|| order.order_id.clone())
-        })
-        .collect()
-}
-
-pub fn candidate_still_qualified(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    registration: &OrganizationRegistrationV1,
-    case: &OrganizationContinuityCaseV1,
-    candidate: &OrganizationSuccessorCandidateV1,
-    clock: u64,
-) -> bool {
-    let organization_id = &case.organization_id;
-    let actual = eligible_delivery_receipts(
-        state,
-        continuity,
-        organization_id,
-        &candidate.candidate_id,
-        clock,
-    );
-    let control_unchanged = state
-        .resolved_agent_owner(&candidate.candidate_id)
-        .is_some_and(|owner| {
-            !candidate.controller_root_id.is_empty()
-                && !candidate.controller_player_id.is_empty()
-                && !candidate.controller_source_id.is_empty()
-                && owner.primary_agent_id == candidate.controller_root_id
-                && owner.player_id == candidate.controller_player_id
-                && owner.source_id == candidate.controller_source_id
-                && owner.generation == candidate.controller_generation
-        });
-    candidate.qualification_receipts.len() >= 2
-        && control_unchanged
-        && candidate.qualification_receipts.is_subset(&actual)
-        && state.agents.contains_key(&candidate.candidate_id)
-        && !state
-            .gameplay_policy
-            .blocked_agents
-            .contains(&candidate.candidate_id)
-        && (((registration
-            .designated_successors
-            .contains(&candidate.candidate_id)
-            || registration
-                .neutral_maintainers
-                .contains(&candidate.candidate_id))
-            && controller_binding_matches(state, registration, &candidate.candidate_id))
-            || member_qualified_at_notice(state, continuity, case, &candidate.candidate_id))
-}
-
-pub fn next_eligible_candidate(
-    registration: &OrganizationRegistrationV1,
-    case: &OrganizationContinuityCaseV1,
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    clock: u64,
-) -> Option<String> {
-    let eligible = |id: &str| {
-        case.candidates.get(id).is_some_and(|candidate| {
-            candidate_still_qualified(state, continuity, registration, case, candidate, clock)
-                && candidate.budget_ref == MaterialLedgerId::agent(id).to_string()
-                && current_positive_materials(state, id)
-                    .is_ok_and(|materials| materials == candidate.budget_snapshot)
-                && !has_pending_remedy(case, &candidate.scope_refs)
-                && !has_pending_remedy_in_organization(
-                    continuity,
-                    &case.organization_id,
-                    &candidate.scope_refs,
-                )
-                && !scope_quarantined_in_organization(
-                    continuity,
-                    &case.organization_id,
-                    &candidate.scope_refs,
-                )
-                && !conflicted_with_case(case, id, &candidate.scope_refs)
-        })
-    };
-    registration
-        .designated_successors
-        .iter()
-        .find(|id| eligible(id))
-        .cloned()
-        .or_else(|| {
-            let notice_tick = case.notified_at_world_tick?;
-            case.candidates
-                .values()
-                .filter(|candidate| {
-                    !registration
-                        .designated_successors
-                        .contains(&candidate.candidate_id)
-                        && !registration
-                            .neutral_maintainers
-                            .contains(&candidate.candidate_id)
-                        && eligible(&candidate.candidate_id)
-                })
-                .filter_map(|candidate| {
-                    membership_start_at_notice(
-                        continuity,
-                        &case.organization_id,
-                        &candidate.candidate_id,
-                        notice_tick,
-                    )
-                    .map(|joined_at| {
-                        (
-                            joined_at,
-                            candidate.submission_order,
-                            candidate.candidate_id.clone(),
-                        )
-                    })
-                })
-                .min()
-                .map(|(_, _, candidate_id)| candidate_id)
-        })
-        .or_else(|| {
-            registration
-                .neutral_maintainers
-                .iter()
-                .find(|id| eligible(id))
-                .cloned()
-        })
-}
-
-pub fn member_qualified_at_notice(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    case: &OrganizationContinuityCaseV1,
-    candidate_id: &str,
-) -> bool {
-    let Some(alliance) = state.alliances.get(&case.organization_id) else {
-        return false;
-    };
-    let Some(registration) = continuity.registrations.get(&case.organization_id) else {
-        return false;
-    };
-    member_controller_binding_matches(state, continuity, registration, candidate_id)
-        && alliance.members.iter().any(|id| id == candidate_id)
-        && case
-            .notified_at_world_tick
-            .and_then(|notice_tick| {
-                membership_start_at_notice(
-                    continuity,
-                    &case.organization_id,
-                    candidate_id,
-                    notice_tick,
-                )
-                .map(|joined_at| (notice_tick, joined_at))
-            })
-            .is_some_and(|(notice_tick, joined_at)| {
-                let notice_clock = case.notified_at_clock.unwrap_or(0);
-                let joined_clock = continuity.continuity_clock_at(&case.organization_id, joined_at);
-                notice_tick >= joined_at
-                    && joined_clock <= notice_clock
-                    && notice_clock.saturating_sub(joined_clock) >= ORGANIZATION_CANDIDATE_TICKS_V1
-            })
-}
-
-fn membership_start_at_notice(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-    candidate_id: &str,
-    notice_tick: u64,
-) -> Option<u64> {
-    continuity
-        .membership_history
-        .get(organization_id)?
-        .get(candidate_id)?
-        .iter()
-        .filter(|(joined_at, left_at, _)| {
-            *joined_at <= notice_tick && left_at.is_none_or(|left| notice_tick < left)
-        })
-        .map(|(joined_at, _, _)| *joined_at)
-        .max()
-}
-
-pub fn current_positive_materials(
-    state: &WorldState,
-    candidate_id: &str,
-) -> Result<BTreeMap<String, i64>, WorldError> {
-    let ledger_id = MaterialLedgerId::agent(candidate_id);
-    Ok(state
-        .material_ledgers
-        .get(&ledger_id)
-        .ok_or_else(|| invalid("organization_successor_budget_missing"))?
-        .iter()
-        .filter(|(_, amount)| **amount > 0)
-        .map(|(material, amount)| (material.clone(), *amount))
-        .collect())
-}
-
-pub fn credit_material(
-    state: &WorldState,
-    ledgers: &mut BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>,
-    ledger_id: &MaterialLedgerId,
-    material: &str,
-    amount: i64,
-) -> Result<(), WorldError> {
-    if amount < 0 {
-        return Err(invalid("organization_negative_credit"));
-    }
-    let values = ledgers.entry(ledger_id.clone()).or_insert_with(|| {
-        state
-            .material_ledgers
-            .get(ledger_id)
-            .cloned()
-            .unwrap_or_default()
-    });
-    let balance = values.entry(material.to_owned()).or_default();
-    *balance = balance
-        .checked_add(amount)
-        .ok_or_else(|| invalid("organization_material_overflow"))?;
-    Ok(())
 }
 
 /// Resolve the organization addressed by an organization-level or case command.

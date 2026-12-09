@@ -183,6 +183,66 @@ pub fn auto_restricted_starter_claim_amount(
     liveops_pool_balance.min(total_upfront_amount.saturating_sub(eligible_without_auto))
 }
 
+#[derive(Debug)]
+pub(crate) enum AgentClaimFundingFailure {
+    UpfrontOverflow {
+        slot: u8,
+        activation: u64,
+        bond: u64,
+        upkeep: u64,
+    },
+    EligibleShort {
+        eligible: u64,
+        liquid: u64,
+        restricted: u64,
+        amount: u64,
+    },
+    LiquidShort {
+        slot: u8,
+        liquid: u64,
+        amount: u64,
+    },
+    UnsupportedSlot {
+        slot: u8,
+    },
+}
+
+impl std::fmt::Display for AgentClaimFundingFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UpfrontOverflow {
+                slot,
+                activation,
+                bond,
+                upkeep,
+            } => write!(
+                out,
+                "agent claim upfront overflow: slot={slot} activation={activation} bond={bond} upkeep={upkeep}"
+            ),
+            Self::EligibleShort {
+                eligible,
+                liquid,
+                restricted,
+                amount,
+            } => write!(
+                out,
+                "slot-1 eligible claim balance insufficient: eligible={eligible} liquid={liquid} restricted={restricted} amount={amount}"
+            ),
+            Self::LiquidShort {
+                slot,
+                liquid,
+                amount,
+            } => write!(
+                out,
+                "slot-{slot} liquid claim balance insufficient: liquid={liquid} amount={amount}"
+            ),
+            Self::UnsupportedSlot { slot } => {
+                write!(out, "unsupported agent claim slot index: {slot}")
+            }
+        }
+    }
+}
+
 pub fn split_agent_claim_upfront_funding(
     slot_index: u8,
     liquid_balance: u64,
@@ -191,16 +251,35 @@ pub fn split_agent_claim_upfront_funding(
     claim_bond_amount: u64,
     upkeep_per_epoch: u64,
 ) -> Result<AgentClaimUpfrontFundingBreakdown, String> {
+    checked_claim_upfront_funding(
+        slot_index,
+        liquid_balance,
+        restricted_balance,
+        activation_fee_amount,
+        claim_bond_amount,
+        upkeep_per_epoch,
+    )
+    .map_err(|failure| failure.to_string())
+}
+
+pub(crate) fn checked_claim_upfront_funding(
+    slot_index: u8,
+    liquid_balance: u64,
+    restricted_balance: u64,
+    activation_fee_amount: u64,
+    claim_bond_amount: u64,
+    upkeep_per_epoch: u64,
+) -> Result<AgentClaimUpfrontFundingBreakdown, AgentClaimFundingFailure> {
     let upfront_amount = activation_fee_amount
         .checked_add(claim_bond_amount)
         .and_then(|value| value.checked_add(upkeep_per_epoch))
-        .ok_or_else(|| {
-            format!(
-                "agent claim upfront overflow: slot={} activation={} bond={} upkeep={}",
-                slot_index, activation_fee_amount, claim_bond_amount, upkeep_per_epoch
-            )
+        .ok_or(AgentClaimFundingFailure::UpfrontOverflow {
+            slot: slot_index,
+            activation: activation_fee_amount,
+            bond: claim_bond_amount,
+            upkeep: upkeep_per_epoch,
         })?;
-    let upfront = split_agent_claim_spend(
+    let upfront = checked_claim_spend(
         slot_index,
         liquid_balance,
         restricted_balance,
@@ -226,6 +305,16 @@ pub fn split_agent_claim_spend(
     restricted_balance: u64,
     amount: u64,
 ) -> Result<AgentClaimFundingSplit, String> {
+    checked_claim_spend(slot_index, liquid_balance, restricted_balance, amount)
+        .map_err(|failure| failure.to_string())
+}
+
+pub(crate) fn checked_claim_spend(
+    slot_index: u8,
+    liquid_balance: u64,
+    restricted_balance: u64,
+    amount: u64,
+) -> Result<AgentClaimFundingSplit, AgentClaimFundingFailure> {
     if amount == 0 {
         return Ok(AgentClaimFundingSplit {
             restricted_amount: 0,
@@ -237,10 +326,12 @@ pub fn split_agent_claim_spend(
             let eligible =
                 agent_claim_eligible_balance(slot_index, liquid_balance, restricted_balance);
             if eligible < amount {
-                return Err(format!(
-                    "slot-1 eligible claim balance insufficient: eligible={} liquid={} restricted={} amount={}",
-                    eligible, liquid_balance, restricted_balance, amount
-                ));
+                return Err(AgentClaimFundingFailure::EligibleShort {
+                    eligible,
+                    liquid: liquid_balance,
+                    restricted: restricted_balance,
+                    amount,
+                });
             }
             let restricted_amount = restricted_balance.min(amount);
             Ok(AgentClaimFundingSplit {
@@ -250,17 +341,18 @@ pub fn split_agent_claim_spend(
         }
         2 | 3 => {
             if liquid_balance < amount {
-                return Err(format!(
-                    "slot-{} liquid claim balance insufficient: liquid={} amount={}",
-                    slot_index, liquid_balance, amount
-                ));
+                return Err(AgentClaimFundingFailure::LiquidShort {
+                    slot: slot_index,
+                    liquid: liquid_balance,
+                    amount,
+                });
             }
             Ok(AgentClaimFundingSplit {
                 restricted_amount: 0,
                 liquid_amount: amount,
             })
         }
-        _ => Err(format!("unsupported agent claim slot index: {slot_index}")),
+        _ => Err(AgentClaimFundingFailure::UnsupportedSlot { slot: slot_index }),
     }
 }
 
@@ -269,19 +361,51 @@ pub fn split_agent_claim_bond_refund(
     claim_bond_locked_liquid_amount: u64,
     consumed_bond_amount: u64,
 ) -> Result<AgentClaimFundingSplit, String> {
+    checked_claim_bond_refund(
+        claim_bond_locked_restricted_amount,
+        claim_bond_locked_liquid_amount,
+        consumed_bond_amount,
+    )
+    .map_err(|reason| reason.to_string())
+}
+
+#[derive(Debug)]
+pub(crate) enum ClaimBondRefundFailure {
+    ProvenanceOverflow { restricted: u64, liquid: u64 },
+    ConsumedExceedsLocked { consumed: u64, locked: u64 },
+}
+
+impl std::fmt::Display for ClaimBondRefundFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ProvenanceOverflow { restricted, liquid } => write!(
+                out,
+                "agent claim bond provenance overflow: restricted={restricted} liquid={liquid}"
+            ),
+            Self::ConsumedExceedsLocked { consumed, locked } => write!(
+                out,
+                "agent claim consumed bond exceeds locked amount: consumed={consumed} locked={locked}"
+            ),
+        }
+    }
+}
+
+pub(crate) fn checked_claim_bond_refund(
+    claim_bond_locked_restricted_amount: u64,
+    claim_bond_locked_liquid_amount: u64,
+    consumed_bond_amount: u64,
+) -> Result<AgentClaimFundingSplit, ClaimBondRefundFailure> {
     let locked_bond_amount = claim_bond_locked_restricted_amount
         .checked_add(claim_bond_locked_liquid_amount)
-        .ok_or_else(|| {
-            format!(
-                "agent claim bond provenance overflow: restricted={} liquid={}",
-                claim_bond_locked_restricted_amount, claim_bond_locked_liquid_amount
-            )
+        .ok_or(ClaimBondRefundFailure::ProvenanceOverflow {
+            restricted: claim_bond_locked_restricted_amount,
+            liquid: claim_bond_locked_liquid_amount,
         })?;
     if consumed_bond_amount > locked_bond_amount {
-        return Err(format!(
-            "agent claim consumed bond exceeds locked amount: consumed={} locked={}",
-            consumed_bond_amount, locked_bond_amount
-        ));
+        return Err(ClaimBondRefundFailure::ConsumedExceedsLocked {
+            consumed: consumed_bond_amount,
+            locked: locked_bond_amount,
+        });
     }
     let restricted_consumed = claim_bond_locked_restricted_amount.min(consumed_bond_amount);
     let liquid_consumed = consumed_bond_amount.saturating_sub(restricted_consumed);

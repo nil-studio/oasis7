@@ -11,9 +11,9 @@ pub(in crate::world) fn industrial_registration_rejection(
 
 use super::super::capability_authorization::CapabilityInvocationContext;
 use super::super::{
-    Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EconomicContractStatus,
-    EpochSettlementReport, GovernanceEvent, GovernanceIdentityPenaltyRecord,
-    GovernanceIdentityProfileState, GovernanceProposalStatus, MainTokenConfig, MainTokenFeeKind,
+    Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EpochSettlementReport,
+    GovernanceEvent, GovernanceIdentityPenaltyRecord, GovernanceIdentityProfileState,
+    GovernanceProposalStatus, MainTokenConfig, MainTokenFeeKind,
     MainTokenGenesisAllocationBucketState, MainTokenGenesisAllocationPlan,
     MainTokenNodePointsBridgeDistribution, MaterialLedgerId, MaterialStack, NodeRewardMintRecord,
     NodeSettlement, ProposalId, ProposalStatus, RejectReason, TickConsensusRecord, WorldError,
@@ -24,14 +24,13 @@ use super::World;
 use super::body::{
     PreparedBodyAttributesUpdate, evaluate_expand_body_interface, validate_body_kernel_view,
 };
-use super::logistics::{
-    MATERIAL_TRANSFER_MAX_DISTANCE_KM, MATERIAL_TRANSFER_MAX_INFLIGHT,
-    material_transit_loss_bps_for_kind, material_transit_priority_for_kind, material_transit_ticks,
-};
+use super::logistics::{MATERIAL_TRANSFER_MAX_DISTANCE_KM, material_transit_loss_bps_for_kind};
 use crate::main_token::{
-    MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-    MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD, main_token_account_id_from_node_public_key,
-    validate_main_token_config_bounds,
+    MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
+    main_token_account_id_from_node_public_key, validate_main_token_config_bounds,
+};
+pub(in crate::world) use action_to_event_economy::product_validation_result::{
+    ProductReject, ProductResult,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;
@@ -41,7 +40,6 @@ const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
 const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
 const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
 const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
-const GOVERNANCE_MAX_VOTE_WEIGHT: u32 = 100;
 const WAR_MAX_INTENSITY: u32 = 10;
 const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
 const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
@@ -54,14 +52,7 @@ const GAMEPLAY_POLICY_MAX_TAX_BPS: u16 = 10_000;
 const GAMEPLAY_POLICY_MIN_CONTRACT_QUOTA: u16 = 1;
 const GAMEPLAY_POLICY_MAX_CONTRACT_QUOTA: u16 = 64;
 const GAMEPLAY_POLICY_UPDATE_MIN_GOVERNANCE_TOTAL_WEIGHT: u64 = 3;
-const ECONOMIC_CONTRACT_MAX_REPUTATION_STAKE: i64 = 10_000;
-const ECONOMIC_CONTRACT_SUCCESS_REPUTATION_AMOUNT_DIVISOR: i64 = 10;
-const ECONOMIC_CONTRACT_SUCCESS_REPUTATION_REWARD_CAP: i64 = 12;
-const ECONOMIC_CONTRACT_PAIR_COOLDOWN_TICKS: u64 = 5;
-const ECONOMIC_CONTRACT_REPUTATION_WINDOW_TICKS: u64 = 20;
-const ECONOMIC_CONTRACT_REPUTATION_WINDOW_CAP: i64 = 24;
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
-const STARTER_OC_CLAIM_AMOUNT: u64 = 100_000_000;
 
 mod action_to_event_core;
 pub(super) use action_to_event_core::{RegistrationPlan, registration_plan};
@@ -69,7 +60,7 @@ pub(super) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
-mod action_to_event_policy_contract_rejection;
+pub(in crate::world) mod action_to_event_policy_contract_rejection;
 mod core_policy_root;
 mod main_token;
 pub(super) mod prepared_governance_events;
@@ -127,18 +118,6 @@ impl World {
         let data = WAR_DECLARE_BASE_DATA_COST
             .saturating_add(intensity.saturating_mul(WAR_DECLARE_DATA_COST_PER_INTENSITY));
         (electricity, data)
-    }
-
-    fn economic_contract_success_reputation_reward(
-        settlement_amount: i64,
-        reputation_stake: i64,
-    ) -> i64 {
-        let amount_based_reward = settlement_amount
-            .saturating_div(ECONOMIC_CONTRACT_SUCCESS_REPUTATION_AMOUNT_DIVISOR)
-            .max(1);
-        amount_based_reward
-            .min(reputation_stake)
-            .min(ECONOMIC_CONTRACT_SUCCESS_REPUTATION_REWARD_CAP)
     }
 
     /// A context remains pending until its nonce and accepted receipt form a

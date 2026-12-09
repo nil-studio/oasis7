@@ -1,3 +1,7 @@
+use super::factory_build_start::{
+    FactoryBuildStart, FactoryBuildStartError, HotFactoryBuildSource, plan_factory_build_start,
+};
+use super::factory_service::{FactoryServiceChange, hot_service_plan};
 use super::*;
 
 fn refresh_progress_without_factory(
@@ -39,34 +43,7 @@ impl PreparedFactoryLifecycle {
         now: WorldTime,
     ) -> Result<Self, WorldError> {
         match event {
-            DomainEvent::FactoryBuildStarted {
-                job_id,
-                builder_agent_id,
-                site_id,
-                spec,
-                consume_ledger,
-                ready_at,
-                contract_version,
-                site_authority_revision,
-                site_location_id,
-                location_anchor_revision,
-                construction_power_obligation,
-            } => Self::prepare_started(
-                state,
-                event,
-                now,
-                *job_id,
-                builder_agent_id,
-                site_id,
-                spec,
-                consume_ledger,
-                *ready_at,
-                *contract_version,
-                *site_authority_revision,
-                site_location_id,
-                *location_anchor_revision,
-                construction_power_obligation,
-            ),
+            DomainEvent::FactoryBuildStarted { .. } => Self::prepare_started(state, event, now),
             DomainEvent::FactoryBuilt {
                 job_id,
                 builder_agent_id,
@@ -99,58 +76,8 @@ impl PreparedFactoryLifecycle {
                     recycle_receipt: None,
                 })
             }
-            DomainEvent::FactoryMaintained {
-                operator_agent_id,
-                factory_id,
-                consume_ledger,
-                consumed_parts,
-                durability_ppm,
-            } => Self::prepare_maintained(
-                state,
-                event,
-                now,
-                operator_agent_id,
-                factory_id,
-                consume_ledger,
-                *consumed_parts,
-                *durability_ppm,
-            ),
-            DomainEvent::FactoryRecycled {
-                operator_agent_id,
-                factory_id,
-                recycle_ledger,
-                recovered,
-                durability_ppm,
-            } => {
-                let receipt = FactoryRecycleReceiptV1 {
-                    operator_agent_id: operator_agent_id.clone(),
-                    factory_id: factory_id.clone(),
-                    recycle_ledger: recycle_ledger.clone(),
-                    recovered: recovered.clone(),
-                    durability_ppm: *durability_ppm,
-                };
-                if let Some(existing) = state.factory_recycle_receipts.get(factory_id)
-                    && existing != &receipt
-                {
-                    return Err(invalid(format!(
-                        "factory recycle conflicts with persisted receipt: factory_id={factory_id}"
-                    )));
-                }
-                Self::prepare_recycled(
-                    state,
-                    event,
-                    now,
-                    operator_agent_id,
-                    factory_id,
-                    recycle_ledger,
-                    recovered,
-                )
-                .map(|mut prepared| {
-                    if !state.retired_factory_ids.contains(factory_id) {
-                        prepared.recycle_receipt = Some((factory_id.clone(), receipt));
-                    }
-                    prepared
-                })
+            DomainEvent::FactoryMaintained { .. } | DomainEvent::FactoryRecycled { .. } => {
+                Self::prepare_service(state, event, now)
             }
             _ => Err(invalid(
                 "factory lifecycle preparation requires supported event",
@@ -158,276 +85,60 @@ impl PreparedFactoryLifecycle {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn prepare_started(
         state: &WorldState,
         event: &DomainEvent,
         now: WorldTime,
-        job_id: ActionId,
-        builder: &str,
-        site_id: &str,
-        spec: &FactoryModuleSpec,
-        ledger_id: &MaterialLedgerId,
-        ready_at: WorldTime,
-        contract_version: Option<u8>,
-        site_authority_revision: Option<u64>,
-        site_location_id: &Option<String>,
-        location_anchor_revision: Option<u64>,
-        construction_power_obligation: &Option<FactoryBuildPowerObligationV1>,
     ) -> Result<Self, WorldError> {
-        if state.pending_factory_builds.contains_key(&job_id)
-            || state.settled_factory_build_ids.contains(&job_id)
-        {
-            return Err(invalid(format!(
-                "factory build job already settled or pending: job_id={job_id}"
-            )));
-        }
-        if builder.trim().is_empty() || !state.agents.contains_key(builder) {
-            return Err(invalid(format!(
-                "factory build builder agent is missing or empty: builder_agent_id={builder}"
-            )));
-        }
-        if site_id.trim().is_empty() {
-            return Err(invalid("factory build site_id cannot be empty"));
-        }
-        if spec.factory_id.trim().is_empty() {
-            return Err(invalid("factory build factory_id cannot be empty"));
-        }
-        if ready_at <= now {
-            return Err(invalid(format!(
-                "factory build ready_at must be in the future: now={now} ready_at={ready_at}"
-            )));
-        }
-        if state.retired_factory_ids.contains(&spec.factory_id) {
-            return Err(invalid(format!(
-                "factory build started for retired identity: factory_id={}",
-                spec.factory_id
-            )));
-        }
-        if state.factories.contains_key(&spec.factory_id)
-            || state
-                .pending_factory_builds
-                .values()
-                .any(|job| job.spec.factory_id == spec.factory_id)
-        {
-            return Err(invalid(format!(
-                "factory build identity is already active: factory_id={}",
-                spec.factory_id
-            )));
-        }
-        let has_modern_facts = site_authority_revision.is_some()
-            || site_location_id.is_some()
-            || location_anchor_revision.is_some()
-            || construction_power_obligation.is_some();
-        let modern = match contract_version {
-            None if has_modern_facts => {
-                return Err(invalid(format!(
-                    "modern factory build event is missing its contract discriminator: factory_id={}",
-                    spec.factory_id
-                )));
-            }
-            None | Some(0) => false,
-            Some(FACTORY_BUILD_STARTED_MODERN_VERSION) => true,
-            Some(version) => {
-                return Err(invalid(format!(
-                    "unsupported factory build event contract version: {version}"
-                )));
-            }
-        };
-        if modern
-            && (site_authority_revision.is_none()
-                || site_location_id.is_none()
-                || location_anchor_revision.is_none()
-                || construction_power_obligation.is_none())
-        {
-            return Err(invalid(format!(
-                "modern factory build event is missing authority or construction facts: factory_id={}",
-                spec.factory_id
-            )));
-        }
-        if let Some(obligation) = construction_power_obligation {
-            let site_revision = site_authority_revision.ok_or_else(|| {
-                invalid("factory build power obligation requires site authority revision")
-            })?;
-            let site_location = site_location_id
-                .as_deref()
-                .ok_or_else(|| invalid("factory build power obligation requires site location"))?;
-            let site = state.factory_site_authorities.get(site_id).ok_or_else(|| {
-                invalid(format!(
-                    "factory build site authority missing: site_id={site_id}"
-                ))
-            })?;
-            let location = state.agent_location_authorities.get(builder).ok_or_else(|| invalid(format!("factory build builder location authority missing: builder_agent_id={builder}")))?;
-            let anchor_matches = location_anchor_revision.map_or(!modern, |revision| {
-                state
-                    .location_anchors
-                    .get(site_location)
-                    .is_some_and(|anchor| {
-                        anchor.location_id == site_location
-                            && anchor.authority_revision == revision
-                            && anchor.active
-                            && anchor.effective_at <= now
-                    })
-            });
-            if site.site_id != site_id
-                || location.agent_id != builder
-                || site_revision != site.authority_revision
-                || site_location != site.location_id
-                || !site.active
-                || !site.chunk_ready
-                || !location.active
-                || location.location_id != site.location_id
-                || location.effective_at > now
-                || !anchor_matches
-                || (site.owner_agent_id != builder
-                    && !site.authorized_agent_ids.iter().any(|id| id == builder))
-            {
-                return Err(invalid(format!(
-                    "factory build authority changed or is unavailable: site_id={site_id} builder_agent_id={builder}"
-                )));
-            }
-            if obligation.payer_agent_id != builder
-                || obligation.profile_key != spec.factory_id
-                || obligation.profile_revision == 0
-                || obligation.electricity_amount < 0
-                || obligation.mode != FactoryConstructionPowerMode::StartOnlySink
-            {
-                return Err(invalid(format!(
-                    "factory build power obligation is invalid: factory_id={} builder_agent_id={builder}",
-                    spec.factory_id
-                )));
-            }
-            if modern && obligation.material_ledger.as_ref() != Some(ledger_id) {
-                return Err(invalid(format!(
-                    "modern factory build construction ledger does not match consume ledger: factory_id={}",
-                    spec.factory_id
-                )));
-            }
-            if modern {
-                let profile = state
-                    .factory_profiles
-                    .get(&spec.factory_id)
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "modern factory build canonical profile missing: factory_id={}",
-                            spec.factory_id
-                        ))
-                    })?;
-                super::super::factory_authority::canonical_factory_profile_matches_spec(
-                    profile, spec,
-                )
-                .map_err(invalid)?;
-            }
-            let profile = state
-                .factory_construction_power_profiles
-                .get(&spec.factory_id)
-                .ok_or_else(|| {
-                    invalid(format!(
-                        "factory build construction power profile missing: factory_id={}",
-                        spec.factory_id
-                    ))
-                })?;
-            if !profile.active
-                || profile.authority_revision != obligation.profile_revision
-                || profile.factory_id != spec.factory_id
-                || profile.electricity_amount != obligation.electricity_amount
-                || profile.mode != obligation.mode
-            {
-                return Err(invalid(format!(
-                    "factory build construction power profile changed: factory_id={}",
-                    spec.factory_id
-                )));
-            }
-        }
-        let mut required = BTreeMap::<String, i64>::new();
-        for stack in &spec.build_cost {
-            if stack.kind.trim().is_empty() || stack.amount <= 0 {
-                return Err(invalid(format!(
-                    "factory build cost must be positive and named: {}={}",
-                    stack.kind, stack.amount
-                )));
-            }
-            let total = required.entry(stack.kind.clone()).or_default();
-            *total = total.checked_add(stack.amount).ok_or_else(|| {
-                invalid(format!(
-                    "factory build cost overflow: kind={} amount={}",
-                    stack.kind, stack.amount
-                ))
-            })?;
-        }
-        let (mut materials, world) = normalized_materials(state);
-        let world_id = MaterialLedgerId::world();
-        for (kind, amount) in &required {
-            let available = (if ledger_id == &world_id {
-                Some(&world)
-            } else {
-                state.material_ledgers.get(ledger_id)
-            })
-            .and_then(|ledger| ledger.get(kind))
-            .copied()
-            .unwrap_or(0);
-            if available < *amount {
-                return Err(invalid(format!(
-                    "factory build consume failed: insufficient material {kind}: requested={amount} available={available}"
-                )));
-            }
-        }
-        let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        if ledger_id != &world_id {
-            ledgers.insert(
-                ledger_id.clone(),
+        let input = FactoryBuildStart::from_event(event).expect("factory build start event");
+        let plan = plan_factory_build_start(state, input, now, &mut HotFactoryBuildSource(state))
+            .map_err(|error| match error {
+            FactoryBuildStartError::Source(never) => match never {},
+            FactoryBuildStartError::Capacity => invalid("factory build allocation capacity"),
+            FactoryBuildStartError::Rejected(reason) => invalid(reason.to_string()),
+        })?;
+        let world_id = MaterialLedgerId::World;
+        let mut ledgers =
+            BTreeMap::from([(world_id.clone(), normalized_world_materials(state).clone())]);
+        let balances = ledgers
+            .entry(plan.job.consume_ledger.clone())
+            .or_insert_with(|| {
                 state
                     .material_ledgers
-                    .get(ledger_id)
+                    .get(plan.job.consume_ledger)
                     .cloned()
-                    .unwrap_or_default(),
-            );
-        }
-        for stack in &spec.build_cost {
-            remove_material_balance_for_ledger(&mut ledgers, ledger_id, &stack.kind, stack.amount)
-                .map_err(|reason| invalid(format!("factory build consume failed: {reason}")))?;
-        }
-        if ledger_id == &world_id {
-            materials = ledgers.get(&world_id).cloned().unwrap_or_default();
+                    .unwrap_or_default()
+            });
+        for (kind, balance) in plan.material_updates() {
+            if balance == 0 {
+                balances.remove(kind);
+            } else {
+                balances.insert(kind.to_owned(), balance);
+            }
         }
         let mut agent = state
             .agents
-            .get(builder)
+            .get(input.builder)
             .cloned()
             .expect("validated builder");
-        if let Some(obligation) = construction_power_obligation {
+        if let Some(electricity) = plan.electricity {
             agent
                 .state
                 .resources
-                .remove(ResourceKind::Electricity, obligation.electricity_amount)
-                .map_err(|error| invalid(format!("factory build consume failed: {error:?}")))?;
+                .set(ResourceKind::Electricity, electricity)
+                .expect("planned resource balance");
         }
-        agent.last_active = now;
+        agent.last_active = plan.last_active;
         Ok(Self {
             event: event.clone(),
-            pending: Some((
-                job_id,
-                Some(FactoryBuildJobState {
-                    job_id,
-                    builder_agent_id: builder.into(),
-                    site_id: site_id.into(),
-                    spec: spec.clone(),
-                    consume_ledger: ledger_id.clone(),
-                    ready_at,
-                    contract_version: contract_version.unwrap_or_default(),
-                    site_authority_revision,
-                    site_location_id: site_location_id.clone(),
-                    location_anchor_revision,
-                    construction_power_obligation: construction_power_obligation.clone(),
-                }),
-            )),
+            pending: Some((input.job_id, Some(plan.job.build_job()))),
             factory: None,
             settled_id: None,
             retired_insert: None,
             pending_recipe_deletions: BTreeSet::new(),
+            materials: ledgers[&world_id].clone(),
             ledgers,
-            materials,
-            agent: Some((builder.into(), agent)),
+            agent: Some((input.builder.into(), agent)),
             progress: None,
             construction_receipt: None,
             recycle_receipt: None,
@@ -566,197 +277,96 @@ impl PreparedFactoryLifecycle {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn prepare_maintained(
+    fn prepare_service(
         state: &WorldState,
         event: &DomainEvent,
         now: WorldTime,
-        operator: &str,
-        factory_id: &str,
-        ledger_id: &MaterialLedgerId,
-        parts: i64,
-        durability: i64,
     ) -> Result<Self, WorldError> {
-        if state.retired_factory_ids.contains(factory_id) {
-            return Err(invalid(format!(
-                "factory maintenance targets retired identity: factory_id={factory_id}"
-            )));
-        }
-        let mut factory = state.factories.get(factory_id).cloned().ok_or_else(|| {
-            invalid(format!(
-                "factory maintenance targets unknown factory: factory_id={factory_id}"
-            ))
-        })?;
-        if factory.builder_agent_id != operator {
-            return Err(invalid(format!(
-                "factory maintenance operator mismatch: factory_id={factory_id} operator={operator} builder={} ",
-                factory.builder_agent_id
-            )));
-        }
-        if parts <= 0 {
-            return Err(invalid(format!(
-                "factory maintenance consumed_parts must be positive: factory_id={factory_id} consumed_parts={parts}"
-            )));
-        }
-        if !(0..=1_000_000).contains(&durability) {
-            return Err(invalid(format!(
-                "factory maintenance durability is out of range: factory_id={factory_id} durability_ppm={durability}"
-            )));
-        }
-        let (mut materials, world) = normalized_materials(state);
-        let world_id = MaterialLedgerId::world();
-        let available = (if ledger_id == &world_id {
-            Some(&world)
-        } else {
-            state.material_ledgers.get(ledger_id)
-        })
-        .and_then(|v| v.get("hardware_part"))
-        .copied()
-        .unwrap_or(0);
-        if available < parts {
-            return Err(invalid(format!(
-                "factory maintenance consume failed: insufficient material hardware_part: requested={parts} available={available}"
-            )));
-        }
-        let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        if ledger_id != &world_id {
-            ledgers.insert(
-                ledger_id.clone(),
+        let plan = hot_service_plan(state, event)?;
+        let world_id = MaterialLedgerId::World;
+        let mut ledgers =
+            BTreeMap::from([(world_id.clone(), normalized_world_materials(state).clone())]);
+        if let Some(ledger) = plan.ledger {
+            let balances = ledgers.entry(ledger.clone()).or_insert_with(|| {
                 state
                     .material_ledgers
-                    .get(ledger_id)
+                    .get(ledger)
                     .cloned()
-                    .unwrap_or_default(),
-            );
-        }
-        remove_material_balance_for_ledger(&mut ledgers, ledger_id, "hardware_part", parts)
-            .map_err(|reason| invalid(format!("factory maintenance consume failed: {reason}")))?;
-        if ledger_id == &world_id {
-            materials = ledgers[&world_id].clone();
-        }
-        factory.durability_ppm = durability;
-        let agent = state.agents.get(operator).cloned().map(|mut cell| {
-            cell.last_active = now;
-            (operator.to_string(), cell)
-        });
-        Ok(Self {
-            event: event.clone(),
-            pending: None,
-            factory: Some((factory_id.to_string(), Some(factory))),
-            settled_id: None,
-            retired_insert: None,
-            pending_recipe_deletions: BTreeSet::new(),
-            ledgers,
-            materials,
-            agent,
-            progress: None,
-            construction_receipt: None,
-            recycle_receipt: None,
-        })
-    }
-
-    fn prepare_recycled(
-        state: &WorldState,
-        event: &DomainEvent,
-        now: WorldTime,
-        operator: &str,
-        factory_id: &str,
-        ledger_id: &MaterialLedgerId,
-        recovered: &[MaterialStack],
-    ) -> Result<Self, WorldError> {
-        let (mut materials, world) = normalized_materials(state);
-        if state.retired_factory_ids.contains(factory_id) {
-            return Ok(Self {
-                event: event.clone(),
-                pending: None,
-                factory: None,
-                settled_id: None,
-                retired_insert: None,
-                pending_recipe_deletions: BTreeSet::new(),
-                ledgers: BTreeMap::from([(MaterialLedgerId::world(), world)]),
-                materials,
-                agent: state
-                    .agents
-                    .get(operator)
-                    .cloned()
-                    .map(|cell| (operator.to_string(), cell)),
-                progress: None,
-                construction_receipt: None,
-                recycle_receipt: None,
+                    .unwrap_or_default()
             });
+            for (kind, amount) in plan.material_updates() {
+                if amount == 0 {
+                    balances.remove(kind);
+                } else {
+                    balances.insert(kind.to_owned(), amount);
+                }
+            }
         }
-        let factory = state.factories.get(factory_id).ok_or_else(|| {
-            invalid(format!(
-                "factory recycle targets unknown factory: factory_id={factory_id}"
-            ))
-        })?;
-        if factory.builder_agent_id != operator {
-            return Err(invalid(format!(
-                "factory recycle operator mismatch: factory_id={factory_id} operator={operator} builder={} ",
-                factory.builder_agent_id
-            )));
-        }
-        if state
-            .pending_recipe_jobs
-            .values()
-            .any(|job| job.factory_id == factory_id)
-        {
-            return Err(invalid(format!(
-                "factory recycle targets factory with active recipe: factory_id={factory_id}"
-            )));
-        }
-        preflight_material_balance_additions(&state.material_ledgers, ledger_id, recovered)
-            .map_err(|reason| {
-                invalid(format!(
-                    "factory recycle material preflight failed: {reason}"
-                ))
-            })?;
-        let world_id = MaterialLedgerId::world();
-        let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        if ledger_id != &world_id {
-            ledgers.insert(
-                ledger_id.clone(),
-                state
-                    .material_ledgers
-                    .get(ledger_id)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-        }
-        for stack in recovered {
-            add_material_balance_for_ledger(&mut ledgers, ledger_id, &stack.kind, stack.amount)
-                .map_err(|reason| {
-                    invalid(format!("factory recycle material add failed: {reason}"))
-                })?;
-        }
-        if ledger_id == &world_id {
-            materials = ledgers[&world_id].clone();
-        }
-        let agent = state.agents.get(operator).cloned().map(|mut cell| {
-            cell.last_active = now;
-            (operator.to_string(), cell)
-        });
-        let mut progress = state.industry_progress.clone();
-        refresh_progress_without_factory(state, &mut progress, now, factory_id);
-        let pending_recipe_deletions = state
-            .pending_recipe_jobs
-            .iter()
-            .filter(|(_, job)| job.factory_id == factory_id)
-            .map(|(id, _)| *id)
-            .collect();
+        let mut retired_insert = None;
+        let mut recycle_receipt = None;
+        let mut progress = None;
+        let factory = match plan.change {
+            FactoryServiceChange::Maintenance { id, durability } => {
+                let mut factory = state.factories[id].clone();
+                factory.durability_ppm = durability;
+                Some((id.to_owned(), Some(factory)))
+            }
+            FactoryServiceChange::Retire { id } => {
+                retired_insert = Some(id.to_owned());
+                let mut next = state.industry_progress.clone();
+                refresh_progress_without_factory(state, &mut next, now, id);
+                progress = Some(next);
+                let DomainEvent::FactoryRecycled {
+                    operator_agent_id,
+                    factory_id,
+                    recycle_ledger,
+                    recovered,
+                    durability_ppm,
+                } = event
+                else {
+                    unreachable!("recycle event");
+                };
+                recycle_receipt = Some((
+                    id.to_owned(),
+                    FactoryRecycleReceiptV1 {
+                        operator_agent_id: operator_agent_id.clone(),
+                        factory_id: factory_id.clone(),
+                        recycle_ledger: recycle_ledger.clone(),
+                        recovered: recovered.clone(),
+                        durability_ppm: *durability_ppm,
+                    },
+                ));
+                Some((id.to_owned(), None))
+            }
+            FactoryServiceChange::AlreadyRetired => None,
+            FactoryServiceChange::Pause { .. } => unreachable!("factory service pause reducer"),
+        };
         Ok(Self {
             event: event.clone(),
             pending: None,
-            factory: Some((factory_id.to_string(), None)),
+            factory,
             settled_id: None,
-            retired_insert: Some(factory_id.to_string()),
-            pending_recipe_deletions,
+            retired_insert,
+            // The admitted recycle has already proved that no recipe references this key.
+            pending_recipe_deletions: BTreeSet::new(),
+            materials: ledgers[&world_id].clone(),
             ledgers,
-            materials,
-            agent,
-            progress: Some(progress),
+            agent: match event {
+                DomainEvent::FactoryRecycled {
+                    operator_agent_id, ..
+                } if matches!(plan.change, FactoryServiceChange::AlreadyRetired) => {
+                    // Preserve the existing projection carrier without updating activity.
+                    state
+                        .agents
+                        .get(operator_agent_id)
+                        .cloned()
+                        .map(|cell| (operator_agent_id.clone(), cell))
+                }
+                _ => plan.operator.and_then(|id| touched_agent(state, id, now)),
+            },
+            progress,
             construction_receipt: None,
-            recycle_receipt: None,
+            recycle_receipt,
         })
     }
 

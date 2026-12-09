@@ -121,73 +121,15 @@ impl PreparedWorldRule {
         use OrganizationDispositionPhaseV1 as D;
         use OrganizationProtectionPhaseV1 as P;
         match command {
-            WorldRuleCommandV1::DepositOrganizationEstate {
-                organization_id,
-                material,
-                amount,
-                held_in_trust,
-            } => {
-                let alliance = state
-                    .alliances
-                    .get(organization_id)
-                    .ok_or_else(|| invalid("organization_missing"))?;
-                if !self
-                    .rules
-                    .organization_continuity
-                    .registrations
-                    .contains_key(organization_id)
-                {
-                    return Err(invalid("organization_continuity_enable_required"));
-                }
-                if self.rules.organization_continuity.registrations[organization_id].world_binding
-                    != world_binding
-                {
-                    return Err(invalid("organization_world_binding_or_policy_changed"));
-                }
-                if !alliance.members.iter().any(|id| id == actor)
-                    || state.organization_risk_frozen(organization_id)
-                    || self.rules.organization_cases.values().any(|c| {
-                        c.organization_id == *organization_id
-                            && (c.phase != P::Resolved || c.disposition == D::Complete)
-                    })
-                {
-                    return Err(invalid("organization_frozen_or_not_member"));
-                }
-                if material.is_empty()
-                    || material.len() > 128
-                    || *amount <= 0
-                    || *amount > 1_000_000_000
-                {
-                    return Err(invalid("estate_deposit_invalid"));
-                }
-                self.debit(
+            WorldRuleCommandV1::DepositOrganizationEstate { .. } => {
+                organization_continuity::apply_hot_estate_deposit(
+                    self,
                     state,
-                    &MaterialLedgerId::agent(actor),
-                    &BTreeMap::from([(material.clone(), *amount)]),
-                )?;
-                self.rules.organization_estate.insert(
-                    key.into(),
-                    OrganizationEstateDepositV1 {
-                        id: key.into(),
-                        organization_id: organization_id.clone(),
-                        contributor_id: actor.into(),
-                        material: material.clone(),
-                        amount: *amount,
-                        held_in_trust: *held_in_trust,
-                        disposed: false,
-                        effect_receipt: None,
-                    },
-                );
-                self.rules.organization_continuity.accept_material_deposit(
-                    organization_id,
-                    key,
-                    key,
                     actor,
-                    material,
-                    *amount,
-                    *held_in_trust,
-                )?;
-                Ok(key.into())
+                    key,
+                    command,
+                    world_binding,
+                )
             }
             WorldRuleCommandV1::OpenOrganizationProtection { organization_id }
             | WorldRuleCommandV1::BeginOrganizationDissolution { organization_id } => {

@@ -756,7 +756,7 @@ def support_complete(commands, profiles, root=None, *, allow_required_json_tier=
         if '--doc' in args:
             doc_contracts = {
                 'oasis7_proto': (
-                    ['test', '-p', 'oasis7_proto', '--locked', '--doc'], 5),
+                    ['test', '-p', 'oasis7_proto', '--locked', '--doc'], 6),
             }
             package = args[args.index('-p') + 1]
             contract = doc_contracts.get(package)

@@ -12,6 +12,7 @@ pub use authority::verify_world_rule_authority;
 pub use ordinary_starter::*;
 
 pub mod industrial;
+pub mod industrial_claim_read;
 mod industrial_completion;
 pub mod industrial_work;
 pub mod industrial_work_admission;
@@ -263,16 +264,15 @@ impl PreparedWorldRule {
                 now,
                 world_binding.as_deref().unwrap_or(""),
             )?,
-            WorldRuleCommandV1::OrganizationContinuity { command } => next
-                .organization_continuity(
-                    state,
-                    actor_id,
-                    &key,
-                    command,
-                    now,
-                    world_binding.as_deref().unwrap_or(""),
-                    *action_id == 0,
-                )?,
+            WorldRuleCommandV1::OrganizationContinuity { .. } => next.organization_continuity(
+                state,
+                actor_id,
+                &key,
+                command,
+                now,
+                world_binding.as_deref().unwrap_or(""),
+                *action_id == 0,
+            )?,
             WorldRuleCommandV1::EmergencySupply { command } => {
                 if world_binding.is_none() || world_binding != &next.rules.emergency_supply.world_id
                 {
@@ -497,11 +497,19 @@ fn require_governance(
         .governance_proposals
         .get(proposal_key)
         .ok_or_else(|| invalid("governance_proposal_missing"))?;
+    require_governance_binding(p, actor, command)
+}
+
+fn require_governance_binding(
+    proposal: &crate::GovernanceProposalState,
+    actor: &str,
+    command: &WorldRuleCommandV1,
+) -> Result<(), WorldError> {
     let binding = oasis7_agent_api::world_action::world_rule_proposal_description(command)
         .map_err(|_| invalid("invalid_governance_binding"))?;
-    if p.proposer_agent_id != actor
-        || p.status != crate::GovernanceProposalStatus::Passed
-        || p.description != binding
+    if proposal.proposer_agent_id != actor
+        || proposal.status != crate::GovernanceProposalStatus::Passed
+        || proposal.description != binding
     {
         return Err(invalid("bound_governance_approval_required"));
     }

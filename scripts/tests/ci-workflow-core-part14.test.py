@@ -77,6 +77,7 @@ JOBS = FULL_JOBS | workflow_jobs(WORKFLOW)
 def workspace_support_image_matrix(job):
     pair = "matrix.execution == 'signer-context-image'" in job
     protocol = "matrix.execution == 'signer-protocol-image'" in job
+    split_seed = "matrix.execution == 'image-action-seed'" in job
     assert not protocol or pair
     container_job = job
     if pair:
@@ -90,9 +91,13 @@ def workspace_support_image_matrix(job):
         )
         assert pair_match
         container_job = job.replace(pair_match.group(0), '', 1)
+    image_cond_re = (
+        r"\(matrix\.execution == 'image' \|\| matrix\.execution == 'image-action-seed' \|\| matrix\.execution == 'image-rest'\)"
+        if split_seed else r"matrix\.execution == 'image'"
+    )
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
-        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
+        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?" + image_cond_re + r" && "
         r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
         container_job, re.M)
     if not container:
@@ -100,6 +105,13 @@ def workspace_support_image_matrix(job):
     expected_matrix = (
         "        execution: ${{ fromJSON(needs.select.outputs.workspace_support_host != 'false' "
         "&& '[\"host\",\"image\"]' || '[\"image\"]') }}\n")
+    if split_seed:
+        expected_matrix = expected_matrix.replace(
+            'fromJSON(',
+            "fromJSON(needs.select.outputs.workspace_support_split_action_seed == 'true' "
+            "&& (needs.select.outputs.workspace_support_host != 'false' "
+            "&& '[\"host\",\"image-action-seed\",\"image-rest\"]' || '[\"image-action-seed\",\"image-rest\"]') || ",
+        )
     if container[1]:
         expected_matrix = expected_matrix.replace(
             'fromJSON(', 'fromJSON(needs.select.outputs.workspace_support_signer_only == \'true\' '
@@ -128,7 +140,11 @@ def workspace_support_image_matrix(job):
         keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
     assert len(caches) == len(keys)
     for mode, key in keys.items():
-        matching = [step for step in caches if f"        if: matrix.execution == '{mode}'\n" in step]
+        expected_if = (
+            "        if: matrix.execution == 'image' || matrix.execution == 'image-action-seed' || matrix.execution == 'image-rest'\n"
+            if (mode == 'image' and split_seed) else f"        if: matrix.execution == '{mode}'\n"
+        )
+        matching = [step for step in caches if expected_if in step]
         assert len(matching) == 1
         allowed = key if isinstance(key, tuple) else (key,)
         assert any(f'          shared-key: {item}\n' in matching[0] for item in allowed)
@@ -649,6 +665,17 @@ def validate_trusted_feature_gate(workflow):
 
 
 class TrustedWorkspaceFeatureGateTests(unittest.TestCase):
+    def test_rust_cache_preparation_reads_the_trusted_policy_in_isolated_python(self):
+        for jobs in (workflow_jobs(WORKFLOW), FULL_JOBS):
+            for name in ('rust-baseline', 'rust-architecture'):
+                with self.subTest(job=name):
+                    job = jobs[name]
+                    trusted = 'git show "${POLICY_SHA}:scripts/ci-rust-cache-toolchains.py" |'
+                    self.assertIn('POLICY_SHA: ${{ needs.select.outputs.policy_sha }}', job)
+                    self.assertIn(trusted, job)
+                    self.assertIn('python3 -I - "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', job)
+                    self.assertLess(job.index(trusted), job.index('uses: Swatinem/rust-cache@'))
+
     def test_trusted_workspace_feature_gate_cannot_be_removed_or_bypassed(self):
         for filename in ('rust.yml', 'rust-full.yml'):
             with self.subTest(workflow=filename):

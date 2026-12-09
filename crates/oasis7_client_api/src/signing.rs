@@ -280,18 +280,26 @@ pub(super) fn build_transfer_signing_payload_borrowed(
 ) -> Result<Vec<u8>, ClientSigningError> {
     let account_id = normalize_required(account_id, "main token auth account_id")?;
     let public_key = normalize_public_key(signer_public_key_hex)?;
-    let envelope = MainTokenTransferSigningEnvelope {
-        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
-        operation: "transfer_main_token",
-        account_id: account_id.as_str(),
-        public_key: public_key.as_str(),
-        action: MainTokenTransferAction::TransferMainToken(transfer),
-    };
+    let envelope = transfer_signing_envelope(transfer, account_id.as_str(), public_key.as_str());
     serde_json::to_vec(&envelope).map_err(|err| {
         ClientSigningError::InvalidRequest(format!(
             "encode main token auth signing payload failed: {err}"
         ))
     })
+}
+
+pub(super) fn transfer_signing_envelope<'a>(
+    transfer: MainTokenTransferSigningData<'a>,
+    account_id: &'a str,
+    public_key: &'a str,
+) -> impl Serialize + 'a {
+    MainTokenTransferSigningEnvelope {
+        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
+        operation: "transfer_main_token",
+        account_id,
+        public_key,
+        action: MainTokenTransferAction::TransferMainToken(transfer),
+    }
 }
 
 pub fn build_transfer_signing_payload(
@@ -434,10 +442,28 @@ pub(super) fn verify_transfer_borrowed(
     transfer: MainTokenTransferSigningData<'_>,
     proof: &MainTokenActionAuthProof,
 ) -> Result<VerifiedMainTokenActionAuth, ClientSigningError> {
+    verify_transfer_borrowed_with_image(
+        transfer,
+        proof,
+        build_transfer_signing_payload_borrowed,
+        |_| Ok(()),
+    )
+}
+
+pub(super) fn verify_transfer_borrowed_with_image<'a, E, P: AsRef<[u8]>>(
+    transfer: MainTokenTransferSigningData<'a>,
+    proof: &MainTokenActionAuthProof,
+    image: impl FnOnce(MainTokenTransferSigningData<'a>, &str, &str) -> Result<P, E>,
+    before_curve: impl FnOnce(usize) -> Result<(), E>,
+) -> Result<VerifiedMainTokenActionAuth, E>
+where
+    E: From<ClientSigningError>,
+{
     if proof.scheme != MainTokenActionAuthScheme::Ed25519 {
         return Err(ClientSigningError::InvalidRequest(
             "main token transfer verification requires ed25519 proof".into(),
-        ));
+        )
+        .into());
     }
     let account_id = normalize_required(proof.account_id.as_str(), "main token auth account_id")?;
     let public_key = normalize_public_key(proof.public_key.as_deref().ok_or_else(|| {
@@ -447,13 +473,13 @@ pub(super) fn verify_transfer_borrowed(
         return Err(ClientSigningError::AccountMismatch(format!(
             "main token auth account_id does not match transfer from_account_id: expected={} actual={account_id}",
             transfer.from_account_id.trim()
-        )));
+        )).into());
     }
     let expected_account = format!("oc:pk:{public_key}");
     if account_id != expected_account {
         return Err(ClientSigningError::AccountMismatch(format!(
             "main token auth account_id does not match signer public key: expected={expected_account} actual={account_id}"
-        )));
+        )).into());
     }
     let signature = proof.signature.as_deref().ok_or_else(|| {
         ClientSigningError::InvalidRequest("main token auth signature is required".into())
@@ -474,13 +500,10 @@ pub(super) fn verify_transfer_borrowed(
             "parse main token auth public key failed: {err}"
         ))
     })?;
-    let payload = build_transfer_signing_payload_borrowed(
-        transfer,
-        account_id.as_str(),
-        public_key.as_str(),
-    )?;
+    let payload = image(transfer, account_id.as_str(), public_key.as_str())?;
+    before_curve(payload.as_ref().len())?;
     verifying_key
-        .verify(payload.as_slice(), &Signature::from_bytes(&signature_bytes))
+        .verify(payload.as_ref(), &Signature::from_bytes(&signature_bytes))
         .map_err(|err| {
             ClientSigningError::InvalidSignature(format!(
                 "verify main token auth signature failed: {err}"
@@ -508,24 +531,83 @@ fn normalize_public_key(raw: &str) -> Result<String, ClientSigningError> {
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], ClientSigningError> {
-    let bytes = hex::decode(raw).map_err(|err| {
-        ClientSigningError::InvalidRequest(format!("decode {label} failed: {err}"))
-    })?;
-    if bytes.len() != N {
-        return Err(ClientSigningError::InvalidRequest(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        )));
+    decode_fixed_signing_hex(raw, label).map_err(ClientSigningError::InvalidRequest)
+}
+
+// Preserve hex::decode's error order (odd length, first invalid byte, then
+// decoded length) without allocating an input-sized intermediate Vec.
+pub(super) fn decode_fixed_signing_hex<const N: usize>(
+    raw: &str,
+    label: &str,
+) -> Result<[u8; N], String> {
+    let invalid = |err| format!("decode {label} failed: {err}");
+    if !raw.len().is_multiple_of(2) {
+        return Err(invalid(hex::FromHexError::OddLength));
     }
     let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
+    if raw.len() / 2 == N {
+        hex::decode_to_slice(raw, &mut fixed).map_err(invalid)?;
+        return Ok(fixed);
+    }
+    // The legacy allocating decoder reported invalid characters before the
+    // caller's length check. Scan borrowed bytes to keep that precedence.
+    for (index, byte) in raw.bytes().enumerate() {
+        if !byte.is_ascii_hexdigit() {
+            return Err(invalid(hex::FromHexError::InvalidHexCharacter {
+                c: char::from(byte),
+                index,
+            }));
+        }
+    }
+    Err(format!(
+        "{label} length mismatch: expected {N} bytes, got {}",
+        raw.len() / 2
+    ))
 }
 
 #[cfg(test)]
 mod borrowed_transfer_tests {
     use super::*;
     use oasis7_agent_api::world_action::Action;
+
+    #[test]
+    fn fixed_hex_preserves_legacy_bytes_and_error_precedence() {
+        fn legacy<const N: usize>(raw: &str) -> Result<[u8; N], String> {
+            let bytes = hex::decode(raw).map_err(|err| format!("decode key failed: {err}"))?;
+            let len = bytes.len();
+            bytes
+                .try_into()
+                .map_err(|_| format!("key length mismatch: expected {N} bytes, got {len}"))
+        }
+
+        let cases = [
+            String::new(),
+            "aB".into(),
+            "aB00".into(),
+            "aB00ff".into(),
+            "abc".into(),
+            "00g0".into(),
+            "00g000".into(),
+            "中文".into(),
+            "0é0".into(),
+            "00".repeat(4096),
+            format!("{}g0", "00".repeat(4096)),
+        ];
+        for raw in cases {
+            assert_eq!(
+                decode_fixed_signing_hex::<2>(&raw, "key"),
+                legacy::<2>(&raw)
+            );
+            assert_eq!(
+                decode_fixed_signing_hex::<32>(&raw, "key"),
+                legacy::<32>(&raw)
+            );
+            assert_eq!(
+                decode_fixed_signing_hex::<64>(&raw, "key"),
+                legacy::<64>(&raw)
+            );
+        }
+    }
 
     #[test]
     fn runtime_signing_view_borrows_original_transfer_strings() {

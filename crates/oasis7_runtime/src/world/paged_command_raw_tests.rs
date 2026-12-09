@@ -1,7 +1,9 @@
 //! One-shot host protocol tests use the actual paid reader and command context.
 use super::tests::{bootstrap, limits, pages, parent, quota, work};
 use super::*;
-use crate::world::capability_authorization_command_stage::{IndexedCommandControl, run_raw_call};
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, PaidRawModuleOutcome, run_ordinary_raw_call, run_raw_call,
+};
 use crate::world::effect_event_stage::StageError;
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleLimits, ModuleOutput,
@@ -295,6 +297,76 @@ fn raw_command_wire_limits_preserve_the_original_vm_error_priority() {
         drop(owner);
         drop(p);
         assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn ordinary_raw_module_calls_retain_typed_outcomes_for_the_native_suffix() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let owner = bootstrap(World::new(), &p);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, error)| error)
+        .unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &p,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = p.clone();
+    let control =
+        IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
+    let mut request = request();
+    request.limits.max_output_bytes = 0;
+    let before = memory.used();
+
+    let output = run_ordinary_raw_call(&control, &request, 1 << 20, &mut |output, poll, _| {
+        output.consume_output(&wire()).unwrap();
+        assert!(!poll());
+        Ok(())
+    })
+    .unwrap();
+    let PaidRawModuleOutcome::Output(output) = output else {
+        panic!("the raw call replaced the native suffix verdict");
+    };
+    assert_eq!(output.output().new_state.as_ref().unwrap().len(), 8192);
+    assert!(memory.used() > before);
+    drop(output);
+    assert_eq!(memory.used(), before);
+
+    for decode_error in [false, true] {
+        let outcome = run_ordinary_raw_call(&control, &request, 1 << 20, &mut |output, _, _| {
+            if decode_error {
+                output.consume_output(&[0xff]).unwrap();
+                Ok(())
+            } else {
+                Err(vm_failure())
+            }
+        })
+        .unwrap();
+        let PaidRawModuleOutcome::Vm(failure) = outcome else {
+            panic!("expected a typed VM outcome");
+        };
+        let actual = failure.failure();
+        assert_eq!(actual.module_id, request.module_id);
+        assert_eq!(actual.trace_id, request.trace_id);
+        let (code, detail) = if decode_error {
+            (ModuleCallErrorCode::InvalidOutput, "invalid module output")
+        } else {
+            (ModuleCallErrorCode::Trap, "actual test VM failure")
+        };
+        assert_eq!(actual.code, code);
+        assert_eq!(actual.detail, detail);
+        assert!(memory.used() > before);
+        assert!(!control.has_failure());
+        drop(failure);
+        assert_eq!(memory.used(), before);
     }
 }
 

@@ -128,7 +128,7 @@ impl AvailabilitySelection<'_> {
 }
 
 pub(in super::super) struct AvailabilityFacts<'a> {
-    pub(in super::super) state: &'a WorldState,
+    pub(in super::super) read: OrganizationAvailabilityRead<'a>,
     pub(in super::super) rules: Option<&'a WorldRulesStateV1>,
     pub(in super::super) registration: Option<&'a OrganizationRegistrationV1>,
     pub(in super::super) last_accounted: Option<u64>,
@@ -138,8 +138,8 @@ pub(in super::super) struct AvailabilityFacts<'a> {
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct LastAvailability<'a> {
-    row: &'a OrganizationAvailabilityIntervalV1,
-    through: u64,
+    pub(in super::super) row: &'a OrganizationAvailabilityIntervalV1,
+    pub(in super::super) through: u64,
 }
 
 impl<'a> LastAvailability<'a> {
@@ -162,13 +162,14 @@ pub(in super::super) fn select_availability<'a>(
     meter: &mut Meter<'_>,
 ) -> availability_work::Result<AvailabilitySelection<'a>> {
     let AvailabilityFacts {
-        state,
+        read,
         rules,
         registration,
         last_accounted,
         accounted_last,
         target_last,
     } = facts;
+    let state = read.world;
     if matches!(request, AvailabilityRequest::Record { .. }) && world_binding.is_empty() {
         return Err(invalid("world_binding_required").into());
     }
@@ -181,6 +182,7 @@ pub(in super::super) fn select_availability<'a>(
 
     let selection = match request {
         AvailabilityRequest::Record {
+            organization_id,
             from,
             through,
             world_writes,
@@ -197,9 +199,10 @@ pub(in super::super) fn select_availability<'a>(
                 return Err(invalid("availability_interval_not_contiguous_or_bounded").into());
             }
             let (manifest, _fee) =
-                availability_manifest_root(state, rules, &registration.organization_id, meter)?;
-            meter.charge(1, registration.manifest_root.len())?;
-            if manifest != registration.manifest_root {
+                availability_manifest_root(read, rules, &registration.organization_id, meter)?;
+            let expected = read.manifest(organization_id, registration, meter)?.root;
+            meter.charge(1, expected.len())?;
+            if manifest != expected {
                 return Err(invalid("organization_manifest_drift").into());
             }
             let payload = availability_certificate_preimage(
@@ -308,7 +311,7 @@ pub(super) fn apply_continuity_availability_command(
     let registration = continuity.registrations.get(organization_id);
     let change = select_availability(
         AvailabilityFacts {
-            state,
+            read: OrganizationAvailabilityRead::from_world(state),
             rules: state.world_rules.as_ref(),
             registration,
             last_accounted: None,

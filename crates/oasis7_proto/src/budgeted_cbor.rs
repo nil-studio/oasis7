@@ -1,7 +1,7 @@
 //! Budgeted definite-CBOR construction primitives for reviewed owner roots.
 //! The frame is not an allocator sandbox for arbitrary Rust callbacks.
 use crate::cbor_decode_preflight::{
-    CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
+    CBOR_DEPTH_CEILING, CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
 };
 use crate::memory_budget::{
     MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation, PaidValue,
@@ -112,7 +112,7 @@ impl<'b> DecodeFrame<'b, '_> {
 
     pub fn work(&mut self, n: usize, depth: usize) -> DecodeResult<()> {
         self.check()?;
-        if depth > self.work.max_depth.min(64) {
+        if depth > self.work.max_depth.min(CBOR_DEPTH_CEILING) {
             return Err(DecodeError::Work);
         }
         self.work.bytes_remaining = self
@@ -679,24 +679,21 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
     )?;
     frame.check()?;
     let allocator = Allocator(frame.memory);
+    // Preflight and DecodeFrame enforce the caller's inclusive wire depth.
+    // The verifier counts Serde frames, including wire-transparent wrappers.
     let mut compare = CanonicalCborStreamContextV1::new(
         &allocator,
-        std::mem::replace(
-            frame.work,
-            CanonicalCborWorkV1 {
-                bytes_remaining: 0,
-                visits_remaining: 0,
-                max_depth: 0,
-                max_map_keys: 0,
-                max_key_bytes: 0,
-            },
-        ),
+        CanonicalCborWorkV1 {
+            max_depth: CBOR_DEPTH_CEILING,
+            ..*frame.work
+        },
         &mut *frame.cancelled,
     );
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         compare_canonical_cbor_v1(&value, bytes, &mut compare)
     }));
-    *frame.work = compare.work;
+    frame.work.bytes_remaining = compare.work.bytes_remaining;
+    frame.work.visits_remaining = compare.work.visits_remaining;
     let equal = match result {
         Ok(result) => result.map_err(|error| match error {
             CanonicalCborStreamError::Cancelled => DecodeError::Cancelled,

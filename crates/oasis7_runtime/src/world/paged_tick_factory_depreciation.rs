@@ -654,9 +654,14 @@ fn add_pending_workload<'a, C: FnMut() -> bool>(
     jobs: &mut ActiveJobs<'a>,
     maximum_entries: usize,
     state: &'a WorldState,
+    recipes: &'a super::recipe_rows::RecipeRows,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(), PagedActionError> {
-    let len = state.pending_recipe_jobs.len();
+    let len = state
+        .pending_recipe_jobs
+        .len()
+        .checked_add(recipes.pending_len())
+        .ok_or_else(invalid)?;
     let height = (usize::BITS - len.max(1).leading_zeros()) as usize;
     let walk_visits = len
         .checked_mul(2)
@@ -664,7 +669,11 @@ fn add_pending_workload<'a, C: FnMut() -> bool>(
         .and_then(|n| n.checked_add(1))
         .ok_or_else(invalid)?;
     ctx.charge_work(checked_u64(walk_visits)?, 0)?;
-    for job in state.pending_recipe_jobs.values() {
+    for job in state
+        .pending_recipe_jobs
+        .values()
+        .chain(recipes.pending_jobs())
+    {
         ctx.charge_work(1, checked_u64(job.factory_id.len())?)?;
         jobs.add(job.factory_id.as_str(), maximum_entries, ctx)?;
     }
@@ -774,7 +783,12 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
     sort_factories(&mut projected, ctx)?;
 
     ctx.charge_work(1, 0)?;
-    let pending_count = world.state.pending_recipe_jobs.len();
+    let pending_count = world
+        .state
+        .pending_recipe_jobs
+        .len()
+        .checked_add(factories.recipes.pending_len())
+        .ok_or_else(invalid)?;
     ctx.charge_work(1, 0)?;
     let order_count = world
         .state
@@ -785,7 +799,13 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
         .checked_add(order_count)
         .ok_or(PagedActionError::Invalid("tick workload entries"))?;
     let mut jobs = ActiveJobs::new(maximum_entries, ctx)?;
-    add_pending_workload(&mut jobs, maximum_entries, &world.state, ctx)?;
+    add_pending_workload(
+        &mut jobs,
+        maximum_entries,
+        &world.state,
+        &factories.recipes,
+        ctx,
+    )?;
     add_manufacturing_workload(world, factories, &mut jobs, maximum_entries, now, ctx)?;
 
     let mut batch = PreparedFactoryDepreciationBatch::new(ctx)?;
@@ -864,26 +884,32 @@ where
         maximum: usize,
     ) -> Result<bool, PagedActionError> {
         let world = self.agents.projection_base();
-        self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
-                ctx.contribute(|ctx| {
+        let factories = &self.factories;
+        let materials = &mut self.materials;
+        let (materials, durability) = self.control.with_io(move |tx, _, _, ctx| {
+            tx.contribute(move |_| {
+                ctx.contribute(move |ctx| {
                     ctx.charge_work(1, 0)?;
-                    if !self.factories.projection_base_matches(&world.state)
-                        || !self.materials.projection_base_matches(&world.state)
+                    if !factories.projection_base_matches(&world.state)
+                        || !materials.projection_base_matches(&world.state)
                     {
                         return Err(PagedActionError::Invalid("tick factory candidate source"));
                     }
-                    // Even a missing outer Factory key has material normalization
-                    // in the original reducer. Keep the fields together here.
-                    let materials = self
-                        .materials
-                        .prepare_factory_depreciation_body(body, maximum, ctx)?;
-                    let changed = self.factories.contribute_durability_event(body, ctx)?;
-                    materials.apply();
-                    Ok(changed)
+                    // A missing Factory still normalizes materials. Prepare both
+                    // before the control contribution's last cancellation poll.
+                    let materials =
+                        materials.prepare_factory_depreciation_body(body, maximum, ctx)?;
+                    let durability = factories.prepare_durability_event(body, ctx)?;
+                    Ok((materials, durability))
                 })
             })
-        })
+        })?;
+        let changed = durability.is_some();
+        if let Some(durability) = durability {
+            durability.apply(&mut self.factories);
+        }
+        materials.apply();
+        Ok(changed)
     }
 }
 

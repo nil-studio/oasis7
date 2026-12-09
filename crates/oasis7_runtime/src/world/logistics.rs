@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 use oasis7_agent_api::world_action::ResourceKind;
 
@@ -11,6 +10,10 @@ use super::super::{
 };
 use super::{LogisticsSlaMetrics, World};
 
+#[path = "logistics_route_source.rs"]
+pub(super) mod route_source;
+use route_source::{PathInput, RequestedRoutes, RouteSource, path_cost, requested_path, unmetered};
+
 pub(in crate::world) struct PreparedDueMaterialTransits {
     pub(in crate::world) bodies: Vec<WorldEventBody>,
     pub(in crate::world) logistics_sla_metrics: LogisticsSlaMetrics,
@@ -18,8 +21,6 @@ pub(in crate::world) struct PreparedDueMaterialTransits {
 
 pub(super) const MATERIAL_TRANSFER_MAX_DISTANCE_KM: i64 = 10_000;
 pub(super) use oasis7_world_state::world::pure_helpers::MATERIAL_TRANSFER_MAX_INFLIGHT;
-pub(super) const LOGISTICS_MAX_HOPS: usize = 8;
-pub(super) const LOGISTICS_MAX_PATH_SEARCHES: usize = 4_096;
 
 pub(super) fn normalize_logistics_route_kind(kind: &str) -> Option<String> {
     let normalized = kind.trim().to_ascii_lowercase();
@@ -53,238 +54,12 @@ pub(super) fn logistics_route_matches(
         && priority.is_none_or(|priority| priority == route.priority)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct LogisticsPathSelection {
-    pub route_ids: Vec<String>,
-    pub path_id: Option<String>,
-    pub total_distance_km: i64,
-    pub total_tariff_electricity: i64,
-    pub total_expected_loss_amount: i64,
-    pub reroute_count: u32,
-}
-
 pub(super) fn logistics_path_id(route_ids: &[String]) -> Option<String> {
     if route_ids.is_empty() {
         return None;
     }
     let bytes = serde_json::to_vec(route_ids).expect("logistics path ids are serializable");
     Some(sha256_hex(&bytes))
-}
-
-fn route_available_for_amount(route: &LogisticsRouteV1, amount: i64) -> bool {
-    route.available
-        && route.capacity_units > 0
-        && route.reserved_capacity_units.saturating_add(amount) <= route.capacity_units
-}
-
-fn path_candidate_key(
-    world: &World,
-    route_ids: &[String],
-    amount: i64,
-) -> Option<(u64, i64, i64, usize, Vec<String>)> {
-    let mut total_distance = 0_i64;
-    let mut total_tariff = 0_i64;
-    let mut path_kind = None;
-    for route_id in route_ids {
-        let route = world.state.logistics_routes.get(route_id)?;
-        path_kind.get_or_insert(route.kind.as_str());
-        total_distance = total_distance.checked_add(route.distance_km)?;
-        total_tariff =
-            total_tariff.checked_add(route.tariff_electricity_per_unit.checked_mul(amount)?)?;
-    }
-    let total_loss = material_transit_loss_amount(
-        amount,
-        total_distance,
-        material_transit_loss_bps_for_kind(world, path_kind?),
-    );
-    Some((
-        material_transit_ticks(total_distance),
-        total_tariff,
-        total_loss,
-        route_ids.len(),
-        route_ids.to_vec(),
-    ))
-}
-
-fn path_matches_route_tuple(
-    world: &World,
-    route_ids: &[String],
-    from_ledger: &MaterialLedgerId,
-    to_ledger: &MaterialLedgerId,
-    kind: &str,
-) -> bool {
-    if route_ids.is_empty() || route_ids.len() > LOGISTICS_MAX_HOPS {
-        return false;
-    }
-    let mut current = from_ledger;
-    let mut seen_route_ids = BTreeSet::new();
-    let mut seen_ledgers = BTreeSet::new();
-    seen_ledgers.insert(from_ledger.clone());
-    for route_id in route_ids {
-        if !seen_route_ids.insert(route_id) {
-            return false;
-        }
-        let Some(route) = world.state.logistics_routes.get(route_id) else {
-            return false;
-        };
-        if route.from_ledger != *current || route.kind != kind {
-            return false;
-        }
-        if !seen_ledgers.insert(route.to_ledger.clone()) {
-            return false;
-        }
-        current = &route.to_ledger;
-    }
-    current == to_ledger
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "DFS carries each deterministic route-search accumulator explicitly."
-)]
-fn find_paths_dfs(
-    world: &World,
-    current: &MaterialLedgerId,
-    destination: &MaterialLedgerId,
-    kind: &str,
-    amount: i64,
-    path: &mut Vec<String>,
-    visited: &mut BTreeSet<MaterialLedgerId>,
-    candidates: &mut Vec<Vec<String>>,
-    searches: &mut usize,
-) {
-    if current == destination {
-        candidates.push(path.clone());
-        return;
-    }
-    if *searches >= LOGISTICS_MAX_PATH_SEARCHES || path.len() >= LOGISTICS_MAX_HOPS {
-        return;
-    }
-    let edges: Vec<(String, MaterialLedgerId)> = world
-        .state
-        .logistics_routes
-        .iter()
-        .filter(|(_, route)| {
-            route.from_ledger == *current
-                && route.kind == kind
-                && route_available_for_amount(route, amount)
-                && !visited.contains(&route.to_ledger)
-        })
-        .map(|(route_id, route)| (route_id.clone(), route.to_ledger.clone()))
-        .collect();
-    for (route_id, next) in edges {
-        *searches = searches.saturating_add(1);
-        path.push(route_id);
-        visited.insert(next.clone());
-        find_paths_dfs(
-            world,
-            &next,
-            destination,
-            kind,
-            amount,
-            path,
-            visited,
-            candidates,
-            searches,
-        );
-        visited.remove(&next);
-        path.pop();
-    }
-}
-
-pub(super) fn select_logistics_path(
-    world: &World,
-    from_ledger: &MaterialLedgerId,
-    to_ledger: &MaterialLedgerId,
-    kind: &str,
-    amount: i64,
-    requested_route_ids: &[String],
-    auto_reroute: bool,
-) -> Result<LogisticsPathSelection, RejectReason> {
-    let Some(normalized_kind) = normalize_logistics_route_kind(kind) else {
-        return Err(RejectReason::RuleDenied {
-            notes: vec!["material kind cannot be empty".to_string()],
-        });
-    };
-    let mut reroute_count = 0;
-    let mut candidates = Vec::new();
-    if !requested_route_ids.is_empty() {
-        if !path_matches_route_tuple(
-            world,
-            requested_route_ids,
-            from_ledger,
-            to_ledger,
-            normalized_kind.as_str(),
-        ) {
-            return Err(RejectReason::RuleDenied {
-                notes: vec![
-                    "logistics route path is cyclic, disconnected, or incompatible".to_string(),
-                ],
-            });
-        }
-        let requested_available = requested_route_ids.iter().all(|route_id| {
-            world
-                .state
-                .logistics_routes
-                .get(route_id)
-                .is_some_and(|route| route_available_for_amount(route, amount))
-        });
-        if requested_available {
-            candidates.push(requested_route_ids.to_vec());
-        } else if !auto_reroute {
-            return Err(RejectReason::RuleDenied {
-                notes: vec!["requested logistics path is unavailable or at capacity".to_string()],
-            });
-        } else {
-            reroute_count = 1;
-        }
-    }
-    if candidates.is_empty() {
-        let mut path = Vec::new();
-        let mut visited = BTreeSet::new();
-        let mut searches = 0;
-        visited.insert(from_ledger.clone());
-        find_paths_dfs(
-            world,
-            from_ledger,
-            to_ledger,
-            normalized_kind.as_str(),
-            amount,
-            &mut path,
-            &mut visited,
-            &mut candidates,
-            &mut searches,
-        );
-        if reroute_count > 0 {
-            candidates.retain(|candidate| candidate != requested_route_ids);
-        }
-    }
-    let route_ids = candidates
-        .into_iter()
-        .filter_map(|candidate| {
-            path_candidate_key(world, &candidate, amount).map(|key| (key, candidate))
-        })
-        .min_by(|(left, _), (right, _)| left.cmp(right))
-        .map(|(_, candidate)| candidate)
-        .ok_or_else(|| RejectReason::RuleDenied {
-            notes: vec!["no available logistics path to destination".to_string()],
-        })?;
-    let key =
-        path_candidate_key(world, &route_ids, amount).ok_or_else(|| RejectReason::RuleDenied {
-            notes: vec!["logistics path tariff or distance overflow".to_string()],
-        })?;
-    Ok(LogisticsPathSelection {
-        path_id: logistics_path_id(&route_ids),
-        total_distance_km: route_ids
-            .iter()
-            .filter_map(|route_id| world.state.logistics_routes.get(route_id))
-            .map(|route| route.distance_km)
-            .sum(),
-        total_tariff_electricity: key.1,
-        total_expected_loss_amount: key.2,
-        route_ids,
-        reroute_count,
-    })
 }
 
 const MATERIAL_TRANSIT_URGENT_KEYWORDS: &[&str] = &[
@@ -359,18 +134,24 @@ pub(super) fn material_transit_priority_for_kind(
     world: &World,
     kind: &str,
 ) -> MaterialTransitPriority {
-    if let Some(profile) = world.material_profile(kind) {
+    material_transit_priority_for_state(&world.state, kind)
+}
+
+pub(super) fn material_transit_priority_for_state(
+    state: &crate::WorldState,
+    kind: &str,
+) -> MaterialTransitPriority {
+    if let Some(profile) = state.material_profiles.get(kind) {
         return match profile.default_priority {
             MaterialDefaultPriority::Urgent => MaterialTransitPriority::Urgent,
             MaterialDefaultPriority::Standard => MaterialTransitPriority::Standard,
         };
     }
-
-    let normalized = kind.to_ascii_lowercase();
-    if MATERIAL_TRANSIT_URGENT_KEYWORDS
-        .iter()
-        .any(|keyword| normalized.contains(keyword))
-    {
+    if MATERIAL_TRANSIT_URGENT_KEYWORDS.iter().any(|keyword| {
+        kind.as_bytes()
+            .windows(keyword.len())
+            .any(|candidate| candidate.eq_ignore_ascii_case(keyword.as_bytes()))
+    }) {
         MaterialTransitPriority::Urgent
     } else {
         MaterialTransitPriority::Standard
@@ -413,96 +194,28 @@ pub(super) fn resolve_logistics_transfer_path(
     route_ids: &[String],
     auto_reroute: bool,
 ) -> Result<LogisticsTransferPathPlan, RejectReason> {
-    let normalized_kind =
-        normalize_logistics_route_kind(kind).ok_or_else(|| RejectReason::RuleDenied {
-            notes: vec!["material kind cannot be empty".to_string()],
-        })?;
-
-    let legacy_route = if let Some(route_id) = route_id {
-        let Some(route) = world.state.logistics_routes.get(route_id) else {
-            return Err(RejectReason::RuleDenied {
-                notes: vec![format!("logistics route not found: route_id={route_id}")],
-            });
-        };
-        if route_ids.is_empty()
-            && !logistics_route_matches(
-                route,
-                from_ledger,
-                to_ledger,
-                normalized_kind.as_str(),
-                distance_km,
-                priority,
-            )
-        {
-            return Err(RejectReason::RuleDenied {
-                notes: vec![format!(
-                    "logistics route tuple mismatch: route_id={route_id}"
-                )],
-            });
-        }
-        Some(route)
-    } else {
-        None
+    let input = PathInput {
+        from: from_ledger,
+        to: to_ledger,
+        kind,
+        amount,
+        distance_km,
+        priority,
+        legacy_id: route_id,
+        route_ids,
+        auto_reroute,
     };
-
-    let mut requested_route_ids = route_ids.to_vec();
-    if requested_route_ids.is_empty()
-        && let Some(route_id) = route_id
-    {
-        requested_route_ids.push(route_id.to_string());
-    }
-    let graph_mode = !requested_route_ids.is_empty() || auto_reroute;
-    let path_selection = if graph_mode {
-        Some(select_logistics_path(
-            world,
-            from_ledger,
-            to_ledger,
-            kind,
-            amount,
-            requested_route_ids.as_slice(),
-            auto_reroute,
-        )?)
-    } else {
-        None
-    };
-    let selected_route = path_selection
-        .as_ref()
-        .and_then(|selection| selection.route_ids.first())
-        .and_then(|route_id| world.state.logistics_routes.get(route_id))
-        .or(legacy_route);
-    let effective_kind = selected_route
-        .map(|route| route.kind.clone())
-        .unwrap_or_else(|| kind.to_string());
-    let effective_distance_km = path_selection
-        .as_ref()
-        .map(|selection| selection.total_distance_km)
-        .unwrap_or(distance_km);
-    if effective_distance_km > MATERIAL_TRANSFER_MAX_DISTANCE_KM {
-        return Err(RejectReason::MaterialTransferDistanceExceeded {
-            distance_km: effective_distance_km,
-            max_distance_km: MATERIAL_TRANSFER_MAX_DISTANCE_KM,
-        });
-    }
-
+    let plan = unmetered(route_source::resolve(world, &input, |_, _| Ok(())))
+        .map_err(RejectReason::from)?;
+    let route_ids = plan.route_ids().map(str::to_owned).collect::<Vec<_>>();
     Ok(LogisticsTransferPathPlan {
-        effective_kind,
-        route_priority: selected_route.map(|route| route.priority),
-        effective_distance_km,
-        path_id: path_selection
-            .as_ref()
-            .and_then(|selection| selection.path_id.clone()),
-        route_ids: path_selection
-            .as_ref()
-            .map(|selection| selection.route_ids.clone())
-            .unwrap_or_default(),
-        tariff_electricity_total: path_selection
-            .as_ref()
-            .map(|selection| selection.total_tariff_electricity)
-            .unwrap_or(0),
-        reroute_count: path_selection
-            .as_ref()
-            .map(|selection| selection.reroute_count)
-            .unwrap_or(0),
+        effective_kind: plan.kind.to_owned(),
+        route_priority: plan.priority,
+        effective_distance_km: plan.distance_km,
+        path_id: logistics_path_id(&route_ids),
+        route_ids,
+        tariff_electricity_total: plan.tariff,
+        reroute_count: plan.reroute_count,
     })
 }
 
@@ -536,13 +249,7 @@ fn blocked_route_path_plan(
     route_id: Option<&str>,
     route_ids: &[String],
 ) -> Option<(LogisticsTransferPathPlan, bool)> {
-    let requested_route_ids = if route_ids.is_empty() {
-        route_id
-            .map(|route_id| vec![route_id.to_string()])
-            .unwrap_or_default()
-    } else {
-        route_ids.to_vec()
-    };
+    let requested = RequestedRoutes::new(route_ids, route_id);
     let normalized_kind = normalize_logistics_route_kind(kind)?;
     if let Some(route_id) = route_id {
         let route = world.state.logistics_routes.get(route_id)?;
@@ -559,51 +266,48 @@ fn blocked_route_path_plan(
             return None;
         }
     }
-    // Only turn a resolver error into a conditional quote after proving that the
-    // requested path is structurally valid. Missing, disconnected, cyclic, and
-    // incompatible paths must retain their authoritative rejection reason.
-    if !path_matches_route_tuple(
+    // A suspended route can be quoted conditionally only when the whole
+    // requested route is structurally valid with the same original inputs.
+    let input = PathInput {
+        from: from_ledger,
+        to: to_ledger,
+        kind,
+        amount,
+        distance_km,
+        priority,
+        legacy_id: route_id,
+        route_ids,
+        auto_reroute: false,
+    };
+    let path = unmetered(requested_path(
         world,
-        requested_route_ids.as_slice(),
-        from_ledger,
-        to_ledger,
+        &input,
+        requested,
         normalized_kind.as_str(),
-    ) || !requested_route_ids.iter().any(|route_id| {
-        world
-            .state
-            .logistics_routes
-            .get(route_id)
-            .is_some_and(|route| !route_available_for_amount(route, amount))
-    }) {
+        &mut |_, _| Ok(()),
+    ))?;
+    if path.edges().all(|route| route.is_available(amount)) {
         return None;
     }
-
-    let key = path_candidate_key(world, requested_route_ids.as_slice(), amount)?;
-    let selected_route = requested_route_ids
-        .first()
-        .and_then(|route_id| world.state.logistics_routes.get(route_id))?;
-    let effective_distance_km = requested_route_ids
-        .iter()
-        .filter_map(|route_id| world.state.logistics_routes.get(route_id))
-        .try_fold(0_i64, |total, route| total.checked_add(route.distance_km))?;
+    let cost = unmetered(path_cost(world, path, amount, &mut |_, _| Ok(())))?;
+    let effective_distance_km = cost.distance_km;
     if effective_distance_km > MATERIAL_TRANSFER_MAX_DISTANCE_KM {
         return None;
     }
-    let path_unavailable = requested_route_ids.iter().any(|route_id| {
-        world
-            .state
-            .logistics_routes
-            .get(route_id)
-            .is_some_and(|route| !route.available)
-    });
+    let first = path.first()?.row;
+    let path_unavailable = path.edges().any(|route| !route.row.available);
+    let route_ids = path
+        .edges()
+        .map(|route| route.id.to_owned())
+        .collect::<Vec<_>>();
     Some((
         LogisticsTransferPathPlan {
-            effective_kind: selected_route.kind.clone(),
-            route_priority: Some(selected_route.priority),
+            effective_kind: first.kind.clone(),
+            route_priority: Some(first.priority),
             effective_distance_km,
-            path_id: logistics_path_id(requested_route_ids.as_slice()),
-            route_ids: requested_route_ids,
-            tariff_electricity_total: key.1,
+            path_id: logistics_path_id(&route_ids),
+            route_ids,
+            tariff_electricity_total: cost.tariff,
             reroute_count: 0,
         },
         path_unavailable,
@@ -858,10 +562,8 @@ impl World {
             .as_ref()
             .map(|plan| {
                 plan.route_ids.iter().all(|route_id| {
-                    self.state
-                        .logistics_routes
-                        .get(route_id)
-                        .is_some_and(|route| route_available_for_amount(route, amount))
+                    self.route(route_id)
+                        .is_some_and(|route| route.is_available(amount))
                 })
             })
             .unwrap_or(false);
