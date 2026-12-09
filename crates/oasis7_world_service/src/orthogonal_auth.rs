@@ -73,9 +73,12 @@ impl<'a> WorldAuthority<'a> {
         epoch: u32,
         scope: u64,
     ) -> Result<SessionAuthorityView> {
-        let cert =
-            SessionDelegationCert::decode(certificate).map_err(|_| "certificate encoding")?;
+        let decoded = SessionDelegationCert::decode_borrowed(certificate)
+            .map_err(|_| "certificate encoding")?;
+        let cert = decoded.certificate();
         let view = self.view(actor)?.ok_or("unregistered actor")?;
+        // A decoded certificate has an exact domain and fixed-width fields.
+        // Its input bytes already have the canonical certificate encoding.
         if world != self.wire_id()
             || cert.world_id != world
             || cert.actor_id != actor
@@ -83,13 +86,14 @@ impl<'a> WorldAuthority<'a> {
             || !view.active
             || view.active_session_epoch != epoch
             || view.session_pubkey != cert.session_pubkey
-            || view.certificate_digest != *blake3::hash(&cert.encode()).as_bytes()
+            || view.certificate_digest != *blake3::hash(certificate).as_bytes()
             || view.allowed_scope_mask & scope != scope
             || view.cumulative_quota_spend > view.max_quota_spend
         {
             return Err("registered session differs".into());
         }
-        cert.verify(self.tick, epoch, scope, view.cumulative_quota_spend)
+        decoded
+            .verify(self.tick, epoch, scope, view.cumulative_quota_spend)
             .map_err(|_| "delegation invalid")?;
         Ok(view)
     }
