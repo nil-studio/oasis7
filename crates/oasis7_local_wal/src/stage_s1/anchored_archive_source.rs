@@ -17,6 +17,11 @@ use std::{
     path::Path,
 };
 
+// Two live endpoint checks and their fixed packet digests, before opening a
+// segment in the predecessor walk. The walk charges each link separately.
+pub(super) const ARCHIVE_LIVE_WORK: (u64, u64) =
+    (2 * 32, 2 * (INVENTORY_LEN as u64 + 8 * PREFIX_LEN));
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SealedWalSegmentInfo {
     pub scope_digest: [u8; 32],
@@ -85,54 +90,17 @@ impl AnchoredWriter {
         if self.poisoned {
             return Err(invalid());
         }
-        let stale = || io::Error::new(io::ErrorKind::InvalidInput, "WAL archive boundary is stale");
         let (fence_visits, fence_bytes) = fence.binding_check_work();
-        // Cover both live endpoint checks and their fixed packet digests.
         charge(
             work,
-            fence_visits + 2 * 32,
-            fence_bytes + 2 * (INVENTORY_LEN as u64 + 8 * PREFIX_LEN),
+            fence_visits + ARCHIVE_LIVE_WORK.0,
+            fence_bytes + ARCHIVE_LIVE_WORK.1,
         )?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
-            self.check_live().inspect_err(|_| self.poisoned = true)?;
-            if permit
-                .maximum_epoch()
-                .is_some_and(|epoch| self.guard.epoch > epoch)
-            {
-                return Err(invalid());
-            }
-            if !inventory.matches_active(self.scope, self.header) {
-                return Err(stale());
-            }
-
-            let retired_index = inventory.retired_up_to_index();
-            let mut successor = self.header;
-            loop {
-                // Bound the named lookup, exact descriptor length, packet
-                // verification and seal digests before each physical link.
-                charge(work, 16, 8 * PREFIX_LEN)?;
-                let (_, predecessor, guard) =
-                    read_predecessor(&self.directory, self.scope, successor)
-                        .inspect_err(|_| self.poisoned = true)?;
-                if predecessor.index == retired_index {
-                    if guard.tick == predecessor.base_tick
-                        || !inventory.matches_retired(RetiredArchivePrefix {
-                            segment: retired_index,
-                            tick: guard.tick,
-                            epoch: guard.epoch,
-                            ledger: guard.ledger,
-                            seal: successor.previous_seal,
-                        })
-                    {
-                        return Err(stale());
-                    }
-                    break;
-                }
-                successor = predecessor;
-            }
-            self.check_live().inspect_err(|_| self.poisoned = true)
+            self.checked_archive_successor(inventory, work, permit.maximum_epoch())
+                .map(drop)
         });
         if result.as_ref().is_err_and(|error| {
             error.kind() == io::ErrorKind::InvalidData || owned_lock::release_unknown(error)
@@ -140,6 +108,50 @@ impl AnchoredWriter {
             self.poisoned = true;
         }
         result
+    }
+
+    /// Resolve the first retained header inside the caller's acquired fence.
+    pub(super) fn checked_archive_successor(
+        &mut self,
+        inventory: &ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        maximum_epoch: Option<u64>,
+    ) -> io::Result<Header> {
+        let stale = || io::Error::new(io::ErrorKind::InvalidInput, "WAL archive boundary is stale");
+        self.check_live().inspect_err(|_| self.poisoned = true)?;
+        if maximum_epoch.is_some_and(|epoch| self.guard.epoch > epoch) {
+            return Err(invalid());
+        }
+        if !inventory.matches_active(self.scope, self.header) {
+            return Err(stale());
+        }
+
+        let retired_index = inventory.retired_up_to_index();
+        let mut successor = self.header;
+        loop {
+            // Bound the named lookup, exact descriptor length, packet
+            // verification and seal digests before each physical link.
+            charge(work, 16, 8 * PREFIX_LEN)?;
+            let (_, predecessor, guard) = read_predecessor(&self.directory, self.scope, successor)
+                .inspect_err(|_| self.poisoned = true)?;
+            if predecessor.index == retired_index {
+                if guard.tick == predecessor.base_tick
+                    || !inventory.matches_retired(RetiredArchivePrefix {
+                        segment: retired_index,
+                        tick: guard.tick,
+                        epoch: guard.epoch,
+                        ledger: guard.ledger,
+                        seal: successor.previous_seal,
+                    })
+                {
+                    return Err(stale());
+                }
+                break;
+            }
+            successor = predecessor;
+        }
+        self.check_live().inspect_err(|_| self.poisoned = true)?;
+        Ok(successor)
     }
 
     /// Follow the current anchored directory's seal chain back to a closed
