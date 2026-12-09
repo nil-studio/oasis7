@@ -95,8 +95,11 @@ impl WakeSchemeV2 {
         }
     }
 }
+#[path = "legacy_scheduler_evaluation_work.rs"]
+mod evaluation_work;
 #[path = "legacy_scheduler_work.rs"]
 mod work;
+pub use evaluation_work::PaidWakeEvaluationV1;
 pub use work::WakeConditionWorkErrorV1;
 pub struct WakeConditionValidator;
 
@@ -146,10 +149,11 @@ impl WakeConditionValidator {
         if conditions.len() > MAX_CONDITIONS {
             return Err(WakeConditionError::new("wake_condition_invalid").into());
         }
+        // Scratch reservations outlive the native ordered set and prior key.
+        let mut fees: [Option<A::Charge>; MAX_CONDITIONS] = std::array::from_fn(|_| None);
         let mut seen = BTreeSet::new();
         let mut total = 0usize;
         let mut previous: Option<Vec<u8>> = None;
-        let mut fees: [Option<A::Charge>; MAX_CONDITIONS] = std::array::from_fn(|_| None);
         for (index, condition) in conditions.iter().enumerate() {
             Self::validate_one_with_source_v1(condition, scheme, source)?;
             let encoded = work::canonical_condition(condition, source)?;
@@ -237,23 +241,10 @@ impl WakeConditionValidator {
             all_met &= met;
         }
         let conditions_digest = Self::conditions_digest_in_scheme(canonical.as_slice(), scheme);
-        let (status, reason) = if expired {
-            ("expired", "wake_condition_expired")
-        } else if all_met {
-            ("ready", "condition_met")
-        } else {
-            ("pending", "condition_not_met")
-        };
+        let (status, reason) = wake_verdict(expired, all_met);
         let evaluation_digest = h_v1(
             scheme.evaluation_domain(),
-            &(
-                conditions_digest.as_str(),
-                status,
-                reason,
-                context.logical_tick,
-                context.reorg_epoch,
-                context.evaluation_head_digest.as_deref(),
-            ),
+            &context.evaluation_preimage(&conditions_digest, status, reason),
         );
         Ok(WakeEvaluation {
             status: status.to_string(),
@@ -523,6 +514,25 @@ pub struct WakeEvaluation {
     pub evaluation_digest: String,
 }
 
+type WakeEvaluationPreimage<'a> = (
+    &'a str,
+    &'static str,
+    &'static str,
+    u64,
+    u64,
+    Option<&'a str>,
+);
+
+fn wake_verdict(expired: bool, all_met: bool) -> (&'static str, &'static str) {
+    if expired {
+        ("expired", "wake_condition_expired")
+    } else if all_met {
+        ("ready", "condition_met")
+    } else {
+        ("pending", "condition_not_met")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct WakeEvaluationContext {
     logical_tick: u64,
@@ -535,6 +545,22 @@ pub struct WakeEvaluationContext {
 }
 
 impl WakeEvaluationContext {
+    fn evaluation_preimage<'a>(
+        &'a self,
+        conditions_digest: &'a str,
+        status: &'static str,
+        reason: &'static str,
+    ) -> WakeEvaluationPreimage<'a> {
+        (
+            conditions_digest,
+            status,
+            reason,
+            self.logical_tick,
+            self.reorg_epoch,
+            self.evaluation_head_digest.as_deref(),
+        )
+    }
+
     pub fn at(logical_tick: u64) -> Self {
         Self {
             logical_tick,
@@ -633,40 +659,46 @@ impl WakeEvaluationContext {
                     self.gc_references.contains(receipt),
                 )
             }
-            "state_predicate" => {
-                let path = condition.path_or_rule.as_deref().unwrap_or_default();
-                let empty_subject = PreconditionSubjectV1::default();
-                let subject = condition.subject.as_ref().unwrap_or(&empty_subject);
-                let Some(actual) = self
-                    .predicate_values
-                    .get(&(subject.kind.clone(), subject.id.clone(), path.to_string()))
-                    .or_else(|| {
-                        self.predicate_values
-                            .get(&(String::new(), String::new(), path.to_string()))
-                    })
-                else {
-                    return (false, false);
-                };
-                let expected = condition
-                    .expected_value_bytes
-                    .as_deref()
-                    .unwrap_or_default();
-                let Some(ordering) = canonical_value_ordering(actual, expected) else {
-                    return (false, false);
-                };
-                let met = match condition.operator.as_deref() {
-                    Some("eq") => ordering == std::cmp::Ordering::Equal,
-                    Some("neq") => ordering != std::cmp::Ordering::Equal,
-                    Some("lt") => ordering == std::cmp::Ordering::Less,
-                    Some("lte") => ordering != std::cmp::Ordering::Greater,
-                    Some("gt") => ordering == std::cmp::Ordering::Greater,
-                    Some("gte") => ordering != std::cmp::Ordering::Less,
-                    _ => false,
-                };
-                (met, false)
-            }
+            "state_predicate" => (
+                self.predicate_value(condition)
+                    .is_some_and(|actual| predicate_matches(condition, actual)),
+                false,
+            ),
             _ => (false, false),
         }
+    }
+
+    fn predicate_value(&self, condition: &WakeConditionV1) -> Option<&[u8]> {
+        let path = condition.path_or_rule.as_deref().unwrap_or_default();
+        let empty_subject = PreconditionSubjectV1::default();
+        let subject = condition.subject.as_ref().unwrap_or(&empty_subject);
+        self.predicate_values
+            .get(&(subject.kind.clone(), subject.id.clone(), path.to_string()))
+            .or_else(|| {
+                self.predicate_values
+                    .get(&(String::new(), String::new(), path.to_string()))
+            })
+            .map(Vec::as_slice)
+    }
+}
+
+fn predicate_matches(condition: &WakeConditionV1, actual: &[u8]) -> bool {
+    let expected = condition
+        .expected_value_bytes
+        .as_deref()
+        .unwrap_or_default();
+    let Some(ordering) = canonical_value_ordering(actual, expected) else {
+        return false;
+    };
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    match condition.operator.as_deref() {
+        Some("eq") => ordering == Equal,
+        Some("neq") => ordering != Equal,
+        Some("lt") => ordering == Less,
+        Some("lte") => ordering != Greater,
+        Some("gt") => ordering == Greater,
+        Some("gte") => ordering != Less,
+        _ => false,
     }
 }
 

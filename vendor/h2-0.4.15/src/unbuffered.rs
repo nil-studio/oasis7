@@ -6,6 +6,10 @@ pub use crate::hpack::Representation as HpackRepresentation;
 use crate::proto::{FlowControl, MAX_WINDOW_SIZE};
 use std::{num::NonZeroU32, ops::Range};
 
+// dark: #8602, caller-owned output before native coordinator integration.
+mod control_output;
+pub use control_output::{ControlEncodeError, ControlFrame};
+
 mod hpack_header_syntax;
 pub use crate::hpack::DecoderError as HpackHeaderError;
 pub use hpack_header_syntax::{
@@ -14,7 +18,8 @@ pub use hpack_header_syntax::{
 
 mod hpack_table;
 pub use hpack_table::{
-    HpackDynamicTable, HpackTableBlock, HpackTableError, HPACK_DYNAMIC_TABLE_BYTES,
+    HpackDynamicTable, HpackTableBackingTransfer, HpackTableBlock, HpackTableError,
+    HpackTableTransferError, HPACK_DYNAMIC_TABLE_BYTES,
 };
 
 /// Length of an HTTP/2 frame's wire header.

@@ -4,7 +4,9 @@ use super::{
     anchored_writer::{
         AnchorRecoveryWork, AnchoredWriter, WalFence, open_regular, read_prefix, segment_path,
     },
-    archive_inventory::{ArchiveInventoryV2, RetiredArchivePrefix},
+    archive_inventory::{
+        ARCHIVE_INVENTORY_LEN, ARCHIVE_INVENTORY_TEMP, ArchiveInventoryV2, RetiredArchivePrefix,
+    },
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
     owned_lock,
 };
@@ -14,6 +16,9 @@ use std::{
     io::{self, Read, Seek},
     path::Path,
 };
+
+#[path = "archive_checkpoint_heads.rs"]
+mod checkpoint_heads;
 
 // Two live endpoint checks and their fixed packet digests, before opening a
 // segment in the predecessor walk. The walk charges each link separately.
@@ -80,6 +85,138 @@ impl Read for SealedWalSegment {
 }
 
 impl AnchoredWriter {
+    /// Publish a combined archive and active-segment inventory while keeping
+    /// the physical writer fence. The caller authenticates the exact retained
+    /// CAS manifest and checkpoint before calling. WAL retirement is separate.
+    // dark: #8601
+    pub fn publish_archive_inventory(
+        &mut self,
+        inventory: ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<()> {
+        self.publish_archive_with(inventory, work, fence, &mut |_| Ok(()))
+    }
+
+    pub(super) fn publish_archive_with(
+        &mut self,
+        inventory: ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.publish_archive_selection(inventory, work, fence, false, hook)
+    }
+
+    /// Publish both World checkpoint names before committing their common
+    /// selection in the WAL Inventory. Readers qualify both names against
+    /// the committed Inventory before following either reference.
+    // dark: #8601
+    pub fn publish_archive_with_checkpoint_heads(
+        &mut self,
+        inventory: ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<()> {
+        self.publish_archive_selection(inventory, work, fence, true, &mut |_| Ok(()))
+    }
+
+    /// Check the two durable names against the original writer's current
+    /// selection. No checkpoint capability is obtained from the names alone.
+    // dark: #8601
+    pub fn check_archive_checkpoint_heads(
+        &mut self,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<ArchiveInventoryV2> {
+        let inventory = self.archive.ok_or_else(invalid)?;
+        if self.poisoned {
+            return Err(invalid());
+        }
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        let (live_visits, live_bytes) = archive_live_work(self.inventory_wire_len());
+        let (head_visits, head_bytes) = checkpoint_heads::WORK;
+        charge(
+            work,
+            fence_visits + live_visits + head_visits,
+            fence_bytes + live_bytes + head_bytes,
+        )?;
+        fence.run(|permit| {
+            let parent = permit.directory();
+            permit.check(
+                self.directory.parent().ok_or_else(invalid)?,
+                self.scope.wire,
+                None,
+            )?;
+            self.checked_archive_successor(
+                ArchiveBoundary::Retired(&inventory),
+                work,
+                permit.maximum_epoch(),
+            )?;
+            checkpoint_heads::check(parent, self.scope, inventory)?;
+            Ok(inventory)
+        })
+    }
+
+    pub(super) fn publish_archive_selection(
+        &mut self,
+        inventory: ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        with_heads: bool,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.poisoned {
+            return Err(invalid());
+        }
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        let (live_visits, live_bytes) = archive_live_work(self.inventory_wire_len());
+        let (head_visits, head_bytes) = if with_heads {
+            checkpoint_heads::WORK
+        } else {
+            (0, 0)
+        };
+        charge(
+            work,
+            fence_visits + live_visits + 16 + head_visits,
+            fence_bytes + live_bytes + 3 * ARCHIVE_INVENTORY_LEN as u64 + head_bytes,
+        )?;
+        let result = fence.run(|permit| {
+            let parent = permit.directory();
+            permit.check(
+                self.directory.parent().ok_or_else(invalid)?,
+                self.scope.wire,
+                None,
+            )?;
+            let previously_selected = self.archive == Some(inventory);
+            let boundary = if previously_selected {
+                ArchiveBoundary::Retired(&inventory)
+            } else {
+                ArchiveBoundary::Sealed(&inventory)
+            };
+            self.checked_archive_successor(boundary, work, permit.maximum_epoch())?;
+            if with_heads {
+                self.poisoned = true;
+                checkpoint_heads::publish(parent, self.scope, self.archive, inventory, hook)?;
+                self.poisoned = false;
+            }
+            if previously_selected {
+                return Ok(());
+            }
+            self.poisoned = true;
+            self.archive = Some(inventory);
+            self.publish_inventory_with(ARCHIVE_INVENTORY_TEMP, hook)?;
+            self.poisoned = false;
+            Ok(())
+        });
+        if result.as_ref().is_err_and(|error| {
+            error.kind() == io::ErrorKind::InvalidData || owned_lock::release_unknown(error)
+        }) {
+            self.poisoned = true;
+        }
+        result
+    }
+
     /// Recheck a prepared archive boundary against the current writer. The
     /// result describes the files observed under this fence. An archive
     /// publisher must still qualify CAS retention and hold its own fence
