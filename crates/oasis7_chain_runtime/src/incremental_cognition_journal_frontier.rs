@@ -35,6 +35,13 @@ use std::{
     mem::size_of,
 };
 
+#[path = "incremental_cognition_journal_suffix_probes.rs"]
+mod suffix_probes;
+use suffix_probes::ProbeRows;
+pub use suffix_probes::{
+    PreparedCognitionJournalSuffixProbesV2, prepare_cognition_journal_suffix_probes_v2,
+};
+
 pub struct CognitionJournalFrontierRequestV2<'a> {
     pub parent: &'a ReservedValue<CognitionJournalAppendParentV2<'a>>,
     pub append: &'a ReservedValue<CognitionJournalAppendV1>,
@@ -105,7 +112,7 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
     work: &mut CognitionJournalFrontierWorkV2,
     cancelled: C,
 ) -> Result<ReservedValue<PreparedCognitionJournalFrontierV2>, WorldFieldOverlayErrorV1> {
-    prepare_journal_frontier(request, transaction, source, work, cancelled, false)
+    prepare_journal_frontier(request, transaction, source, work, cancelled, false, None)
 }
 
 /// Physical exact expiry suffix proof paired with its already qualified
@@ -144,7 +151,8 @@ pub fn prepare_cognition_expiry_journal_frontier_v2<'a, K: MerkleNodeReader, C: 
 ) -> Result<PreparedCognitionExpiryJournalFrontierV2<'a>, WorldFieldOverlayErrorV1> {
     let lifecycle = request.parent.lifecycle();
     let append = request.append;
-    let frontier = prepare_journal_frontier(request, transaction, source, work, cancelled, true)?;
+    let frontier =
+        prepare_journal_frontier(request, transaction, source, work, cancelled, true, None)?;
     Ok(PreparedCognitionExpiryJournalFrontierV2 {
         frontier,
         lifecycle,
@@ -159,6 +167,7 @@ fn prepare_journal_frontier<K: MerkleNodeReader, C: FnMut() -> bool>(
     work: &mut CognitionJournalFrontierWorkV2,
     cancelled: C,
     expiry_only: bool,
+    mut probes: Option<&mut ProbeRows<'_>>,
 ) -> Result<ReservedValue<PreparedCognitionJournalFrontierV2>, WorldFieldOverlayErrorV1> {
     let cancelled = RefCell::new(cancelled);
     transaction.contribute(|tx| {
@@ -300,6 +309,9 @@ fn prepare_journal_frontier<K: MerkleNodeReader, C: FnMut() -> bool>(
                 )
                 .into());
             };
+            if let Some(probes) = &mut probes {
+                probes.observe(digest, &mut work.cbor)?;
+            }
             previous = Some(digest);
         }
         let state = builder.finish(|| (cancelled.borrow_mut())())?;
