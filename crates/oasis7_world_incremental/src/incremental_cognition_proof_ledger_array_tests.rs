@@ -7,6 +7,8 @@ use crate::{
     incremental_cognition_proof_ledger_selection::{
         CognitionProofLedgerSelectionV1, qualify_current_cognition_proof_ledger_v1,
     },
+    incremental_field_member::{MemberRecordLimitsV1, MemberRecordWriteContext},
+    incremental_json_records::prepare_json_subtree_v1,
     incremental_semantic_key::SemanticKeyBudget,
 };
 use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageCompression};
@@ -36,7 +38,7 @@ fn read_work() -> JsonReadWorkV1 {
 #[derive(Clone, Copy)]
 enum Wire {
     Arrays,
-    Absent,
+    Empty,
     Null,
 }
 
@@ -62,21 +64,19 @@ fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
         json!({"status":"committed", "receipt_id":"receipt:m"}),
     ];
     let receipt = json!({"receipt_id":"receipt:z", "receipt_digest":"digest:z"});
-    for wire in [Wire::Arrays, Wire::Absent, Wire::Null] {
+    for wire in [Wire::Arrays, Wire::Empty, Wire::Null] {
         let mut source = native_source();
         match wire {
             Wire::Arrays => {
                 source["commit_records"] = json!(marker_rows);
                 source["receipt_registry"] = json!([receipt]);
             }
-            Wire::Absent => {
-                let object = source.as_object_mut().unwrap();
-                object.remove("commit_records");
-                object.remove("receipt_registry");
+            Wire::Empty | Wire::Null => {
+                source["commit_records"] = json!([]);
+                source["receipt_registry"] = json!([]);
             }
-            Wire::Null => source["commit_records"] = Value::Null,
         }
-        let raw = write_proof(
+        let native = write_proof(
             &source,
             setup.roots.digest().unwrap(),
             &store,
@@ -84,9 +84,41 @@ fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
             &mut work(),
             || false,
         )
-        .unwrap()
-        .canonical_bytes()
         .unwrap();
+        let raw = if matches!(wire, Wire::Null) {
+            // The native GEN envelope rejects null up front. Construct the
+            // adversarial detached root with the real original JSON codec,
+            // then sign the same canonical manifest with that member.
+            let field = CognitionProofLedgerFieldV1::CommitRecords;
+            let mut adversarial = (*native).clone();
+            adversarial.fields[field.index()] = None;
+            assert!(adversarial.canonical_bytes().is_err());
+            let mut sink = store.value_session(physical());
+            let null = prepare_json_subtree_v1(
+                profile(field),
+                &Value::Null,
+                &mut MemberRecordWriteContext {
+                    sink: &mut sink,
+                    memory: &memory,
+                    io: &mut logical(),
+                    key_work: &mut SemanticKeyBudget {
+                        bytes_remaining: 1 << 20,
+                    },
+                    limits: MemberRecordLimitsV1 {
+                        semantic_bytes: 4096,
+                        payload_bytes: 4096,
+                        record_bytes: 8192,
+                    },
+                    cancelled: || false,
+                },
+                &mut work(),
+            )
+            .unwrap();
+            adversarial.fields[field.index()] = Some(null);
+            adversarial.canonical_bytes().unwrap()
+        } else {
+            native.canonical_bytes().unwrap()
+        };
         signed_results(&setup, vec![raw.to_vec()], |formal, objects, _| {
             let meter = FormalBoundedWorkV1::new(1 << 22, 1 << 28).unwrap();
             let cancelled = Cell::new(false);
@@ -191,7 +223,7 @@ fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
             let arrays = opened.unwrap();
             let markers = CognitionProofLedgerArrayV1::CommitRecords;
             let receipts = CognitionProofLedgerArrayV1::ReceiptRegistry;
-            if matches!(wire, Wire::Absent) {
+            if matches!(wire, Wire::Empty) {
                 assert_eq!(arrays.row_count(markers), 0);
                 assert_eq!(arrays.row_count(receipts), 0);
                 let absent = CurrentCognitionProofLedgerArraysV1::with_row(
@@ -201,7 +233,7 @@ fn signed_native_evidence_arrays_lend_only_matching_rows_in_original_order() {
                     &mut common,
                     &mut pages,
                     &mut read_work(),
-                    |_, _| -> Result<(), Error> { panic!("missing native array lent a row") },
+                    |_, _| -> Result<(), Error> { panic!("empty native array lent a row") },
                 )
                 .unwrap();
                 assert_eq!(absent, None);

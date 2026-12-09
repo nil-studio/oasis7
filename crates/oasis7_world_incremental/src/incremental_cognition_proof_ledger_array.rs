@@ -58,8 +58,6 @@ pub enum CognitionProofLedgerArrayV1 {
     ReceiptRegistry,
 }
 impl CognitionProofLedgerArrayV1 {
-    const ALL: [Self; 2] = [Self::CommitRecords, Self::ReceiptRegistry];
-
     fn field(self) -> CognitionProofLedgerFieldV1 {
         match self {
             Self::CommitRecords => CognitionProofLedgerFieldV1::CommitRecords,
@@ -83,12 +81,12 @@ pub struct CognitionProofLedgerArrayRowV1<'a> {
 }
 
 struct Array<'a> {
-    proof: Option<&'a ReservedValue<JsonSubtreeQualificationV1>>,
+    proof: &'a ReservedValue<JsonSubtreeQualificationV1>,
     len: u64,
 }
 
-/// Closed row sources for the actual accepted history. Missing native fields
-/// have empty arrays; a stored non-array is an invalid original.
+/// Closed row sources for the actual accepted history. Both native arrays
+/// are required even when empty. A stored non-array is an invalid original.
 pub struct CurrentCognitionProofLedgerArraysV1<'a> {
     operation: PreparedGuard,
     work: WorkIdentityV1,
@@ -129,36 +127,36 @@ where
                 MemoryClass::Ordinary,
             )
             .map_err(ValueTreeError::Memory)?;
-        let mut arrays = std::array::from_fn(|_| Array {
-            proof: None,
-            len: 0,
-        });
         let mut remaining = request.maximum_rows;
-        for entry in CognitionProofLedgerArrayV1::ALL {
+        let mut open = |entry: CognitionProofLedgerArrayV1| {
             common.consume_steps(1)?;
             let field = entry.field();
             let proof = request
                 .accepted
-                .field_for_parent(field, &tx.parent_fence(), &memory)?;
-            let len = match proof {
-                None => 0,
-                Some(proof) => with_paid_read(common, pages, work, |records, work| {
-                    Ok(json_container_length_records_v1(
-                        profile(field),
-                        proof,
-                        true,
-                        records,
-                        work,
-                    )?)
-                })?,
-            };
+                .field_for_parent(field, &tx.parent_fence(), &memory)?
+                .ok_or(ValueTreeError::Invalid(
+                    "Cognition ProofLedger evidence array missing",
+                ))?;
+            let len = with_paid_read(common, pages, work, |records, work| {
+                Ok(json_container_length_records_v1(
+                    profile(field),
+                    proof,
+                    true,
+                    records,
+                    work,
+                )?)
+            })?;
             remaining = remaining
                 .checked_sub(len)
                 .ok_or(ValueTreeError::ResourceLimited(
                     "Cognition ProofLedger evidence rows",
                 ))?;
-            arrays[entry as usize] = Array { proof, len };
-        }
+            Ok::<_, Error>(Array { proof, len })
+        };
+        let arrays = [
+            open(CognitionProofLedgerArrayV1::CommitRecords)?,
+            open(CognitionProofLedgerArrayV1::ReceiptRegistry)?,
+        ];
         pages.check()?;
         common.consume_steps(1)?;
         Ok(fee.retain(CurrentCognitionProofLedgerArraysV1 {
@@ -214,11 +212,6 @@ impl CurrentCognitionProofLedgerArraysV1<'_> {
                 common.consume_steps(1).map_err(Error::from)?;
                 return Ok(None);
             }
-            let proof = array.proof.ok_or_else(|| {
-                Error::from(ValueTreeError::Invalid(
-                    "Cognition ProofLedger array source",
-                ))
-            })?;
             let profile = profile(row.array.field());
             let value = with_paid_read(common, pages, work, |records, work| {
                 let mut point = JsonScalarPathReadWorkV1 {
@@ -228,7 +221,7 @@ impl CurrentCognitionProofLedgerArraysV1<'_> {
                 };
                 let qualified = qualify_json_path_records_v1(
                     profile,
-                    proof,
+                    array.proof,
                     &[JsonPathSegmentV1::Index(row.ordinal)],
                     records,
                     &mut point,
