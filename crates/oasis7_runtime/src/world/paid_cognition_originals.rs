@@ -410,7 +410,7 @@ fn decode_scheduler<C: FnMut() -> bool>(
     Ok(fee.retain(value))
 }
 
-fn validation_error<C: FnMut() -> bool>(
+pub(in crate::world) fn validation_error<C: FnMut() -> bool>(
     prefix: &str,
     code: &str,
     ctx: &mut ControlPageContext<'_, C>,

@@ -418,6 +418,13 @@ impl CognitionScheduler {
         Ok(())
     }
 
+    pub(crate) fn persisted_wakes(&self) -> impl Iterator<Item = &SchedulerWakeV1> {
+        self.active
+            .iter()
+            .chain(self.backpressure.values())
+            .chain(self.in_flight.values())
+    }
+
     pub(crate) fn validate_snapshot_bindings(
         &self,
         policy_digest: &str,
@@ -432,12 +439,7 @@ impl CognitionScheduler {
             return Err(SchedulerError::new("scheduler_policy_digest_mismatch"));
         }
         let mut wake_ids = BTreeSet::new();
-        for wake in self
-            .active
-            .iter()
-            .chain(self.backpressure.values())
-            .chain(self.in_flight.values())
-        {
+        for wake in self.persisted_wakes() {
             wake.validate()?;
             if !wake_ids.insert(wake.wake_id.as_str()) {
                 return Err(SchedulerError::new("scheduler_wake_conflict"));
