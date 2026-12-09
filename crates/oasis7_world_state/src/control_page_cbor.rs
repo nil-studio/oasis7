@@ -33,6 +33,8 @@ pub const CONTROL_PAGE_RECORDS: usize = 32;
 const META_MAX: usize = 8192;
 const PHASE_BYTES: usize = 512 << 10;
 const DOMAIN: &[u8] = b"oasis7.control-queue.v1\0";
+#[path = "control_collect_data_signature.rs"]
+mod collect_data_signature;
 #[path = "control_cbor_output.rs"]
 mod paid_output;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
