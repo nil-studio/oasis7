@@ -29,6 +29,11 @@ impl PreparedActorBody<'_> {
         self.body.value()
     }
 
+    #[cfg(test)]
+    pub(super) fn action_id(&self) -> u64 {
+        self.front.original.id
+    }
+
     fn matches(&self, front: &FrontData, memory: &MemoryBudget) -> bool {
         std::ptr::eq(self.front, front) && self.pool.same_pool(memory)
     }
