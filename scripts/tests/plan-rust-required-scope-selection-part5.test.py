@@ -830,10 +830,16 @@ class SelectionPart5(unittest.TestCase):
         registry = 'registry+https://github.com/rust-lang/crates.io-index'
         archive = 'a' * 64
         archived = {
-            'Cargo.toml': '[package]\nname="h2"\nversion="0.4.15"\nedition="2021"\n',
+            'Cargo.toml': ('[package]\nname="h2"\nversion="0.4.15"\nedition="2021"\n'
+                           '[features]\nunstable=[]\n'),
             'Cargo.lock': 'version = 4\n',
             '.gitignore': 'target\nCargo.lock\nh2spec\n',
-            'src/lib.rs': '#[cfg(test)]\nmod tests { #[test] fn original() {} }\n',
+            'src/lib.rs': (
+                'macro_rules! dormant { ($($arg:tt)*) => {} }\n'
+                'pub fn always_compiled() { dormant!("old"); }\n'
+                '#[cfg(feature = "unstable")]\npub fn hidden() -> u8 { 1 }\n'
+                '#[cfg(test)]\nmod tests { #[test] fn original() {} }\n'
+            ),
             'LICENSE': 'original license\n',
         }
         pin = {
@@ -878,11 +884,12 @@ class SelectionPart5(unittest.TestCase):
         for name, contents in archived.items():
             self.write(f'{directory}/{name}', contents)
         self.git('add', '-f', f'{directory}/Cargo.lock')
-        self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+        provenance = {
             'crate': 'h2', 'version': '0.4.15', 'crate_archive_sha256': archive,
             'source': registry, 'upstream_git_revision': pin['upstream_git_revision'],
             'unchanged_files_sha256': pin['files_sha256'],
-        }))
+        }
+        self.write(f'{directory}/upstream-source-sha256.json', json.dumps(provenance))
         good = self.commit()
 
         def bootstrap(head):
@@ -923,6 +930,53 @@ class SelectionPart5(unittest.TestCase):
         self.write(vendor_source, 'pub fn later_patch() {}')
         with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'differs from the trusted pin'):
             selector.cargo_graph(self.commit(), policy_ref=policy)
+
+        def patch_sources(patches):
+            self.git('reset', '--hard', good)
+            digests = {}
+            unchanged = dict(pin['files_sha256'])
+            for path, contents in patches.items():
+                unchanged.pop(path, None)
+                self.write(f'{directory}/{path}', contents)
+                digests[path] = hashlib.sha256(contents.encode()).hexdigest()
+            self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+                **provenance, 'unchanged_files_sha256': unchanged,
+            }))
+            self.write(f'{directory}/local-patch-sha256.json', json.dumps(digests))
+            return self.commit()
+
+        ordinary = patch_sources({
+            'src/lib.rs': archived['src/lib.rs'] + 'mod paid;\n',
+            'src/paid.rs': (
+                'pub fn bounded() -> usize { 42 }\n'
+                '#[cfg(test)] mod tests {\n'
+                '    #[test] fn reachable() { ::core::assert_eq!(super::bounded(), 42); }\n}\n'
+            ),
+        })
+        with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'pristine import before source edits'):
+            bootstrap(ordinary)
+        followup = selector.select(config, good, ordinary, profile='pr-fast', policy_ref=policy)
+        self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(followup['groups']))
+
+        for edited, expected in (
+            (archived['src/lib.rs'].replace('hidden() -> u8 { 1 }', 'hidden() -> u8 { 2 }'),
+             'proven (original )?execution tuple'),
+            (archived['src/lib.rs'].replace('dormant!("old")', 'dormant!("new")'),
+             'macro invocation lacks a proven expansion'),
+            (archived['src/lib.rs'].replace('=> {}', '=> { () }', 1),
+             'macro definition lacks a proven expansion'),
+            (archived['src/lib.rs'] + '#[cfg(feature = "unstable")] pub fn dead() {}\n',
+             'proven (original )?execution tuple'),
+        ):
+            with self.subTest(source=edited):
+                changed = patch_sources({'src/lib.rs': edited})
+                with self.assertRaisesRegex(selector.TestPolicyError, expected):
+                    selector.select(config, good, changed, profile='pr-fast', policy_ref=policy)
+
+        self.git('reset', '--hard', ordinary)
+        self.write(preparer_path, '# different candidate h2 fixture helper\n')
+        with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'trusted baseline driver'):
+            selector.select(config, good, self.commit(), profile='pr-fast', policy_ref=policy)
 
     def test_scoped_rustls_bootstrap_requires_trusted_upstream_and_linux_driver(self):
         directory = 'vendor/rustls-0.23.46'

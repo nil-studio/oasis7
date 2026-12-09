@@ -88,6 +88,7 @@ VENDOR_RUST_METADATA_INPUTS = {
 }
 
 VENDOR_PROVENANCE_INPUTS = {
+    'vendor/h2-0.4.15/local-patch-sha256.json',
     'vendor/h2-0.4.15/upstream-source-sha256.json',
     'vendor/rustls-0.23.46/local-patch-sha256.json',
     'vendor/rustls-0.23.46/upstream-source-sha256.json',

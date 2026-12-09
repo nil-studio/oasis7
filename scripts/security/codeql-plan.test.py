@@ -583,6 +583,7 @@ class PlannerTests(unittest.TestCase):
         for path in ('vendor/snow-0.10.0/upstream-source-sha256.json',
                      'vendor/rustls-0.23.46/local-patch-sha256.json',
                      'vendor/rustls-0.23.46/upstream-source-sha256.json',
+                     'vendor/h2-0.4.15/local-patch-sha256.json',
                      'vendor/h2-0.4.15/upstream-source-sha256.json',
                      'vendor/if-watch-3.2.2/upstream-source-sha256.json',
                      'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
