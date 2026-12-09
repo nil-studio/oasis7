@@ -16,15 +16,14 @@ pub(super) fn proposal_action_copy_layout(actions: &[NodeConsensusAction]) -> Op
 pub(super) fn reserve_proposal_action_copies(
     memory: &oasis7_proto::memory_budget::MemoryBudget,
     actions: &[NodeConsensusAction],
-) -> Result<oasis7_proto::memory_budget::MemoryReservation, NodeError> {
+) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, NodeError> {
     let bytes = proposal_action_copy_layout(actions).ok_or_else(|| NodeError::Consensus {
         reason: "BFT proposal copy layout overflow".into(),
     })?;
-    memory
+    // Capacity is transient backpressure, not a consensus or layout fault.
+    Ok(memory
         .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
-        .map_err(|_| NodeError::Consensus {
-            reason: "BFT proposal copy memory capacity".into(),
-        })
+        .ok())
 }
 
 pub(super) fn node_pos_error(err: NodePosError) -> NodeError {

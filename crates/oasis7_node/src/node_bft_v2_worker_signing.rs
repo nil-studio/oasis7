@@ -110,7 +110,10 @@ impl Worker {
                 })
                 .ok_or_else(|| error("BFT V2 valid value lacks its durable proposal block"))?
         } else {
-            self.build_candidate()?
+            let Some(block) = self.build_candidate()? else {
+                return Ok(());
+            };
+            block
         };
         let intent = self
             .setup
@@ -123,7 +126,7 @@ impl Worker {
         self.sign_proposal(intent, gossip)
     }
 
-    fn build_candidate(&mut self) -> Result<oasis7_bft_protocol::v2::BftBlockV2, NodeError> {
+    fn build_candidate(&mut self) -> Result<Option<oasis7_bft_protocol::v2::BftBlockV2>, NodeError> {
         let hook_handle = Arc::clone(&self.setup.hook);
         let mut execution_hook = lock_hook(&hook_handle)?;
         let (proposal_fee, mut actions) = {
@@ -134,10 +137,12 @@ impl Worker {
                 .map_err(|_| error("BFT V2 pending action queue lock poisoned"))?;
             // V2's prefix validation constructs candidates incrementally;
             // admit their maximum simultaneous clone backing before starting.
-            let fee = crate::consensus_support::reserve_proposal_action_copies(
+            let Some(fee) = crate::consensus_support::reserve_proposal_action_copies(
                 &self.setup.memory_budget,
                 &pending,
-            )?;
+            )? else {
+                return Ok(None);
+            };
             let (actions, _) = NodeRuntime::canonicalize_bft_v2_local_actions(
                 &mut pending,
                 &self.setup.pending_bytes,
@@ -174,7 +179,7 @@ impl Worker {
             &self.setup.schedule,
             &block,
         )?;
-        Ok(block)
+        Ok(Some(block))
     }
 
     fn sign_proposal(

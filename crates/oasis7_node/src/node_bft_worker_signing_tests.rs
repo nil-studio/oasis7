@@ -328,8 +328,9 @@ fn actual_proposal_copy_memory_refusal_preserves_queue_and_refunds() {
     worker.setup.memory_budget = pool.clone();
     let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
     let original_bytes = worker.setup.pending_bytes.load(Ordering::Acquire);
-    let result = worker.maybe_propose(None).unwrap_err();
-    assert!(result.to_string().contains("BFT proposal copy memory capacity"));
+    worker
+        .maybe_propose(None)
+        .expect("short pool defers without stopping the worker");
     assert_eq!(*worker.setup.pending.lock().unwrap(), actions);
     assert_eq!(worker.setup.pending_bytes.load(Ordering::Acquire), original_bytes);
     assert_eq!(pool.used(), 1);
@@ -339,7 +340,10 @@ fn actual_proposal_copy_memory_refusal_preserves_queue_and_refunds() {
     drop(occupied);
     worker.maybe_propose(None).expect("exact clone capacity");
     assert_eq!(pool.used(), 0);
-    assert_eq!(local_proposal_actions(&worker), vec![actions[1].clone(), actions[0].clone()]);
+    assert_eq!(
+        local_proposal_actions(&worker),
+        vec![actions[1].clone(), actions[0].clone()]
+    );
 }
 
 #[test]
