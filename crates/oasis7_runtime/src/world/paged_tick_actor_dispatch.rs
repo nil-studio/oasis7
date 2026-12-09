@@ -1,19 +1,60 @@
 //! Journal and latest field publication for a qualified Core/Body action.
-use super::{FrontData, PreparedActorBody, TickFrame, agents::AgentRows, expand_actions};
+use super::{FrontData, TickFrame, agents::AgentRows, expand_actions};
 use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
-use crate::{CausedBy, DomainEvent, WorldError};
+use crate::{Action, ActionEnvelope, CausedBy, DomainEvent, RejectReason, WorldError};
 use oasis7_formal_protocol::{
+    incremental_execution::PreparedGuard,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_proto::memory_budget::MemoryClass;
-#[cfg(test)]
-use oasis7_world_state::control_page_cbor::OwnedTickDomainEvent;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_world_state::{
-    control_page_cbor::{ControlPageContext, OwnedTickBodyState, TickEventMeta},
+    control_page_cbor::{
+        ControlPageContext, OwnedTickBodyState, OwnedTickDomainEvent, OwnedTickEnvelope,
+        TickEventMeta,
+    },
     state::core_policy_transition::{BodyScalarChange, registration_contract_rejection},
 };
 use std::mem::size_of;
+
+pub(super) struct PreparedActorBody<'front> {
+    front: &'front FrontData,
+    body: OwnedTickDomainEvent,
+    pool: MemoryBudget,
+    guard: PreparedGuard,
+}
+
+impl PreparedActorBody<'_> {
+    pub(super) fn event(&self) -> &DomainEvent {
+        self.body.value()
+    }
+
+    fn matches(&self, front: &FrontData, memory: &MemoryBudget) -> bool {
+        std::ptr::eq(self.front, front) && self.pool.same_pool(memory)
+    }
+
+    pub(super) fn guard(&self) -> &PreparedGuard {
+        &self.guard
+    }
+
+    pub(super) fn rejection_for(
+        &self,
+        front: &FrontData,
+        memory: &MemoryBudget,
+    ) -> Option<&RejectReason> {
+        if !self.matches(front, memory) {
+            return None;
+        }
+        match self.event() {
+            DomainEvent::ActionRejected { action_id, reason }
+                if *action_id == front.original.id =>
+            {
+                Some(reason)
+            }
+            _ => None,
+        }
+    }
+}
 
 pub(super) struct PublishedActorResult {
     pub(super) id: u64,
@@ -131,10 +172,69 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    /// Prepare only Actor bodies after common admission and optional Rule
+    /// modification. The complete driver still owns eligibility and publication.
+    pub(super) fn prepare_actor<'front>(
+        &self,
+        front: &'front FrontData,
+        rewritten: Option<&OwnedTickEnvelope>,
+        forbidden_locations: &[String],
+        maximum: usize,
+    ) -> Result<Option<PreparedActorBody<'front>>, PagedActionError> {
+        let original = &front.original;
+        let pool = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !original.uses_budget(ctx.memory_budget())
+                || rewritten.is_some_and(|envelope| {
+                    !envelope.uses_budget(ctx.memory_budget())
+                        || envelope.envelope().id != original.id
+                })
+            {
+                return Err(PagedActionError::Invalid("actor dispatch source"));
+            }
+            Ok(ctx.memory_budget().clone())
+        })?;
+        let envelope: &ActionEnvelope = rewritten.map_or(original, OwnedTickEnvelope::envelope);
+        let guard = self.control.with_io(|tx, _, _, _| tx.guard());
+        if let Some(core) = self.prepare_core_actor_body(envelope, forbidden_locations, maximum)? {
+            return Ok(Some(PreparedActorBody {
+                front,
+                guard,
+                body: core.into_domain(),
+                pool,
+            }));
+        }
+        let body = match &envelope.action {
+            Action::EmitBodyAttributes {
+                agent_id,
+                view,
+                reason,
+            } => {
+                self.prepare_body_attributes_event(envelope.id, agent_id, view, reason, maximum)?
+            }
+            Action::ExpandBodyInterface {
+                agent_id,
+                interface_module_item_id,
+            } => self.prepare_body_interface_expansion_event(
+                envelope.id,
+                agent_id,
+                interface_module_item_id,
+                maximum,
+            )?,
+            _ => return Ok(None),
+        };
+        Ok(Some(PreparedActorBody {
+            front,
+            guard,
+            body,
+            pool,
+        }))
+    }
+
     #[cfg(test)]
     pub(super) fn contribute_actor_fields(
         &mut self,
-        prepared: PreparedActorBody,
+        prepared: PreparedActorBody<'_>,
         maximum: usize,
     ) -> Result<OwnedTickDomainEvent, PagedActionError> {
         let now = self.clock.time();
@@ -158,14 +258,15 @@ where
     pub(super) fn publish_actor_action(
         &mut self,
         front: &FrontData,
-        prepared: PreparedActorBody,
+        prepared: PreparedActorBody<'_>,
         maximum: usize,
     ) -> Result<PublishedActorResult, PagedActionError> {
+        self.control
+            .with_io(|tx, _, _, _| tx.validate_exact_transaction_identity(&prepared.guard))?;
         let expansion = self.contribute(|ctx| {
             ctx.charge_work(2, 0)?;
             if !front.original.uses_budget(ctx.memory_budget())
-                || !prepared.pool.same_pool(ctx.memory_budget())
-                || prepared.action_id != front.original.id
+                || !prepared.matches(front, ctx.memory_budget())
             {
                 return Err(PagedActionError::Invalid("actor outcome source"));
             }
@@ -175,27 +276,35 @@ where
             self.publish_action_outcome(front, accepted, maximum)?;
         }
         self.ensure_tick_journal_stage()?;
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted actor Stage")
+            .private_event_count();
+        if matches!(prepared.event(), DomainEvent::ActionRejected { .. }) {
+            let outcome = self.prepare_actor_rejected(front, &prepared, maximum)?;
+            drop(prepared);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(PublishedActorResult { id, index });
+        }
         let control = self.control;
         let stage = self.commands.stage.as_mut().expect("admitted actor Stage");
-        let index = stage.private_event_count();
         let cause = CausedBy::Action(front.original.id);
         let meta = TickEventMeta {
             caused_by: Some(&cause),
             ..stage.module_event_metadata()
         };
-        let rejected = matches!(prepared.body.value(), DomainEvent::ActionRejected { .. });
         let event = control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 ctx.wrap_tick_domain_event(meta, prepared.body, maximum)
                     .map_err(PagedActionError::from)
             })
         })?;
-        let id = if rejected {
-            self.publish_action_outcome(front, event, maximum)?
-        } else {
-            let agents = &mut self.agents;
-            let materials = &mut self.materials;
-            let now = self.clock.time();
+        let agents = &mut self.agents;
+        let materials = &mut self.materials;
+        let now = self.clock.time();
+        let id =
             stage.append_indexed_actor_action_using(control, front.original.id, event, |body| {
                 let normalized = control.with_io(|tx, _, _, ctx| {
                     tx.contribute(|_| {
@@ -208,8 +317,7 @@ where
                 })?;
                 normalized.apply();
                 Ok(())
-            })?
-        };
+            })?;
         Ok(PublishedActorResult { id, index })
     }
 }

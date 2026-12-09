@@ -6,7 +6,7 @@ use crate::world::capability_authorization_command_stage::{
 };
 use crate::world::effect_event_stage::StageError;
 use crate::world::step_staged_clock::TickClockDelta;
-use crate::{Action, ActionEnvelope, DomainEvent};
+use crate::{ActionEnvelope, DomainEvent};
 #[cfg(test)]
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::{
@@ -14,12 +14,10 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
-use oasis7_world_state::{
-    control_page_cbor::{
-        ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, consume_indexed_action_front,
-        read_action_owner_metadata, read_effect_owner_metadata,
-    },
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, consume_indexed_action_front, read_action_owner_metadata,
+    read_effect_owner_metadata,
 };
 use std::{mem::size_of, sync::Arc};
 
@@ -106,25 +104,13 @@ mod starter_claims;
 // dark: #8600
 #[path = "paged_tick_stage_s1_authority.rs"]
 mod stage_s1_authority;
-#[path = "paged_tick_threat_heatmap.rs"]
-mod threat_heatmap;
 #[path = "paged_tick_state_root.rs"]
 mod state_root;
+#[path = "paged_tick_threat_heatmap.rs"]
+mod threat_heatmap;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
-}
-
-struct PreparedActorBody {
-    action_id: u64,
-    body: OwnedTickDomainEvent,
-    pool: MemoryBudget,
-}
-
-impl PreparedActorBody {
-    fn event(&self) -> &DomainEvent {
-        self.body.value()
-    }
 }
 
 struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
@@ -147,7 +133,8 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     starter_claims: starter_claims::StarterRows<'frame>,
     stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
     threat: Option<threat_heatmap::PaidThreatHeatmap>,
-    stage_s1_session_allocations: &'frame super::super::stage_s1_session_owner::SessionAllocationBank,
+    stage_s1_session_allocations:
+        &'frame super::super::stage_s1_session_owner::SessionAllocationBank,
     stage_s1_parent_roots: &'frame Arc<ReservedValue<RootSetV1>>,
     _fee: MemoryReservation,
 }
@@ -331,63 +318,6 @@ where
             })
             .map(|front| front.map(|original| FrontData { original }))
             .map_err(Into::into)
-    }
-
-    /// Prepare only Actor bodies after common admission and optional Rule
-    /// modification. The complete driver still owns eligibility and publication.
-    fn prepare_actor(
-        &self,
-        front: &FrontData,
-        rewritten: Option<&OwnedTickEnvelope>,
-        forbidden_locations: &[String],
-        maximum: usize,
-    ) -> Result<Option<PreparedActorBody>, PagedActionError> {
-        let original = &front.original;
-        let pool = self.contribute(|ctx| {
-            ctx.charge_work(1, 0)?;
-            if !original.uses_budget(ctx.memory_budget())
-                || rewritten.is_some_and(|envelope| {
-                    !envelope.uses_budget(ctx.memory_budget())
-                        || envelope.envelope().id != original.id
-                })
-            {
-                return Err(PagedActionError::Invalid("actor dispatch source"));
-            }
-            Ok(ctx.memory_budget().clone())
-        })?;
-        let envelope: &ActionEnvelope = rewritten.map_or(original, OwnedTickEnvelope::envelope);
-        let action_id = envelope.id;
-        if let Some(core) = self.prepare_core_actor_body(envelope, forbidden_locations, maximum)? {
-            return Ok(Some(PreparedActorBody {
-                action_id,
-                body: core.into_domain(),
-                pool,
-            }));
-        }
-        let body = match &envelope.action {
-            Action::EmitBodyAttributes {
-                agent_id,
-                view,
-                reason,
-            } => {
-                self.prepare_body_attributes_event(envelope.id, agent_id, view, reason, maximum)?
-            }
-            Action::ExpandBodyInterface {
-                agent_id,
-                interface_module_item_id,
-            } => self.prepare_body_interface_expansion_event(
-                envelope.id,
-                agent_id,
-                interface_module_item_id,
-                maximum,
-            )?,
-            _ => return Ok(None),
-        };
-        Ok(Some(PreparedActorBody {
-            action_id,
-            body,
-            pool,
-        }))
     }
 
     #[cfg(test)]

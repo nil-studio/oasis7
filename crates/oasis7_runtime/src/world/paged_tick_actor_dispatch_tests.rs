@@ -275,3 +275,41 @@ fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result()
         assert!(!owner_world(&owner).state.agents.contains_key("new"));
     }
 }
+
+#[test]
+fn same_pool_and_action_id_cannot_rebind_an_actor_rejection() {
+    use super::super::build_factory::tests::with_frame;
+
+    const CAP: usize = 1 << 20;
+    let mut world = World::new();
+    world.submit_action(Action::MoveAgent {
+        agent_id: "missing".into(),
+        to: GeoPos::new(1, 2, 3),
+    });
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            let front = frame.next_front(CAP).unwrap().unwrap();
+            let other = FrontData {
+                original: memory
+                    .reserve(1024, MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(original(front.original.id, accepted_original())),
+            };
+            let prepared = frame
+                .prepare_actor(&front, None, &[], CAP)
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                prepared.event(),
+                DomainEvent::ActionRejected { action_id, .. } if *action_id == other.original.id
+            ));
+            assert!(matches!(
+                frame.publish_actor_action(&other, prepared, CAP),
+                Err(PagedActionError::Invalid("actor outcome source"))
+            ));
+            assert!(frame.commands.stage.is_none());
+        },
+    );
+}
