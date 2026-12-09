@@ -649,10 +649,13 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
                 let expected = hot
                     .append_event(expected, Some(CausedBy::Action(front.original.id)))
                     .unwrap();
-                let published = frame
-                    .publish_factory_service(&front, settled, MAX)
-                    .unwrap()
-                    .unwrap();
+                let super::super::rule_settlement::SettledActionDispatch::Published(settled) =
+                    frame.dispatch_settled_action(&front, settled, MAX).unwrap()
+                else {
+                    panic!("selected Factory service must publish through the native frame");
+                };
+                assert_eq!(settled.replacement.is_some(), index == 0);
+                let published = settled.result;
                 let stage = frame.commands.stage.as_ref().unwrap();
                 let events = stage.indexed_lifecycle_fields_for_test().2;
                 assert_eq!(events[published.index].id, expected);
@@ -712,7 +715,10 @@ fn same_pool_same_action_id_cannot_rebind_a_settled_factory_selection() {
                 frame.publish_factory_service(&twin, settled, MAX),
                 Err(PagedActionError::Invalid("settled Rule action source"))
             ));
-            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), before);
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                before
+            );
             frame.control.with_io(|tx, _, _, ctx| {
                 assert!(ctx.is_poisoned());
                 assert!(matches!(

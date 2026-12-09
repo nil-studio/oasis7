@@ -22,7 +22,7 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue}
 use oasis7_world_state::state::{FactoryRecycleReceiptV1, FactoryState};
 use oasis7_world_state::{
     control_page_cbor::{
-        ControlPageContext, OwnedTickDomainEvent, TickEventMeta,
+        ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, TickEventMeta,
     },
     state::industry_transition::{
         factory_has_canonical_stable_line,
@@ -35,6 +35,17 @@ use oasis7_world_state::{
 use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
+
+pub(super) struct PublishedFactoryService {
+    result: PublishedActionResult,
+    replacement: Option<OwnedTickEnvelope>,
+}
+
+impl PublishedFactoryService {
+    pub(super) fn into_parts(self) -> (PublishedActionResult, Option<OwnedTickEnvelope>) {
+        (self.result, self.replacement)
+    }
+}
 
 pub(super) struct FactoryServiceRejection<'a> {
     front: &'a FrontData,
@@ -425,11 +436,14 @@ where
         self.contribute(|ctx| {
             ctx.charge_work(1, 0)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
-                return Err(PagedActionError::Invalid("tick Factory service original pool"));
+                return Err(PagedActionError::Invalid(
+                    "tick Factory service original pool",
+                ));
             }
             Ok(())
         })?;
-        let Some((event, writes)) = self.prepare_factory_service(&front.original, maximum, admit)?
+        let Some((event, writes)) =
+            self.prepare_factory_service(&front.original, maximum, admit)?
         else {
             return Ok(None);
         };
@@ -500,14 +514,13 @@ where
         front: &FrontData,
         settled: SettledRuleAction<'_>,
         maximum: usize,
-    ) -> Result<Option<PublishedActionResult>> {
+    ) -> Result<Option<PublishedFactoryService>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some((event, writes)) =
             self.prepare_factory_service(selected, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
-        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -529,7 +542,10 @@ where
             let outcome = self.prepare_factory_rejected(front, &refusal, maximum)?;
             drop(event);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
-            return Ok(Some(PublishedActionResult { id, index }));
+            return Ok(Some(PublishedFactoryService {
+                result: PublishedActionResult { id, index },
+                replacement: settled.into_replacement(),
+            }));
         };
         let control = self.control;
         let stage = self
@@ -560,7 +576,10 @@ where
             },
         )?;
         self.install_factory_service(writes);
-        Ok(Some(PublishedActionResult { id, index }))
+        Ok(Some(PublishedFactoryService {
+            result: PublishedActionResult { id, index },
+            replacement: settled.into_replacement(),
+        }))
     }
 }
 

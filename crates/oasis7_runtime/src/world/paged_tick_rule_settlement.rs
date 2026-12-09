@@ -27,6 +27,31 @@ pub(super) struct SettledRuleAction<'front> {
     rejection: Option<PublishedActionResult>,
 }
 
+pub(super) struct PublishedSettledAction {
+    pub(super) result: PublishedActionResult,
+    pub(super) replacement: Option<OwnedTickEnvelope>,
+    pub(super) route_before_post_action: bool,
+}
+
+pub(super) enum SettledActionDispatch<'front> {
+    Published(PublishedSettledAction),
+    OtherProducer(SettledRuleAction<'front>),
+}
+
+impl SettledRuleAction<'_> {
+    pub(super) fn into_replacement(self) -> Option<OwnedTickEnvelope> {
+        self.final_action
+    }
+
+    fn into_published(self, result: PublishedActionResult) -> PublishedSettledAction {
+        PublishedSettledAction {
+            result,
+            replacement: self.final_action,
+            route_before_post_action: self.rejection.is_none(),
+        }
+    }
+}
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -38,13 +63,22 @@ where
         front: &'action FrontData,
         settled: &'action SettledRuleAction<'_>,
     ) -> Result<&'action ActionEnvelope, PagedActionError> {
+        self.qualify_settled_action(front, settled, false)
+    }
+
+    fn qualify_settled_action<'action>(
+        &self,
+        front: &'action FrontData,
+        settled: &'action SettledRuleAction<'_>,
+        include_rejected: bool,
+    ) -> Result<&'action ActionEnvelope, PagedActionError> {
         self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
                     ctx.charge_work(2, 0)?;
                     tx.validate_exact_transaction_identity(&settled.guard)?;
                     if !std::ptr::eq(settled.front, front)
-                        || settled.rejection.is_some()
+                        || (!include_rejected && settled.rejection.is_some())
                         || !front.original.uses_budget(ctx.memory_budget())
                         || settled.final_action.as_ref().is_some_and(|selected| {
                             !selected.uses_budget(ctx.memory_budget())
@@ -62,6 +96,68 @@ where
         })
     }
 
+    /// Apply the Actor and Factory service families already connected to the
+    /// native frame. Another family receives the still-unspent Rule selection.
+    // dark: #8600
+    pub(super) fn dispatch_settled_action<'front>(
+        &mut self,
+        front: &'front FrontData,
+        mut settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<SettledActionDispatch<'front>, PagedActionError> {
+        let selected = self.qualify_settled_action(front, &settled, true)?;
+        if let Some(result) = settled.rejection {
+            return Ok(SettledActionDispatch::Published(PublishedSettledAction {
+                result,
+                replacement: settled.final_action,
+                route_before_post_action: false,
+            }));
+        }
+        let result = match &selected.action {
+            Action::MoveAgent { .. } => {
+                let Some(prepared) = settled.movement.take() else {
+                    return self.contribute(|_| {
+                        Err(PagedActionError::Invalid("priced movement body missing"))
+                    });
+                };
+                self.publish_actor_action(front, prepared, maximum)?
+            }
+            Action::RegisterAgent { .. }
+            | Action::EmitBodyAttributes { .. }
+            | Action::ExpandBodyInterface { .. } => {
+                let Some(prepared) =
+                    self.prepare_actor(front, settled.final_action.as_ref(), &[], maximum)?
+                else {
+                    return self.contribute(|_| {
+                        Err(PagedActionError::Invalid("selected Actor body missing"))
+                    });
+                };
+                self.publish_actor_action(front, prepared, maximum)?
+            }
+            Action::MaintainFactory { .. }
+            | Action::RecycleFactory { .. }
+            | Action::PauseFactoryProduction { .. } => {
+                let Some(published) = self.publish_factory_service(front, settled, maximum)? else {
+                    return self.contribute(|_| {
+                        Err(PagedActionError::Invalid(
+                            "selected Factory service result missing",
+                        ))
+                    });
+                };
+                let (result, replacement) = published.into_parts();
+                return Ok(SettledActionDispatch::Published(PublishedSettledAction {
+                    result,
+                    replacement,
+                    route_before_post_action: true,
+                }));
+            }
+            _ => return Ok(SettledActionDispatch::OtherProducer(settled)),
+        };
+        Ok(SettledActionDispatch::Published(
+            settled.into_published(result),
+        ))
+    }
+
     /// Rule phases select from the actual FIFO front. Only the Rule outcome
     /// can substitute the action while retaining its FIFO identity.
     pub(super) fn run_and_settle_front_rule<'front>(
@@ -76,14 +172,8 @@ where
         let settled = self
             .run_front_rule_phases(front, None, prefix, worker, maximum)
             .and_then(|outcome| {
-                self.settle_front_rule(
-                    front,
-                    &outcome,
-                    treasury,
-                    forbidden_locations,
-                    maximum,
-                )
-                .map_err(RulePhaseFailure::from)
+                self.settle_front_rule(front, &outcome, treasury, forbidden_locations, maximum)
+                    .map_err(RulePhaseFailure::from)
             });
         if settled.is_err() {
             // Rule phases can preserve a paid business diagnostic as a successful

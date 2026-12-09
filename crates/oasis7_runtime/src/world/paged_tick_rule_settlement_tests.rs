@@ -111,7 +111,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     assert!(settled.rejection.is_none());
-    let movement = settled.movement.unwrap();
+    let movement = settled.movement.as_ref().unwrap();
     assert_eq!(
         WorldEventBody::Domain(movement.event().clone()),
         expected_movement
@@ -119,13 +119,14 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let expected_id = hot
         .append_event(expected_movement, Some(CausedBy::Action(front.original.id)))
         .unwrap();
-    assert_eq!(
-        frame
-            .publish_actor_action(&front, movement, MAX)
-            .unwrap()
-            .id,
-        expected_id
-    );
+    let SettledActionDispatch::Published(movement) =
+        frame.dispatch_settled_action(&front, settled, MAX).unwrap()
+    else {
+        panic!("priced movement must use the original prepared body");
+    };
+    assert_eq!(movement.result.id, expected_id);
+    assert!(movement.replacement.is_none());
+    assert!(movement.route_before_post_action);
     assert_eq!(hot.state.resources[&ResourceKind::Data], 3);
 
     let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
@@ -164,7 +165,13 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let actual = frame
         .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
-    let result = actual.rejection.unwrap();
+    let SettledActionDispatch::Published(terminal) =
+        frame.dispatch_settled_action(&front, actual, MAX).unwrap()
+    else {
+        panic!("native Rule rejection is already journaled");
+    };
+    assert!(!terminal.route_before_post_action);
+    let result = terminal.result;
     hot.append_action_accepted_event(&front.original).unwrap();
     let expected = hot
         .append_event(
@@ -222,6 +229,39 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
 }
 
 #[test]
+fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
+    use super::super::build_factory::tests::with_frame;
+
+    let world = fixture();
+    let treasury = world.state.resources.clone();
+    let replacement = world.pending_actions[2].action.clone();
+    assert!(matches!(replacement, Action::ClaimAgent { .. }));
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let settled = frame
+                .settle_rule_override_for_test(&front, replacement.clone(), &treasury, MAX)
+                .unwrap();
+            let before = frame.commands.stage.as_ref().unwrap().private_event_count();
+            let SettledActionDispatch::OtherProducer(selection) =
+                frame.dispatch_settled_action(&front, settled, MAX).unwrap()
+            else {
+                panic!("native Claim uses a later producer");
+            };
+            let envelope = frame.admitted_rule_action(&front, &selection).unwrap();
+            assert_eq!(envelope.action, replacement);
+            assert_eq!(envelope.id, front.original.id);
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                before
+            );
+        },
+    );
+}
+
+#[test]
 fn native_rule_denial_cannot_be_reused_as_factory_admission() {
     use super::super::build_factory::tests::with_frame;
 
@@ -259,7 +299,10 @@ fn native_rule_denial_cannot_be_reused_as_factory_admission() {
                 frame.publish_factory_service(&front, terminal, MAX),
                 Err(PagedActionError::Invalid("settled Rule action source"))
             ));
-            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), before);
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                before
+            );
         },
     );
 }
