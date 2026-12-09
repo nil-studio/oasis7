@@ -914,6 +914,13 @@ mod activity_batch_tests {
                     })
                     .unwrap();
                 assert_eq!(planned.updates.len(), 2);
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(frame.agents.read("a", ctx)?.unwrap().last_active(), 1);
+                        assert_eq!(frame.agents.read("b", ctx)?.unwrap().last_active(), 1);
+                        Ok(())
+                    })
+                    .unwrap();
                 planned.apply(&mut frame.agents);
                 frame
                     .contribute(|ctx| {
