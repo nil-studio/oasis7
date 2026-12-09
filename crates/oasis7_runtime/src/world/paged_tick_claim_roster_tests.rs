@@ -10,7 +10,7 @@ use crate::{
     },
 };
 use oasis7_agent_api::world_action::GeoPos;
-use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_formal_protocol::incremental_execution::{ExecutionError, ExecutionTransaction};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::agent_state::AgentState;
 
@@ -84,10 +84,11 @@ fn fixture(grants_funded: bool) -> World {
     world
 }
 
-fn with_owned_frame<T>(
+fn with_owned_frame(
     world: World,
-    run: impl FnOnce(TickFrame<'_, '_, '_, '_, Pages, Pages, fn() -> bool>, &MemoryBudget, usize) -> T,
-) -> T {
+    expect_abort: bool,
+    run: impl FnOnce(TickFrame<'_, '_, '_, '_, Pages, Pages, fn() -> bool>),
+) {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let pages = pages(&memory);
     let mut sink = pages.clone();
@@ -101,6 +102,7 @@ fn with_owned_frame<T>(
             .map_err(|(_, error)| error)
             .unwrap()
     };
+    let before_transaction = memory.used();
     let mut io = quota();
     let never_cancel: fn() -> bool = || false;
     let mut ctx =
@@ -115,17 +117,27 @@ fn with_owned_frame<T>(
     .unwrap();
     let control =
         IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-    let unframed = memory.used();
     let owner_metadata = owner.metadata();
     let owner_epoch = owner.state().world.state.agent_claim_last_processed_epoch;
     let frame = TickFrame::begin(&owner, &control).unwrap();
-    let result = run(frame, &memory, unframed);
+    run(frame);
+    drop(control);
+    if expect_abort {
+        assert!(matches!(
+            tx.contribute::<(), ExecutionError>(|_| panic!("aborted transaction accepted work")),
+            Err(ExecutionError::Aborted)
+        ));
+    }
+    // Control reads retain their charged entries until the enclosing overlay
+    // drops, even when the child and its own reservations are already gone.
+    drop(tx);
+    drop(ctx);
+    assert_eq!(memory.used(), before_transaction);
     assert_eq!(owner.metadata(), owner_metadata);
     assert_eq!(
         owner.state().world.state.agent_claim_last_processed_epoch,
         owner_epoch
     );
-    result
 }
 
 #[test]
@@ -136,7 +148,7 @@ fn complete_roster_uses_native_raw_order_tombstone_reload_and_new_paid_row() {
     hot.state
         .agent_claims
         .insert(EXTRA.into(), inserted.clone());
-    with_owned_frame(world, |mut frame, _, _| {
+    with_owned_frame(world, false, |mut frame| {
         hot.state.time = frame.clock.time();
         let actual = hot.process_agent_claim_epochs().unwrap();
         let update = frame
@@ -226,7 +238,7 @@ fn zero_event_epoch_publishes_marker_and_already_processed_epoch_calls_no_gate()
             row.upkeep_paid_through_epoch = 1;
         }
         let mut hot = world.clone();
-        with_owned_frame(world, |frame, _, _| {
+        with_owned_frame(world, false, |frame| {
             hot.state.time = frame.clock.time();
             assert!(hot.process_agent_claim_epochs().unwrap().is_empty());
             let mut markers = Vec::new();
@@ -264,7 +276,7 @@ fn zero_event_epoch_publishes_marker_and_already_processed_epoch_calls_no_gate()
 #[test]
 fn atomic_due_roster_rejects_a_late_slot_or_marker_without_returning_a_partial_frame() {
     for reject_marker in [false, true] {
-        with_owned_frame(fixture(true), |frame, memory, unframed| {
+        with_owned_frame(fixture(true), true, |frame| {
             let mut slots = 0;
             let mut markers = 0;
             let result = frame.contribute_claim_epochs(&[], MAX, |stage, _| {
@@ -286,7 +298,6 @@ fn atomic_due_roster_rejects_a_late_slot_or_marker_without_returning_a_partial_f
             assert!(matches!(result, Err(PagedActionError::Invalid(REFUSED))));
             assert_eq!(slots, 2);
             assert_eq!(markers, usize::from(reject_marker));
-            assert_eq!(memory.used(), unframed);
         });
     }
 }
@@ -305,7 +316,7 @@ fn roster_exact_storage_accepts_every_key_and_one_short_fails_before_any_gate() 
             .values()
             .map(|row| size_of::<Box<str>>() + row.target_agent_id.len())
             .sum::<usize>();
-        with_owned_frame(world, |frame, _, _| {
+        with_owned_frame(world, short, |frame| {
             let mut reached = false;
             let result =
                 frame.contribute_claim_epochs(&[], exact - usize::from(short), |stage, _| {
