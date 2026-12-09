@@ -144,11 +144,10 @@ impl PreparedPendingBuild {
     }
 }
 
-/// A module candidate may supply a paid replacement for the builder's power.
-/// It belongs to the same disposable child as the construction itself.
+/// The lower reducer fixture can exercise a proposed power replacement.
 pub(super) struct BuildEnvironment<'a> {
-    pub(super) builder: &'a str,
-    pub(super) electricity: i64,
+    builder: &'a str,
+    electricity: i64,
 }
 
 struct BuildRead<'a, 'base> {
@@ -340,6 +339,13 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("tick build original pool"));
+            }
+            Ok(())
+        })?;
         let Some((body, writes)) =
             self.prepare_factory_build(&front.original, environment.as_ref(), maximum, admit)?
         else {
@@ -412,12 +418,11 @@ where
         &mut self,
         front: &FrontData,
         settled: SettledRuleAction<'_>,
-        environment: Option<&ReservedValue<BuildEnvironment<'_>>>,
         maximum: usize,
     ) -> Result<Option<PublishedActionResult>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some((body, writes)) =
-            self.prepare_factory_build(selected, environment, maximum, |_, _| Ok(true))?
+            self.prepare_factory_build(selected, None, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };

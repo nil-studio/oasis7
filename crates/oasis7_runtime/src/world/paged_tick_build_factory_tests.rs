@@ -549,7 +549,7 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                     .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
                     .unwrap();
                 let actual = frame
-                    .publish_factory_build(&front, settled, None, MAXIMUM)
+                    .publish_factory_build(&front, settled, MAXIMUM)
                     .unwrap()
                     .unwrap();
                 assert_eq!(actual.id, id);
