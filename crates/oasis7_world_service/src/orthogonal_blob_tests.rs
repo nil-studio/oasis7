@@ -382,6 +382,141 @@ fn manifest_unknown_failure_never_acknowledges_and_preserves_recovery_boundary()
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn funded_terminal_ack_keeps_same_phase_at_full_admission_and_refunds() {
+    use oasis7_client_api::orthogonal_blob_upload::MAX_DATA_REPLY;
+
+    const ACK_WORKSPACE: usize = 64 * 1024;
+    for refuse_write in [false, true] {
+        let f = Storage::new();
+        let data = b"actual CAS upload under full admission";
+        let cid = *blake3::hash(data).as_bytes();
+        let baseline = f.budget.used();
+        let BlobAdmission::Upload(permit) =
+            f.provider.presign(&f.current, f.authorize(data)).unwrap()
+        else {
+            panic!("new object")
+        };
+        let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+        upload.push_chunk(&f.current, data, &[]).unwrap();
+        assert_eq!(f.budget.used(), baseline + 512 * 1024);
+
+        let limit = f
+            .budget
+            .reserve_ordinary(usize::MAX)
+            .unwrap_err()
+            .admission_limit;
+        let pressure = f.budget.reserve_ordinary(limit - f.budget.used()).unwrap();
+        let called = std::cell::Cell::new(false);
+        let outcome = upload.finish_transport_with_funded_ack(
+            &f.current,
+            ACK_WORKSPACE,
+            MAX_DATA_REPLY,
+            |stored, tick, body| {
+                called.set(true);
+                assert_eq!(stored.request().cid, cid);
+                assert_eq!(tick, 2);
+                assert_eq!(body.len(), MAX_DATA_REPLY);
+                assert!(body.iter().all(|&byte| byte == 0));
+                body[..3].copy_from_slice(b"ACK");
+                assert_eq!(f.budget.used(), limit);
+                assert!(f.budget.reserve_ordinary(1).is_err());
+                assert!(matches!(
+                    f.provider.expire(1000),
+                    Err(BlobError::Retention(RetentionError::Backpressure))
+                ));
+                if refuse_write {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
+                Ok(*body.first().unwrap())
+            },
+        );
+        assert!(called.get());
+        if refuse_write {
+            assert!(matches!(outcome, Err(BlobError::Stream(_))));
+        } else {
+            assert_eq!(outcome.unwrap(), b'A');
+        }
+        assert_eq!(f.budget.used(), limit - 512 * 1024);
+        drop(pressure);
+        assert_eq!(f.budget.used(), baseline);
+        assert_eq!(f.store.get(&hex::encode(cid)).unwrap(), data);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn funded_terminal_ack_rejects_a_short_body_credit_before_publishing() {
+    use oasis7_transport_storage::Account;
+
+    let f = Storage::new();
+    let data = b"body with no terminal buffer";
+    let cid = *blake3::hash(data).as_bytes();
+    let baseline = f.budget.used();
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(data)).unwrap()
+    else {
+        panic!("new object")
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    upload.push_chunk(&f.current, data, &[]).unwrap();
+    let capacity = 64;
+    let bytes = capacity + Account::prepaid_control_bytes() - 1;
+    let result: crate::orthogonal_blob::Result<()> =
+        upload.finish_transport_with_funded_ack(&f.current, bytes, capacity, |_, _, _| {
+            panic!("an underfunded reply cannot run")
+        });
+    assert!(matches!(
+        result,
+        Err(BlobError::Retention(RetentionError::Backpressure))
+    ));
+    assert_eq!(f.budget.used(), baseline);
+    assert!(f.store.get(&hex::encode(cid)).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn funded_terminal_ack_rechecks_live_world_after_acquiring_reply_credit() {
+    struct RevokeBeforeLastCheck<'a> {
+        storage: &'a Storage,
+        reads: std::cell::Cell<usize>,
+    }
+    impl CurrentWorld for RevokeBeforeLastCheck<'_> {
+        fn with_current<T>(
+            &self,
+            read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
+        ) -> crate::orthogonal_blob::Result<T> {
+            let reads = self.reads.get() + 1;
+            self.reads.set(reads);
+            if reads == 5 {
+                self.storage.revoke();
+            }
+            self.storage.current.with_current(read)
+        }
+    }
+
+    let f = Storage::new();
+    let data = b"authority changes during a funded ACK";
+    let baseline = f.budget.used();
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(data)).unwrap()
+    else {
+        panic!("new object")
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    upload.push_chunk(&f.current, data, &[]).unwrap();
+    let current = RevokeBeforeLastCheck {
+        storage: &f,
+        reads: std::cell::Cell::new(0),
+    };
+    let result: crate::orthogonal_blob::Result<()> =
+        upload.finish_transport_with_funded_ack(&current, 64 * 1024, 8192, |_, _, _| {
+            panic!("revoked authority cannot send its terminal ACK")
+        });
+    assert_eq!(current.reads.get(), 5);
+    assert!(matches!(result, Err(BlobError::Authority(_))));
+    assert_eq!(f.budget.used(), baseline);
+}
+
 #[test]
 fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     let f = Storage::with_fixture(Fixture::with_expiry(

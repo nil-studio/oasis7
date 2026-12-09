@@ -142,6 +142,14 @@ impl<C: Cardinality> PayloadU16<C> {
         debug_assert!(bytes.len() >= C::MIN);
         Self(bytes, PhantomData)
     }
+
+    pub(crate) fn read_length(r: &mut Reader<'_>) -> Result<usize, InvalidMessage> {
+        let len = usize::from(u16::read(r)?);
+        if len < C::MIN {
+            return Err(InvalidMessage::IllegalEmptyValue);
+        }
+        Ok(len)
+    }
 }
 
 impl PayloadU16<MaybeEmpty> {
@@ -158,10 +166,7 @@ impl<C: Cardinality> Codec<'_> for PayloadU16<C> {
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, InvalidMessage> {
-        let len = u16::read(r)? as usize;
-        if len < C::MIN {
-            return Err(InvalidMessage::IllegalEmptyValue);
-        }
+        let len = Self::read_length(r)?;
         let mut sub = r.sub(len)?;
         let body = sub.rest().to_vec();
         Ok(Self(body, PhantomData))

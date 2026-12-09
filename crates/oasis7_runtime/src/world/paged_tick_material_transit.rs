@@ -1,11 +1,13 @@
 //! Latest logistics rows and the detached, paid material transfer contribution.
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
     materials::{MaterialRows, PreparedTransitMaterials},
+    rule_settlement::SettledRuleAction,
 };
 use crate::world::{
+    capability_authorization_command_stage::MaterialTransferEventKind,
     effect_event_stage::StageError,
     logistics::{
         material_transit_loss_bps_for_state, material_transit_priority_for_state,
@@ -16,8 +18,8 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    ActionId, DomainEvent, MaterialLedgerId, MaterialTransitJobState, MaterialTransitPriority,
-    WorldError, WorldState,
+    ActionEnvelope, ActionId, CausedBy, DomainEvent, MaterialLedgerId, MaterialTransitJobState,
+    MaterialTransitPriority, RejectReason, WorldError, WorldState,
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -25,7 +27,9 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::{
-    control_page_cbor::{ControlPageContext, DomainEventParts, OwnedTickDomainEvent, TickTextList},
+    control_page_cbor::{
+        ControlPageContext, DomainEventParts, OwnedTickDomainEvent, TickEventMeta, TickTextList,
+    },
     events::LogisticsOwnerPayout,
     state::{
         MaterialTransferReceiptV1, TickMaterialReplayFields,
@@ -118,6 +122,10 @@ impl<'a> TransitRows<'a> {
         let committed = &self.base.completed_logistics_route_ids;
         pay_lookup(committed.len(), id, ctx)?;
         Ok(committed.contains(id))
+    }
+
+    pub(super) fn projection_base_matches(&self, state: &WorldState) -> bool {
+        std::ptr::eq(self.base, state)
     }
 
     pub(super) fn projection<'row, C: FnMut() -> bool>(
@@ -758,6 +766,22 @@ pub(super) struct TransferBodies {
     pub(super) reroute: Option<OwnedTickDomainEvent>,
 }
 
+pub(super) struct PublishedMaterialTransfer {
+    pub(super) result: PublishedActionResult,
+    pub(super) reroute: Option<PublishedActionResult>,
+}
+
+pub(super) struct MaterialTransferRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl<'a> MaterialTransferRejection<'a> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&'a RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -771,15 +795,151 @@ where
         maximum: usize,
         admit: impl FnOnce(&TransferBodies, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<TransferBodies>> {
-        let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
-            ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
                 return Err(invalid());
             }
-            let Some(request) =
-                TransferRequest::from_action(front.original.id, &front.original.action)
-            else {
+            Ok(())
+        })?;
+        let prepared = self.prepare_material_transfer(&front.original, maximum, admit)?;
+        let Some((bodies, writes)) = prepared else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
+        }
+        Ok(Some(bodies))
+    }
+
+    // dark: #8600
+    pub(super) fn publish_material_transfer(
+        &mut self,
+        front: &FrontData,
+        settled: SettledRuleAction<'_>,
+        maximum: usize,
+    ) -> Result<Option<PublishedMaterialTransfer>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((bodies, writes)) =
+            self.prepare_material_transfer(selected, maximum, |_, _| Ok(true))?
+        else {
+            return Ok(None);
+        };
+        drop(settled);
+
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
+        }
+        self.ensure_tick_journal_stage()?;
+        let action_id = front.original.id;
+        let TransferBodies { event, reroute } = bodies;
+        let Some(writes) = writes else {
+            let rejection = self.contribute(|ctx| {
+                ctx.charge_work(3, 0)?;
+                let DomainEvent::ActionRejected {
+                    action_id: original,
+                    reason,
+                } = event.value()
+                else {
+                    return Err(invalid());
+                };
+                if *original != action_id || reroute.is_some() {
+                    return Err(invalid());
+                }
+                Ok(MaterialTransferRejection { front, reason })
+            })?;
+            let outcome = self.prepare_material_transfer_rejected(front, &rejection, maximum)?;
+            drop(event);
+            let index = self
+                .commands
+                .stage
+                .as_ref()
+                .expect("admitted material transfer stage")
+                .private_event_count();
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some(PublishedMaterialTransfer {
+                result: PublishedActionResult { id, index },
+                reroute: None,
+            }));
+        };
+
+        let result = self.append_material_transfer_event(
+            action_id,
+            event,
+            MaterialTransferEventKind::Result,
+            Some(writes),
+            maximum,
+        )?;
+        let reroute = reroute
+            .map(|event| {
+                self.append_material_transfer_event(
+                    action_id,
+                    event,
+                    MaterialTransferEventKind::Reroute,
+                    None,
+                    maximum,
+                )
+            })
+            .transpose()?;
+        Ok(Some(PublishedMaterialTransfer { result, reroute }))
+    }
+
+    fn append_material_transfer_event(
+        &mut self,
+        action_id: ActionId,
+        event: OwnedTickDomainEvent,
+        kind: MaterialTransferEventKind,
+        writes: Option<TransferWrites>,
+        maximum: usize,
+    ) -> Result<PublishedActionResult> {
+        let control = self.control;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted material transfer stage");
+        let index = stage.private_event_count();
+        let cause = CausedBy::Action(action_id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.wrap_tick_domain_event(meta, event, maximum)
+                    .map_err(PagedActionError::from)
+            })
+        })?;
+        let materials = &mut self.materials;
+        let agents = &mut self.agents;
+        let transit = &mut self.transit;
+        let id = stage.append_indexed_material_transfer_using(
+            control,
+            action_id,
+            event,
+            kind,
+            |body| {
+                if let Some(writes) = writes {
+                    writes.apply(materials, agents, transit);
+                }
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
+        Ok(PublishedActionResult { id, index })
+    }
+
+    fn prepare_material_transfer(
+        &self,
+        envelope: &ActionEnvelope,
+        maximum: usize,
+        admit: impl FnOnce(&TransferBodies, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(TransferBodies, Option<TransferWrites>)>> {
+        let now = self.clock.time();
+        self.contribute(|ctx| {
+            ctx.charge_work(1, size_of::<ActionEnvelope>() as u64)?;
+            let Some(request) = TransferRequest::from_action(envelope.id, &envelope.action) else {
                 return Ok(None);
             };
             self.transit.qualify(ctx)?;
@@ -803,14 +963,7 @@ where
             };
             let bodies = TransferBodies { event, reroute };
             Ok(admit(&bodies, ctx)?.then_some((bodies, writes)))
-        })?;
-        let Some((bodies, writes)) = prepared else {
-            return Ok(None);
-        };
-        if let Some(writes) = writes {
-            writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
-        }
-        Ok(Some(bodies))
+        })
     }
 }
 

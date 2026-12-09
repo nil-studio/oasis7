@@ -120,6 +120,147 @@ fn advance(key: &str, revision: u64) -> DomainEvent {
     )
 }
 
+#[test]
+fn lifecycle_census_matches_native_order_notice_phase_and_unknown() {
+    use OrganizationAvailabilityEvidenceStatusV1::Certified;
+    let mut base = setup();
+    let now = 12;
+    persisted_interval(&mut base, 5, now, Certified);
+    let mut other = registered(&base).clone();
+    other.organization_id = "z-unavailable".into();
+    continuity_mut(&mut base)
+        .registrations
+        .insert("00-unavailable-outer".into(), other);
+    let registration = registered(&base).clone();
+    let mut first = new_case(
+        "z-embedded-first",
+        "org",
+        &registration,
+        OrganizationCaseOriginV1::VoluntaryDissolution,
+        None,
+        6,
+        2,
+    )
+    .unwrap();
+    let mut second = first.clone();
+    second.case_id = "a-embedded-second".into();
+    continuity_mut(&mut base)
+        .cases
+        .insert("last".into(), second);
+    let memory = MemoryBudget::new(LIMIT, 0).unwrap();
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1 << 20, || false).unwrap();
+    let baseline = memory.used();
+    for phase in [
+        OrganizationContinuityPhaseV1::AwaitingNotice,
+        OrganizationContinuityPhaseV1::Protection,
+    ] {
+        first.phase = phase;
+        first.candidate_window_starts_at_clock = Some(3);
+        continuity_mut(&mut base)
+            .cases
+            .insert("first".into(), first.clone());
+        let expected = continuity(&base).lifecycle_commands(&base, now).unwrap();
+        let selected = ctx
+            .prepare_organization_lifecycle_census(
+                OrganizationAvailabilityRead::from_world(&base),
+                now,
+                LIMIT,
+            )
+            .unwrap();
+        assert_eq!(&*selected, &expected);
+        assert_eq!(selected.len(), 2);
+        assert!(
+            matches!(&selected[0].2, Command::FinalizeAvailabilityUnknown { organization_id, .. } if organization_id == "z-unavailable")
+        );
+        assert!(matches!(&selected[1].2,
+            Command::PublishNotice { case_id, .. } | Command::AdvancePhase { case_id, .. }
+            if case_id == "z-embedded-first"));
+        drop(selected);
+        assert_eq!(memory.used(), baseline);
+    }
+}
+
+#[test]
+fn lifecycle_census_borrows_closed_availability_and_native_activity_ties() {
+    use OrganizationAvailabilityEvidenceStatusV1::Certified;
+    let mut base = setup();
+    start_source(&mut base, "contract-a", 5);
+    let now = ORGANIZATION_INACTIVITY_TICKS_V1 + 7;
+    persisted_interval(&mut base, 5, now - 1, Certified);
+    let row = continuity_mut(&mut base)
+        .registrations
+        .get_mut("org")
+        .unwrap();
+    row.last_accounted_world_tick = now - 1;
+    row.activity_evidence_complete_through_world_tick = now - 1;
+    row.activity_close_cursor_world_tick = now - 1;
+    row.activity_evidence_paused_reason = None;
+    for (key, source) in [("a-outer", "z-source"), ("z-outer", "a-source")] {
+        continuity_mut(&mut base)
+            .activity_receipts
+            .entry("org".into())
+            .or_default()
+            .insert(
+                key.into(),
+                OrganizationActivityReceiptV1 {
+                    source_ref: source.into(),
+                    world_tick: 6,
+                    kind: OrganizationActivityKindV1::AuthorizedBusinessDecision,
+                },
+            );
+    }
+    let availability = recorded_with_channels(&mut base, now, now, (true, true, true));
+    let close_event = close(&base, now, 10);
+    let mut native = base.clone();
+    hot_install(&mut native, &availability, now);
+    hot_install(&mut native, &close_event, now);
+
+    let memory = MemoryBudget::new(LIMIT, 0).unwrap();
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1 << 20, || false).unwrap();
+    let read = OrganizationAvailabilityRead::from_world(&base);
+    let availability = ctx
+        .prepare_organization_availability(read, &availability, now, LIMIT)
+        .unwrap()
+        .unwrap();
+    let earlier_availability = [availability.change()];
+    let read = read.with_staged(&earlier_availability);
+    let close = ctx
+        .prepare_organization_activity_close(read, &close_event, now, LIMIT)
+        .unwrap()
+        .unwrap();
+    let earlier_activity = [OrganizationActivityStage::Close(close.change())];
+    let read = read.with_staged_activity(&earlier_activity);
+    let expected = continuity(&native)
+        .lifecycle_commands(&native, now)
+        .unwrap();
+    let actual = ctx
+        .prepare_organization_lifecycle_census(read, now, LIMIT)
+        .unwrap();
+    assert_eq!(&*actual, &expected);
+    assert!(
+        matches!(&actual[0].2, Command::OpenDormancyCase { trigger_activity_receipt, .. } if trigger_activity_receipt.as_deref() == Some("a-source"))
+    );
+    drop(actual);
+
+    let before = memory.used();
+    assert!(matches!(
+        ctx.prepare_organization_lifecycle_census(read, now, 1),
+        Err(OrganizationAvailabilityError::Control(_))
+    ));
+    assert_eq!(memory.used(), before);
+    let mut quota = io();
+    let mut cancelled =
+        ControlPageContext::new(&memory, &mut quota, work(), 1 << 20, || true).unwrap();
+    assert!(matches!(
+        cancelled.prepare_organization_lifecycle_census(read, now, LIMIT),
+        Err(OrganizationAvailabilityError::Control(_))
+    ));
+    drop(cancelled);
+    assert_eq!(memory.used(), before);
+}
+
 fn reject(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     read: OrganizationAvailabilityRead<'_>,

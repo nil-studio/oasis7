@@ -464,7 +464,9 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
                 self.assertEqual({key: value for key, value in current.items() if key not in physical},
                                  {key: value for key, value in legacy.items() if key not in physical})
                 self.assertTrue(current['ordinary_risk_targets'])
-                self.assertEqual(sum(len(target['cases']) for target in current['ordinary_risk_targets']), 5)
+                self.assertEqual(current['ordinary_risk_targets'],
+                                 current_config['ordinary_scale_contract']['targets'])
+                self.assertEqual(sum(len(target['cases']) for target in current['ordinary_risk_targets']), 7)
 
     def test_main_fast_cache_capability_preserves_complete_v1_v2_and_expanded_builds(self):
         field = 'ordinary_main_fast_cache_writer_version'

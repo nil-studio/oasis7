@@ -302,4 +302,4 @@ fn reject_action<C: FnMut() -> bool>(
 
 #[cfg(test)]
 #[path = "paged_tick_organization_deposit_action_tests.rs"]
-mod tests;
+pub(super) mod tests;

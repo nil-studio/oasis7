@@ -8,8 +8,9 @@ const MAX_PATH: usize = 128;
 mod prefix;
 pub use prefix::{
     CommandAuthorizationOverlay, IndexedEffectSnapshot, MixedCommandAuthorizationOverlay,
-    ReceiptClosure, indexed_command_authorization_root, indexed_effect_authorization_root,
-    indexed_mixed_authorization_root,
+    ReceiptClosure, StageS1AuthorizationOverlay, indexed_command_authorization_root,
+    indexed_effect_authorization_root, indexed_mixed_authorization_root,
+    indexed_stage_s1_authorization_root,
 };
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

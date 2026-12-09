@@ -1,16 +1,23 @@
-use super::super::build_factory::tests::{POOL_SIZE, with_frame};
+use super::super::{
+    build_factory::tests::{POOL_SIZE, with_frame, with_frame_owner},
+    rule_frame::TickRulePrefix,
+};
 use super::*;
 use crate::{
     Action, RejectReason, World, WorldEventBody,
     agent_cell::AgentCell,
-    world::paged_actions::tests::{quota, work},
+    world::{
+        capability_authorization_command_stage::RawCommandWorker,
+        paged_actions::tests::{quota, work},
+    },
 };
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_state::AgentState,
     state::{LogisticsRouteV1, WorldStateProjection},
 };
-use std::cell::Cell;
+use std::{cell::Cell, path::Path, sync::atomic::AtomicBool};
 
 const OPERATOR: &str = "transit-operator";
 const MAX: usize = 1 << 20;
@@ -133,6 +140,8 @@ fn paid_transit_uses_latest_path_capacity_and_accepts_direct_at_full_pending() {
                 hot.state
                     .apply_domain_event(bodies.event.value(), hot.state.time)
                     .unwrap();
+                let root = frame.prefix_state_root(8 << 20).unwrap();
+                assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
             }
             frame
                 .contribute(|ctx| {
@@ -161,6 +170,223 @@ fn paid_transit_uses_latest_path_capacity_and_accepts_direct_at_full_pending() {
                 .unwrap();
         },
     );
+}
+
+fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
+    RawCommandWorker {
+        executable: WorkerExecutableV1::FixturePath(Path::new("no-transit-rule-module")),
+        limits: WorkerLimitsV1 {
+            address_space_bytes: MAX as u64,
+            max_request_bytes: MAX as u64,
+            max_output_bytes: MAX as u64,
+            wall_time_ms: 1000,
+        },
+        cancelled,
+        maximum_owned: MAX,
+    }
+}
+
+#[test]
+fn published_transfer_matches_native_original_events_indices_and_latest_rows() {
+    let mut source = fixture();
+    let target = MaterialLedgerId::site("target");
+    let original = Action::ClaimAgent {
+        claimer_agent_id: OPERATOR.into(),
+        target_agent_id: OPERATOR.into(),
+    };
+    let reserved = transfer(target.clone(), 100, Some("a-route"), false);
+    for action in [
+        original,
+        transfer(target.clone(), 100, Some("a-route"), true),
+        transfer(target.clone(), 100, None, false),
+        transfer(target, 0, None, false),
+    ] {
+        source.submit_action(action);
+    }
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = worker(&cancelled);
+
+            for ordinal in 0..4 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let cause = Some(CausedBy::Action(front.original.id));
+                let settled = if ordinal == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: reserved.clone(),
+                        },
+                        cause.clone(),
+                    )
+                    .unwrap();
+                    frame
+                        .settle_rule_override_for_test(&front, reserved.clone(), &treasury, MAX)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native transfer Rule admission"))
+                };
+                let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+                let body = hot.action_to_event(selected).unwrap();
+                match ordinal {
+                    0 | 1 => assert!(matches!(
+                        &body,
+                        WorldEventBody::Domain(DomainEvent::MaterialTransitStarted { .. })
+                    )),
+                    2 => assert!(matches!(
+                        &body,
+                        WorldEventBody::Domain(DomainEvent::ActionRejected {
+                            reason: RejectReason::MaterialTransitCapacityExceeded { .. },
+                            ..
+                        })
+                    )),
+                    3 => assert!(matches!(
+                        &body,
+                        WorldEventBody::Domain(DomainEvent::MaterialTransferred { .. })
+                    )),
+                    _ => unreachable!(),
+                }
+                hot.preflight_domain_event(&body).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let index = hot.journal.events.len();
+                let id = hot
+                    .install_action_or_factory_event(
+                        selected.id,
+                        &selected.action,
+                        body.clone(),
+                        cause,
+                    )
+                    .unwrap();
+                let reroute = hot
+                    .append_logistics_reroute_receipt(&selected.action, &body)
+                    .unwrap();
+                assert_eq!(reroute.is_some(), ordinal == 1);
+
+                let publication = frame
+                    .publish_material_transfer(&front, settled, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(publication.result.id, id);
+                assert_eq!(publication.result.index, index);
+                assert_eq!(
+                    publication.reroute.map(|result| (result.index, result.id)),
+                    reroute.map(|event| (index + 1, event.id))
+                );
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(
+                    stage.indexed_lifecycle_fields_for_test().2,
+                    hot.journal.events.as_slice()
+                );
+                assert_eq!(
+                    &*frame.prefix_state_root(8 << 20).unwrap(),
+                    &hot.current_state_root_hash().unwrap()
+                );
+            }
+        },
+    );
+}
+
+#[test]
+fn cancellation_at_native_reroute_does_not_publish_the_private_prefix() {
+    let run = |cancel_at| {
+        let mut world = fixture();
+        let target = MaterialLedgerId::site("target");
+        world.submit_action(transfer(target.clone(), 100, Some("a-route"), false));
+        world.submit_action(transfer(target, 100, Some("a-route"), true));
+        let treasury = world.state.resources.clone();
+        let retained_root = world.current_state_root_hash().unwrap();
+
+        let checks = Cell::new(0);
+        let cancelling = Cell::new(false);
+        let (owner, count) = with_frame_owner(
+            world,
+            || {
+                if !cancelling.get() {
+                    return false;
+                }
+                let check = checks.get() + 1;
+                checks.set(check);
+                Some(check) == cancel_at
+            },
+            |frame, _| {
+                let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+                let cancelled = AtomicBool::new(false);
+                let mut worker = worker(&cancelled);
+                for ordinal in 0..2 {
+                    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                    let settled = frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native transfer Rule admission"));
+                    cancelling.set(ordinal == 1);
+                    let result = frame.publish_material_transfer(&front, settled, MAX);
+                    cancelling.set(false);
+                    if ordinal == 0 {
+                        assert!(result.unwrap().unwrap().reroute.is_none());
+                        continue;
+                    }
+                    let events = frame
+                        .commands
+                        .stage
+                        .as_ref()
+                        .unwrap()
+                        .indexed_lifecycle_fields_for_test()
+                        .2;
+                    assert!(matches!(
+                        &events[1].body,
+                        WorldEventBody::Domain(DomainEvent::MaterialTransitStarted { job_id, .. })
+                            if *job_id == front.original.id
+                    ));
+                    if cancel_at.is_some() {
+                        assert!(result.is_err());
+                        assert_eq!(events.len(), 2);
+                        assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+                        assert!(frame.prefix_state_root(8 << 20).is_err());
+                    } else {
+                        let reroute = result.unwrap().unwrap().reroute.unwrap();
+                        assert_eq!(reroute.index, 2);
+                        assert_eq!(events.len(), 3);
+                    }
+                }
+                checks.get()
+            },
+        );
+        assert_eq!(
+            owner.state().world.current_state_root_hash().unwrap(),
+            retained_root
+        );
+        assert!(owner.state().world.journal.events.is_empty());
+        count
+    };
+    let last_check = run(None);
+    assert!(last_check > 1);
+    assert_eq!(run(Some(last_check)), last_check);
 }
 
 #[test]

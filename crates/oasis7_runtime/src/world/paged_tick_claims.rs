@@ -22,8 +22,25 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_tick_claim_roster.rs"]
+mod roster;
+#[cfg(test)]
+pub(super) use roster::tests::with_owned_frame;
+#[path = "paged_tick_claim_tombstones.rs"]
+mod terminal;
+use terminal::ClaimTombstones;
+pub(super) use terminal::PreparedClaimDeletion;
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick agent claim capacity or source pool";
+
+/// The private publication receives every native due slot, then the marker,
+/// including on a new epoch that emits no events.
+// dark: #8600
+pub(super) enum ClaimRosterStage<'a> {
+    Due(&'a super::claim_due::PaidClaimDueEvents),
+    Epoch { previous: u64, current: u64 },
+}
 
 pub(super) struct ClaimRows<'a> {
     base: &'a WorldState,
@@ -31,6 +48,7 @@ pub(super) struct ClaimRows<'a> {
     nodes: Option<MemoryReservation>,
     sequences: BTreeMap<String, Update<u64>>,
     sequence_nodes: Option<MemoryReservation>,
+    tombstones: ClaimTombstones,
     last_epoch: Option<u64>,
     memory: MemoryBudget,
 }
@@ -43,6 +61,7 @@ impl<'a> ClaimRows<'a> {
             nodes: None,
             sequences: BTreeMap::new(),
             sequence_nodes: None,
+            tombstones: ClaimTombstones::default(),
             last_epoch: None,
             memory: memory.clone(),
         }
@@ -82,6 +101,9 @@ impl<'a> ClaimRows<'a> {
         if let Some((_, row)) = self.accepted_raw(key, ctx)? {
             return Ok(Some(row));
         }
+        if self.tombstones.accepted(key, ctx)?.is_some() {
+            return Ok(None);
+        }
         pay_lookup(self.base.agent_claims.len(), key, ctx)?;
         Ok(self.base.agent_claims.get(key))
     }
@@ -101,7 +123,7 @@ impl<'a> ClaimRows<'a> {
     }
 
     pub(super) fn claim_stage_count(&self) -> usize {
-        self.rows.len()
+        self.rows.len().saturating_add(self.tombstones.len())
     }
 
     pub(super) fn append_claim_stages<'row, C: FnMut() -> bool>(
@@ -110,7 +132,7 @@ impl<'a> ClaimRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<()> {
         self.qualify(ctx)?;
-        if stages.capacity().saturating_sub(stages.len()) < self.rows.len() {
+        if stages.capacity().saturating_sub(stages.len()) < self.claim_stage_count() {
             return Err(PagedActionError::Invalid(CAPACITY));
         }
         for (key, row) in &self.rows {
@@ -122,6 +144,7 @@ impl<'a> ClaimRows<'a> {
             }
             stages.push((key, Some(&row.value)));
         }
+        self.tombstones.append(stages, ctx)?;
         Ok(())
     }
 
@@ -211,6 +234,10 @@ impl<'a> ClaimRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedClaim> {
         let present = self.accepted_raw(key, ctx)?.is_some();
+        let revive = self.tombstones.accepted(key, ctx)?.is_some();
+        if revive {
+            pay_lookup(self.tombstones.len(), key, ctx)?;
+        }
         let count = self
             .rows
             .len()
@@ -223,7 +250,12 @@ impl<'a> ClaimRows<'a> {
             ctx,
         )?;
         let update = Update::new(key, Admitted::new(claim, fee), ctx)?;
-        Ok(PreparedClaim { update, growth })
+        Ok(PreparedClaim {
+            update,
+            growth,
+            epoch: None,
+            revive,
+        })
     }
 
     fn prepare<C: FnMut() -> bool>(
@@ -232,56 +264,98 @@ impl<'a> ClaimRows<'a> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedClaim> {
-        let source = request.claim;
-        let key = source.target_agent_id.as_str();
-        let mut bytes = size_of::<AgentClaimState>();
-        for text in [
-            Some(source.target_agent_id.as_str()),
-            Some(source.claim_owner_id.as_str()),
-            source
-                .claim_bond_restricted_source_treasury_bucket_id
-                .as_deref(),
-            source
-                .control_source
-                .as_ref()
-                .map(|source| source.root_agent_id.as_str()),
-            source
-                .control_source
-                .as_ref()
-                .map(|source| source.player_id.as_str()),
-            source
-                .control_source
-                .as_ref()
-                .map(|source| source.acquired_event_digest.as_str()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            ctx.charge_work(1, text.len() as u64)?;
-            bytes = bytes
-                .checked_add(text.len())
-                .ok_or(PagedActionError::Invalid(CAPACITY))?;
+        let mut row = reserve_claim_row(request.claim, maximum, ctx)?;
+        request.dates.apply(&mut row.value);
+        self.prepare_entry(row.key, row.value, row.fee, ctx)
+    }
+
+    pub(super) fn prepare_due_row<C: FnMut() -> bool>(
+        &self,
+        row: PaidClaimRow<'_>,
+        settled_at_epoch: Option<u64>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedClaim> {
+        let mut prepared = self.prepare_entry(row.key, row.value, row.fee, ctx)?;
+        if let Some(settled) = settled_at_epoch {
+            prepared.epoch = Some(self.last_epoch(ctx)?.max(settled));
         }
-        if bytes > maximum {
-            return Err(PagedActionError::Invalid(CAPACITY));
-        }
-        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-        let mut claim = source.clone();
-        request.dates.apply(&mut claim);
-        self.prepare_entry(key, claim, fee, ctx)
+        Ok(prepared)
     }
 }
 
-struct PreparedClaim {
+pub(super) struct PaidClaimRow<'a> {
+    pub(super) value: AgentClaimState,
+    key: &'a str,
+    fee: MemoryReservation,
+}
+
+pub(super) fn reserve_claim_row<'a, C: FnMut() -> bool>(
+    source: &'a AgentClaimState,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidClaimRow<'a>> {
+    let mut bytes = size_of::<AgentClaimState>();
+    for text in [
+        Some(source.target_agent_id.as_str()),
+        Some(source.claim_owner_id.as_str()),
+        source
+            .claim_bond_restricted_source_treasury_bucket_id
+            .as_deref(),
+        source
+            .control_source
+            .as_ref()
+            .map(|source| source.root_agent_id.as_str()),
+        source
+            .control_source
+            .as_ref()
+            .map(|source| source.player_id.as_str()),
+        source
+            .control_source
+            .as_ref()
+            .map(|source| source.acquired_event_digest.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        ctx.charge_work(1, text.len() as u64)?;
+        bytes = bytes
+            .checked_add(text.len())
+            .ok_or(PagedActionError::Invalid(CAPACITY))?;
+    }
+    if bytes > maximum {
+        return Err(PagedActionError::Invalid(CAPACITY));
+    }
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    Ok(PaidClaimRow {
+        value: source.clone(),
+        key: &source.target_agent_id,
+        fee,
+    })
+}
+
+pub(super) struct PreparedClaim {
     update: Update<AgentClaimState>,
     growth: MapGrowth,
+    epoch: Option<u64>,
+    revive: bool,
 }
 
 impl PreparedClaim {
-    fn apply(self, rows: &mut ClaimRows<'_>) {
-        let Self { mut update, growth } = self;
+    pub(super) fn apply(self, rows: &mut ClaimRows<'_>) {
+        let Self {
+            mut update,
+            growth,
+            epoch,
+            revive,
+        } = self;
         growth.apply(&mut rows.nodes);
+        if revive {
+            rows.tombstones.revive(&update.key);
+        }
         rows.rows.insert(std::mem::take(&mut update.key), update);
+        if let Some(epoch) = epoch {
+            rows.last_epoch = Some(epoch);
+        }
     }
 }
 
