@@ -4,20 +4,21 @@ use super::{
     FrontData, TickFrame,
     agents::{AgentRows, PreparedActivityBatch, PreparedAgentMailbox, pay_lookup},
     build_factory::MapGrowth,
+    rule_settlement::SettledRuleAction,
 };
 use crate::world::{
     gameplay_meta_admission::{Denial, Grant, Read, admit},
     paged_actions::PagedActionError,
 };
-use crate::{CausedBy, DomainEvent, RejectReason};
+use crate::{ActionEnvelope, CausedBy, DomainEvent, RejectReason};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEnvelope,
-    RejectReasonParts, TickEventMeta, TickTextList,
+    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickEventMeta,
+    TickTextList,
 };
 use oasis7_world_state::{
     gameplay_state::MetaProgressState, state::WorldState,
@@ -178,11 +179,10 @@ where
     pub(super) fn contribute_meta_progress(
         &mut self,
         front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let Some(event) = self.prepare_meta_progress(front, selected, maximum)? else {
+        let Some(event) = self.prepare_meta_progress(&front.original, maximum)? else {
             return Ok(None);
         };
         let prepared = self.contribute(|ctx| {
@@ -204,12 +204,14 @@ where
     pub(super) fn publish_meta_progress(
         &mut self,
         front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        settled: SettledRuleAction<'_>,
         maximum: usize,
     ) -> Result<Option<MetaProgressResult>> {
-        let Some(event) = self.prepare_meta_progress(front, selected, maximum)? else {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some(event) = self.prepare_meta_progress(selected, maximum)? else {
             return Ok(None);
         };
+        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -330,28 +332,16 @@ where
         })
     }
 
-    pub(super) fn prepare_meta_progress(
+    fn prepare_meta_progress(
         &self,
-        front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        envelope: &ActionEnvelope,
         maximum: usize,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(2, 0)?;
-            let action_id = front.original.id;
-            if !front.original.uses_budget(ctx.memory_budget())
-                || selected.is_some_and(|selected| {
-                    !selected.uses_budget(ctx.memory_budget())
-                        || selected.envelope().id != action_id
-                })
-            {
-                return Err(PagedActionError::Invalid("ordinary meta progress source"));
-            }
-            let action = selected.map_or(&front.original.action, |selected| {
-                &selected.envelope().action
-            });
-            let Some(grant) = Grant::from_action(action) else {
+            let action_id = envelope.id;
+            let Some(grant) = Grant::from_action(&envelope.action) else {
                 return Ok(None);
             };
             let behavior = admit(
@@ -394,8 +384,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::build_factory::tests::with_frame;
+    use super::super::rule_frame::TickRulePrefix;
     use super::*;
     use crate::{Action, AgentCell, DomainEvent, World, WorldEventBody, agent_state::AgentState};
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
     use oasis7_agent_api::world_action::GeoPos;
 
     #[test]
@@ -439,7 +433,7 @@ mod tests {
                 for index in 0..6 {
                     let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
                     let paid = frame
-                        .prepare_meta_progress(&front, None, CAP)
+                        .prepare_meta_progress(&front.original, CAP)
                         .unwrap()
                         .unwrap();
                     assert_eq!(
@@ -509,7 +503,7 @@ mod tests {
                     if index == 1 {
                         let baseline = memory.used();
                         let refused = frame
-                            .contribute_meta_progress(&front, None, CAP, |_, _| Ok(false))
+                            .contribute_meta_progress(&front, CAP, |_, _| Ok(false))
                             .unwrap();
                         assert!(refused.is_none());
                         assert_eq!(memory.used(), baseline);
@@ -519,7 +513,7 @@ mod tests {
                         );
                     }
                     let body = frame
-                        .contribute_meta_progress(&front, None, CAP, |_, _| Ok(true))
+                        .contribute_meta_progress(&front, CAP, |_, _| Ok(true))
                         .unwrap()
                         .unwrap();
                     assert_eq!(
@@ -579,28 +573,48 @@ mod tests {
         ] {
             world.submit_action(action);
         }
+        let treasury = world.state.resources.clone();
         let mut hot = world.clone();
         with_frame(
             world,
             || false,
             |frame, _| {
                 hot.state.time = frame.clock.time();
+                let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+                let cancelled = AtomicBool::new(false);
+                let mut worker = RawCommandWorker {
+                    executable: WorkerExecutableV1::FixturePath(Path::new("no-progress-rule-module")),
+                    limits: WorkerLimitsV1 {
+                        address_space_bytes: CAP as u64,
+                        max_request_bytes: CAP as u64,
+                        max_output_bytes: CAP as u64,
+                        wall_time_ms: 1000,
+                    },
+                    cancelled: &cancelled,
+                    maximum_owned: CAP,
+                };
                 for index in 0..4 {
                     let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
-                    let rewritten = (index == 0).then(|| {
+                    let settled = if index == 0 {
                         frame
-                            .contribute(|ctx| {
-                                Ok(ctx.clone_override_action_envelope(
-                                    &grant("recipient", 100),
-                                    front.original.id,
-                                    CAP,
-                                )?)
-                            })
+                            .settle_rule_override_for_test(&front, grant("recipient", 100), &treasury, CAP)
                             .unwrap()
-                    });
-                    let selected = rewritten
-                        .as_ref()
-                        .map_or(&*front.original, OwnedTickEnvelope::envelope);
+                    } else {
+                        frame
+                            .run_and_settle_front_rule(
+                                &front,
+                                None,
+                                TickRulePrefix {
+                                    treasury: &treasury,
+                                    read_reducer_state: &no_reducer,
+                                },
+                                &mut worker,
+                                &[],
+                                CAP,
+                            )
+                            .unwrap_or_else(|_| panic!("native MetaProgress Rule admission"))
+                    };
+                    let selected = frame.admitted_rule_action(&front, &settled).unwrap();
                     let body = hot.action_to_event(selected).unwrap();
                     hot.preflight_domain_event(&body).unwrap();
                     hot.append_action_accepted_event(&front.original).unwrap();
@@ -608,7 +622,7 @@ mod tests {
                         .append_event(body, Some(CausedBy::Action(front.original.id)))
                         .unwrap();
                     let result = frame
-                        .publish_meta_progress(&front, rewritten.as_ref(), CAP)
+                        .publish_meta_progress(&front, settled, CAP)
                         .unwrap()
                         .unwrap();
                     let stage = frame.commands.stage.as_ref().unwrap();
