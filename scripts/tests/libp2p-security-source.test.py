@@ -59,6 +59,19 @@ class NetworkSourceContract(unittest.TestCase):
             self.assertFalse(any("h2" in patches for patches in root["patch"].values()))
             path_packages = [pkg for pkg in lock["package"] if pkg["name"] == "h2" and "source" not in pkg]
             self.assertEqual([pkg["version"] for pkg in path_packages], ["0.4.15"])
+        ring = ROOT / "vendor/ring-0.17.14"
+        if ring.is_dir():
+            expected_vendor.add(ring.name)
+            manifest = tomllib.loads((ring / "Cargo.toml").read_text())
+            self.assertEqual((manifest["package"]["name"], manifest["package"]["version"],
+                              manifest["package"]["links"]), ("ring", "0.17.14", "ring_core_0_17_14_"))
+            self.assertIn("vendor/ring-0.17.14", root["workspace"]["exclude"])
+            self.assertFalse(any("ring" in patches for patches in root["patch"].values()))
+            ring_lock = [pkg for pkg in lock["package"] if pkg["name"] == "ring" and pkg["version"] == "0.17.14"]
+            self.assertEqual(len(ring_lock), 1)
+            self.assertEqual(ring_lock[0]["source"], "registry+https://github.com/rust-lang/crates.io-index")
+            pin = json.loads((ROOT / "scripts/ci-ring-0.17.14-originals.json").read_text())
+            self.assertEqual(ring_lock[0]["checksum"], pin["crate_archive_sha256"])
         self.assertEqual({p.name for p in (ROOT / "vendor").iterdir() if p.is_dir()}, expected_vendor)
         timers = [p for p in lock["package"] if p["name"] == "futures-timer"]
         self.assertTrue(all(tuple(map(int, p["version"].split("."))) >= (3, 0, 4) for p in timers))

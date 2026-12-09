@@ -417,6 +417,9 @@ class DependabotCoverageGuardTests(unittest.TestCase):
         **({
             '/vendor/h2-0.4.15': 'archive-pinned Linux WorldService source; update checksum and provenance together',
         } if (ROOT / 'vendor/h2-0.4.15/Cargo.toml').is_file() else {}),
+        **({
+            '/vendor/ring-0.17.14': 'excluded pristine Ring archive; small trusted import keeps Registry updates independent',
+        } if (ROOT / 'vendor/ring-0.17.14/Cargo.toml').is_file() else {}),
     }
     EXCLUDED_DOCKER_DIRECTORIES = {
         '/docker/ci-base': 'UBUNTU_BASE ARG is workflow-supplied with no Dockerfile default',

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Local Git fixtures: these do not prove hosted extraction or scanning."""
+import hashlib
 import importlib.util
 import json
 import pathlib
@@ -8,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('planner', HERE / 'codeql-plan.py')
@@ -483,6 +485,36 @@ class PlannerTests(unittest.TestCase):
         for full in (False, True):
             with self.assertRaisesRegex(ValueError, 'unregistered input'):
                 self.run_plan(full=full)
+
+    def test_exclusively_route_the_exact_original_native_ring_tree(self):
+        directory = planner.PRISTINE_RING_DIRECTORY
+        archived = {
+            'crypto/native.c': 'int native(void) { return 0; }',
+            'pregenerated/native.S': '.text',
+            'pregenerated/windows.obj': 'pinned binary object',
+            'src/lib.rs': 'fn original() {}',
+        }
+        rows = ''.join(f'{name}\0{hashlib.sha256(data.encode()).hexdigest()}\n'
+                       for name, data in sorted(archived.items()))
+        with patch.object(planner, 'PRISTINE_RING_COUNT', len(archived)), patch.object(
+                planner, 'PRISTINE_RING_TREE_SHA256', hashlib.sha256(rows.encode()).hexdigest()):
+            for name, content in archived.items():
+                self.write(f'{directory}/{name}', content)
+            pristine = self.commit()
+            result = self.run_plan()
+            self.assertEqual(result['selected_units'], ['rust-repo'])
+            for name in archived:
+                self.assertIn(f'{directory}/{name}', result['reasons']['rust-repo'])
+
+            self.write(f'{directory}/pregenerated/native.S', '.data')
+            self.commit()
+            with self.assertRaisesRegex(ValueError, 'pristine Ring archive content'):
+                self.run_plan()
+            self.git('reset', '--hard', pristine)
+            self.write(f'{directory}/crypto/unregistered.c', 'int neighbor(void) { return 1; }')
+            self.commit()
+            with self.assertRaisesRegex(ValueError, 'pristine Ring archive file count'):
+                self.run_plan()
 
     def test_fixed_quic_vendor_metadata_routes_to_rust(self):
         for path in ('vendor/h2-0.4.15/.cargo_vcs_info.json',
