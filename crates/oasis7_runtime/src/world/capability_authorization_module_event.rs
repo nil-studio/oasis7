@@ -2,7 +2,9 @@
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
 use crate::world::{
     effect_event_stage::StageError,
-    paged_actions::{PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome},
+    paged_actions::{
+        PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome,
+    },
 };
 use crate::{
     CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
@@ -62,6 +64,7 @@ enum Domain {
     GovernedManifest,
     ActionOutcome(u64),
     ActorAction(u64),
+    MetaProgress(u64),
 }
 
 impl Domain {
@@ -71,7 +74,8 @@ impl Domain {
             | Self::Rule(action_id)
             | Self::ActionOverride(action_id)
             | Self::ActionOutcome(action_id)
-            | Self::ActorAction(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
+            | Self::ActorAction(action_id)
+            | Self::MetaProgress(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
@@ -106,6 +110,10 @@ impl Domain {
                         | crate::DomainEvent::BodyInterfaceExpanded { .. }
                         | crate::DomainEvent::BodyInterfaceExpandRejected { .. }
                 )
+            ),
+            Self::MetaProgress(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
             ),
             Self::ActionOutcome(id) => matches!(
                 body,
@@ -527,6 +535,26 @@ impl TrustedCommandStage<'_> {
                 };
                 apply(body)
             },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_meta_progress<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::MetaProgress(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
         )
     }
 
