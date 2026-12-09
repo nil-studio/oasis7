@@ -286,6 +286,7 @@ PY_VIEWER
 
 run_oasis7_package_tests() {
   local features="$1" raw_packages package package_args=() scope_config="${driver_dir:-scripts}/ci-required-scope.json"
+  local includes_runtime=0 cargo_jobs=()
   shift
   raw_packages="$("${ci_python:-python3}" - "$scope_config" <<'PY_PACKAGES'
 import json, pathlib, sys
@@ -300,13 +301,27 @@ for pkg in packages:
 PY_PACKAGES
   )" || return
   while IFS= read -r package; do
-    [[ -z "$package" ]] || package_args+=(-p "$package")
+    [[ -n "$package" ]] || continue
+    package_args+=(-p "$package")
+    if [[ "$package" == oasis7_runtime ]]; then
+      includes_runtime=1
+    fi
   done <<< "$raw_packages"
   if [[ ${#package_args[@]} -eq 0 ]]; then
     echo "Empty oasis7_required_packages in $scope_config" >&2
     return 2
   fi
-  run_cargo test "${package_args[@]}" "$@" --features "$features"
+  # The hosted candidate-full bank shares one Cargo invocation across many
+  # large libtests. Bound concurrent rustc work without splitting its features.
+  if [[ "${GITHUB_ACTIONS:-}" == true &&
+        "${GITHUB_JOB:-}" == candidate-full-regression &&
+        "${tier:-}" == full-extended &&
+        "$includes_runtime" == 1 &&
+        "$features" == test_tier_full,wasmtime,viewer_live_integration &&
+        "$#" == 1 && "$1" == --tests ]]; then
+    cargo_jobs=(--jobs 1)
+  fi
+  run_cargo test "${package_args[@]}" "${cargo_jobs[@]}" "$@" --features "$features"
 }
 
 run_oasis7_test_tier_with_viewer() {
