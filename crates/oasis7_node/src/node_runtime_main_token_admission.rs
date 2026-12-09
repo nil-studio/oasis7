@@ -311,6 +311,51 @@ impl PaidPendingOwnerV1 {
         }
     }
 
+    // Commit/recovery has already established authority. This private
+    // candidate only retires exactly matching original queue entries.
+    fn retire_completed(
+        &mut self,
+        completed: &[crate::NodeConsensusAction],
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<(), WorkError> {
+        use crate::node_runtime_batch_retention::pending_action_remains;
+        let source = Work {
+            memory: &self.pool,
+            counters: RefCell::new(work),
+            cancelled: RefCell::new(cancelled),
+        };
+        // Precharge the conservative full comparison bound before mutation.
+        // A cancelled or exhausted operation retains all original owners.
+        for entry in &self.entries {
+            charge(&source, 1, 0)?;
+            let entry_bytes = add(
+                add(entry.payload_cbor.len(), entry.payload_hash.len())?,
+                entry.submitter_player_id.len(),
+            )?;
+            for other in completed {
+                let other_bytes = add(
+                    add(other.payload_cbor.len(), other.payload_hash.len())?,
+                    other.submitter_player_id.len(),
+                )?;
+                charge(&source, 2, add(entry_bytes, other_bytes)?)?;
+            }
+        }
+        source.charge_work(1, 0)?;
+        let mut removed_bytes = 0usize;
+        self.entries.retain(|entry| {
+            if pending_action_remains(entry, completed) {
+                true
+            } else {
+                // The sum is bounded by the admitted queue payload count.
+                removed_bytes += entry.payload_cbor.len();
+                false
+            }
+        });
+        self.payload_bytes -= removed_bytes;
+        Ok(())
+    }
+
     fn pop(&mut self) -> Option<ReservedValue<crate::NodeConsensusAction>> {
         let entry = self.entries.pop_front()?;
         self.payload_bytes -= entry.payload_cbor.len();
@@ -722,6 +767,66 @@ mod tests {
         assert_eq!(queue.pop().unwrap().payload_cbor.as_ptr(), second_ptr);
         assert_eq!(queue.payload_bytes, 0);
         drop(moved);
+        drop(queue);
+        drop(input);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
+    fn paid_pending_retirement_preserves_nonmatching_originals_and_refunds_exact_matches() {
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let input = raw(&bytes, &pool);
+        let make = |id| {
+            runtime
+                .prepare_paid_main_token_original_v1(id, &input, &mut allowance(), &mut || false)
+                .unwrap()
+        };
+        let first = make(7);
+        let second = make(8);
+        let first_fee = first.reserved_bytes();
+        let second_ptr = second.payload_cbor.as_ptr();
+        // Test-only independent completion records; not an authority proof.
+        let completed = [
+            (*first).clone(),
+            crate::NodeConsensusAction::from_payload(8, "different-player", bytes.clone()).unwrap(),
+        ];
+        let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len() * 2).unwrap();
+        assert!(queue.try_push(first).is_ok());
+        assert!(queue.try_push(second).is_ok());
+        let before = pool.used();
+
+        let mut short = allowance();
+        short.bytes_remaining = 0;
+        assert!(matches!(
+            queue.retire_completed(&completed, &mut short, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert!(matches!(
+            queue.retire_completed(&completed, &mut allowance(), &mut || true),
+            Err(WorkError::Cancelled)
+        ));
+        assert_eq!(queue.entries.len(), 2);
+        assert_eq!(queue.payload_bytes, bytes.len() * 2);
+        assert_eq!(pool.used(), before);
+
+        queue
+            .retire_completed(&completed, &mut allowance(), &mut || false)
+            .unwrap();
+        assert_eq!(queue.entries.len(), 1);
+        assert_eq!(queue.payload_bytes, bytes.len());
+        assert_eq!(pool.used(), before - first_fee);
+        // A repeated completion is idempotent and cannot release the survivor.
+        queue
+            .retire_completed(&completed, &mut allowance(), &mut || false)
+            .unwrap();
+        assert_eq!(pool.used(), before - first_fee);
+        let surviving = queue.pop().unwrap();
+        assert_eq!(surviving.action_id, 8);
+        assert_eq!(surviving.payload_cbor.as_ptr(), second_ptr);
+        assert_eq!(queue.payload_bytes, 0);
+        drop(surviving);
         drop(queue);
         drop(input);
         assert_eq!(pool.used(), 0);
