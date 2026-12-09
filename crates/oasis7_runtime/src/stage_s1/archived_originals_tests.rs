@@ -24,7 +24,10 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 const LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
@@ -136,7 +139,9 @@ impl ValueNodeReader for EmptyNamespacePages {
         _: &MemoryBudget,
         _: MemoryClass,
     ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
-        Err(ValueTreeError::Invalid("unexpected page in empty namespace"))
+        Err(ValueTreeError::Invalid(
+            "unexpected page in empty namespace",
+        ))
     }
 }
 
@@ -153,7 +158,10 @@ fn retain_terminal_namespace<C: FnMut() -> bool>(
     memory: &MemoryBudget,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> (blake3::Hash, CheckpointNamespacePrefix) {
-    let capture = memory.reserve(8192, MemoryClass::Ordinary).unwrap().retain(roots.clone());
+    let capture = memory
+        .reserve(8192, MemoryClass::Ordinary)
+        .unwrap()
+        .retain(roots.clone());
     let view = SnapshotView::new_bounded(
         Arc::new(capture),
         Arc::new(EmptyNamespacePages(memory.clone())),
@@ -161,7 +169,9 @@ fn retain_terminal_namespace<C: FnMut() -> bool>(
     )
     .unwrap();
     let mut image_file = fs::OpenOptions::new()
-        .read(true).write(true).create_new(true)
+        .read(true)
+        .write(true)
+        .create_new(true)
         .open(directory.join("latest-namespace"))
         .unwrap();
     let image = view
@@ -363,7 +373,8 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     let manifest_cid = store
         .persist_archive_manifest("archive", &manifest, 3, &memory)
         .unwrap();
-    let (terminal_cid, terminal_image) = retain_terminal_namespace(&store, &root_path.0, &roots, &memory, &mut ctx);
+    let (terminal_cid, terminal_image) =
+        retain_terminal_namespace(&store, &root_path.0, &roots, &memory, &mut ctx);
     store.prune_orphan_blobs().unwrap();
     let store = LocalCasStore::new(store.root());
     let recovered_roots =
@@ -479,8 +490,47 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         .unwrap();
     let named_inventory = root_path.0.join("wal/INVENTORY");
     let before = fs::read(&named_inventory).unwrap();
+    let mut next_roots = roots.clone();
+    next_roots.simulation_tick = 5;
+    let canonical = next_roots.canonical_bytes().unwrap();
+    let events = [WorldEvent {
+        id: 5,
+        time: 5,
+        caused_by: None,
+        body: WorldEventBody::ModuleCallFailed(ModuleCallFailure {
+            module_id: "factory".into(),
+            trace_id: "warm-tail".into(),
+            code: ModuleCallErrorCode::Trap,
+            detail: "retained after checkpoint".into(),
+        }),
+    }];
+    let (frame, warm_ledger) = prepare_stage_s1_original_frame(
+        &mut ctx,
+        &StageS1OriginalWrite {
+            identity: StageS1OriginalExpectation {
+                tick: 5,
+                leader_epoch: 1,
+                parent_ledger: ledger,
+            },
+            deterministic_time_ms: 5000,
+            parent_roots: &previous_roots,
+            next_roots: &canonical,
+            state_root: &hex::encode([9; 32]),
+            authorization_root: &hex::encode([5; 32]),
+            receipts_root: &hex::encode([13; 32]),
+            operations: &[],
+            events: &events,
+            tail: 0..events.len(),
+            consumed: &BlobRefList::default(),
+        },
+        LIMITS,
+    )
+    .unwrap();
+    writer
+        .commit_prepared(frame, warm_ledger, WalFence::Local(&lock))
+        .unwrap();
     let mut check_work = budget();
-    let checked = check_retained_archive_boundary(
+    let mut checked = check_retained_archive_boundary(
         &store,
         ArchivedOriginalSelection {
             segments: 2..=3,
@@ -506,7 +556,9 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     assert_eq!(fs::read(&named_inventory).unwrap(), before);
 
     let mut staged = fs::OpenOptions::new()
-        .read(true).write(true).create_new(true)
+        .read(true)
+        .write(true)
+        .create_new(true)
         .open(root_path.0.join("staged-terminal-namespace"))
         .unwrap();
     let mut pages = EmptyNamespacePages(memory.clone());
@@ -525,7 +577,17 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     let mut other = selected();
     other.checkpoint.manifest_cid = blake3::Hash::from_bytes(checkpoint_cids[3]);
     let remaining = physical_bytes;
-    assert!(checked.restore_latest_namespace(other, &mut staged, &mut pages, &mut physical_bytes, &mut ctx).is_err());
+    assert!(
+        checked
+            .restore_latest_namespace(
+                other,
+                &mut staged,
+                &mut pages,
+                &mut physical_bytes,
+                &mut ctx
+            )
+            .is_err()
+    );
     assert_eq!(physical_bytes, remaining);
     assert_eq!(staged.metadata().unwrap().len(), 0);
 
@@ -536,15 +598,64 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     };
     let mut other = selected();
     other.image = &wrong_image;
-    assert!(checked.restore_latest_namespace(other, &mut staged, &mut pages, &mut physical_bytes, &mut ctx).is_err());
+    assert!(
+        checked
+            .restore_latest_namespace(
+                other,
+                &mut staged,
+                &mut pages,
+                &mut physical_bytes,
+                &mut ctx
+            )
+            .is_err()
+    );
     assert_eq!(physical_bytes, remaining);
     assert_eq!(staged.metadata().unwrap().len(), 0);
 
-    let restored = checked.restore_latest_namespace(selected(), &mut staged, &mut pages, &mut physical_bytes, &mut ctx).unwrap();
-    assert_eq!(*restored, roots);
+    let mut restored = checked
+        .restore_latest_namespace(
+            selected(),
+            &mut staged,
+            &mut pages,
+            &mut physical_bytes,
+            &mut ctx,
+        )
+        .unwrap();
+    assert_eq!(restored.roots(), &roots);
     assert_eq!(staged.metadata().unwrap().len(), terminal_image.byte_len);
     assert!(physical_bytes < remaining);
 
+    let mut visited = Vec::new();
+    let warm = restored
+        .scan_committed_suffix(
+            WalFence::Local(&lock),
+            &mut budget(),
+            LIMITS,
+            &mut ctx,
+            |original, _| {
+                assert_eq!(original.metadata().parent_ledger, ledger);
+                assert_eq!(original.events()[0].id, 5);
+                visited.push(original.metadata().tick);
+                Ok(())
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(visited, [5]);
+    assert_eq!(
+        warm,
+        WarmOriginalEndpoint {
+            tick: 5,
+            ledger: warm_ledger,
+            canonical_roots_digest: *blake3::hash(&canonical).as_bytes(),
+            state_root: [9; 32],
+            authorization_root: [5; 32],
+            receipts_root: [13; 32],
+        }
+    );
+    assert_eq!(fs::read(&named_inventory).unwrap(), before);
+
+    drop(restored);
     let mut wrong_segments = manifest.segments().to_vec();
     wrong_segments[2].end_receipts_root = [99; 32];
     let wrong_manifest =
@@ -557,26 +668,28 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         ..select()
     };
     let remaining = physical_bytes;
-    assert!(check_retained_archive_boundary(
-        &store,
-        ArchivedOriginalSelection {
-            manifest_cid: wrong_cid,
-            ..select()
-        },
-        checkpoint,
-        LiveArchiveBoundary {
-            writer: &mut writer,
-            inventory: &inventory,
-            fence: WalFence::Local(&lock),
-        },
-        ArchivedOriginalWork {
-            physical_bytes: &mut physical_bytes,
-            frame_work: &mut budget(),
-            original_limits: LIMITS,
-        },
-        &mut ctx,
-    )
-    .is_err());
+    assert!(
+        check_retained_archive_boundary(
+            &store,
+            ArchivedOriginalSelection {
+                manifest_cid: wrong_cid,
+                ..select()
+            },
+            checkpoint,
+            LiveArchiveBoundary {
+                writer: &mut writer,
+                inventory: &inventory,
+                fence: WalFence::Local(&lock),
+            },
+            ArchivedOriginalWork {
+                physical_bytes: &mut physical_bytes,
+                frame_work: &mut budget(),
+                original_limits: LIMITS,
+            },
+            &mut ctx,
+        )
+        .is_err()
+    );
     assert_eq!(physical_bytes, remaining);
     assert_eq!(fs::read(&named_inventory).unwrap(), before);
     assert!(!writer.is_poisoned());
