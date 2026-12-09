@@ -649,11 +649,12 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
                 let expected = hot
                     .append_event(expected, Some(CausedBy::Action(front.original.id)))
                     .unwrap();
-                let super::super::rule_settlement::SettledActionDispatch::Published(settled) =
-                    frame.dispatch_settled_action(&front, settled, MAX).unwrap()
-                else {
-                    panic!("selected Factory service must publish through the native frame");
-                };
+                let mut pending = Some(settled);
+                let settled = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .expect("selected Factory service publishes through the native frame");
+                assert!(pending.is_none());
                 assert_eq!(settled.has_replacement(), index == 0);
                 let published = settled.result();
                 let stage = frame.commands.stage.as_ref().unwrap();

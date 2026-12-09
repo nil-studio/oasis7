@@ -119,11 +119,10 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let expected_id = hot
         .append_event(expected_movement, Some(CausedBy::Action(front.original.id)))
         .unwrap();
-    let SettledActionDispatch::Published(movement) =
-        frame.dispatch_settled_action(&front, settled, MAX).unwrap()
-    else {
-        panic!("priced movement must use the original prepared body");
-    };
+    let movement = frame
+        .dispatch_settled_action(&front, &mut Some(settled), MAX)
+        .unwrap()
+        .expect("priced movement must use the original prepared body");
     assert_eq!(movement.result().id, expected_id);
     assert!(!movement.has_replacement());
     assert!(movement.route_before_post_action());
@@ -165,11 +164,10 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let actual = frame
         .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
-    let SettledActionDispatch::Published(terminal) =
-        frame.dispatch_settled_action(&front, actual, MAX).unwrap()
-    else {
-        panic!("native Rule rejection is already journaled");
-    };
+    let terminal = frame
+        .dispatch_settled_action(&front, &mut Some(actual), MAX)
+        .unwrap()
+        .expect("native Rule rejection is already journaled");
     assert!(!terminal.route_before_post_action());
     let result = terminal.result();
     hot.append_action_accepted_event(&front.original).unwrap();
@@ -223,11 +221,10 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         actual.movement.as_ref().unwrap().event(),
         DomainEvent::AgentMoved { .. }
     ));
-    let SettledActionDispatch::Published(original) =
-        frame.dispatch_settled_action(&front, actual, MAX).unwrap()
-    else {
-        panic!("native Move publishes the prepared selected body");
-    };
+    let original = frame
+        .dispatch_settled_action(&front, &mut Some(actual), MAX)
+        .unwrap()
+        .expect("native Move publishes the prepared selected body");
     assert!(
         frame
             .run_settled_post_action(
@@ -264,11 +261,14 @@ fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
                 .settle_rule_override_for_test(&front, replacement.clone(), &treasury, MAX)
                 .unwrap();
             let before = frame.commands.stage.as_ref().unwrap().private_event_count();
-            let SettledActionDispatch::OtherProducer(selection) =
-                frame.dispatch_settled_action(&front, settled, MAX).unwrap()
-            else {
-                panic!("native Claim uses a later producer");
-            };
+            let mut selection = Some(settled);
+            assert!(
+                frame
+                    .dispatch_settled_action(&front, &mut selection, MAX)
+                    .unwrap()
+                    .is_none()
+            );
+            let selection = selection.expect("native Claim keeps its exact selected Rule input");
             let envelope = frame.admitted_rule_action(&front, &selection).unwrap();
             assert_eq!(envelope.action, replacement);
             assert_eq!(envelope.id, front.original.id);
@@ -309,11 +309,10 @@ fn published_post_action_refuses_a_same_pool_same_action_id_twin() {
                     MAX,
                 )
                 .unwrap();
-            let SettledActionDispatch::Published(original) =
-                frame.dispatch_settled_action(&front, settled, MAX).unwrap()
-            else {
-                panic!("native Move publishes the prepared selected body");
-            };
+            let original = frame
+                .dispatch_settled_action(&front, &mut Some(settled), MAX)
+                .unwrap()
+                .expect("native Move publishes the prepared selected body");
             let cancelled = AtomicBool::new(false);
             let mut worker = RawCommandWorker {
                 executable: WorkerExecutableV1::FixturePath(Path::new("no-post-action-module")),

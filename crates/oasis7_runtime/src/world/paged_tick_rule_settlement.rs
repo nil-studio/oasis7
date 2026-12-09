@@ -54,11 +54,6 @@ impl PublishedSettledAction<'_> {
     }
 }
 
-pub(super) enum SettledActionDispatch<'front> {
-    Published(PublishedSettledAction<'front>),
-    OtherProducer(SettledRuleAction<'front>),
-}
-
 impl<'front> SettledRuleAction<'front> {
     pub(super) fn into_origin(self) -> RuleActionOrigin<'front> {
         RuleActionOrigin {
@@ -133,13 +128,15 @@ where
     pub(super) fn dispatch_settled_action<'front>(
         &mut self,
         front: &'front FrontData,
-        mut settled: SettledRuleAction<'front>,
+        pending: &mut Option<SettledRuleAction<'front>>,
         maximum: usize,
-    ) -> Result<SettledActionDispatch<'front>, PagedActionError> {
-        if settled.rejection.is_some() {
+    ) -> Result<Option<PublishedSettledAction<'front>>, PagedActionError> {
+        let Some(mut settled) = pending.take() else {
+            return self.contribute(|_| Err(PagedActionError::Invalid("spent Rule selection")));
+        };
+        if let Some(result) = settled.rejection.take() {
             self.qualify_settled_action(front, &settled, true)?;
-            let result = settled.rejection.take().expect("terminal Rule result");
-            return Ok(SettledActionDispatch::Published(PublishedSettledAction {
+            return Ok(Some(PublishedSettledAction {
                 result,
                 origin: settled.into_origin(),
                 route_before_post_action: false,
@@ -178,15 +175,18 @@ where
                     });
                 };
                 let (result, origin) = published.into_parts();
-                return Ok(SettledActionDispatch::Published(PublishedSettledAction {
+                return Ok(Some(PublishedSettledAction {
                     result,
                     origin,
                     route_before_post_action: true,
                 }));
             }
-            _ => return Ok(SettledActionDispatch::OtherProducer(settled)),
+            _ => {
+                *pending = Some(settled);
+                return Ok(None);
+            }
         };
-        Ok(SettledActionDispatch::Published(PublishedSettledAction {
+        Ok(Some(PublishedSettledAction {
             origin: settled.into_origin(),
             result,
             route_before_post_action: true,
