@@ -131,6 +131,7 @@ impl DedupTable {
                 if table.buckets[bucket] != 0 {
                     return Err(invalid("dedup checkpoint duplicate session"));
                 }
+                work(1, (2 * SLOT_BYTES + size_of::<u32>()) as u64)?;
                 table.slots.push(slot);
                 table.buckets[bucket] = table.slots.len() as u32;
             }

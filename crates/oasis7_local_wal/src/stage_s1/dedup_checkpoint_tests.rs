@@ -106,6 +106,33 @@ fn physical_dedup_checkpoint_roundtrips_original_warm_watermarks_and_collisions(
     );
     drop(restored);
     assert_eq!(pool.used(), 0);
+
+    let mut total_bytes = 0;
+    drop(
+        DedupTable::read_checkpoint(&mut file, binding(), digest, &pool, &mut |_, bytes| {
+            total_bytes += bytes;
+            Ok(())
+        })
+        .unwrap(),
+    );
+    // The final EOF read costs one byte. Stop one byte short of the last
+    // separately funded index and slot installation, after all prior rows.
+    let mut bytes_remaining = total_bytes - 2;
+    let mut stopped_install = false;
+    let error =
+        DedupTable::read_checkpoint(&mut file, binding(), digest, &pool, &mut |steps, bytes| {
+            let Some(left) = bytes_remaining.checked_sub(bytes) else {
+                stopped_install = steps == 1 && bytes == (2 * SLOT_BYTES + size_of::<u32>()) as u64;
+                return Err(io::Error::other("stop before install"));
+            };
+            bytes_remaining = left;
+            Ok(())
+        })
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "stop before install");
+    assert!(stopped_install);
+    assert_eq!(pool.used(), 0);
 }
 
 #[test]
