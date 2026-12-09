@@ -172,6 +172,7 @@ where
                 .publish_factory_service(front, settled, maximum)?
                 .map(|published| published.into_parts()),
             Action::BuildFactory { .. } => self.publish_factory_build(front, settled, maximum)?,
+            Action::ScheduleRecipe { .. } => self.publish_recipe_start(front, settled, maximum)?,
             Action::GrantMetaProgress { .. } => {
                 self.publish_meta_progress(front, settled, maximum)?
             }
