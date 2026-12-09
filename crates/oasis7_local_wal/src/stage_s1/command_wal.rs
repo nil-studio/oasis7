@@ -1,6 +1,5 @@
 //! Bounded append-only frames. Complete corrupt frames always fail closed.
 use super::crc32c::crc32c;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use std::{
     fs::{File, OpenOptions},
