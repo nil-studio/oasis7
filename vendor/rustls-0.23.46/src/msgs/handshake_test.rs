@@ -953,6 +953,35 @@ fn all_tls13_handshake_payloads() -> Vec<HandshakeMessagePayload<'static>> {
     ]
 }
 
+#[test]
+fn tls13_certificate_payload_borrows_owned_chain_and_preserves_wire() {
+    let chain = [
+        CertificateDer::from([0x52; 1024].to_vec()),
+        CertificateDer::from([0x33; 512].to_vec()),
+    ];
+    let staple = [0x04, 0x01, 0xff];
+
+    for ocsp in [None, Some(staple.as_slice())] {
+        let borrowed = CertificatePayloadTls13::new(chain.iter(), ocsp);
+        for (entry, owned) in borrowed.entries.iter().zip(&chain) {
+            ::core::assert!(core::ptr::eq(entry.cert.as_ref(), owned.as_ref()));
+        }
+
+        // This owned flight represents the former encoding, including the
+        // staple attached only to the leaf.
+        let mut owned = CertificatePayloadTls13 {
+            context: PayloadU8::empty(),
+            entries: chain.iter().cloned().map(CertificateEntry::new).collect(),
+        };
+        owned.entries[0].extensions.status = ocsp.map(CertificateStatus::new);
+        let message = |cert| HandshakeMessagePayload(HandshakePayload::CertificateTls13(cert));
+        ::core::assert_eq!(
+            message(borrowed).get_encoding(),
+            message(owned).get_encoding()
+        );
+    }
+}
+
 fn sample_certificate_payload_tls13() -> CertificatePayloadTls13<'static> {
     CertificatePayloadTls13 {
         context: PayloadU8::new(vec![1, 2, 3]),

@@ -1,0 +1,189 @@
+//! Schedule DATA preparation; publication eligibility is supplied elsewhere.
+use super::*;
+use crate::world::{
+    module_tick_runtime::prepare_module_instance_schedule_with,
+    paged_actions::tests::{bootstrap, limits, pages, parent, quota, work},
+};
+use oasis7_wasm_abi::{
+    ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRegistry, ModuleRole,
+    ModuleSubscription, ModuleSubscriptionStage,
+};
+fn manifest() -> ModuleManifest {
+    ModuleManifest {
+        module_id: "module".into(),
+        name: "Module".into(),
+        version: "v1".into(),
+        kind: ModuleKind::Reducer,
+        role: ModuleRole::Rule,
+        wasm_hash: "hash".into(),
+        interface_version: "wasm-1".into(),
+        exports: vec!["reduce".into()],
+        subscriptions: vec![ModuleSubscription {
+            event_kinds: vec![],
+            action_kinds: vec![],
+            stage: Some(ModuleSubscriptionStage::Tick),
+            filters: None,
+        }],
+        required_caps: vec![],
+        abi_contract: Default::default(),
+        artifact_identity: None,
+        limits: ModuleLimits::default(),
+    }
+}
+fn event(id: &str, active: bool) -> crate::DomainEvent {
+    crate::DomainEvent::ModuleInstalled {
+        installer_agent_id: "owner".into(),
+        instance_id: id.into(),
+        module_id: "module".into(),
+        module_version: "v1".into(),
+        wasm_hash: "hash".into(),
+        install_target: oasis7_agent_api::world_action::ModuleInstallTarget::SelfAgent,
+        active,
+        proposal_id: 1,
+        manifest_hash: "manifest".into(),
+        fee_kind: oasis7_agent_api::world_action::ResourceKind::Data,
+        fee_amount: 0,
+    }
+}
+#[test]
+fn original_schedule_choice_preserves_untrimmed_install_and_resolved_tick_stage() {
+    let manifest = manifest();
+    for (id, expected) in [("  instance  ", "  instance  "), (" \t", "module")] {
+        let event = event(id, true);
+        let mut calls = 0;
+        let result = prepare_module_instance_schedule_with(
+            &event,
+            7,
+            |_, _, _| {
+                calls += 1;
+                Ok::<_, ()>(&manifest)
+            },
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(result, Some((expected, Some(7))));
+        assert_eq!(calls, 1);
+    }
+    let inactive = event("instance", false);
+    assert_eq!(
+        prepare_module_instance_schedule_with(
+            &inactive,
+            7,
+            |_, _, _| panic!("inactive lookup"),
+            &mut |_, _| Ok::<_, ()>(())
+        )
+        .unwrap(),
+        Some(("instance", None))
+    );
+}
+#[test]
+fn actual_stage_schedule_plan_does_not_apply_until_consumed_and_matches_hot() {
+    let memory = oasis7_proto::memory_budget::MemoryBudget::new(32 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut world = World::new();
+    let m = manifest();
+    world.module_registry.records.insert(
+        ModuleRegistry::record_key("module", "v1"),
+        ModuleRecord {
+            manifest: m,
+            registered_at: 0,
+            registered_by: "owner".into(),
+            audit_event_id: None,
+        },
+    );
+    world.module_tick_schedule.insert("old".into(), 3);
+    let expected = World::prepare_module_instance_schedule_with_registry(
+        &world.module_registry,
+        &event("  instance  ", true),
+        0,
+    )
+    .unwrap()
+    .unwrap();
+    let owner = bootstrap(world, &p);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1000000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    let mut tx = oasis7_formal_protocol::incremental_execution::ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &p,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = p.clone();
+    let io = IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+    let mut stage = TrustedCommandStage::new_indexed(
+        crate::world::paged_actions::tests::owner_world(&owner),
+        &io,
+    )
+    .unwrap();
+    let source = ModuleReadView::base(crate::world::paged_actions::tests::owner_world(&owner));
+    let event = event("  instance  ", true);
+    let plan = stage
+        .prepare_indexed_module_instance_schedule(&io, source, &event, 1 << 20)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stage.module_tick_schedule.len(), 1);
+    drop(plan);
+    assert_eq!(stage.module_tick_schedule.len(), 1);
+    let plan = stage
+        .prepare_indexed_module_instance_schedule(&io, source, &event, 1 << 20)
+        .unwrap()
+        .unwrap();
+    plan.apply(&mut stage);
+    assert_eq!(stage.module_tick_schedule[&expected.0], expected.1.unwrap());
+    assert_eq!(stage.module_tick_schedule["old"], 3);
+}
+
+#[test]
+fn schedule_limit_and_late_cancellation_leave_private_stage_unchanged() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for cancel in [false, true] {
+        let memory = oasis7_proto::memory_budget::MemoryBudget::new(32 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let owner = bootstrap(World::new(), &p);
+        let mut q = quota();
+        let cancelled = AtomicBool::new(false);
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1000000, || {
+            cancelled.load(Ordering::Relaxed)
+        })
+        .unwrap();
+        let owner = owner
+            .bootstrap_effects(&mut p.clone(), &mut ctx)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let mut tx = oasis7_formal_protocol::incremental_execution::ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &p,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = p.clone();
+        let io =
+            IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+        let stage = TrustedCommandStage::new_indexed(
+            crate::world::paged_actions::tests::owner_world(&owner),
+            &io,
+        )
+        .unwrap();
+        cancelled.store(cancel, Ordering::Relaxed);
+        let result = stage.prepare_indexed_module_instance_schedule(
+            &io,
+            ModuleReadView::base(crate::world::paged_actions::tests::owner_world(&owner)),
+            &event("absent", false),
+            if cancel { 1 << 20 } else { 0 },
+        );
+        assert!(result.is_err());
+        assert!(stage.module_tick_schedule.is_empty());
+        io.with_io(|tx, _, _, ctx| {
+            assert!(ctx.is_poisoned());
+            assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+        });
+    }
+}

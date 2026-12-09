@@ -247,7 +247,7 @@ pub(super) struct EventStageAllocations {
     tracking_capacity: Option<MemoryReservation>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct Base {
+pub(in crate::world) struct EffectEventParent {
     identity: usize,
     tick: u64,
     next: u64,
@@ -257,8 +257,8 @@ struct Base {
     consensus: usize,
     maximum: usize,
 }
-impl Base {
-    fn of(world: &World) -> Self {
+impl EffectEventParent {
+    pub(in crate::world) fn of(world: &World) -> Self {
         Self {
             identity: std::ptr::from_ref(world) as usize,
             tick: world.state.time,
@@ -385,7 +385,8 @@ pub(super) fn prepare_closure_body<C: FnMut() -> bool>(
 }
 pub(super) struct EffectEventStage {
     events: Vec<PaidEvent>,
-    base: Base,
+    base: EffectEventParent,
+    event_time: u64,
     next: u64,
     era: u64,
     maximum_events: usize,
@@ -483,6 +484,14 @@ impl EffectEventStage {
         ctx: &mut ControlPageContext<'_, C>,
         maximum_events: usize,
     ) -> StageResult<Self> {
+        Self::new_command_at(world, world.state.time, ctx, maximum_events)
+    }
+    fn new_command_at<C: FnMut() -> bool>(
+        world: &World,
+        event_time: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+        maximum_events: usize,
+    ) -> StageResult<Self> {
         Self::validate_profile(world)?;
         ctx.qualify_owned_control_allocations()?;
         if maximum_events == 0 {
@@ -493,7 +502,7 @@ impl EffectEventStage {
             mul(maximum_events, size_of::<PaidEvent>())?,
             MemoryClass::Ordinary,
         )?;
-        let base = Base::of(world);
+        let base = EffectEventParent::of(world);
         Ok(Self {
             events: Vec::with_capacity(maximum_events),
             next: base.next,
@@ -501,6 +510,7 @@ impl EffectEventStage {
             maximum_events,
             failed: false,
             base,
+            event_time,
             memory: ctx.memory_budget().clone(),
             _capacity: fee,
         })
@@ -509,7 +519,7 @@ impl EffectEventStage {
         if self.failed {
             return Err(StageError::Invalid("failed effect event stage"));
         }
-        if self.base != Base::of(world) || !self.memory.same_pool(memory) {
+        if self.base != EffectEventParent::of(world) || !self.memory.same_pool(memory) {
             return Err(StageError::Invalid("effect event stage base/pool"));
         }
         Ok(())
@@ -580,7 +590,7 @@ impl EffectEventStage {
         }
         let prepared = body.paid(cause, ctx)?;
         let (id, next, era) = World::preview_next_event_id(self.next, self.era);
-        self.events.push(prepared.into_event(id, self.base.tick));
+        self.events.push(prepared.into_event(id, self.event_time));
         self.next = next;
         self.era = era;
         self.failed = false;
@@ -606,7 +616,7 @@ impl EffectEventStage {
             ctx,
         )?;
         let (id, next, era) = World::preview_next_event_id(self.next, self.era);
-        self.events.push(prepared.into_event(id, self.base.tick));
+        self.events.push(prepared.into_event(id, self.event_time));
         self.next = next;
         self.era = era;
         self.failed = false;
@@ -632,10 +642,11 @@ impl EffectEventStage {
         let candidate = consensus::prepare(
             world,
             consensus::Inputs {
-                tick: self.base.tick,
+                tick: self.event_time,
+                context_tick: self.event_time,
                 events: self
                     .prefix(world)
-                    .filter(|event| event.time == self.base.tick),
+                    .filter(|event| event.time == self.event_time),
                 scan_events: total,
                 state_root: &state_root,
             },
@@ -651,7 +662,7 @@ impl EffectEventStage {
         let replace = world
             .tick_consensus_records
             .iter()
-            .position(|r| r.block.header.tick == self.base.tick);
+            .position(|r| r.block.header.tick == self.event_time);
         let consensus_len = add(self.base.consensus, usize::from(replace.is_none()))?;
         let journal_capacity = self.memory.reserve(
             mul(journal_len, size_of::<WorldEvent>())?,

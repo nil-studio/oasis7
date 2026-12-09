@@ -550,6 +550,7 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
         recovery_batches: runtime.bft_v3_recovery_batches.clone(),
         pending: runtime.pending_consensus_actions.clone(),
         pending_bytes: runtime.pending_consensus_action_queue_bytes.clone(),
+        memory_budget: runtime.memory_budget.clone(),
         state: runtime.state.clone(),
         last_commit: std::time::Instant::now(),
         batches: runtime.committed_action_batches.clone(),

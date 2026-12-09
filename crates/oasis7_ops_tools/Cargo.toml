@@ -23,5 +23,5 @@ sha2 = "0.11"
 [features]
 default = ["wasmtime"]
 wasmtime = ["oasis7_world_service/wasmtime"]
-test_tier_required = ["oasis7_simulator/test_tier_required", "oasis7_world_service/test_tier_required"]
+test_tier_required = ["oasis7_simulator/test_tier_required"]
 test_tier_full = ["oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]

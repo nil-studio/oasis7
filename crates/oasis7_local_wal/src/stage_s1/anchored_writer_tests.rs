@@ -297,6 +297,7 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
         archive_manifest::WalOriginalV1,
         cold_wal_bundle::{seal_wal_segment_to_cas, stream_cold_wal_bundle},
     };
+    use oasis7_proto::memory_budget::MemoryBudget;
 
     let f = Fixture::new();
     let mut writer = f.writer().unwrap();
@@ -327,32 +328,79 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
     }
     assert_eq!(read_inventory(&f.path(), f.scope).unwrap().active, 4);
     assert_eq!(writer.last_tick(), 22);
-    drop(writer);
+    let memory = MemoryBudget::new(2 * command_wal::MAX_PAYLOAD, 0).unwrap();
+    let work = |metadata_ops, frames| AnchorRecoveryWork {
+        metadata_ops,
+        frames,
+        bytes: 12 * command_wal::SEGMENT_BYTES,
+    };
+    let inventory = fs::read(f.path().join("INVENTORY")).unwrap();
+    let foreign = LocalFlockSequencer::acquire(&f.root.join("foreign")).unwrap();
+    for (index, metadata_ops, fence) in [
+        (4, 64, WalFence::Local(&f.lock)),
+        (1, 2, WalFence::Local(&f.lock)),
+        (1, 64, WalFence::Local(&foreign)),
+    ] {
+        assert!(
+            writer
+                .open_sealed_segment(
+                    index,
+                    &memory,
+                    &mut work(metadata_ops, 21),
+                    fence,
+                    |_, _| { panic!("refusal must precede original replay") }
+                )
+                .is_err()
+        );
+        assert!(!writer.is_poisoned());
+        assert_eq!(writer.last_tick(), 22);
+        assert_eq!(memory.used(), 0);
+    }
 
     let cas = LocalCasStore::new(f.root.join("archive"));
     let mut bundles = Vec::new();
+    let mut work = work(64, 21);
+    let mut expected_tick = 1;
+    let mut ledger = [1; 32];
     for index in 1..=3 {
-        let path = segment_path(&f.path(), index);
-        let mut file = open_regular(&path, false).unwrap();
-        let (header, guard) = read_prefix(&mut file, f.scope, index).unwrap();
-        let mut successor = open_regular(&segment_path(&f.path(), index + 1), false).unwrap();
-        let (next, _) = read_prefix(&mut successor, f.scope, index + 1).unwrap();
-        assert_eq!(next.previous_seal, guard.seal(header));
-        assert_eq!(next.base_tick, guard.tick);
-        assert_eq!(guard.end, file.metadata().unwrap().len());
-        assert_eq!(guard.tick, index * 7);
-        file.rewind().unwrap();
-        let mut digest = blake3::Hasher::new();
-        let byte_len = io::copy(&mut file, &mut digest).unwrap();
+        let previous = ledger;
+        let segment = writer
+            .open_sealed_segment(
+                index,
+                &memory,
+                &mut work,
+                WalFence::Local(&f.lock),
+                |prior, frame| {
+                    assert_eq!(prior, ledger);
+                    assert_eq!(frame.tick, expected_tick);
+                    expected_tick += 1;
+                    let record = CommitRecord::decode(&frame.payload)?;
+                    let state = *blake3::hash(&record.original_events).as_bytes();
+                    ledger = *blake3::hash(&record.original_receipts).as_bytes();
+                    record.verify_roots(state, ledger)?;
+                    Ok(ledger)
+                },
+            )
+            .unwrap();
+        let info = segment.info();
+        assert_eq!(info.scope_digest, f.scope.digest);
+        assert_eq!(info.segment_index, index);
+        assert_eq!(
+            (info.first_tick, info.last_tick),
+            ((index - 1) * 7 + 1, index * 7)
+        );
+        assert_eq!((info.previous_ledger, info.last_ledger), (previous, ledger));
         let original = WalOriginalV1 {
-            byte_len: u32::try_from(byte_len).unwrap(),
-            hash: *digest.finalize().as_bytes(),
+            byte_len: info.byte_len,
+            hash: info.byte_digest,
         };
-        file.rewind().unwrap();
-        let bundle = seal_wal_segment_to_cas(&cas, "archive", original, file).unwrap();
+        let bundle = seal_wal_segment_to_cas(&cas, "archive", original, segment).unwrap();
         assert!(cas.is_effectively_pinned(&hex::encode(bundle.cid)).unwrap());
         bundles.push(bundle);
     }
+    assert_eq!(work.frames, 0);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(fs::read(f.path().join("INVENTORY")).unwrap(), inventory);
     cas.prune_orphan_blobs().unwrap();
     drop(cas);
 
@@ -414,4 +462,188 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
     assert_eq!(recovered.last_tick(), 22);
     assert!(segment_path(&f.path(), 1).exists());
     assert!(segment_path(&f.path(), 4).exists());
+
+    let path = segment_path(&f.path(), 1);
+    let mut corruption = OpenOptions::new().write(true).open(path).unwrap();
+    corruption
+        .seek(SeekFrom::Start(
+            PREFIX_LEN + command_wal::HEADER_BYTES as u64,
+        ))
+        .unwrap();
+    let mutated_after_replay = writer
+        .open_sealed_segment(
+            1,
+            &memory,
+            &mut AnchorRecoveryWork {
+                metadata_ops: 64,
+                frames: 7,
+                bytes: 4 * command_wal::SEGMENT_BYTES,
+            },
+            WalFence::Local(&f.lock),
+            |_, frame| {
+                let record = CommitRecord::decode(&frame.payload)?;
+                let state = *blake3::hash(&record.original_events).as_bytes();
+                let receipts = *blake3::hash(&record.original_receipts).as_bytes();
+                record.verify_roots(state, receipts)?;
+                if frame.tick == 1 {
+                    corruption.write_all(&[0xff])?;
+                }
+                Ok(receipts)
+            },
+        )
+        .unwrap();
+    let info = mutated_after_replay.info();
+    let original = WalOriginalV1 {
+        byte_len: info.byte_len,
+        hash: info.byte_digest,
+    };
+    assert!(
+        seal_wal_segment_to_cas(&cas, "archive-recheck", original, mutated_after_replay).is_err()
+    );
+    assert!(
+        writer
+            .open_sealed_segment(
+                1,
+                &memory,
+                &mut AnchorRecoveryWork {
+                    metadata_ops: 64,
+                    frames: 7,
+                    bytes: 4 * command_wal::SEGMENT_BYTES,
+                },
+                WalFence::Local(&f.lock),
+                |_, _| panic!("corrupt originals cannot reach replay")
+            )
+            .is_err()
+    );
+    assert!(writer.is_poisoned());
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn prepared_original_appends_the_legacy_bytes_and_replays_the_durable_guard() {
+    use oasis7_proto::memory_budget::MemoryBudget;
+    let fixture = Fixture::new();
+    let mut writer = fixture.writer().unwrap();
+    let original = frame(1);
+    let expected = original.encode().unwrap();
+    let memory = MemoryBudget::new(expected.len(), 0).unwrap();
+    let mut remaining = (5u64, 492u64);
+    let prepared = PreparedWalFrame::prepare_with_work(
+        original.tick,
+        original.epoch,
+        &original.payload,
+        &memory,
+        |visits, bytes| {
+            remaining.0 = remaining.0.checked_sub(visits).unwrap();
+            remaining.1 = remaining.1.checked_sub(bytes).unwrap();
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(remaining, (0, 0));
+    assert_eq!(prepared.encoded(), expected);
+    assert_eq!(memory.used(), expected.len());
+
+    let mut syncs = 0;
+    writer
+        .commit_frame_with_io(
+            AppendFrame::Prepared(&prepared),
+            [2; 32],
+            WalFence::Local(&fixture.lock),
+            |file| {
+                assert_eq!(memory.used(), expected.len());
+                syncs += 1;
+                file.sync_data()
+            },
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+    assert_eq!(syncs, 1);
+    drop(prepared);
+    assert_eq!(memory.used(), 0);
+    let path = segment_path(&fixture.path(), 1);
+    let raw = fs::read(path).unwrap();
+    assert_eq!(&raw[PREFIX_LEN as usize..], expected);
+    assert_eq!(writer.guard.frame_digest, hash(&[], &expected));
+
+    let mut replayed = 0;
+    writer
+        .scan_committed(
+            &memory,
+            &mut AnchorRecoveryWork {
+                frames: 1,
+                metadata_ops: 20,
+                bytes: 1 << 20,
+            },
+            WalFence::Local(&fixture.lock),
+            |actual| {
+                assert_eq!(actual, &original);
+                assert_eq!(memory.used(), original.payload.len());
+                replayed += 1;
+                Ok([2; 32])
+            },
+        )
+        .unwrap();
+    assert_eq!(replayed, 1);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn denied_preparation_and_stale_prepared_frame_leave_the_anchored_file_unchanged() {
+    use oasis7_proto::memory_budget::MemoryBudget;
+    let fixture = Fixture::new();
+    let mut writer = fixture.writer().unwrap();
+    let path = segment_path(&fixture.path(), 1);
+    let before = fs::read(&path).unwrap();
+    let original = frame(1);
+    let length = original.encode().unwrap().len();
+    let memory = MemoryBudget::new(length, 0).unwrap();
+    let short = MemoryBudget::new(length - 1, 0).unwrap();
+
+    assert!(
+        PreparedWalFrame::prepare_with_work(1, 1, &original.payload, &short, |_, _| { Ok(()) })
+            .is_err()
+    );
+    assert_eq!(short.used(), 0);
+    assert!(
+        PreparedWalFrame::prepare_with_work(1, 1, &original.payload, &memory, |_, bytes| {
+            if bytes > 491 {
+                return Err(io::Error::other("work exhausted"));
+            }
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(memory.used(), 0);
+    let canceled =
+        PreparedWalFrame::prepare_with_work(1, 1, &original.payload, &memory, |visits, _| {
+            if visits == 0 {
+                assert_eq!(memory.used(), length);
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "canceled"));
+            }
+            Ok(())
+        });
+    assert_eq!(canceled.err().unwrap().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(memory.used(), 0);
+
+    let stale =
+        PreparedWalFrame::prepare_with_work(0, 1, &original.payload, &memory, |_, _| Ok(()))
+            .unwrap();
+    assert!(
+        writer
+            .commit_prepared(stale, [2; 32], WalFence::Local(&fixture.lock))
+            .is_err()
+    );
+    assert_eq!(memory.used(), 0);
+    assert_eq!(writer.last_tick(), 0);
+    assert!(!writer.is_poisoned());
+    assert_eq!(before, fs::read(&path).unwrap());
+
+    let next = PreparedWalFrame::prepare_with_work(1, 1, &original.payload, &memory, |_, _| Ok(()))
+        .unwrap();
+    writer
+        .commit_prepared(next, [2; 32], WalFence::Local(&fixture.lock))
+        .unwrap();
+    assert_eq!(writer.last_tick(), 1);
+    assert_eq!(memory.used(), 0);
 }
