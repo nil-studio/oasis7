@@ -3,11 +3,15 @@ use super::{
     anchored_metadata::{
         HEADER_LEN, Header, PREFIX_LEN, WalScope, invalid, number, packet, verify,
     },
-    anchored_writer::{AnchorRecoveryWork, read_prefix},
+    anchored_writer::{AnchorRecoveryWork, WalFence, open_regular, read_prefix, segment_path},
     archived_wal_scan::ArchivedWalLink,
     command_wal::SEGMENT_BYTES,
 };
-use std::{fs::File, io};
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::Path,
+};
 
 pub const ARCHIVE_INVENTORY_LEN: usize = 288;
 const MAGIC: &[u8; 4] = b"O7I2";
@@ -35,6 +39,58 @@ pub struct ArchiveInventoryV2 {
 }
 
 impl ArchiveInventoryV2 {
+    /// Read the selected archive from the actual WAL namespace. The same fence
+    /// protects the named inventory and the active and first retained segment
+    /// headers. The caller separately authenticates CAS and replays the suffix.
+    // dark: #8601
+    pub fn read_selected(
+        directory: &Path,
+        scope: WalScope,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<Self> {
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        charge(
+            work,
+            fence_visits + 24,
+            fence_bytes + 2 * ARCHIVE_INVENTORY_LEN as u64 + 8 * PREFIX_LEN,
+        )?;
+        super::local_files::validate_path(directory)?;
+        fence.run(|permit| {
+            let directory = directory.canonicalize()?;
+            let parent = directory.parent().ok_or_else(invalid)?;
+            permit.check(parent, scope.wire, None)?;
+            let mut selected = open_regular(&directory.join("INVENTORY"), false)?;
+            if selected.metadata()?.len() != ARCHIVE_INVENTORY_LEN as u64 {
+                return Err(invalid());
+            }
+            let mut bytes = [0; ARCHIVE_INVENTORY_LEN];
+            selected.read_exact(&mut bytes)?;
+            let inventory = Self::decode(bytes, scope)?;
+            let active_index = inventory.active_segment;
+            let mut active = open_regular(&segment_path(&directory, active_index), false)?;
+            let (header, guard) = read_prefix(&mut active, scope, active_index)?;
+            if !inventory.matches_active(scope, header)
+                || !(guard.end..=SEGMENT_BYTES).contains(&active.metadata()?.len())
+                || permit
+                    .maximum_epoch()
+                    .is_some_and(|epoch| guard.epoch > epoch)
+            {
+                return Err(invalid());
+            }
+            let first_index = inventory.retired.segment + 1;
+            if first_index == active_index {
+                if !inventory.matches_retirement(header) {
+                    return Err(invalid());
+                }
+            } else {
+                let mut first = open_regular(&segment_path(&directory, first_index), false)?;
+                inventory.verify_first_retained(&mut first, work)?;
+            }
+            Ok(inventory)
+        })
+    }
+
     pub(super) fn for_sealed_segment(
         scope: WalScope,
         active: Header,
@@ -177,16 +233,23 @@ impl ArchiveInventoryV2 {
             PREFIX_LEN + u64::from(is_active) * HEADER_LEN as u64,
         )?;
         let (header, guard) = read_prefix(file, self.scope, index)?;
-        if header.previous_seal != self.retired.seal
-            || header.base_tick != self.retired.tick
-            || header.base_epoch != self.retired.epoch
-            || header.base_ledger != self.retired.ledger
+        if !self.matches_retirement(header)
             || (is_active && header.digest() != self.active_header)
             || !(guard.end..=SEGMENT_BYTES).contains(&file.metadata()?.len())
         {
             return Err(invalid());
         }
         Ok(())
+    }
+
+    fn matches_retirement(&self, header: Header) -> bool {
+        self.matches_retired(RetiredArchivePrefix {
+            segment: header.previous,
+            tick: header.base_tick,
+            epoch: header.base_epoch,
+            ledger: header.base_ledger,
+            seal: header.previous_seal,
+        })
     }
 }
 

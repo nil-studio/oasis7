@@ -208,6 +208,67 @@ fn archive_boundary_rechecks_the_physical_retained_chain_and_live_header() {
 }
 
 #[test]
+fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let fence = || WalFence::Local(&f.lock);
+    for tick in 1..=3 {
+        let ledger = [tick as u8 + 1; 32];
+        writer.commit(&frame(tick), ledger, fence()).unwrap();
+        if tick != 3 {
+            writer
+                .seal_at_checkpoint(tick, ledger, &mut work(), fence())
+                .unwrap();
+        }
+    }
+    let selected = writer
+        .open_sealed_segment(
+            1,
+            &MemoryBudget::new(1 << 20, 0).unwrap(),
+            &mut work(),
+            fence(),
+            |parent, original| {
+                assert_eq!(parent, [1; 32]);
+                assert_eq!(original, &frame(1));
+                Ok([2; 32])
+            },
+        )
+        .unwrap()
+        .prepare_archive_inventory([4; 32], [5; 32], &mut work())
+        .unwrap();
+    drop(writer);
+    assert!(ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut work(), fence()).is_err());
+
+    let named = f.path().join("INVENTORY");
+    let encoded = selected.encode();
+    fs::write(&named, encoded).unwrap();
+    let retired = segment_path(&f.path(), 1);
+    let first = segment_path(&f.path(), 2);
+    fs::remove_file(&retired).unwrap();
+    let mut short = AnchorRecoveryWork { bytes: 1, ..work() };
+    assert_eq!(
+        ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut short, fence())
+            .unwrap_err()
+            .to_string(),
+        "anchor work exhausted"
+    );
+    assert_eq!(short.metadata_ops, work().metadata_ops);
+    assert_eq!(
+        ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut work(), fence()).unwrap(),
+        selected
+    );
+    let original = fs::read(&first).unwrap();
+    fs::write(
+        &first,
+        &original[..usize::try_from(PREFIX_LEN).unwrap() - 1],
+    )
+    .unwrap();
+    assert!(ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut work(), fence()).is_err());
+    assert!(!retired.exists());
+    assert_eq!(fs::read(&named).unwrap(), encoded);
+}
+
+#[test]
 fn failed_checkpoint_publication_recovers_the_original_tip() {
     for phase in 0..=3 {
         let f = Fixture::new();
