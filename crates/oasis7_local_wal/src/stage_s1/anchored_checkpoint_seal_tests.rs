@@ -273,6 +273,77 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
     assert!(ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).is_err());
     assert!(!retired.exists());
     assert_eq!(fs::read(&named).unwrap(), encoded);
+
+    fs::write(&first, original).unwrap();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let recover = |selected, expected: &[u64]| {
+        let mut seen = Vec::new();
+        let (writer, ledger) = AnchoredWriter::recover_selected_archive_paid_linked(
+            leaf,
+            f.scope,
+            selected,
+            &memory,
+            &mut work(),
+            fence(),
+            |wire, parent, original| {
+                assert_eq!(wire, f.scope.wire);
+                assert_eq!(parent, [original.tick as u8; 32]);
+                assert_eq!(original, &frame(original.tick));
+                seen.push(original.tick);
+                Ok([original.tick as u8 + 1; 32])
+            },
+        )
+        .unwrap();
+        assert_eq!(seen, expected);
+        assert_eq!(ledger, [writer.last_tick() as u8 + 1; 32]);
+        writer
+    };
+    let mut writer = recover(selected, &[2, 3]);
+    assert_eq!(writer.last_tick(), 3);
+    assert!(matches!(
+        writer.open_sealed_segment(1, &memory, &mut work(), fence(), |_, _| panic!("retired segment reached the visitor")),
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput
+    ));
+    assert!(
+        writer
+            .scan_committed(&memory, &mut work(), fence(), |_| panic!(
+                "genesis reader reached archived original"
+            ))
+            .is_err()
+    );
+    assert!(!writer.is_poisoned());
+    writer
+        .seal_at_checkpoint(3, [4; 32], &mut work(), fence())
+        .unwrap();
+    writer.commit(&frame(4), [5; 32], fence()).unwrap();
+    drop(writer);
+
+    let advanced = ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).unwrap();
+    assert_ne!(advanced, selected);
+    assert_eq!(advanced.retired_up_to_index(), 1);
+    assert_eq!(
+        advanced.archive_manifest_digest(),
+        selected.archive_manifest_digest()
+    );
+    assert_eq!(
+        advanced.latest_checkpoint_cid(),
+        selected.latest_checkpoint_cid()
+    );
+    assert!(
+        AnchoredWriter::recover_selected_archive_paid_linked(
+            leaf,
+            f.scope,
+            selected,
+            &memory,
+            &mut work(),
+            fence(),
+            |_, _, _| panic!("superseded selected image reached application"),
+        )
+        .is_err()
+    );
+    let writer = recover(advanced, &[2, 3, 4]);
+    assert_eq!(writer.last_tick(), 4);
+    assert!(!retired.exists());
 }
 
 #[test]

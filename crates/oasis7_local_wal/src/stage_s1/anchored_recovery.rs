@@ -1,11 +1,13 @@
-//! Deferred, all-or-nothing visibility for genesis-only guarded recovery.
+//! Deferred, all-or-nothing visibility for guarded recovery.
 use super::{
     anchored_metadata::*,
     anchored_writer::*,
+    archive_inventory::{ARCHIVE_INVENTORY_LEN, ArchiveInventoryV2, archive_directory},
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use std::{
+    ffi::OsStr,
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
@@ -14,6 +16,7 @@ struct RecoverySource<'a> {
     directory: &'a Path,
     scope: WalScope,
     initial_ledger: [u8; 32],
+    archive: Option<ArchiveInventoryV2>,
     memory: Option<&'a MemoryBudget>,
     adopt_complete_suffix: bool,
 }
@@ -53,6 +56,7 @@ impl AnchoredWriter {
                 directory,
                 scope,
                 initial_ledger,
+                archive: None,
                 memory: None,
                 adopt_complete_suffix: true,
             },
@@ -81,6 +85,7 @@ impl AnchoredWriter {
                 directory,
                 scope,
                 initial_ledger,
+                archive: None,
                 memory: Some(memory),
                 adopt_complete_suffix: true,
             },
@@ -117,6 +122,45 @@ impl AnchoredWriter {
                 directory,
                 scope,
                 initial_ledger,
+                archive: None,
+                memory: Some(memory),
+                adopt_complete_suffix: false,
+            },
+            work,
+            fence,
+            apply,
+            |file| file.sync_data(),
+        )?;
+        let ledger = writer.guard.ledger;
+        Ok((writer, ledger))
+    }
+
+    /// Reopen from the same selected archive after the caller authenticates
+    /// its CAS checkpoint and prepares a private Runtime replay candidate.
+    /// Only the still-committed suffix is applied before the writer is returned.
+    // dark: #8601
+    pub fn recover_selected_archive_paid_linked(
+        directory_name: &OsStr,
+        scope: WalScope,
+        selected: ArchiveInventoryV2,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        apply: impl FnMut([u8; 16], [u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<(Self, [u8; 32])> {
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        let visits = work
+            .metadata_ops
+            .checked_sub(fence_visits + 16)
+            .ok_or_else(|| io::Error::other("anchor recovery fence work exhausted"))?;
+        charge_bytes(work, fence_bytes)?;
+        work.metadata_ops = visits;
+        let writer = Self::recover_using(
+            RecoverySource {
+                directory: Path::new(directory_name),
+                scope,
+                initial_ledger: selected.retired_ledger(),
+                archive: Some(selected),
                 memory: Some(memory),
                 adopt_complete_suffix: false,
             },
@@ -140,24 +184,22 @@ impl AnchoredWriter {
             directory,
             scope,
             initial_ledger,
+            archive,
             memory,
             adopt_complete_suffix,
         } = input;
         supported()?;
-        super::local_files::validate_path(directory)?;
+        if archive.is_none() {
+            super::local_files::validate_path(directory)?;
+        }
         fence.run(|permit| {
-            let directory = directory.canonicalize()?;
+            let directory = if archive.is_some() {
+                archive_directory(permit.directory(), directory.as_os_str(), work)?
+            } else {
+                directory.canonicalize()?
+            };
             let parent = directory.parent().ok_or_else(invalid)?;
             permit.check(parent, scope.wire, None)?;
-            if work.bytes < INVENTORY_LEN as u64 {
-                return Err(io::Error::other("anchor work exhausted"));
-            }
-            work.bytes -= INVENTORY_LEN as u64;
-            let inventory = read_inventory(&directory, scope)?;
-            let (orphan, temporary) = inspect_namespace(&directory, inventory, work)?;
-            if inventory.active > work.metadata_ops {
-                return Err(io::Error::other("anchor work exhausted"));
-            }
             let mut expected = Header {
                 scope: scope.digest,
                 index: 1,
@@ -167,7 +209,30 @@ impl AnchoredWriter {
                 base_epoch: 0,
                 base_ledger: initial_ledger,
             };
-            for index in 1..=inventory.active {
+            let inventory = if let Some(selected) = archive {
+                charge_bytes(work, ARCHIVE_INVENTORY_LEN as u64)?;
+                let observed = ArchiveInventoryV2::read_named(&directory.join("INVENTORY"), scope)?;
+                if selected != observed {
+                    return Err(invalid());
+                }
+                charge_bytes(work, 4 * PREFIX_LEN)?;
+                let first = observed.retired_up_to_index() + 1;
+                let mut file = open_regular(&segment_path(&directory, first), false)?;
+                expected = observed.read_first_retained(&mut file, work)?;
+                observed.writer_inventory()
+            } else {
+                charge_bytes(work, INVENTORY_LEN as u64)?;
+                read_inventory(&directory, scope)?
+            };
+            let (orphan, temporary) = inspect_namespace(&directory, inventory, work)?;
+            let remaining = inventory
+                .active
+                .checked_sub(expected.index - 1)
+                .ok_or_else(invalid)?;
+            if remaining > work.metadata_ops {
+                return Err(io::Error::other("anchor work exhausted"));
+            }
+            for index in expected.index..=inventory.active {
                 if work.bytes < PREFIX_LEN {
                     return Err(io::Error::other("anchor work exhausted"));
                 }
@@ -277,21 +342,13 @@ impl AnchoredWriter {
                             return Err(invalid());
                         }
                         if temporary {
-                            charge_bytes(work, INVENTORY_LEN as u64)?;
-                            let mut file = open_regular(&directory.join("INVENTORY.tmp"), false)?;
-                            let mut bytes = [0; INVENTORY_LEN];
-                            file.read_exact(&mut bytes)?;
-                            let proposed = Inventory::decode(bytes)?;
-                            if file.metadata()?.len() != INVENTORY_LEN as u64
-                                || proposed
-                                    != (Inventory {
-                                        scope: scope.digest,
-                                        active: next_header.index,
-                                        header_digest: next_header.digest(),
-                                    })
-                            {
-                                return Err(invalid());
-                            }
+                            check_temporary_inventory(
+                                &directory,
+                                scope,
+                                archive,
+                                next_header,
+                                work,
+                            )?;
                         }
                     }
                     // All preceding segments and the entire newest suffix have
@@ -321,6 +378,7 @@ impl AnchoredWriter {
                         directory,
                         scope,
                         initial_ledger,
+                        archive,
                         header,
                         guard: latest,
                         file,
@@ -340,6 +398,39 @@ impl AnchoredWriter {
             Err(invalid())
         })
     }
+}
+
+fn check_temporary_inventory(
+    directory: &Path,
+    scope: WalScope,
+    archive: Option<ArchiveInventoryV2>,
+    next: Header,
+    work: &mut AnchorRecoveryWork,
+) -> io::Result<()> {
+    let temporary = directory.join("INVENTORY.tmp");
+    if let Some(mut expected) = archive {
+        charge_bytes(work, ARCHIVE_INVENTORY_LEN as u64 + HEADER_LEN as u64)?;
+        expected.advance_active(next);
+        if ArchiveInventoryV2::read_named(&temporary, scope)? != expected {
+            return Err(invalid());
+        }
+    } else {
+        charge_bytes(work, INVENTORY_LEN as u64)?;
+        let mut file = open_regular(&temporary, false)?;
+        let mut bytes = [0; INVENTORY_LEN];
+        file.read_exact(&mut bytes)?;
+        if file.metadata()?.len() != INVENTORY_LEN as u64
+            || Inventory::decode(bytes)?
+                != (Inventory {
+                    scope: scope.digest,
+                    active: next.index,
+                    header_digest: next.digest(),
+                })
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(())
 }
 
 fn charge_bytes(work: &mut AnchorRecoveryWork, bytes: u64) -> io::Result<()> {

@@ -1,8 +1,6 @@
 //! A bounded read-only source for the original bytes of a sealed WAL segment.
 use super::{
-    anchored_metadata::{
-        GUARD_LEN, Guard, Header, INVENTORY_LEN, PREFIX_LEN, WalScope, hash, invalid,
-    },
+    anchored_metadata::{GUARD_LEN, Guard, Header, PREFIX_LEN, WalScope, hash, invalid},
     anchored_writer::{
         AnchorRecoveryWork, AnchoredWriter, WalFence, open_regular, read_prefix, segment_path,
     },
@@ -19,8 +17,9 @@ use std::{
 
 // Two live endpoint checks and their fixed packet digests, before opening a
 // segment in the predecessor walk. The walk charges each link separately.
-pub(super) const ARCHIVE_LIVE_WORK: (u64, u64) =
-    (2 * 32, 2 * (INVENTORY_LEN as u64 + 8 * PREFIX_LEN));
+pub(super) fn archive_live_work(inventory_bytes: u64) -> (u64, u64) {
+    (2 * 32, 2 * (inventory_bytes + 8 * PREFIX_LEN))
+}
 
 pub(super) enum ArchiveBoundary<'a> {
     Sealed(&'a ArchiveInventoryV2),
@@ -96,11 +95,8 @@ impl AnchoredWriter {
             return Err(invalid());
         }
         let (fence_visits, fence_bytes) = fence.binding_check_work();
-        charge(
-            work,
-            fence_visits + ARCHIVE_LIVE_WORK.0,
-            fence_bytes + ARCHIVE_LIVE_WORK.1,
-        )?;
+        let (live_visits, live_bytes) = archive_live_work(self.inventory_wire_len());
+        charge(work, fence_visits + live_visits, fence_bytes + live_bytes)?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
@@ -143,6 +139,12 @@ impl AnchoredWriter {
         }
 
         let retired_index = inventory.retired_up_to_index();
+        if let Some(selected) = self.archive {
+            let selected_index = selected.retired_up_to_index();
+            if retired_index < selected_index || (!retired && retired_index == selected_index) {
+                return Err(stale());
+            }
+        }
         let mut successor = self.header;
         loop {
             if successor.index == named_active && !inventory.matches_active(self.scope, successor) {
@@ -199,11 +201,20 @@ impl AnchoredWriter {
                 "WAL segment is not sealed",
             ));
         }
+        if self
+            .archive
+            .is_some_and(|selected| index <= selected.retired_up_to_index())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "WAL segment has been retired",
+            ));
+        }
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
             let maximum_epoch = permit.maximum_epoch();
-            charge(work, 2, INVENTORY_LEN as u64 + PREFIX_LEN)?;
+            charge(work, 2, self.inventory_wire_len() + PREFIX_LEN)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
             if maximum_epoch.is_some_and(|epoch| self.guard.epoch > epoch) {
                 return Err(invalid());
@@ -267,7 +278,7 @@ impl AnchoredWriter {
             {
                 return Err(invalid());
             }
-            charge(work, 2, INVENTORY_LEN as u64 + PREFIX_LEN)?;
+            charge(work, 2, self.inventory_wire_len() + PREFIX_LEN)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
             file.rewind()?;
             Ok(SealedWalSegment {

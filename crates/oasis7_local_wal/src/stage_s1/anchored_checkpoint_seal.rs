@@ -1,7 +1,7 @@
 //! An explicit segment boundary at the current durable checkpoint.
 use super::{
     anchored_archive_source::open_predecessor,
-    anchored_metadata::{HEADER_LEN, INVENTORY_LEN, PREFIX_LEN, invalid},
+    anchored_metadata::{HEADER_LEN, PREFIX_LEN, invalid},
     anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence},
     owned_lock,
 };
@@ -43,13 +43,14 @@ impl AnchoredWriter {
         // Admit the shared writer lookup and, for a new boundary, the exact
         // fixed segment/inventory writes and seal computation before the lock.
         let visits = fence_visits + 32 + if empty { 0 } else { 32 };
+        let inventory_bytes = self.inventory_wire_len();
         let bytes = fence_bytes
-            + INVENTORY_LEN as u64
+            + inventory_bytes
             + PREFIX_LEN
             + if empty {
                 0
             } else {
-                INVENTORY_LEN as u64 + 3 * PREFIX_LEN + HEADER_LEN as u64
+                inventory_bytes + 3 * PREFIX_LEN + HEADER_LEN as u64
             };
         let exhausted = || io::Error::other("anchor work exhausted");
         let remaining_visits = work

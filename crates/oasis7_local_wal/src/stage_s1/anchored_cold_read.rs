@@ -1,6 +1,6 @@
 //! Live-owner committed cold reads. No repair, namespace publication or sync.
 use super::{
-    anchored_archive_source::{ARCHIVE_LIVE_WORK, ArchiveBoundary},
+    anchored_archive_source::{ArchiveBoundary, archive_live_work},
     anchored_metadata::*,
     anchored_writer::*,
     archive_inventory::ArchiveInventoryV2,
@@ -94,28 +94,33 @@ impl AnchoredWriter {
         if self.poisoned {
             return Err(invalid());
         }
+        if archive.is_none() && self.archive.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "archive checkpoint required",
+            ));
+        }
         let (fence_visits, fence_bytes) = fence.binding_check_work();
         // The two live checks each check the named inventory and current
         // segment. Charge both plus the separate scan inventory before I/O.
         let endpoint_visits = 2 * 32 + 8;
         let archive_checks = u64::from(archive.is_some());
+        let inventory_bytes = self.inventory_wire_len();
+        let (live_visits, live_bytes) = archive_live_work(inventory_bytes);
         work.metadata_ops = work
             .metadata_ops
-            .checked_sub(fence_visits + endpoint_visits + archive_checks * ARCHIVE_LIVE_WORK.0)
+            .checked_sub(fence_visits + endpoint_visits + archive_checks * live_visits)
             .ok_or_else(exhausted)?;
         charge(
             work,
-            fence_bytes
-                + 3 * INVENTORY_LEN as u64
-                + 2 * PREFIX_LEN
-                + archive_checks * ARCHIVE_LIVE_WORK.1,
+            fence_bytes + 3 * inventory_bytes + 2 * PREFIX_LEN + archive_checks * live_bytes,
         )?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             // The active permit authorizes reading history from older epochs.
             permit.check(parent, self.scope.wire, None)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
-            let inventory = read_inventory(&self.directory, self.scope)?;
+            let inventory = self.read_current_inventory()?;
             let (orphan, temporary) =
                 super::anchored_recovery::inspect_namespace(&self.directory, inventory, work)?;
             if orphan || temporary {
