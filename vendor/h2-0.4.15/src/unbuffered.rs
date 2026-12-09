@@ -8,7 +8,9 @@ use std::{num::NonZeroU32, ops::Range};
 
 mod hpack_header_syntax;
 pub use crate::hpack::DecoderError as HpackHeaderError;
-pub use hpack_header_syntax::{HpackFieldSyntax, HpackHeaderSyntax};
+pub use hpack_header_syntax::{
+    HpackFieldSyntax, HpackHeaderSyntax, HpackNameSyntax, HpackValueSyntax,
+};
 
 mod hpack_table;
 pub use hpack_table::{

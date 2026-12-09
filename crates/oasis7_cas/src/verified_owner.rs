@@ -108,9 +108,67 @@ fn named(file: &File, path: &Path, length: u64) -> Result<Vec<u8>> {
     }
     Ok(id)
 }
+pub(super) struct LeaseCheckWork {
+    pub(super) visits: u64,
+    pub(super) bytes: u64,
+    pub(super) temporary: usize,
+}
+
 impl Owner {
     pub(super) fn world(&self) -> [u8; 16] {
         self.world
+    }
+
+    pub(super) fn lease_path_bytes(&self) -> Result<usize> {
+        self.path
+            .as_os_str()
+            .len()
+            .checked_add(self.binding_path.as_os_str().len())
+            .ok_or(Error::Backpressure)
+    }
+
+    pub(super) fn lease_check_work(&self, path_bytes: usize) -> Result<LeaseCheckWork> {
+        // Two named identities are qualified both by held descriptor and by
+        // the current name. They use at most 24 bytes each, with a bounded
+        // 44-byte binding and its one-byte EOF proof.
+        let identities = 4 * 24_usize;
+        let record = 44;
+        // Windows additionally queries link count, file ID and handle metadata
+        // on both sides of each named identity comparison.
+        let mut visits = if cfg!(windows) { 40_u64 } else { 20_u64 };
+        let mut bytes = (identities + 2 * record + 1) as u64;
+        let mut temporary = identities + record;
+        if cfg!(windows) {
+            // Native path validation walks each prefix and forms one uppercase
+            // component at a time. Bound cumulative prefix comparisons and
+            // fund the transient PathBuf, case copy and Windows name buffer.
+            for path in [&self.path, &self.binding_path] {
+                let components = path.components().count();
+                visits = visits
+                    .checked_add((components as u64).saturating_mul(2))
+                    .ok_or(Error::Backpressure)?;
+                let prefix_bytes = components
+                    .checked_mul(path.as_os_str().len())
+                    .ok_or(Error::Backpressure)?;
+                bytes = bytes
+                    .checked_add(prefix_bytes as u64)
+                    .ok_or(Error::Backpressure)?;
+            }
+            temporary = temporary
+                .checked_add(path_bytes.checked_mul(8).ok_or(Error::Backpressure)?)
+                .ok_or(Error::Backpressure)?;
+        } else {
+            // Native open may need its own terminated path buffer.
+            temporary = temporary
+                .checked_add(path_bytes)
+                .and_then(|bytes| bytes.checked_add(2))
+                .ok_or(Error::Backpressure)?;
+        }
+        Ok(LeaseCheckWork {
+            visits,
+            bytes,
+            temporary,
+        })
     }
 
     pub(super) fn acquire(path: PathBuf, world: [u8; 16], create: bool) -> Result<Self> {
