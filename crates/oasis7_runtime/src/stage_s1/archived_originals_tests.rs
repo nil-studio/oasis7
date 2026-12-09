@@ -1,7 +1,7 @@
 use super::*;
 use crate::stage_s1::{
     anchored_writer::{AnchoredWriter, WalFence},
-    command_wal::WalFrame,
+    prepared_original::prepare_stage_s1_original_frame,
     sequencer::LocalFlockSequencer,
 };
 use oasis7_cas::{
@@ -10,10 +10,12 @@ use oasis7_cas::{
     cold_wal_bundle::seal_wal_segment_to_cas,
 };
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
-use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_proto::{memory_budget::MemoryBudget, orthogonal_intent::BlobRefList};
 use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleCallErrorCode, ModuleCallFailure};
-use oasis7_world_state::world_event::{WorldEvent, WorldEventBody};
-use serde::Serialize;
+use oasis7_world_state::{
+    control_page_cbor::StageS1OriginalWrite,
+    world_event::{WorldEvent, WorldEventBody},
+};
 use std::{
     fs,
     io::Read,
@@ -32,14 +34,6 @@ struct Temporary(PathBuf);
 impl Drop for Temporary {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-
-struct OriginalBytes<'a>(&'a [u8]);
-
-impl Serialize for OriginalBytes<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(self.0)
     }
 }
 
@@ -177,49 +171,32 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         let state = hex::encode([4 + tick as u8; 32]);
         let receipts = hex::encode([8 + tick as u8; 32]);
         let authorization = hex::encode([5; 32]);
-        let payload = ctx
-            .canonical_bytes(
-                &(
-                    "oasis7.host.original.v1",
+        let (frame, next_ledger) = prepare_stage_s1_original_frame(
+            &mut ctx,
+            &StageS1OriginalWrite {
+                identity: StageS1OriginalExpectation {
                     tick,
-                    1u64,
-                    tick * 1000,
-                    &previous_roots,
-                    &next_roots,
-                    &state,
-                    &authorization,
-                    &receipts,
-                    ledger,
-                    events,
-                    [] as [u8; 0],
-                    (0usize, 1usize),
-                    [None::<([u8; 32], u64, u8)>; 8],
-                ),
-                LIMITS.payload_bytes,
-            )
-            .unwrap();
-        ledger = *blake3::hash(&payload).as_bytes();
-        let sealed = ctx
-            .canonical_bytes(
-                &(
-                    "oasis7.host.sealed-original.v1",
-                    OriginalBytes(&payload),
-                    ledger,
-                ),
-                LIMITS.payload_bytes,
-            )
-            .unwrap();
-        writer
-            .commit(
-                &WalFrame {
-                    epoch: 1,
-                    tick,
-                    payload: sealed.to_vec(),
+                    leader_epoch: 1,
+                    parent_ledger: ledger,
                 },
-                ledger,
-                WalFence::Local(&lock),
-            )
+                deterministic_time_ms: tick * 1000,
+                parent_roots: &previous_roots,
+                next_roots: &next_roots,
+                state_root: &state,
+                authorization_root: &authorization,
+                receipts_root: &receipts,
+                operations: &[],
+                events: &events,
+                tail: 0..events.len(),
+                consumed: &BlobRefList::default(),
+            },
+            LIMITS,
+        )
+        .unwrap();
+        writer
+            .commit_prepared(frame, next_ledger, WalFence::Local(&lock))
             .unwrap();
+        ledger = next_ledger;
         previous_roots = next_roots;
         if tick >= 2 {
             writer
