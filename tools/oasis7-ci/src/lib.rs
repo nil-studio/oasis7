@@ -1,0 +1,340 @@
+//! Standalone `oasis7-ci` foundation package library and CLI command dispatcher.
+
+pub mod policy;
+pub mod policy_pins;
+pub mod r1_audit;
+pub mod sha256;
+pub mod toml_lite;
+pub mod workflow_compiler;
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use policy::load_policy_from_path;
+use r1_audit::run_r1_audit;
+use sha256::json_escape;
+use workflow_compiler::{compile_workflows, render_workflows_to_dir, verify_workflows_on_disk};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const DEFAULT_POLICY_PATH: &str = "ci/policy.toml";
+const DEFAULT_WORKFLOWS_DIR: &str = ".github/workflows";
+
+pub fn run_cli<I, S>(args: I) -> i32
+where
+    I: IntoIterator<Item = S>,
+    S: Into<String>,
+{
+    let argv: Vec<String> = args.into_iter().map(Into::into).collect();
+    let Some(first) = argv.get(1).map(String::as_str) else {
+        eprintln!("{}", usage_text());
+        return 2;
+    };
+
+    match first {
+        "--version" | "-V" => {
+            println!("oasis7-ci {VERSION}");
+            0
+        }
+        "--help" | "-h" | "help" => {
+            println!("{}", usage_text());
+            0
+        }
+        "validate-config" => cmd_validate_config(&argv[2..]),
+        "render-workflows" => cmd_render_workflows(&argv[2..]),
+        "verify-workflows" => cmd_verify_workflows(&argv[2..]),
+        "r1-audit" => cmd_r1_audit(&argv[2..]),
+        other => {
+            eprintln!("error: unknown subcommand '{other}'\n\n{}", usage_text());
+            2
+        }
+    }
+}
+
+fn cmd_validate_config(args: &[String]) -> i32 {
+    let mut policy_path = PathBuf::from(DEFAULT_POLICY_PATH);
+    let mut json_out = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--policy" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("error: --policy requires a path argument");
+                    return 2;
+                };
+                policy_path = PathBuf::from(val);
+                i += 2;
+            }
+            "--json" => {
+                json_out = true;
+                i += 1;
+            }
+            "--help" | "-h" => {
+                println!("Usage: oasis7-ci validate-config [--policy <path>] [--json]");
+                return 0;
+            }
+            flag => {
+                eprintln!("error: unknown argument '{flag}' for validate-config");
+                return 2;
+            }
+        }
+    }
+
+    match load_policy_from_path(&policy_path) {
+        Ok(policy) => {
+            let compiled = match compile_workflows(
+                &policy.static_topology_projection,
+                &policy.images,
+                &policy.ci_version,
+            ) {
+                Ok(c) => c,
+                Err(err) => {
+                    emit_validation_error(&err, json_out);
+                    return 1;
+                }
+            };
+            if json_out {
+                let mut out = String::new();
+                out.push_str("{\n");
+                out.push_str("  \"valid\": true,\n");
+                let _ = writeln!(
+                    out,
+                    "  \"ci_version\": \"{}\",",
+                    json_escape(&policy.ci_version)
+                );
+                let _ = writeln!(
+                    out,
+                    "  \"carrier_kind\": \"{}\",",
+                    policy.carrier_kind.as_str()
+                );
+                let _ = writeln!(out, "  \"image_count\": {},", policy.images.len());
+                let _ = writeln!(
+                    out,
+                    "  \"active_transition_flags\": {},",
+                    policy.transition_flags.len()
+                );
+                let _ = writeln!(
+                    out,
+                    "  \"topology_sha256\": \"{}\",",
+                    compiled.topology_sha256
+                );
+                let _ = writeln!(
+                    out,
+                    "  \"static_policy_projection_sha256\": \"{}\"",
+                    compiled.static_projection_sha256
+                );
+                out.push_str("}\n");
+                print!("{out}");
+            } else {
+                println!(
+                    "ok: policy '{}' valid (ci_version={}, carrier_kind={}, transition_flags={}/{})",
+                    policy_path.display(),
+                    policy.ci_version,
+                    policy.carrier_kind.as_str(),
+                    policy.transition_flags.len(),
+                    policy::MAX_ACTIVE_TRANSITION_FLAGS
+                );
+            }
+            0
+        }
+        Err(err) => {
+            emit_validation_error(&err, json_out);
+            1
+        }
+    }
+}
+
+fn emit_validation_error(err: &str, json_out: bool) {
+    if json_out {
+        println!(
+            "{{\n  \"valid\": false,\n  \"error\": \"{}\"\n}}",
+            json_escape(err)
+        );
+    } else {
+        eprintln!("error: {err}");
+    }
+}
+
+fn cmd_render_workflows(args: &[String]) -> i32 {
+    let mut policy_path = PathBuf::from(DEFAULT_POLICY_PATH);
+    let mut out_dir: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--policy" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("error: --policy requires a path argument");
+                    return 2;
+                };
+                policy_path = PathBuf::from(val);
+                i += 2;
+            }
+            "--out-dir" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("error: --out-dir requires a directory argument");
+                    return 2;
+                };
+                out_dir = Some(PathBuf::from(val));
+                i += 2;
+            }
+            "--help" | "-h" => {
+                println!("Usage: oasis7-ci render-workflows [--policy <path>] --out-dir <dir>");
+                return 0;
+            }
+            flag => {
+                eprintln!("error: unknown argument '{flag}' for render-workflows");
+                return 2;
+            }
+        }
+    }
+
+    let Some(target_dir) = out_dir else {
+        eprintln!("error: render-workflows requires --out-dir <dir>");
+        return 2;
+    };
+
+    match render_workflows_to_dir(&policy_path, &target_dir) {
+        Ok(compiled) => {
+            println!(
+                "ok: rendered rust.yml and rust-full.yml to '{}' (static_policy_projection={})",
+                target_dir.display(),
+                compiled.static_projection_sha256
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("error: {err}");
+            1
+        }
+    }
+}
+
+fn cmd_verify_workflows(args: &[String]) -> i32 {
+    let mut policy_path = PathBuf::from(DEFAULT_POLICY_PATH);
+    let mut workflows_dir = PathBuf::from(DEFAULT_WORKFLOWS_DIR);
+    let mut _check_mode = true;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--check" => {
+                _check_mode = true;
+                i += 1;
+            }
+            "--policy" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("error: --policy requires a path argument");
+                    return 2;
+                };
+                policy_path = PathBuf::from(val);
+                i += 2;
+            }
+            "--workflows-dir" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("error: --workflows-dir requires a directory argument");
+                    return 2;
+                };
+                workflows_dir = PathBuf::from(val);
+                i += 2;
+            }
+            "--help" | "-h" => {
+                println!(
+                    "Usage: oasis7-ci verify-workflows [--check] [--policy <path>] [--workflows-dir <dir>]"
+                );
+                return 0;
+            }
+            flag => {
+                eprintln!("error: unknown argument '{flag}' for verify-workflows");
+                return 2;
+            }
+        }
+    }
+
+    match verify_workflows_on_disk(&policy_path, &workflows_dir) {
+        Ok(()) => {
+            println!(
+                "ok: workflows in '{}' match static topology projection '{}'",
+                workflows_dir.display(),
+                policy_path.display()
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("error: {err}");
+            1
+        }
+    }
+}
+
+fn cmd_r1_audit(args: &[String]) -> i32 {
+    let mut repo_root = PathBuf::from(".");
+    let mut json_out = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo-root" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("error: --repo-root requires a directory argument");
+                    return 2;
+                };
+                repo_root = PathBuf::from(val);
+                i += 2;
+            }
+            "--json" => {
+                json_out = true;
+                i += 1;
+            }
+            "--help" | "-h" => {
+                println!("Usage: oasis7-ci r1-audit [--repo-root <dir>] [--json]");
+                return 0;
+            }
+            flag => {
+                eprintln!("error: unknown argument '{flag}' for r1-audit");
+                return 2;
+            }
+        }
+    }
+
+    match run_r1_audit(&repo_root) {
+        Ok(report) => {
+            if json_out {
+                print!("{}", report.to_json());
+            } else if report.passed {
+                println!(
+                    "ok: R1 zero-business-coupling audit passed ({} business crates discovered, {} files scanned, 0 violations)",
+                    report.discovered_business_crates.len(),
+                    report.scanned_files.len()
+                );
+            } else {
+                eprintln!(
+                    "error: R1 zero-business-coupling audit failed with {} violation(s):",
+                    report.violations.len()
+                );
+                for v in &report.violations {
+                    eprintln!("  {}:{}: {}", v.file, v.line, v.reason);
+                }
+            }
+            if report.passed { 0 } else { 1 }
+        }
+        Err(err) => {
+            if json_out {
+                println!(
+                    "{{\n  \"passed\": false,\n  \"error\": \"{}\"\n}}",
+                    json_escape(&err)
+                );
+            } else {
+                eprintln!("error: {err}");
+            }
+            1
+        }
+    }
+}
+
+fn usage_text() -> &'static str {
+    "oasis7-ci: standalone isolated CI foundation CLI
+
+Usage:
+  oasis7-ci --version
+  oasis7-ci validate-config [--policy <path>] [--json]
+  oasis7-ci render-workflows [--policy <path>] --out-dir <dir>
+  oasis7-ci verify-workflows [--check] [--policy <path>] [--workflows-dir <dir>]
+  oasis7-ci r1-audit [--repo-root <dir>] [--json]"
+}
