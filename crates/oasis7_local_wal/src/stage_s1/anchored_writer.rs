@@ -220,6 +220,25 @@ impl AnchoredWriter {
         super::local_files::confirm_namespace(&self.directory, &self.directory.join("INVENTORY"))?;
         hook(3)
     }
+
+    pub(super) fn rotate(&mut self, hook: &mut dyn FnMut(u8) -> io::Result<()>) -> io::Result<()> {
+        let header = Header {
+            scope: self.scope.digest,
+            index: self.header.index.checked_add(1).ok_or_else(invalid)?,
+            previous: self.header.index,
+            previous_seal: self.guard.seal(self.header),
+            base_tick: self.guard.tick,
+            base_epoch: self.guard.epoch,
+            base_ledger: self.guard.ledger,
+        };
+        let file = Self::prepare_segment(&self.directory, header, hook)?;
+        let old = std::mem::replace(&mut self.file, file);
+        self.header = header;
+        self.guard = Guard::initial(header);
+        self.publish_inventory(hook)?;
+        drop(old);
+        Ok(())
+    }
     pub(super) fn check_live(&mut self) -> io::Result<()> {
         let inventory = read_inventory(&self.directory, self.scope)?;
         if inventory.active != self.header.index || inventory.header_digest != self.header.digest()
@@ -298,21 +317,7 @@ impl AnchoredWriter {
             }
             self.poisoned = true;
             if self.guard.end + bytes.len() as u64 > command_wal::SEGMENT_BYTES {
-                let header = Header {
-                    scope: self.scope.digest,
-                    index: self.header.index.checked_add(1).ok_or_else(invalid)?,
-                    previous: self.header.index,
-                    previous_seal: self.guard.seal(self.header),
-                    base_tick: self.guard.tick,
-                    base_epoch: self.guard.epoch,
-                    base_ledger: self.guard.ledger,
-                };
-                let file = Self::prepare_segment(&self.directory, header, hook)?;
-                let old = std::mem::replace(&mut self.file, file);
-                self.header = header;
-                self.guard = Guard::initial(header);
-                self.publish_inventory(hook)?;
-                drop(old);
+                self.rotate(hook)?;
             }
             self.file.seek(SeekFrom::Start(self.guard.end))?;
             self.file.write_all(&bytes)?;
