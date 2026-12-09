@@ -5,9 +5,8 @@ use crate::stage_s1::{
     sequencer::LocalFlockSequencer,
 };
 use oasis7_cas::{
+    CheckpointExport, PinnedCheckpoint,
     archive_manifest::{ArchiveManifestV1, ArchiveSegmentV1, WalOriginalV1},
-    checkpoint_chunks::CheckpointExport,
-    checkpoint_restore::PinnedCheckpoint,
     cold_wal_bundle::seal_wal_segment_to_cas,
 };
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
