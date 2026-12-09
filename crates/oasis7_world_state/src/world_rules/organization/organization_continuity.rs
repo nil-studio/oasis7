@@ -499,23 +499,14 @@ impl OrganizationContinuityStateV1 {
                             &case.organization_id,
                             case.notified_at_clock.unwrap_or(case.opened_at_clock),
                         );
-                        let phase_due = match case.phase {
-                            OrganizationContinuityPhaseV1::Notice => {
-                                current_activity.is_some()
-                                    || clock
-                                        >= case
-                                            .notified_at_clock
-                                            .unwrap_or(clock)
-                                            .saturating_add(ORGANIZATION_NOTICE_TICKS_V1)
-                            }
-                            OrganizationContinuityPhaseV1::Protection => case
-                                .candidate_window_starts_at_clock
-                                .is_some_and(|start| clock >= start),
-                            OrganizationContinuityPhaseV1::CandidateCollection => case
-                                .protection_ends_at_clock
-                                .is_some_and(|end| clock >= end),
-                            _ => false,
-                        };
+                        let phase_due = cases::lifecycle::phase_is_due(
+                            case.phase,
+                            clock,
+                            current_activity.is_some(),
+                            case.notified_at_clock,
+                            case.candidate_window_starts_at_clock,
+                            case.protection_ends_at_clock,
+                        );
                         phase_due.then(|| Command::AdvancePhase {
                             case_id: case.case_id.clone(),
                             expected_revision: case.revision,
