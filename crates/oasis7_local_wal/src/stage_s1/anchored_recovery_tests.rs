@@ -350,3 +350,128 @@ fn local_zero_epoch_remains_valid() {
     assert_eq!(seen, [0]);
     assert_eq!(recovered.last_tick(), 1);
 }
+
+#[test]
+fn paid_anchored_recovery_precharges_originals_and_the_whole_zero_suffix() {
+    use oasis7_proto::memory_budget::MemoryClass;
+
+    for tail in [24u64, 8192 * 2 + 23] {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        let first = frame(1);
+        writer
+            .commit(&first, [1; 32], WalFence::Local(&f.lock))
+            .unwrap();
+        drop(writer);
+        let segment = segment_path(&f.path(), 1);
+        let acknowledged = fs::read(&segment).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&segment).unwrap();
+        file.set_len(acknowledged.len() as u64 + tail).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        let padded = fs::read(&segment).unwrap();
+        let ordinary = 512;
+        let short_memory = MemoryBudget::new(ordinary + first.payload.len() - 1, 99).unwrap();
+        let _occupied = short_memory
+            .reserve(ordinary, MemoryClass::Ordinary)
+            .unwrap();
+        let result = AnchoredWriter::recover_genesis_paid(
+            &f.path(),
+            f.scope,
+            [1; 32],
+            &short_memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |_| panic!("unfunded original must not reach replay"),
+        );
+        assert!(result.is_err());
+        assert_eq!(short_memory.used(), ordinary);
+        assert_eq!(fs::read(&segment).unwrap(), padded);
+
+        let memory = MemoryBudget::new(ordinary + first.payload.len(), 100).unwrap();
+        let _occupied = memory.reserve(ordinary, MemoryClass::Ordinary).unwrap();
+        let mut short_work = work();
+        short_work.bytes = INVENTORY_LEN as u64 + padded.len() as u64 - 1;
+        assert!(
+            AnchoredWriter::recover_genesis_paid(
+                &f.path(),
+                f.scope,
+                [1; 32],
+                &memory,
+                &mut short_work,
+                WalFence::Local(&f.lock),
+                ledger,
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read(&segment).unwrap(), padded);
+        let mut seen = 0;
+        let writer = AnchoredWriter::recover_genesis_paid(
+            &f.path(),
+            f.scope,
+            [1; 32],
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |original| {
+                assert_eq!(memory.used(), ordinary + first.payload.len());
+                assert_eq!(original, &first);
+                seen += 1;
+                ledger(original)
+            },
+        )
+        .unwrap();
+        assert_eq!(writer.last_tick(), 1);
+        assert_eq!(seen, 1);
+        assert_eq!(memory.used(), ordinary);
+        assert_eq!(fs::read(&segment).unwrap(), acknowledged);
+    }
+}
+
+#[test]
+fn paid_anchored_recovery_never_repairs_acknowledged_zeros_or_a_complete_bad_frame() {
+    for damage in 0..3 {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        writer
+            .commit(&frame(1), [1; 32], WalFence::Local(&f.lock))
+            .unwrap();
+        let segment = segment_path(&f.path(), 1);
+        let first_end = fs::metadata(&segment).unwrap().len() as usize;
+        if damage == 0 {
+            writer
+                .commit(&frame(2), [2; 32], WalFence::Local(&f.lock))
+                .unwrap();
+        }
+        drop(writer);
+        let mut original = fs::read(&segment).unwrap();
+        match damage {
+            0 => original[first_end..].fill(0),
+            1 => {
+                original.resize(first_end + 8192, 0);
+                *original.last_mut().unwrap() = 1;
+            }
+            _ => {
+                let mut complete = frame(2).encode().unwrap();
+                *complete.last_mut().unwrap() ^= 1;
+                original.extend(complete);
+            }
+        }
+        fs::write(&segment, &original).unwrap();
+        let memory = MemoryBudget::new(1024, 512).unwrap();
+        let error = AnchoredWriter::recover_genesis_paid(
+            &f.path(),
+            f.scope,
+            [1; 32],
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            ledger,
+        )
+        .err()
+        .expect("the original must remain available for explicit recovery");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read(&segment).unwrap(), original);
+        assert_eq!(memory.used(), 0);
+    }
+}
