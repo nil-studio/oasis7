@@ -41,3 +41,6 @@ pub mod archive_inventory;
 
 // dark: #8601
 mod anchored_checkpoint_seal;
+
+// dark: #8601
+pub mod archived_wal_scan;

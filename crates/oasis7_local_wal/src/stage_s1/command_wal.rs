@@ -316,6 +316,43 @@ fn scan_segment_using(
     options: ScanOptions,
     work: &mut ScanWork<'_>,
     buffer: ScanBuffer<'_>,
+    apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    let length = file.metadata()?.len();
+    if options.data_start > length {
+        return Err(invalid("CorruptCommittedTailFrame"));
+    }
+    file.seek(SeekFrom::Start(options.data_start))?;
+    scan_segment_reader(file, length, options, work, buffer, apply)
+}
+
+pub(super) fn scan_sealed_stream_paid(
+    reader: &mut dyn Read,
+    length: u64,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    memory: &MemoryBudget,
+    mut apply: impl FnMut(&WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    if options.newest || options.data_start > length {
+        return Err(invalid("invalid sealed WAL scan boundary"));
+    }
+    scan_segment_reader(
+        reader,
+        length,
+        options,
+        work,
+        ScanBuffer::Ordinary(memory),
+        |frame, header, end| apply(&frame, header, end),
+    )
+}
+
+fn scan_segment_reader(
+    reader: &mut dyn Read,
+    length: u64,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    buffer: ScanBuffer<'_>,
     mut apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
 ) -> io::Result<SegmentScan> {
     let ScanOptions {
@@ -325,11 +362,6 @@ fn scan_segment_using(
         data_start,
         mut epochs,
     } = options;
-    let length = file.metadata()?.len();
-    if data_start > length {
-        return Err(invalid("CorruptCommittedTailFrame"));
-    }
-    file.seek(SeekFrom::Start(data_start))?;
     let mut offset = data_start;
     let mut last_tick = previous_tick;
     let mut repair = false;
@@ -350,7 +382,7 @@ fn scan_segment_using(
             // epoch field can still conservatively disqualify tail repair.
             let mut partial = [0; HEADER_BYTES];
             let present = &mut partial[..remaining as usize];
-            file.read_exact(present)?;
+            reader.read_exact(present)?;
             if accepts_zero_tail && present.iter().all(|&byte| byte == 0) {
                 repair = true;
                 break;
@@ -365,12 +397,12 @@ fn scan_segment_using(
             break;
         }
         let mut h = [0; HEADER_BYTES];
-        file.read_exact(&mut h)?;
+        reader.read_exact(&mut h)?;
         if accepts_zero_tail && h.iter().all(|&byte| byte == 0) {
             if !newest || last_tick < durable_floor {
                 return Err(invalid("CorruptCommittedTailFrame"));
             }
-            verify_zero_tail(file, remaining - HEADER_BYTES as u64, work)?;
+            verify_zero_tail(reader, remaining - HEADER_BYTES as u64, work)?;
             repair = true;
             break;
         }
@@ -410,7 +442,7 @@ fn scan_segment_using(
         .transpose()
         .map_err(io::Error::other)?;
         let mut payload = vec![0; size];
-        file.read_exact(&mut payload)?;
+        reader.read_exact(&mut payload)?;
         if crc32c(&[&payload]) != u32::from_le_bytes(h[8..12].try_into().unwrap()) {
             return Err(invalid("CorruptCommittedTailFrame"));
         }
@@ -442,7 +474,7 @@ fn scan_segment_using(
 // A zero header cannot excuse nonzero physical bytes further in the file.
 // Charge the entire bounded suffix before touching it, including sparse holes.
 fn verify_zero_tail(
-    file: &mut File,
+    reader: &mut dyn Read,
     mut remaining: u64,
     work: &mut ScanWork<'_>,
 ) -> io::Result<()> {
@@ -454,7 +486,7 @@ fn verify_zero_tail(
     while remaining != 0 {
         let length = remaining.min(buffer.len() as u64) as usize;
         let bytes = &mut buffer[..length];
-        file.read_exact(bytes)?;
+        reader.read_exact(bytes)?;
         if bytes.iter().any(|&byte| byte != 0) {
             return Err(invalid("CorruptCommittedTailFrame"));
         }
