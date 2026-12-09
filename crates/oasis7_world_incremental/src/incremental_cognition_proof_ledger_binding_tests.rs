@@ -184,7 +184,10 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                 ),
                 Err(Error::Transaction(ExecutionError::StaleGuard))
             ));
-            assert!(twin.is_aborted());
+            assert!(matches!(
+                twin.validate_guard(&twin.guard(), &live),
+                Err(ExecutionError::Aborted)
+            ));
             if expected.as_ref().is_some_and(Value::is_object) {
                 let mut wrong_meter = begin();
                 let guard = wrong_meter.guard();
@@ -209,7 +212,10 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                         "Cognition ProofLedger binding source pool/work"
                     )))
                 ));
-                assert!(wrong_meter.is_aborted());
+                assert!(matches!(
+                    wrong_meter.validate_guard(&wrong_meter.guard(), &live),
+                    Err(ExecutionError::Aborted)
+                ));
             }
             transaction
                 .append_fact(ExecutionFactRefV1 {
@@ -245,7 +251,10 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                     ),
                     Err(Error::Value(ValueTreeError::ResourceLimited(_)))
                 ));
-                assert!(denied.is_aborted());
+                assert!(matches!(
+                    denied.validate_guard(&denied.guard(), &live),
+                    Err(ExecutionError::Aborted)
+                ));
                 assert!(!work.is_child_active());
             }
         });
