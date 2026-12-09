@@ -325,7 +325,7 @@ where
         &mut self,
         maximum: usize,
     ) -> Result<ReservedValue<String>, PagedActionError> {
-        self.ensure_ordinary_command_stage()?;
+        self.ensure_tick_journal_stage()?;
         let stage = self
             .commands
             .stage
