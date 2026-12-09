@@ -77,6 +77,7 @@ impl<C: FnMut() -> bool> CapabilityCanonicalWorkV1 for SignatureWork<'_, '_, C> 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     /// Verify borrowed signed action fields in this private Tick. A protocol
     /// refusal carries its paid diagnostic. Context errors poison the candidate.
+    // dark: #8600 connects this paid verifier to native signed collection.
     pub fn verify_tick_collect_data_signature(
         &mut self,
         request: CollectDataAuthorizationV1<'_>,
