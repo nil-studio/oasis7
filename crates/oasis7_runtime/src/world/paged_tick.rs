@@ -27,6 +27,8 @@ pub(in crate::world) mod action_outcome;
 mod actor_dispatch;
 #[path = "paged_tick_agents.rs"]
 mod agents;
+#[path = "paged_tick_alliance_rows.rs"]
+mod alliance_rows;
 #[path = "paged_tick_body_actions.rs"]
 mod body_actions;
 #[path = "paged_tick_build_factory.rs"]
@@ -113,6 +115,11 @@ mod state_root;
 #[path = "paged_tick_threat_heatmap.rs"]
 mod threat_heatmap;
 
+pub(super) struct PublishedActionResult {
+    pub(super) id: u64,
+    pub(super) index: usize,
+}
+
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
 }
@@ -126,6 +133,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     factories: factories::FactoryRows<'frame>,
     pending_builds: build_factory::PendingBuildRows,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
+    alliances: alliance_rows::AllianceRows<'frame>,
     materials: materials::MaterialRows<'frame>,
     transit: material_transit::TransitRows<'frame>,
     products: product_validation::ProductRows<'frame>,
@@ -220,6 +228,7 @@ where
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
             pending_builds: build_factory::PendingBuildRows::default(),
+            alliances: alliance_rows::AllianceRows::new(&state.world.state),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
                 &state.world.state,
                 &state.memory,

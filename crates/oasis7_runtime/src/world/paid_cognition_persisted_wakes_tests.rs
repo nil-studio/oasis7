@@ -8,7 +8,7 @@ use crate::{
             originals::read_typed_originals,
             paid::tests::{policy, row, wake},
         },
-        paged_actions::tests::{limits, pages, parent, quota, work},
+        paged_actions::tests::{limits, pages, quota, work},
     },
 };
 use oasis7_formal_protocol::{
@@ -19,9 +19,11 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_incremental::{
     incremental_cognition_family::qualify_cognition_current_state_v1,
+    incremental_cognition_fields::CognitionEnvelopeRefV1,
     incremental_cognition_json_overlay::{
         CognitionTickOriginalsRequestV1, read_cognition_tick_originals_v1,
     },
+    incremental_cognition_proof_binding::test_support::signed_binding_for_state,
     incremental_field_overlay::WorldFieldOverlayContextV1,
     incremental_field_read::WorldFieldReadContextV1,
 };
@@ -40,6 +42,7 @@ enum Case {
     Stale,
     Cancelled,
     ForeignPool,
+    WrongSignedParent,
 }
 
 fn world(case: Case) -> World {
@@ -87,6 +90,11 @@ fn world(case: Case) -> World {
         rows.insert(0, first_active);
     }
     world.cognition["continuations"] = json!(rows);
+    set_binding(&mut world, case);
+    world
+}
+
+fn set_binding(world: &mut World, case: Case) {
     let binding = match case {
         Case::ExplicitNull | Case::ForeignPool => Some(Value::Null),
         Case::MalformedBinding => Some(json!({"finality_block_hash": true})),
@@ -101,75 +109,119 @@ fn world(case: Case) -> World {
             .unwrap()
             .remove("runtime_binding");
     }
-    world
 }
 
 #[test]
 fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
-    let cases = [
-        Case::Valid,
-        Case::Duplicate,
-        Case::ExplicitNull,
-        Case::MalformedBinding,
-        Case::Positional,
-        Case::InFlightOnly,
-        Case::Stale,
-        Case::Cancelled,
-        Case::ForeignPool,
-    ];
-    for (index, case) in cases.into_iter().enumerate() {
-        let base = world(case);
+    // The ProofLedger binding is outside these Current graphs. Keep one
+    // faithfully built and qualified graph per distinct pair of raw fields.
+    run_graph(
+        &[
+            Case::Valid,
+            Case::ExplicitNull,
+            Case::Stale,
+            Case::Cancelled,
+            Case::ForeignPool,
+            Case::WrongSignedParent,
+        ],
+        Some(Case::ExplicitNull),
+    );
+    run_graph(
+        &[Case::Duplicate, Case::MalformedBinding],
+        Some(Case::MalformedBinding),
+    );
+    run_graph(&[Case::Positional], None);
+    run_graph(&[Case::InFlightOnly], None);
+}
+
+fn run_graph(cases: &[Case], alternate_binding: Option<Case>) {
+    let graph = world(cases[0]);
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let state = genesis(&graph.cognition, &pages).state;
+    let sign = |world: &World, pool: &MemoryBudget| {
+        signed_binding_for_state(
+            pool,
+            state.clone(),
+            CognitionEnvelopeRefV1::new(&world.cognition).unwrap(),
+        )
+    };
+    let (parent, binding) = sign(&graph, &memory);
+    let alternate = alternate_binding.map(|case| {
+        let mut sibling = graph.clone();
+        set_binding(&mut sibling, case);
+        let (sibling_parent, sibling_binding) = sign(&sibling, &memory);
+        assert_eq!(sibling_parent.roots, parent.roots);
+        assert_ne!(sibling_parent.commit, parent.commit);
+        (sibling, sibling_parent, sibling_binding)
+    });
+    let foreign_memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let foreign_binding = cases
+        .iter()
+        .any(|case| matches!(case, Case::ForeignPool))
+        .then(|| {
+            let (sibling, sibling_parent, _) = alternate.as_ref().unwrap();
+            let (foreign_parent, foreign_binding) = sign(sibling, &foreign_memory);
+            assert_eq!(&foreign_parent, sibling_parent);
+            foreign_binding
+        });
+    let roots = &parent.roots;
+    let family = qualify_cognition_current_state_v1(
+        roots,
+        &mut WorldFieldReadContextV1 {
+            root: &roots.state[0],
+            state: &pages,
+            values: ValueReadContext {
+                source: &pages,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut quota(),
+            },
+            key_work: &mut keys(),
+            semantic_bytes: 4096,
+            record_bytes: 128 << 10,
+            take_state_error: || None,
+            cancelled: || false,
+        },
+        &mut StateScanBudget {
+            nodes_remaining: 100_000,
+            read_bytes_remaining: 64 << 20,
+            leaves_remaining: 1000,
+        },
+        &mut read_work(),
+        &mut 1000,
+    )
+    .unwrap();
+
+    for &case in cases {
+        let mut base = graph.clone();
+        set_binding(&mut base, case);
         let expected = base
             .validate_persisted_cognition_wakes(&base.cognition["scheduler_state"])
             .err();
-        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
-        let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
-        let binding_pool = if matches!(case, Case::ForeignPool) {
-            &foreign
-        } else {
-            &memory
+        let (parent, binding) = match case {
+            Case::ExplicitNull | Case::MalformedBinding => {
+                let (_, sibling_parent, sibling_binding) = alternate.as_ref().unwrap();
+                (sibling_parent, sibling_binding)
+            }
+            Case::ForeignPool => {
+                let (_, sibling_parent, _) = alternate.as_ref().unwrap();
+                (sibling_parent, foreign_binding.as_ref().unwrap())
+            }
+            Case::WrongSignedParent => (&parent, &alternate.as_ref().unwrap().2),
+            _ => (&parent, &binding),
         };
-        let binding = base.cognition.get("runtime_binding").map(|binding| {
-            binding_pool
-                .reserve(4096, MemoryClass::Ordinary)
-                .unwrap()
-                .retain(binding.clone())
-        });
-        let pages = pages(&memory);
-        let roots = genesis(&base.cognition, &pages);
         let mut io = quota();
         let mut key_work = keys();
-        let family = qualify_cognition_current_state_v1(
-            &roots,
-            &mut WorldFieldReadContextV1 {
-                root: &roots.state[0],
-                state: &pages,
-                values: ValueReadContext {
-                    source: &pages,
-                    memory: &memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut io,
-                },
-                key_work: &mut key_work,
-                semantic_bytes: 4096,
-                record_bytes: 128 << 10,
-                take_state_error: || None,
-                cancelled: || false,
-            },
-            &mut StateScanBudget {
-                nodes_remaining: 100_000,
-                read_bytes_remaining: 64 << 20,
-                leaves_remaining: 1000,
-            },
-            &mut read_work(),
-            &mut 1000,
+        let live = parent.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent.clone(),
+            [70 + case as u8; 32],
+            &pages,
+            &memory,
+            limits(),
         )
         .unwrap();
-        let parent = parent(roots);
-        let live = parent.fence().unwrap();
-        let mut tx =
-            ExecutionTransaction::begin(parent, [70 + index as u8; 32], &pages, &memory, limits())
-                .unwrap();
         let guard = tx.guard();
         let raw = read_cognition_tick_originals_v1(
             CognitionTickOriginalsRequestV1 {
@@ -219,20 +271,19 @@ fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
         })
         .unwrap();
         let baseline = memory.used();
-        let result = validate_persisted_wakes(
-            &original,
-            binding.as_ref(),
-            &mut tx,
-            &guard,
-            &live,
-            &mut ctx,
-        );
+        let result = validate_persisted_wakes(&original, binding, &mut tx, &guard, &live, &mut ctx);
         match case {
             Case::Valid => {
                 let ready = result.unwrap().unwrap();
                 assert!(expected.is_none());
                 ready.validate_current(&tx, &live).unwrap();
-                assert!(ready.runtime_binding.is_none());
+                assert!(std::ptr::eq(ready.runtime_binding, binding));
+                assert!(
+                    binding
+                        .binding_for_parent(&live, &memory)
+                        .unwrap()
+                        .is_none()
+                );
                 let order = ready
                     .original
                     .scheduler()
@@ -286,6 +337,12 @@ fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
                 )))
             )),
             Case::ForeignPool => assert!(matches!(result, Err(PagedActionError::Invalid(POOL)))),
+            Case::WrongSignedParent => assert!(matches!(
+                result,
+                Err(PagedActionError::Page(ControlPageError::Value(
+                    ValueTreeError::Invalid("Cognition ProofLedger binding parent/pool")
+                )))
+            )),
         }
         if !matches!(case, Case::Valid) {
             assert_eq!(memory.used(), baseline);

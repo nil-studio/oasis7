@@ -34,7 +34,6 @@
     "src/frame/priority.rs": "9392b7aa2636157024dc645c92d0e450a4d3f7a53bc9de1188d3b61178c2b5fc",
     "src/frame/reason.rs": "45b13202141b1d8b261d64624b276a9b034d8c3f7d9b6870ee41a204589f4e14",
     "src/frame/reset.rs": "91c17a7391fcb516223fd0358f7770524023b33dd6489902ba23e47b8acc9a9e",
-    "src/frame/settings.rs": "9aed52868a1ddbb5570025edde2e073d3da1291b58d8759bfed7f086d40ef293",
     "src/frame/stream_id.rs": "c26f217a6703971bde2806bad649be6ecf532dcd0a2e60142b7d34f58aa06815",
     "src/frame/window_update.rs": "05c1b84478208802d09154f5d6fb5eb886d45397f43ccc6ccbf40bf3be912819",
     "src/fuzz_bridge.rs": "c1570c12528effecbb65b1046d0756cb4b213ee0cfa17bccb44801f30bf304ca",

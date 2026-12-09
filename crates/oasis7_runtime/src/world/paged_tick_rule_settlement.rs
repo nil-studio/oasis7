@@ -1,7 +1,7 @@
 //! Original Rule result and fee order at the private ordinary Tick FIFO.
 use super::{
-    FrontData, TickFrame, action_outcome::PreparedActionOutcome, actor_dispatch::PreparedActorBody,
-    rule_frame::TickRulePrefix,
+    FrontData, PublishedActionResult, TickFrame, action_outcome::PreparedActionOutcome,
+    actor_dispatch::PreparedActorBody, rule_frame::TickRulePrefix,
 };
 use crate::world::capability_authorization_command_stage::rule_phase::{
     PaidRuleOutcome, RulePhaseFailure,
@@ -9,24 +9,22 @@ use crate::world::capability_authorization_command_stage::rule_phase::{
 use crate::world::{
     capability_authorization_command_stage::RawCommandWorker, paged_actions::PagedActionError,
 };
-use crate::{Action, RuleVerdict};
+use crate::{Action, ActionEnvelope, RuleVerdict};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_formal_protocol::{
+    incremental_execution::PreparedGuard,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_world_state::control_page_cbor::{ControlPageError, OwnedTickEnvelope};
 use std::collections::BTreeMap;
 
-pub(super) struct PublishedRuleRejection {
-    pub(super) event_id: u64,
-    pub(super) index: usize,
-}
-
 pub(super) struct SettledRuleAction<'front> {
-    pub(super) final_action: Option<OwnedTickEnvelope>,
-    pub(super) movement: Option<PreparedActorBody<'front>>,
-    pub(super) rejection: Option<PublishedRuleRejection>,
+    front: &'front FrontData,
+    guard: PreparedGuard,
+    final_action: Option<OwnedTickEnvelope>,
+    movement: Option<PreparedActorBody<'front>>,
+    rejection: Option<PublishedActionResult>,
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -35,12 +33,40 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    /// The caller supplies the actual qualified FIFO original and any native
-    /// economy rewrite. The resulting envelope keeps the original action ID.
+    pub(super) fn admitted_rule_action<'action>(
+        &self,
+        front: &'action FrontData,
+        settled: &'action SettledRuleAction<'_>,
+    ) -> Result<&'action ActionEnvelope, PagedActionError> {
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(2, 0)?;
+                    tx.validate_exact_transaction_identity(&settled.guard)?;
+                    if !std::ptr::eq(settled.front, front)
+                        || settled.rejection.is_some()
+                        || !front.original.uses_budget(ctx.memory_budget())
+                        || settled.final_action.as_ref().is_some_and(|selected| {
+                            !selected.uses_budget(ctx.memory_budget())
+                                || selected.envelope().id != front.original.id
+                        })
+                    {
+                        return Err(PagedActionError::Invalid("settled Rule action source"));
+                    }
+                    Ok(settled
+                        .final_action
+                        .as_ref()
+                        .map_or(&*front.original, OwnedTickEnvelope::envelope))
+                })
+            })
+        })
+    }
+
+    /// Rule phases select from the actual FIFO front. Only the Rule outcome
+    /// can substitute the action while retaining its FIFO identity.
     pub(super) fn run_and_settle_front_rule<'front>(
         &mut self,
         front: &'front FrontData,
-        economy_resolution: Option<OwnedTickEnvelope>,
         prefix: TickRulePrefix<'_, C>,
         worker: &mut RawCommandWorker<'_>,
         forbidden_locations: &[String],
@@ -48,11 +74,10 @@ where
     ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
         let treasury = prefix.treasury;
         let settled = self
-            .run_front_rule_phases(front, economy_resolution.as_ref(), prefix, worker, maximum)
+            .run_front_rule_phases(front, None, prefix, worker, maximum)
             .and_then(|outcome| {
                 self.settle_front_rule(
                     front,
-                    economy_resolution,
                     &outcome,
                     treasury,
                     forbidden_locations,
@@ -77,7 +102,7 @@ where
         front: &'front FrontData,
         build: impl FnOnce(&mut Self) -> Result<PreparedActionOutcome<'front>, PagedActionError>,
         maximum: usize,
-    ) -> Result<PublishedRuleRejection, PagedActionError> {
+    ) -> Result<PublishedActionResult, PagedActionError> {
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -88,22 +113,20 @@ where
             .as_ref()
             .expect("paid Rule rejection Stage")
             .private_event_count();
-        let event_id = self.publish_action_outcome(front, event, maximum)?;
-        Ok(PublishedRuleRejection { event_id, index })
+        let id = self.publish_action_outcome(front, event, maximum)?;
+        Ok(PublishedActionResult { id, index })
     }
 
     fn settle_front_rule<'front>(
         &mut self,
         front: &'front FrontData,
-        economy_resolution: Option<OwnedTickEnvelope>,
         outcome: &PaidRuleOutcome,
         treasury: &BTreeMap<ResourceKind, i64>,
         forbidden_locations: &[String],
         maximum: usize,
     ) -> Result<SettledRuleAction<'front>, PagedActionError> {
-        let final_action = self
-            .prepare_final_rule_action(front, outcome, maximum)?
-            .or(economy_resolution);
+        let final_action = self.prepare_final_rule_action(front, outcome, maximum)?;
+        let guard = self.control.with_io(|tx, _, _, _| tx.guard());
         if outcome.decision().verdict == RuleVerdict::Deny {
             let rejection = self.publish_rule_rejection(
                 front,
@@ -111,6 +134,8 @@ where
                 maximum,
             )?;
             return Ok(SettledRuleAction {
+                front,
+                guard,
                 final_action,
                 movement: None,
                 rejection: Some(rejection),
@@ -150,16 +175,41 @@ where
                 maximum,
             )?;
             return Ok(SettledRuleAction {
+                front,
+                guard,
                 final_action,
                 movement: None,
                 rejection: Some(rejection),
             });
         }
         Ok(SettledRuleAction {
+            front,
+            guard,
             final_action,
             movement,
             rejection: None,
         })
+    }
+
+    #[cfg(test)]
+    pub(super) fn settle_rule_override_for_test<'front>(
+        &mut self,
+        front: &'front FrontData,
+        selected: Action,
+        treasury: &BTreeMap<ResourceKind, i64>,
+        maximum: usize,
+    ) -> Result<SettledRuleAction<'front>, PagedActionError> {
+        let decision = crate::RuleDecision {
+            action_id: front.original.id,
+            verdict: RuleVerdict::Modify,
+            override_action: Some(selected),
+            cost: crate::ResourceDelta::default(),
+            notes: Vec::new(),
+        };
+        let outcome = self.control.with_io(|_, _, _, ctx| {
+            PaidRuleOutcome::from_decision_for_test(&decision, maximum, ctx)
+        })?;
+        self.settle_front_rule(front, &outcome, treasury, &[], maximum)
     }
 }
 

@@ -9,6 +9,11 @@ use oasis7_runtime::stage_s1::{
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::path::Path;
 
+#[path = "stage_s1_intent_history.rs"]
+mod history;
+#[path = "stage_s1_intent_recovery.rs"]
+mod recovery;
+
 pub(crate) enum IntentPath {
     /// Only this outcome lends the actual signed blob references to CAS.
     Fresh { commit_tick: u64 },
@@ -37,11 +42,7 @@ impl StageS1IntentOwner {
     ) -> Result<Self, HostAdmissionError> {
         // A budget failure must happen before publishing the actual genesis.
         let watermarks = ctx
-            .contribute(|ctx| -> Result<_, PreflightError> {
-                ctx.qualify_owned_control_allocations()?;
-                ctx.charge_work(1, DedupTable::allocation_bytes() as u64)?;
-                DedupTable::new_paid(ctx.memory_budget()).map_err(PreflightError::Io)
-            })
+            .contribute(prepare_intent_watermarks)
             .map_err(PreflightError::into_host)?;
         let writer = AnchoredWriter::create_genesis(directory, scope, initial_ledger, fence)
             .map_err(HostAdmissionError::Persistence)?;
@@ -122,6 +123,14 @@ impl StageS1IntentOwner {
             fresh_blob_refs,
         })
     }
+}
+
+fn prepare_intent_watermarks<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<DedupTable, PreflightError> {
+    ctx.qualify_owned_control_allocations()?;
+    ctx.charge_work(1, DedupTable::allocation_bytes() as u64)?;
+    DedupTable::new_paid(ctx.memory_budget()).map_err(PreflightError::Io)
 }
 
 /// Borrow the actual writer and private watermarks through pre-CAS admission.

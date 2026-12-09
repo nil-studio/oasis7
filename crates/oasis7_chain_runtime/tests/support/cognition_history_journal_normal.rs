@@ -5,7 +5,7 @@ use super::*;
 use oasis7_chain_runtime::incremental_cognition_history_store::{
     CognitionJournalFrontierReadV2, CognitionJournalFrontierRequestV2,
     CognitionJournalFrontierWorkV2, contribute_cognition_journal_current_head_v2,
-    prepare_cognition_journal_frontier_v2,
+    prepare_cognition_expiry_journal_frontier_v2, prepare_cognition_journal_frontier_v2,
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal,
@@ -316,31 +316,6 @@ pub(super) fn append_two_events(
     ));
     drop(aborted);
 
-    let guard = tx.guard();
-    let append = contribute_cognition_journal_append_v1(
-        CognitionJournalAppendRequestV1 {
-            records: &journal_records(&events),
-            parent_view: view,
-            parent_current: &parent_binding,
-            parent_index: &journal,
-            guard: &guard,
-            live: &fence,
-        },
-        &mut tx,
-        &mut read,
-        &mut write,
-        &mut originals,
-        &mut CognitionHistoryObjectSinkV1 {
-            objects,
-            io,
-            cancelled: || false,
-        },
-        &mut index_work(),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(append.rows().len(), 2);
-    assert_eq!(append.index().record_count(), 2);
     let open_candidate = |max_writes| {
         ExecutionTransaction::begin(
             ExecutionParent {
@@ -360,6 +335,145 @@ pub(super) fn append_two_events(
         )
         .unwrap()
     };
+    let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+    for (failure, expected, fact_count) in [
+        ("borrowed order", "Cognition Journal append order", 0),
+        (
+            "late generator",
+            "fixture refused late Journal generation",
+            1,
+        ),
+        ("foreign pool", "Cognition generated Journal source pool", 0),
+    ] {
+        let mut refused = open_candidate(2);
+        let guard = refused.guard();
+        let mut source = CognitionHistoryWriteContextV1::new(
+            memory,
+            CanonicalCborWorkV1 {
+                visits_remaining: 100000,
+                bytes_remaining: 16 << 20,
+                max_depth: 16,
+                max_map_keys: 64,
+                max_key_bytes: 4096,
+            },
+            2,
+            || false,
+        );
+        let mut sink = CognitionHistoryObjectSinkV1 {
+            objects,
+            io: &mut *io,
+            cancelled: || false,
+        };
+        let result = if failure == "borrowed order" {
+            let mut records = journal_records(&events);
+            records[1] = records[0];
+            contribute_cognition_journal_append_v1(
+                CognitionJournalAppendRequestV1 {
+                    records: &records,
+                    parent_view: view,
+                    parent_current: &parent_binding,
+                    parent_index: &journal,
+                    guard: &guard,
+                    live: &fence,
+                },
+                &mut refused,
+                &mut read,
+                &mut write,
+                &mut source,
+                &mut sink,
+                &mut index_work(),
+            )
+        } else {
+            contribute_generated_cognition_journal_append_v1(
+                CognitionGeneratedJournalAppendRequestV1 {
+                    count: events.len(),
+                    render: |offset: usize, ordinal| {
+                        assert_eq!(ordinal, offset as u64);
+                        if offset == 1 {
+                            assert_eq!(failure, "late generator");
+                            return Err(ValueTreeError::Invalid(expected).into());
+                        }
+                        let pool = if failure == "foreign pool" {
+                            &foreign
+                        } else {
+                            memory
+                        };
+                        Ok(pool
+                            .reserve(32 << 10, MemoryClass::Ordinary)
+                            .unwrap()
+                            .retain(events[offset].clone()))
+                    },
+                    parent_view: view,
+                    parent_current: &parent_binding,
+                    parent_index: &journal,
+                    guard: &guard,
+                    live: &fence,
+                },
+                &mut refused,
+                &mut read,
+                &mut write,
+                &mut source,
+                &mut sink,
+                &mut index_work(),
+            )
+        };
+        assert!(matches!(
+            result,
+            Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(error)))
+                if error == expected
+        ));
+        assert_eq!(refused.ordered_fact_count(), fact_count);
+        assert!(matches!(
+            refused.contribute::<(), ExecutionError>(|_| panic!("refused Journal accepted work")),
+            Err(ExecutionError::Aborted)
+        ));
+        assert_eq!(journal.record_count(), 0);
+        assert_eq!(parent.frontier().body_bytes(), 0);
+    }
+
+    let mut rendered = 0;
+    let mut first_use = 0;
+    let guard = tx.guard();
+    let append = contribute_generated_cognition_journal_append_v1(
+        CognitionGeneratedJournalAppendRequestV1 {
+            count: events.len(),
+            render: |offset: usize, ordinal| {
+                assert_eq!(offset, rendered);
+                assert_eq!(ordinal, offset as u64);
+                rendered += 1;
+                const PAID_ROW: usize = 2 << 20;
+                if offset == 0 {
+                    first_use = memory.used();
+                } else {
+                    assert!(memory.used() < first_use + PAID_ROW);
+                }
+                Ok(memory
+                    .reserve(PAID_ROW, MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(events[offset].clone()))
+            },
+            parent_view: view,
+            parent_current: &parent_binding,
+            parent_index: &journal,
+            guard: &guard,
+            live: &fence,
+        },
+        &mut tx,
+        &mut read,
+        &mut write,
+        &mut originals,
+        &mut CognitionHistoryObjectSinkV1 {
+            objects,
+            io,
+            cancelled: || false,
+        },
+        &mut index_work(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(rendered, 2);
+    assert_eq!(append.rows().len(), 2);
+    assert_eq!(append.index().record_count(), 2);
     let mut twin = open_candidate(2);
     let twin_guard = twin.guard();
     let mut frontier_source = CognitionJournalFrontierReadV2 {
@@ -390,6 +504,98 @@ pub(super) fn append_two_events(
     ));
     assert_eq!(twin.ordered_fact_count(), 0);
     drop(twin);
+
+    // The expiry-only witness uses this same real signed predecessor and
+    // physical original store. A linked, locally valid non-expiry second row
+    // cannot establish unchanged lifecycle for a mixed suffix.
+    for second_kind in ["ContinuationExpired", "TurnStarted"] {
+        let first_expiry = super::lifecycle_physical::event("ContinuationExpired", 1, 0, "", keys);
+        let second_expiry = super::lifecycle_physical::event(
+            second_kind,
+            2,
+            0,
+            first_expiry["event_digest"].as_str().unwrap(),
+            keys,
+        );
+        let suffix = [first_expiry, second_expiry];
+        let mut caught = open_candidate(2);
+        let guard = caught.guard();
+        let append = contribute_cognition_journal_append_v1(
+            CognitionJournalAppendRequestV1 {
+                records: &journal_records(&suffix),
+                parent_view: view,
+                parent_current: &parent_binding,
+                parent_index: &journal,
+                guard: &guard,
+                live: &fence,
+            },
+            &mut caught,
+            &mut read,
+            &mut write,
+            &mut CognitionHistoryWriteContextV1::new(
+                memory,
+                CanonicalCborWorkV1 {
+                    visits_remaining: 100000,
+                    bytes_remaining: 16 << 20,
+                    max_depth: 16,
+                    max_map_keys: 64,
+                    max_key_bytes: 4096,
+                },
+                2,
+                || false,
+            ),
+            &mut CognitionHistoryObjectSinkV1 {
+                objects,
+                io: &mut *frontier_source.io,
+                cancelled: || false,
+            },
+            &mut index_work(),
+        )
+        .unwrap()
+        .unwrap();
+        let guard = caught.guard();
+        let derived = prepare_cognition_expiry_journal_frontier_v2(
+            CognitionJournalFrontierRequestV2 {
+                parent: &parent,
+                append: &append,
+                guard: &guard,
+                live: &fence,
+            },
+            &mut caught,
+            &mut frontier_source,
+            &mut CognitionJournalFrontierWorkV2 {
+                cbor: cbor_work(),
+                head: hash_work(),
+            },
+            || false,
+        );
+        if second_kind == "ContinuationExpired" {
+            let derived = derived.unwrap();
+            assert_eq!(derived.frontier().sequence(), 2);
+            assert_eq!(derived.frontier().records(), 2);
+            assert!(std::ptr::eq(
+                derived.unchanged_lifecycle(&caught).unwrap(),
+                &lifecycle
+            ));
+            let twin = open_candidate(2);
+            assert!(matches!(
+                derived.unchanged_lifecycle(&twin),
+                Err(ExecutionError::StaleGuard)
+            ));
+        } else {
+            assert!(matches!(
+                derived,
+                Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
+                    "Cognition Journal expiry suffix kind"
+                )))
+            ));
+            assert!(matches!(
+                caught.validate_guard(&guard, &fence),
+                Err(ExecutionError::Aborted)
+            ));
+        }
+        assert_eq!(parent.frontier().body_bytes(), 0);
+    }
 
     // The second original has a valid own digest but a wrong predecessor.
     // Both originals enter the actual store before frontier proof rejects it.

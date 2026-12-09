@@ -1,5 +1,9 @@
 //! Bounded session watermarks. Publication happens only after WAL durability.
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
+
+#[path = "dedup_checkpoint.rs"]
+mod checkpoint;
+pub use checkpoint::DedupCheckpointBinding;
 const MAX_SESSIONS: usize = 200_000;
 const BUCKETS: usize = 262_144;
 #[repr(C)]
