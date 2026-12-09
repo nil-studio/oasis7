@@ -45,7 +45,9 @@ pub enum NeedMore {
     StringUnderflow,
 }
 
-enum Representation {
+/// The HPACK representation selected by the first encoded octet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Representation {
     /// Indexed header field representation
     ///
     /// An indexed header field representation identifies an entry in either the
@@ -212,7 +214,7 @@ impl Decoder {
                 LiteralWithIndexing => {
                     tracing::trace!(rem = src.remaining(), kind = %"LiteralWithIndexing");
                     can_resize = false;
-                    let entry = self.decode_literal(src, true)?;
+                    let entry = self.decode_literal(src, LiteralWithIndexing)?;
 
                     // Insert the header into the table
                     self.table.insert(entry.clone());
@@ -225,7 +227,7 @@ impl Decoder {
                 LiteralWithoutIndexing => {
                     tracing::trace!(rem = src.remaining(), kind = %"LiteralWithoutIndexing");
                     can_resize = false;
-                    let entry = self.decode_literal(src, false)?;
+                    let entry = self.decode_literal(src, LiteralWithoutIndexing)?;
                     consume(src);
                     if f(entry).is_break() {
                         break;
@@ -234,7 +236,7 @@ impl Decoder {
                 LiteralNeverIndexed => {
                     tracing::trace!(rem = src.remaining(), kind = %"LiteralNeverIndexed");
                     can_resize = false;
-                    let entry = self.decode_literal(src, false)?;
+                    let entry = self.decode_literal(src, LiteralNeverIndexed)?;
                     consume(src);
 
                     // TODO: Track that this should never be indexed
@@ -260,7 +262,7 @@ impl Decoder {
     }
 
     fn process_size_update(&mut self, buf: &mut Cursor<&mut BytesMut>) -> Result<(), DecoderError> {
-        let new_size = decode_int(buf, 5)?;
+        let new_size = decode_int(buf, Representation::SizeUpdate.prefix_bits())?;
 
         if new_size > self.last_max_update {
             return Err(DecoderError::InvalidMaxDynamicSize);
@@ -278,19 +280,17 @@ impl Decoder {
     }
 
     fn decode_indexed(&self, buf: &mut Cursor<&mut BytesMut>) -> Result<Header, DecoderError> {
-        let index = decode_int(buf, 7)?;
+        let index = decode_int(buf, Representation::Indexed.prefix_bits())?;
         self.table.get(index)
     }
 
     fn decode_literal(
         &mut self,
         buf: &mut Cursor<&mut BytesMut>,
-        index: bool,
+        representation: Representation,
     ) -> Result<Header, DecoderError> {
-        let prefix = if index { 6 } else { 4 };
-
         // Extract the table index for the name, or 0 if not indexed
-        let table_idx = decode_int(buf, prefix)?;
+        let table_idx = decode_int(buf, representation.prefix_bits())?;
 
         // First, read the header name
         if table_idx == 0 {
@@ -371,7 +371,16 @@ impl Default for Decoder {
 // ===== impl Representation =====
 
 impl Representation {
-    pub fn load(byte: u8) -> Result<Representation, DecoderError> {
+    pub(crate) fn prefix_bits(self) -> u8 {
+        match self {
+            Self::Indexed => 7,
+            Self::LiteralWithIndexing => 6,
+            Self::SizeUpdate => 5,
+            Self::LiteralWithoutIndexing | Self::LiteralNeverIndexed => 4,
+        }
+    }
+
+    pub(crate) fn load(byte: u8) -> Result<Representation, DecoderError> {
         const INDEXED: u8 = 0b1000_0000;
         const LITERAL_WITH_INDEXING: u8 = 0b0100_0000;
         const LITERAL_WITHOUT_INDEXING: u8 = 0b1111_0000;
@@ -397,62 +406,77 @@ impl Representation {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct IntegerDecoder(IntegerState);
+
+#[derive(Debug)]
+enum IntegerState {
+    Prefix(u8),
+    Continuation { value: usize, shift: u8 },
+    Complete(usize),
+    Overflow,
+}
+
+#[derive(Debug)]
+pub(crate) struct IntegerOverflow;
+
+impl IntegerDecoder {
+    pub(crate) fn new(prefix_size: u8) -> Option<Self> {
+        if !(1..=8).contains(&prefix_size) {
+            return None;
+        }
+        Some(Self(IntegerState::Prefix(u8::MAX >> (8 - prefix_size))))
+    }
+
+    pub(crate) fn value(&self) -> Result<Option<usize>, IntegerOverflow> {
+        match self.0 {
+            IntegerState::Prefix(_) | IntegerState::Continuation { .. } => Ok(None),
+            IntegerState::Complete(value) => Ok(Some(value)),
+            IntegerState::Overflow => Err(IntegerOverflow),
+        }
+    }
+
+    pub(crate) fn push(&mut self, octet: u8) -> Result<Option<usize>, IntegerOverflow> {
+        self.0 = match self.0 {
+            IntegerState::Prefix(mask) => {
+                let value = usize::from(octet & mask);
+                if value < usize::from(mask) {
+                    IntegerState::Complete(value)
+                } else {
+                    IntegerState::Continuation { value, shift: 0 }
+                }
+            }
+            IntegerState::Continuation { value, shift } => {
+                let value = value + (usize::from(octet & 0x7f) << shift);
+                if octet & 0x80 == 0 {
+                    IntegerState::Complete(value)
+                } else if shift == 21 {
+                    // Four continuation octets fit in the original five-octet
+                    // limit. The fourth must terminate, even at end of input.
+                    IntegerState::Overflow
+                } else {
+                    IntegerState::Continuation {
+                        value,
+                        shift: shift + 7,
+                    }
+                }
+            }
+            IntegerState::Complete(_) | IntegerState::Overflow => return self.value(),
+        };
+        self.value()
+    }
+}
+
 fn decode_int<B: Buf>(buf: &mut B, prefix_size: u8) -> Result<usize, DecoderError> {
-    // The octet limit is chosen such that the maximum allowed *value* can
-    // never overflow an unsigned 32-bit integer. The maximum value of any
-    // integer that can be encoded with 5 octets is ~2^28
-    const MAX_BYTES: usize = 5;
-    const VARINT_MASK: u8 = 0b0111_1111;
-    const VARINT_FLAG: u8 = 0b1000_0000;
-
-    if prefix_size < 1 || prefix_size > 8 {
-        return Err(DecoderError::InvalidIntegerPrefix);
-    }
-
-    if !buf.has_remaining() {
-        return Err(DecoderError::NeedMore(NeedMore::IntegerUnderflow));
-    }
-
-    let mask = if prefix_size == 8 {
-        0xFF
-    } else {
-        (1u8 << prefix_size).wrapping_sub(1)
-    };
-
-    let mut ret = (buf.get_u8() & mask) as usize;
-
-    if ret < mask as usize {
-        // Value fits in the prefix bits
-        return Ok(ret);
-    }
-
-    // The int did not fit in the prefix bits, so continue reading.
-    //
-    // The total number of bytes used to represent the int. The first byte was
-    // the prefix, so start at 1.
-    let mut bytes = 1;
-
-    // The rest of the int is stored as a varint -- 7 bits for the value and 1
-    // bit to indicate if it is the last byte.
-    let mut shift = 0;
-
+    let mut decoder = IntegerDecoder::new(prefix_size).ok_or(DecoderError::InvalidIntegerPrefix)?;
     while buf.has_remaining() {
-        let b = buf.get_u8();
-
-        bytes += 1;
-        ret += ((b & VARINT_MASK) as usize) << shift;
-        shift += 7;
-
-        if b & VARINT_FLAG == 0 {
-            return Ok(ret);
-        }
-
-        if bytes == MAX_BYTES {
-            // The spec requires that this situation is an error
-            return Err(DecoderError::IntegerOverflow);
+        let value = decoder
+            .push(buf.get_u8())
+            .map_err(|_| DecoderError::IntegerOverflow)?;
+        if let Some(value) = value {
+            return Ok(value);
         }
     }
-
     Err(DecoderError::NeedMore(NeedMore::IntegerUnderflow))
 }
 
@@ -516,16 +540,14 @@ impl Table {
     /// This is according to the [HPACK spec, section 2.3.3.]
     /// (http://http2.github.io/http2-spec/compression.html#index.address.space)
     pub fn get(&self, index: usize) -> Result<Header, DecoderError> {
-        if index == 0 {
-            return Err(DecoderError::InvalidTableIndex);
-        }
+        require_table_index(index)?;
 
-        if index <= 61 {
-            return Ok(get_static(index));
+        if let Some(entry) = static_header(index) {
+            return Ok(entry);
         }
 
         // Convert the index for lookup in the entries structure.
-        match self.entries.get(index - 62) {
+        match self.entries.get(index - (STATIC_TABLE_LEN + 1)) {
             Some(e) => Ok(e.clone()),
             None => Err(DecoderError::InvalidTableIndex),
         }
@@ -624,8 +646,21 @@ impl From<DecoderError> for frame::Error {
     }
 }
 
+const STATIC_TABLE_LEN: usize = 61;
+
+pub(crate) fn require_table_index(index: usize) -> Result<(), DecoderError> {
+    if index == 0 {
+        return Err(DecoderError::InvalidTableIndex);
+    }
+    Ok(())
+}
+
+pub(crate) fn static_header(index: usize) -> Option<Header> {
+    (1..=STATIC_TABLE_LEN).contains(&index).then(|| get_static(index))
+}
+
 /// Get an entry from the static table
-pub fn get_static(idx: usize) -> Header {
+fn get_static(idx: usize) -> Header {
     use http::header::HeaderValue;
 
     match idx {
@@ -838,6 +873,9 @@ pub fn get_static(idx: usize) -> Header {
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::unbuffered::{
+        with_hpack_static_field, HpackHeadDecoder, HpackHeadError, HpackInteger, HpackIntegerError,
+    };
 
     #[test]
     fn test_peek_u8() {
@@ -945,5 +983,164 @@ mod test {
             }
             _ => panic!(),
         }
+    }
+
+    #[test]
+    fn borrowed_integer_keeps_native_bounds_errors_and_suffixes() {
+        use HpackIntegerError::{Incomplete, InvalidPrefix, Overflow};
+
+        type Case = (u8, &'static [u8], usize, Result<usize, HpackIntegerError>);
+        let cases: &[Case] = &[
+            (0, &[], 0, Err(InvalidPrefix)),
+            (9, &[0x23], 0, Err(InvalidPrefix)),
+            (255, &[0x23], 0, Err(InvalidPrefix)),
+            (1, &[0x81, 0x00, 0xaa], 2, Ok(1)),
+            (2, &[0x82, 0xaa], 1, Ok(2)),
+            (3, &[0x84, 0xaa], 1, Ok(4)),
+            (4, &[0xf8, 0xaa], 1, Ok(8)),
+            (5, &[0xf0, 0xaa], 1, Ok(16)),
+            (6, &[0xe0, 0xaa], 1, Ok(32)),
+            (7, &[], 0, Err(Incomplete)),
+            (7, &[0x81, 0xaa], 1, Ok(1)),
+            (7, &[0xff], 1, Err(Incomplete)),
+            (7, &[0xff, 0x80, 0x80, 0x80], 4, Err(Incomplete)),
+            (7, &[0xff, 0x80, 0x01, 0xaa], 3, Ok(255)),
+            (8, &[0xff, 0x7f], 2, Ok(382)),
+            (8, &[0xff, 0x80, 0x80, 0x80, 0x00, 0xaa], 5, Ok(255)),
+            (8, &[0xff, 0xff, 0xff, 0xff, 0x7f, 0xaa], 5, Ok(268_435_710)),
+            (8, &[0xff, 0x80, 0x80, 0x80, 0x80], 5, Err(Overflow)),
+            (8, &[0xff, 0x80, 0x80, 0x80, 0x80, 0x00], 5, Err(Overflow)),
+        ];
+        for &(prefix, wire, consumed, expected) in cases {
+            let mut cursor = Cursor::new(wire);
+            let native = decode_int(&mut cursor, prefix);
+            ::core::assert_eq!(cursor.position(), consumed as u64);
+            ::core::assert_eq!(
+                native,
+                expected.map_err(|error| match error {
+                    InvalidPrefix => DecoderError::InvalidIntegerPrefix,
+                    Overflow => DecoderError::IntegerOverflow,
+                    Incomplete => DecoderError::NeedMore(NeedMore::IntegerUnderflow),
+                })
+            );
+
+            for split in 0..=wire.len() {
+                let mut decoder = match HpackInteger::new(prefix) {
+                    Ok(decoder) => decoder,
+                    Err(error) => {
+                        ::core::assert_eq!(expected, Err(error));
+                        continue;
+                    }
+                };
+                let fed = decoder.feed(&wire[..split]).and_then(|(first, value)| {
+                    if value.is_some() {
+                        Ok((first, value))
+                    } else {
+                        decoder
+                            .feed(&wire[split..])
+                            .map(|(rest, value)| (first + rest, value))
+                    }
+                });
+
+                if expected == Err(Overflow) {
+                    ::core::assert_eq!(fed, Err(Overflow));
+                    ::core::assert_eq!(decoder.feed(&[]), Err(Overflow));
+                    ::core::assert_eq!(decoder.feed(&[0x00]), Err(Overflow));
+                } else {
+                    ::core::assert_eq!(fed, Ok((consumed, expected.ok())));
+                    if let Ok(value) = expected {
+                        ::core::assert_eq!(decoder.feed(&[0xaa]), Ok((0, Some(value))));
+                    }
+                }
+                ::core::assert_eq!(decoder.finish(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn borrowed_head_classifies_every_first_octet_and_leaves_the_suffix() {
+        use Representation::*;
+
+        for first in 0..=u8::MAX {
+            let (kind, mask) = match first {
+                0x00..=0x0f => (LiteralWithoutIndexing, 0x0f),
+                0x10..=0x1f => (LiteralNeverIndexed, 0x0f),
+                0x20..=0x3f => (SizeUpdate, 0x1f),
+                0x40..=0x7f => (LiteralWithIndexing, 0x3f),
+                _ => (Indexed, 0x7f),
+            };
+            let mut decoder = HpackHeadDecoder::new(first).unwrap();
+            ::core::assert_eq!(decoder.representation(), kind);
+            let argument = first & mask;
+            if first == 0x80 {
+                ::core::assert_eq!(decoder.feed(&[0xaa]), Err(HpackHeadError::InvalidIndex));
+                ::core::assert_eq!(decoder.feed(&[]), Err(HpackHeadError::InvalidIndex));
+                ::core::assert_eq!(decoder.finish(), Err(HpackHeadError::InvalidIndex));
+                continue;
+            }
+
+            let (rest, used): (&[u8], usize) = if argument == mask {
+                (&[0, 0xaa], 1)
+            } else {
+                (&[0xaa], 0)
+            };
+            let (consumed, head) = decoder.feed(rest).unwrap();
+            ::core::assert_eq!(consumed, used);
+            ::core::assert_eq!(&rest[consumed..], &[0xaa]);
+            let head = head.unwrap();
+            ::core::assert_eq!(head.representation(), kind);
+            ::core::assert_eq!(head.argument(), usize::from(argument));
+            ::core::assert_eq!(decoder.finish(), Ok(head));
+        }
+    }
+
+    #[test]
+    fn borrowed_head_reports_size_update_before_its_invalid_integer() {
+        let mut native = BytesMut::from(&[0x82, 0x3f, 0x80, 0x80, 0x80, 0x80][..]);
+        let result =
+            Decoder::new(4096).decode(&mut Cursor::new(&mut native), |_| ControlFlow::Continue(()));
+        ::core::assert_eq!(result, Err(DecoderError::InvalidMaxDynamicSize));
+
+        let mut head = HpackHeadDecoder::new(0x3f).unwrap();
+        ::core::assert_eq!(head.representation(), Representation::SizeUpdate);
+        ::core::assert_eq!(head.feed(&[0x80; 3]), Ok((3, None)));
+        let overflow = HpackHeadError::Integer(HpackIntegerError::Overflow);
+        ::core::assert_eq!(head.feed(&[0x80, 0]), Err(overflow));
+        ::core::assert_eq!(head.feed(&[0]), Err(overflow));
+        ::core::assert_eq!(head.finish(), Err(overflow));
+        ::core::assert_eq!(
+            HpackHeadDecoder::new(0x3f).unwrap().finish(),
+            Err(HpackHeadError::Integer(HpackIntegerError::Incomplete))
+        );
+
+        let mut zero = BytesMut::from(&[0x80, 0x82][..]);
+        let result =
+            Decoder::new(4096).decode(&mut Cursor::new(&mut zero), |_| ControlFlow::Continue(()));
+        ::core::assert_eq!(result, Err(DecoderError::InvalidTableIndex));
+    }
+
+    #[test]
+    fn borrowed_static_fields_match_the_original_table() {
+        let table = Table::new(0);
+        for index in 1..=61 {
+            let expected = table.get(index).unwrap();
+            let visited = with_hpack_static_field(index, |name, value| {
+                ::core::assert_eq!(name, expected.name().as_slice());
+                ::core::assert_eq!(value, expected.value_slice());
+                index
+            });
+            ::core::assert_eq!(visited, Some(index));
+        }
+        for index in [0, 62, usize::MAX] {
+            ::core::assert_eq!(
+                table.get(index).unwrap_err(),
+                DecoderError::InvalidTableIndex
+            );
+            ::core::assert_eq!(with_hpack_static_field(index, |_, _| false), None);
+        }
+        ::core::assert_eq!(
+            with_hpack_static_field(2, |name, value| name == b":method" && value == b"GET"),
+            Some(true)
+        );
     }
 }
