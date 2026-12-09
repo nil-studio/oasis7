@@ -142,12 +142,13 @@ pub fn prepare_cognition_accepted_journal_probes_v2<
         || (cancelled.borrow_mut())(),
     )?;
     if records != 0 {
-        verify_prefix(
+        verify_accepted_range(
             request,
             read,
             source,
             work,
             &cancelled,
+            None,
             |_, digest, _, work| {
                 rows.observe(digest, work)?;
                 Ok(())
@@ -212,7 +213,7 @@ pub(super) fn validate_source(
     Ok(roots)
 }
 
-pub(super) fn verify_prefix<
+pub(super) fn verify_accepted_range<
     M: MerkleNodeReader,
     R: ValueNodeReader,
     E: FnMut() -> Option<ValueTreeError>,
@@ -224,6 +225,7 @@ pub(super) fn verify_prefix<
     source: &mut CognitionJournalFrontierReadV2<'_, '_, '_>,
     work: &mut CognitionAcceptedJournalProbeWorkV2,
     cancelled: &RefCell<D>,
+    before: Option<&CognitionJournalAppendParentV2<'_>>,
     mut observe: impl FnMut(
         &ReservedValue<IndexedCognitionOriginalV1>,
         [u8; 32],
@@ -233,11 +235,21 @@ pub(super) fn verify_prefix<
 ) -> Result<(), CognitionAcceptedJournalProbeErrorV2> {
     let parent = request.parent;
     let memory = source.memory;
-    let mut builder = CognitionHeadHashBuilderV1::new(memory, MemoryClass::Ordinary, || {
-        (cancelled.borrow_mut())()
-    })?;
-    let mut previous = None;
-    for ordinal in 0..parent.records() {
+    let mut builder = if let Some(before) = before {
+        CognitionHeadHashBuilderV1::append_to(
+            before.frontier(),
+            memory,
+            MemoryClass::Ordinary,
+            || (cancelled.borrow_mut())(),
+        )?
+    } else {
+        CognitionHeadHashBuilderV1::new(memory, MemoryClass::Ordinary, || {
+            (cancelled.borrow_mut())()
+        })?
+    };
+    let mut previous = before.and_then(CognitionJournalAppendParentV2::last_event_digest);
+    let first = before.map_or(0, CognitionJournalAppendParentV2::records);
+    for ordinal in first..parent.records() {
         if (cancelled.borrow_mut())() {
             return Err(ValueTreeError::Cancelled.into());
         }

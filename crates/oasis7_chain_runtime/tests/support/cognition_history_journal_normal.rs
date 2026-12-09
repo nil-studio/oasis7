@@ -5,8 +5,9 @@ use super::*;
 use oasis7_chain_runtime::incremental_cognition_history_store::{
     CognitionAcceptedJournalProbeRequestV2, CognitionExpiryHistorySealV2,
     CognitionJournalFrontierReadV2, CognitionJournalFrontierRequestV2,
-    CognitionJournalFrontierWorkV2, contribute_cognition_journal_current_head_v2,
-    prepare_cognition_expiry_journal_frontier_v2, prepare_cognition_journal_frontier_v2,
+    CognitionJournalFrontierWorkV2, RetainedCognitionJournalDigestAdvanceV1,
+    contribute_cognition_journal_current_head_v2, prepare_cognition_expiry_journal_frontier_v2,
+    prepare_cognition_journal_frontier_v2,
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal,
@@ -181,22 +182,6 @@ pub(super) fn append_two_events(
         },
     )
     .unwrap();
-    accepted_probes::assert_empty(
-        CognitionAcceptedJournalProbeRequestV2 {
-            head: frame.head,
-            roots: source.roots,
-            selected: view,
-            index: &journal,
-            parent: &parent,
-        },
-        &tx,
-        &mut read,
-        &mut CognitionJournalFrontierReadV2 {
-            objects,
-            io,
-            memory,
-        },
-    );
     let input = *blake3::hash(b"actual Journal delta input").as_bytes();
     put(objects, b"actual Journal delta input", io);
     tx.append_fact(ExecutionFactRefV1 {
@@ -221,6 +206,24 @@ pub(super) fn append_two_events(
         },
         cancelled: || cancel.get(),
     };
+    let before_digest_request = CognitionAcceptedJournalProbeRequestV2 {
+        head: frame.head,
+        roots: source.roots,
+        selected: view,
+        index: &journal,
+        parent: &parent,
+    };
+    let before_digest = accepted_probes::digest_advance::prepare_empty(
+        before_digest_request,
+        &tx,
+        &mut read,
+        &mut write,
+        &mut CognitionJournalFrontierReadV2 {
+            objects,
+            io,
+            memory,
+        },
+    );
     let keys = ["agent", "session", "turn", "decision", "request"];
     let first = super::journal_event::event("TurnStarted", 1, 0, "", keys);
     let second = super::journal_event::event(
@@ -1150,18 +1153,43 @@ pub(super) fn append_two_events(
         last: last.as_ref(),
     };
     probes::assert_accepted_parent(request, &genesis_caches, first.as_ref(), digest, memory);
+    let successor = ExecutionParent {
+        roots: sealed.record.after.clone(),
+        commit: selected.occurrence().head_body_id(),
+        authority: body.authority,
+    };
     probes::assert_nonempty_suffix(
         request,
         &accepted,
-        ExecutionParent {
-            roots: sealed.record.after.clone(),
-            commit: selected.occurrence().head_body_id(),
-            authority: body.authority,
-        },
+        successor.clone(),
         store,
         objects,
         io,
         memory,
+    );
+    let after_digest = bind_cognition_journal_append_parent_v2(request, memory, || false).unwrap();
+    accepted_probes::digest_advance::assert_advance(
+        &before_digest,
+        RetainedCognitionJournalDigestAdvanceV1 {
+            before: before_digest_request,
+            after: CognitionAcceptedJournalProbeRequestV2 {
+                head: &accepted,
+                roots: &sealed.record.after,
+                selected: &selected,
+                index: &accepted_index,
+                parent: &after_digest,
+            },
+            extension: &extension,
+        },
+        successor,
+        last.as_ref().unwrap().row(),
+        &mut read,
+        &mut write,
+        &mut CognitionJournalFrontierReadV2 {
+            objects,
+            io,
+            memory,
+        },
     );
     assert_eq!(selected.manifest().heads[0].sequence, 2);
     assert_eq!(

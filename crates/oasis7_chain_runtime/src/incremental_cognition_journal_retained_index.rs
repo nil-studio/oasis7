@@ -18,6 +18,10 @@ pub struct RetainedCognitionJournalDigestWorkV1 {
     pub map: CognitionJournalDigestMapWorkV1,
 }
 
+#[path = "incremental_cognition_journal_digest_advance.rs"]
+mod advance;
+pub use advance::*;
+
 /// Immutable native Journal membership for one accepted parent. The original
 /// flat head and dense authenticated Event prefix have both been checked.
 pub struct RetainedCognitionJournalDigestIndexV1 {
@@ -120,12 +124,13 @@ where
         || (cancelled.borrow_mut())(),
     )?;
     if request.parent.records() != 0 {
-        accepted_probes::verify_prefix(
+        accepted_probes::verify_accepted_range(
             request,
             read,
             source,
             &mut work.prefix,
             &cancelled,
+            None,
             |original, _, read, _| {
                 map.push(original, read, write, &mut work.map)
                     .map_err(CognitionAcceptedJournalProbeErrorV2::DigestMap)

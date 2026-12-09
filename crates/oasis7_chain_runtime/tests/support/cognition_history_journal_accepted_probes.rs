@@ -1,5 +1,7 @@
 //! Actual empty and populated signed Journal prefixes.
 use super::*;
+#[path = "cognition_history_journal_digest_advance.rs"]
+pub(super) mod digest_advance;
 use oasis7_chain_runtime::incremental_cognition_history_store::{
     CognitionAcceptedJournalProbeErrorV2, CognitionAcceptedJournalProbeLookupV2,
     CognitionAcceptedJournalProbeRequestV2, CognitionAcceptedJournalProbeWorkV2,
@@ -10,7 +12,7 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader, incremental_value::ValueNodeReader,
 };
 
-fn prefix_work() -> CognitionAcceptedJournalProbeWorkV2 {
+pub(super) fn prefix_work() -> CognitionAcceptedJournalProbeWorkV2 {
     CognitionAcceptedJournalProbeWorkV2 {
         index: index_work(),
         core: core_budget(),
