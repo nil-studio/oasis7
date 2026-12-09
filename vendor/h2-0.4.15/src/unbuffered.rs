@@ -1,7 +1,7 @@
-//! Inspect HTTP/2 DATA backed by an already admitted caller-owned transport.
+//! Inspect HTTP/2 frames backed by an already admitted caller-owned transport.
 
 use crate::frame::{self, DataHeader, Head, Kind};
-use std::ops::Range;
+use std::{num::NonZeroU32, ops::Range};
 
 /// Length of an HTTP/2 frame's wire header.
 pub const FRAME_HEADER_BYTES: usize = frame::HEADER_LEN;
@@ -85,6 +85,145 @@ impl DataFrameHeader {
     }
 }
 
+/// A WINDOW_UPDATE frame could not be decoded.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WindowUpdateError {
+    /// The header declared a payload other than four octets.
+    FrameSize,
+    /// The advertised increment is zero after clearing its reserved bit.
+    ZeroIncrement,
+}
+
+/// Validated frame metadata for a connection or stream WINDOW_UPDATE.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WindowUpdateHeader(Head);
+
+impl WindowUpdateHeader {
+    /// Read the original h2 header. Returns None for another frame type.
+    pub fn read(wire: &[u8; FRAME_HEADER_BYTES]) -> Result<Option<Self>, WindowUpdateError> {
+        let head = Head::parse(wire);
+        if head.kind() != Kind::WindowUpdate {
+            return Ok(None);
+        }
+        if wire[..3] != [0, 0, 4] {
+            return Err(WindowUpdateError::FrameSize);
+        }
+        Ok(Some(Self(head)))
+    }
+
+    /// The window to update. None addresses the whole connection.
+    pub fn stream_id(self) -> Option<NonZeroU32> {
+        NonZeroU32::new(self.0.stream_id().into())
+    }
+
+    /// Decode the increment from the complete fixed body using the h2 codec.
+    pub fn increment(self, payload: &[u8; 4]) -> Result<NonZeroU32, WindowUpdateError> {
+        frame::WindowUpdate::load(self.0, payload)
+            .ok()
+            .and_then(|update| NonZeroU32::new(update.size_increment()))
+            .ok_or(WindowUpdateError::ZeroIncrement)
+    }
+}
+
+/// A SETTINGS frame body could not be collected.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettingsBodyError {
+    /// An ACK had a payload, or the entry bytes did not match the declared size.
+    PayloadLength,
+    /// A known setting was outside the original h2 codec's accepted values.
+    Value,
+}
+
+/// A complete peer SETTINGS frame. Apply its values as one epoch.
+#[derive(Debug)]
+pub struct PeerSettings(frame::Settings);
+
+impl PeerSettings {
+    /// Whether this acknowledges our previous SETTINGS.
+    pub fn is_ack(&self) -> bool {
+        self.0.is_ack()
+    }
+
+    /// The last offered initial stream window, if the frame supplied one.
+    pub fn initial_window_size(&self) -> Option<u32> {
+        self.0.initial_window_size()
+    }
+
+    /// The last offered outgoing frame size, if the frame supplied one.
+    pub fn max_frame_size(&self) -> Option<u32> {
+        self.0.max_frame_size()
+    }
+}
+
+/// Collect a SETTINGS body after its frame header has been admitted.
+/// Only one partial entry and the final values are retained.
+#[derive(Debug)]
+pub struct SettingsBody {
+    settings: frame::Settings,
+    remaining: usize,
+    pending: [u8; 6],
+    filled: usize,
+    failure: Option<SettingsBodyError>,
+}
+
+impl SettingsBody {
+    /// Start from the declared body length and the header's ACK bit.
+    pub fn new(length: usize, is_ack: bool) -> Result<Self, SettingsBodyError> {
+        if length % 6 != 0 || (is_ack && length != 0) {
+            return Err(SettingsBodyError::PayloadLength);
+        }
+        Ok(Self {
+            settings: if is_ack {
+                frame::Settings::ack()
+            } else {
+                frame::Settings::default()
+            },
+            remaining: length,
+            pending: [0; 6],
+            filled: 0,
+            failure: None,
+        })
+    }
+
+    /// Validate every full entry using the same rules as the original codec.
+    pub fn feed(&mut self, mut bytes: &[u8]) -> Result<(), SettingsBodyError> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
+        if bytes.len() > self.remaining {
+            self.failure = Some(SettingsBodyError::PayloadLength);
+            return Err(SettingsBodyError::PayloadLength);
+        }
+        self.remaining -= bytes.len();
+        while !bytes.is_empty() {
+            let take = bytes.len().min(self.pending.len() - self.filled);
+            let (entry, rest) = bytes.split_at(take);
+            self.pending[self.filled..self.filled + take].copy_from_slice(entry);
+            self.filled += take;
+            bytes = rest;
+            if self.filled == self.pending.len() {
+                if self.settings.apply_entry(&self.pending).is_err() {
+                    self.failure = Some(SettingsBodyError::Value);
+                    return Err(SettingsBodyError::Value);
+                }
+                self.filled = 0;
+            }
+        }
+        Ok(())
+    }
+
+    /// Return settings only after the complete body has been validated.
+    pub fn finish(self) -> Result<PeerSettings, SettingsBodyError> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
+        if self.remaining != 0 {
+            return Err(SettingsBodyError::PayloadLength);
+        }
+        Ok(PeerSettings(self.settings))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +237,80 @@ mod tests {
             length[1], length[2], length[3], kind, flags, stream[0], stream[1], stream[2],
             stream[3],
         ]
+    }
+
+    #[test]
+    fn window_increment_matches_the_original_decoder_for_reserved_bits_and_limits() {
+        for length in [0, 3, 4, 5] {
+            for stream in [0, 1, 0x8000_0000, 0x8000_0001, u32::MAX] {
+                let wire = header(length, 8, 0xff, stream);
+                let result = WindowUpdateHeader::read(&wire);
+                if length != 4 {
+                    ::core::assert_eq!(result, Err(WindowUpdateError::FrameSize));
+                    continue;
+                }
+                let typed = result.unwrap().unwrap();
+                ::core::assert_eq!(typed.stream_id(), NonZeroU32::new(stream & 0x7fff_ffff));
+                for increment in [0, 1, 0x7fff_ffff, 0x8000_0000, 0x8000_0001, u32::MAX] {
+                    let bytes = increment.to_be_bytes();
+                    let native = frame::WindowUpdate::load(Head::parse(&wire), &bytes)
+                        .map(|update| update.size_increment());
+                    ::core::assert_eq!(
+                        typed.increment(&bytes).map(NonZeroU32::get).ok(),
+                        native.ok()
+                    );
+                }
+                ::core::assert_eq!(
+                    typed.increment(&[128, 0, 0, 0]),
+                    Err(WindowUpdateError::ZeroIncrement)
+                );
+            }
+        }
+        ::core::assert_eq!(WindowUpdateHeader::read(&header(8, 6, 0, 0)), Ok(None));
+    }
+
+    #[test]
+    fn settings_fragments_match_the_original_codec_and_only_publish_complete_values() {
+        let payload = [
+            0, 4, 0, 0, 0, 1, 0xff, 0xff, 8, 9, 2, 3, 0, 4, 0, 0, 0, 99, 0, 5, 0, 0, 64, 0,
+        ];
+        let head = Head::parse(&header(payload.len(), 4, 0, 0));
+        let original = frame::Settings::load(head, &payload).unwrap();
+        for split in 0..=payload.len() {
+            let mut settings = SettingsBody::new(payload.len(), false).unwrap();
+            settings.feed(&payload[..split]).unwrap();
+            settings.feed(&payload[split..]).unwrap();
+            let peer = settings.finish().unwrap();
+            ::core::assert!(peer.0 == original);
+            ::core::assert_eq!(peer.initial_window_size(), Some(99));
+        }
+
+        for invalid in [
+            [0, 2, 0, 0, 0, 2],
+            [0, 4, 128, 0, 0, 0],
+            [0, 5, 0, 0, 63, 255],
+            [0, 8, 0, 0, 0, 2],
+        ] {
+            let mut settings = SettingsBody::new(6, false).unwrap();
+            settings.feed(&invalid[..3]).unwrap();
+            ::core::assert_eq!(settings.feed(&invalid[3..]), Err(SettingsBodyError::Value));
+            ::core::assert_eq!(settings.finish().err(), Some(SettingsBodyError::Value));
+        }
+        let mut truncated = SettingsBody::new(6, false).unwrap();
+        truncated.feed(&payload[..5]).unwrap();
+        ::core::assert_eq!(
+            truncated.finish().err(),
+            Some(SettingsBodyError::PayloadLength)
+        );
+        ::core::assert_eq!(
+            SettingsBody::new(6, true).err(),
+            Some(SettingsBodyError::PayloadLength)
+        );
+        ::core::assert!(SettingsBody::new(0, true)
+            .unwrap()
+            .finish()
+            .unwrap()
+            .is_ack());
     }
 
     #[test]

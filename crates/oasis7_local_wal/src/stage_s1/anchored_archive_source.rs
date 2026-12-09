@@ -6,6 +6,7 @@ use super::{
     anchored_writer::{
         AnchorRecoveryWork, AnchoredWriter, WalFence, open_regular, read_prefix, segment_path,
     },
+    archive_inventory::{ArchiveInventoryV2, RetiredArchivePrefix},
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -32,11 +33,33 @@ pub struct SealedWalSegmentInfo {
 pub struct SealedWalSegment {
     info: SealedWalSegmentInfo,
     file: io::Take<File>,
+    scope: WalScope,
+    active: Header,
+    retired: RetiredArchivePrefix,
 }
 
 impl SealedWalSegment {
     pub fn info(&self) -> SealedWalSegmentInfo {
         self.info
+    }
+
+    /// Prepare the inventory proposal for this exact sealed prefix. Publication
+    /// after CAS retention must still confirm the active header is current.
+    // dark: #8601
+    pub fn prepare_archive_inventory(
+        &self,
+        archive_manifest_digest: [u8; 32],
+        latest_checkpoint_cid: [u8; 32],
+        work: &mut AnchorRecoveryWork,
+    ) -> io::Result<ArchiveInventoryV2> {
+        ArchiveInventoryV2::for_sealed_segment(
+            self.scope,
+            self.active,
+            self.retired,
+            archive_manifest_digest,
+            latest_checkpoint_cid,
+            work,
+        )
     }
 }
 
@@ -152,6 +175,15 @@ impl AnchoredWriter {
                     last_ledger: guard.ledger,
                 },
                 file: file.take(guard.end),
+                scope: self.scope,
+                active: self.header,
+                retired: RetiredArchivePrefix {
+                    segment: index,
+                    tick: guard.tick,
+                    epoch: guard.epoch,
+                    ledger: guard.ledger,
+                    seal: successor.previous_seal,
+                },
             })
         });
         if result

@@ -37,4 +37,7 @@ mod anchored_archive_source;
 pub use anchored_archive_source::{SealedWalSegment, SealedWalSegmentInfo};
 
 // dark: #8601
+pub mod archive_inventory;
+
+// dark: #8601
 mod anchored_checkpoint_seal;
