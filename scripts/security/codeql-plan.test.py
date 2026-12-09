@@ -485,7 +485,16 @@ class PlannerTests(unittest.TestCase):
                 self.run_plan(full=full)
 
     def test_fixed_quic_vendor_metadata_routes_to_rust(self):
-        for path in ('vendor/snow-0.10.0/Cargo.toml.orig',
+        for path in ('vendor/h2-0.4.15/.cargo_vcs_info.json',
+                     'vendor/h2-0.4.15/.github/FUNDING.yml',
+                     'vendor/h2-0.4.15/.github/workflows/CI.yml',
+                     'vendor/h2-0.4.15/.gitignore',
+                     'vendor/h2-0.4.15/CHANGELOG.md',
+                     'vendor/h2-0.4.15/CONTRIBUTING.md',
+                     'vendor/h2-0.4.15/Cargo.toml.orig',
+                     'vendor/h2-0.4.15/LICENSE',
+                     'vendor/h2-0.4.15/README.md',
+                     'vendor/snow-0.10.0/Cargo.toml.orig',
                      'vendor/rustls-0.23.46/.cargo_vcs_info.json',
                      'vendor/rustls-0.23.46/.clippy.toml',
                      'vendor/rustls-0.23.46/Cargo.toml.orig',
@@ -574,6 +583,7 @@ class PlannerTests(unittest.TestCase):
         for path in ('vendor/snow-0.10.0/upstream-source-sha256.json',
                      'vendor/rustls-0.23.46/local-patch-sha256.json',
                      'vendor/rustls-0.23.46/upstream-source-sha256.json',
+                     'vendor/h2-0.4.15/upstream-source-sha256.json',
                      'vendor/if-watch-3.2.2/upstream-source-sha256.json',
                      'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
                      'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json',
@@ -974,7 +984,8 @@ class PlannerTests(unittest.TestCase):
             self.run_plan()
 
     def test_ci_required_scope_selects_its_python_and_actions_consumers(self):
-        for path in ('scripts/ci-required-scope.json', 'scripts/ci-rustls-0.23.46-originals.json'):
+        for path in ('scripts/ci-required-scope.json', 'scripts/ci-h2-0.4.15-originals.json',
+                     'scripts/ci-rustls-0.23.46-originals.json'):
             with self.subTest(path=path):
                 self.base = self.git('rev-parse', 'HEAD')
                 self.write(path, '{}\n')
