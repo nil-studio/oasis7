@@ -1,13 +1,20 @@
 use super::*;
 use crate::world::{
     World,
-    cognition_expiry::paid::{
-        prepare_continuation_expiry,
-        tests::{policy, retain, row},
+    cognition_expiry::{
+        continuation_writes::tests::genesis,
+        paid::{
+            prepare_continuation_expiry,
+            tests::{policy, retain, row},
+        },
     },
-    paged_actions::tests::{quota, work},
+    paged_actions::tests::{pages, quota, work},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_world_incremental::{
+    incremental_cognition_fields::CognitionEnvelopeRefV1,
+    incremental_cognition_proof_binding::test_support::signed_binding_for_state,
+};
 use serde_json::json;
 
 #[test]
@@ -19,14 +26,16 @@ fn paid_only_new_links_match_the_native_historical_prefix_with_bound_data() {
         row("first-original", "first-wake", Some(1)),
         row("second-original", "second-wake", Some(1)),
     ]);
-    source.cognition["runtime_binding"] = json!({
-        "world_id": "accepted-world",
-        "branch_id": "accepted-branch",
-        "finality_epoch": 8,
-        "finality_block_hash": "hash-accepted-finality",
-        "finality_status": "verified",
-        "reorg_epoch": 3,
-    });
+    source
+        .bind_cognition_runtime(
+            "accepted-world",
+            "accepted-branch",
+            8,
+            Some(format!("blake3:{}", "4".repeat(64))),
+            "verified",
+            3,
+        )
+        .unwrap();
     // The native prior record is the existing SchedulerConfigured event.
     let journal = &source.cognition["cognition_journal"];
     let previous_count = journal["events"].as_array().unwrap().len();
@@ -41,7 +50,14 @@ fn paid_only_new_links_match_the_native_historical_prefix_with_bound_data() {
 
     let mut expected = source.clone();
     expected.expire_cognition_continuations_at_tick(2).unwrap();
-    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let (parent, signed) = signed_binding_for_state(
+        &memory,
+        genesis(&source.cognition, &pages).state,
+        CognitionEnvelopeRefV1::new(&source.cognition).unwrap(),
+    );
+    let fence = parent.fence().unwrap();
     let mut control_io = quota();
     let mut ctx =
         ControlPageContext::new(&memory, &mut control_io, work(), 8192, || false).unwrap();
@@ -50,7 +66,7 @@ fn paid_only_new_links_match_the_native_historical_prefix_with_bound_data() {
     let batch = prepare_continuation_expiry(Some(&scheduler), &rows, 2, 8192, &mut ctx)
         .unwrap()
         .unwrap();
-    let binding = RuntimeBinding::read(source.cognition.get("runtime_binding"), &mut ctx).unwrap();
+    let binding = read_journal_binding(&signed, &fence, &mut ctx).unwrap();
     let baseline = memory.used();
     let linked =
         prepare_link_rows(&batch, binding, root_sequence, previous.text(), &mut ctx).unwrap();

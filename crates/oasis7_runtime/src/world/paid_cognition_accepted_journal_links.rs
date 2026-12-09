@@ -10,18 +10,16 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_world_incremental::incremental_cognition_lifecycle_qualification_v2::CognitionJournalAppendParentV2;
-use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_world_incremental::incremental_cognition_proof_binding::AcceptedCognitionProofBindingV1;
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use serde::Serialize;
-use serde_json::Value;
 use std::mem::size_of;
 
 pub(in crate::world) struct ExpiryJournalLinkRequest<'a> {
     pub(in crate::world) accepted: &'a ReservedValue<CognitionJournalAppendParentV2<'a>>,
     pub(in crate::world) original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
     pub(in crate::world) expiry: &'a ReservedValue<ContinuationExpiryBatch<'a>>,
-    /// Original retained ProofLedger DATA. Its actual origin is qualified by
-    /// the caller's ProofLedger/accepted World owner, not by this assembler.
-    pub(in crate::world) original_binding: Option<&'a ReservedValue<Value>>,
+    pub(in crate::world) original_binding: &'a ReservedValue<AcceptedCognitionProofBindingV1>,
 }
 
 pub(in crate::world) struct PreparedExpiryJournalLinks<'a> {
@@ -95,9 +93,7 @@ where
                 || !in_pool(expiry, ctx)
                 || !in_pool(accepted, ctx)
                 || !in_pool(accepted.frontier(), ctx)
-                || request
-                    .original_binding
-                    .is_some_and(|row| !in_pool(row, ctx))
+                || !in_pool(request.original_binding, ctx)
                 || accepted.roots_id() != parent.parent_roots
                 || accepted.head_body_id() != parent.parent_commit
                 || !std::ptr::eq(original.scheduler(), expiry.scheduler)
@@ -138,8 +134,7 @@ where
                 },
             )?;
             let previous = PreviousDigest::new(accepted.last_event_digest());
-            let binding =
-                RuntimeBinding::read(request.original_binding.map(|value| &**value), ctx)?;
+            let binding = read_journal_binding(request.original_binding, &parent, ctx)?;
             let links =
                 prepare_link_rows(expiry, binding, accepted.sequence(), previous.text(), ctx)?;
             ctx.charge_work(1, 0)?;
@@ -151,6 +146,18 @@ where
             }))
         })
     })
+}
+
+fn read_journal_binding<'a, C: FnMut() -> bool>(
+    original: &'a ReservedValue<AcceptedCognitionProofBindingV1>,
+    parent: &ExecutionFence,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<RuntimeBinding<'a>> {
+    ctx.charge_work(3, 64)?;
+    let binding = original
+        .binding_for_parent(parent, ctx.memory_budget())
+        .map_err(ControlPageError::from)?;
+    RuntimeBinding::read(binding, ctx)
 }
 
 fn in_pool<T, C: FnMut() -> bool>(
