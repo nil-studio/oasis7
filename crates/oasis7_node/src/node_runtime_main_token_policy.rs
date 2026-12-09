@@ -317,7 +317,7 @@ fn validate_typed_controller_policy(
 
 // dark: #8337 — the strict catalog ingress will call this using the exact
 // original Action/proof and its paid verification result, never a bare verdict.
-// The policy's work/heap admission and actual queue cutover are separate.
+// dark: #8337 — policy work/heap admission and queue cutover follow.
 #[allow(dead_code)]
 pub(super) fn validate_paid_controller_policy<C>(
     action: &Action,
