@@ -1,7 +1,7 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
 use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
-use crate::{CausedBy, ModuleRuntimeChargeEvent, World, WorldEvent, WorldEventBody};
+use crate::{CausedBy, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent, WorldEventBody};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
