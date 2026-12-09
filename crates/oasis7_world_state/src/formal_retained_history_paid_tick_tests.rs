@@ -8,6 +8,7 @@ use oasis7_formal_protocol::controlled_authority::formal::{
     business_index::{BusinessIndexDeltaV1, BusinessIndexRootV1},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, ReservedValue};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Nodes(BTreeMap<String, Vec<u8>>);
