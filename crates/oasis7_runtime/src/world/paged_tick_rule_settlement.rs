@@ -15,7 +15,7 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_world_state::control_page_cbor::OwnedTickEnvelope;
+use oasis7_world_state::control_page_cbor::{ControlPageError, OwnedTickEnvelope};
 use std::collections::BTreeMap;
 
 pub(super) struct PublishedRuleRejection {
@@ -47,21 +47,29 @@ where
         maximum: usize,
     ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
         let treasury = prefix.treasury;
-        let outcome = self.run_front_rule_phases(
-            front,
-            economy_resolution.as_ref(),
-            prefix,
-            worker,
-            maximum,
-        )?;
-        Ok(self.settle_front_rule(
-            front,
-            economy_resolution,
-            &outcome,
-            treasury,
-            forbidden_locations,
-            maximum,
-        )?)
+        let settled = self
+            .run_front_rule_phases(front, economy_resolution.as_ref(), prefix, worker, maximum)
+            .and_then(|outcome| {
+                self.settle_front_rule(
+                    front,
+                    economy_resolution,
+                    &outcome,
+                    treasury,
+                    forbidden_locations,
+                    maximum,
+                )
+                .map_err(RulePhaseFailure::from)
+            });
+        if settled.is_err() {
+            // Rule phases can preserve a paid business diagnostic as a successful
+            // inner contribution. Abort both owners at their enclosing FIFO gate.
+            let failed = || ControlPageError::Invalid("ordinary FIFO Rule failed");
+            self.control.with_io(|tx, _, _, ctx| {
+                let _ = tx.contribute::<(), ControlPageError>(|_| Err(failed()));
+                let _ = ctx.contribute::<(), ControlPageError>(|_| Err(failed()));
+            });
+        }
+        settled
     }
 
     fn publish_rule_rejection<'front>(

@@ -221,3 +221,62 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     assert_eq!(owner.roots(), &roots);
     assert_eq!(base.state.resources[&ResourceKind::Data], 5);
 }
+
+#[test]
+fn missing_native_rule_module_preserves_the_business_error_and_aborts_the_fifo() {
+    use super::super::build_factory::tests::with_frame;
+    use crate::world::capability_authorization_command_stage::ModuleBusinessFailureView;
+    use oasis7_formal_protocol::incremental_execution::ExecutionError;
+
+    let mut world = fixture();
+    world
+        .module_registry
+        .active
+        .insert("missing-rule".into(), "v1".into());
+    let treasury = world.state.resources.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-worker-needed")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            let Err(RulePhaseFailure::Business(error)) = frame.run_and_settle_front_rule(
+                &front,
+                None,
+                TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                },
+                &mut worker,
+                &[],
+                MAX,
+            ) else {
+                panic!("the native missing-record diagnostic must remain a business error");
+            };
+            assert!(matches!(
+                error.world_error(),
+                crate::WorldError::ModuleChangeInvalid { reason }
+                    if reason == "module record missing missing-rule@v1"
+            ));
+            frame.control.with_io(|tx, _, _, ctx| {
+                assert!(ctx.is_poisoned());
+                assert!(matches!(
+                    tx.contribute(|_| Ok::<(), PagedActionError>(())),
+                    Err(PagedActionError::Execution(ExecutionError::Aborted))
+                ));
+            });
+        },
+    );
+}
