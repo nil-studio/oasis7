@@ -506,10 +506,14 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
                 ))
             })
             .map_err(storage)?;
-        let expected = ExpectedReadMetadata::new(
+        let raw_len = raw.len();
+        let raw_digest = *blake3::hash(raw).as_bytes();
+        drop(request);
+        let expected = ExpectedReadMetadata::from_raw_digest(
             &world,
             &self.key,
-            raw,
+            raw_len,
+            raw_digest,
             token.request().cid,
             token.request().byte_len,
         )
