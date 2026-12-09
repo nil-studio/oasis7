@@ -1,7 +1,8 @@
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
-use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::capability_authorization_command_stage::{IndexedCommandControl, RawCommandWorker};
 use crate::world::paged_actions::PagedActionWorld;
 use crate::world::paged_actions::tests::{Pages, limits, pages, parent, quota, work};
 use crate::{RejectReason, WorldEventBody};
@@ -9,6 +10,7 @@ use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_formal_protocol::incremental_execution::{ExecutionTransaction, RootSetV1};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{FactoryModuleSpec, FactoryProfileV1, MaterialStack};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_state::AgentState,
     state::{
@@ -16,7 +18,7 @@ use oasis7_world_state::{
         FactorySiteAuthorityV1, LocationAnchorV1,
     },
 };
-use std::{cell::Cell, sync::Arc};
+use std::{cell::Cell, path::Path, sync::{Arc, atomic::AtomicBool}};
 
 const BUILDER: &str = "build-actor";
 const SITE: &str = "build-site";
@@ -485,31 +487,61 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
         agent_id: BUILDER.into(),
         to: GeoPos::new(2, 0, 0),
     };
+    let treasury = source.state.resources.clone();
     let mut hot = source.clone();
     with_frame(
         source,
         || false,
         |frame, _| {
             hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-build-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAXIMUM as u64,
+                    max_request_bytes: MAXIMUM as u64,
+                    max_output_bytes: MAXIMUM as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAXIMUM,
+            };
             for index in 0..2 {
                 let front = frame
                     .next_governance_front(MAXIMUM, MAXIMUM)
                     .unwrap()
                     .unwrap();
-                let selected = (index == 0).then(|| {
+                let settled = if index == 0 {
                     frame
-                        .contribute(|ctx| {
-                            Ok(ctx.clone_override_action_envelope(
-                                &action("first"),
-                                front.original.id,
-                                MAXIMUM,
-                            )?)
-                        })
+                        .settle_rule_override_for_test(&front, action("first"), &treasury, MAXIMUM)
                         .unwrap()
-                });
-                let envelope = selected
-                    .as_ref()
-                    .map_or(&*front.original, OwnedTickEnvelope::envelope);
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAXIMUM,
+                        )
+                        .unwrap_or_else(|_| panic!("native Factory build Rule admission"))
+                };
+                let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
+                if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: action("first"),
+                        },
+                        Some(crate::CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                }
                 let expected = hot.action_to_event(envelope).unwrap();
                 hot.preflight_domain_event(&expected).unwrap();
                 hot.append_action_accepted_event(&front.original).unwrap();
@@ -517,7 +549,7 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                     .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
                     .unwrap();
                 let actual = frame
-                    .publish_factory_build(&front, selected.as_ref(), None, MAXIMUM)
+                    .publish_factory_build(&front, settled, None, MAXIMUM)
                     .unwrap()
                     .unwrap();
                 assert_eq!(actual.id, id);

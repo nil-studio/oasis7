@@ -2,12 +2,13 @@
 use super::agents::{AgentRows, PreparedBuildActor};
 use super::factories::FactoryRows;
 use super::materials::{MaterialRows, PreparedBuildMaterials};
+use super::rule_settlement::SettledRuleAction;
 use super::{FrontData, PublishedActionResult, TickFrame};
 use crate::world::factory_build_admission::{
     BuildRequest, PaidBuildAdmissionRead, paid_build_replay_error, prepare_paid_build_admission,
 };
 use crate::world::paged_actions::PagedActionError;
-use crate::{Action, ActionId, CausedBy, DomainEvent, RejectReason, WorldState};
+use crate::{Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, RejectReason, WorldState};
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -17,7 +18,7 @@ use oasis7_proto::memory_budget::{
     MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
 };
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, TickEventMeta,
+    ControlPageContext, OwnedTickDomainEvent, TickEventMeta,
 };
 use oasis7_world_state::state::FactoryBuildJobState;
 use oasis7_world_state::state::industry_transition::factory_build_start::{
@@ -340,7 +341,7 @@ where
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         let Some((body, writes)) =
-            self.prepare_factory_build(front, None, environment.as_ref(), maximum, admit)?
+            self.prepare_factory_build(&front.original, environment.as_ref(), maximum, admit)?
         else {
             return Ok(None);
         };
@@ -352,8 +353,7 @@ where
 
     fn prepare_factory_build(
         &self,
-        front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        envelope: &ActionEnvelope,
         environment: Option<&ReservedValue<BuildEnvironment<'_>>>,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
@@ -372,15 +372,6 @@ where
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
                     ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-                    if !front.original.uses_budget(ctx.memory_budget())
-                        || selected.is_some_and(|selected| {
-                            !selected.uses_budget(ctx.memory_budget())
-                                || selected.envelope().id != front.original.id
-                        })
-                    {
-                        return Err(PagedActionError::Invalid("tick build original pool"));
-                    }
-                    let envelope = selected.map_or(&*front.original, OwnedTickEnvelope::envelope);
                     let Action::BuildFactory {
                         builder_agent_id,
                         site_id,
@@ -416,18 +407,21 @@ where
         writes.materials.apply(&mut self.materials);
     }
 
+    // dark: #8600
     pub(super) fn publish_factory_build(
         &mut self,
         front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        settled: SettledRuleAction<'_>,
         environment: Option<&ReservedValue<BuildEnvironment<'_>>>,
         maximum: usize,
     ) -> Result<Option<PublishedActionResult>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
         let Some((body, writes)) =
-            self.prepare_factory_build(front, selected, environment, maximum, |_, _| Ok(true))?
+            self.prepare_factory_build(selected, environment, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
+        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
