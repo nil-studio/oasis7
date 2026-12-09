@@ -2268,8 +2268,10 @@ run_required_gate_checks() {
   run bash ./scripts/check-script-executable-bits.sh
   run python3 ./scripts/check-ci-scope-paths.py
   run python3 ./scripts/tests/check-governance-hygiene.test.py
+  run "$ci_python" ./scripts/tests/check-git-diff-whitespace.test.py
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
-    run git diff --check "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
+    run "$ci_python" -I ./scripts/check-git-diff-whitespace.py \
+      "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
   else
     run git diff --check
   fi
