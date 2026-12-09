@@ -577,6 +577,27 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
         assert!(!world.join("ARCHIVE_HEAD.tmp").exists());
         assert!(!world.join("LATEST_CHECKPOINT.tmp").exists());
         assert_eq!(fs::read(&retained).unwrap(), original);
+        assert!(
+            writer
+                .read_retired_archive_original::<()>(archive, 2, &mut work(), fence(), |_, _| {
+                    panic!("a warm original cannot enter retirement preflight")
+                })
+                .is_err()
+        );
+        assert!(
+            writer
+                .read_retired_archive_original(archive, 1, &mut work(), fence(), |_, _| Ok(()))
+                .is_err()
+        );
+        let copied = writer
+            .read_retired_archive_original(archive, 1, &mut work(), fence(), |length, source| {
+                assert_eq!(length, original.len() as u64);
+                let mut bytes = Vec::new();
+                source.read_to_end(&mut bytes)?;
+                Ok(bytes)
+            })
+            .unwrap();
+        assert_eq!(copied, Some(original.clone()));
         writer.commit(&frame(2), [3; 32], fence()).unwrap();
         writer
             .seal_at_checkpoint(2, [3; 32], &mut work(), fence())
@@ -594,6 +615,13 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
         assert!(
             writer
                 .check_archive_checkpoint_heads(&mut work(), fence())
+                .is_err()
+        );
+        assert!(
+            writer
+                .read_retired_archive_original::<()>(advanced, 1, &mut work(), fence(), |_, _| {
+                    panic!("a foreign checkpoint head cannot lend an original")
+                })
                 .is_err()
         );
         assert_eq!(fs::read(&retained).unwrap(), original);
