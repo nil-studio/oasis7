@@ -40,10 +40,10 @@ pub struct CheckpointNamespacePrefix {
 }
 
 impl CheckpointNamespacePrefix {
-    /// Restore the directly captured pages to a private staging sink. Every
-    /// read and content hash is paid before work; the root is returned only
-    /// after the entire scoped source matches. The sink is provisional, so
-    /// content-addressed pages placed before an error cannot select a head.
+    /// Restore the directly captured pages from an authenticated prefix
+    /// descriptor to a private staging sink. The allowance pays reader work;
+    /// the sink funds its own writes. A failure can leave provisional pages
+    /// but returns no RootSet that can be used to attach them.
     // dark: #8601
     pub fn restore_pages(
         &self,

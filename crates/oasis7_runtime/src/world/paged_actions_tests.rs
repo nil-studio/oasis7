@@ -203,7 +203,9 @@ fn snapshot(owner: &PagedActionWorld<Pages>, p: &Pages) -> Snapshot {
 #[test]
 fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     use oasis7_formal_protocol::incremental_state::StateScanBudget;
-    use oasis7_world_state::snapshot_view::CheckpointNamespacePrefixWork;
+    use oasis7_world_state::snapshot_view::{
+        CheckpointNamespacePrefix, CheckpointNamespacePrefixWork,
+    };
     use std::{
         fs,
         io::{Read, Seek, SeekFrom, Write},
@@ -292,6 +294,19 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     }
     drop(source_nodes);
     drop(restored_nodes);
+
+    let wrong_image = CheckpointNamespacePrefix {
+        byte_len: image.byte_len,
+        root_set_digest: image.root_set_digest,
+        blake3: blake3::hash(b"other complete prefix"),
+    };
+    let mut provisional = self::pages(&memory);
+    let error = wrong_image
+        .restore_pages(&mut output, &mut provisional, &memory, &mut |_, _| Ok(()))
+        .unwrap_err();
+    assert_eq!(error.to_string(), "checkpoint namespace image digest or trailing bytes");
+    assert!(!provisional.nodes.lock().unwrap().is_empty());
+    drop(provisional);
 
     let mut denied = self::pages(&memory);
     let error = image
