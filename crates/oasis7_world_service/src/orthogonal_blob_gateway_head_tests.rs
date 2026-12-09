@@ -1,5 +1,5 @@
 //! Frozen pre-gateway parser oracle: preserve global UTF8/Origin precedence.
-use super::*;
+use super::{header_framing::HEADER_LIMIT, *};
 use std::collections::HashMap;
 struct LegacyHead<'a> {
     method: &'a str,
@@ -100,7 +100,7 @@ fn legacy_parse_head<'a>(
         fields,
     })
 }
-fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
+fn assert_frozen_fields(actual: &HeadFields, expected: &LegacyHead<'_>) {
     use compact_fields::HeaderList;
 
     let length = expected.fields.get("content-length").copied();
@@ -182,16 +182,19 @@ fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
             .and_then(compact_fields::UploadToken::parse)
     );
 
-    for (field, key) in [
-        (actual.signed_request, "x-oasis7-signed-request"),
-        (actual.certificate, "x-oasis7-session-certificate"),
-    ] {
-        let original = expected.fields.get(key).copied();
-        assert_eq!(field, original, "{key}");
-        if let (Some(field), Some(original)) = (field, original) {
-            assert!(std::ptr::eq(field, original), "{key}");
-        }
-    }
+    assert_eq!(
+        actual.has_signed_request,
+        expected.fields.contains_key("x-oasis7-signed-request")
+    );
+}
+
+fn observe_authority(events: &mut [Option<Vec<u8>>; 2], event: AuthorityEvent) {
+    let (field, byte) = match event {
+        AuthorityEvent::Value(field, byte) => (field, Some(byte)),
+        AuthorityEvent::End(field) => (field, None),
+    };
+    let index = usize::from(field == AuthorityField::Certificate);
+    events[index].get_or_insert_with(Vec::new).extend(byte);
 }
 
 fn assert_split_head_matches(
@@ -207,8 +210,13 @@ fn assert_split_head_matches(
     wire.extend_from_slice(body);
     for split in splits {
         let mut scan = HeadScan::new(origins);
-        let (first, _) = scan.feed(&wire[..split]);
-        let (last, progress) = scan.feed(&wire[split..]);
+        let mut authorities = Default::default();
+        let (first, _) = scan.feed(&wire[..split], |_, _, event| {
+            observe_authority(&mut authorities, event);
+        });
+        let (last, progress) = scan.feed(&wire[split..], |_, _, event| {
+            observe_authority(&mut authorities, event);
+        });
         assert_eq!(first + last, head.len(), "split {split}");
         assert_eq!(&wire[first + last..], body);
         assert_eq!(
@@ -221,7 +229,7 @@ fn assert_split_head_matches(
             "split {split}"
         );
         let mut cors = String::new();
-        let actual = scan.finish(head, data, |origin| {
+        let actual = scan.finish(data, |origin| {
             if let Some(origin) = origin {
                 cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
             }
@@ -263,6 +271,16 @@ fn assert_split_head_matches(
             };
             assert_eq!(actual.route, route);
             assert_frozen_fields(&actual.fields, expected);
+            for (index, name) in ["x-oasis7-signed-request", "x-oasis7-session-certificate"]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(
+                    authorities[index].as_deref(),
+                    expected.fields.get(name).map(|value| value.as_bytes()),
+                    "{name}, split {split}"
+                );
+            }
         }
     }
 }
