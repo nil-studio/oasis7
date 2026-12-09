@@ -64,6 +64,16 @@ impl<'a> CognitionTickOriginalsV1<'a> {
     ) -> Result<(), ExecutionError> {
         transaction.validate_exact_transaction_identity(&self.operation)
     }
+
+    /// Current DATA for a follow-up read-only check. Writes, staged facts and
+    /// other intervening mutations require a fresh read.
+    pub fn validate_read_source<M: MerkleNodeReader>(
+        &self,
+        transaction: &ExecutionTransaction<'_, M>,
+        live: &ExecutionFence,
+    ) -> Result<(), ExecutionError> {
+        transaction.validate_read_source_guard(&self.operation, live)
+    }
 }
 
 pub fn read_cognition_tick_originals_v1<'a, M, R, E, C>(
