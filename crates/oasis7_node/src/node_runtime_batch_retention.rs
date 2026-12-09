@@ -10,6 +10,14 @@ pub(super) fn action_payload_bytes<'a>(
     })
 }
 
+// Exact original equality, not just an ID or a digest projection.
+pub(super) fn pending_action_remains(
+    action: &NodeConsensusAction,
+    completed: &[NodeConsensusAction],
+) -> bool {
+    !completed.contains(action)
+}
+
 pub(super) fn push_committed_action_batch(
     state: &(Mutex<Vec<NodeCommittedActionBatch>>, Condvar),
     batch: NodeCommittedActionBatch,

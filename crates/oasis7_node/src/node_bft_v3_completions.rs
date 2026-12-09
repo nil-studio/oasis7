@@ -43,13 +43,23 @@ pub(super) fn publish(
                 }
                 // An identical notification already retained is also delivery,
                 // even if the current limit would reject a new copy.
-                pending.retain(|action| !batch.actions.contains(action));
+                pending.retain(|action| {
+                    crate::node_runtime_batch_retention::pending_action_remains(
+                        action,
+                        &batch.actions,
+                    )
+                });
             }
             None => {
                 let batch = published
                     .last()
                     .expect("successful retention appends a batch");
-                pending.retain(|action| !batch.actions.contains(action));
+                pending.retain(|action| {
+                    crate::node_runtime_batch_retention::pending_action_remains(
+                        action,
+                        &batch.actions,
+                    )
+                });
             }
         }
         pending_bytes.store(
