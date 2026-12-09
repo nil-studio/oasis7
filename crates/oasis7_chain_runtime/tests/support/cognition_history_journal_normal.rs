@@ -316,31 +316,6 @@ pub(super) fn append_two_events(
     ));
     drop(aborted);
 
-    let guard = tx.guard();
-    let append = contribute_cognition_journal_append_v1(
-        CognitionJournalAppendRequestV1 {
-            records: &journal_records(&events),
-            parent_view: view,
-            parent_current: &parent_binding,
-            parent_index: &journal,
-            guard: &guard,
-            live: &fence,
-        },
-        &mut tx,
-        &mut read,
-        &mut write,
-        &mut originals,
-        &mut CognitionHistoryObjectSinkV1 {
-            objects,
-            io,
-            cancelled: || false,
-        },
-        &mut index_work(),
-    )
-    .unwrap()
-    .unwrap();
-    assert_eq!(append.rows().len(), 2);
-    assert_eq!(append.index().record_count(), 2);
     let open_candidate = |max_writes| {
         ExecutionTransaction::begin(
             ExecutionParent {
@@ -360,6 +335,145 @@ pub(super) fn append_two_events(
         )
         .unwrap()
     };
+    let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+    for (failure, expected, fact_count) in [
+        ("borrowed order", "Cognition Journal append order", 0),
+        (
+            "late generator",
+            "fixture refused late Journal generation",
+            1,
+        ),
+        ("foreign pool", "Cognition generated Journal source pool", 0),
+    ] {
+        let mut refused = open_candidate(2);
+        let guard = refused.guard();
+        let mut source = CognitionHistoryWriteContextV1::new(
+            memory,
+            CanonicalCborWorkV1 {
+                visits_remaining: 100000,
+                bytes_remaining: 16 << 20,
+                max_depth: 16,
+                max_map_keys: 64,
+                max_key_bytes: 4096,
+            },
+            2,
+            || false,
+        );
+        let mut sink = CognitionHistoryObjectSinkV1 {
+            objects,
+            io: &mut *io,
+            cancelled: || false,
+        };
+        let result = if failure == "borrowed order" {
+            let mut records = journal_records(&events);
+            records[1] = records[0];
+            contribute_cognition_journal_append_v1(
+                CognitionJournalAppendRequestV1 {
+                    records: &records,
+                    parent_view: view,
+                    parent_current: &parent_binding,
+                    parent_index: &journal,
+                    guard: &guard,
+                    live: &fence,
+                },
+                &mut refused,
+                &mut read,
+                &mut write,
+                &mut source,
+                &mut sink,
+                &mut index_work(),
+            )
+        } else {
+            contribute_generated_cognition_journal_append_v1(
+                CognitionGeneratedJournalAppendRequestV1 {
+                    count: events.len(),
+                    render: |offset: usize, ordinal| {
+                        assert_eq!(ordinal, offset as u64);
+                        if offset == 1 {
+                            assert_eq!(failure, "late generator");
+                            return Err(ValueTreeError::Invalid(expected).into());
+                        }
+                        let pool = if failure == "foreign pool" {
+                            &foreign
+                        } else {
+                            memory
+                        };
+                        Ok(pool
+                            .reserve(32 << 10, MemoryClass::Ordinary)
+                            .unwrap()
+                            .retain(events[offset].clone()))
+                    },
+                    parent_view: view,
+                    parent_current: &parent_binding,
+                    parent_index: &journal,
+                    guard: &guard,
+                    live: &fence,
+                },
+                &mut refused,
+                &mut read,
+                &mut write,
+                &mut source,
+                &mut sink,
+                &mut index_work(),
+            )
+        };
+        assert!(matches!(
+            result,
+            Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(error)))
+                if error == expected
+        ));
+        assert_eq!(refused.ordered_fact_count(), fact_count);
+        assert!(matches!(
+            refused.contribute::<(), ExecutionError>(|_| panic!("refused Journal accepted work")),
+            Err(ExecutionError::Aborted)
+        ));
+        assert_eq!(journal.record_count(), 0);
+        assert_eq!(parent.frontier().body_bytes(), 0);
+    }
+
+    let mut rendered = 0;
+    let mut first_use = 0;
+    let guard = tx.guard();
+    let append = contribute_generated_cognition_journal_append_v1(
+        CognitionGeneratedJournalAppendRequestV1 {
+            count: events.len(),
+            render: |offset: usize, ordinal| {
+                assert_eq!(offset, rendered);
+                assert_eq!(ordinal, offset as u64);
+                rendered += 1;
+                const PAID_ROW: usize = 2 << 20;
+                if offset == 0 {
+                    first_use = memory.used();
+                } else {
+                    assert!(memory.used() < first_use + PAID_ROW);
+                }
+                Ok(memory
+                    .reserve(PAID_ROW, MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(events[offset].clone()))
+            },
+            parent_view: view,
+            parent_current: &parent_binding,
+            parent_index: &journal,
+            guard: &guard,
+            live: &fence,
+        },
+        &mut tx,
+        &mut read,
+        &mut write,
+        &mut originals,
+        &mut CognitionHistoryObjectSinkV1 {
+            objects,
+            io,
+            cancelled: || false,
+        },
+        &mut index_work(),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(rendered, 2);
+    assert_eq!(append.rows().len(), 2);
+    assert_eq!(append.index().record_count(), 2);
     let mut twin = open_candidate(2);
     let twin_guard = twin.guard();
     let mut frontier_source = CognitionJournalFrontierReadV2 {
