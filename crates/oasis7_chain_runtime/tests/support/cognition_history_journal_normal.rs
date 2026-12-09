@@ -3,15 +3,16 @@
 use super::signed::{core_budget, facts, put};
 use super::*;
 use oasis7_chain_runtime::incremental_cognition_history_store::{
-    CognitionJournalFrontierReadV2, CognitionJournalFrontierRequestV2,
-    CognitionJournalFrontierWorkV2, contribute_cognition_journal_current_head_v2,
-    prepare_cognition_expiry_journal_frontier_v2, prepare_cognition_journal_frontier_v2,
+    CognitionExpiryHistorySealV2, CognitionJournalFrontierReadV2,
+    CognitionJournalFrontierRequestV2, CognitionJournalFrontierWorkV2,
+    contribute_cognition_journal_current_head_v2, prepare_cognition_expiry_journal_frontier_v2,
+    prepare_cognition_journal_frontier_v2, seal_cognition_expiry_history_result_v2,
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal,
     incremental_execution::{
         ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionParent,
-        ExecutionTransaction, TransactionLimits, TransitionVerifier,
+        ExecutionTransaction, SealWithFinalFactError, TransactionLimits, TransitionVerifier,
     },
     incremental_history::{CommitBodyV1, HeaderPreparation, HistoryPrefixV1},
     incremental_material::{FactReadContextV1, FactRequestV1, verify_fact_occurrence_v1},
@@ -508,7 +509,11 @@ pub(super) fn append_two_events(
     // The expiry-only witness uses this same real signed predecessor and
     // physical original store. A linked, locally valid non-expiry second row
     // cannot establish unchanged lifecycle for a mixed suffix.
-    for second_kind in ["ContinuationExpired", "TurnStarted"] {
+    for (second_kind, stale_current) in [
+        ("ContinuationExpired", false),
+        ("TurnStarted", false),
+        ("ContinuationExpired", true),
+    ] {
         let first_expiry = super::lifecycle_physical::event("ContinuationExpired", 1, 0, "", keys);
         let second_expiry = super::lifecycle_physical::event(
             second_kind,
@@ -582,6 +587,106 @@ pub(super) fn append_two_events(
                 derived.unchanged_lifecycle(&twin),
                 Err(ExecutionError::StaleGuard)
             ));
+            let current = contribute_cognition_journal_current_head_v2(
+                derived.frontier(),
+                &mut WorldFieldOverlayContextV1 {
+                    transaction: &mut caught,
+                    values: ValueReadContext {
+                        source: &values,
+                        memory,
+                        class: MemoryClass::Ordinary,
+                        io: &mut *read.values.io,
+                    },
+                    key_work: &mut *read.key_work,
+                    semantic_bytes: 4096,
+                    record_bytes: 8192,
+                    take_state_error: || state.take_read_error().map(state_error),
+                    cancelled: || false,
+                },
+                &mut write,
+                &guard,
+                &fence,
+            )
+            .unwrap();
+            if stale_current {
+                caught
+                    .append_fact(ExecutionFactRefV1 {
+                        kind: ExecutionFactKindV1::Event,
+                        id: [84; 32],
+                    })
+                    .unwrap();
+            }
+            let guard = caught.guard();
+            let sealed = seal_cognition_expiry_history_result_v2(
+                CognitionExpiryHistorySealV2 {
+                    view,
+                    frontier: &derived,
+                    current: &current,
+                    guard: &guard,
+                    live: &fence,
+                    next_tick: source.roots.simulation_tick + 1,
+                },
+                caught,
+                store,
+                &mut *frontier_source.io,
+                &mut hash_work(),
+                || false,
+            );
+            if stale_current {
+                assert!(matches!(
+                    sealed,
+                    Err(SealWithFinalFactError::Execution(
+                        ExecutionError::StaleGuard
+                    ))
+                ));
+                continue;
+            }
+            let sealed = sealed.unwrap();
+            let result = sealed.record.facts.last().unwrap();
+            assert_eq!(result.kind, ExecutionFactKindV1::Result);
+            assert_eq!(sealed.record.facts.len(), 3);
+            assert_eq!(
+                sealed.record.facts[1].id,
+                append.rows()[1].location.original
+            );
+            let original = objects
+                .read_object_owned(
+                    &result.id,
+                    COGNITION_HISTORY_VIEW_V2_BYTES,
+                    &mut *frontier_source.io,
+                )
+                .unwrap();
+            let begin = COGNITION_HISTORY_VIEW_V2_MAGIC.len();
+            let end = begin + COGNITION_HISTORY_VIEW_BYTES;
+            assert_eq!(&original[..begin], COGNITION_HISTORY_VIEW_V2_MAGIC);
+            let manifest = CognitionHistoryViewV1::from_canonical_bytes(
+                &original[begin..end],
+                memory,
+                MemoryClass::Ordinary,
+                || false,
+            )
+            .unwrap();
+            assert_eq!(manifest.roots, sealed.record.after.digest().unwrap());
+            assert_eq!(manifest.previous_view, Some(view.occurrence().location()));
+            assert_eq!(manifest.revision, view.manifest().revision + 1);
+            assert_eq!(&manifest.heads[0], current.head());
+            assert_eq!(&manifest.heads[1..], &view.manifest().heads[1..]);
+            assert_eq!(&manifest.indexes[0].root, append.index().root());
+            assert_eq!(&manifest.indexes[1..], &view.manifest().indexes[1..]);
+            assert_eq!(original[end], 1);
+            let id: [u8; 32] = original[end + 1..end + 33].try_into().unwrap();
+            let cache =
+                recover_cognition_head_cache_v1(id, &mut read.values, &mut hash_work(), || false)
+                    .unwrap();
+            assert_eq!(
+                cache.state().body_bytes(),
+                derived.frontier().state().body_bytes()
+            );
+            let mut expected = view.derived().unwrap().clone();
+            expected.caches[0] = Some(id);
+            let expected =
+                cognition_history_view_v2_bytes(&manifest, &expected, memory, || false).unwrap();
+            assert_eq!(original.as_slice(), expected.as_slice());
         } else {
             assert!(matches!(
                 derived,
