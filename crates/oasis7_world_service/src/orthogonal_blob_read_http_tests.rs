@@ -267,3 +267,7 @@ mod late;
 
 #[path = "orthogonal_blob_read_transport_tests.rs"]
 mod transport;
+
+#[cfg(target_os = "linux")]
+#[path = "orthogonal_blob_tls13_input_tests.rs"]
+mod tls13_input_tests;

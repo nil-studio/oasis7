@@ -32,6 +32,14 @@ mod header_framing;
 mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
+#[cfg(target_os = "linux")]
+// dark: #8602, attach funded record input to the native TLS carrier.
+#[allow(
+    dead_code,
+    reason = "bounded TLS record input precedes listener wiring"
+)]
+#[path = "orthogonal_blob_tls13_input.rs"]
+pub(crate) mod tls13_input;
 pub(crate) use head_fields::NativeContentType;
 use head_fields::{AuthorityEvent, AuthorityField, HeadFields};
 use head_hex::HexPayload;
