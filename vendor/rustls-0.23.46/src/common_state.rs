@@ -1,5 +1,6 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use pki_types::CertificateDer;
 
@@ -12,6 +13,7 @@ use crate::log::{debug, error, warn};
 use crate::msgs::alert::AlertMessagePayload;
 use crate::msgs::base::Payload;
 use crate::msgs::codec::Codec;
+use crate::msgs::deframer::buffers::Locator;
 use crate::msgs::enums::{AlertLevel, KeyUpdateRequest};
 use crate::msgs::fragmenter::MessageFragmenter;
 use crate::msgs::handshake::{CertificateChain, HandshakeMessagePayload, ProtocolName};
@@ -199,6 +201,7 @@ impl CommonState {
         mut state: Box<dyn State<Data>>,
         data: &mut Data,
         sendable_plaintext: Option<&mut ChunkVecBuffer>,
+        borrowed_plaintext: Option<&mut BorrowedPlaintext>,
     ) -> Result<Box<dyn State<Data>>, Error> {
         // For TLS1.2, outside of the handshake, send rejection alerts for
         // renegotiation requests.  These can occur any time.
@@ -219,6 +222,7 @@ impl CommonState {
             common: self,
             data,
             sendable_plaintext,
+            borrowed_plaintext,
         };
         match state.handle(&mut cx, msg) {
             Ok(next) => {
@@ -668,6 +672,46 @@ impl CommonState {
         Ok(self.write_fragments(outgoing_tls, [].into_iter()))
     }
 
+    pub(crate) fn write_close_notify(
+        &mut self,
+        outgoing_tls: &mut [u8],
+    ) -> Result<usize, EncryptError> {
+        if self.sent_fatal_alert {
+            self.check_required_size(outgoing_tls, [].into_iter())?;
+            return Ok(self.write_fragments(outgoing_tls, [].into_iter()));
+        }
+        if self.record_layer.next_pre_encrypt_action() == PreEncryptAction::Refuse {
+            return Err(EncryptError::EncryptExhausted);
+        }
+
+        let payload = [AlertLevel::Warning.into(), AlertDescription::CloseNotify.into()];
+        let alert = OutboundPlainMessage {
+            typ: ContentType::Alert,
+            version: ProtocolVersion::TLSv1_2,
+            payload: payload.as_slice().into(),
+        };
+        // Keep the original queue ordering. An already encrypted KeyUpdate
+        // follows older queued records and precedes the alert under the new key.
+        let key_update_bytes = self.queued_key_update_message.as_ref().map_or(0, Vec::len);
+        let required_size = self
+            .sendable_tls
+            .len()
+            .saturating_add(key_update_bytes)
+            .saturating_add(alert.encoded_len(&self.record_layer));
+        if outgoing_tls.len() < required_size {
+            return Err(InsufficientSizeError { required_size }.into());
+        }
+        let mut written = self.write_fragments(outgoing_tls, [].into_iter());
+        if let Some(key_update) = self.queued_key_update_message.take() {
+            outgoing_tls[written..written + key_update_bytes].copy_from_slice(&key_update);
+            written += key_update_bytes;
+        }
+        written += self.record_layer.encrypt_outgoing_to(alert, &mut outgoing_tls[written..]);
+        self.sent_fatal_alert = true;
+        self.has_sent_close_notify = true;
+        Ok(written)
+    }
+
     fn send_warning_alert_no_log(&mut self, desc: AlertDescription) {
         let m = Message::build_alert(AlertLevel::Warning, desc);
         self.send_msg(m, self.record_layer.is_encrypting());
@@ -709,14 +753,9 @@ impl CommonState {
         }
 
         for m in fragments {
-            let em = self
+            written += self
                 .record_layer
-                .encrypt_outgoing(m)
-                .encode();
-
-            let len = em.len();
-            outgoing_tls[written..written + len].copy_from_slice(&em);
-            written += len;
+                .encrypt_outgoing_to(m, &mut outgoing_tls[written..]);
         }
 
         written
@@ -955,6 +994,26 @@ pub(crate) struct Context<'a, Data> {
     /// Buffered plaintext. This is `Some` if any plaintext was written during handshake and `None`
     /// otherwise.
     pub(crate) sendable_plaintext: Option<&'a mut ChunkVecBuffer>,
+    pub(crate) borrowed_plaintext: Option<&'a mut BorrowedPlaintext>,
+}
+
+impl<Data> Context<'_, Data> {
+    pub(crate) fn receive_tls13_server_plaintext(&mut self, bytes: Payload<'_>) {
+        match (self.borrowed_plaintext.as_deref_mut(), bytes) {
+            (Some(plaintext), Payload::Borrowed(bytes)) if plaintext.input.fully_contains(bytes) => {
+                self.common.temper_counters.received_app_data();
+                if !bytes.is_empty() {
+                    plaintext.record = Some(plaintext.input.locate(bytes));
+                }
+            }
+            (_, bytes) => self.common.take_received_plaintext(bytes),
+        }
+    }
+}
+
+pub(crate) struct BorrowedPlaintext {
+    pub(crate) input: Locator,
+    pub(crate) record: Option<Range<usize>>,
 }
 
 /// Side of the connection.

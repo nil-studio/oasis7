@@ -250,3 +250,36 @@ fn refused_cancelled_and_one_short_release_never_publish_claim_or_actor() {
     assert_eq!(exercise(Some(paid - 1), false), (false, 0));
     assert_eq!(exercise(None, true), (false, paid));
 }
+
+#[test]
+fn accepted_release_lends_organization_the_written_key() {
+    use oasis7_world_state::world_rules::OrganizationActivityStage;
+    let mut source = fixture(ALIAS);
+    source.submit_action(release(OWNER, ALIAS));
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let position = frame.organization.input_position();
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let event = frame
+                .contribute_claim_release(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            let loan = frame
+                .organization_release_loan(event.value(), position)
+                .unwrap()
+                .unwrap();
+            let OrganizationActivityStage::AgentClaim {
+                key,
+                row: Some(row),
+            } = loan.stage()
+            else {
+                panic!("accepted raw claim");
+            };
+            assert_eq!(key, TARGET);
+            assert_eq!(row.target_agent_id, TARGET);
+            assert!(row.release_requested_at_epoch.is_some());
+        },
+    );
+}

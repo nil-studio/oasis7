@@ -821,6 +821,109 @@ class SelectionPart5(unittest.TestCase):
         )
 
 
+    def test_scoped_h2_bootstrap_requires_pristine_bytes_and_trusted_execution(self):
+        directory = 'vendor/h2-0.4.15'
+        vendor_source = f'{directory}/src/lib.rs'
+        consumer = 'crates/oasis7_world_service/Cargo.toml'
+        preparer_path = 'scripts/ci-prepare-linux-gateway-h2-fixtures.py'
+        preparer = '# trusted stage helper\n'
+        registry = 'registry+https://github.com/rust-lang/crates.io-index'
+        archive = 'a' * 64
+        archived = {
+            'Cargo.toml': '[package]\nname="h2"\nversion="0.4.15"\nedition="2021"\n',
+            'Cargo.lock': 'version = 4\n',
+            '.gitignore': 'target\nCargo.lock\nh2spec\n',
+            'src/lib.rs': '#[cfg(test)]\nmod tests { #[test] fn original() {} }\n',
+            'LICENSE': 'original license\n',
+        }
+        pin = {
+            'crate': 'h2', 'version': '0.4.15', 'crate_archive_sha256': archive,
+            'upstream_git_revision': 'e' * 40, 'fixture_archive_sha256': 'f' * 64,
+            'files_sha256': {name: hashlib.sha256(contents.encode()).hexdigest()
+                             for name, contents in archived.items()},
+        }
+        raw_pin = json.dumps(pin)
+        for name, raw in {
+            '_SCOPED_H2_FIXTURES_SHA256': preparer,
+            '_SCOPED_H2_PIN_SHA256': raw_pin,
+            '_SCOPED_RUSTLS_WORKSPACE_PROFILES_SHA256': '{}',
+        }.items():
+            pinned = patch.object(selector, name, hashlib.sha256(raw.encode()).hexdigest())
+            pinned.start()
+            self.addCleanup(pinned.stop)
+        self.write('scripts/ci-h2-0.4.15-originals.json', raw_pin)
+        self.write(preparer_path, preparer)
+        driver = (HERE / 'ci-tests.sh').read_text()
+        self.write('scripts/ci-tests.sh', driver)
+        Path('scripts/ci-tests.sh').chmod(0o755)
+        policy = self.commit()
+
+        root_manifest = (
+            '[workspace]\nmembers=["crates/*"]\nexclude=["vendor/h2-0.4.15"]\n'
+            '[workspace.dependencies]\ncore={path="crates/core"}\n'
+        )
+        self.write('Cargo.toml', root_manifest)
+        consumer_manifest = (
+            '[package]\nname="oasis7_world_service"\nversion="0.1.0"\n'
+            '[target.\'cfg(target_os = "linux")\'.dependencies]\n'
+            'bounded_h2 = { package="h2", path="../../vendor/h2-0.4.15", default-features=false }\n'
+        )
+        self.write(consumer, consumer_manifest)
+        self.write('crates/oasis7_world_service/src/lib.rs', '')
+        lock = (
+            'version = 4\n\n[[package]]\nname="h2"\nversion="0.4.15"\n'
+            f'\n[[package]]\nname="h2"\nversion="0.4.15"\nsource="{registry}"\nchecksum="{archive}"\n'
+        )
+        self.write('Cargo.lock', lock)
+        for name, contents in archived.items():
+            self.write(f'{directory}/{name}', contents)
+        self.git('add', '-f', f'{directory}/Cargo.lock')
+        self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+            'crate': 'h2', 'version': '0.4.15', 'crate_archive_sha256': archive,
+            'source': registry, 'upstream_git_revision': pin['upstream_git_revision'],
+            'unchanged_files_sha256': pin['files_sha256'],
+        }))
+        good = self.commit()
+
+        def bootstrap(head):
+            return selector.patched_vendor_bootstrap_sources(
+                policy, head, [vendor_source], policy_ref=policy)
+
+        self.assertEqual(bootstrap(good), {vendor_source})
+        self.assertEqual(selector.cargo_graph(good, policy_ref=policy)[1]['h2'], {'oasis7_world_service'})
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        plan = selector.select(config, policy, good, profile='pr-fast')
+        self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
+
+        for target, replacement, expected in (
+            (vendor_source, 'pub fn changed() {}', 'differs from the trusted pin'),
+            (f'{directory}/.gitignore', 'target\n/Cargo.lock\nh2spec\n', 'differs from the trusted pin'),
+            (f'{directory}/Cargo.lock', 'version = 3\n', 'differs from the trusted pin'),
+            (f'{directory}/.cargo/config.toml', '[build]\nrustflags=["--cfg", "private"]', 'exact pristine archive'),
+            (preparer_path, '# changed fixture helper\n', 'trusted baseline driver'),
+            ('scripts/ci-tests.sh', driver.replace('cargo build --locked --release --manifest-path ./vendor/h2',
+                                                    'echo ignored --manifest-path ./vendor/h2'),
+             'trusted baseline driver'),
+            ('Cargo.toml', root_manifest + '[patch.crates-io]\nh2={path="vendor/h2-0.4.15"}\n',
+             'cannot be a root Cargo patch'),
+            (consumer, consumer_manifest.replace('target_os = "linux"', 'target_os = "windows"'),
+             'sole Linux WorldService'),
+            ('crates/other/Cargo.toml', '[package]\nname="other"\nversion="0.1.0"\n'
+                                       '[dependencies]\ncopy={package="h2",path="../../vendor/h2-0.4.15"}\n',
+             'sole Linux WorldService'),
+            ('Cargo.lock', lock[:lock.rindex('[[package]]')], 'preserve the exact registry source'),
+        ):
+            with self.subTest(path=target):
+                self.git('reset', '--hard', good)
+                self.write(target, replacement)
+                with self.assertRaisesRegex(selector.ScopedVendorTopologyError, expected):
+                    bootstrap(self.commit())
+
+        self.git('reset', '--hard', good)
+        self.write(vendor_source, 'pub fn later_patch() {}')
+        with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'differs from the trusted pin'):
+            selector.cargo_graph(self.commit(), policy_ref=policy)
+
     def test_scoped_rustls_bootstrap_requires_trusted_upstream_and_linux_driver(self):
         directory = 'vendor/rustls-0.23.46'
         pin_path = 'scripts/ci-rustls-0.23.46-originals.json'

@@ -28,7 +28,7 @@ pub(super) enum MovementRulePhase {
 }
 
 impl MovementRulePhase {
-    fn includes(self, module_id: &str) -> bool {
+    pub(super) fn includes(self, module_id: &str) -> bool {
         let pricing = matches!(
             module_id,
             "m1.rule.move" | "m1.mobility.basic" | "m1.power.storage"

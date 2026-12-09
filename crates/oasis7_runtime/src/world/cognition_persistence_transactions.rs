@@ -1,3 +1,4 @@
+use super::super::cognition_lifecycle_event::LifecycleDetails;
 use super::super::cognition_persistence_validation::{
     append_cognition_event, cognition_validation,
 };
@@ -82,23 +83,15 @@ impl World {
         let mut next = self.cognition.clone();
         next["continuations"] = serde_json::to_value(continuations).map_err(WorldError::from)?;
         next["scheduler_state"] = scheduler.snapshot_json();
-        let mut details = json!({
-            "continuation_id": continuation.continuation_id,
-            "wake_id": continuation.wake_id,
-            "world_id": continuation.world_id,
-            "agent_id": continuation.agent_id,
-            "agent_session_id": continuation.agent_session_id,
-            "agent_turn_id": continuation.agent_turn_id,
-            "decision_request_id": continuation.decision_request_id,
-            "status": continuation.status,
-            "continuation_status_digest": continuation.continuation_status_digest,
-            "scheduler_policy_digest": scheduler.policy_config_digest(),
-            "cursor_seq": scheduler.cursor_seq(),
-        });
-        if let Some(wake) = deactivated_wake {
-            details["scheduler_action"] = json!("deactivated");
-            details["wake"] = serde_json::to_value(wake).map_err(WorldError::from)?;
-        }
+        let details = serde_json::to_value(LifecycleDetails {
+            continuation,
+            status: continuation.status,
+            status_digest: continuation.continuation_status_digest.as_deref(),
+            scheduler_policy_digest: &scheduler.policy_config_digest(),
+            cursor_seq: scheduler.cursor_seq(),
+            wake: deactivated_wake,
+        })
+        .map_err(WorldError::from)?;
         append_cognition_event(&mut next, kind, details)?;
         self.cognition = next;
         Ok(())

@@ -114,7 +114,7 @@ where
         candidate_fee
             .merge(&mut extra)
             .map_err(|error| latch(&failure, StageError::Invalid(error)))?;
-        let context = world.prepare_event_tick_context(&mut charge)?;
+        let context = world.prepare_event_tick_context(world.state.time, &mut charge)?;
         let candidate = world.build_tick_consensus_record_from_event_refs(
             crate::world::tick_consensus::EventTickBlockInputs {
                 tick,

@@ -2,6 +2,9 @@
 //! Only the link map is cold here; this does not qualify the other Hot fields.
 use super::*;
 use crate::commitment_envelope::AuthorizationRootCommitmentView;
+use crate::session_delegation::{
+    SessionAuthorityPrefix, SessionRegistryCommitment, prepare_registry_commitment,
+};
 use serde::ser::{Error as _, Impossible, SerializeMap, SerializeStruct};
 use std::collections::BTreeMap;
 #[path = "effects_authorization_mixed.rs"]
@@ -38,6 +41,7 @@ where
                 command: None,
                 mixed: None,
             },
+            None,
             max_link_bytes,
             output,
         )
@@ -94,6 +98,7 @@ where
             command: Some(overlay),
             mixed: None,
         },
+        None,
         maximum,
     )
 }
@@ -121,15 +126,56 @@ where
             command: None,
             mixed: None,
         },
+        None,
         maximum,
     )
 }
-fn indexed_authorization_root<R, C>(
+
+/// Borrow the authenticated Stage S1 prefix alongside actual command and
+/// receipt updates on the same indexed Effects transaction.
+pub struct StageS1AuthorizationOverlay<'a> {
+    pub session_prefix: &'a SessionAuthorityPrefix<'a, 'a>,
+    pub commands: Option<&'a MixedCommandAuthorizationOverlay<'a>>,
+    pub closures: &'a [&'a ReceiptClosure],
+}
+
+/// Commit the sparse session projection through the existing authorization
+/// stream. Ready installation remains with the transaction owner.
+// dark: #8600
+pub fn indexed_stage_s1_authorization_root<'a, R, C>(
     tx: &ExecutionTransaction<'_, R>,
     source: &R,
     ctx: &mut ControlPageContext<'_, C>,
-    view: &AuthorizationRootCommitmentView<'_>,
+    view: &AuthorizationRootCommitmentView<'a>,
+    overlay: &StageS1AuthorizationOverlay<'a>,
+    maximum: usize,
+) -> Result<[u8; 32]>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    indexed_authorization_root(
+        tx,
+        source,
+        ctx,
+        view,
+        AuthorizationPatches {
+            closures: overlay.closures,
+            command: None,
+            mixed: overlay.commands,
+        },
+        Some(overlay.session_prefix),
+        maximum,
+    )
+}
+
+fn indexed_authorization_root<'a, R, C>(
+    tx: &ExecutionTransaction<'_, R>,
+    source: &R,
+    ctx: &mut ControlPageContext<'_, C>,
+    view: &AuthorizationRootCommitmentView<'a>,
     patches: AuthorizationPatches<'_>,
+    session_prefix: Option<&SessionAuthorityPrefix<'a, 'a>>,
     maximum: usize,
 ) -> Result<[u8; 32]>
 where
@@ -159,6 +205,15 @@ where
         }
         let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
         let result = (|| {
+            let sessions = match session_prefix {
+                Some(prefix) => prepare_registry_commitment(
+                    &view.revocation.session_delegations,
+                    prefix,
+                    maximum,
+                    ctx,
+                )?,
+                None => None,
+            };
             if let Some(mixed) = mixed {
                 mixed::prepare(ctx, view, mixed, closures)?;
             }
@@ -202,7 +257,14 @@ where
             let mut order = prefix.order(OrderKind::Links);
             let cache_on_entry = order.cache.is_some();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                stream(&mut order, view, patches, maximum, &mut hash)
+                stream(
+                    &mut order,
+                    view,
+                    patches,
+                    sessions.as_ref(),
+                    maximum,
+                    &mut hash,
+                )
             }));
             if !cache_on_entry {
                 drop(order.cache.take());
@@ -234,6 +296,7 @@ fn stream<M, R, C>(
     order: &mut FrozenOrder<'_, '_, '_, '_, M, R, C>,
     view: &AuthorizationRootCommitmentView<'_>,
     patches: AuthorizationPatches<'_>,
+    sessions: Option<&SessionRegistryCommitment<'_>>,
     max_link_bytes: usize,
     output: &mut impl Write,
 ) -> Result<()>
@@ -332,7 +395,7 @@ where
     field(
         order.prefix.ctx,
         "revocation",
-        &WithoutResults(revocation),
+        &WithoutResults(revocation, sessions),
         output,
     )?;
     field(
@@ -456,7 +519,10 @@ fn map_header<C: FnMut() -> bool>(
 // Keep the actual derived serializer (including all optional-field rules).
 // The sole supported projection is omission of its outcome-only field; a
 // future non-struct representation or inconsistent field count fails closed.
-struct WithoutResults<'a>(&'a crate::capability_authorization::CapabilityRevocationState);
+struct WithoutResults<'a>(
+    &'a crate::capability_authorization::CapabilityRevocationState,
+    Option<&'a SessionRegistryCommitment<'a>>,
+);
 impl Serialize for WithoutResults<'_> {
     fn serialize<S: serde::Serializer>(
         &self,
@@ -464,13 +530,21 @@ impl Serialize for WithoutResults<'_> {
     ) -> std::result::Result<S::Ok, S::Error> {
         self.0.serialize(StripSerializer {
             inner: serializer,
-            projection: Projection::Results(!self.0.world_service_results.is_empty()),
+            projection: Projection::Revocation {
+                results: !self.0.world_service_results.is_empty(),
+                sessions: self.1,
+                retained_sessions: !self.0.session_delegations.is_empty(),
+            },
         })
     }
 }
 #[derive(Clone, Copy)]
 enum Projection<'a> {
-    Results(bool),
+    Revocation {
+        results: bool,
+        sessions: Option<&'a SessionRegistryCommitment<'a>>,
+        retained_sessions: bool,
+    },
     Receipt(&'a ReceiptClosure),
 }
 /// Prepared receipt fields only; all other audit fields remain borrowed.
@@ -498,12 +572,22 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<'_, S> {
         value: &T,
     ) -> std::result::Result<(), Self::Error> {
         match self.projection {
-            Projection::Results(present) if key == "world_service_results" => {
-                if !present || self.seen != 0 {
+            Projection::Revocation { results, .. } if key == "world_service_results" => {
+                if !results || self.seen & 1 != 0 {
                     return Err(S::Error::custom("result projection shape"));
                 }
-                self.seen = 1;
+                self.seen |= 1;
                 return Ok(());
+            }
+            Projection::Revocation {
+                sessions: Some(sessions),
+                retained_sessions,
+                ..
+            } if key == "session_delegations" => {
+                if !retained_sessions {
+                    return Err(S::Error::custom("session projection shape"));
+                }
+                return self.session_field(sessions);
             }
             Projection::Receipt(closure) if key == "committed_effect_receipt_id" => {
                 if self.seen & 1 != 0 {
@@ -536,20 +620,65 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<'_, S> {
         self.inner.serialize_field(key, value)
     }
     fn skip_field(&mut self, key: &'static str) -> std::result::Result<(), Self::Error> {
-        if matches!(self.projection, Projection::Results(_)) && key == "world_service_results" {
-            return Ok(());
+        if let Projection::Revocation {
+            sessions,
+            retained_sessions,
+            ..
+        } = self.projection
+        {
+            if key == "world_service_results" {
+                return Ok(());
+            }
+            if key == "session_delegations"
+                && let Some(sessions) = sessions
+            {
+                if retained_sessions {
+                    return Err(S::Error::custom("session projection shape"));
+                }
+                return self.session_field(sessions);
+            }
         }
         self.inner.skip_field(key)
     }
-    fn end(self) -> std::result::Result<Self::Ok, Self::Error> {
+    fn end(mut self) -> std::result::Result<Self::Ok, Self::Error> {
         let expected = match self.projection {
-            Projection::Results(present) => u8::from(present),
+            Projection::Revocation {
+                results,
+                sessions,
+                retained_sessions,
+            } => {
+                // Serde implementations may omit a skipped struct field without
+                // a callback. Canonical map ordering remains the codec's job.
+                if !retained_sessions
+                    && self.seen & 2 == 0
+                    && let Some(sessions) = sessions
+                {
+                    self.session_field(sessions)?;
+                }
+                u8::from(results) | if sessions.is_some() { 2 } else { 0 }
+            }
             Projection::Receipt(_) => 3,
         };
         if self.remaining != 0 || self.seen != expected {
             return Err(S::Error::custom("projection field count"));
         }
         self.inner.end()
+    }
+}
+impl<S: SerializeStruct> StripStruct<'_, S> {
+    fn session_field(
+        &mut self,
+        sessions: &SessionRegistryCommitment<'_>,
+    ) -> std::result::Result<(), S::Error> {
+        if self.seen & 2 != 0 {
+            return Err(S::Error::custom("session projection shape"));
+        }
+        self.seen |= 2;
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| S::Error::custom("projection field count"))?;
+        self.inner.serialize_field("session_delegations", sessions)
     }
 }
 impl<'a, S: serde::Serializer> serde::Serializer for StripSerializer<'a, S> {
@@ -567,11 +696,20 @@ impl<'a, S: serde::Serializer> serde::Serializer for StripSerializer<'a, S> {
         name: &'static str,
         len: usize,
     ) -> std::result::Result<Self::SerializeStruct, Self::Error> {
+        let (removed, added) = match self.projection {
+            Projection::Revocation {
+                results,
+                sessions,
+                retained_sessions,
+            } => (
+                usize::from(results),
+                usize::from(sessions.is_some() && !retained_sessions),
+            ),
+            Projection::Receipt(_) => (0, 0),
+        };
         let remaining = len
-            .checked_sub(match self.projection {
-                Projection::Results(present) => usize::from(present),
-                Projection::Receipt(_) => 0,
-            })
+            .checked_sub(removed)
+            .and_then(|len| len.checked_add(added))
             .ok_or_else(|| S::Error::custom("projection field count"))?;
         Ok(StripStruct {
             inner: self.inner.serialize_struct(name, remaining)?,

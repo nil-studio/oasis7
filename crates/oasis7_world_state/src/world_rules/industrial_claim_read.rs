@@ -168,6 +168,20 @@ impl<'a> ClaimAcquisitionRead<'a> {
         })
     }
 
+    /// Raw ordinary replay requires a delivered proof, independently of the
+    /// action-level classification that recognizes any manufacturing order.
+    pub fn delivered(self, target: &str, meter: &mut ClaimAcquisitionMeter<'_>) -> Result<bool> {
+        let orders = self
+            .state
+            .world_rules
+            .as_ref()
+            .map(|rules| &rules.agent_orders);
+        any_latest(orders, self.staged.orders, &mut meter.0, |order, meter| {
+            meter.charge(1, target.len().saturating_add(order.target_agent_id.len()))?;
+            Ok(order.target_agent_id == target && order.delivered_at.is_some())
+        })
+    }
+
     pub fn owned_claim_count(
         self,
         owner: &str,

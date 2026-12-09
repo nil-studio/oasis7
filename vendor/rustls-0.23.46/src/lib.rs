@@ -539,6 +539,7 @@ pub mod unbuffered {
         InsufficientSizeError, ReadEarlyData, ReadTraffic, TransmitTlsData, UnbufferedStatus,
         WriteTraffic,
     };
+    pub use crate::msgs::deframer::{TLS_RECORD_HEADER_BYTES, record_wire_len};
 }
 
 // The public interface is:
