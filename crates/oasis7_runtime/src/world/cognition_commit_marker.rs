@@ -212,14 +212,14 @@ fn validate_digests<D: MarkerDigest>(
         && marker.feedback_id.as_str() == &*feedback)
 }
 
-#[allow(dead_code)] // dark: #8600, the signed committed-evidence reader consumes this verdict.
-mod paid {
+#[allow(dead_code)] // dark: #8600, consumed by the scoped retained receipt reader.
+pub(super) mod paid {
     use super::*;
     use oasis7_proto::memory_budget::ReservedValue;
     use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 
     #[derive(Debug)]
-    pub(super) enum Failure {
+    pub(in crate::world) enum Failure {
         Native(&'static str),
         Control(ControlPageError),
     }
@@ -255,7 +255,7 @@ mod paid {
         }
     }
 
-    pub(super) fn validate_paid_marker<C: FnMut() -> bool>(
+    pub(in crate::world) fn validate_paid_marker<C: FnMut() -> bool>(
         marker: &WorldCommitRecordV1,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), Failure> {

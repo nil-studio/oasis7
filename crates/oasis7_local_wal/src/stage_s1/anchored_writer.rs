@@ -41,6 +41,39 @@ pub struct AnchorRecoveryWork {
     pub frames: u64,
     pub bytes: u64,
 }
+
+/// Durable values observed from one live writer under its actual fence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QualifiedIntentTip {
+    world: [u8; 16],
+    tick: u64,
+    ledger: [u8; 32],
+    committed_epoch: u64,
+    fence_epoch: Option<u64>,
+}
+
+impl QualifiedIntentTip {
+    pub fn world(&self) -> [u8; 16] {
+        self.world
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub fn ledger(&self) -> [u8; 32] {
+        self.ledger
+    }
+
+    pub fn committed_epoch(&self) -> u64 {
+        self.committed_epoch
+    }
+
+    pub fn fence_epoch(&self) -> Option<u64> {
+        self.fence_epoch
+    }
+}
+
 pub struct AnchoredWriter {
     pub(super) directory: PathBuf,
     pub(super) scope: WalScope,
@@ -353,8 +386,40 @@ impl AnchoredWriter {
     pub fn qualify_intent_endpoint(
         &mut self,
         fence: WalFence<'_>,
-        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+        work: impl FnMut(u64, u64) -> io::Result<()>,
     ) -> io::Result<([u8; 16], u64)> {
+        self.inspect_intent_endpoint(fence, work, |writer, _| {
+            (writer.scope.wire, writer.guard.tick)
+        })
+    }
+
+    /// Qualify the exact parent ledger and active fence before constructing
+    /// original WAL data. Appending still needs a fresh durable fence check.
+    // dark: #8601
+    pub fn qualify_intent_tip(
+        &mut self,
+        fence: WalFence<'_>,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<QualifiedIntentTip> {
+        self.inspect_intent_endpoint(
+            fence,
+            |visits, bytes| work(visits + 1, bytes + size_of::<QualifiedIntentTip>() as u64),
+            |writer, fence_epoch| QualifiedIntentTip {
+                world: writer.scope.wire,
+                tick: writer.guard.tick,
+                ledger: writer.guard.ledger,
+                committed_epoch: writer.guard.epoch,
+                fence_epoch,
+            },
+        )
+    }
+
+    fn inspect_intent_endpoint<T>(
+        &mut self,
+        fence: WalFence<'_>,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+        read: impl FnOnce(&Self, Option<u64>) -> T,
+    ) -> io::Result<T> {
         if self.poisoned {
             return Err(invalid());
         }
@@ -370,14 +435,12 @@ impl AnchoredWriter {
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
-            if permit
-                .maximum_epoch()
-                .is_some_and(|epoch| self.guard.epoch > epoch)
-            {
+            let fence_epoch = permit.maximum_epoch();
+            if fence_epoch.is_some_and(|epoch| self.guard.epoch > epoch) {
                 return Err(invalid());
             }
             self.check_live().inspect_err(|_| self.poisoned = true)?;
-            Ok((self.scope.wire, self.guard.tick))
+            Ok(read(self, fence_epoch))
         });
         if result
             .as_ref()
