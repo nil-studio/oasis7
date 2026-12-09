@@ -191,6 +191,7 @@ where
             Action::ReleaseAgentClaim { .. } => {
                 self.publish_claim_release(front, settled, maximum)?
             }
+            Action::ClaimStarterOc { .. } => self.publish_starter_claim(front, settled, maximum)?,
             Action::GrantMetaProgress { .. } => {
                 self.publish_meta_progress(front, settled, maximum)?
             }

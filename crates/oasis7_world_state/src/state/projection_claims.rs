@@ -13,6 +13,68 @@ pub struct TickClaimFields<'a> {
     pub last_epoch: u64,
 }
 
+/// Ordered sparse writes made by the native Tick's Claim token owner.
+#[derive(Debug)]
+pub struct TickClaimTokenFields<'a> {
+    pub starter_claims: &'a [Edit<'a, StarterOcClaimState>],
+    pub accounts: &'a [Edit<'a, MainTokenAccountBalance>],
+    pub treasury: &'a [Edit<'a, u64>],
+    pub supply: Option<&'a MainTokenSupplyState>,
+}
+
+impl TickClaimTokenFields<'_> {
+    pub(super) fn ordered_keys(&self) -> bool {
+        fn ordered<V>(rows: &[Edit<'_, V>]) -> bool {
+            rows.windows(2).all(|pair| pair[0].0 < pair[1].0)
+        }
+        ordered(self.starter_claims) && ordered(self.accounts) && ordered(self.treasury)
+    }
+
+    pub(super) fn has_starter_claims(&self, state: &WorldState) -> bool {
+        Rows(&state.starter_oc_claims, self.starter_claims).count() != 0
+    }
+
+    pub(super) fn serialize_starter_claims<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if self.has_starter_claims(state) {
+            output.serialize_field(
+                "starter_oc_claims",
+                &Rows(&state.starter_oc_claims, self.starter_claims),
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn serialize_balances<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        output.serialize_field(
+            "main_token_supply",
+            self.supply.unwrap_or(&state.main_token_supply),
+        )?;
+        output.serialize_field(
+            "main_token_balances",
+            &Rows(&state.main_token_balances, self.accounts),
+        )
+    }
+
+    pub(super) fn serialize_treasury<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        output.serialize_field(
+            "main_token_treasury_balances",
+            &Rows(&state.main_token_treasury_balances, self.treasury),
+        )
+    }
+}
+
 impl TickClaimFields<'_> {
     pub(super) fn ordered_keys(&self) -> bool {
         self.claims.windows(2).all(|pair| pair[0].0 < pair[1].0)
@@ -99,7 +161,7 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 }
-pub fn serialize_claim_projection<S: SerializeStruct>(
+pub(super) fn serialize_claim_projection<S: SerializeStruct>(
     state: &WorldState,
     output: &mut S,
     agent_claim_terminal_overlay: Option<
@@ -110,9 +172,6 @@ pub fn serialize_claim_projection<S: SerializeStruct>(
     >,
     agent_claim_light_lifecycle_overlay: Option<
         &crate::world::agent_claim_light_lifecycle_publication::PreparedAgentClaimLightLifecycle,
-    >,
-    starter_oc_claim_overlay: Option<
-        &crate::world::starter_oc_claim_publication::PreparedStarterOcClaimed,
     >,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
 ) -> Result<(), S::Error> {
@@ -147,17 +206,84 @@ pub fn serialize_claim_projection<S: SerializeStruct>(
             &state.agent_claim_acquisition_sequences,
         )?;
     }
-    if let Some(overlay) = starter_oc_claim_overlay {
-        overlay.serialize_claims(state, output)?;
-    } else if !state.starter_oc_claims.is_empty() {
-        output.serialize_field("starter_oc_claims", &state.starter_oc_claims)?;
-    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claim_token_projection_retains_outer_keys_zero_balances_and_native_supply() {
+        let mut base = WorldState::default();
+        let old_claim = StarterOcClaimState {
+            agent_id: "retained-agent".into(),
+            ..Default::default()
+        };
+        base.starter_oc_claims.insert("old-key".into(), old_claim);
+        base.main_token_treasury_balances
+            .insert("unchanged".into(), 9);
+        base.main_token_treasury_balances.insert("zeroed".into(), 4);
+        let claim = StarterOcClaimState {
+            agent_id: "inner-agent".into(),
+            amount: 4,
+            ..Default::default()
+        };
+        let account = MainTokenAccountBalance {
+            account_id: "inner-account".into(),
+            liquid_balance: 4,
+            ..Default::default()
+        };
+        let supply = MainTokenSupplyState {
+            total_supply: 9,
+            circulating_supply: 4,
+            ..Default::default()
+        };
+        let mut expected = base.clone();
+        expected.starter_oc_claims.remove("old-key").unwrap();
+        expected
+            .starter_oc_claims
+            .insert("new-key".into(), claim.clone());
+        expected
+            .main_token_balances
+            .insert("outer-account".into(), account.clone());
+        expected
+            .main_token_treasury_balances
+            .insert("new-bucket".into(), 1);
+        expected
+            .main_token_treasury_balances
+            .insert("zeroed".into(), 0);
+        expected.main_token_supply = supply.clone();
+        let starter_claims = [("new-key", Some(&claim)), ("old-key", None)];
+        let accounts = [("outer-account", Some(&account))];
+        let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
+        let projection =
+            WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                starter_claims: &starter_claims,
+                accounts: &accounts,
+                treasury: &treasury,
+                supply: Some(&supply),
+            });
+        assert_eq!(
+            serde_cbor::to_vec(&projection).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
+
+        let mut empty = base.clone();
+        empty.starter_oc_claims.clear();
+        let deletion = [("old-key", None)];
+        let projection =
+            WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                starter_claims: &deletion,
+                accounts: &[],
+                treasury: &[],
+                supply: None,
+            });
+        assert_eq!(
+            serde_cbor::to_vec(&projection).unwrap(),
+            serde_cbor::to_vec(&empty).unwrap()
+        );
+    }
 
     #[test]
     fn claim_projection_keeps_outer_keys_and_native_optional_sequence_fields() {

@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None, None, None, None, None, serializer,
+            None, None, None, None, None, None, None, None, None, None, None, serializer,
         )
     }
 }
@@ -27,6 +27,21 @@ impl Serialize for WorldStateProjection<'_> {
         {
             return Err(serde::ser::Error::custom(
                 "invalid Tick claim field projection",
+            ));
+        }
+        if let Some(tokens) = &self.tick_claim_tokens
+            && (!tokens.ordered_keys()
+                || self.world_rule_overlay.is_some()
+                || self.agent_claim_terminal_overlay.is_some()
+                || self.agent_claim_economic_overlay.is_some()
+                || self.starter_oc_claim_overlay.is_some()
+                || self.main_token_restricted_claim_overlay.is_some()
+                || self.main_token_governance_monetary_overlay.is_some()
+                || self.main_token_monetary_overlay.is_some()
+                || self.node_points_settlement_overlay.is_some())
+        {
+            return Err(serde::ser::Error::custom(
+                "invalid Tick claim token field projection",
             ));
         }
         if let Some(contracts) = &self.tick_contract_fields
@@ -185,6 +200,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_wars.as_ref(),
             self.tick_alliances.as_ref(),
             self.tick_claim_fields.as_ref(),
+            self.tick_claim_tokens.as_ref(),
             serializer,
         )
     }

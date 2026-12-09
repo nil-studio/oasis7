@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct OtherTreasuries {
-    rows: BTreeMap<String, Update<u64>>,
+    pub(super) rows: BTreeMap<String, Update<u64>>,
     nodes: Option<MemoryReservation>,
 }
 

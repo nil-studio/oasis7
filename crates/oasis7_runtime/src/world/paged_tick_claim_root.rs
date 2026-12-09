@@ -2,7 +2,7 @@
 use super::*;
 use oasis7_world_state::state::TickClaimFields;
 
-type Edit<'a, V> = (&'a str, Option<&'a V>);
+pub(in super::super) type Edit<'a, V> = (&'a str, Option<&'a V>);
 
 pub(in super::super) struct ProjectedClaims<'a> {
     claims: Vec<Edit<'a, AgentClaimState>>,
@@ -58,19 +58,7 @@ impl ClaimRows<'_> {
         if !self.rows.is_empty() && self.tombstones.len() != 0 {
             // Replacement keys and terminal keys each arrive sorted. The
             // combined span is sorted in place after admitting comparisons.
-            let max_key_len = claims.iter().try_fold(0usize, |maximum, (key, _)| {
-                ctx.charge_work(1, 0)?;
-                Ok::<_, PagedActionError>(maximum.max(key.len()))
-            })?;
-            let height = usize::BITS - claims.len().leading_zeros();
-            let comparisons = claims
-                .len()
-                .checked_mul(height as usize + 1)
-                .and_then(|count| count.checked_mul(24))
-                .ok_or_else(invalid)?;
-            let key_bytes = comparisons.checked_mul(max_key_len).ok_or_else(invalid)?;
-            ctx.charge_work(comparisons as u64, key_bytes as u64)?;
-            claims.sort_unstable_by_key(|(key, _)| *key);
+            sort_projection(&mut claims, ctx)?;
         }
         for (key, row) in &self.sequences {
             ctx.charge_work(1, 0)?;
@@ -92,7 +80,28 @@ impl ClaimRows<'_> {
     }
 }
 
-fn pay_projection<V, C: FnMut() -> bool>(
+pub(in super::super) fn sort_projection<V, C: FnMut() -> bool>(
+    rows: &mut [Edit<'_, V>],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let invalid = || PagedActionError::Invalid("claim root key order capacity");
+    let max_key_len = rows.iter().try_fold(0usize, |maximum, (key, _)| {
+        ctx.charge_work(1, 0)?;
+        Ok::<_, PagedActionError>(maximum.max(key.len()))
+    })?;
+    let height = usize::BITS - rows.len().leading_zeros();
+    let comparisons = rows
+        .len()
+        .checked_mul(height as usize + 1)
+        .and_then(|count| count.checked_mul(24))
+        .ok_or_else(invalid)?;
+    let key_bytes = comparisons.checked_mul(max_key_len).ok_or_else(invalid)?;
+    ctx.charge_work(comparisons as u64, key_bytes as u64)?;
+    rows.sort_unstable_by_key(|(key, _)| *key);
+    Ok(())
+}
+
+pub(in super::super) fn pay_projection<V, C: FnMut() -> bool>(
     retained: &BTreeMap<String, V>,
     edits: &[Edit<'_, V>],
     ctx: &mut ControlPageContext<'_, C>,
