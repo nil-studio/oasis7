@@ -9,8 +9,9 @@ pub(super) struct ProbeRows<'a> {
 }
 
 impl<'a> ProbeRows<'a> {
-    fn new(
+    pub(super) fn new(
         digests: &'a [[u8; 32]],
+        owner_bytes: usize,
         memory: &MemoryBudget,
         work: &mut CognitionHistoryCborWorkV1,
         mut cancelled: impl FnMut() -> bool,
@@ -33,9 +34,7 @@ impl<'a> ProbeRows<'a> {
             (u64::from(u64::BITS - count.leading_zeros()) + 1) * 64 + 1
         };
         let charge = memory.reserve(
-            size_of::<PreparedCognitionJournalSuffixProbesV2<'_>>()
-                .checked_add(digests.len())
-                .ok_or_else(limit)?,
+            owner_bytes.checked_add(digests.len()).ok_or_else(limit)?,
             MemoryClass::Ordinary,
         )?;
         if cancelled() {
@@ -49,6 +48,12 @@ impl<'a> ProbeRows<'a> {
                 per_event_bytes,
             },
         ))
+    }
+
+    pub(super) fn match_at(&self, ordinal: usize) -> Option<([u8; 32], bool)> {
+        self.digests
+            .get(ordinal)
+            .map(|digest| (*digest, self.matched[ordinal]))
     }
 
     pub(super) fn observe(
@@ -92,11 +97,7 @@ impl PreparedCognitionJournalSuffixProbesV2<'_> {
         if cancelled() {
             return Err(ValueTreeError::Cancelled.into());
         }
-        Ok(self
-            .rows
-            .digests
-            .get(ordinal)
-            .map(|digest| (*digest, self.rows.matched[ordinal])))
+        Ok(self.rows.match_at(ordinal))
     }
 }
 
@@ -118,9 +119,13 @@ pub fn prepare_cognition_journal_suffix_probes_v2<'a, K: MerkleNodeReader, C: Fn
         if !tx.uses_budget(source.memory) {
             return Err(ValueTreeError::Invalid("Cognition Journal probe source pool").into());
         }
-        let (charge, mut rows) = ProbeRows::new(digests, source.memory, &mut work.cbor, || {
-            (cancelled.borrow_mut())()
-        })?;
+        let (charge, mut rows) = ProbeRows::new(
+            digests,
+            size_of::<PreparedCognitionJournalSuffixProbesV2<'_>>(),
+            source.memory,
+            &mut work.cbor,
+            || (cancelled.borrow_mut())(),
+        )?;
         let frontier = prepare_journal_frontier(
             request,
             tx,
@@ -141,7 +146,10 @@ fn limit() -> ValueTreeError {
     ValueTreeError::ResourceLimited("Cognition Journal probe work")
 }
 
-fn spend(work: &mut CognitionHistoryCborWorkV1, bytes: u64) -> Result<(), ValueTreeError> {
+pub(super) fn spend(
+    work: &mut CognitionHistoryCborWorkV1,
+    bytes: u64,
+) -> Result<(), ValueTreeError> {
     work.key_bytes_remaining = work
         .key_bytes_remaining
         .checked_sub(bytes)
@@ -149,7 +157,7 @@ fn spend(work: &mut CognitionHistoryCborWorkV1, bytes: u64) -> Result<(), ValueT
     Ok(())
 }
 
-fn spend_guard(work: &mut CognitionHistoryCborWorkV1) -> Result<(), ValueTreeError> {
+pub(super) fn spend_guard(work: &mut CognitionHistoryCborWorkV1) -> Result<(), ValueTreeError> {
     // Two whole-fence comparisons and fixed branch/revision and pool checks.
     const BYTES: u64 = (4 * size_of::<ExecutionFence>()
         + size_of::<PreparedGuard>()
