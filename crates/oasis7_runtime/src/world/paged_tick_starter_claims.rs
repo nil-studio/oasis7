@@ -221,6 +221,7 @@ impl<'a> StarterRows<'a> {
 
     /// Lend the native signed collection decision the count of matching
     /// latest claims and whether its sole match belongs to this collector.
+    // dark: #8600 wires this latest binding into native signed collection.
     pub(super) fn collect_data_binding<C: FnMut() -> bool>(
         &self,
         player: &str,
