@@ -224,6 +224,50 @@ impl<'a> StarterRows<'a> {
         Ok(self.base.starter_oc_claims.contains_key(key))
     }
 
+    /// Lend the native signed collection decision the count of matching
+    /// latest claims and whether its sole match belongs to this collector.
+    // dark: #8600 wires this latest binding into native signed collection.
+    pub(super) fn collect_data_binding<C: FnMut() -> bool>(
+        &self,
+        player: &str,
+        public_key: &str,
+        collector: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(usize, bool)> {
+        self.qualify(ctx)?;
+        let mut matches = 0_usize;
+        let mut last = None;
+        let mut record = |row: &StarterOcClaimState, ctx: &mut ControlPageContext<'_, C>| -> Result<bool> {
+            ctx.charge_work(2, player.len().min(row.player_id.len()) as u64)?;
+            if row.player_id != player {
+                return Ok(false);
+            }
+            let expected = row.public_key.as_deref().unwrap_or_default();
+            ctx.charge_work(1, public_key.len().min(expected.len()) as u64)?;
+            let matched = row.public_key.as_deref() == Some(public_key);
+            matches = matches.checked_add(usize::from(matched)).ok_or_else(invalid)?;
+            Ok(matched)
+        };
+        for (key, row) in &self.base.starter_oc_claims {
+            if self.write_at(key, ctx)?.is_none() && record(row, ctx)? {
+                last = Some(row.agent_id.as_str());
+            }
+        }
+        for row in self.rows.values() {
+            Self::check_row(row, ctx)?;
+            if record(&row.value, ctx)? {
+                last = Some(row.value.agent_id.as_str());
+            }
+        }
+        let belongs = if let (1, Some(sole)) = (matches, last) {
+            ctx.charge_work(1, collector.len().min(sole.len()) as u64)?;
+            sole == collector
+        } else {
+            false
+        };
+        Ok((matches, belongs))
+    }
+
     fn claimed_value<C: FnMut() -> bool>(
         &self,
         value: &str,
