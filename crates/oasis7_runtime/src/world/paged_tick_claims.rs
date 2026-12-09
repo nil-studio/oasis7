@@ -29,6 +29,9 @@ use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_tick_claim_roster.rs"]
 mod roster;
+// dark: #8600
+#[path = "paged_tick_claim_root.rs"]
+mod root;
 #[cfg(test)]
 pub(super) use roster::tests::with_owned_frame;
 #[path = "paged_tick_claim_tombstones.rs"]
