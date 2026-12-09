@@ -1371,7 +1371,7 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                     results.append(dict(scope, status='inspection_error', reason=str(error), command=command))
     results.extend(inspect_source_rules(root, config))
     results.extend(inspect_runtime_seed_rule(root))
-    results.extend(inspect_l0_feature_unification_rule(root, host, packages))
+    results.extend(inspect_l0_feature_unification_rule(root, host, members))
     return {'evidence': evidence, 'timings': timings, 'commands': commands, 'results': results}
 
 
@@ -1660,14 +1660,47 @@ def evaluate_l0_feature_unification(proto_closures, root_maps, wasm_closure):
     }
     findings = []
     baseline_name = L0_FEATURE_FLOOR_ROOTS[0][0]
+    compared_counts = {}
     for edge_kind in ('normal', 'build'):
-        closure = set(proto_closures.get(edge_kind, ()))
+        closure = sorted(set(proto_closures.get(edge_kind, ())))
+        if not closure:
+            findings.append(dict(
+                context,
+                status='inspection_error',
+                edge_kind=edge_kind,
+                reason=f'empty oasis7_proto {edge_kind} transitive closure; cannot verify feature unification',
+            ))
+            compared_counts[edge_kind] = 0
+            continue
         by_root = root_maps.get(edge_kind, {})
         baseline = by_root.get(baseline_name, {})
-        for root_name, _ in L0_FEATURE_FLOOR_ROOTS[1:]:
-            observed = by_root.get(root_name, {})
-            for pkg in sorted(closure):
-                if pkg in baseline and pkg in observed and baseline[pkg] != observed[pkg]:
+        compared = 0
+        for pkg in closure:
+            if pkg not in baseline:
+                findings.append(dict(
+                    context,
+                    status='inspection_error',
+                    edge_kind=edge_kind,
+                    root_variant=baseline_name,
+                    package=pkg,
+                    reason=f'expected L0 {edge_kind} crate `{pkg}` missing from baseline root `{baseline_name}`',
+                ))
+                continue
+            pkg_compared = False
+            for root_name, _ in L0_FEATURE_FLOOR_ROOTS[1:]:
+                observed = by_root.get(root_name, {})
+                if pkg not in observed:
+                    findings.append(dict(
+                        context,
+                        status='inspection_error',
+                        edge_kind=edge_kind,
+                        root_variant=root_name,
+                        package=pkg,
+                        reason=f'expected L0 {edge_kind} crate `{pkg}` missing from root `{root_name}`',
+                    ))
+                    continue
+                pkg_compared = True
+                if baseline[pkg] != observed[pkg]:
                     findings.append(dict(
                         context,
                         status='violation',
@@ -1681,6 +1714,9 @@ def evaluate_l0_feature_unification(proto_closures, root_maps, wasm_closure):
                             f'between `{baseline_name}` and `{root_name}`'
                         ),
                     ))
+            if pkg_compared:
+                compared += 1
+        compared_counts[edge_kind] = compared
     for pkg in sorted(wasm_closure):
         crate_name = pkg.split(' ', 1)[0]
         if crate_name in L0_WASM_FORBIDDEN_CRATES:
@@ -1696,8 +1732,8 @@ def evaluate_l0_feature_unification(proto_closures, root_maps, wasm_closure):
     return [dict(
         context,
         status='pass',
-        checked_normal_crates=len(proto_closures.get('normal', ())),
-        checked_build_crates=len(proto_closures.get('build', ())),
+        checked_normal_crates=compared_counts['normal'],
+        checked_build_crates=compared_counts['build'],
         checked_roots=len(L0_FEATURE_FLOOR_ROOTS),
     )]
 
@@ -1724,14 +1760,16 @@ def inspect_l0_feature_unification_rule(root, host, members=None):
         return _parse_cargo_tree_features(run(root, command))
 
     try:
-        proto_closures = {}
-        root_maps = {}
-        for edge_kind in ('normal', 'build'):
-            proto_closures[edge_kind] = set(query(['-p', 'oasis7_proto'], edge_kind, host))
-            root_maps[edge_kind] = {
-                name: query(args, edge_kind, host)
-                for name, args in L0_FEATURE_FLOOR_ROOTS
-            }
+        proto_normal = set(query(['-p', 'oasis7_proto'], 'normal', host))
+        proto_normal_build = set(query(['-p', 'oasis7_proto'], 'normal,build', host))
+        proto_closures = {
+            'normal': proto_normal,
+            'build': proto_normal_build - proto_normal,
+        }
+        root_maps = {
+            'normal': {name: query(args, 'normal', host) for name, args in L0_FEATURE_FLOOR_ROOTS},
+            'build': {name: query(args, 'normal,build', host) for name, args in L0_FEATURE_FLOOR_ROOTS},
+        }
         wasm_closure = set(query(['-p', 'oasis7_proto'], 'normal', 'wasm32-unknown-unknown'))
     except InspectionError as error:
         return [dict(context, status='inspection_error', reason=str(error))]

@@ -2067,6 +2067,33 @@ class L0FeatureUnificationRuleTests(unittest.TestCase):
         self.assertEqual([r['status'] for r in res_wasm], ['violation'])
         self.assertEqual(res_wasm[0]['edge_kind'], 'wasm32-normal')
 
+        # Missing expected crate in observed root fails closed
+        missing_root = {
+            'normal': base_maps['normal'],
+            'build': dict(base_maps['build'], **{'oasis7_launcher_backend': {}}),
+        }
+        res_missing = checker.evaluate_l0_feature_unification(proto_closures, missing_root, {'serde v1.0.229'})
+        self.assertEqual([r['status'] for r in res_missing], ['inspection_error'])
+        self.assertEqual(res_missing[0]['edge_kind'], 'build')
+
+        # Empty closure fails closed
+        res_empty = checker.evaluate_l0_feature_unification(
+            {'normal': proto_closures['normal'], 'build': set()},
+            base_maps,
+            {'serde v1.0.229'},
+        )
+        self.assertEqual([r['status'] for r in res_empty], ['inspection_error'])
+
+    def test_synthetic_members_skips_and_cargo_error_fails_closed(self):
+        self.assertEqual(
+            checker.inspect_l0_feature_unification_rule(HERE.parent, 'x86_64-unknown-linux-gnu', [{'name': 'only_a'}]),
+            [],
+        )
+        with unittest.mock.patch.object(checker, 'run', side_effect=checker.InspectionError('cargo tree failed')):
+            res = checker.inspect_l0_feature_unification_rule(HERE.parent, 'x86_64-unknown-linux-gnu')
+        self.assertEqual([r['status'] for r in res], ['inspection_error'])
+        self.assertIn('cargo tree failed', res[0]['reason'])
+
 
 def load_tests(loader, standard_tests, pattern):
     sys.modules.setdefault('_cargo_dev_arch_base_tests', sys.modules[__name__])
