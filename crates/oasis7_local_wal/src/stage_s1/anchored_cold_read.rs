@@ -121,9 +121,9 @@ impl AnchoredWriter {
             permit.check(parent, self.scope.wire, None)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
             let inventory = self.read_current_inventory()?;
-            let (orphan, temporary) =
-                super::anchored_recovery::inspect_namespace(&self.directory, inventory, work)?;
-            if orphan || temporary {
+            if !super::anchored_recovery::inspect_namespace(&self.directory, inventory, work)?
+                .is_empty()
+            {
                 return Err(invalid());
             }
             let mut expected = match archive {

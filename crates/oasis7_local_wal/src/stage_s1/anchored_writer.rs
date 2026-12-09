@@ -346,7 +346,15 @@ impl AnchoredWriter {
         Ok(file)
     }
     fn publish_inventory(&self, hook: &mut dyn FnMut(u8) -> io::Result<()>) -> io::Result<()> {
-        let temporary = self.directory.join("INVENTORY.tmp");
+        self.publish_inventory_with("INVENTORY.tmp", hook)
+    }
+
+    pub(super) fn publish_inventory_with(
+        &self,
+        temporary_name: &str,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let temporary = self.directory.join(temporary_name);
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
