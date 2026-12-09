@@ -47,6 +47,8 @@ mod factories;
 mod factory_depreciation;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
+#[path = "paged_tick_gameplay_proposal.rs"]
+mod gameplay_proposal;
 #[path = "paged_tick_gameplay_votes.rs"]
 mod gameplay_votes;
 #[path = "paged_tick_governance.rs"]
