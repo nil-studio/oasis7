@@ -641,6 +641,11 @@ pub enum JsonSubtreeEditV1<'a> {
         expected_len: u64,
         len: u64,
     },
+    /// Original ordinals in strictly increasing order, with their exact child roots.
+    RemoveArrayMembers {
+        expected_len: u64,
+        members: &'a [(u64, &'a StateRootV1)],
+    },
     Replace {
         expected: &'a StateRootV1,
         after: &'a serde_json::Value,
@@ -926,6 +931,20 @@ pub(crate) fn prepare_json_subtree_change_records_v1<
                 root = write_len(profile, root, len, new_len, &mut records, &mut write, work)?;
             }
         }
+        JsonSubtreeEditV1::RemoveArrayMembers {
+            expected_len,
+            members,
+        } => {
+            root = remove_array_members(
+                profile,
+                root,
+                expected_len,
+                members,
+                &mut records,
+                &mut write,
+                work,
+            )?;
+        }
         JsonSubtreeEditV1::Truncate { expected_len, len } => {
             let old = container_len(profile, &root, true, &mut records, work)?;
             if old != expected_len || len > old {
@@ -972,6 +991,101 @@ pub(crate) fn prepare_json_subtree_change_records_v1<
         return Err(ValueTreeError::Cancelled.into());
     }
     Ok(output)
+}
+fn remove_array_members<R, C, W, CW>(
+    profile: JsonRecordProfileV1,
+    before: StateRootV1,
+    expected_len: u64,
+    members: &[(u64, &StateRootV1)],
+    records: &mut InventoryValueReader<'_, '_, R, C>,
+    write: &mut MemberRecordWriteContext<'_, W, CW>,
+    work: &mut JsonWriteWorkV1,
+) -> Result<StateRootV1, MemberRecordError>
+where
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+    W: StatePageWriter,
+    CW: FnMut() -> bool,
+{
+    let len = container_len(profile, &before, true, records, work)?;
+    if len != expected_len {
+        return Err(ValueTreeError::Invalid("JSON array expected length").into());
+    }
+    let Some(&(first, _)) = members.first() else {
+        return Ok(before);
+    };
+    let mut previous = None;
+    for &(ordinal, expected) in members {
+        work.cell()?;
+        if ordinal >= len || previous.is_some_and(|prior| ordinal <= prior) {
+            return Err(ValueTreeError::Invalid("JSON array removal ordinals").into());
+        }
+        let key = path_key(profile, JsonPathSegmentV1::Index(ordinal), records)?;
+        let id = required(&before, &key.0, records)?;
+        if &child_reference(profile, &id, &key, records)? != expected {
+            return Err(ValueTreeError::Invalid("JSON array member expected root").into());
+        }
+        previous = Some(ordinal);
+    }
+    let new_len = len
+        .checked_sub(
+            u64::try_from(members.len())
+                .map_err(|_| ValueTreeError::Invalid("JSON array removal count"))?,
+        )
+        .ok_or(ValueTreeError::Invalid("JSON array removal count"))?;
+    let policy = RecordTreeWritePolicyV1 {
+        max_pending_node_bytes: work.max_pending_node_bytes,
+        labels: LABELS,
+    };
+    let mut after = before.clone();
+    let mut removed = members.iter().peekable();
+    let mut destination = first;
+    // Reads always use the qualified original root. A shifted member receives
+    // the new ordinal's authenticated wrapper around its same child graph.
+    for ordinal in first..len {
+        if removed
+            .peek()
+            .is_some_and(|(removed, _)| *removed == ordinal)
+        {
+            removed.next();
+            continue;
+        }
+        work.cell()?;
+        let from = path_key(profile, JsonPathSegmentV1::Index(ordinal), records)?;
+        let id = required(&before, &from.0, records)?;
+        let child = child_reference(profile, &id, &from, records)?;
+        work.cell()?;
+        let moved = root_row(profile, &(((), "members"), destination), child, write)?;
+        let old = required(&before, &moved.field_key, records)?;
+        if old != moved.value_root {
+            work.cell()?;
+            after = tree::edit(
+                after,
+                &moved.field_key,
+                (Some(old), Some(moved.value_root)),
+                records.values,
+                write,
+                records.cancelled,
+                policy,
+            )?;
+        }
+        destination += 1;
+    }
+    for ordinal in new_len..len {
+        work.cell()?;
+        let key = path_key(profile, JsonPathSegmentV1::Index(ordinal), records)?;
+        let old = required(&before, &key.0, records)?;
+        after = tree::edit(
+            after,
+            &key.0,
+            (Some(old), None),
+            records.values,
+            write,
+            records.cancelled,
+            policy,
+        )?;
+    }
+    write_len(profile, after, len, new_len, records, write, work)
 }
 fn prepare_at<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
     profile: JsonRecordProfileV1,
