@@ -10,7 +10,10 @@ use crate::world::{
     paged_actions::tests::{limits, pages, parent, quota, work},
 };
 use oasis7_formal_protocol::{
-    incremental_execution::{ExecutionError, ExecutionTransaction, TransactionLimits},
+    incremental_execution::{
+        ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionTransaction,
+        TransactionLimits,
+    },
     incremental_state::StateScanBudget,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -58,6 +61,10 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
         (61, 2, 1, true),
         (62, 1, 0, true),
         (63, 2, 1, false),
+        (64, 2, 2, true),
+        (65, 2, 2, true),
+        (66, 2, 2, true),
+        (67, u64::MAX, 2, true),
     ] {
         let memory = MemoryBudget::new(128 << 20, 0).unwrap();
         let pages = pages(&memory);
@@ -70,7 +77,8 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
         expected
             .expire_cognition_continuations_at_tick(tick)
             .unwrap();
-        let roots = genesis(&base.cognition, &pages);
+        let mut roots = genesis(&base.cognition, &pages);
+        roots.simulation_tick = if case == 67 { u64::MAX } else { tick - 1 };
         let mut io = quota();
         let mut read_keys = keys();
         let family = qualify_cognition_current_state_v1(
@@ -99,10 +107,10 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             &mut 1000,
         )
         .unwrap();
-        let parent = parent(roots);
+        let parent = parent(roots.clone());
         let live = parent.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(
-            parent,
+            parent.clone(),
             [case; 32],
             &pages,
             &memory,
@@ -147,7 +155,38 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             ControlPageContext::new(&memory, &mut control_io, work(), 8192, || false).unwrap();
         let original = read_typed_originals(&raw, &mut ctx).unwrap().unwrap();
         let guard = overlay.transaction.guard();
-        let pair = prepare_expiry_fields(&original, tick, 8 << 20, &mut ctx).unwrap();
+        if case == 64 {
+            let mut forged = roots.clone();
+            forged.simulation_tick = tick;
+            assert!(matches!(
+                prepare_expiry_fields(
+                    &original,
+                    &forged,
+                    overlay.transaction,
+                    &live,
+                    8 << 20,
+                    &mut ctx,
+                ),
+                Err(PagedActionError::Invalid(
+                    "tick cognition expiry clock parent"
+                ))
+            ));
+            assert!(ctx.is_poisoned());
+            assert!(matches!(
+                overlay.transaction.validate_guard(&guard, &live),
+                Err(ExecutionError::Aborted)
+            ));
+            continue;
+        }
+        let pair = prepare_expiry_fields(
+            &original,
+            &roots,
+            overlay.transaction,
+            &live,
+            8 << 20,
+            &mut ctx,
+        )
+        .unwrap();
         if tick == 1 {
             assert!(pair.is_none());
             overlay.transaction.validate_guard(&guard, &live).unwrap();
@@ -194,13 +233,18 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             continue;
         }
         let written = result.unwrap();
-        assert_eq!(written.scheduler.is_some(), wake_changes);
+        assert_eq!(written.scheduler().is_some(), wake_changes);
+        let (applied_tick, batch) = written
+            .qualify_journal_source(overlay.transaction, &live, &mut ctx)
+            .unwrap();
+        assert_eq!(applied_tick, tick);
+        assert!(std::ptr::eq(batch, prepared.expiry()));
         let guard = overlay.transaction.guard();
         let verified = read_cognition_tick_originals_v1(
             CognitionTickOriginalsRequestV1 {
                 current: &family,
-                latest_scheduler: written.scheduler.as_ref(),
-                latest_continuations: Some(&written.continuations),
+                latest_scheduler: written.scheduler(),
+                latest_continuations: Some(written.continuations()),
                 scheduler_heap_bytes: 1 << 20,
                 continuations_heap_bytes: 1 << 20,
             },
@@ -218,5 +262,43 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             &**verified.continuations().unwrap().value(),
             &expected.cognition["continuations"]
         );
+        if case == 65 {
+            let mut twin =
+                ExecutionTransaction::begin(parent, [case; 32], &pages, &memory, limits()).unwrap();
+            let twin_guard = twin.guard();
+            assert!(matches!(
+                written.qualify_journal_source(&mut twin, &live, &mut ctx),
+                Err(PagedActionError::Execution(ExecutionError::StaleGuard))
+            ));
+            assert!(matches!(
+                twin.validate_guard(&twin_guard, &live),
+                Err(ExecutionError::Aborted)
+            ));
+            assert!(ctx.is_poisoned());
+            overlay
+                .transaction
+                .validate_guard(&overlay.transaction.guard(), &live)
+                .unwrap();
+        }
+        if case == 66 {
+            overlay
+                .transaction
+                .append_fact(ExecutionFactRefV1 {
+                    kind: ExecutionFactKindV1::Event,
+                    id: [99; 32],
+                })
+                .unwrap();
+            assert!(matches!(
+                written.qualify_journal_source(overlay.transaction, &live, &mut ctx),
+                Err(PagedActionError::Execution(ExecutionError::StaleGuard))
+            ));
+            assert!(ctx.is_poisoned());
+            assert!(matches!(
+                overlay
+                    .transaction
+                    .validate_guard(&overlay.transaction.guard(), &live),
+                Err(ExecutionError::Aborted)
+            ));
+        }
     }
 }

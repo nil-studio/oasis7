@@ -12,9 +12,9 @@ use super::{
         prepare_scheduler_expiry,
     },
 };
-use crate::world::paged_actions::PagedActionError;
+use crate::world::{paged_actions::PagedActionError, step_staged_clock::TickClockDelta};
 use oasis7_formal_protocol::{
-    incremental_execution::{ExecutionFence, PreparedGuard},
+    incremental_execution::{ExecutionFence, ExecutionTransaction, PreparedGuard, RootSetV1},
     incremental_state::{MerkleNodeReader, StatePageWriter},
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
@@ -31,6 +31,8 @@ pub(in crate::world) struct PreparedExpiryFields<'a> {
     expiry: ReservedValue<ContinuationExpiryBatch<'a>>,
     continuations: ReservedValue<PreparedContinuationRewrites<'a>>,
     scheduler: Option<ReservedValue<PreparedSchedulerExpiry<'a>>>,
+    tick: u64,
+    operation: PreparedGuard,
 }
 
 impl<'a> PreparedExpiryFields<'a> {
@@ -39,31 +41,49 @@ impl<'a> PreparedExpiryFields<'a> {
     }
 }
 
-pub(in crate::world) fn prepare_expiry_fields<'a, C: FnMut() -> bool>(
+pub(in crate::world) fn prepare_expiry_fields<'a, M, C>(
     original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
-    tick: u64,
+    parent: &RootSetV1,
+    transaction: &mut ExecutionTransaction<'_, M>,
+    live: &ExecutionFence,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<Option<ReservedValue<PreparedExpiryFields<'a>>>, PagedActionError> {
-    ctx.contribute(|ctx| {
-        if !original.uses_budget(ctx.memory_budget()) {
-            return Err(PagedActionError::Invalid(
-                "tick cognition expiry source pool",
-            ));
-        }
-        let Some(expiry) = original.prepare_expiry(tick, maximum, ctx)? else {
-            return Ok(None);
-        };
-        let fee = ctx
-            .memory_budget()
-            .reserve(size_of::<PreparedExpiryFields<'_>>(), MemoryClass::Ordinary)?;
-        let continuations = prepare_continuation_rewrites(original, &expiry, maximum, ctx)?;
-        let scheduler = prepare_scheduler_expiry(original, &expiry, maximum, ctx)?;
-        Ok(Some(fee.retain(PreparedExpiryFields {
-            expiry,
-            continuations,
-            scheduler,
-        })))
+) -> Result<Option<ReservedValue<PreparedExpiryFields<'a>>>, PagedActionError>
+where
+    M: MerkleNodeReader,
+    C: FnMut() -> bool,
+{
+    transaction.contribute(|tx| {
+        ctx.contribute(|ctx| {
+            ctx.charge_work(5, 32)?;
+            original.raw().validate_read_source(tx, live)?;
+            if !tx.uses_budget(ctx.memory_budget()) || !original.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid(
+                    "tick cognition expiry source pool",
+                ));
+            }
+            if ctx.root_digest(parent)? != tx.parent_fence().parent_roots {
+                return Err(PagedActionError::Invalid(
+                    "tick cognition expiry clock parent",
+                ));
+            }
+            let tick = TickClockDelta::ordinary_after(parent.simulation_tick).time();
+            let Some(expiry) = original.prepare_expiry(tick, maximum, ctx)? else {
+                return Ok(None);
+            };
+            let fee = ctx
+                .memory_budget()
+                .reserve(size_of::<PreparedExpiryFields<'_>>(), MemoryClass::Ordinary)?;
+            let continuations = prepare_continuation_rewrites(original, &expiry, maximum, ctx)?;
+            let scheduler = prepare_scheduler_expiry(original, &expiry, maximum, ctx)?;
+            Ok(Some(fee.retain(PreparedExpiryFields {
+                expiry,
+                continuations,
+                scheduler,
+                tick,
+                operation: tx.guard(),
+            })))
+        })
     })
 }
 
@@ -72,19 +92,74 @@ pub(in crate::world) struct ExpiryFieldsWork {
     pub(in crate::world) scheduler: SchedulerExpiryWork,
 }
 
-pub(in crate::world) struct WrittenExpiryFields {
-    pub(in crate::world) continuations: ReservedValue<CognitionJsonEntryQualificationV1>,
-    pub(in crate::world) scheduler: Option<ReservedValue<CognitionJsonEntryQualificationV1>>,
+pub(in crate::world) struct WrittenExpiryFields<'prepared, 'source> {
+    prepared: &'prepared ReservedValue<PreparedExpiryFields<'source>>,
+    applied: PreparedGuard,
+    continuations: ReservedValue<CognitionJsonEntryQualificationV1>,
+    scheduler: Option<ReservedValue<CognitionJsonEntryQualificationV1>>,
 }
 
-pub(in crate::world) fn contribute_expiry_fields<M, R, E, C, W, D>(
-    prepared: &ReservedValue<PreparedExpiryFields<'_>>,
+impl<'prepared, 'source> WrittenExpiryFields<'prepared, 'source> {
+    pub(in crate::world) fn continuations(
+        &self,
+    ) -> &ReservedValue<CognitionJsonEntryQualificationV1> {
+        &self.continuations
+    }
+
+    pub(in crate::world) fn scheduler(
+        &self,
+    ) -> Option<&ReservedValue<CognitionJsonEntryQualificationV1>> {
+        self.scheduler.as_ref()
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn qualify_journal_source<M, C>(
+        &self,
+        transaction: &mut ExecutionTransaction<'_, M>,
+        live: &ExecutionFence,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<
+        (
+            u64,
+            &'prepared ReservedValue<ContinuationExpiryBatch<'source>>,
+        ),
+        PagedActionError,
+    >
+    where
+        M: MerkleNodeReader,
+        C: FnMut() -> bool,
+    {
+        transaction.contribute(|tx| {
+            ctx.contribute(|ctx| {
+                ctx.charge_work(5, 0)?;
+                tx.validate_read_source_guard(&self.applied, live)?;
+                let memory = ctx.memory_budget();
+                if !tx.uses_budget(memory)
+                    || !self.prepared.uses_budget(memory)
+                    || !self.continuations.uses_budget(memory)
+                    || self
+                        .scheduler
+                        .as_ref()
+                        .is_some_and(|field| !field.uses_budget(memory))
+                {
+                    return Err(PagedActionError::Invalid(
+                        "tick cognition applied expiry pool",
+                    ));
+                }
+                Ok((self.prepared.tick, self.prepared.expiry()))
+            })
+        })
+    }
+}
+
+pub(in crate::world) fn contribute_expiry_fields<'prepared, 'source, M, R, E, C, W, D>(
+    prepared: &'prepared ReservedValue<PreparedExpiryFields<'source>>,
     context: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
     write: &mut MemberRecordWriteContext<'_, W, D>,
     work: &mut ExpiryFieldsWork,
     guard: &PreparedGuard,
     live: &ExecutionFence,
-) -> Result<WrittenExpiryFields, WorldFieldOverlayErrorV1>
+) -> Result<WrittenExpiryFields<'prepared, 'source>, WorldFieldOverlayErrorV1>
 where
     M: MerkleNodeReader,
     R: ValueNodeReader,
@@ -103,6 +178,7 @@ where
         cancelled,
     } = context;
     transaction.contribute(|tx| {
+        tx.validate_read_source_guard(&prepared.operation, live)?;
         tx.validate_guard(guard, live)?;
         if values.class != MemoryClass::Ordinary
             || !tx.uses_budget(values.memory)
@@ -148,6 +224,8 @@ where
             None
         };
         Ok(WrittenExpiryFields {
+            prepared,
+            applied: current.transaction.guard(),
             continuations,
             scheduler,
         })
