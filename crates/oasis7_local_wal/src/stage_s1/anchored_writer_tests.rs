@@ -647,3 +647,72 @@ fn denied_preparation_and_stale_prepared_frame_leave_the_anchored_file_unchanged
     assert_eq!(writer.last_tick(), 1);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn intent_endpoint_prepays_the_actual_local_and_fenced_binding_reads() {
+    let local = Fixture::new();
+    let mut local_writer = local.writer().unwrap();
+    let local_record = fs::metadata(local.root.join("BINDING")).unwrap().len();
+    let local_required = local_record + INVENTORY_LEN as u64 + PREFIX_LEN;
+    let mut seen = None;
+    assert!(
+        local_writer
+            .qualify_intent_endpoint(WalFence::Local(&local.lock), |visits, bytes| {
+                seen = Some((visits, bytes));
+                if bytes > local_required - 1 {
+                    return Err(io::Error::other("short endpoint work"));
+                }
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(seen, Some((64, local_required)));
+    assert_eq!(
+        local_writer
+            .qualify_intent_endpoint(WalFence::Local(&local.lock), |_, bytes| {
+                assert_eq!(bytes, local_required);
+                Ok(())
+            })
+            .unwrap(),
+        (local.scope.wire, 0)
+    );
+
+    let root = temporary_root();
+    fs::create_dir_all(&root).unwrap();
+    let leaf = "epoch-lease-".to_owned() + &"x".repeat(220);
+    let lease = EpochFencedSequencer::acquire(&root.join(leaf), local.scope.wire, 1, 100).unwrap();
+    let mut fenced = AnchoredWriter::create_genesis(
+        &root.join("wal"),
+        local.scope,
+        [1; 32],
+        WalFence::Fenced(&lease, 2),
+    )
+    .unwrap();
+    let record = fs::metadata(root.join("BINDING")).unwrap().len();
+    let required = 2 * record + 32 + INVENTORY_LEN as u64 + PREFIX_LEN;
+    let mut seen = None;
+    assert!(
+        fenced
+            .qualify_intent_endpoint(WalFence::Fenced(&lease, 3), |visits, bytes| {
+                seen = Some((visits, bytes));
+                if bytes > required - 1 {
+                    return Err(io::Error::other("short endpoint work"));
+                }
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(seen, Some((96, required)));
+    assert_eq!(
+        fenced
+            .qualify_intent_endpoint(WalFence::Fenced(&lease, 3), |_, bytes| {
+                assert_eq!(bytes, required);
+                Ok(())
+            })
+            .unwrap(),
+        (local.scope.wire, 0)
+    );
+    drop(fenced);
+    drop(lease);
+    fs::remove_dir_all(root).unwrap();
+}

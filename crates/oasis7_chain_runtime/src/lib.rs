@@ -27,3 +27,8 @@ pub mod stage_s1_snapshot_source;
 // dark: #8601 connects the current-session authenticator to the sole writer.
 #[allow(dead_code)]
 mod stage_s1_intent_verification;
+
+#[cfg(not(target_arch = "wasm32"))]
+// dark: #8601 connects private pre-CAS classification to Runtime batch admission.
+#[allow(dead_code)]
+mod stage_s1_intent_classification;
