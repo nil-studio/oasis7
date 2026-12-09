@@ -2,11 +2,16 @@
 //! validation of WAL framing, scope, sealed status, roots and retirement.
 use crate::{
     HashAlgorithm, LocalCasStore, WorldError,
-    archive_manifest::{ArchiveBundleV1, MAX_COLD_BUNDLE_BYTES, MAX_RAW_WAL_BYTES, WalOriginalV1},
+    archive_manifest::{
+        ArchiveBundleV1, MAX_COLD_BUNDLE_BYTES, MAX_RAW_WAL_BYTES, PIN_AND_PATH_SCRATCH_BYTES,
+        WalOriginalV1,
+    },
     bao_stream::{BAO_CHUNK_BYTES, BaoVerifiedStreamWriter, leaf_hash, parent_hash},
     decode_local_blob_with,
 };
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use std::{
+    collections::BTreeSet,
     fs::{File, OpenOptions},
     io::{self, Cursor, Read, Seek, SeekFrom, Write},
     path::PathBuf,
@@ -177,6 +182,57 @@ pub fn stream_cold_wal_bundle<T>(
             content_hash: cid.clone(),
         }
     })?;
+    decode_cold_bundle(bundle, &cid, file, consume)
+}
+
+/// Reopen a bundle selected by an authenticated archive manifest. Only its
+/// actual scoped pin admits an immutable file descriptor. The decoder budget
+/// remains live through the consumer and final verification of both digests.
+/// The consumer's state stays provisional until this returns successfully.
+// dark: #8601
+pub fn stream_retained_cold_wal_bundle<T>(
+    store: &LocalCasStore,
+    scope: &str,
+    bundle: ArchiveBundleV1,
+    memory: &MemoryBudget,
+    consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+) -> Result<T, WorldError> {
+    bundle.validate()?;
+    store.check_archive_store(scope)?;
+    let reserve = |bytes| {
+        memory
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(|_| invalid("cold WAL decoder memory budget"))
+    };
+    let _scratch = reserve(PIN_AND_PATH_SCRATCH_BYTES)?;
+    let _decoder = reserve(crate::verified_retention::PREPARATION_BYTES)?;
+    let cid = hex::encode(bundle.cid);
+    let mut file = {
+        let _retention = store.lock_retention()?;
+        store.verify_pin_scope_shard_unlocked(scope, &cid, &BTreeSet::from([cid.clone()]))?;
+        crate::store::open_existing_blob(&store.blob_path(&cid)?)?.ok_or_else(|| {
+            WorldError::BlobNotFound {
+                content_hash: cid.clone(),
+            }
+        })?
+    };
+    let mut prefix = [0; 8];
+    file.read_exact(&mut prefix)?;
+    let _legacy = if &prefix == crate::COMPRESSED_BLOB_MAGIC {
+        Some(reserve(crate::verified_retention::PREPARATION_BYTES)?)
+    } else {
+        None
+    };
+    // Decode the same physical prefix that admitted the optional outer codec.
+    decode_cold_bundle(bundle, &cid, Cursor::new(prefix).chain(file), consume)
+}
+
+fn decode_cold_bundle<T>(
+    bundle: ArchiveBundleV1,
+    cid: &str,
+    input: impl Read,
+    consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+) -> Result<T, WorldError> {
     let original_hash = hex::encode(bundle.original.hash);
     // Reuse the exact existing verified codec for the logical compressed
     // bundle and for its original bytes (O7CBLOB1 framing supplied in memory).
@@ -186,8 +242,8 @@ pub fn stream_cold_wal_bundle<T>(
     header[16..].copy_from_slice(original_hash.as_bytes());
     let (value, receipt) = decode_local_blob_with(
         HashAlgorithm::Blake3,
-        &cid,
-        file,
+        cid,
+        input,
         bundle.compressed_len as usize,
         Some(WINDOW_LOG),
         |reader| {
@@ -332,6 +388,73 @@ mod tests {
         )
         .unwrap();
         assert_staging_clean(&store);
+        fs::remove_dir_all(store.root()).unwrap();
+    }
+
+    #[test]
+    fn retained_cold_bundle_requires_same_scope_and_prepaid_native_decoders() {
+        let store = store();
+        let bytes = b"original WAL contents retained in the archive";
+        let bundle =
+            seal_wal_segment_to_cas(&store, "archive", original(bytes), bytes.as_slice()).unwrap();
+        store.prune_orphan_blobs().unwrap();
+        let reopened = LocalCasStore::new(store.root());
+        let decoder = crate::verified_retention::PREPARATION_BYTES;
+        let ordinary = PIN_AND_PATH_SCRATCH_BYTES + decoder;
+        let short = MemoryBudget::new(ordinary - 1, 0).unwrap();
+        let exact = MemoryBudget::new(ordinary, 0).unwrap();
+
+        for (scope, memory) in [("other-archive", &exact), ("archive", &short)] {
+            assert!(
+                stream_retained_cold_wal_bundle(
+                    &reopened,
+                    scope,
+                    bundle,
+                    memory,
+                    |_| -> io::Result<()> { panic!("unqualified consumer") }
+                )
+                .is_err()
+            );
+            assert_eq!(memory.used(), 0);
+        }
+        let read = |reader: &mut dyn Read| {
+            let mut recovered = Vec::new();
+            reader.read_to_end(&mut recovered)?;
+            Ok(recovered)
+        };
+        assert_eq!(
+            stream_retained_cold_wal_bundle(&reopened, "archive", bundle, &exact, read).unwrap(),
+            bytes
+        );
+        assert_eq!(exact.used(), 0);
+
+        // An old store may wrap the retained zstd bundle in its own blob
+        // codec. The blob CID still identifies the exact original bundle.
+        let cid = hex::encode(bundle.cid);
+        let path = reopened.blob_path(&cid).unwrap();
+        let raw = fs::read(&path).unwrap();
+        let mut legacy = crate::COMPRESSED_BLOB_MAGIC.to_vec();
+        legacy.extend_from_slice(&(raw.len() as u64).to_le_bytes());
+        legacy.extend_from_slice(cid.as_bytes());
+        legacy.extend_from_slice(&zstd::stream::encode_all(raw.as_slice(), 3).unwrap());
+        fs::write(path, legacy).unwrap();
+        assert!(
+            stream_retained_cold_wal_bundle(
+                &reopened,
+                "archive",
+                bundle,
+                &exact,
+                |_| -> io::Result<()> { panic!("unfunded outer decoder") }
+            )
+            .is_err()
+        );
+        assert_eq!(exact.used(), 0);
+        let double = MemoryBudget::new(ordinary + decoder, 0).unwrap();
+        assert_eq!(
+            stream_retained_cold_wal_bundle(&reopened, "archive", bundle, &double, read).unwrap(),
+            bytes
+        );
+        assert_eq!(double.used(), 0);
         fs::remove_dir_all(store.root()).unwrap();
     }
 

@@ -12,7 +12,7 @@ pub const MAX_RAW_WAL_BYTES: u32 = 64 * 1024 * 1024;
 pub const MAX_COLD_BUNDLE_BYTES: u32 = 65 * 1024 * 1024;
 const HEADER_BYTES: usize = 109;
 const ENTRY_BYTES: usize = 224;
-const PIN_AND_PATH_SCRATCH_BYTES: usize = 128 * 1024;
+pub(super) const PIN_AND_PATH_SCRATCH_BYTES: usize = 128 * 1024;
 
 impl LocalCasStore {
     /// Retain the canonical index in an already initialized archive CAS. The
@@ -133,7 +133,7 @@ impl LocalCasStore {
         Ok(decoded.retain(manifest))
     }
 
-    fn check_archive_store(&self, scope: &str) -> Result<(), WorldError> {
+    pub(super) fn check_archive_store(&self, scope: &str) -> Result<(), WorldError> {
         if !cfg!(any(unix, windows))
             || self.hash_algorithm() != HashAlgorithm::Blake3
             || scope.len() > 255
