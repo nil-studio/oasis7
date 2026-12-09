@@ -162,13 +162,31 @@ impl AgentContinuation {
     }
 
     pub fn status_digest(&self) -> String {
+        let preimage = self.status_digest_preimage(
+            self.status,
+            self.logical_tick,
+            self.terminal_disposition.as_deref(),
+        );
+        let bytes = oasis7_wasm_abi::encode_canonical_cbor(&preimage)
+            .expect("cognition identity payload must be canonicalizable");
+        format!("blake3:{}", blake3::hash(&bytes))
+    }
+
+    /// Borrow the native status digest payload for a prospective transition.
+    /// The caller selects the canonical encoder and retains the source row.
+    pub fn status_digest_preimage<'a>(
+        &'a self,
+        status: ContinuationStatusV1,
+        logical_tick: u64,
+        terminal_disposition: Option<&'a str>,
+    ) -> impl Serialize + 'a {
         let payload = ContinuationStatusDigestInput {
             continuation_id: &self.continuation_id,
             wake_id: &self.wake_id,
             wake_seq: self.wake_seq,
             from_status: None,
-            to_status: self.status,
-            logical_tick: self.logical_tick,
+            to_status: status,
+            logical_tick,
             world_id: &self.world_id,
             branch_id: &self.branch_id,
             finality_epoch: self.finality_epoch,
@@ -176,9 +194,9 @@ impl AgentContinuation {
             finality_status: &self.finality_status,
             reorg_epoch: self.reorg_epoch,
             proposal_digest: &self.proposal_digest,
-            terminal_disposition: self.terminal_disposition.as_deref(),
+            terminal_disposition,
         };
-        h_v1(CONTINUATION_STATUS_DIGEST_DOMAIN, &payload)
+        (CONTINUATION_STATUS_DIGEST_DOMAIN, payload)
     }
 }
 #[derive(Debug, Serialize)]
