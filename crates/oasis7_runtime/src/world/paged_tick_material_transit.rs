@@ -788,7 +788,7 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    #[cfg(test)]
+    // dark: #8600
     pub(super) fn contribute_material_transfer(
         &mut self,
         front: &FrontData,
