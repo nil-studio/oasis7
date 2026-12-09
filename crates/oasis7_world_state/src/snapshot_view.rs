@@ -7,6 +7,11 @@ use oasis7_formal_protocol::incremental_value::ValueNodeReader;
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use std::sync::Arc;
 
+// dark: #8601
+#[path = "snapshot_checkpoint_page_image.rs"]
+mod checkpoint_page_image;
+pub use checkpoint_page_image::{CheckpointPageImage, CheckpointPageImageWork};
+
 enum SnapshotRoots {
     Hot(Arc<RootSetV1>),
     Bounded(Arc<ReservedValue<RootSetV1>>),

@@ -348,6 +348,17 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 .pending_actions_evicted,
         }
     }
+    /// Retain the current immutable roots and exact page source for CheckpointWorker.
+    // dark: #8601
+    pub fn capture_stage_s1_checkpoint<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<SnapshotView<R>, PagedActionError> {
+        let state = self.state();
+        SnapshotView::new_bounded(Arc::clone(&state.roots), Arc::clone(&state.source), ctx)
+            .map_err(PagedActionError::from)
+    }
+
     /// Complete old DTO. Cold action output is explicitly admitted; the remaining
     /// legacy Hot Snapshot's allocations retain their existing separate contract.
     pub fn snapshot<C: FnMut() -> bool>(
