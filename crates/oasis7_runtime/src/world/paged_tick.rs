@@ -94,6 +94,8 @@ mod starter_claims;
 // dark: #8600
 #[path = "paged_tick_stage_s1_authority.rs"]
 mod stage_s1_authority;
+#[path = "paged_tick_threat_heatmap.rs"]
+mod threat_heatmap;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -130,6 +132,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     claims: claims::ClaimRows<'frame>,
     starter_claims: starter_claims::StarterRows<'frame>,
     stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
+    threat: Option<threat_heatmap::PaidThreatHeatmap>,
     _fee: MemoryReservation,
 }
 
@@ -223,6 +226,7 @@ where
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
             stage_s1_authority: None,
+            threat: None,
             _fee: fee,
         })
     }

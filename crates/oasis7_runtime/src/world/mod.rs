@@ -102,6 +102,7 @@ mod formal_retention_tick;
 mod formal_retention_tick_reads;
 mod rolling_sequence;
 mod runtime_support;
+mod threat_heatmap;
 pub use formal_retention::FormalWorldRetentionPlanV1;
 #[cfg(test)]
 use oasis7_wasm_router::PreparedSubscription;
