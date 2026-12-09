@@ -334,7 +334,8 @@ where
             if threshold == 0 {
                 return Err(MainTokenActionAuthError::InvalidRequest(
                     "main token auth threshold must be > 0".to_string(),
-                ).into());
+                )
+                .into());
             }
             validate_main_token_action_account_binding(action, account_id.as_str(), None)?;
             if proof.participant_signatures.len() < threshold as usize {
@@ -353,7 +354,8 @@ where
                 if !seen.insert(public_key.clone()) {
                     return Err(MainTokenActionAuthError::InvalidRequest(format!(
                         "duplicate main token auth participant public key: {public_key}"
-                    )).into());
+                    ))
+                    .into());
                 }
                 let payload = image(account_id.as_str(), public_key.as_str())?;
                 before_curve(payload.as_ref().len())?;

@@ -85,12 +85,18 @@ fn scan<A: CapabilityCanonicalWorkV1>(source: &A, text: &str) -> Result<(), Work
 }
 fn binding_text(action: &runtime::Action) -> &str {
     match action {
-        runtime::Action::TransferMainToken { from_account_id, .. } => from_account_id,
+        runtime::Action::TransferMainToken {
+            from_account_id, ..
+        } => from_account_id,
         runtime::Action::ClaimMainTokenVesting { beneficiary, .. } => beneficiary,
-        runtime::Action::TopUpRestrictedStarterClaimLiveopsPool { controller_account_id, .. }
-        | runtime::Action::UpdateRestrictedStarterClaimAdminRegistry { controller_account_id, .. } => {
-            controller_account_id
+        runtime::Action::TopUpRestrictedStarterClaimLiveopsPool {
+            controller_account_id,
+            ..
         }
+        | runtime::Action::UpdateRestrictedStarterClaimAdminRegistry {
+            controller_account_id,
+            ..
+        } => controller_account_id,
         _ => "",
     }
 }
@@ -118,7 +124,11 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
     scan(source, &proof.account_id)?;
     scan(source, binding)?;
     let threshold = proof.scheme == MainTokenActionAuthScheme::ThresholdEd25519;
-    let n = if threshold { proof.participant_signatures.len() } else { 1 };
+    let n = if threshold {
+        proof.participant_signatures.len()
+    } else {
+        1
+    };
     if threshold {
         let comparisons = u64::try_from(n).map_err(|_| layout_error())?;
         let compare_bytes = comparisons.checked_mul(64).ok_or_else(layout_error)?;
@@ -141,7 +151,10 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
     // The legacy result holds one normalized account and one 64-byte key
     // per signer, with a fixed vector backing. It never retains a signing image.
     let output = add(
-        add(size_of::<PaidVerifiedMainTokenActionAuthV1<A::Charge>>(), proof.account_id.len())?,
+        add(
+            size_of::<PaidVerifiedMainTokenActionAuthV1<A::Charge>>(),
+            proof.account_id.len(),
+        )?,
         mul(n, size_of::<String>() + 64)?,
     )?;
     // The closed refusal format includes at most the account/binding strings,
@@ -171,12 +184,19 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
             hex::decode_to_slice(key, &mut bytes)
                 .map_err(|_| WorkError::Invalid("normalized main token key"))?;
             Ok(build_paid_main_token_signing_image_v1(
-                action, account, &bytes, maximum_signing_bytes, source,
+                action,
+                account,
+                &bytes,
+                maximum_signing_bytes,
+                source,
             )?)
         },
         &mut |n| {
             let n = u64::try_from(n).map_err(|_| layout_error())?;
-            source.charge_work(1 + n.div_ceil(128), n.checked_add(96).ok_or_else(layout_error)?)?;
+            source.charge_work(
+                1 + n.div_ceil(128),
+                n.checked_add(96).ok_or_else(layout_error)?,
+            )?;
             Ok(())
         },
     );
@@ -185,7 +205,10 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
             source.charge_work(0, 0)?;
             let capacity = verified.signer_public_keys.iter().try_fold(
                 add(
-                    add(size_of::<PaidVerifiedMainTokenActionAuthV1<A::Charge>>(), verified.account_id.capacity())?,
+                    add(
+                        size_of::<PaidVerifiedMainTokenActionAuthV1<A::Charge>>(),
+                        verified.account_id.capacity(),
+                    )?,
                     mul(verified.signer_public_keys.capacity(), size_of::<String>())?,
                 )?,
                 |total, key| add(total, key.capacity()),
@@ -194,7 +217,10 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
                 return Err(layout_error().into());
             }
             drop(scratch_fee);
-            Ok(PaidVerifiedMainTokenActionAuthV1 { verified, _fee: output_fee })
+            Ok(PaidVerifiedMainTokenActionAuthV1 {
+                verified,
+                _fee: output_fee,
+            })
         }
         Err(CoreFailure::Work(error)) => Err(error.into()),
         Err(CoreFailure::Protocol(error)) => {
@@ -209,10 +235,12 @@ pub fn verify_main_token_runtime_action_auth_with_work_v1<A: CapabilityCanonical
             }
             source.charge_work(1, message.len() as u64)?;
             drop(output_fee);
-            Err(PaidMainTokenAuthErrorV1::Protocol(PaidMainTokenAuthRefusalV1 {
-                error,
-                _fee: scratch_fee,
-            }))
+            Err(PaidMainTokenAuthErrorV1::Protocol(
+                PaidMainTokenAuthRefusalV1 {
+                    error,
+                    _fee: scratch_fee,
+                },
+            ))
         }
     }
 }

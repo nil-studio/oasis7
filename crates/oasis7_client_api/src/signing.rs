@@ -462,7 +462,8 @@ where
     if proof.scheme != MainTokenActionAuthScheme::Ed25519 {
         return Err(ClientSigningError::InvalidRequest(
             "main token transfer verification requires ed25519 proof".into(),
-        ).into());
+        )
+        .into());
     }
     let account_id = normalize_required(proof.account_id.as_str(), "main token auth account_id")?;
     let public_key = normalize_public_key(proof.public_key.as_deref().ok_or_else(|| {

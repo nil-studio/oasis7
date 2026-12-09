@@ -364,9 +364,17 @@ mod tests {
     #[test]
     fn paid_proof_verification_matches_all_six_and_threshold() {
         let private = "11".repeat(32);
-        let public = hex::encode(SigningKey::from_bytes(&[0x11; 32]).verifying_key().to_bytes());
+        let public = hex::encode(
+            SigningKey::from_bytes(&[0x11; 32])
+                .verifying_key()
+                .to_bytes(),
+        );
         let private2 = "22".repeat(32);
-        let public2 = hex::encode(SigningKey::from_bytes(&[0x22; 32]).verifying_key().to_bytes());
+        let public2 = hex::encode(
+            SigningKey::from_bytes(&[0x22; 32])
+                .verifying_key()
+                .to_bytes(),
+        );
         let mut cases = Vec::new();
         for mut action in actions() {
             let account = if let runtime::Action::TransferMainToken {
@@ -396,8 +404,12 @@ mod tests {
             let expected = verify_main_token_runtime_action_auth(&action, &proof).unwrap();
             let source = Meter::new(usize::MAX, usize::MAX);
             let verified = verify_main_token_runtime_action_auth_with_work_v1(
-                &action, &proof, 16 << 20, &source,
-            ).unwrap();
+                &action,
+                &proof,
+                16 << 20,
+                &source,
+            )
+            .unwrap();
             assert_eq!(verified.verified(), &expected);
             assert!(source.pool.used() > 0);
             let peak = source.peak.get();
@@ -405,14 +417,23 @@ mod tests {
             drop(verified);
             assert_eq!(source.pool.used(), 0);
             let exact = Meter::new(peak, usize::MAX);
-            drop(verify_main_token_runtime_action_auth_with_work_v1(
-                &action, &proof, 16 << 20, &exact,
-            ).unwrap());
+            drop(
+                verify_main_token_runtime_action_auth_with_work_v1(
+                    &action,
+                    &proof,
+                    16 << 20,
+                    &exact,
+                )
+                .unwrap(),
+            );
             assert_eq!(exact.pool.used(), 0);
             let short = Meter::new(peak - 1, usize::MAX);
             assert!(matches!(
                 verify_main_token_runtime_action_auth_with_work_v1(
-                    &action, &proof, 16 << 20, &short,
+                    &action,
+                    &proof,
+                    16 << 20,
+                    &short,
                 ),
                 Err(PaidMainTokenAuthErrorV1::Work(Error::ResourceLimited(_)))
             ));
@@ -421,7 +442,10 @@ mod tests {
                 let stopped = Meter::new(usize::MAX, fail_at);
                 assert!(matches!(
                     verify_main_token_runtime_action_auth_with_work_v1(
-                        &action, &proof, 16 << 20, &stopped,
+                        &action,
+                        &proof,
+                        16 << 20,
+                        &stopped,
                     ),
                     Err(PaidMainTokenAuthErrorV1::Work(Error::Cancelled))
                 ));
@@ -436,8 +460,12 @@ mod tests {
             let expected = verify_main_token_runtime_action_auth(&action, &bad).unwrap_err();
             let source = Meter::new(usize::MAX, usize::MAX);
             let refusal = verify_main_token_runtime_action_auth_with_work_v1(
-                &action, &bad, 16 << 20, &source,
-            ).unwrap_err();
+                &action,
+                &bad,
+                16 << 20,
+                &source,
+            )
+            .unwrap_err();
             let PaidMainTokenAuthErrorV1::Protocol(refusal) = refusal else {
                 panic!("expected legacy protocol refusal");
             };
