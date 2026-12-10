@@ -19,6 +19,7 @@ fn one_writer_qualifies_an_ordered_prefix_without_publishing_provisional_sequenc
     let mut prefix_io = quota();
     let mut ctx =
         ControlPageContext::new(&memory, &mut prefix_io, work(16 << 20), 1000, || false).unwrap();
+    let context_backing = memory.used();
     let mut prefix = host
         .owner
         .begin_intent_prefix(2, WalFence::Local(&host.lock), &mut ctx)
@@ -66,6 +67,8 @@ fn one_writer_qualifies_an_ordered_prefix_without_publishing_provisional_sequenc
         host.owner.watermarks.classify(&key, EPOCH, 41),
         SequenceDecision::Execute
     );
+    assert_eq!(memory.used(), context_backing);
+    drop(ctx);
     assert_eq!(memory.used(), baseline);
     let stopped = std::cell::Cell::new(false);
     let mut stopped_io = quota();
@@ -74,6 +77,7 @@ fn one_writer_qualifies_an_ordered_prefix_without_publishing_provisional_sequenc
             stopped.get()
         })
         .unwrap();
+    let stopped_context_backing = memory.used();
     let mut prefix = host
         .owner
         .begin_intent_prefix(2, WalFence::Local(&host.lock), &mut stopped_ctx)
@@ -99,6 +103,8 @@ fn one_writer_qualifies_an_ordered_prefix_without_publishing_provisional_sequenc
     assert_eq!(prefix.ordered().len(), 1);
     drop(prefix);
     assert_eq!(host.owner.writer.last_tick(), 40);
+    assert_eq!(memory.used(), stopped_context_backing);
+    drop(stopped_ctx);
     assert_eq!(memory.used(), baseline);
 }
 
@@ -115,6 +121,7 @@ fn full_wire_capacity_accepts_128_signed_originals_without_installing_watermarks
     let mut paid = work(32 << 20);
     paid.visits_remaining = 4_000_000;
     let mut ctx = ControlPageContext::new(&memory, &mut io, paid, 1000, || false).unwrap();
+    let context_backing = memory.used();
     let fence = || WalFence::Local(&host.lock);
     for capacity in [0, 129] {
         assert!(matches!(
@@ -158,6 +165,8 @@ fn full_wire_capacity_accepts_128_signed_originals_without_installing_watermarks
         host.owner.watermarks.classify(&key, EPOCH, 1),
         SequenceDecision::Execute
     );
+    assert_eq!(memory.used(), context_backing);
+    drop(ctx);
     assert_eq!(memory.used(), before);
 }
 

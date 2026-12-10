@@ -1,6 +1,7 @@
 //! Bind one staged original to the authenticated writer and its input policy.
 use super::{
-    AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent, prefix::AssetAdmittedPrefix,
+    AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent,
+    prefix::{AdmittedPrefixInputs, AssetAdmittedPrefix},
 };
 #[cfg(test)]
 use oasis7_cas::verified_retention::RetentionError;
@@ -260,18 +261,19 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
         limits: StageS1OriginalLimits,
     ) -> Result<PreparedIntentPrefix<'owner, 'cas, 'staged, 'run, 'budget, C>, PrepareIntentError>
     {
-        let (
-            IntentParent {
-                append,
-                watermarks,
-                watermark_tick,
-            },
+        let AdmittedPrefixInputs {
+            parent:
+                IntentParent {
+                    append,
+                    watermarks,
+                    watermark_tick,
+                },
             commit_tick,
             ordered,
             authorized_refs,
             lease,
             ctx,
-        ) = self.into_inputs();
+        } = self.into_inputs();
         let tip = append.tip();
         let slot_bytes = ordered.len() * size_of::<DedupSlot64>();
         ctx.charge_work(

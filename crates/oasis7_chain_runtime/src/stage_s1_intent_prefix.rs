@@ -51,6 +51,15 @@ pub(super) struct AssetAdmittedPrefix<'owner, 'wire, 'cas, 'run, 'budget, C> {
     lease: Option<AssetLease<'cas>>,
 }
 
+pub(super) struct AdmittedPrefixInputs<'owner, 'wire, 'cas, 'run, 'budget, C> {
+    pub(super) parent: IntentParent<'owner>,
+    pub(super) commit_tick: u64,
+    pub(super) ordered: ReservedValue<Vec<OrderedIntent<'wire>>>,
+    pub(super) authorized_refs: BlobRefList,
+    pub(super) lease: Option<AssetLease<'cas>>,
+    pub(super) ctx: &'run mut ControlPageContext<'budget, C>,
+}
+
 impl StageS1IntentOwner {
     pub(super) fn begin_intent_prefix<'owner, 'wire, 'run, 'budget, C: FnMut() -> bool>(
         &'owner mut self,
@@ -265,16 +274,7 @@ impl<'owner, 'wire, 'run, 'budget, C: FnMut() -> bool>
 impl<'owner, 'wire, 'cas, 'run, 'budget, C>
     AssetAdmittedPrefix<'owner, 'wire, 'cas, 'run, 'budget, C>
 {
-    pub(super) fn into_inputs(
-        self,
-    ) -> (
-        IntentParent<'owner>,
-        u64,
-        ReservedValue<Vec<OrderedIntent<'wire>>>,
-        BlobRefList,
-        Option<AssetLease<'cas>>,
-        &'run mut ControlPageContext<'budget, C>,
-    ) {
+    pub(super) fn into_inputs(self) -> AdmittedPrefixInputs<'owner, 'wire, 'cas, 'run, 'budget, C> {
         let IntentPrefix {
             parent,
             commit_tick,
@@ -282,13 +282,13 @@ impl<'owner, 'wire, 'cas, 'run, 'budget, C>
             allocation,
             ctx,
         } = self.prefix;
-        (
+        AdmittedPrefixInputs {
             parent,
             commit_tick,
-            allocation.retain(ordered),
-            self.authorized_refs,
-            self.lease,
+            ordered: allocation.retain(ordered),
+            authorized_refs: self.authorized_refs,
+            lease: self.lease,
             ctx,
-        )
+        }
     }
 }
