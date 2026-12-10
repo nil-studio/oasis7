@@ -184,7 +184,13 @@ impl RestoredArchiveNamespace<'_, '_, '_> {
                     )
                     .map_err(io::Error::other)?;
                 let commit = original.metadata();
-                roots_digest = check_root_transition(ctx, &memory, &commit, roots_digest, roots)?;
+                roots_digest = check_stage_s1_original_root_transition(
+                    ctx,
+                    &memory,
+                    &commit,
+                    roots_digest,
+                    roots,
+                )?;
                 ctx.charge_work(1, size_of::<WarmOriginalEndpoint>() as u64)
                     .map_err(io::Error::other)?;
                 endpoint = Some(WarmOriginalEndpoint {
@@ -389,7 +395,7 @@ fn scan_segment<C: FnMut() -> bool>(
                         )
                         .map_err(io::Error::other)?;
                     let commit = original.metadata();
-                    boundary.roots_digest = check_root_transition(
+                    boundary.roots_digest = check_stage_s1_original_root_transition(
                         ctx,
                         &memory,
                         &commit,
@@ -426,7 +432,10 @@ fn scan_segment<C: FnMut() -> bool>(
     })
 }
 
-fn check_root_transition<C: FnMut() -> bool>(
+/// Check canonical RootSet data continuity for an authenticated original.
+/// Semantic replay must still produce the same after-image independently.
+// dark: #8601
+pub fn check_stage_s1_original_root_transition<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     memory: &MemoryBudget,
     commit: &StageS1OriginalMetadata<'_>,
@@ -436,7 +445,7 @@ fn check_root_transition<C: FnMut() -> bool>(
     ctx.charge_work(5, (3 * 64 + identity.world_id.len() + 32) as u64)
         .map_err(io::Error::other)?;
     if hash_roots(ctx, commit.parent_roots)? != previous {
-        return Err(invalid("archive original RootSet continuity"));
+        return Err(invalid("Stage S1 original RootSet continuity"));
     }
     let next = RootSetV1::from_canonical_bytes_bounded_with_work(
         commit.next_roots,
@@ -449,7 +458,7 @@ fn check_root_transition<C: FnMut() -> bool>(
     )
     .map_err(io::Error::other)?;
     if next.world_id != identity.world_id || next.genesis_config != identity.genesis_config {
-        return Err(invalid("archive original RootSet identity"));
+        return Err(invalid("Stage S1 original RootSet identity"));
     }
     hash_roots(ctx, commit.next_roots)
 }
