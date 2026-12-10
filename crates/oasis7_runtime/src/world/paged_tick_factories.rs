@@ -17,12 +17,18 @@ use oasis7_world_state::state::factory_durability_projection::{
 };
 use std::collections::BTreeMap;
 
+// dark: #8600
+#[path = "paged_tick_factory_built_rows.rs"]
+mod built_rows;
+pub(super) use built_rows::{FactoryBuiltRows, PreparedFactoryBuiltRows};
+
 pub(super) struct FactoryRows<'a> {
     pub(super) base: &'a World,
     memory: MemoryBudget,
     durability: BTreeMap<String, Update<i64>>,
     pub(super) service: ServiceRows,
     pub(super) recipes: RecipeRows,
+    pub(super) built: FactoryBuiltRows,
     // The update keys/values above must drop before their physical BTree nodes.
     structure: Option<MemoryReservation>,
 }
@@ -53,6 +59,10 @@ impl<'a> FactoryRead<'a> {
         }
     }
 
+    pub(super) fn stable_history_cleared(&self) -> bool {
+        self.paused
+    }
+
     pub(super) fn recipe_production(&self) -> Option<RecipeProduction> {
         self.recipe
     }
@@ -81,6 +91,7 @@ impl<'a> FactoryRows<'a> {
             durability: BTreeMap::new(),
             service: ServiceRows::default(),
             recipes: RecipeRows::default(),
+            built: FactoryBuiltRows::default(),
             structure: None,
         }
     }
@@ -115,9 +126,14 @@ impl<'a> FactoryRows<'a> {
 
             // Match the native reducer's outer-key lookup first. Durability
             // overlays cannot create a Factory or repair a mismatched ID.
-            pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
-            let Some(factory) = self.base.state.factories.get(factory_id) else {
-                return Ok(None);
+            let factory = if let Some(row) = self.built.factory(factory_id, ctx)? {
+                row
+            } else {
+                pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
+                let Some(factory) = self.base.state.factories.get(factory_id) else {
+                    return Ok(None);
+                };
+                factory
             };
 
             pay_lookup(self.durability.len(), factory_id, ctx)?;

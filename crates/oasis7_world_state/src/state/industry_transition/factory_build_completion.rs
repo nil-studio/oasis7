@@ -106,7 +106,59 @@ impl fmt::Display for FactoryBuildCompletionRejection<'_> {
 
 pub enum FactoryBuildCompletionDecision<'a> {
     MatchingReplay,
-    Complete(&'a FactoryBuildJobState),
+    Complete(FactoryBuildCompletionPlan<'a>),
+}
+
+/// A new Factory accepted by the original completion checks.
+pub struct FactoryBuildCompletionPlan<'a> {
+    input: FactoryBuildCompletion<'a>,
+    pending: &'a FactoryBuildJobState,
+    now: WorldTime,
+}
+
+impl<'a> FactoryBuildCompletionPlan<'a> {
+    pub fn input(&self) -> FactoryBuildCompletion<'a> {
+        self.input
+    }
+
+    pub fn site_location(&self) -> Option<&'a str> {
+        self.pending.site_location_id.as_deref()
+    }
+
+    pub fn construction_receipt(&self) -> Option<&'a FactoryBuildPowerObligationV1> {
+        self.pending.construction_power_obligation.as_ref()
+    }
+
+    /// Copy the original Factory after its owner has admitted the dynamic graph.
+    pub fn factory(&self) -> FactoryState {
+        let FactoryBuildCompletion {
+            builder,
+            site_id,
+            spec,
+            ..
+        } = self.input;
+        let site_ledger = MaterialLedgerId::site(site_id.to_owned());
+        FactoryState {
+            factory_id: spec.factory_id.clone(),
+            site_id: site_id.to_owned(),
+            builder_agent_id: builder.to_owned(),
+            spec: spec.clone(),
+            input_ledger: site_ledger.clone(),
+            output_ledger: site_ledger,
+            durability_ppm: 1_000_000,
+            production: FactoryProductionState::default(),
+            site_authority_revision: self.pending.site_authority_revision,
+            site_location_id: self.pending.site_location_id.clone(),
+            location_anchor_revision: self.pending.location_anchor_revision,
+            construction_power_profile_key: self
+                .construction_receipt()
+                .map(|row| row.profile_key.clone()),
+            construction_power_profile_revision: self
+                .construction_receipt()
+                .map(|row| row.profile_revision),
+            built_at: self.now,
+        }
+    }
 }
 
 /// Preserve native lookup, equality and rejection order without cloning a
@@ -164,7 +216,11 @@ pub fn decide_factory_build_completion<'a, S: FactoryBuildCompletionSource<'a>>(
     if source.active(factory).map_err(Source)?.is_some() {
         return Err(Rejected(Active(factory)));
     }
-    Ok(Complete(pending))
+    Ok(Complete(FactoryBuildCompletionPlan {
+        input,
+        pending,
+        now,
+    }))
 }
 
 fn same_commitment<'a, S: FactoryBuildCompletionSource<'a>>(
