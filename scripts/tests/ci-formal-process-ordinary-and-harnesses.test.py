@@ -547,19 +547,60 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             self.assertFalse(select('ordinary', batch, required, self.standard_candidate | {key: value}))
         self.assertFalse(select('formal', batch, required, self.standard_candidate))
 
-    def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
-        features = ['oasis7_runtime/test_tier_required']
-        for selector, expected_jobs in (
-            (['--tests'], '2'),
-            (['--tests', '-j2'], '4'),
-            (['--test', 'incremental_full_scales'], '4'),
+    def test_exact_featureless_fast_runtime_libtest_on_standard_candidate_is_limited(self):
+        select = artifacts.limit_ordinary_runtime_libtest_jobs
+        target = fast_target(package='oasis7_runtime', target_kind='lib',
+                             target_name='oasis7_runtime', features=[])
+        (variant, args, features), = artifacts.target_build_variants([target], 'required-fast-')
+        self.assertEqual(args, ['test', '-p', 'oasis7_runtime', '--lib',
+                                '--no-default-features', '--no-run'])
+        self.assertTrue(select('ordinary', args, features, self.standard_candidate,
+                               variant=variant))
+        for scope, name, candidate, requested, env in (
+            ('ordinary', 'required-full-fast-0', args, features, self.standard_candidate),
+            ('ordinary', 'required-risk-0', args, features, self.standard_candidate),
+            ('ordinary', 'required', args, features, self.standard_candidate),
+            ('all', variant, args, features, self.standard_candidate),
+            ('formal', variant, args, features, self.standard_candidate),
+            ('ordinary', variant, [*args[:2], 'oasis7_node', *args[3:]], features,
+             self.standard_candidate),
+            ('ordinary', variant, args, ['oasis7_runtime/test_tier_full'], self.standard_candidate),
+            ('ordinary', variant, [*args, '--features', 'extra'], features,
+             self.standard_candidate),
+            ('ordinary', variant, args, features,
+             self.standard_candidate | {'GITHUB_JOB': 'oasis7-test-build-trusted'}),
+            ('ordinary', variant, args, features,
+             self.standard_candidate | {'ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER': 'false'}),
         ):
-            args = ['test', '-p', 'oasis7_runtime', *selector, '--features', ','.join(features), '--no-run']
+            with self.subTest(scope=scope, variant=name, args=candidate, features=requested,
+                              job=env['GITHUB_JOB']):
+                self.assertFalse(select(scope, candidate, requested, env, variant=name))
+        for flag in ('--lib', '--no-default-features', '--no-run'):
+            with self.subTest(missing=flag):
+                self.assertFalse(select('ordinary', [arg for arg in args if arg != flag],
+                                        features, self.standard_candidate, variant=variant))
+        for jobs in (['-j', '4'], ['-j4'], ['--jobs', '4'], ['--jobs=4']):
+            with self.subTest(jobs=jobs):
+                self.assertFalse(select('ordinary', [*args, *jobs], features,
+                                        self.standard_candidate, variant=variant))
+
+    def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
+        required = ['oasis7_runtime/test_tier_required']
+        for variant, selector, features, expected_jobs in (
+            ('required', ['--tests'], required, '2'),
+            ('required', ['--tests', '-j2'], required, '4'),
+            ('required', ['--test', 'incremental_full_scales'], required, '4'),
+            ('required-fast-0', ['--lib', '--no-default-features'], [], '2'),
+        ):
+            args = ['test', '-p', 'oasis7_runtime', *selector]
+            if features:
+                args += ['--features', ','.join(features)]
+            args += ['--no-run']
             environment = self.standard_candidate | {'CARGO_BUILD_JOBS': '4', 'RUSTC_WORKSPACE_WRAPPER': ''}
             out = io.StringIO()
-            with self.subTest(selector=selector), tempfile.TemporaryDirectory() as work, \
+            with self.subTest(variant=variant, selector=selector), tempfile.TemporaryDirectory() as work, \
                  patch.dict(os.environ, environment), \
-                 patch.object(artifacts, 'build_variants', return_value=[('required', args, features)]), \
+                 patch.object(artifacts, 'build_variants', return_value=[(variant, args, features)]), \
                  patch.object(artifacts, 'visible_build_memory', return_value={'memory.events.oom_kill': 2}), \
                  patch.object(artifacts.sys, 'platform', 'linux'), \
                  patch.object(artifacts.shutil, 'which', return_value='/usr/bin/flock'), \
@@ -568,7 +609,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 child.stdout = ()
                 child.wait.return_value = 73
                 child.returncode = 73
-                with self.assertRaisesRegex(RuntimeError, 'build failed: required'):
+                with self.assertRaisesRegex(RuntimeError, f'build failed: {variant}'):
                     artifacts.build(Path(work) / 'bundle', 'ordinary')
                 self.assertEqual(popen.call_args.args[0], [
                     'cargo', *args, '--locked', '--message-format=json-render-diagnostics'])
