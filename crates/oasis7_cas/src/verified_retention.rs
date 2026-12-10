@@ -540,6 +540,20 @@ pub enum PhaseCreditError {
     Capacity { requested: usize, available: usize },
 }
 impl OrdinaryPhase {
+    /// Fund the carrier only for the exact storage authority issuing the phase.
+    // dark: #8602
+    pub fn transport_credit_from(
+        &mut self,
+        scope: &VerifiedAssetScope,
+        bytes: usize,
+    ) -> std::result::Result<OrdinaryReservation, PhaseCreditError> {
+        let guard = self.guard.upgrade().ok_or(PhaseCreditError::InvalidScope)?;
+        if !Arc::ptr_eq(&guard.ticket.index.core, &scope.core) {
+            return Err(PhaseCreditError::InvalidScope);
+        }
+        self.transport_credit(bytes)
+    }
+
     /// Lend from this exact scope-minted phase, preserving its real retained
     /// owner/exclusivity. No new budget, slot or publication grant is created.
     pub fn transport_credit(
