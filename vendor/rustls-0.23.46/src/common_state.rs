@@ -203,9 +203,17 @@ impl CommonState {
         matches!(self.negotiated_version, Some(ProtocolVersion::TLSv1_3))
     }
 
-    pub(crate) fn admit_tls13_server_state<T>(&mut self) -> Result<ServerStateAdmission<T>, ServerStateAdmissionError> {
+    pub(crate) fn admit_tls13_server_state<T>(
+        &mut self,
+    ) -> Result<ServerStateAdmission<T>, ServerStateAdmissionError> {
+        let admission = ServerStateAdmission {
+            generation: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            credit: None,
+            state: core::marker::PhantomData,
+        };
         #[cfg(all(feature = "ring", feature = "std"))]
-        let credit = {
+        let admission = {
             if self.native_state_credit.is_some() {
                 return Err(ServerStateAdmissionError::Unavailable);
             }
@@ -220,24 +228,16 @@ impl CommonState {
                         .checked_add(1)
                         .ok_or(ServerStateAdmissionError::Unavailable)?;
                     self.native_state_generation = generation;
-                    Some(NativeServerStateCredit {
-                        generation,
-                        _credit: credit,
-                    })
+                    ServerStateAdmission {
+                        generation: Some(generation),
+                        credit: Some(NativeServerStateCredit { generation, _credit: credit }),
+                        ..admission
+                    }
                 }
-                None => None,
+                None => admission,
             }
         };
-
-        Ok(ServerStateAdmission {
-            #[cfg(all(feature = "ring", feature = "std"))]
-            generation: credit.as_ref().map(|credit| credit.generation),
-            #[cfg(not(all(feature = "ring", feature = "std")))]
-            generation: None,
-            #[cfg(all(feature = "ring", feature = "std"))]
-            credit,
-            state: core::marker::PhantomData,
-        })
+        Ok(admission)
     }
 
     pub(crate) fn allocate_tls13_server_state<T>(
