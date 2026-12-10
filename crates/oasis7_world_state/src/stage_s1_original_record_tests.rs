@@ -393,3 +393,135 @@ fn original_replay_keeps_exact_owned_and_work_ceilings_and_latches_cancellation(
     drop(ctx);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn recovered_authority_receipts_bind_the_original_signed_event_and_range() {
+    use crate::CapabilityAuthorizationEvent as Authorization;
+    use ed25519_dalek::SigningKey;
+    use oasis7_proto::orthogonal_intent::{
+        SCOPE_GAMEPLAY, SessionDelegationCert, SessionRevocation,
+    };
+
+    let fixture = OriginalFixture::new();
+    let world = [17; 16];
+    let master = SigningKey::from_bytes(&[12; 32]);
+    let actor = master.verifying_key().to_bytes();
+    let mut registration = SessionDelegationCert {
+        world_id: world,
+        actor_id: actor,
+        session_pubkey: SigningKey::from_bytes(&[23; 32]).verifying_key().to_bytes(),
+        session_epoch: 0,
+        issued_at_tick: 1,
+        expires_at_tick: 50,
+        allowed_scope_mask: SCOPE_GAMEPLAY,
+        max_quota_spend: 3,
+        master_signature: [0; 64],
+    };
+    registration.sign(&master).unwrap();
+    let mut revocation = SessionRevocation {
+        world_id: world,
+        actor_id: actor,
+        revoked_epoch: 0,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    revocation.sign(&master).unwrap();
+    let certificate = registration.encode();
+    let revoke = revocation.encode().to_vec();
+    let events = [
+        Authorization::SessionDelegationRegistered {
+            certificate_bytes: certificate.clone(),
+            host_tick: EXPECTED.tick,
+        },
+        Authorization::SessionDelegationRevoked {
+            revocation_bytes: revoke.clone(),
+            host_tick: EXPECTED.tick,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, body)| WorldEvent {
+        id: index as u64 + 1,
+        time: 7,
+        caused_by: None,
+        body: WorldEventBody::CapabilityAuthorization(body),
+    })
+    .collect::<Vec<_>>();
+    for (wrong_hash, unowned_tail, foreign_world) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&fixture.memory, &mut io, work(), 1000, || false).unwrap();
+        let operations: Vec<_> = [certificate.as_slice(), revoke.as_slice()]
+            .into_iter()
+            .enumerate()
+            .map(|(index, bytes)| {
+                let canonical = ctx.canonical_sha256(&events[index]).unwrap();
+                let mut receipt_hash = [0; 32];
+                hex::decode_to_slice(canonical.as_bytes(), &mut receipt_hash).unwrap();
+                if wrong_hash && index == 1 {
+                    receipt_hash[0] ^= 1;
+                }
+                let receipt = AuthorityOperation {
+                    actor_pubkey: actor,
+                    session_epoch: index as u32,
+                    commit_tick: EXPECTED.tick.into(),
+                    receipt_hash,
+                    repeated: false,
+                };
+                StageS1OriginalOperation {
+                    kind: if index == 0 {
+                        StageS1OriginalKind::Register
+                    } else {
+                        StageS1OriginalKind::Revoke
+                    },
+                    original: bytes.to_vec(),
+                    digest: *blake3::hash(bytes).as_bytes(),
+                    ordinal: index as u32,
+                    actor,
+                    epoch: 0,
+                    sequence: index as u64,
+                    event_start: index,
+                    event_end: index + 1,
+                    spend: 0,
+                    receipt: if index == 0 {
+                        StageS1OriginalReceipt::Register(receipt)
+                    } else {
+                        StageS1OriginalReceipt::Revoke(receipt)
+                    },
+                }
+            })
+            .collect();
+        let cutoff = if unowned_tail { 1 } else { 2 };
+        let original = StageS1OriginalWrite {
+            identity: EXPECTED,
+            deterministic_time_ms: 77,
+            parent_roots: &fixture.parent_roots,
+            next_roots: &fixture.next_roots,
+            state_root: "state",
+            authorization_root: "auth",
+            receipts_root: "receipts",
+            operations: &operations[..cutoff],
+            events: &events,
+            tail: cutoff..events.len(),
+            consumed: &BlobRefList::default(),
+        };
+        let image = ctx
+            .encode_stage_s1_original_record(&original, LIMITS)
+            .unwrap();
+        let decoded = ctx
+            .decode_stage_s1_original_record(image.payload(), EXPECTED, LIMITS)
+            .unwrap();
+        let selected = if foreign_world { [18; 16] } else { world };
+        let result = ctx.check_stage_s1_original_authority_events(&decoded, selected);
+        if wrong_hash || unowned_tail || foreign_world {
+            assert!(matches!(result, Err(StageS1OriginalReadError::Malformed)));
+        } else {
+            result.unwrap();
+        }
+    }
+}

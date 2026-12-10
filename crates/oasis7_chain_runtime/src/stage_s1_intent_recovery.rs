@@ -86,6 +86,8 @@ impl RecoveredIntentLedger {
                             limits,
                         )
                         .map_err(data_error)?;
+                    ctx.check_stage_s1_original_authority_events(&original, world)
+                        .map_err(data_error)?;
                     let original = original.metadata();
                     final_roots = check_stage_s1_original_root_transition(
                         ctx,
