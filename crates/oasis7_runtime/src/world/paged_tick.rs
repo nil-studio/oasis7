@@ -50,6 +50,7 @@ mod expand_actions;
 mod factories;
 #[path = "paged_tick_factory_depreciation.rs"]
 mod factory_depreciation;
+pub(in crate::world) use factory_depreciation::NativeFactoryDepreciationEvent;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
 #[path = "paged_tick_gameplay_alliance.rs"]

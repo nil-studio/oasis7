@@ -1,11 +1,14 @@
-//! Paid construction of the original depreciation body batch.
+//! Paid preparation and publication of the original ordinary-Tick prologue.
 //!
-//! The batch is a private DATA owner. It selects no actions, mutates no
-//! Factory, publishes no event, and routes no module call. The enclosing tick
-//! must publish the complete batch before routing any of those events.
-use super::TickFrame;
+//! The body builder alone grants no phase authority. A fresh indexed Tick
+//! must publish all originals before routing any of them, as in Hot.
 use super::factories::{BorrowedTickFactories, FactoryRows};
+use super::rule_frame::TickRulePrefix;
+use super::{PagedActionWorld, TickFrame};
 use crate::World;
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, RawCommandWorker, event_route::EventRouteFailure,
+};
 use crate::world::economy::factory_depreciation::{self, FactoryDepreciationMeter};
 use crate::world::industrial_control::{IndustrialIdentityMeter, IndustrialIdentityWorkMeter};
 use crate::world::paged_actions::PagedActionError;
@@ -14,7 +17,7 @@ use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
 use oasis7_world_state::WorldState;
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, DomainEventParts, OwnedTickDomainEvent,
+    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEvent,
 };
 use oasis7_world_state::state::TickFactoryFields;
 use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
@@ -851,6 +854,146 @@ fn prepare_batch<'a, C: FnMut() -> bool>(
     Ok(batch)
 }
 
+/// Provenance for the indexed journal port: only the paid prologue constructs it.
+// dark: #8600
+pub(in crate::world) struct NativeFactoryDepreciationEvent(OwnedTickEvent);
+
+impl NativeFactoryDepreciationEvent {
+    pub(in crate::world) fn into_owned(self) -> OwnedTickEvent {
+        self.0
+    }
+}
+
+/// Match the two existing Hot entrypoints; only `step_inner` omits the route.
+// dark: #8600
+pub(super) enum FactoryDepreciationRoute<'a, 'worker> {
+    Plain,
+    WithModules(&'a mut RawCommandWorker<'worker>),
+}
+
+/// Move-only continuation, not a Ready result or an authority receipt. Its
+/// constructor cannot take a caller-supplied Frame or phase flag. No FIFO
+/// entry is removed by constructing it, including when there is no wear.
+// dark: #8600
+pub(super) struct TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C>(
+    TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+);
+
+impl<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C>
+    TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>
+{
+    // The future ordinary FIFO consumes this once; the Frame is never cloned.
+    pub(super) fn into_tick(self) -> TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C> {
+        self.0
+    }
+}
+
+impl<'frame, 'io, 'parent, 'ctx, R, W, C> TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    /// Begin the existing fresh owner and finish the entire prologue before
+    /// handing it to a future FIFO. Any failure drops the private Frame, and
+    /// a second begin on this transaction cannot claim its event counter.
+    // dark: #8600
+    pub(super) fn begin_before_fifo(
+        owner: &'frame PagedActionWorld<R>,
+        control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+        route: FactoryDepreciationRoute<'_, '_>,
+        maximum: usize,
+    ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
+        let result = Self::prepare_before_fifo(owner, control, route, maximum);
+        if result.is_err() {
+            // Preserve the first returned paid error, but poison the enclosing
+            // transaction even if the failure occurred between paid operations.
+            let failed = || {
+                oasis7_world_state::control_page_cbor::ControlPageError::Invalid(
+                    "ordinary depreciation prologue aborted",
+                )
+            };
+            control.with_io(|tx, _, _, ctx| {
+                let _ = tx.contribute::<(), _>(|_| Err(failed()));
+                let _ = ctx.contribute::<(), _>(|_| Err(failed()));
+            });
+        }
+        result
+    }
+
+    fn prepare_before_fifo(
+        owner: &'frame PagedActionWorld<R>,
+        control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+        route: FactoryDepreciationRoute<'_, '_>,
+        maximum: usize,
+    ) -> Result<TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>, EventRouteFailure> {
+        let mut frame = Self::begin(owner, control)?;
+        let batch = frame.prepare_factory_depreciation_batch(maximum)?;
+        batch.consume_all(|body| frame.publish_depreciation(body, maximum))?;
+
+        if let FactoryDepreciationRoute::WithModules(worker) = route {
+            // The Frame was just created; its journal had no private entries.
+            // Freeze the end now so subscriber output cannot become another
+            // prologue input. The same Stage shadows successive routes.
+            let end = frame
+                .commands
+                .stage
+                .as_ref()
+                .map_or(0, |stage| stage.private_event_count());
+            let base = frame.base;
+            let reducer_rows = &base.state.module_states;
+            let read_reducer = |key: &str, ctx: &mut ControlPageContext<'_, C>| {
+                super::agents::pay_lookup(reducer_rows.len(), key, ctx)?;
+                Ok(reducer_rows.get(key).map(Vec::as_slice))
+            };
+            for index in 0..end {
+                frame.run_private_post_event(
+                    index,
+                    None,
+                    TickRulePrefix {
+                        treasury: &base.state.resources,
+                        read_reducer_state: &read_reducer,
+                    },
+                    worker,
+                    maximum,
+                )?;
+            }
+        }
+
+        // The existing continuing context polls on both sides. An empty
+        // prologue goes through the same last check, not an inferred phase.
+        frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
+        Ok(TickBeforeFifo(frame))
+    }
+
+    fn publish_depreciation(
+        &mut self,
+        body: OwnedTickDomainEvent,
+        maximum: usize,
+    ) -> Result<(), PagedActionError> {
+        self.ensure_tick_journal_stage()?;
+        let control = self.control;
+        // Hold the one Stage locally while the typed port applies the paid
+        // field contribution after journal capacity admission.
+        let mut stage = self.commands.stage.take().expect("admitted Tick journal");
+        let result = (|| {
+            let event = control.with_control(|_, _, _, ctx| {
+                ctx.wrap_tick_domain_event(stage.module_event_metadata(), body, maximum)
+            })?;
+            stage.append_indexed_factory_depreciation(
+                control,
+                NativeFactoryDepreciationEvent(event),
+                |body| {
+                    self.contribute_factory_depreciation_fields(body, maximum)
+                        .map(|_| ())
+                },
+            )
+        })();
+        self.commands.stage = Some(stage);
+        result
+    }
+}
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -877,7 +1020,7 @@ where
     }
 
     /// Update private candidate fields from an admitted depreciation body.
-    /// The eventual publisher owns event admission and routing.
+    /// The enclosing private prologue owns event admission and routing.
     pub(super) fn contribute_factory_depreciation_fields(
         &mut self,
         body: &crate::DomainEvent,
