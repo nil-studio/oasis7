@@ -706,6 +706,50 @@ mod tests {
     }
 
     #[test]
+    fn paid_pending_distinct_ids_charge_probes_without_payload_comparison() {
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config, pool.clone());
+        let input = raw(&bytes, &pool);
+        let make = |id| {
+            runtime
+                .prepare_paid_main_token_original_v1(id, &input, &mut allowance(), &mut || false)
+                .unwrap()
+        };
+        let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len() * 2).unwrap();
+        assert!(queue.try_push(make(7)).is_ok());
+        let mut second = Some(make(8));
+        let mut work = allowance();
+        work.bytes_remaining = 0;
+        assert!(
+            queue
+                .admit_bft(&mut second, &mut work, &mut || false)
+                .unwrap()
+        );
+        assert_eq!(work.bytes_remaining, 0);
+        assert_eq!(queue.len(), 2);
+
+        let different = make(9);
+        let before = pool.used();
+        queue
+            .retire_completed(std::slice::from_ref(&*different), &mut work, &mut || false)
+            .unwrap();
+        assert_eq!(queue.len(), 2);
+        assert_eq!(pool.used(), before);
+        let same = make(7);
+        assert!(matches!(
+            queue.retire_completed(std::slice::from_ref(&*same), &mut work, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert_eq!(queue.len(), 2);
+        drop(same);
+        drop(different);
+        drop(queue);
+        drop(input);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
     fn prepared_original_keeps_both_owners_and_existing_wire_identity() {
         let (bytes, config) = fixture();
         let expected =

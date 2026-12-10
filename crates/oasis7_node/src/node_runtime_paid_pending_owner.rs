@@ -7,6 +7,26 @@ use oasis7_wasm_abi::{
 };
 use std::cell::RefCell;
 
+fn charge_comparison(
+    source: &Work<'_>,
+    left: &crate::NodeConsensusAction,
+    right: &crate::NodeConsensusAction,
+) -> Result<(), WorkError> {
+    // Both live predicates short-circuit on the fixed-width ID. Charge
+    // the two ID checks (preflight and actual comparison) for every pair.
+    charge(source, 2, 0)?;
+    if left.action_id == right.action_id {
+        let bytes = |action: &crate::NodeConsensusAction| {
+            add(
+                add(action.payload_cbor.len(), action.payload_hash.len())?,
+                action.submitter_player_id.len(),
+            )
+        };
+        charge(source, 1, add(bytes(left)?, bytes(right)?)?)?;
+    }
+    Ok(())
+}
+
 // Private owner qualification only. The pointer backing has its own fee;
 // each boxed entry moves the already paid wrapper and its original children.
 // No live queue or stateful admission uses this candidate yet.
@@ -114,18 +134,9 @@ impl PaidPendingOwnerV1 {
             counters: RefCell::new(work),
             cancelled: RefCell::new(cancelled),
         };
-        // Conservatively charge all inspected record bytes before comparing.
-        // No error message allocates from the compared records.
-        let entry_bytes = add(
-            add(entry.payload_cbor.len(), entry.payload_hash.len())?,
-            entry.submitter_player_id.len(),
-        )?;
-        for existing in &self.entries {
-            let existing_bytes = add(
-                add(existing.payload_cbor.len(), existing.payload_hash.len())?,
-                existing.submitter_player_id.len(),
-            )?;
-            charge(&source, 2, add(entry_bytes, existing_bytes)?)?;
+        // Charge all ID probes, and record bytes only for matching IDs.
+        for existing in self.originals() {
+            charge_comparison(&source, existing, entry)?;
         }
         let status = classify_queue_id(self.originals(), entry);
         source.charge_work(1, 0)?;
@@ -166,16 +177,8 @@ impl PaidPendingOwnerV1 {
         // A cancelled or exhausted operation retains all original owners.
         for entry in &self.entries {
             charge(&source, 1, 0)?;
-            let entry_bytes = add(
-                add(entry.payload_cbor.len(), entry.payload_hash.len())?,
-                entry.submitter_player_id.len(),
-            )?;
             for other in completed {
-                let other_bytes = add(
-                    add(other.payload_cbor.len(), other.payload_hash.len())?,
-                    other.submitter_player_id.len(),
-                )?;
-                charge(&source, 2, add(entry_bytes, other_bytes)?)?;
+                charge_comparison(&source, entry, other)?;
             }
         }
         source.charge_work(1, 0)?;

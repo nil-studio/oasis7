@@ -15,7 +15,9 @@ pub(super) fn pending_action_remains(
     action: &NodeConsensusAction,
     completed: &[NodeConsensusAction],
 ) -> bool {
-    !completed.contains(action)
+    !completed
+        .iter()
+        .any(|other| other.action_id == action.action_id && other == action)
 }
 
 pub(super) fn push_committed_action_batch(
