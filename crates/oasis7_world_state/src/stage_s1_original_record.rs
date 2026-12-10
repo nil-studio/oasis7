@@ -15,6 +15,9 @@ const ORIGINAL: &str = "oasis7.host.original.v1";
 const SEALED: &str = "oasis7.host.sealed-original.v1";
 const MAX_OPERATIONS: u64 = 128;
 
+#[path = "stage_s1_original_authority.rs"]
+mod authority_events;
+
 /// The physical frame identity and expected previous ledger supplied by the
 /// actual reader. These are checked against canonical original contents.
 #[derive(Clone, Copy)]
