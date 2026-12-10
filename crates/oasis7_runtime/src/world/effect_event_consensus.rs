@@ -45,7 +45,7 @@ pub(in crate::world) fn prepare_ordinary_tick_prefix<'a, I, C>(
     tick: u64,
     events: I,
     scan_events: usize,
-    state_root: &str,
+    state_root: &'a str,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<TickConsensusRecord>, StageError>
 where
