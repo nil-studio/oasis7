@@ -3216,6 +3216,11 @@ impl RingClientHelloPrefixFields {
         &self.legacy.random.0
     }
 
+    #[cfg(feature = "std")]
+    pub(crate) fn session_id(&self) -> SessionId {
+        self.legacy.session_id
+    }
+
     /// The full legacy session ID, including the valid empty case.
     pub fn legacy_session_id(&self) -> &[u8] {
         self.legacy.session_id.as_ref()
@@ -3355,6 +3360,8 @@ mod ring_client_hello_stream {
         }
 
         /// Consumes a sequential fragment of the ClientHello body.
+        /// The transport framer owns the size limit and must verify the full
+        /// declared handshake before reporting an early parse error to the peer.
         pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
             if let Some(error) = self.failure {
                 return Err(error);
@@ -6448,7 +6455,7 @@ mod tests {
         body.push(0);
         body.extend_from_slice(&[0, 0]);
         let (fields, extensions) = bounded_client_hello_prefix(&body, 37).unwrap();
-        ::core::assert_eq!(fields.legacy_session_id(), &[]);
+        ::core::assert!(fields.legacy_session_id().is_empty());
         ::core::assert_eq!(
             fields.first_suite_offer(CipherSuite::TLS13_AES_256_GCM_SHA384),
             Some(32_496)

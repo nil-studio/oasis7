@@ -66,6 +66,7 @@ pub(super) struct ExtensionProcessing {
     pub(super) send_ticket: bool,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct ClientHelloExtensionOffers<'a> {
     // None means the client omitted ALPN; Some(None) means no mutual protocol.
     pub(super) alpn: Option<Option<&'a [u8]>>,
@@ -74,6 +75,50 @@ pub(super) struct ClientHelloExtensionOffers<'a> {
     pub(super) certificate_status_requested: bool,
     pub(super) server_certificate_types: ClientHelloCertificateTypes,
     pub(super) client_certificate_types: ClientHelloCertificateTypes,
+}
+
+impl<'a> ClientHelloExtensionOffers<'a> {
+    pub(super) fn from_handshake(config: &ServerConfig, hello: &'a ClientHelloPayload) -> Self {
+        let alpn = hello.protocols.as_ref().map(|peer_protocols| {
+            config
+                .alpn_protocols
+                .iter()
+                .find_map(|protocol| {
+                    peer_protocols
+                        .iter()
+                        .find(|offered| offered.as_ref() == protocol.as_slice())
+                        .map(AsRef::as_ref)
+                })
+        });
+        let dns_name_offered = ::core::matches!(
+            &hello.server_name,
+            Some(ServerNamePayload::SingleDnsName(_))
+        );
+        Self {
+            alpn,
+            quic_parameters: hello
+                .transport_parameters
+                .as_ref()
+                .or(hello.transport_parameters_draft.as_ref())
+                .map(|payload| payload.bytes()),
+            dns_name_offered,
+            certificate_status_requested: hello.certificate_status_request.is_some(),
+            server_certificate_types: hello
+                .server_certificate_types
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .collect(),
+            client_certificate_types: hello
+                .client_certificate_types
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .collect(),
+        }
+    }
 }
 
 impl ExtensionProcessing {
@@ -141,6 +186,7 @@ impl ExtensionProcessing {
         Ok(())
     }
 
+    #[cfg(any(feature = "tls12", test))]
     pub(super) fn process_common(
         &mut self,
         config: &ServerConfig,
@@ -149,49 +195,11 @@ impl ExtensionProcessing {
         hello: &ClientHelloPayload,
         resumedata: Option<&persist::ServerSessionValue>,
     ) -> Result<(), Error> {
-        let our_protocols = &config.alpn_protocols;
-        let alpn = hello.protocols.as_ref().map(|their_protocols| {
-            our_protocols
-                .iter()
-                .find(|ours| {
-                    their_protocols
-                        .iter()
-                        .any(|theirs| theirs.as_ref() == ours.as_slice())
-                })
-                .map(Vec::as_slice)
-        });
-        let dns_name_offered = ::core::matches!(
-            &hello.server_name,
-            Some(ServerNamePayload::SingleDnsName(_))
-        );
         self.process_offers(
             config,
             cx,
             ocsp_response,
-            ClientHelloExtensionOffers {
-                alpn,
-                quic_parameters: hello
-                    .transport_parameters
-                    .as_ref()
-                    .or(hello.transport_parameters_draft.as_ref())
-                    .map(|payload| payload.bytes()),
-                dns_name_offered,
-                certificate_status_requested: hello.certificate_status_request.is_some(),
-                server_certificate_types: hello
-                    .server_certificate_types
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .copied()
-                    .collect(),
-                client_certificate_types: hello
-                    .client_certificate_types
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .copied()
-                    .collect(),
-            },
+            ClientHelloExtensionOffers::from_handshake(config, hello),
             resumedata.is_some(),
         )
     }
@@ -807,6 +815,112 @@ impl State<ServerConnectionData> for ExpectClientHello {
         let (client_hello, sig_schemes) =
             process_client_hello(&m, self.previous_hello.is_some(), cx)?;
         self.with_certified_key(sig_schemes, client_hello, &m, cx)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn start_ring_client_hello(
+        &self,
+        header: &[u8; 4],
+    ) -> Result<crate::hash_hs::RingClientHelloHashes, Error> {
+        let retry = match &self.transcript {
+            HandshakeHashOrBuffer::Hash(hash) => Some(hash),
+            HandshakeHashOrBuffer::Buffer(_) => None,
+        };
+        crate::hash_hs::RingClientHelloHashes::begin(retry, header)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn handle_ring_client_hello(
+        self: Box<Self>,
+        cx: &mut ServerContext<'_>,
+        hello: crate::unbuffered::RingClientHello<'_>,
+        hashes: crate::hash_hs::RingClientHelloHashes,
+        key: &crate::sign::CertifiedKey,
+    ) -> NextStateOrError<'static> {
+        if !hello.prefix().offers_null_compression() {
+            return Err(cx.common.send_fatal_alert(
+                AlertDescription::IllegalParameter,
+                PeerIncompatible::NullCompressionRequired,
+            ));
+        }
+        cx.common.check_aligned_handshake()?;
+
+        let extensions = hello.extensions();
+        let name = extensions
+            .server_name
+            .as_ref()
+            .map(|name| name.session_dns_name())
+            .transpose()
+            .map(Option::flatten);
+        let has_dns_name = check_client_hello_sni(name, self.previous_hello.is_some(), cx)?;
+        let signatures = extensions.signatures.as_ref().ok_or_else(|| {
+            cx.common.send_fatal_alert(
+                AlertDescription::HandshakeFailure,
+                PeerIncompatible::SignatureAlgorithmsExtensionRequired,
+            )
+        })?;
+
+        match extensions.versions {
+            Some((_, true)) => {}
+            Some((_, false)) => {
+                return Err(cx.common.send_fatal_alert(
+                    AlertDescription::ProtocolVersion,
+                    PeerIncompatible::Tls12NotOfferedOrEnabled,
+                ));
+            }
+            None => {
+                let error = if u16::from(hello.prefix().legacy_version())
+                    < u16::from(ProtocolVersion::TLSv1_2)
+                {
+                    PeerIncompatible::Tls12NotOffered
+                } else {
+                    PeerIncompatible::SupportedVersionsExtensionRequired
+                };
+                return Err(cx.common.send_fatal_alert(AlertDescription::ProtocolVersion, error));
+            }
+        }
+        cx.common.negotiated_version = Some(ProtocolVersion::TLSv1_3);
+        let key = ActiveCertifiedKey::from_certified_key(key);
+        let selected = RingTls13ServerSelection::choose(
+            hello.prefix(),
+            extensions.groups.as_ref(),
+            key.get_key().algorithm(),
+        )
+        .map_err(|error| cx.common.send_fatal_alert(AlertDescription::HandshakeFailure, error))?;
+        check_retry_suite(
+            selected.cipher_suite(),
+            self.previous_hello.as_ref().map(|hello| hello.suite),
+        )
+        .map_err(|error| cx.common.send_fatal_alert(AlertDescription::IllegalParameter, error))?;
+        cx.common.suite = Some(selected.suite.into());
+        cx.common.kx_state = KxState::Start(selected.group);
+
+        let transcript = hashes.finish(selected.suite.common.hash_provider.algorithm())
+            .map_err(|error| cx.common.send_fatal_alert(AlertDescription::IllegalParameter, error))?;
+        let randoms = ConnectionRandoms::new(
+            Random(*hello.prefix().random()),
+            Random::new(self.config.provider.secure_random)?,
+        );
+        use crate::crypto::ring::sign::TLS13_SIGNING_SCHEMES;
+        let mut schemes = TLS13_SIGNING_SCHEMES;
+        let mut count = 0;
+        for scheme in TLS13_SIGNING_SCHEMES {
+            if signatures.offered(scheme) {
+                schemes[count] = scheme;
+                count += 1;
+            }
+        }
+
+        tls13::CompleteClientHelloHandling {
+            config: self.config,
+            transcript,
+            suite: selected.suite,
+            randoms,
+            previous_hello: self.previous_hello,
+            send_tickets: self.send_tickets,
+            extra_exts: self.extra_exts,
+        }
+        .handle_streamed_client_hello(cx, key, &hello, selected.group, &schemes[..count], has_dns_name)
     }
 
     fn into_owned(self: Box<Self>) -> NextState<'static> {

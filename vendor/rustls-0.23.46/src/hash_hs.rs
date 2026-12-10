@@ -227,6 +227,110 @@ impl HandshakeHash {
     }
 }
 
+/// Live selected Ring context covering exactly one encoded ClientHello.
+///
+/// The base is either empty or the state's synthetic MessageHash plus HRR.
+#[cfg(all(feature = "ring", feature = "std"))]
+struct RingClientHelloDigest {
+    transcript: HandshakeHash,
+    remaining: usize,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+impl RingClientHelloDigest {
+    fn begin(base: &HandshakeHash, header: &[u8; 4]) -> Result<Option<Self>, crate::InvalidMessage> {
+        let TranscriptContext::Ring(context) = &base.ctx else {
+            return Ok(None);
+        };
+        if base.client_auth.is_some() {
+            return Ok(None);
+        }
+        if HandshakeType::from(header[0]) != HandshakeType::ClientHello {
+            return Err(crate::InvalidMessage::UnexpectedMessage("ClientHello"));
+        }
+        if header[1] != 0 {
+            return Err(crate::InvalidMessage::HandshakePayloadTooLarge);
+        }
+        let mut transcript = HandshakeHash {
+            provider: base.provider,
+            ctx: TranscriptContext::Ring(context.clone()),
+            client_auth: None,
+        };
+        transcript.add_raw(header);
+        Ok(Some(Self {
+            transcript,
+            remaining: usize::from(u16::from_be_bytes([header[2], header[3]])),
+        }))
+    }
+
+    fn push(&mut self, fragment: &[u8]) -> Result<(), crate::InvalidMessage> {
+        self.remaining = self
+            .remaining
+            .checked_sub(fragment.len())
+            .ok_or(crate::InvalidMessage::TrailingData("ClientHelloPayload"))?;
+        self.transcript.add_raw(fragment);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<HandshakeHash, crate::InvalidMessage> {
+        if self.remaining != 0 {
+            return Err(crate::InvalidMessage::MessageTooShort);
+        }
+        Ok(self.transcript)
+    }
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) struct RingClientHelloHashes {
+    first: RingClientHelloDigest,
+    second: Option<RingClientHelloDigest>,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+impl RingClientHelloHashes {
+    pub(crate) fn begin(
+        retry: Option<&HandshakeHash>,
+        header: &[u8; 4],
+    ) -> Result<Self, crate::Error> {
+        use crate::crypto::ring::hash::{SHA256, SHA384};
+
+        let capture = |base: &HandshakeHash| {
+            RingClientHelloDigest::begin(base, header)?.ok_or(crate::Error::HandshakeNotComplete)
+        };
+        if let Some(base) = retry {
+            return Ok(Self {
+                first: capture(base)?,
+                second: None,
+            });
+        }
+        let initial = |provider| HandshakeHashBuffer::new().start_hash(provider);
+        Ok(Self {
+            first: capture(&initial(&SHA256))?,
+            second: Some(capture(&initial(&SHA384))?),
+        })
+    }
+
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> Result<(), crate::InvalidMessage> {
+        self.first.push(bytes)?;
+        if let Some(second) = &mut self.second {
+            second.push(bytes)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self, algorithm: HashAlgorithm) -> Result<HandshakeHash, crate::Error> {
+        if self.first.transcript.algorithm() == algorithm {
+            return Ok(self.first.finish()?);
+        }
+        if let Some(second) = self.second {
+            if second.transcript.algorithm() == algorithm {
+                return Ok(second.finish()?);
+            }
+        }
+        Err(crate::PeerMisbehaved::HandshakeHashVariedAfterRetry.into())
+    }
+}
+
 impl Clone for HandshakeHash {
     fn clone(&self) -> Self {
         Self {
