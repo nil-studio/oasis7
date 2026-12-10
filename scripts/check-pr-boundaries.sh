@@ -242,7 +242,7 @@ strip_commit_trailers() {
 is_excluded_churn_path() {
   case "$1" in
     Cargo.lock|*/Cargo.lock|*package-lock.json|*pnpm-lock.yaml|skills-lock.json|*.snap) return 0 ;;
-    fixtures/*|doc/testing/evidence/*|vendor/*|third_party/*) return 0 ;;
+    fixtures/*|doc/testing/evidence/*|vendor/*|third_party/*|ci/workflows/*.yml.tmpl) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -266,7 +266,7 @@ is_disallowed_docs_path() {
 
 is_allowed_ci_release_path() {
   case "$1" in
-    third_party/oasis7-ci/*|ci/policy.toml|.github/workflows/rust.yml|.github/workflows/rust-full.yml|docker/ci-base/*)
+    third_party/oasis7-ci/*|ci/policy.toml|ci/workflows/*|.github/workflows/rust.yml|.github/workflows/rust-full.yml|docker/ci-base/*)
       return 0
       ;;
     *)

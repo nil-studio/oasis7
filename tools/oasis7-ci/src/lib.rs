@@ -25,7 +25,10 @@ use std::path::PathBuf;
 use policy::load_policy_from_path;
 use r1_audit::run_r1_audit;
 use sha256::json_escape;
-use workflow_compiler::{compile_workflows, render_workflows_to_dir, verify_workflows_on_disk};
+use workflow_compiler::{
+    compile_workflows_with_root, render_workflows_to_dir, resolve_repo_root_from_policy_path,
+    verify_workflows_on_disk,
+};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_POLICY_PATH: &str = "ci/policy.toml";
@@ -99,10 +102,12 @@ fn cmd_validate_config(args: &[String]) -> i32 {
 
     match load_policy_from_path(&policy_path) {
         Ok(policy) => {
-            let compiled = match compile_workflows(
+            let repo_root = resolve_repo_root_from_policy_path(&policy_path);
+            let compiled = match compile_workflows_with_root(
                 &policy.static_topology_projection,
                 &policy.images,
                 &policy.ci_version,
+                Some(&repo_root),
             ) {
                 Ok(c) => c,
                 Err(err) => {
