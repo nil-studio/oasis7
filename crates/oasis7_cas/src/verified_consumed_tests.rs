@@ -395,6 +395,49 @@ fn unknown_wal_outcome_uses_existing_lease_recovery_latch_without_ttl_mutation()
 }
 
 #[test]
+fn deferred_consumed_manifest_work_is_paid_before_promotion() {
+    let f = Fixture::new();
+    let scope = f.create().unwrap();
+    let item = publish(&f, &scope, b"prepaid consumed original", 0);
+    let held = refs(&[item]);
+    let draft = || {
+        scope
+            .lease_assets(&held, 1)
+            .unwrap()
+            .prepare_consumed(&held, |_, _| Ok::<_, ()>(()))
+            .unwrap()
+    };
+    let before = std::fs::read(&scope.core.lease_path).unwrap();
+    let memory_before = f.budget.used();
+    let bound = lease_store::save_work_bound(&scope.core.lease_path).unwrap();
+    assert!(matches!(
+        draft().precharge_commit(|_, bytes| if bytes < bound.1 {
+            Ok(())
+        } else {
+            Err("short")
+        }),
+        Err(MeteredAssetLeaseError::Work("short"))
+    ));
+    assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
+    assert_eq!(f.budget.used(), memory_before);
+
+    let mut total = (0, 0);
+    let charged = draft()
+        .precharge_commit(|visits, bytes| {
+            total.0 += visits;
+            total.1 += bytes;
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert!(total.0 > bound.0 && total.1 > bound.1);
+    assert_eq!(std::fs::read(&scope.core.lease_path).unwrap(), before);
+    charged.commit_after_durable().unwrap();
+    assert_ne!(std::fs::read(&scope.core.lease_path).unwrap(), before);
+    assert_eq!(scope.expire(u64::MAX).unwrap(), 0);
+    assert_eq!(f.budget.used(), memory_before);
+}
+
+#[test]
 fn ordered_retention_manifest_still_authenticates_legacy_record_order() {
     let f = Fixture::new();
     let scope = f.create().unwrap();
