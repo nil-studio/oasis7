@@ -97,18 +97,48 @@ pub(super) fn bind_pending_replicated_execution_inputs(
         .pending_consensus_actions
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    for action in pending.iter_mut() {
-        if let Err(reason) = bind_replicated_execution_input_action(action, target_height) {
-            return Err(NodeError::Consensus { reason });
+    // Stage the one reserved input before changing its original allocation.
+    // Ordinary actions are never copied. Keep the existing binder as the
+    // single identity/encoding contract; the temporary clone is admitted
+    // independently. The binder itself is still the legacy codec (#8337).
+    let mut replacement = None;
+    for (index, action) in pending.iter().enumerate() {
+        if action.action_id != REPLICATED_EXECUTION_INPUT_ACTION_ID
+            || action.submitter_player_id != REPLICATED_EXECUTION_INPUT_SUBMITTER
+        {
+            continue;
+        }
+        if replacement.is_some() {
+            return Err(NodeError::Consensus {
+                reason: "multiple reserved replicated execution inputs".into(),
+            });
+        }
+        let fee = crate::consensus_support::reserve_proposal_action_copies(
+            &runtime.memory_budget,
+            std::slice::from_ref(action),
+        )?
+        .ok_or_else(|| NodeError::Consensus {
+            reason: "replicated execution input binding copy budget exhausted".into(),
+        })?;
+        let mut bound = action.clone();
+        if bind_replicated_execution_input_action(&mut bound, target_height)
+            .map_err(|reason| NodeError::Consensus { reason })?
+        {
+            replacement = Some((index, bound, fee));
         }
     }
     // Bootstrap may have restored an original guarded proposal reservation.
-    // Binding the external queue must retain that engine-owned reservation.
-    let pending_bytes = action_payload_bytes(pending.iter())
-        .checked_add(engine_reserved_bytes)
-        .ok_or_else(|| NodeError::Consensus {
-            reason: "pending execution input and restored proposal byte count overflow".to_string(),
-        })?;
+    // Check the staged queue and engine-owned reservation before replacement.
+    let pending_bytes = action_payload_bytes(pending.iter().enumerate().map(|(index, action)| {
+        match &replacement {
+            Some((replacement_index, bound, _)) if *replacement_index == index => bound,
+            _ => action,
+        }
+    }))
+    .checked_add(engine_reserved_bytes)
+    .ok_or_else(|| NodeError::Consensus {
+        reason: "pending execution input and restored proposal byte count overflow".to_string(),
+    })?;
     if pending_bytes > runtime.config.max_pending_consensus_action_queue_bytes {
         return Err(NodeError::Consensus {
             reason: format!(
@@ -117,8 +147,67 @@ pub(super) fn bind_pending_replicated_execution_inputs(
             ),
         });
     }
+    if let Some((index, bound, _fee)) = replacement {
+        pending[index] = bound;
+    }
     runtime
         .pending_consensus_action_queue_bytes
         .store(pending_bytes, Ordering::Release);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{NodeConfig, NodeRole};
+
+    #[test]
+    fn binding_capacity_failure_preserves_original_and_allows_retry() {
+        let input = NodeReplicatedExecutionInputV1::new("test", 0, vec![1, 2, 3]);
+        let original = input.encode().unwrap();
+        let reserved = 8;
+        let config = NodeConfig::new("node", "world", NodeRole::Observer)
+            .unwrap()
+            .with_max_pending_consensus_action_queue_bytes(original.len() + reserved)
+            .unwrap();
+        let runtime = NodeRuntime::new(config);
+        runtime.submit_replicated_execution_input(input).unwrap();
+        let before = runtime
+            .pending_consensus_action_queue_bytes
+            .load(Ordering::Acquire);
+        let pointer = runtime.pending_consensus_actions.lock().unwrap()[0]
+            .payload_cbor
+            .as_ptr();
+        let used = runtime.memory_budget.used();
+
+        // Binding 256 instead of zero grows the canonical integer encoding.
+        // With the existing engine reservation it cannot fit.
+        assert!(bind_pending_replicated_execution_inputs(&runtime, 256, reserved).is_err());
+        {
+            let pending = runtime.pending_consensus_actions.lock().unwrap();
+            assert_eq!(pending[0].payload_cbor, original);
+            assert_eq!(pending[0].payload_cbor.as_ptr(), pointer);
+        }
+        assert_eq!(
+            runtime
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            before
+        );
+        assert_eq!(runtime.memory_budget.used(), used);
+
+        bind_pending_replicated_execution_inputs(&runtime, 1, reserved).unwrap();
+        let pending = runtime.pending_consensus_actions.lock().unwrap();
+        let bound = crate::decode_replicated_execution_input_action(&pending[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(bound.target_height, 1);
+        assert_eq!(
+            runtime
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            pending[0].payload_cbor.len() + reserved
+        );
+        assert_eq!(runtime.memory_budget.used(), used);
+    }
 }
