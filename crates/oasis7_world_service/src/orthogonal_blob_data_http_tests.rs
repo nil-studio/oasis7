@@ -142,147 +142,28 @@ fn data_http_signed_ticket_upload_stored_and_existing_share_actual_storage() {
 #[cfg(target_os = "linux")]
 #[test]
 fn native_stored_ack_uses_the_original_phase_through_the_socket_write() {
-    const UPLOAD_PHASE: usize = 512 * 1024;
-    struct Observed<'a> {
-        storage: &'a Storage,
-        reads: Mutex<Vec<usize>>,
-        close_before_reply: Mutex<Option<TcpStream>>,
-    }
-    impl CurrentWorld for Observed<'_> {
-        fn with_current<T>(
-            &self,
-            read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
-        ) -> crate::orthogonal_blob::Result<T> {
-            let result = self.storage.current.with_current(read);
-            let mut reads = self.reads.lock().unwrap();
-            reads.push(self.storage.budget.used());
-            // The final real authority check is after the terminal lease and
-            // reply credit, but before any status line or body can be written.
-            if reads.len() == 8
-                && let Some(peer) = self.close_before_reply.lock().unwrap().take()
-            {
-                peer.shutdown(std::net::Shutdown::Write).unwrap();
-            }
-            result
-        }
-    }
+    use crate::orthogonal_blob_data_http::stored_ack_probe::{ProbeFixture, SignedUpload, check};
+
+    let data = b"funded storage acknowledgement over native TCP";
     for close_before_reply in [false, true] {
         let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
-        let current = Observed {
-            storage: &f,
-            reads: Mutex::new(Vec::new()),
-            close_before_reply: Mutex::new(None),
-        };
-        let signer = SigningKey::from_bytes(&[31; 32]);
-        let service_key = hex::encode(signer.verifying_key().to_bytes());
-        let http = BlobDataHttp::new(
-            &f.provider,
-            &current,
-            &signer,
-            service_key.clone(),
-            vec!["https://viewer.example".into()],
-            Duration::from_secs(3),
-        )
-        .unwrap();
-        let data = b"funded storage acknowledgement over native TCP";
-        let (req, raw, cert) = request(&f, data, 1);
-        // Presign uses the existing route/configuration; only the upload
-        // exchange below starts and observes the 512 KiB publication phase.
-        let presign = presign(&raw, &cert);
-        let StorageResult::Upload(ticket) = verify(
-            &f,
-            &signer,
-            &raw,
-            req.clone(),
-            None,
-            &exchange(&http, &presign),
-        ) else {
-            panic!("new upload ticket");
-        };
-        current.reads.lock().unwrap().clear();
-        let idle = f.budget.used();
-        let limit = f
-            .budget
-            .reserve_ordinary(usize::MAX)
-            .unwrap_err()
-            .admission_limit;
-        let pressure = f
-            .budget
-            .reserve_ordinary(limit - idle - UPLOAD_PHASE)
-            .unwrap();
-        let response = std::thread::scope(|scope| {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-            client
-                .set_read_timeout(Some(Duration::from_secs(4)))
-                .unwrap();
-            let (mut peer, _) = listener.accept().unwrap();
-            if close_before_reply {
-                *current.close_before_reply.lock().unwrap() = Some(peer.try_clone().unwrap());
-            }
-            let http = &http;
-            let worker = scope.spawn(move || http.serve_connection(&mut peer));
-            client
-                .write_all(&upload(&raw, &cert, &ticket, data))
-                .unwrap();
-            let mut response = Vec::new();
-            client.read_to_end(&mut response).unwrap();
-            worker.join().unwrap().unwrap();
-            response
-        });
-        assert_eq!(
-            current.reads.lock().unwrap().as_slice(),
-            [
-                limit - UPLOAD_PHASE,
-                limit - UPLOAD_PHASE,
-                limit,
-                limit,
-                limit,
-                limit,
-                limit,
-                limit
-            ]
+        let (request, raw, cert) = self::request(&f, data, 1);
+        check(
+            ProbeFixture {
+                provider: &f.provider,
+                current: &f.current,
+                budget: &f.budget,
+                store: &f.store,
+            },
+            SignedUpload {
+                request,
+                raw: &raw,
+                presign_wire: &presign(&raw, &cert),
+                data,
+            },
+            |ticket| upload(&raw, &cert, ticket, data),
+            close_before_reply,
         );
-        assert!(current.close_before_reply.lock().unwrap().is_none());
-        assert_eq!(f.budget.used(), limit - UPLOAD_PHASE);
-        drop(pressure);
-        assert_eq!(f.budget.used(), idle);
-        assert_eq!(f.store.get(&hex::encode(req.cid)).unwrap(), data);
-
-        if close_before_reply {
-            assert!(response.is_empty());
-        } else {
-            assert_eq!(
-                verify(
-                    &f,
-                    &signer,
-                    &raw,
-                    req.clone(),
-                    Some(ticket.clone()),
-                    &response
-                ),
-                StorageResult::Stored(ticket.clone())
-            );
-            let expected = ExpectedStorageReply::new(
-                f.provider.identity().clone(),
-                service_key,
-                &raw,
-                req.clone(),
-                Some(ticket.clone()),
-            )
-            .unwrap();
-            let secret = zeroize::Zeroizing::new(hex::encode(signer.to_bytes()));
-            let signed = expected
-                .sign(2, StorageResult::Stored(ticket), &secret)
-                .unwrap();
-            let body = response.windows(4).position(|v| v == b"\r\n\r\n").unwrap() + 4;
-            assert_eq!(&response[body..], serde_json::to_vec(&signed).unwrap());
-        }
-        assert_eq!(
-            verify(&f, &signer, &raw, req, None, &exchange(&http, &presign)),
-            StorageResult::AlreadyPresent
-        );
-        assert_eq!(f.budget.used(), idle);
     }
 }
 
