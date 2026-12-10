@@ -96,7 +96,6 @@ where
     }
 
     /// Publish one ready completion into the private Tick journal and owners.
-    /// The full ordered census and canonical completion state root are separate.
     pub(in super::super) fn contribute_factory_built(
         &mut self,
         outer_job_id: ActionId,

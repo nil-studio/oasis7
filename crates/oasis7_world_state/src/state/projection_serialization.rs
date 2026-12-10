@@ -103,6 +103,13 @@ impl Serialize for WorldStateProjection<'_> {
         if let Some(tick) = self.tick_overlay.as_ref()
             && (!tick.agents.windows(2).all(|pair| pair[0].id < pair[1].id)
                 || tick.factories.is_some_and(|rows| {
+                    if let Some(builds) = self
+                        .tick_factory_builds
+                        .as_ref()
+                        .filter(|builds| !builds.settled.is_empty())
+                    {
+                        return !builds.matches_factory_rows(self.state, rows);
+                    }
                     rows.len() != self.state.factories.len()
                         || rows
                             .iter()
@@ -195,7 +202,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_overlay.as_ref(),
             self.tick_module_fields.as_ref(),
             self.tick_material_replay.as_ref(),
-            self.tick_pending_factory_builds,
+            self.tick_factory_builds.as_ref(),
             self.tick_product_validation,
             self.tick_meta_progress,
             self.tick_wars.as_ref(),

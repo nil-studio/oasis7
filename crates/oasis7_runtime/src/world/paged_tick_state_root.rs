@@ -22,7 +22,8 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use oasis7_world_state::state::{
-    CommandStateOverlay, TickMaterialReplayFields, TickStateOverlay, WorldStateProjection,
+    CommandStateOverlay, TickFactoryBuildFields, TickMaterialReplayFields, TickStateOverlay,
+    WorldStateProjection,
 };
 
 fn pay_lookup<C: FnMut() -> bool>(
@@ -59,6 +60,35 @@ fn pay_string_map<K, V, C: FnMut() -> bool>(
     }
     for key in updates.keys() {
         pay_lookup(base.len(), key, 4, ctx)?;
+    }
+    Ok(())
+}
+
+fn pay_construction_receipts<C: FnMut() -> bool>(
+    state: &crate::WorldState,
+    latest: &[(
+        &str,
+        &oasis7_world_state::state::FactoryBuildPowerObligationV1,
+    )],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), PagedActionError> {
+    let retained = &state.factory_construction_receipts;
+    // The count and both canonical passes walk the two ordered sources.
+    // Each lexical merge has at most two comparisons per emitted key.
+    for key in retained
+        .keys()
+        .map(String::as_str)
+        .chain(latest.iter().map(|(key, _)| *key))
+    {
+        let bytes = (key.len() as u64)
+            .checked_mul(12)
+            .ok_or(PagedActionError::Invalid(
+                "tick root construction receipt keys work",
+            ))?;
+        ctx.charge_work(12, bytes)?;
+    }
+    for (key, _) in latest {
+        pay_lookup(retained.len(), key, 2, ctx)?;
     }
     Ok(())
 }
@@ -241,19 +271,34 @@ where
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let pending_builds = pending_builds.project(&world.state, ctx)?;
+                ctx.charge_work(1, 0)?;
+                if factories.completed != pending_builds.settled.len() {
+                    return Err(PagedActionError::Invalid(
+                        "incomplete Tick Factory completion sources",
+                    ));
+                }
+                if !factories.receipts.is_empty() {
+                    pay_construction_receipts(&world.state, &factories.receipts, ctx)?;
+                }
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
                 let alliances = alliances.project(&world.state, maximum_projection, ctx)?;
-                // Each serialization validates the exact outer-key sequence and
-                // original borrowed row pointer; pay both passes before hashing.
-                ctx.charge_work(2 * (factories.rows.len() as u64 + 1), 0)?;
+                // Both canonical passes validate the retained outer keys and pointers.
+                // A completion can compare its key to the adjacent key, the next
+                // retained key, its embedded ID and the next receipt key in each pass.
+                let (visits, key_bytes) = if factories.completed == 0 {
+                    (2, 4)
+                } else {
+                    (10, 16)
+                };
+                ctx.charge_work(visits * (factories.rows.len() as u64 + 1), 0)?;
                 for row in &factories.rows {
                     let bytes = row
                         .id
                         .len()
-                        .checked_mul(4)
+                        .checked_mul(key_bytes)
                         .ok_or(PagedActionError::Invalid("tick root factory key work"))?;
-                    ctx.charge_work(2, bytes as u64)?;
+                    ctx.charge_work(visits, bytes as u64)?;
                 }
                 // The existing map projections perform membership/get operations in
                 // addition to serializing their output. Pay both actual state passes
@@ -336,8 +381,13 @@ where
                         factories: Some(&factories.rows),
                     })
                     .with_tick_module_fields(modules.fields());
-                if let Some(jobs) = pending_builds {
-                    projection = projection.with_tick_pending_factory_builds(jobs);
+                if !pending_builds.started.is_empty() || !pending_builds.settled.is_empty() {
+                    projection = projection.with_tick_factory_builds(TickFactoryBuildFields {
+                        started: pending_builds.started,
+                        settled: pending_builds.settled,
+                        receipts: &factories.receipts,
+                        stage: factories.progress,
+                    });
                 }
                 if let Some(replay) = replay {
                     pay_material_replay(&world.state, &replay, ctx)?;

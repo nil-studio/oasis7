@@ -25,6 +25,10 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{fs::File, io, ops::RangeInclusive};
 
+#[path = "retired_archive_original.rs"]
+mod retired_archive_original;
+pub use retired_archive_original::{RetiredOriginalSelection, verify_retired_archive_original};
+
 /// The exact manifest selected by the caller's trusted archive authority.
 pub struct ArchivedOriginalSelection<'a> {
     pub pin_scope: &'a str,

@@ -740,7 +740,7 @@ mod tests {
 
         struct ExactBacking {
             limit: usize,
-            used: Mutex<[usize; 4]>,
+            used: Mutex<[usize; 6]>,
             activity: Mutex<(usize, usize)>,
             unwind_on_denial: bool,
         }
@@ -787,6 +787,7 @@ mod tests {
         let [finished_bytes, traffic_bytes] = native_tls13_state_layouts().map(|layout| layout.size());
         let record_capacity = write_bytes + read_bytes;
         let accept_capacity = record_capacity + finished_bytes;
+        let emit_capacity = accept_capacity + 2 * 32;
         let traffic_capacity = accept_capacity + traffic_bytes;
         let config = Arc::new(
             ClientConfig::builder_with_provider(default_provider().into())
@@ -801,13 +802,14 @@ mod tests {
             (record_capacity - 1, false, false),
             (record_capacity - 1, true, false),
             (accept_capacity - 1, false, false),
+            (emit_capacity - 1, false, false),
             (traffic_capacity - 1, false, false),
             (traffic_capacity, false, false),
             (traffic_capacity, false, true),
         ] {
             let allocator = Arc::new(ExactBacking {
                 limit,
-                used: Mutex::new([0; 4]),
+                used: Mutex::new([0; 6]),
                 activity: Mutex::new((0, 0)),
                 unwind_on_denial,
             });
@@ -819,7 +821,7 @@ mod tests {
                 send_flight_with_backing(hello, &mut client, Some(allocator.clone()))
             }));
 
-            if limit < accept_capacity {
+            if limit < emit_capacity {
                 if unwind_on_denial {
                     ::core::assert!(result.is_err());
                 } else {
@@ -828,9 +830,15 @@ mod tests {
                         Ok(Err(RingHandshakeAcceptError::Backing(RingBackingError::Denied)))
                     ));
                 }
-                let grants = if limit < record_capacity { 1 } else { 2 };
+                let grants = if limit < record_capacity {
+                    1
+                } else if limit < accept_capacity {
+                    2
+                } else {
+                    4
+                };
                 ::core::assert_eq!(*allocator.activity.lock().unwrap(), (grants, grants));
-                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 4]);
+                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 6]);
                 ::core::assert!(!server.native().core.common_state.wants_write());
                 continue;
             }
@@ -838,7 +846,7 @@ mod tests {
             result.unwrap().unwrap();
             ::core::assert_eq!(
                 *allocator.used.lock().unwrap(),
-                [write_bytes, read_bytes, finished_bytes, 0],
+                [write_bytes, read_bytes, finished_bytes, 0, 0, 0],
             );
             if limit < traffic_capacity {
                 let mut inbound = Vec::new();
@@ -847,8 +855,8 @@ mod tests {
                     server.native().process_tls_records_borrowed(&mut inbound).state.err(),
                     Some(Error::EncryptError),
                 );
-                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 4]);
-                ::core::assert_eq!(*allocator.activity.lock().unwrap(), (3, 3));
+                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 6]);
+                ::core::assert_eq!(*allocator.activity.lock().unwrap(), (5, 5));
                 continue;
             }
 
@@ -857,11 +865,11 @@ mod tests {
             if kernel_handoff {
                 server.core.common_state.enable_secret_extraction = true;
                 let (_, kernel) = server.dangerous_into_kernel_connection().unwrap();
-                ::core::assert_eq!(*allocator.activity.lock().unwrap(), (4, 3));
-                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0, 0, 0, traffic_bytes]);
+                ::core::assert_eq!(*allocator.activity.lock().unwrap(), (6, 5));
+                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0, 0, 0, traffic_bytes, 0, 0]);
                 drop(kernel);
-                ::core::assert_eq!(*allocator.activity.lock().unwrap(), (4, 4));
-                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 4]);
+                ::core::assert_eq!(*allocator.activity.lock().unwrap(), (6, 6));
+                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 6]);
                 continue;
             }
             client.refresh_traffic_keys().unwrap();
@@ -871,21 +879,21 @@ mod tests {
             ::core::assert!(::core::matches!(received.state, Ok(ConnectionState::WriteTraffic(_))));
             ::core::assert_eq!(received.discard, update.len());
             native_encrypted_request_reply(&mut client, &mut server);
-            ::core::assert_eq!(*allocator.activity.lock().unwrap(), (4, 1));
+            ::core::assert_eq!(*allocator.activity.lock().unwrap(), (6, 3));
             ::core::assert_eq!(
                 *allocator.used.lock().unwrap(),
-                [write_bytes, read_bytes, 0, traffic_bytes],
+                [write_bytes, read_bytes, 0, traffic_bytes, 0, 0],
             );
             drop(server);
-            ::core::assert_eq!(*allocator.activity.lock().unwrap(), (4, 4));
-            ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 4]);
+            ::core::assert_eq!(*allocator.activity.lock().unwrap(), (6, 6));
+            ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 6]);
         }
 
         let start_bytes = Layout::new::<crate::server::hs::ExpectClientHello>().size();
-        let capacity = (2 * start_bytes).max(start_bytes + accept_capacity).max(traffic_capacity);
+        let capacity = (2 * start_bytes).max(start_bytes + emit_capacity).max(traffic_capacity);
         let backing = |limit| Arc::new(ExactBacking {
             limit,
-            used: Mutex::new([0; 4]),
+            used: Mutex::new([0; 6]),
             activity: Mutex::new((0, 0)),
             unwind_on_denial: false,
         });
@@ -912,7 +920,7 @@ mod tests {
                 let rejected = server.native().process_tls_records_borrowed(&mut input);
                 ::core::assert_eq!(rejected.discard, 0);
                 ::core::assert_eq!(rejected.state.err(), Some(Error::EncryptError));
-                ::core::assert_eq!(*ordinary.used.lock().unwrap(), [0; 4]);
+                ::core::assert_eq!(*ordinary.used.lock().unwrap(), [0; 6]);
             }
         }
 
@@ -942,14 +950,49 @@ mod tests {
         send_flight_with_backing(second, &mut client, None).unwrap();
         let (mut client, mut server) = finish_unbuffered_tls13(client, server.into_native(), Vec::new()).unwrap();
         native_encrypted_request_reply(&mut client, &mut server);
-        ::core::assert_eq!(*native.activity.lock().unwrap(), (6, 3));
+        ::core::assert_eq!(*native.activity.lock().unwrap(), (8, 5));
         drop(server);
-        ::core::assert_eq!(*native.activity.lock().unwrap(), (6, 6));
-        ::core::assert_eq!(*native.used.lock().unwrap(), [0; 4]);
+        ::core::assert_eq!(*native.activity.lock().unwrap(), (8, 8));
+        ::core::assert_eq!(*native.used.lock().unwrap(), [0; 6]);
+
+        use crate::crypto::ring::kx_group::{SECP256R1, SECP384R1};
+        for (kx, public_bytes, secret_bytes) in [(SECP256R1, 65, 32), (SECP384R1, 97, 48)] {
+            let mut provider = default_provider();
+            provider.kx_groups = Vec::from([kx]);
+            let config = Arc::new(
+                ClientConfig::builder_with_provider(provider.into())
+                    .with_protocol_versions(&[&version::TLS13])
+                    .unwrap()
+                    .with_root_certificates(server_test_roots())
+                    .with_no_client_auth(),
+            );
+            let exact = accept_capacity + public_bytes + secret_bytes;
+            for limit in [exact - 1, exact] {
+                let allocator = backing(limit);
+                let mut server = profile.start().unwrap();
+                let mut client =
+                    ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+                let hello = prepare_streamed_client_hello(&mut server, &mut client);
+                let result = send_flight_with_backing(hello, &mut client, Some(allocator.clone()));
+                if limit == exact {
+                    result.unwrap();
+                    ::core::assert_eq!(*allocator.activity.lock().unwrap(), (5, 2));
+                } else {
+                    ::core::assert!(::core::matches!(
+                        result,
+                        Err(RingHandshakeAcceptError::Backing(RingBackingError::Denied))
+                    ));
+                    ::core::assert_eq!(*allocator.activity.lock().unwrap(), (4, 4));
+                    ::core::assert!(!server.native().core.common_state.wants_write());
+                }
+                drop(server);
+                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 6]);
+            }
+        }
 
         let allocator = Arc::new(ExactBacking {
-            limit: accept_capacity,
-            used: Mutex::new([0; 4]),
+            limit: emit_capacity,
+            used: Mutex::new([0; 6]),
             activity: Mutex::new((0, 0)),
             unwind_on_denial: false,
         });
@@ -965,8 +1008,8 @@ mod tests {
             )
         }));
         ::core::assert!(caught.is_err());
-        ::core::assert_eq!(*allocator.activity.lock().unwrap(), (3, 3));
-        ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 4]);
+        ::core::assert_eq!(*allocator.activity.lock().unwrap(), (5, 5));
+        ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 6]);
         ::core::assert!(!server.native().core.common_state.wants_write());
     }
 

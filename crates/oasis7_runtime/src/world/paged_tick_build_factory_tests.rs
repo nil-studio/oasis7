@@ -1037,12 +1037,10 @@ fn admitted_factory_completion_applies_exact_hot_owned_rows_and_journal() {
                     .contains_key(&job_id)
             );
             assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
-            assert!(matches!(
-                frame.prefix_state_root(MAXIMUM),
-                Err(PagedActionError::Unsupported(
-                    "paid factory completion state root"
-                ))
-            ));
+            assert_eq!(
+                &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
         },
     );
 }
@@ -1100,76 +1098,5 @@ fn factory_completion_late_cancel_does_not_change_candidate_rows() {
     );
 }
 
-#[test]
-fn factory_completion_uses_native_stable_history_after_prior_paid_pause() {
-    use oasis7_world_state::state::FactoryProductionSnapshot;
-
-    let (mut source, job_id) = retained_due_build();
-    let mut previous = source.clone();
-    previous.state.time += 1;
-    let mut stable = {
-        previous.process_due_industrial_completions().unwrap();
-        previous
-            .state
-            .factories
-            .remove("install-completion")
-            .unwrap()
-    };
-    let paused_id = "prior-stable-line";
-    stable.factory_id = paused_id.into();
-    stable.spec.factory_id = paused_id.into();
-    stable.production.completed_jobs = 4;
-    stable.production.last_completed_recipe_id = Some("recipe".into());
-    stable.production.same_recipe_repeat_count = 3;
-    stable.production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
-        recipe_id: "recipe".into(),
-        ..Default::default()
-    });
-    source.state.factories.insert(paused_id.into(), stable);
-    source.state.industry_progress.stage = crate::IndustryStage::ScaleOut;
-    source.submit_action(Action::PauseFactoryProduction {
-        requester_agent_id: BUILDER.into(),
-        factory_id: paused_id.into(),
-        reason: "pause prior line".into(),
-    });
-
-    let mut hot = source.clone();
-    with_frame(
-        source,
-        || false,
-        |frame, _| {
-            let now = frame.clock.time();
-            hot.state.time = now;
-            let front = frame
-                .next_governance_front(MAXIMUM, MAXIMUM)
-                .unwrap()
-                .unwrap();
-            let expected = hot.action_to_event(&front.original).unwrap();
-            let paused = frame
-                .contribute_factory_service(&front, MAXIMUM, |_, _| Ok(true))
-                .unwrap()
-                .unwrap();
-            assert_eq!(expected, WorldEventBody::Domain(paused.value().clone()));
-            hot.state.apply_domain_event(paused.value(), now).unwrap();
-            assert_eq!(
-                frame.factories.industry_stage(),
-                crate::IndustryStage::Bootstrap
-            );
-            assert!(
-                frame
-                    .contribute_factory_built(job_id, MAXIMUM)
-                    .unwrap()
-                    .is_some()
-            );
-            hot.process_due_industrial_completions().unwrap();
-            assert_eq!(
-                hot.state.industry_progress.stage,
-                crate::IndustryStage::Bootstrap
-            );
-            assert_eq!(
-                frame.factories.industry_stage(),
-                hot.state.industry_progress.stage
-            );
-        },
-    );
-}
+#[path = "paged_tick_factory_build_root_tests.rs"]
+mod factory_roots;

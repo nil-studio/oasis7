@@ -37,6 +37,37 @@ impl PaidConsensus {
         fees.push(Some(self.fee));
     }
 }
+/// Prepare the ordinary Tick record without installing it. Use the candidate
+/// clock for consensus ancestry, not the still-unmodified World clock.
+#[allow(dead_code)] // dark: #8600; private ordinary Tick candidate until tail wiring.
+pub(in crate::world) fn prepare_ordinary_tick_prefix<'a, I, C>(
+    world: &World,
+    tick: u64,
+    events: I,
+    scan_events: usize,
+    state_root: &'a str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<TickConsensusRecord>, StageError>
+where
+    I: Iterator<Item = &'a WorldEvent> + Clone,
+    C: FnMut() -> bool,
+{
+    let memory = ctx.memory_budget().clone();
+    let PaidConsensus { value, fee } = prepare(
+        world,
+        Inputs {
+            tick,
+            context_tick: tick,
+            events,
+            scan_events,
+            state_root,
+        },
+        &memory,
+        ctx,
+    )?;
+    Ok(fee.retain(value))
+}
+
 fn latch(first: &std::cell::RefCell<Option<StageError>>, error: StageError) -> WorldError {
     if first.borrow().is_none() {
         *first.borrow_mut() = Some(error);

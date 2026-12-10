@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -6,7 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use oasis7_ci::policy::{default_canonical_policy_toml, parse_and_validate_policy};
 use oasis7_ci::r1_audit::run_r1_audit;
-use oasis7_ci::workflow_compiler::compile_workflows;
+use oasis7_ci::sha256::sha256_hex;
+use oasis7_ci::workflow_compiler::{compile_workflows, compile_workflows_with_root};
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -253,4 +255,119 @@ fn p2_3_r1_audit_catches_non_crates_members_mixed_separators_folded_continuation
             report.violations
         );
     }
+}
+
+#[test]
+fn p2_4_workflow_templates_reject_partial_escape_symlink_sha_mismatch_and_unknown_placeholders() {
+    let base = default_canonical_policy_toml();
+    let dummy_sha = "a".repeat(64);
+
+    // 1. Partial template keys rejected fail-closed
+    let partial = base.replace(
+        "full_schedule_cron = \"17 */4 * * *\"\n",
+        &format!(
+            "full_schedule_cron = \"17 */4 * * *\"\nrust_template_path = \"ci/workflows/rust.yml.tmpl\"\nrust_template_sha256 = \"{dummy_sha}\"\n"
+        ),
+    );
+    assert!(parse_and_validate_policy(&partial).is_err());
+
+    // 2. Path outside locked ci/workflows/*.yml.tmpl or with '..' rejected
+    for bad_path in [
+        "/etc/passwd.yml.tmpl",
+        "ci/workflows/../rust.yml.tmpl",
+        "docs/rust.yml.tmpl",
+        "ci/workflows/rust.yml",
+    ] {
+        let escaped = base.replace(
+            "full_schedule_cron = \"17 */4 * * *\"\n",
+            &format!(
+                "full_schedule_cron = \"17 */4 * * *\"\n\
+                 rust_template_path = \"{bad_path}\"\n\
+                 rust_template_sha256 = \"{dummy_sha}\"\n\
+                 rust_full_template_path = \"ci/workflows/rust-full.yml.tmpl\"\n\
+                 rust_full_template_sha256 = \"{dummy_sha}\"\n"
+            ),
+        );
+        assert!(
+            parse_and_validate_policy(&escaped).is_err(),
+            "expected bad template path '{bad_path}' to fail"
+        );
+    }
+
+    // 3. SHA-256 mismatch, symlink traversal, and unknown/unclosed @@OASIS7_CI:...@@ fail closed
+    let tmp = TempDir::new("tmpl-sec");
+    let good_rust = "name: Rust\nimage: @@OASIS7_CI:IMAGE:ci_runtime@@\ndigest: @@OASIS7_CI:IMAGE_DIGEST_HEX:ci_runtime@@\n";
+    let good_full = "name: Rust Full\ncron: \"@@OASIS7_CI:FULL_SCHEDULE_CRON@@\"\n";
+    let good_rust_sha = sha256_hex(good_rust.as_bytes());
+    let good_full_sha = sha256_hex(good_full.as_bytes());
+
+    tmp.write("ci/workflows/rust.yml.tmpl", "tampered content\n");
+    tmp.write("ci/workflows/rust-full.yml.tmpl", good_full);
+
+    let make_policy = |r_sha: &str, f_sha: &str| {
+        parse_and_validate_policy(&base.replace(
+            "full_schedule_cron = \"17 */4 * * *\"\n",
+            &format!(
+                "full_schedule_cron = \"17 */4 * * *\"\n\
+                 rust_template_path = \"ci/workflows/rust.yml.tmpl\"\n\
+                 rust_template_sha256 = \"{r_sha}\"\n\
+                 rust_full_template_path = \"ci/workflows/rust-full.yml.tmpl\"\n\
+                 rust_full_template_sha256 = \"{f_sha}\"\n"
+            ),
+        ))
+        .expect("policy syntax valid")
+    };
+
+    let pol_mismatch = make_policy(&good_rust_sha, &good_full_sha);
+    let err_sha = compile_workflows_with_root(
+        &pol_mismatch.static_topology_projection,
+        &pol_mismatch.images,
+        &pol_mismatch.ci_version,
+        Some(&tmp.path),
+    )
+    .expect_err("SHA-256 mismatch must fail");
+    assert!(err_sha.contains("SHA-256 mismatch"), "{err_sha}");
+
+    // Unknown placeholder fails closed even when SHA-256 matches
+    let bad_tok = "name: Rust\nbad: @@OASIS7_CI:UNKNOWN_SECRET@@\n";
+    let bad_tok_sha = sha256_hex(bad_tok.as_bytes());
+    tmp.write("ci/workflows/rust.yml.tmpl", bad_tok);
+    let pol_bad_tok = make_policy(&bad_tok_sha, &good_full_sha);
+    let err_tok = compile_workflows_with_root(
+        &pol_bad_tok.static_topology_projection,
+        &pol_bad_tok.images,
+        &pol_bad_tok.ci_version,
+        Some(&tmp.path),
+    )
+    .expect_err("unknown placeholder must fail");
+    assert!(err_tok.contains("unknown placeholder"), "{err_tok}");
+
+    // Unclosed placeholder fails closed
+    let unclosed_tok = "name: Rust\nbad: @@OASIS7_CI:CI_VERSION\n";
+    let unclosed_sha = sha256_hex(unclosed_tok.as_bytes());
+    tmp.write("ci/workflows/rust.yml.tmpl", unclosed_tok);
+    let pol_unclosed = make_policy(&unclosed_sha, &good_full_sha);
+    let err_unclosed = compile_workflows_with_root(
+        &pol_unclosed.static_topology_projection,
+        &pol_unclosed.images,
+        &pol_unclosed.ci_version,
+        Some(&tmp.path),
+    )
+    .expect_err("unclosed placeholder must fail");
+    assert!(err_unclosed.contains("unclosed"), "{err_unclosed}");
+
+    // Symlink template file fails closed even when target SHA-256 matches
+    let outside = tmp.write("outside_real.tmpl", good_rust);
+    let sym_target = tmp.path.join("ci/workflows/rust.yml.tmpl");
+    let _ = fs::remove_file(&sym_target);
+    symlink(&outside, &sym_target).expect("create template symlink");
+    let pol_sym = make_policy(&good_rust_sha, &good_full_sha);
+    let err_sym = compile_workflows_with_root(
+        &pol_sym.static_topology_projection,
+        &pol_sym.images,
+        &pol_sym.ci_version,
+        Some(&tmp.path),
+    )
+    .expect_err("symlink template must fail");
+    assert!(err_sym.contains("symlink"), "{err_sym}");
 }

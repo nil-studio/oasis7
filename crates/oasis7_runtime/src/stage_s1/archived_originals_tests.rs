@@ -30,6 +30,9 @@ use std::{
     },
 };
 
+#[path = "retired_archive_original_tests.rs"]
+mod retirement;
+
 const LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
     payload_bytes: 1 << 20,
     metadata_bytes: 1 << 20,
@@ -732,5 +735,14 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
             |_, _| panic!("foreign RootSet reached the consumer")
         )
         .is_err()
+    );
+    retirement::check_retirement_preflight(
+        &root_path.0,
+        &store,
+        &mut writer,
+        &inventory,
+        scope,
+        &lock,
+        &mut ctx,
     );
 }

@@ -100,10 +100,10 @@ pub use logistics_path_authority::{
 };
 pub use projection::{
     BodyOverlay, TickAllianceRows, TickClaimFields, TickClaimTokenFields, TickContractFields,
-    TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields, TickMembershipBinding,
-    TickMembershipInterval, TickMembershipMember, TickModuleStateFields,
-    TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
-    TickWarFields, WorldStateProjection,
+    TickFactoryBuildFields, TickMaterialCellEdit, TickMaterialLedgerEdits,
+    TickMaterialReplayFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow,
+    TickOrganizationSettlement, TickWarFields, WorldStateProjection,
 };
 pub use tick_projection::{
     TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,

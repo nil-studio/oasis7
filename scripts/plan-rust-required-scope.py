@@ -1411,7 +1411,7 @@ def extract_candidate_added_rules(config, comparisons, paths, *, repo=None):
         return ()
 
 
-_ALLOWED_STANDALONE_WORKSPACE_EXCLUDES = frozenset({'tools/oasis7-ci'})
+_ALLOWED_STANDALONE_WORKSPACE_EXCLUDES = frozenset({'tools/oasis7-ci', 'third_party/oasis7-ci'})
 
 
 def _strict_toml_equal(left, right):
@@ -1494,7 +1494,14 @@ def _classify_standalone_cargo_path(path, config=None):
     if path in {
         'tools/oasis7-ci/Cargo.toml',
         'tools/oasis7-ci/Cargo.lock',
-    }:
+        'third_party/oasis7-ci/Cargo.toml',
+        'third_party/oasis7-ci/Cargo.lock',
+    } or (
+        len(parts) == 5
+        and path.startswith('third_party/oasis7-ci/vendor/')
+        and parts[3]
+        and parts[4] == 'Cargo.toml'
+    ):
         return {'rust_baseline', 'cargo_tooling_contracts', 'workflow_governance'}, set()
     if path in {
         'tools/wasm_build_suite/templates/minimal_module/Cargo.toml',

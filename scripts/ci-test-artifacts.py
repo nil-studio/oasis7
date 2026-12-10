@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 import errno
 import gzip
 import hashlib
@@ -2584,7 +2585,7 @@ def build_environment(scope):
     return env
 
 
-def limit_ordinary_runtime_libtest_jobs(scope, args, features, env):
+def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
     if (scope != 'ordinary' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
             or env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'true'
             or not env.get('ORDINARY_BUILD_IMAGE')
@@ -2596,6 +2597,14 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env):
                         or (args[0] == 'test' and '--lib' in args)):
         return False
     limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    # Targeted fast plans also emit the standalone Runtime harness without
+    # features. Match the exact generated invocation, not Full's ordinary
+    # variants or an arbitrary featureless Cargo command.
+    if (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '')
+            and len(args) == 6 and args[0] == 'test'
+            and args[1] in ('-p', '--package') and args[2] in limited
+            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run')):
+        return True
     return any(
         flag in ('-p', '--package') and package in limited
         and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
@@ -2631,6 +2640,75 @@ def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
             if counter >= 0:
                 result['memory.events.' + fields[0]] = counter
     return result
+
+
+_ORDINARY_RUNTIME_RUSTC_GATE = r"""#!/bin/bash
+set -euo pipefail
+compiler=${1:?missing Rust compiler}
+shift
+crate_name=
+test_harness=false
+for arg in "$@"; do
+    case "$arg" in
+        --crate-name) crate_name=pending ;;
+        --crate-name=*) crate_name=${arg#*=} ;;
+        --test) test_harness=true ;;
+        *) if [[ "$crate_name" == pending ]]; then crate_name=$arg; fi ;;
+    esac
+done
+lock_mode=-s
+if [[ "$test_harness" == true && -n "${CARGO_PKG_NAME:-}" &&
+      "$crate_name" == "${CARGO_PKG_NAME//-/_}" ]]; then
+    case " ${OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES:?} " in
+        *" $CARGO_PKG_NAME "*) lock_mode=-x ;;
+    esac
+fi
+# Keep the turnstile while waiting for the compiler gate, so a waiting
+# exclusive test cannot be starved by newly arriving shared compilers.
+exec 8>>"${OASIS7_ORDINARY_RUSTC_GATE_DIR:?}/admit"
+exec 9>>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/compile"
+flock -x 8
+flock "$lock_mode" 9
+flock -u 8
+exec 8>&-
+if [[ "$lock_mode" == -x ]]; then
+    printf '.\n' >>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/libtest-starts" || true
+fi
+# Keep the compiler lock across exec, including the link it drives.
+exec "$compiler" "$@"
+"""
+
+
+def ordinary_runtime_compiler_environment(env, resources):
+    """Bound one Cargo graph without changing its features or artifact selection."""
+    serial = {**env, 'CARGO_BUILD_JOBS': '1'}
+    # Never replace a configured workspace wrapper or increase an explicit
+    # serial setting. Without local locking, retain #9001's serial behavior.
+    if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
+            or env.get('RUSTC_WORKSPACE_WRAPPER') or shutil.which('flock') is None):
+        return serial, 'serial_fallback'
+    try:
+        root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix='o7-rustc-gate-')))
+        wrapper = root / 'rustc-gate'
+        wrapper.write_text(_ORDINARY_RUNTIME_RUSTC_GATE, encoding='utf-8')
+        wrapper.chmod(0o700)
+    except OSError:
+        return serial, 'serial_fallback'
+    return {**env, 'CARGO_BUILD_JOBS': '2', 'RUSTC_WRAPPER': str(wrapper),
+            'OASIS7_ORDINARY_RUSTC_GATE_DIR': str(root),
+            'OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES': ' '.join(
+                _DEFAULT_SCOPE_CONFIG['ordinary_standard_candidate_single_job_libtest_packages'])}, 'exclusive_runtime_libtest'
+
+
+def ordinary_runtime_exclusive_starts(env, scheduling):
+    if scheduling != 'exclusive_runtime_libtest':
+        return None
+    try:
+        return (Path(env['OASIS7_ORDINARY_RUSTC_GATE_DIR']) / 'libtest-starts').stat().st_size // 2
+    except FileNotFoundError:
+        return 0  # A cache hit does not start rustc.
+    except OSError:
+        return None
 
 
 def compiler_environment(env):
@@ -3236,9 +3314,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                       or (variant == 'default-production-viewer'
                           and default_production_binary_contract(plan) is not None))
         variant_env = production_build_environment(env) if controlled else env
-        limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(scope, args, features, env)
-        if limit_runtime_jobs:
-            variant_env = {**variant_env, 'CARGO_BUILD_JOBS': '1'}
+        limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(
+            scope, args, features, env, variant=variant)
         build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
@@ -3246,13 +3323,18 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         if diagnostics_dir is not None or (unit_profile is not None and unit_profile.timing is not None):
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
-        if unit_profile is not None:
-            unit_profile.begin(variant, command, env=variant_env)
-        if limit_runtime_jobs:
-            print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
-                variant=variant, phase='before', cargo_build_jobs=1, visible_cgroup=visible_build_memory())), flush=True)
-        with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
-                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
+        with ExitStack() as resources:
+            if limit_runtime_jobs:
+                variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
+                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                    variant=variant, phase='before', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    visible_cgroup=visible_build_memory())), flush=True)
+            if unit_profile is not None:
+                unit_profile.begin(variant, command, env=variant_env)
+            observation = resources.enter_context(BuildObservation(variant, diagnostics_dir, timing_directory))
+            process = resources.enter_context(
+                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT))
             observation.attach(process)
             for line in process.stdout:
                 try:
@@ -3335,7 +3417,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             exit_code = process.wait()
             if limit_runtime_jobs:
                 print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
-                    variant=variant, phase='after', cargo_build_jobs=1,
+                    variant=variant, phase='after', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy),
                     elapsed_seconds=round(time.monotonic() - started, 3), exit_code=exit_code,
                     visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
@@ -5735,14 +5819,22 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 )
 
 
-def expand_ordinary_batches(entries, binaries):
-    """Isolate four-Node cases without changing coverage or partition ownership."""
+ORDINARY_PR_PACKAGE_ROLLBACK_CASE = (
+    'node_lifecycle::process::package_failed_start_tests::'
+    'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image'
+)
+
+
+def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
+    """Isolate exact cases without changing coverage or partition ownership."""
+    if exclusive_cases is None:
+        exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
     expanded = []
     for entry in entries:
         binary = binaries[entry['binary']]
         skipped = set(entry.get('skip', ())) | set(entry.get('skip_exact', ()))
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        exclusive = sorted(tests & ORDINARY_EXCLUSIVE_RUNTIME_CASES) if (
+        exclusive = sorted(tests & exclusive_cases) if (
             entry.get('batch') and binary.get('target_kind') == ['lib']
             and binary.get('package') == binary.get('target') == _PRIMARY_RUNTIME_PACKAGE) else []
         if not exclusive:
@@ -6258,6 +6350,13 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                    if artifact_partition else ordinary_entries(manifest))
         if not (artifact_partition and plan['ordinary_artifact_partition_version'] == 2):
             entries = expand_ordinary_batches(entries, manifest['binaries'])
+        elif (plan.get('ordinary_artifact_delivery_version') == 2
+              and plan.get('execution_profile') == 'pr-fast'
+              and plan.get('test_policy_changed') is True):
+            # Keep the verified archive, existing native owner and original
+            # Full test selection. Isolate only this owner's exact rollback case.
+            entries = expand_ordinary_batches(entries, manifest['binaries'],
+                exclusive_cases={ORDINARY_PR_PACKAGE_ROLLBACK_CASE})
         # Original ordinary environment did not contain formal-process child paths.
         for variable in list(env):
             if variable.startswith('OASIS7_FORMAL_') or variable in ('OASIS7_CHAIN_RUNTIME_BIN', 'OASIS7_NODE_LIFECYCLE_TEST_BIN'):
@@ -6310,6 +6409,8 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 command += ['--test-threads=1', '--nocapture']
             elif entry.get('exclusive'):
                 command += ['--test-threads=1']
+                if name == ORDINARY_PR_PACKAGE_ROLLBACK_CASE:
+                    command.append('--show-output')  # Existing fixture phase timings on success.
             cwd = ROOT / binary['cwd']
         test_env = dict(env, CARGO_MANIFEST_DIR=str(cwd))
         effective_plan = plan if isinstance(plan, dict) else manifest.get('execution_plan')

@@ -4058,6 +4058,18 @@
         "workflow_governance"
       ],
       "reason": "oasis7_ci_standalone_workspace"
+    },
+    {
+      "match": [
+        "ci/**",
+        "third_party/oasis7-ci/**"
+      ],
+      "groups": [
+        "rust_baseline",
+        "cargo_tooling_contracts",
+        "workflow_governance"
+      ],
+      "reason": "oasis7_ci_release_policy_and_bundle"
     }
   ]
 }
