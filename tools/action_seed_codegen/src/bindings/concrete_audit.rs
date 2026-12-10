@@ -31,7 +31,8 @@ impl ConcreteSerdeReport {
     fn render(&self) -> String {
         let mut lines = vec![
             "# Legacy SubmitIntentRequest concrete Serde inventory".to_owned(),
-            "# Diagnostic only: parsed attributes do not qualify callbacks or a decoder.".to_owned(),
+            "# Diagnostic only: parsed attributes do not qualify callbacks or a decoder."
+                .to_owned(),
         ];
         for (label, entries) in [
             ("instance", &self.instances),
@@ -136,7 +137,10 @@ impl ConcreteSession {
             let mut check = |site: Site<'_>, path: &str, attributes: &[syn::Attribute]| {
                 // Inventory the actual source even if the existing parser
                 // refuses it. Accepted syntax is not an emitter contract.
-                for attr in attributes.iter().filter(|attr| attr.path().is_ident("serde")) {
+                for attr in attributes
+                    .iter()
+                    .filter(|attr| attr.path().is_ident("serde"))
+                {
                     serde_sites.push(format!("{id:?}{path}: {}", attr.to_token_stream()));
                 }
                 let owner_field = is_scheduler_revision_field(id, path);
