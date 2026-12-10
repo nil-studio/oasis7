@@ -3,16 +3,20 @@ use crate::orthogonal_blob_read_http::{
     Admission, Timed,
     tls13_input::{
         PLAINTEXT_HANDSHAKE_READ_WINDOW, PreClientHelloRecord, RecordReadError,
-        TLS13_MAX_WIRE_RECORD, Tls13ServerProfile,
+        RingClientHelloReadError, TLS13_MAX_WIRE_RECORD, Tls13ServerProfile,
         client_hello::{ClientHelloCursor, ClientHelloFragment, HandshakeHeader},
+        prepare_initial_ring_client_hello,
     },
 };
 use bounded_rustls::{
     ClientConfig, ClientConnection, ContentType, Error, InvalidMessage, PeerMisbehaved,
     ProtocolVersion, RootCertStore,
-    pki_types::ServerName,
-    server::ResolvesServerCertUsingSni,
-    unbuffered::{RingClientHelloPrefix, TLS_RECORD_HEADER_BYTES, record_wire_len},
+    pki_types::{PrivatePkcs8KeyDer, ServerName},
+    server::{ResolvesServerCertUsingSni, RingTls13ServerProfile},
+    unbuffered::{
+        CLIENT_HELLO_EXTENSION_BITMAP_BYTES, RingClientHelloPrefix, TLS_RECORD_HEADER_BYTES,
+        record_wire_len,
+    },
 };
 use std::{io, net::Shutdown, sync::Arc, thread};
 
@@ -51,13 +55,18 @@ fn record_header(content_type: u8, payload: usize) -> [u8; TLS_RECORD_HEADER_BYT
 }
 
 fn test_client() -> ClientConnection {
-    let config = ClientConfig::builder_with_provider(Arc::new(
+    test_client_with_alpn(Vec::new())
+}
+
+fn test_client_with_alpn(alpn_protocols: Vec<Vec<u8>>) -> ClientConnection {
+    let mut config = ClientConfig::builder_with_provider(Arc::new(
         bounded_rustls::crypto::ring::default_provider(),
     ))
     .with_protocol_versions(&[&bounded_rustls::version::TLS13])
     .unwrap()
     .with_root_certificates(RootCertStore::empty())
     .with_no_client_auth();
+    config.alpn_protocols = alpn_protocols;
     ClientConnection::new(Arc::new(config), ServerName::try_from("localhost").unwrap()).unwrap()
 }
 
@@ -630,6 +639,114 @@ fn paid_tls13_plaintext_window_denies_capacity_before_reading_and_refunds_trunca
                 if error.kind() == io::ErrorKind::UnexpectedEof));
         }
         drop(record);
+        assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+    });
+}
+
+fn staged_ring_profile() -> RingTls13ServerProfile {
+    // Disposable fixture generated for this test only, never a deployed identity.
+    // ClientHello acceptance does not depend on trusting this self-signed certificate.
+    let cert = hex::decode(concat!(
+        "3082013c3081efa003020102021444861003755fc449bcef29b2672ca9a7fb5ae7ea300506032b65",
+        "7030143112301006035504030c096c6f63616c686f7374301e170d3236313231303130303233315a",
+        "170d3336313230373130303233315a30143112301006035504030c096c6f63616c686f7374302a30",
+        "0506032b6570032100f2dd7ddf76ab2a25e6bfc2417783bbf60e077f8dc5e1db4f7d3b0a699ac49c",
+        "2aa3533051301d0603551d0e04160414fa11560b01f7fb7edacb0ab91b8b22105a5270bb301f0603",
+        "551d23041830168014fa11560b01f7fb7edacb0ab91b8b22105a5270bb300f0603551d130101ff04",
+        "0530030101ff300506032b65700341004c571321d6a0c41b15da365f59c34802f0fcd8b410eab147",
+        "e5795fde6b6298d1d62209e63d994326bc1ce29f4563b97ed0bda4200f5f5807709dd52b1b5c6b00",
+    ))
+    .unwrap();
+    let fixture_key = hex::decode(concat!(
+        "302e020100300506032b6570042204206c9ee223c267c5ab6a3e5402e491e33c69ceec434c4b14f3",
+        "a1d55484b73556f3",
+    ))
+    .unwrap();
+    RingTls13ServerProfile::new(
+        vec![cert.into()],
+        PrivatePkcs8KeyDer::from(fixture_key).into(),
+        vec![b"h2".to_vec()],
+    )
+    .unwrap()
+}
+
+#[test]
+fn initial_ring_client_hello_uses_paid_tcp_windows_and_leaves_next_record() {
+    with_slot(|profile, slot| {
+        let ring = staged_ring_profile();
+        let mut connection = ring.start().unwrap();
+        let alpn = std::iter::once(b"h2".to_vec())
+            .chain((b'a'..=b'f').map(|letter| vec![letter; 240]))
+            .collect();
+        let mut client = test_client_with_alpn(alpn);
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        assert_eq!(wire.len(), record_wire_len(&wire).unwrap().unwrap());
+        let body = &wire[TLS_RECORD_HEADER_BYTES..];
+        assert!(body.len() - 1 > PLAINTEXT_HANDSHAKE_READ_WINDOW);
+        let (mut sender, mut peer) = tcp_pair();
+        // Cross a real record boundary inside the native handshake header.
+        write_record(&mut sender, ContentType::Handshake, [3, 1], &body[..1]);
+        write_record(&mut sender, ContentType::Handshake, [3, 3], &body[1..]);
+        write_record(&mut sender, ContentType::ApplicationData, [3, 3], b"next");
+        let mut input = timed(&mut peer);
+        let handoff_bytes =
+            2 * CLIENT_HELLO_EXTENSION_BITMAP_BYTES + PLAINTEXT_HANDSHAKE_READ_WINDOW;
+        let other = slot
+            .buffer(slot.test_buffer_capacity() - handoff_bytes)
+            .unwrap();
+        let prepared =
+            prepare_initial_ring_client_hello(&mut input, slot, &mut connection).unwrap();
+        // Prepared retains the Ring state, not the two paid bitmaps or input window.
+        assert!(slot.buffer(handoff_bytes).is_ok());
+        prepared.accept().unwrap();
+        let native = connection.native();
+        assert_eq!(native.protocol_version(), Some(ProtocolVersion::TLSv1_3));
+        assert!(native.negotiated_cipher_suite().is_some());
+        assert_eq!(native.alpn_protocol(), Some(b"h2".as_slice()));
+        drop(other);
+        let next = profile.read_record(&mut input, slot).unwrap().unwrap();
+        assert_eq!(&next[TLS_RECORD_HEADER_BYTES..], b"next");
+    });
+}
+
+#[test]
+fn initial_ring_client_hello_denies_unfunded_bitmaps_before_socket_read() {
+    with_slot(|profile, slot| {
+        let ring = staged_ring_profile();
+        let mut connection = ring.start().unwrap();
+        let (mut sender, mut peer) = tcp_pair();
+        write_record(&mut sender, ContentType::Handshake, [3, 3], b"untouched");
+        let mut input = timed(&mut peer);
+        let other = slot
+            .buffer(slot.test_buffer_capacity() - 2 * CLIENT_HELLO_EXTENSION_BITMAP_BYTES + 1)
+            .unwrap();
+        assert!(matches!(
+            prepare_initial_ring_client_hello(&mut input, slot, &mut connection),
+            Err(RingClientHelloReadError::Record(RecordReadError::Storage))
+        ));
+        drop(other);
+        let record = profile.read_record(&mut input, slot).unwrap().unwrap();
+        assert_eq!(&record[TLS_RECORD_HEADER_BYTES..], b"untouched");
+    });
+}
+
+#[test]
+fn initial_ring_client_hello_refunds_after_truncation() {
+    with_slot(|_, slot| {
+        let ring = staged_ring_profile();
+        let mut connection = ring.start().unwrap();
+        let (mut sender, mut peer) = tcp_pair();
+        let mut client = test_client();
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        sender.write_all(&wire[..wire.len() - 1]).unwrap();
+        sender.shutdown(Shutdown::Write).unwrap();
+        assert!(matches!(
+            prepare_initial_ring_client_hello(&mut timed(&mut peer), slot, &mut connection),
+            Err(RingClientHelloReadError::Record(RecordReadError::Io(ref e)))
+                if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
         assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
     });
 }
