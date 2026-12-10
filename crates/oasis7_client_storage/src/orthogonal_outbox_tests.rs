@@ -123,6 +123,80 @@ fn resume(epoch: u32, last: u64, originals: &[Vec<u8>]) -> VerifiedResume {
     .into_resume(part().actor, epoch)
     .unwrap()
 }
+fn bare_resume_at(epoch: u32, committed: u64, tick: u64) -> VerifiedResume {
+    verified(
+        ControlKind::Resume,
+        ControlResult::Resume(ResumeResult {
+            actor_pubkey: part().actor,
+            session_epoch: epoch,
+            last_committed_seq: Some(committed.into()),
+            records: Vec::new(),
+        }),
+        tick,
+    )
+    .into_resume(part().actor, epoch)
+    .unwrap()
+}
+
+#[test]
+fn new_epoch_enqueue_waits_for_exact_older_original_proof() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 39, &[])).unwrap();
+    let old = raw(0, 40, 0);
+    let old_cert = cert(0);
+    state.enqueue(&authority(0), &old_cert, &old).unwrap();
+    state.reconcile(&resume(1, 0, &[])).unwrap();
+    assert_eq!(state.reconcile(&bare_resume_at(0, 42, 100)).unwrap(), 0);
+
+    let current = raw(1, 1, 0);
+    let current_cert = cert(1);
+    let before = state.encode().unwrap();
+    assert_eq!(state.next_sequence(1).unwrap(), Some(1));
+    assert_eq!(
+        state.enqueue(&authority(1), &current_cert, &current),
+        Err(OutboxError::RecoveryRequired)
+    );
+    assert_eq!(*state.encode().unwrap(), *before);
+    assert_eq!(state.next_sequence(1).unwrap(), Some(1));
+    assert_eq!(state.pending()[0].original(), old);
+    assert_eq!(state.pending()[0].certificate(), old_cert);
+
+    // A legacy mixed-epoch record still decodes and permits an exact duplicate.
+    let mut legacy = state.0.clone();
+    legacy
+        .epochs
+        .iter_mut()
+        .find(|row| row.epoch == 1)
+        .unwrap()
+        .issued = 1;
+    legacy.pending.push(PendingIntent {
+        epoch: 1,
+        seq: 1,
+        certificate: current_cert.clone(),
+        original: current.clone(),
+    });
+    let mut legacy = OutboxState::decode(&part(), &serde_cbor::to_vec(&legacy).unwrap()).unwrap();
+    let legacy_before = legacy.encode().unwrap();
+    legacy
+        .enqueue(&authority(1), &current_cert, &current)
+        .unwrap();
+    assert_eq!(*legacy.encode().unwrap(), *legacy_before);
+    assert_eq!(
+        legacy.enqueue(&authority(1), &current_cert, &raw(1, 2, 0)),
+        Err(OutboxError::RecoveryRequired)
+    );
+    assert_eq!(legacy.next_sequence(1).unwrap(), Some(2));
+
+    assert_eq!(state.reconcile(&resume(0, 42, &[old])).unwrap(), 1);
+    state
+        .enqueue(&authority(1), &current_cert, &current)
+        .unwrap();
+    let next = raw(1, 2, 0);
+    state.enqueue(&authority(1), &current_cert, &next).unwrap();
+    assert_eq!(state.next_sequence(1).unwrap(), Some(3));
+    assert_eq!(state.pending()[0].original(), current);
+    assert_eq!(state.pending()[1].original(), next);
+}
+
 #[test]
 fn expiry_equal_to_the_observed_tick_is_not_locally_discarded() {
     let mut state = OutboxState::initialize(part(), &resume(0, 0, &[])).unwrap();

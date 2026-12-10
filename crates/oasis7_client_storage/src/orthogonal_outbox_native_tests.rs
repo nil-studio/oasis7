@@ -85,6 +85,48 @@ fn native_restart_and_per_original_proofs_preserve_unproven_forty_one() {
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn new_epoch_enqueue_waits_for_exact_older_original_proof_after_sealed_reopen() {
+    let root = root();
+    let store = OperationStore::open(&root, [1; 32]).unwrap();
+    let native = store.create_outbox(part(), &resume(0, 39, &[])).unwrap();
+    let old = raw(0, 40, 0);
+    let old_cert = cert(0);
+    native.enqueue(&authority(0), &old_cert, &old).unwrap();
+    native.reconcile(&resume(1, 0, &[])).unwrap();
+    assert_eq!(native.reconcile(&bare_resume_at(0, 42, 100)).unwrap(), 0);
+    let path = record_path(&root);
+    let ciphertext = std::fs::read(&path).unwrap();
+    drop(native);
+    drop(store);
+
+    let store = OperationStore::open_existing(&root, [1; 32]).unwrap();
+    let native = store.open_outbox(part()).unwrap();
+    let current = raw(1, 1, 0);
+    let current_cert = cert(1);
+    assert_eq!(native.next_sequence(1).unwrap(), Some(1));
+    assert!(matches!(
+        native.enqueue(&authority(1), &current_cert, &current),
+        Err(OutboxError::RecoveryRequired)
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), ciphertext);
+    assert_eq!(native.next_sequence(1).unwrap(), Some(1));
+    let saved = native.pending().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].original(), old);
+    assert_eq!(saved[0].certificate(), old_cert);
+    assert_eq!(native.reconcile(&resume(0, 42, &[old])).unwrap(), 1);
+    let current_packet = native
+        .enqueue(&authority(1), &current_cert, &current)
+        .unwrap();
+    assert_eq!(current_packet.original(), current);
+    assert_eq!(native.next_sequence(1).unwrap(), Some(2));
+    drop(native);
+    drop(store);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_an_epoch() {
     let mut state = OutboxState::initialize(part(), &resume(0, 0, &[])).unwrap();
