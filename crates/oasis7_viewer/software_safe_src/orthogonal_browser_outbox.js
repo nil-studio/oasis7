@@ -97,8 +97,7 @@ function database() {
   return { read: (key) => transaction(key), write: transaction,
     close: () => { opening?.then(db => db.close()).catch(() => {}); } };
 }
-function packet(scope, core, index) {
-  const row = JSON.parse(core.pending_json())[index];
+function packet(scope, core, index, row) {
   const original = core.original(index), certificate = core.packet_certificate(index);
   const value = Object.freeze({ partition: () => JSON.parse(scope), epoch: () => row.epoch,
     sequence: () => row.sequence, original: () => original.slice(), certificate: () => certificate.slice() });
@@ -158,7 +157,8 @@ async function provider(partitionJson, initial) {
   return Object.freeze({
     nextSequence: (epoch) => run(core => core.next_sequence(epoch)),
     metadata: () => run(core => ({ certificate: core.certificate(), cursor: core.cursor(), lastServiceTick: core.last_service_tick() })),
-    pending: () => run(core => JSON.parse(core.pending_json()).map((_, index) => packet(scope, core, index))),
+    pending: () => run(core => JSON.parse(core.pending_json()).map((row, index) =>
+      packet(scope, core, index, row))),
     // Report one authenticated persisted version, not current service authority.
     continuationStatus: (epoch) => run(core => {
       const nextSequence = core.next_sequence(epoch), pending = JSON.parse(core.pending_json());
@@ -168,7 +168,8 @@ async function provider(partitionJson, initial) {
     }),
     async enqueue(request, response, certificate, original) {
       const input = [bytes(request, 8192), bytes(response, 65536), bytes(certificate, 4096), bytes(original, 4096)];
-      return run(core => core.enqueue(...input), (core, index) => packet(scope, core, index));
+      return run(core => core.enqueue(...input), (core, index) =>
+        packet(scope, core, index, JSON.parse(core.pending_json())[index]));
     },
     async rememberCertificate(request, response, certificate) {
       const input = [bytes(request, 8192), bytes(response, 65536), bytes(certificate, 4096)];
