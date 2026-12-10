@@ -40,8 +40,8 @@ impl World {
                         },
                     }));
                 }
-                let aggressor_alliance_id = aggressor_alliance_id.trim();
-                let defender_alliance_id = defender_alliance_id.trim();
+                let aggressor_alliance_id = canonical_alliance_id(aggressor_alliance_id);
+                let defender_alliance_id = canonical_alliance_id(defender_alliance_id);
                 if aggressor_alliance_id.is_empty() || defender_alliance_id.is_empty() {
                     return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                         action_id,
