@@ -469,7 +469,8 @@ fn paid_prologue_one_byte_short_on_second_wrapped_event_aborts_without_installin
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let pages = pages(&memory);
     let mut world = prologue_world(true);
-    let long = format!("zz-{}", "x".repeat(2048));
+    // The second wrapper must exceed the first append's paid material normalization.
+    let long = format!("zz-{}", "x".repeat(4_000));
     world.state.factories.remove("factory-z");
     world
         .state
