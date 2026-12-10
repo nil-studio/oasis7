@@ -153,4 +153,6 @@ set -e
 test "$asset_status" -ne 0
 grep -Fq "linux-x64 asset must end with .AppImage or .deb" "$TMP_DIR/asset.stderr"
 
+python3 "$ROOT_DIR/scripts/tests/package-native-stage-local-server-probe.test.py"
+
 echo "native-packaging-contract.test: OK"
