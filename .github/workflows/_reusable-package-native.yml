@@ -133,7 +133,7 @@ jobs:
     runs-on: ${{ inputs.os }}
     timeout-minutes: 180
     container: &reusable-native-container
-      image: ${{ inputs.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || '' }}
+      image: ${{ inputs.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be' || '' }}
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -250,7 +250,7 @@ jobs:
           NODE_OPTIONS: ${{ steps.dependency-cache-tools.outputs.node_options }}
           OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.dependency-cache-tools.outputs.python }}
           OASIS7_DEPENDENCY_CACHE_FAMILY: ${{ inputs.linux_cache_family }}
-          RUST_PACKAGE_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
+          RUST_PACKAGE_NATIVE_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be
           OASIS7_DEPENDENCY_CACHE_SOURCE_SHA: ${{ inputs.checkout_sha }}
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}

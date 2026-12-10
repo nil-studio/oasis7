@@ -96,7 +96,7 @@ ORIGINAL_PUBLISHER = r'''  publish-preview:
           python3 scripts/ecs-preview-release.py "${args[@]}"
 '''
 PUBLISHER_CONTAINER = r'''    container:
-      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:9e424461fe706e7632fe31ef2296196675ba47e05805a2da1f123563a31877c7
+      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:682e40de11377e59247c76874d7d1a11e4c7abda8784e354874bbbf3ff941f09
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -384,7 +384,7 @@ class ReleaseTests(unittest.TestCase):
         validate_publisher_image(text)
         publisher = text.split('  publish-preview:\n', 1)[1]
         for old, new in (
-            ('9e424461fe706e7632fe31ef2296196675ba47e05805a2da1f123563a31877c7', '0' * 64),
+            ('682e40de11377e59247c76874d7d1a11e4c7abda8784e354874bbbf3ff941f09', '0' * 64),
             ('--user 1001:1001 --init', '--privileged'),
             ('packages: read', 'packages: write'),
             ('timeout-minutes: 10', 'timeout-minutes: 11'),

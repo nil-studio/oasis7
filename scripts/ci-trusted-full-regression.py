@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-full-regression'
-         '@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a')
+         '@sha256:bb3ee22f73ff2a8e814d8ea5e300975763e148551ef24794a1bb836c3eac40dc')
 ROOT = Path('/home/runner/work/oasis7/oasis7')
 TEMP = Path('/home/runner/work/_temp')
 SOCKET = Path('/var/run/docker.sock')

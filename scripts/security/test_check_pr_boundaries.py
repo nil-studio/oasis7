@@ -1122,6 +1122,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         self.git("checkout", "-b", "task/ci-release-valid")
         self.write("third_party/oasis7-ci/RELEASE_MANIFEST.json", '{"ci_version":"1.0.0"}\n')
         self.write("ci/policy.toml", 'ci_version = "1.0.0"\n')
+        self.write("ci/workflows/rust.yml.tmpl", "\n".join(f"# tmpl {i}" for i in range(4900)) + "\n")
         self.write(".github/workflows/rust.yml", "# updated\n")
         self.write(".github/workflows/rust-full.yml", "# updated\n")
         self.write("docker/ci-base/Dockerfile", "FROM ubuntu:24.04\n")
@@ -2228,6 +2229,7 @@ class CiControlPlaneLockTests(unittest.TestCase):
             ("third_party/oasis7-ci/RELEASE_MANIFEST.json", "surface-2:frozen-ci-bundle", hint_release),
             ("docker/ci-base/Dockerfile", "surface-2:frozen-ci-bundle", hint_release),
             ("ci/policy.toml", "surface-3:policy-static-lock", hint_release),
+            ("ci/workflows/rust.yml.tmpl", "surface-3:policy-static-lock", hint_release),
             ("scripts/plan-rust-required-scope.py", "surface-4:frozen-ci-engine-entrypoints", hint_override),
             ("scripts/governance/ci_launcher/oasis7_ci_launcher.py", "surface-4:frozen-ci-engine-entrypoints", hint_override),
             ("scripts/check-pr-boundaries.sh", "surface-5:boundary-gate-self", hint_override),

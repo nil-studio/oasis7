@@ -64,7 +64,15 @@ from ci_replay.obligation_auditor import audit_corpus, audit_sample  # noqa: E40
 from ci_replay.replay_runner import run_compare, run_v0_selfcheck  # noqa: E402
 
 
-CANONICAL_CI_VERSION = "0.1.0"
+def _resolve_canonical_ci_version() -> str:
+    cargo_toml = _SCRIPTS_DIR.parent / "tools" / "oasis7-ci" / "Cargo.toml"
+    try:
+        return str(tomllib.loads(cargo_toml.read_text(encoding="utf-8"))["package"]["version"])
+    except Exception:
+        return "0.1.1"
+
+
+CANONICAL_CI_VERSION = _resolve_canonical_ci_version()
 PYTHON_V0_ROLLBACK_CI_VERSION = "v0.1.0-python-baseline"
 
 _PINNED_IMAGE_RUNTIME = (
@@ -1367,7 +1375,7 @@ def _build_shadow_telemetry_dataset() -> tuple[str, dict[str, Any]]:
                 'workflow = "rust.yml"',
                 'pr_class = "ordinary-code-pr"',
                 'runner_class = "ubuntu-24.04"',
-                f'cache_state = {"\"cold\"" if is_cold else "\"warm\""}',
+                'cache_state = "cold"' if is_cold else 'cache_state = "warm"',
                 f"created_at_epoch_s = {created}",
                 f"run_started_at_epoch_s = {started}",
                 f"completed_at_epoch_s = {completed}",
