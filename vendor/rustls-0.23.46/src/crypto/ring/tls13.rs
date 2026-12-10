@@ -233,14 +233,47 @@ impl MessageEncrypter for Tls13MessageEncrypter {
         seq: u64,
         output: &mut [u8],
     ) -> Result<usize, Error> {
-        let plain_len = crate::crypto::cipher::checked_plaintext_len(&msg)?;
+        let plain_len = crypto::cipher::checked_plaintext_len(&msg)?;
+        let record_len = HEADER_SIZE + self.encrypted_payload_len(plain_len);
+        let record = output.get_mut(..record_len).ok_or(Error::EncryptError)?;
+        msg.payload
+            .copy_to_slice(&mut record[HEADER_SIZE..HEADER_SIZE + plain_len]);
+        self.seal_record(msg.typ, plain_len, seq, record)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn encrypt_in_place(
+        &mut self,
+        typ: ContentType,
+        plain_len: usize,
+        seq: u64,
+        record: &mut [u8],
+    ) -> Result<usize, Error> {
+        if plain_len > crate::msgs::fragmenter::MAX_FRAGMENT_LEN {
+            return Err(Error::EncryptError);
+        }
+        self.seal_record(typ, plain_len, seq, record)
+    }
+
+    fn encrypted_payload_len(&self, payload_len: usize) -> usize {
+        payload_len + 1 + self.enc_key.algorithm().tag_len()
+    }
+}
+
+impl Tls13MessageEncrypter {
+    fn seal_record(
+        &self,
+        typ: ContentType,
+        plain_len: usize,
+        seq: u64,
+        output: &mut [u8],
+    ) -> Result<usize, Error> {
         let encrypted_len = self.encrypted_payload_len(plain_len);
         let record_len = HEADER_SIZE + encrypted_len;
         let record = output.get_mut(..record_len).ok_or(Error::EncryptError)?;
         let (header, encrypted) = record.split_at_mut(HEADER_SIZE);
         let (message, tag) = encrypted.split_at_mut(plain_len + 1);
-        msg.payload.copy_to_slice(&mut message[..plain_len]);
-        message[plain_len] = msg.typ.into();
+        message[plain_len] = typ.into();
 
         let record_header = make_tls13_aad(encrypted_len);
         let nonce = aead::Nonce::assume_unique_for_key(Nonce::new(&self.iv, seq).0);
@@ -254,10 +287,6 @@ impl MessageEncrypter for Tls13MessageEncrypter {
         tag.copy_from_slice(auth_tag.as_ref());
         header.copy_from_slice(&record_header);
         Ok(record_len)
-    }
-
-    fn encrypted_payload_len(&self, payload_len: usize) -> usize {
-        payload_len + 1 + self.enc_key.algorithm().tag_len()
     }
 }
 
@@ -443,5 +472,28 @@ fn direct_tls13_record_matches_owned_encoding() {
         ::core::assert_eq!(encrypter.encrypt_to(message(), 5, &mut output), Ok(length));
         ::core::assert_eq!(&output[..length], expected);
         ::core::assert!(output[length..].iter().all(|&byte| byte == 0xdc));
+
+        #[cfg(feature = "std")]
+        {
+            let mut staged = [0xdc; 64];
+            let plain_len = fragments.len();
+            fragments.copy_to_slice(&mut staged[HEADER_SIZE..HEADER_SIZE + plain_len]);
+            let untouched = staged;
+            ::core::assert_eq!(
+                encrypter.encrypt_in_place(
+                    ContentType::ApplicationData,
+                    plain_len,
+                    5,
+                    &mut staged[..length - 1],
+                ),
+                Err(Error::EncryptError),
+            );
+            ::core::assert_eq!(staged, untouched);
+            ::core::assert_eq!(
+                encrypter.encrypt_in_place(ContentType::ApplicationData, plain_len, 5, &mut staged),
+                Ok(length),
+            );
+            ::core::assert_eq!(&staged[..length], &expected[..]);
+        }
     }
 }

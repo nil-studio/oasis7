@@ -836,6 +836,7 @@ impl State<ServerConnectionData> for ExpectClientHello {
         hello: crate::unbuffered::RingClientHello<'_>,
         hashes: crate::hash_hs::RingClientHelloHashes,
         key: &crate::sign::CertifiedKey,
+        output: Option<&mut crate::server::RingHandshakeOutput<'_>>,
     ) -> NextStateOrError<'static> {
         if !hello.prefix().offers_null_compression() {
             return Err(cx.common.send_fatal_alert(
@@ -920,7 +921,15 @@ impl State<ServerConnectionData> for ExpectClientHello {
             send_tickets: self.send_tickets,
             extra_exts: self.extra_exts,
         }
-        .handle_streamed_client_hello(cx, key, &hello, selected.group, &schemes[..count], has_dns_name)
+        .handle_streamed_client_hello(
+            cx,
+            key,
+            &hello,
+            selected.group,
+            &schemes[..count],
+            has_dns_name,
+            output,
+        )
     }
 
     fn into_owned(self: Box<Self>) -> NextState<'static> {
