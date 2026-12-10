@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -356,20 +357,17 @@ fn p2_4_workflow_templates_reject_partial_escape_symlink_sha_mismatch_and_unknow
     assert!(err_unclosed.contains("unclosed"), "{err_unclosed}");
 
     // Symlink template file fails closed even when target SHA-256 matches
-    #[cfg(unix)]
-    {
-        let outside = tmp.write("outside_real.tmpl", good_rust);
-        let sym_target = tmp.path.join("ci/workflows/rust.yml.tmpl");
-        let _ = fs::remove_file(&sym_target);
-        std::os::unix::fs::symlink(&outside, &sym_target).expect("create template symlink");
-        let pol_sym = make_policy(&good_rust_sha, &good_full_sha);
-        let err_sym = compile_workflows_with_root(
-            &pol_sym.static_topology_projection,
-            &pol_sym.images,
-            &pol_sym.ci_version,
-            Some(&tmp.path),
-        )
-        .expect_err("symlink template must fail");
-        assert!(err_sym.contains("symlink"), "{err_sym}");
-    }
+    let outside = tmp.write("outside_real.tmpl", good_rust);
+    let sym_target = tmp.path.join("ci/workflows/rust.yml.tmpl");
+    let _ = fs::remove_file(&sym_target);
+    symlink(&outside, &sym_target).expect("create template symlink");
+    let pol_sym = make_policy(&good_rust_sha, &good_full_sha);
+    let err_sym = compile_workflows_with_root(
+        &pol_sym.static_topology_projection,
+        &pol_sym.images,
+        &pol_sym.ci_version,
+        Some(&tmp.path),
+    )
+    .expect_err("symlink template must fail");
+    assert!(err_sym.contains("symlink"), "{err_sym}");
 }
