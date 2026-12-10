@@ -12,5 +12,7 @@ pub mod seam;
 
 // dark: #8600
 pub mod paid_gameplay {
-    pub use crate::world::stage_s1_paid_gameplay::PreparedPaidGameplay;
+    pub use crate::world::stage_s1_paid_gameplay::{
+        PreparedPaidGameplay, PreparedPaidSessionRegistration,
+    };
 }

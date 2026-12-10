@@ -1,14 +1,15 @@
 //! One successful native Smelter start held privately until Stage S1 durability.
 use super::World;
 use crate::{
-    Action, CausedBy, DomainEvent, WorldError, WorldEvent, WorldEventBody,
+    Action, CapabilityAuthorizationEvent, CausedBy, DomainEvent, WorldError, WorldEvent,
+    WorldEventBody,
     stage_s1::host_contract::{DelegationLimits, VerifiedIntent},
 };
 use oasis7_client_api::{
     gameplay_actions::{ACTION_BUILD_SMELTER_MK1, FACTORY_SMELTER_MK1},
     orthogonal_response::IntentReceipt,
 };
-use oasis7_proto::orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY};
+use oasis7_proto::orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert};
 use oasis7_world_state::control_page_cbor::{
     StageS1OriginalKind, StageS1OriginalReceipt, StageS1OriginalRecord,
 };
@@ -47,7 +48,95 @@ impl PreparedPaidGameplay {
     }
 }
 
+/// The native session registration after-image held by the sole Host writer.
+pub struct PreparedPaidSessionRegistration {
+    world: Box<World>,
+    journal_start: usize,
+}
+
+impl PreparedPaidSessionRegistration {
+    pub fn events(&self) -> &[WorldEvent] {
+        &self.world.journal().events[self.journal_start..]
+    }
+
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The sole writer calls this after confirming the durable original.
+    pub fn install(self) -> Box<World> {
+        self.world
+    }
+}
+
 impl World {
+    /// Prepare a fresh canonical session registration on the private World.
+    /// Native authorization verifies the master's signature and current owner.
+    pub fn prepare_stage_s1_paid_session_registration(
+        mut self: Box<Self>,
+        certificate: &[u8],
+        commit_tick: u64,
+    ) -> Result<PreparedPaidSessionRegistration, WorldError> {
+        self.reject_ordinary_step_during_formal_execution()?;
+        let decoded = SessionDelegationCert::decode_borrowed(certificate)
+            .map_err(|_| invalid("invalid original registration wire"))?;
+        let cert = decoded.certificate();
+        let next_epoch = self
+            .stage_s1_session_authority(cert.world_id, cert.actor_id, commit_tick)?
+            .map_or(Some(0), |view| view.next_registration_epoch);
+        if next_epoch != Some(cert.session_epoch) || commit_tick == 0 {
+            return Err(invalid("session registration is not a fresh operation"));
+        }
+        let journal = JournalBoundary::capture(&self);
+        self.append_capability_authorization_event_batch(vec![
+            CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                certificate_bytes: certificate.to_vec(),
+                host_tick: commit_tick,
+            },
+        ])?;
+        if journal.events(&self)?.len() != 1 {
+            return Err(invalid(
+                "native registration did not produce exactly one event",
+            ));
+        }
+        Ok(PreparedPaidSessionRegistration {
+            world: self,
+            journal_start: journal.start,
+        })
+    }
+
+    /// Restore a physically selected native registration before gameplay replay.
+    pub fn replay_stage_s1_paid_session_registration(
+        self: Box<Self>,
+        record: &StageS1OriginalRecord,
+    ) -> Result<Box<Self>, WorldError> {
+        let operation = single_original_operation(record, StageS1OriginalKind::Register)?;
+        let StageS1OriginalReceipt::Register(_) = &operation.receipt else {
+            return Err(invalid("expected original registration receipt"));
+        };
+        let cert = SessionDelegationCert::decode_borrowed(&operation.original)
+            .map_err(|_| invalid("invalid original registration wire"))?;
+        if operation.actor != cert.certificate().actor_id
+            || operation.epoch != cert.certificate().session_epoch
+            || operation.sequence != 0
+            || operation.spend != 0
+        {
+            return Err(invalid(
+                "original registration identity differs from operation",
+            ));
+        }
+        let prepared = self.prepare_stage_s1_paid_session_registration(
+            &operation.original,
+            record.metadata().tick,
+        )?;
+        if prepared.events() != record.events() {
+            return Err(invalid(
+                "replayed registration differs from durable original",
+            ));
+        }
+        Ok(prepared.install())
+    }
+
     /// Execute the production native Tick with a single verified Smelter build.
     /// The Host owns signed admission, adjacent ledger identity and durability.
     pub fn prepare_stage_s1_paid_gameplay(
@@ -79,22 +168,10 @@ impl World {
         record: &StageS1OriginalRecord,
     ) -> Result<Box<Self>, WorldError> {
         let metadata = record.metadata();
-        let [operation] = metadata.operations else {
-            return Err(invalid("expected one original gameplay operation"));
-        };
+        let operation = single_original_operation(record, StageS1OriginalKind::Intent)?;
         let StageS1OriginalReceipt::Intent(receipt) = &operation.receipt else {
             return Err(invalid("expected original gameplay receipt"));
         };
-        let event_count = record.events().len();
-        if operation.kind != StageS1OriginalKind::Intent
-            || operation.ordinal != 0
-            || operation.event_start != 0
-            || operation.event_end != event_count
-            || metadata.tail != (event_count..event_count)
-            || metadata.consumed.iter().next().is_some()
-        {
-            return Err(invalid("unexpected gameplay original shape"));
-        }
         let original = decode_intent(&operation.original)?;
         if operation.actor != original.actor_id
             || operation.epoch != original.session_epoch
@@ -167,22 +244,10 @@ impl World {
             .verify_session_signature_with_key(view.session_pubkey)
             .map_err(|_| invalid("original gameplay session signature"))?;
 
-        let journal_start = self.journal.len();
-        let first_event = self.next_event_id;
-        let first_retained = self.journal.events.first().map(|event| event.id);
+        let journal = JournalBoundary::capture(&self);
         let action_id = self.submit_action(action);
         self.step_inner()?;
-        if first_retained
-            .is_some_and(|id| self.journal.events.first().map(|event| event.id) != Some(id))
-        {
-            return Err(invalid("native Tick evicted predecessor gameplay journal"));
-        }
-        let events = self
-            .journal
-            .events
-            .get(journal_start..)
-            .filter(|events| events.first().is_some_and(|event| event.id == first_event))
-            .ok_or_else(|| invalid("native Tick did not retain its full gameplay journal"))?;
+        let events = journal.events(&self)?;
         let mut starts = events.iter().filter(|event| {
             matches!(event.caused_by, Some(CausedBy::Action(id)) if id == action_id)
                 && matches!(
@@ -208,11 +273,67 @@ impl World {
 
         Ok(PreparedPaidGameplay {
             world: self,
-            journal_start,
+            journal_start: journal.start,
             receipt,
             spend,
         })
     }
+}
+
+struct JournalBoundary {
+    start: usize,
+    next_event: u64,
+    first_retained: Option<u64>,
+}
+
+impl JournalBoundary {
+    fn capture(world: &World) -> Self {
+        Self {
+            start: world.journal.len(),
+            next_event: world.next_event_id,
+            first_retained: world.journal.events.first().map(|event| event.id),
+        }
+    }
+
+    fn events<'a>(&self, world: &'a World) -> Result<&'a [WorldEvent], WorldError> {
+        if self
+            .first_retained
+            .is_some_and(|id| world.journal.events.first().map(|event| event.id) != Some(id))
+        {
+            return Err(invalid("native publication evicted predecessor journal"));
+        }
+        world
+            .journal
+            .events
+            .get(self.start..)
+            .filter(|events| {
+                events
+                    .first()
+                    .is_some_and(|event| event.id == self.next_event)
+            })
+            .ok_or_else(|| invalid("native publication did not retain its full journal"))
+    }
+}
+
+fn single_original_operation(
+    record: &StageS1OriginalRecord,
+    kind: StageS1OriginalKind,
+) -> Result<&oasis7_world_state::control_page_cbor::StageS1OriginalOperation, WorldError> {
+    let metadata = record.metadata();
+    let [operation] = metadata.operations else {
+        return Err(invalid("expected one original operation"));
+    };
+    let event_count = record.events().len();
+    if operation.kind != kind
+        || operation.ordinal != 0
+        || operation.event_start != 0
+        || operation.event_end != event_count
+        || metadata.tail != (event_count..event_count)
+        || metadata.consumed.iter().next().is_some()
+    {
+        return Err(invalid("unexpected original operation shape"));
+    }
+    Ok(operation)
 }
 
 fn decode_intent(bytes: &[u8]) -> Result<IntentEnvelope, WorldError> {
@@ -365,3 +486,7 @@ fn invalid(reason: &'static str) -> WorldError {
         reason: reason.to_owned(),
     }
 }
+
+#[cfg(test)]
+#[path = "stage_s1_paid_gameplay_tests.rs"]
+mod tests;

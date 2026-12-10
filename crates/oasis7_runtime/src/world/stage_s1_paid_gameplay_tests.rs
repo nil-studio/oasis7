@@ -1,0 +1,233 @@
+use super::*;
+use crate::{
+    AgentLocationAuthorityV1, CapabilityAuthorizationEvent, FactoryConstructionPowerMode,
+    FactoryConstructionPowerProfileV1, FactoryProfileV1, FactorySiteAuthorityV1, LocationAnchorV1,
+};
+use ed25519_dalek::SigningKey;
+use oasis7_agent_api::world_action::{MaterialLedgerId, ResourceKind};
+use oasis7_proto::{
+    orthogonal_intent::{SessionDelegationCert, world_wire_id},
+    viewer::GameplayActionRequest,
+};
+
+const LOCATION: &str = "native-smelter-location";
+const COMMIT_TICK: u64 = 2;
+
+fn funded_smelter() -> (World, IntentEnvelope) {
+    let mut world = super::super::participant_tests::fixture();
+    world
+        .install_private_participant_fixture_policy(super::super::participant_tests::policy())
+        .unwrap();
+    let (request, admission) =
+        super::super::participant_tests::request("smelter-owner", "smelter-setup");
+    let participant = world
+        .apply_participant_registration(&request, &admission, "main", 0)
+        .unwrap();
+    let builder = &participant.agent_id;
+    world
+        .set_agent_resource_balance(builder, ResourceKind::Electricity, 42)
+        .unwrap();
+    world
+        .set_location_anchor(LocationAnchorV1 {
+            location_id: LOCATION.into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        })
+        .unwrap();
+    world
+        .set_agent_location_authority(AgentLocationAuthorityV1 {
+            agent_id: builder.clone(),
+            location_id: LOCATION.into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        })
+        .unwrap();
+    world
+        .set_factory_site_authority(FactorySiteAuthorityV1 {
+            site_id: SMELTER_SITE.into(),
+            location_id: LOCATION.into(),
+            owner_agent_id: builder.clone(),
+            authorized_agent_ids: Vec::new(),
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at: 0,
+        })
+        .unwrap();
+    let spec = crate::builtin_factory_spec(FACTORY_SMELTER_MK1, FACTORY_SMELTER_MK1).unwrap();
+    world
+        .upsert_factory_profile(FactoryProfileV1 {
+            factory_id: spec.factory_id.clone(),
+            tier: spec.tier,
+            recipe_slots: spec.recipe_slots,
+            tags: spec.tags.clone(),
+        })
+        .unwrap();
+    world
+        .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
+            factory_id: spec.factory_id,
+            factory_kind: FACTORY_SMELTER_MK1.into(),
+            source_module_id: None,
+            electricity_amount: 10,
+            mode: FactoryConstructionPowerMode::StartOnlySink,
+            authority_revision: 1,
+            active: true,
+        })
+        .unwrap();
+    let ledger = MaterialLedgerId::agent(builder.as_str());
+    for stack in spec.build_cost {
+        world
+            .set_ledger_material_balance(ledger.clone(), &stack.kind, stack.amount + 1)
+            .unwrap();
+    }
+    let master = SigningKey::from_bytes(&[72; 32]);
+    let session = SigningKey::from_bytes(&[90; 32]);
+    let mut cert = SessionDelegationCert {
+        world_id: world_wire_id(&participant.world_id, &participant.genesis_digest),
+        actor_id: master.verifying_key().to_bytes(),
+        session_pubkey: session.verifying_key().to_bytes(),
+        session_epoch: 0,
+        issued_at_tick: 0,
+        expires_at_tick: 100,
+        allowed_scope_mask: SCOPE_GAMEPLAY,
+        max_quota_spend: 100,
+        master_signature: [0; 64],
+    };
+    cert.sign(&master).unwrap();
+    world
+        .append_capability_authorization_event_batch(vec![
+            CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                certificate_bytes: cert.encode(),
+                host_tick: 1,
+            },
+        ])
+        .unwrap();
+    let mut original = IntentEnvelope {
+        world_id: cert.world_id,
+        actor_id: cert.actor_id,
+        session_epoch: cert.session_epoch,
+        client_seq: 1,
+        max_tick_expiry: COMMIT_TICK,
+        action: GameplayActionRequest {
+            action_id: ACTION_BUILD_SMELTER_MK1.into(),
+            target_agent_id: builder.clone(),
+            actor_agent_id: None,
+            player_id: participant.owner_binding,
+            public_key: None,
+            auth: None,
+        },
+        blob_refs: Default::default(),
+        signature: [0; 64],
+    };
+    original.sign(&session).unwrap();
+    (world, original)
+}
+
+fn verified<'a>(world: &World, original: &IntentEnvelope, wire: &'a [u8]) -> VerifiedIntent<'a> {
+    let view = world
+        .stage_s1_session_authority(original.world_id, original.actor_id, COMMIT_TICK)
+        .unwrap()
+        .unwrap();
+    VerifiedIntent {
+        world_wire_id: original.world_id,
+        actor_pubkey: original.actor_id,
+        session_epoch: original.session_epoch,
+        client_seq: original.client_seq,
+        max_tick_expiry: original.max_tick_expiry,
+        signed_bytes: wire,
+        delegation: DelegationLimits {
+            session_pubkey: view.session_pubkey,
+            certificate_digest: view.certificate_digest,
+            allowed_scope_mask: view.allowed_scope_mask,
+            max_quota_spend: view.max_quota_spend,
+        },
+    }
+}
+
+#[test]
+fn native_signed_smelter_commits_actual_debit_and_deterministic_receipt() {
+    let (world, original) = funded_smelter();
+    let action = smelter_action(&original).unwrap();
+    let wire = original.encode().unwrap();
+    let intent = verified(&world, &original, &wire);
+    let player = &original.action.player_id;
+    let builder = &original.action.target_agent_id;
+    let checkpoint = world.snapshot();
+    let original_journal = world.journal().clone();
+    let prepared = Box::new(world)
+        .prepare_stage_s1_paid_gameplay(&intent, player, action.clone(), COMMIT_TICK)
+        .unwrap();
+    assert_eq!(prepared.receipt().outcome_code, 0);
+    assert_eq!(
+        prepared.receipt().original_intent_digest,
+        *blake3::hash(&wire).as_bytes()
+    );
+    let jobs = &prepared.world().state().pending_factory_builds;
+    assert_eq!(jobs.len(), 1);
+    let job = jobs.values().next().unwrap();
+    let ledger = MaterialLedgerId::agent(builder.as_str());
+    let mut removed = 10;
+    for stack in &job.spec.build_cost {
+        assert_eq!(
+            prepared
+                .world()
+                .ledger_material_balance(&ledger, &stack.kind),
+            1
+        );
+        removed += u64::try_from(stack.amount).unwrap();
+    }
+    assert_eq!(
+        prepared
+            .world()
+            .agent_resource_balance(builder, ResourceKind::Electricity)
+            .unwrap(),
+        32
+    );
+    assert_eq!(prepared.spend(), removed);
+    assert_eq!(
+        prepared
+            .world()
+            .stage_s1_session_authority(original.world_id, original.actor_id, COMMIT_TICK)
+            .unwrap()
+            .unwrap()
+            .cumulative_quota_spend,
+        removed
+    );
+    let rerun = Box::new(World::from_snapshot(checkpoint, original_journal).unwrap())
+        .prepare_stage_s1_paid_gameplay(&intent, player, action, COMMIT_TICK)
+        .unwrap();
+    assert_eq!(rerun.events(), prepared.events());
+    assert_eq!(rerun.receipt(), prepared.receipt());
+    assert_eq!(
+        rerun.world().commitment_envelope_v2().unwrap(),
+        prepared.world().commitment_envelope_v2().unwrap(),
+    );
+}
+
+#[test]
+fn native_signed_smelter_rejects_substitute_player_and_forged_session() {
+    let (world, mut original) = funded_smelter();
+    let action = smelter_action(&original).unwrap();
+    let wire = original.encode().unwrap();
+    let intent = verified(&world, &original, &wire);
+    assert!(
+        Box::new(world.clone())
+            .prepare_stage_s1_paid_gameplay(&intent, "another-player", action.clone(), COMMIT_TICK)
+            .is_err()
+    );
+    original.signature[0] ^= 1;
+    let wire = original.encode().unwrap();
+    let intent = verified(&world, &original, &wire);
+    assert!(
+        Box::new(world)
+            .prepare_stage_s1_paid_gameplay(
+                &intent,
+                &original.action.player_id,
+                action,
+                COMMIT_TICK
+            )
+            .is_err()
+    );
+}
