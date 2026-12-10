@@ -32,6 +32,70 @@ pub(super) fn reserve_proposal_action_copies(
         .ok())
 }
 
+/// V1/V2 keep one ordered index and one rejected-ID vector while
+/// constructing the admitted proposal copy. Index sorting is in place.
+pub(super) fn local_bft_selection_layout(actions: &[NodeConsensusAction]) -> Option<usize> {
+    let scratch = actions
+        .len()
+        .checked_mul(std::mem::size_of::<usize>() + std::mem::size_of::<u64>())?;
+    proposal_action_copy_layout(actions)?.checked_add(scratch)
+}
+
+pub(super) fn reserve_local_bft_selection(
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    actions: &[NodeConsensusAction],
+) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, NodeError> {
+    let bytes = local_bft_selection_layout(actions).ok_or_else(|| NodeError::Consensus {
+        reason: "BFT local selection layout overflow".into(),
+    })?;
+    Ok(memory
+        .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        .ok())
+}
+
+pub(super) fn selection_buffer<T>(count: usize) -> Result<Vec<T>, NodeError> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(count)
+        .map_err(|_| NodeError::Consensus {
+            reason: "BFT local selection allocation refused".into(),
+        })?;
+    if buffer.capacity() != count {
+        return Err(NodeError::Consensus {
+            reason: "BFT local selection capacity differs from admission".into(),
+        });
+    }
+    Ok(buffer)
+}
+
+/// Stable ID order using one explicitly admitted index vector.
+pub(super) fn stable_action_order(
+    pending: &[NodeConsensusAction],
+) -> Result<Vec<usize>, NodeError> {
+    let mut ordered = selection_buffer(pending.len())?;
+    ordered.extend(0..pending.len());
+    ordered.sort_unstable_by_key(|&index| (pending[index].action_id, index));
+    Ok(ordered)
+}
+
+/// Reorder the original values by permutation cycles, without copying their
+/// children or allocating another sort buffer. Equal IDs preserve their order.
+pub(super) fn apply_stable_action_order(
+    pending: &mut [NodeConsensusAction],
+    mut ordered: Vec<usize>,
+) {
+    for start in 0..ordered.len() {
+        let mut current = start;
+        while ordered[current] != start {
+            let next = ordered[current];
+            pending.swap(current, next);
+            ordered[current] = current;
+            current = next;
+        }
+        ordered[current] = current;
+    }
+}
+
 pub(super) fn node_pos_error(err: NodePosError) -> NodeError {
     NodeError::Consensus { reason: err.reason }
 }
@@ -66,23 +130,80 @@ pub fn compute_consensus_action_root(actions: &[NodeConsensusAction]) -> Result<
 
 pub(super) fn merge_pending_consensus_actions_with_budget(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
-    incoming: Vec<NodeConsensusAction>,
+    mut incoming: Vec<NodeConsensusAction>,
     max_pending_actions: usize,
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     incoming_already_reserved: bool,
 ) -> Result<(), NodeError> {
+    let reservation = if incoming_already_reserved {
+        IncomingReservation::ReleaseOnError
+    } else {
+        IncomingReservation::Unreserved
+    };
+    merge_pending_consensus_actions(
+        pending,
+        &mut incoming,
+        max_pending_actions,
+        queue_bytes,
+        max_queue_bytes,
+        reservation,
+    )
+}
+
+pub(super) fn merge_rejected_consensus_actions_with_budget(
+    pending: &mut BTreeMap<u64, NodeConsensusAction>,
+    incoming: &mut Vec<NodeConsensusAction>,
+    max_pending_actions: usize,
+    queue_bytes: &AtomicUsize,
+    max_queue_bytes: usize,
+    incoming_already_reserved: bool,
+) -> Result<(), NodeError> {
+    // The pending proposal remains the authoritative owner until the
+    // requeue succeeds. Never release its reservation on a failed merge.
+    let reservation = if incoming_already_reserved {
+        IncomingReservation::RetainOnError
+    } else {
+        IncomingReservation::Unreserved
+    };
+    merge_pending_consensus_actions(
+        pending,
+        incoming,
+        max_pending_actions,
+        queue_bytes,
+        max_queue_bytes,
+        reservation,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum IncomingReservation {
+    Unreserved,
+    ReleaseOnError,
+    RetainOnError,
+}
+
+fn merge_pending_consensus_actions(
+    pending: &mut BTreeMap<u64, NodeConsensusAction>,
+    incoming: &mut Vec<NodeConsensusAction>,
+    max_pending_actions: usize,
+    queue_bytes: &AtomicUsize,
+    max_queue_bytes: usize,
+    reservation: IncomingReservation,
+) -> Result<(), NodeError> {
+    let incoming_already_reserved = !matches!(reservation, IncomingReservation::Unreserved);
+    let release_on_error = matches!(reservation, IncomingReservation::ReleaseOnError);
     let max_pending_actions = max_pending_actions.max(1);
     if incoming.is_empty() {
         return Ok(());
     }
 
     let mut incoming_bytes = 0usize;
-    for action in &incoming {
+    for action in incoming.iter() {
         incoming_bytes = match incoming_bytes.checked_add(action.payload_cbor.len()) {
             Some(total) => total,
             None => {
-                if incoming_already_reserved {
+                if release_on_error {
                     release_action_payload_bytes(queue_bytes, usize::MAX);
                 }
                 return Err(NodeError::Consensus {
@@ -95,9 +216,9 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     // The index lives only until validation and accounting finish. Borrow
     // the original actions instead of allocating duplicate identity strings.
     let mut unique_incoming = BTreeMap::<u64, &NodeConsensusAction>::new();
-    for action in &incoming {
+    for action in incoming.iter() {
         if let Err(err) = action.validate() {
-            if incoming_already_reserved {
+            if release_on_error {
                 release_action_payload_bytes(queue_bytes, incoming_bytes);
             }
             return Err(node_consensus_error(err));
@@ -107,7 +228,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
                 if existing.payload_hash == action.payload_hash
                     && existing.submitter_player_id == action.submitter_player_id => {}
             Some(_) => {
-                if incoming_already_reserved {
+                if release_on_error {
                     release_action_payload_bytes(queue_bytes, incoming_bytes);
                 }
                 return Err(NodeError::Consensus {
@@ -123,10 +244,10 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
         }
     }
 
-    for action in &incoming {
+    for action in incoming.iter() {
         if let Some(existing) = pending.get(&action.action_id) {
             if existing.payload_hash != action.payload_hash {
-                if incoming_already_reserved {
+                if release_on_error {
                     release_action_payload_bytes(queue_bytes, incoming_bytes);
                 }
                 return Err(NodeError::Consensus {
@@ -137,7 +258,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
                 });
             }
             if existing.submitter_player_id != action.submitter_player_id {
-                if incoming_already_reserved {
+                if release_on_error {
                     release_action_payload_bytes(queue_bytes, incoming_bytes);
                 }
                 return Err(NodeError::Consensus {
@@ -157,7 +278,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     let projected = match pending.len().checked_add(unique_new_actions) {
         Some(projected) => projected,
         None => {
-            if incoming_already_reserved {
+            if release_on_error {
                 release_action_payload_bytes(queue_bytes, incoming_bytes);
             }
             return Err(NodeError::Consensus {
@@ -166,7 +287,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
         }
     };
     if projected > max_pending_actions {
-        if incoming_already_reserved {
+        if release_on_error {
             release_action_payload_bytes(queue_bytes, incoming_bytes);
         }
         return Err(NodeError::Consensus {
@@ -187,7 +308,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
         }) {
         Some(bytes) => bytes,
         None => {
-            if incoming_already_reserved {
+            if release_on_error {
                 release_action_payload_bytes(queue_bytes, incoming_bytes);
             }
             return Err(NodeError::Consensus {
@@ -198,7 +319,9 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     if incoming_already_reserved {
         let current = queue_bytes.load(Ordering::Acquire);
         if current < incoming_bytes || current > max_queue_bytes {
-            release_action_payload_bytes(queue_bytes, incoming_bytes);
+            if release_on_error {
+                release_action_payload_bytes(queue_bytes, incoming_bytes);
+            }
             return Err(NodeError::Consensus {
                 reason: format!(
                     "pending consensus action queue byte reservation invalid: current={} incoming={} limit={}",
@@ -211,7 +334,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     }
 
     drop(unique_incoming);
-    for action in incoming {
+    for action in std::mem::take(incoming) {
         pending.entry(action.action_id).or_insert(action);
     }
     if incoming_already_reserved {

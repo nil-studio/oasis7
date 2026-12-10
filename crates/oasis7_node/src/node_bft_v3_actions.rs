@@ -165,7 +165,17 @@ pub(super) fn select_current_paid(
     engine_limit: usize,
     memory: &MemoryBudget,
 ) -> Result<Option<PaidProposalActions>, NodeError> {
-    pending.sort_by_key(|a| a.action_id);
+    {
+        let bytes = pending
+            .len()
+            .checked_mul(std::mem::size_of::<usize>())
+            .ok_or_else(|| error("wire-3 ordering workspace overflow"))?;
+        let Ok(_ordering_fee) = memory.reserve(bytes, MemoryClass::Ordinary) else {
+            return Ok(None);
+        };
+        let ordered = crate::consensus_support::stable_action_order(pending)?;
+        crate::consensus_support::apply_stable_action_order(pending, ordered);
+    }
     let mut highwater = std::collections::BTreeMap::new();
     let mut released = 0usize;
     pending.retain(|action| {

@@ -510,11 +510,11 @@ impl Worker {
                 .pending
                 .lock()
                 .map_err(|_| error("wire-3 pending queue poisoned"))?;
-            pending.retain(|a| {
-                crate::node_runtime_batch_retention::pending_action_remains(a, &actions)
-            });
-            let bytes = crate::action_payload_bytes(pending.iter());
-            self.pending_bytes.store(bytes, Ordering::Release);
+            crate::node_runtime_batch_retention::retire_completed_pending_actions(
+                &mut pending,
+                &self.pending_bytes,
+                &actions,
+            );
         }
         crate::push_committed_action_batch(
             &self.batches,
