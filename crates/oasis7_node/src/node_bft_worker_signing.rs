@@ -129,7 +129,7 @@ impl Worker {
                 let mut pending = pending;
                 // The source queue is still locked and unmodified here.
                 // Pre-admit all possible selected Action clones.
-                let Some(fee) = crate::consensus_support::reserve_proposal_action_copies(
+                let Some(fee) = crate::consensus_support::reserve_local_bft_selection(
                     &self.setup.memory_budget,
                     &pending,
                 )?

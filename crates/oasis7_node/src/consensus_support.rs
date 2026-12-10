@@ -32,6 +32,27 @@ pub(super) fn reserve_proposal_action_copies(
         .ok())
 }
 
+/// V1/V2 keep one ordered index and one rejected-ID vector while
+/// constructing the admitted proposal copy. Index sorting is in place.
+pub(super) fn local_bft_selection_layout(actions: &[NodeConsensusAction]) -> Option<usize> {
+    let scratch = actions
+        .len()
+        .checked_mul(std::mem::size_of::<usize>() + std::mem::size_of::<u64>())?;
+    proposal_action_copy_layout(actions)?.checked_add(scratch)
+}
+
+pub(super) fn reserve_local_bft_selection(
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    actions: &[NodeConsensusAction],
+) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, NodeError> {
+    let bytes = local_bft_selection_layout(actions).ok_or_else(|| NodeError::Consensus {
+        reason: "BFT local selection layout overflow".into(),
+    })?;
+    Ok(memory
+        .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        .ok())
+}
+
 pub(super) fn node_pos_error(err: NodePosError) -> NodeError {
     NodeError::Consensus { reason: err.reason }
 }
