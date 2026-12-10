@@ -10,7 +10,7 @@ use super::hs::{self, HandshakeHashOrBuffer, ServerContext};
 use super::server_conn::ServerConnectionData;
 use crate::check::{inappropriate_handshake_message, inappropriate_message};
 use crate::common_state::{
-    CommonState, HandshakeFlightTls13, HandshakeKind, Protocol, Side, State,
+    CommonState, HandshakeFlightTls13, HandshakeKind, Protocol, ServerStateAdmissionError, Side, State,
 };
 use crate::conn::ConnectionRandoms;
 use crate::conn::kernel::{Direction, KernelContext, KernelState};
@@ -96,6 +96,7 @@ mod client_hello {
 
     trait FlightOutput {
         fn admit(&mut self, common: &mut CommonState) -> Result<(), Error>;
+        fn state_error(&mut self, error: ServerStateAdmissionError) -> Error;
         fn start(&mut self, common: &mut CommonState) -> Result<(), Error>;
         fn append(&mut self, bytes: &[u8], common: &mut CommonState) -> Result<(), Error>;
         fn finish(&mut self, common: &mut CommonState) -> Result<(), Error>;
@@ -105,6 +106,13 @@ mod client_hello {
     impl FlightOutput for crate::server::RingHandshakeOutput<'_> {
         fn admit(&mut self, common: &mut CommonState) -> Result<(), Error> {
             self.admit_record_keys(common)
+        }
+
+        fn state_error(&mut self, error: ServerStateAdmissionError) -> Error {
+            match error {
+                ServerStateAdmissionError::Backing(error) => self.record_backing_failure(error),
+                ServerStateAdmissionError::Unavailable => Error::EncryptError,
+            }
         }
 
         fn start(&mut self, common: &mut CommonState) -> Result<(), Error> {
@@ -606,7 +614,11 @@ mod client_hello {
             if let Some(output) = &mut output {
                 output.admit(cx.common)?;
             }
-            let next_state = cx.common.admit_tls13_server_state::<ExpectFinished>()?;
+            let next_state = cx.common.admit_tls13_server_state::<ExpectFinished>()
+                .map_err(|error| match &mut output {
+                    Some(output) => output.state_error(error),
+                    None => error.into(),
+                })?;
             let full_handshake = hello.resumedata.is_none();
             let key_schedule = emit_server_hello(
                 &mut self.transcript,

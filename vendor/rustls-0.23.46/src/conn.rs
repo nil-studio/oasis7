@@ -1202,7 +1202,7 @@ impl<Data> ConnectionCore<Data> {
             };
             if state.native_generation() != Some(current.generation) {
                 drop(state);
-                return Err(Error::InsufficientNativeBacking);
+                return Err(Error::EncryptError);
             }
             let next = transition
                 .core
@@ -1212,7 +1212,7 @@ impl<Data> ConnectionCore<Data> {
                 .as_ref()
                 .map_or(current.generation, |next| next.generation);
             if next.native_generation() != Some(generation) {
-                return Err(Error::InsufficientNativeBacking);
+                return Err(Error::EncryptError);
             }
             if retained.is_none() {
                 *retained = Some(current);

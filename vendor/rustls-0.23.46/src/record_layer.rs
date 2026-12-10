@@ -114,7 +114,7 @@ mod native_ring {
             Arc::ptr_eq(&self.encrypter.credit.allocator, allocator)
         }
 
-        pub(super) fn acquire(&self, layout: Layout) -> Result<NativeAllocationCredit, Error> {
+        pub(super) fn acquire(&self, layout: Layout) -> Result<NativeAllocationCredit, RingBackingError> {
             NativeAllocationCredit::acquire(self.encrypter.credit.allocator.clone(), layout)
         }
     }
@@ -205,7 +205,7 @@ impl RecordLayer {
     pub(crate) fn acquire_native_state(
         &self,
         layout: core::alloc::Layout,
-    ) -> Result<Option<NativeAllocationCredit>, Error> {
+    ) -> Result<Option<NativeAllocationCredit>, RingBackingError> {
         self.ring_backing.as_ref().map(|backing| backing.acquire(layout)).transpose()
     }
 

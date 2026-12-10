@@ -203,21 +203,22 @@ impl CommonState {
         matches!(self.negotiated_version, Some(ProtocolVersion::TLSv1_3))
     }
 
-    pub(crate) fn admit_tls13_server_state<T>(&mut self) -> Result<ServerStateAdmission<T>, Error> {
+    pub(crate) fn admit_tls13_server_state<T>(&mut self) -> Result<ServerStateAdmission<T>, ServerStateAdmissionError> {
         #[cfg(all(feature = "ring", feature = "std"))]
         let credit = {
             if self.native_state_credit.is_some() {
-                return Err(Error::InsufficientNativeBacking);
+                return Err(ServerStateAdmissionError::Unavailable);
             }
             match self
                 .record_layer
-                .acquire_native_state(core::alloc::Layout::new::<T>())?
+                .acquire_native_state(core::alloc::Layout::new::<T>())
+                .map_err(ServerStateAdmissionError::Backing)?
             {
                 Some(credit) => {
                     let generation = self
                         .native_state_generation
                         .checked_add(1)
-                        .ok_or(Error::InsufficientNativeBacking)?;
+                        .ok_or(ServerStateAdmissionError::Unavailable)?;
                     self.native_state_generation = generation;
                     Some(NativeServerStateCredit {
                         generation,
@@ -1012,6 +1013,24 @@ impl IoState {
 pub(crate) struct NativeServerStateCredit {
     pub(crate) generation: u64,
     _credit: record_layer::NativeAllocationCredit,
+}
+
+pub(crate) enum ServerStateAdmissionError {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    Unavailable,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    Backing(record_layer::RingBackingError),
+}
+
+impl From<ServerStateAdmissionError> for Error {
+    fn from(error: ServerStateAdmissionError) -> Self {
+        match error {
+            #[cfg(all(feature = "ring", feature = "std"))]
+            ServerStateAdmissionError::Unavailable | ServerStateAdmissionError::Backing(_) => {
+                Self::EncryptError
+            }
+        }
+    }
 }
 
 pub(crate) struct ServerStateAdmission<T> {

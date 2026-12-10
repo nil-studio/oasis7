@@ -844,7 +844,7 @@ mod tests {
                 client.write_tls(&mut inbound).unwrap();
                 ::core::assert_eq!(
                     server.native().process_tls_records_borrowed(&mut inbound).state.err(),
-                    Some(Error::InsufficientNativeBacking),
+                    Some(Error::EncryptError),
                 );
                 ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 4]);
                 ::core::assert_eq!(*allocator.activity.lock().unwrap(), (3, 3));
