@@ -2,7 +2,11 @@
 use super::{Admission, HeaderBytes, Timed};
 use bounded_rustls::{
     ContentType, InvalidMessage, ServerConfig,
-    server::{PreparedRingClientHello, ResolvesServerCert, RingTls13ServerConnection},
+    server::{
+        PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, ResolvesServerCert,
+        RingHandshakeAcceptError, RingServerAllocation, RingTls13ServerConnection,
+        RingTls13ServerProfile,
+    },
     unbuffered::{CLIENT_HELLO_EXTENSION_BITMAP_BYTES, TLS_RECORD_HEADER_BYTES, record_wire_len},
 };
 use client_hello::{ClientHelloCursor, ClientHelloFragment};
@@ -176,6 +180,47 @@ pub(crate) fn prepare_initial_ring_client_hello<'connection, 'profile>(
                 .prepare(aligned));
         }
     }
+}
+
+#[derive(Debug)]
+pub(crate) enum InitialRingServerFlightError {
+    Start(bounded_rustls::Error),
+    ClientHello(RingClientHelloReadError),
+    OutputStorage,
+    Accept(RingHandshakeAcceptError),
+}
+
+/// Sends the first native TLS flight on an already admitted socket. The
+/// caller owns the connection-side allocator and its lifetime; this carrier
+/// only admits the transient wire buffers from the header slot. An error
+/// drops the connection, and the caller must close the socket, never retry.
+/// Success still requires processing the peer's remaining handshake.
+pub(crate) fn send_initial_ring_server_flight<'profile>(
+    transport: &mut Timed<'_>,
+    admission: &Admission<'_>,
+    profile: &'profile RingTls13ServerProfile,
+    connection_allocator: Arc<dyn RingServerAllocation>,
+) -> Result<RingTls13ServerConnection<'profile>, InitialRingServerFlightError> {
+    let mut connection = profile
+        .start_funded(Arc::clone(&connection_allocator))
+        .map_err(InitialRingServerFlightError::Start)?;
+    let prepared = prepare_initial_ring_client_hello(transport, admission, &mut connection)
+        .map_err(InitialRingServerFlightError::ClientHello)?;
+    // Prepared does not borrow the transport window or bitmaps. The larger flight
+    // window now reuses their slot, without exposing an unbounded Write sink.
+    let mut output = admission
+        .buffer(RING_SERVER_FLIGHT_BUFFER_BYTES)
+        .map_err(|_| InitialRingServerFlightError::OutputStorage)?;
+    output
+        .extend_zeroed(RING_SERVER_FLIGHT_BUFFER_BYTES)
+        .map_err(|_| InitialRingServerFlightError::OutputStorage)?;
+    let record = (&mut *output)
+        .try_into()
+        .map_err(|_| InitialRingServerFlightError::OutputStorage)?;
+    prepared
+        .accept_streamed_with_record_backing(record, transport, connection_allocator)
+        .map_err(InitialRingServerFlightError::Accept)?;
+    Ok(connection)
 }
 
 fn read_pre_client_hello_record<'read, 'socket, 'slot>(
