@@ -195,7 +195,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_overlay.as_ref(),
             self.tick_module_fields.as_ref(),
             self.tick_material_replay.as_ref(),
-            self.tick_pending_factory_builds,
+            self.tick_factory_builds.as_ref(),
             self.tick_product_validation,
             self.tick_meta_progress,
             self.tick_wars.as_ref(),

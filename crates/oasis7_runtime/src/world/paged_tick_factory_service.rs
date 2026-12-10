@@ -171,9 +171,12 @@ impl FactoryRows<'_> {
         }
     }
 
+    pub(super) fn industry_stage_update(&self) -> Option<(IndustryStage, u64)> {
+        self.service.progress
+    }
+
     pub(super) fn industry_stage(&self) -> IndustryStage {
-        self.service
-            .progress
+        self.industry_stage_update()
             .map_or(self.base.state.industry_progress.stage, |(stage, _)| stage)
     }
 

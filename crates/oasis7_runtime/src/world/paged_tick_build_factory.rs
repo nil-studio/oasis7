@@ -84,6 +84,11 @@ impl MapGrowth {
 
 type PendingBuildJobs = BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>;
 
+pub(super) struct PendingBuildProjection<'a> {
+    pub(super) started: &'a PendingBuildJobs,
+    pub(super) settled: &'a BTreeSet<ActionId>,
+}
+
 pub(super) struct PendingBuildRows<'base> {
     base: &'base WorldState,
     jobs: PendingBuildJobs,
@@ -144,7 +149,7 @@ impl<'base> PendingBuildRows<'base> {
         &self,
         base: &WorldState,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<&PendingBuildJobs>> {
+    ) -> Result<PendingBuildProjection<'_>> {
         const INVALID: PagedActionError =
             PagedActionError::Invalid("tick pending build projection source");
         ctx.qualify_owned_control_allocations()?;
@@ -152,26 +157,32 @@ impl<'base> PendingBuildRows<'base> {
         if !std::ptr::eq(self.base, base) {
             return Err(INVALID);
         }
-        // Completion also needs canonical active Factory, receipt and settled
-        // fields. Until that joint projection exists, do not seal a stale root.
-        if !self.settled.is_empty() {
-            return Err(PagedActionError::Unsupported(
-                "paid factory completion state root",
-            ));
-        }
-        if self.jobs.is_empty() {
-            return Ok(None);
-        }
-        if !self
-            .nodes
-            .as_ref()
-            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
-        {
-            return Err(INVALID);
+        for (count, nodes) in [
+            (self.jobs.len(), self.nodes.as_ref()),
+            (self.settled.len(), self.settled_nodes.as_ref()),
+        ] {
+            if count != 0 && !nodes.is_some_and(|fee| fee.uses_budget(ctx.memory_budget())) {
+                return Err(INVALID);
+            }
         }
         let retained = &base.pending_factory_builds;
-        let count = retained.len().checked_add(self.jobs.len()).ok_or(INVALID)?;
-        // The canonical source walk and hash each merge both maps by numeric key.
+        let count = if self.jobs.is_empty() && self.settled.is_empty() {
+            0
+        } else {
+            retained
+                .len()
+                .checked_add(self.jobs.len())
+                .and_then(|count| count.checked_add(self.settled.len()))
+                .and_then(|count| {
+                    count.checked_add(if self.settled.is_empty() {
+                        0
+                    } else {
+                        base.settled_factory_build_ids.len()
+                    })
+                })
+                .ok_or(INVALID)?
+        };
+        // Both canonical passes merge numeric keys and advance the tombstone cursor.
         let visits = u64::try_from(count)
             .ok()
             .and_then(|count| count.checked_mul(12))
@@ -189,7 +200,20 @@ impl<'base> PendingBuildRows<'base> {
                 return Err(INVALID);
             }
         }
-        Ok(Some(&self.jobs))
+        for id in &self.settled {
+            pay_job_lookup(base.settled_factory_build_ids.len(), ctx)?;
+            pay_job_lookup(retained.len(), ctx)?;
+            pay_job_lookup(self.jobs.len(), ctx)?;
+            if base.settled_factory_build_ids.contains(id)
+                || (!retained.contains_key(id) && !self.jobs.contains_key(id))
+            {
+                return Err(INVALID);
+            }
+        }
+        Ok(PendingBuildProjection {
+            started: &self.jobs,
+            settled: &self.settled,
+        })
     }
 
     fn get<C: FnMut() -> bool>(

@@ -25,33 +25,6 @@ impl Serialize for MetaProgressProjection<'_> {
     }
 }
 
-struct PendingFactoryBuildProjection<'a> {
-    retained: &'a BTreeMap<ActionId, FactoryBuildJobState>,
-    started: &'a BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>,
-}
-
-impl Serialize for PendingFactoryBuildProjection<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let count = self
-            .retained
-            .len()
-            .checked_add(self.started.len())
-            .ok_or_else(|| serde::ser::Error::custom("pending factory build projection size"))?;
-        let mut output = serializer.serialize_map(Some(count))?;
-        tick_material_replay::visit_sorted(
-            self.retained.iter(),
-            self.started.iter().map(|(key, row)| (key, &**row)),
-            |key, retained, started| match (retained, started) {
-                (Some(row), None) | (None, Some(row)) => output.serialize_entry(key, row),
-                _ => Err(serde::ser::Error::custom(
-                    "duplicate pending factory build projection key",
-                )),
-            },
-        )?;
-        output.end()
-    }
-}
-
 #[expect(clippy::too_many_arguments)]
 pub(super) fn serialize_world_state<S>(
     state: &WorldState,
@@ -113,7 +86,7 @@ pub(super) fn serialize_world_state<S>(
     tick_overlay: Option<&TickStateOverlay<'_>>,
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
-    tick_pending_factory_builds: Option<&BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>>,
+    tick_factory_builds: Option<&TickFactoryBuildFields<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
     tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
     tick_wars: Option<&TickWarFields<'_>>,
@@ -125,11 +98,14 @@ pub(super) fn serialize_world_state<S>(
 where
     S: serde::Serializer,
 {
-    if tick_pending_factory_builds.is_some_and(|jobs| !jobs.is_empty())
-        && industry_overlay.is_some()
-    {
+    if tick_factory_builds.is_some_and(|builds| {
+        industry_overlay.is_some()
+            || (builds.stage.is_some() && core_policy_overlay.is_some())
+            || (!builds.settled.is_empty()
+                && tick_overlay.is_none_or(|overlay| overlay.factories.is_none()))
+    }) {
         return Err(serde::ser::Error::custom(
-            "conflicting pending factory build projections",
+            "conflicting factory build projections",
         ));
     }
     let WorldState {
@@ -295,7 +271,8 @@ where
         )
         - usize::from(
             state.factory_construction_receipts.is_empty()
-                && industry_overlay.is_none_or(|v| !v.has_construction_receipt()),
+                && industry_overlay.is_none_or(|v| !v.has_construction_receipt())
+                && tick_factory_builds.is_none_or(|fields| fields.receipts.is_empty()),
         )
         - usize::from(
             state.product_validation_attempts.is_empty() && industry_history_overlay.is_none(),
@@ -616,19 +593,13 @@ where
             output.serialize_field("factories", &state.factories)?;
         }
         output.serialize_field("retired_factory_ids", &state.retired_factory_ids)?;
-        output.serialize_field(
-            "settled_factory_build_ids",
-            &state.settled_factory_build_ids,
-        )?;
-        if let Some(started) = tick_pending_factory_builds {
-            output.serialize_field(
-                "pending_factory_builds",
-                &PendingFactoryBuildProjection {
-                    retained: &state.pending_factory_builds,
-                    started,
-                },
-            )?;
+        if let Some(builds) = tick_factory_builds {
+            builds.serialize_jobs(state, &mut output)?;
         } else {
+            output.serialize_field(
+                "settled_factory_build_ids",
+                &state.settled_factory_build_ids,
+            )?;
             output.serialize_field("pending_factory_builds", &state.pending_factory_builds)?;
         }
         output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
@@ -636,6 +607,8 @@ where
     }
     if let Some(overlay) = industry_overlay {
         overlay.serialize_construction_receipts(state, &mut output)?;
+    } else if let Some(builds) = tick_factory_builds {
+        builds.serialize_receipts(state, &mut output)?;
     } else if !state.factory_construction_receipts.is_empty() {
         output.serialize_field(
             "factory_construction_receipts",
@@ -690,12 +663,16 @@ where
                 &state.pending_material_transits,
             )?;
         }
-        output.serialize_field(
-            "industry_progress",
-            core_policy_overlay.map_or(&state.industry_progress, |overlay| {
-                overlay.projected_progress(state)
-            }),
-        )?;
+        if let Some(builds) = tick_factory_builds.filter(|builds| builds.stage.is_some()) {
+            builds.serialize_progress(state, &mut output)?;
+        } else {
+            output.serialize_field(
+                "industry_progress",
+                core_policy_overlay.map_or(&state.industry_progress, |overlay| {
+                    overlay.projected_progress(state)
+                }),
+            )?;
+        }
     }
     if let Some(overlay) = world_rule_overlay {
         overlay.serialize_alliances(state, &mut output)?;

@@ -32,6 +32,7 @@ pub struct TickFactoryFields<'a> {
     pub id: &'a str,
     pub factory: &'a FactoryState,
     pub durability_ppm: i64,
+    pub paused: bool,
 }
 impl Serialize for TickFactoryFields<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -39,6 +40,7 @@ impl Serialize for TickFactoryFields<'_> {
             self.factory,
             self.durability_ppm,
         )
+        .with_paused_production(self.paused)
         .serialize(serializer)
     }
 }

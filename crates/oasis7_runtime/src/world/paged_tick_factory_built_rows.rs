@@ -53,7 +53,26 @@ impl FactoryBuiltRows {
         Ok(self.row(id, ctx)?.map(|row| &row.factory))
     }
 
-    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(super) fn projection_keys<'a, C: FnMut() -> bool>(
+        &'a self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<impl Iterator<Item = &'a String> + use<'a, C>> {
+        ctx.charge_work(1, 0)?;
+        if !self.rows.is_empty()
+            && !self
+                .nodes
+                .as_ref()
+                .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(capacity());
+        }
+        Ok(self.rows.keys())
+    }
+
     pub(in super::super) fn receipt<C: FnMut() -> bool>(
         &self,
         id: &str,
