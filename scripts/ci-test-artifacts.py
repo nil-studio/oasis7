@@ -2585,7 +2585,7 @@ def build_environment(scope):
     return env
 
 
-def limit_ordinary_runtime_libtest_jobs(scope, args, features, env):
+def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
     if (scope != 'ordinary' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
             or env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'true'
             or not env.get('ORDINARY_BUILD_IMAGE')
@@ -2597,6 +2597,14 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env):
                         or (args[0] == 'test' and '--lib' in args)):
         return False
     limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    # Targeted fast plans also emit the standalone Runtime harness without
+    # features. Match the exact generated invocation, not Full's ordinary
+    # variants or an arbitrary featureless Cargo command.
+    if (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '')
+            and len(args) == 6 and args[0] == 'test'
+            and args[1] in ('-p', '--package') and args[2] in limited
+            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run')):
+        return True
     return any(
         flag in ('-p', '--package') and package in limited
         and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
@@ -3306,7 +3314,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                       or (variant == 'default-production-viewer'
                           and default_production_binary_contract(plan) is not None))
         variant_env = production_build_environment(env) if controlled else env
-        limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(scope, args, features, env)
+        limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(
+            scope, args, features, env, variant=variant)
         build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
