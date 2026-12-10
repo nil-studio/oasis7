@@ -25,6 +25,7 @@ pub(super) struct ManagedLocalOrigin {
 /// Independently verified launcher configuration, never derived from child stdout.
 /// The eventual caller must obtain these values before spawning, for example
 /// from a verified local preview provisioning receipt.
+/// Dark: #8603 tracks wiring the provisioned pin into the active Launcher.
 pub(super) struct ManagedLocalPin {
     world: WorldIdentity,
     service_public_key: ed25519_dalek::VerifyingKey,
