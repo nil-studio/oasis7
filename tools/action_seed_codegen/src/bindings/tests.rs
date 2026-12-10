@@ -847,3 +847,58 @@ fn allocation_vec_binding_rejects_a_textual_macro_in_the_parent() {
         .unwrap_err();
     assert!(error.contains("standard vec macro shadowed"), "{error}");
 }
+
+#[test]
+fn legacy_head_lookup_is_not_a_concrete_generic_instantiation_key() {
+    // Keep this characterization of the existing head-only API separate
+    // from the future concrete resolver: the latter must not conflate
+    // distinct argument identities or reinterpret an alias's lexical scope.
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod model; pub mod caller;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        r#"
+        pub mod left { pub struct Item; }
+        pub mod right { pub struct Item; }
+        pub struct Holder<T = left::Item> { pub item: T }
+        pub type Left = Holder<left::Item>;
+        pub type Right = Holder<right::Item>;
+        pub type Defaulted = Holder;
+        pub type LeftAgain = Left;
+        "#,
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/caller.rs",
+        r#"
+        pub mod left { pub struct Item; }
+        pub use super::model::{Left as Imported, Right};
+        "#,
+    );
+    let graph = repo.graph();
+    let head = |scope: &str, ty: Type| {
+        graph
+            .type_head(scope, &ty, &mut BTreeSet::new())
+            .unwrap()
+    };
+    let model = "oasis7_agent_api::model";
+    let caller = "oasis7_agent_api::caller";
+    let holder = head(model, syn::parse_quote!(Holder));
+    assert_eq!(head(model, syn::parse_quote!(Left)), holder);
+    assert_eq!(head(model, syn::parse_quote!(Right)), holder);
+    assert_eq!(head(model, syn::parse_quote!(Defaulted)), holder);
+    assert_eq!(head(model, syn::parse_quote!(LeftAgain)), holder);
+    assert_eq!(head(caller, syn::parse_quote!(Imported)), holder);
+    assert_eq!(head(caller, syn::parse_quote!(Right)), holder);
+
+    // The definition resolver already distinguishes these same-named types.
+    // A concrete key must preserve those identities through alias expansion.
+    let original_left = head(model, syn::parse_quote!(left::Item));
+    let original_right = head(model, syn::parse_quote!(right::Item));
+    let shadow = head(caller, syn::parse_quote!(left::Item));
+    assert_ne!(original_left, original_right);
+    assert_ne!(original_left, shadow);
+    assert_ne!(original_right, shadow);
+}
