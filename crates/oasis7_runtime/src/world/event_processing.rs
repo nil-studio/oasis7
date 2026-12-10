@@ -41,7 +41,7 @@ pub(super) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
 pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
 pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
 const WAR_MAX_INTENSITY: u32 = 10;
-const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
+pub(super) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
 pub(super) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
 const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
 const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
@@ -90,7 +90,7 @@ impl World {
             .map(|(alliance_id, _)| alliance_id.as_str())
     }
 
-    fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
+    pub(super) fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
         self.state.wars.values().any(|war| {
             war.active
                 && (war.aggressor_alliance_id == alliance_id
