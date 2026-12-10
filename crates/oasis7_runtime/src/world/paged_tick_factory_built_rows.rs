@@ -219,7 +219,9 @@ impl FactoryRows<'_> {
                     .last_completed_canonical_snapshot
                     .as_ref()
                     .map_or("", |row| row.recipe_id.as_str());
-                ctx.charge_work(1, previous.len().saturating_add(snapshot.len()) as u64)?;
+                // Pay both whitespace scans and the exact untrimmed ID comparison.
+                let bytes = previous.len().saturating_add(snapshot.len());
+                ctx.charge_work(3, bytes.saturating_mul(2) as u64)?;
                 stable = factory_has_canonical_stable_line(factory);
             }
         }
