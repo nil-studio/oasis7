@@ -913,11 +913,20 @@ impl<Data> Drop for FundedStateTransition<'_, Data> {
 
 impl<Data> ConnectionCore<Data> {
     pub(crate) fn new(state: Box<dyn State<Data>>, data: Data, common_state: CommonState) -> Self {
+        Self::new_with_handshake_deframer(state, data, common_state, HandshakeDeframer::default())
+    }
+
+    pub(crate) fn new_with_handshake_deframer(
+        state: Box<dyn State<Data>>,
+        data: Data,
+        common_state: CommonState,
+        hs_deframer: HandshakeDeframer,
+    ) -> Self {
         Self {
             state: Ok(state),
             data,
             common_state,
-            hs_deframer: HandshakeDeframer::default(),
+            hs_deframer,
             seen_consecutive_empty_fragments: 0,
         }
     }
@@ -1052,7 +1061,7 @@ impl<Data> ConnectionCore<Data> {
                     && self.state.as_ref().is_ok_and(|state| state.requires_streamed_client_hello())
                 {
                     self.state = Err(Error::EncryptError);
-                    self.common_state.discard_streamed_client_hello_credit();
+                    self.common_state.discard_native_handshake_state_credit();
                     return Err(Error::EncryptError);
                 }
 
@@ -1157,7 +1166,7 @@ impl<Data> ConnectionCore<Data> {
 
             let message = unborrowed.reborrow(&Delocator::new(buffer));
             self.hs_deframer
-                .input_message(message, &locator, buffer_progress.processed());
+                .input_message(message, &locator, buffer_progress.processed())?;
             self.hs_deframer.coalesce(buffer)?;
 
             self.common_state.aligned_handshake = self.hs_deframer.is_aligned();

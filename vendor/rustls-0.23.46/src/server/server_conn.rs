@@ -1009,8 +1009,8 @@ impl DerefMut for UnbufferedServerConnection {
 
 #[cfg(all(feature = "ring", feature = "std"))]
 pub use ring_stream::{
-    PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingClientHelloInput,
-    RingHandshakeAcceptError, RingTls13ServerConnection, RingTls13ServerProfile,
+    PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingClientFinished,
+    RingClientHelloInput, RingHandshakeAcceptError, RingTls13ServerConnection, RingTls13ServerProfile,
 };
 #[cfg(all(feature = "ring", feature = "std"))]
 pub(crate) use ring_stream::RingHandshakeOutput;
@@ -1045,6 +1045,89 @@ mod ring_stream {
     /// The native fragment size is preserved. Plaintext staged after the record
     /// header is sealed in place, followed by one inner type octet and a Ring tag.
     pub const RING_SERVER_FLIGHT_BUFFER_BYTES: usize = HEADER_SIZE + MAX_FRAGMENT_LEN + 1 + 16;
+
+    /// Partial Client Finished plaintext between complete TLS records.
+    ///
+    /// The sealed profile has no client authentication. Its stock Ring suites
+    /// use SHA-256 or SHA-384, so the four-byte handshake header and at most
+    /// 48 verify bytes suffice. Wire padding is never carried to another record.
+    pub struct RingClientFinished<'connection, 'profile> {
+        connection: &'connection mut RingTls13ServerConnection<'profile>,
+        pending: [u8; 4 + 48],
+        length: usize,
+        terminal: bool,
+        authenticated: bool,
+    }
+
+    impl RingClientFinished<'_, '_> {
+        /// Length to reserve directly before the next complete wire record.
+        pub fn prefix_len(&self) -> usize {
+            self.length
+        }
+
+        /// Advances the native Client Finished path with one complete TLS record.
+        ///
+        /// Leave exactly [`Self::prefix_len()`] writable bytes before the wire
+        /// record. Partial authenticated plaintext is copied to this cursor so
+        /// the caller can release all wire backing. An error is terminal.
+        pub fn process_record(&mut self, incoming: &mut [u8]) -> Result<bool, Error> {
+            if self.terminal {
+                return Err(Error::HandshakeNotComplete);
+            }
+            self.terminal = true;
+            let complete = self.advance(incoming)?;
+            self.authenticated = complete;
+            self.terminal = complete;
+            Ok(complete)
+        }
+
+        fn advance(&mut self, incoming: &mut [u8]) -> Result<bool, Error> {
+            use crate::unbuffered::{ConnectionState, record_wire_len};
+
+            if !self.connection.native.is_handshaking() {
+                return Err(Error::HandshakeNotComplete);
+            }
+            if incoming.len() < self.length {
+                return Err(InvalidMessage::MissingData("Finished prefix").into());
+            }
+            let (prefix, wire) = incoming.split_at_mut(self.length);
+            if record_wire_len(wire)? != Some(wire.len()) {
+                return Err(InvalidMessage::MissingData("Finished record").into());
+            }
+            prefix.copy_from_slice(&self.pending[..self.length]);
+            let total = incoming.len();
+            let native = &mut self.connection.native;
+            let status = native.process_tls_records_borrowed(incoming);
+            match status.state? {
+                ConnectionState::WriteTraffic(_) if status.discard == total => {
+                    self.length = 0;
+                    Ok(true)
+                }
+                ConnectionState::BlockedHandshake => {
+                    self.length = native
+                        .inner
+                        .core
+                        .hs_deframer
+                        .rebase_incomplete(incoming, &mut self.pending)?;
+                    Ok(false)
+                }
+                _ => Err(Error::HandshakeNotComplete),
+            }
+        }
+    }
+
+    impl Drop for RingClientFinished<'_, '_> {
+        fn drop(&mut self) {
+            if !self.authenticated {
+                // The pending handshake offsets refer to the cursor's backing.
+                // Close native processing before that backing disappears.
+                let core = &mut self.connection.native.inner.core;
+                core.hs_deframer.discard_finished_input();
+                core.state = Err(Error::HandshakeNotComplete);
+                core.common_state.discard_native_handshake_state_credit();
+            }
+        }
+    }
 
     /// Error while advancing the handshake and writing its streamed flight.
     #[derive(Debug)]
@@ -1169,6 +1252,7 @@ mod ring_stream {
             Ok(RingTls13ServerConnection {
                 native: UnbufferedServerConnection::new(Arc::clone(&self.config))?,
                 profile: self,
+                finished_cursor_started: false,
             })
         }
         /// Starts the closed Ring native profile with its initial state admitted
@@ -1187,6 +1271,7 @@ mod ring_stream {
             Ok(RingTls13ServerConnection {
                 native: UnbufferedServerConnection { inner: super::UnbufferedConnectionCommon::from(core) },
                 profile: self,
+                finished_cursor_started: false,
             })
         }
     }
@@ -1195,6 +1280,7 @@ mod ring_stream {
     pub struct RingTls13ServerConnection<'profile> {
         native: UnbufferedServerConnection,
         profile: &'profile RingTls13ServerProfile,
+        finished_cursor_started: bool,
     }
 
     impl<'profile> RingTls13ServerConnection<'profile> {
@@ -1206,6 +1292,35 @@ mod ring_stream {
         /// Returns the native engine after plaintext ClientHello handling.
         pub fn into_native(self) -> UnbufferedServerConnection {
             self.native
+        }
+
+        /// Reports whether the accepted ClientHello installed handshaking keys.
+        ///
+        /// After a HelloRetryRequest the caller must stream another plaintext
+        /// ClientHello before processing encrypted Client Finished records.
+        pub fn has_handshaking_keys(&self) -> bool {
+            self.native
+                .inner
+                .core
+                .common_state
+                .record_layer
+                .is_encrypting()
+        }
+
+        /// Starts the encrypted Client Finished cursor after the server flight.
+        pub fn client_finished(&mut self) -> Result<RingClientFinished<'_, 'profile>, Error> {
+            if self.finished_cursor_started || !self.has_handshaking_keys() || !self.native.is_handshaking()
+                || !self.native.inner.core.hs_deframer.is_aligned() {
+                return Err(Error::HandshakeNotComplete);
+            }
+            self.finished_cursor_started = true;
+            Ok(RingClientFinished {
+                connection: self,
+                pending: [0; 4 + 48],
+                length: 0,
+                terminal: false,
+                authenticated: false,
+            })
         }
 
         /// Starts one ClientHello at its verbatim four-byte handshake header.
@@ -1647,6 +1762,13 @@ impl ConnectionCore<ServerConnectionData> {
             state
         };
         let state = common.allocate_tls13_server_state(admission, state);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(allocator) = common.native_start_backing.as_ref() {
+            let deframer = crate::msgs::deframer::handshake::HandshakeDeframer::new_funded(allocator.clone())?;
+            return Ok(Self::new_with_handshake_deframer(
+                state, ServerConnectionData::default(), common, deframer,
+            ));
+        }
         Ok(Self::new(state, ServerConnectionData::default(), common))
     }
 

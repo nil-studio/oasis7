@@ -263,7 +263,7 @@ impl CommonState {
         false
     }
 
-    pub(crate) fn discard_streamed_client_hello_credit(&mut self) {
+    pub(crate) fn discard_native_handshake_state_credit(&mut self) {
         #[cfg(all(feature = "ring", feature = "std"))]
         {
             self.native_state_credit = None;
