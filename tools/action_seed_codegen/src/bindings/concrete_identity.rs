@@ -74,27 +74,28 @@ impl ConcreteSession {
             };
             parameters.insert(param.ident.to_string(), arg.clone());
         }
-        let project = |fields: &Fields| -> Result<Vec<ConcreteField>, String> {
-            fields
-                .iter()
-                .map(|field| {
-                    if field.attrs.iter().any(|attr| {
-                        attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr")
-                    }) {
-                        return Err("conditional concrete field".into());
-                    }
-                    Ok(ConcreteField {
-                        name: field.ident.as_ref().map(ToString::to_string),
-                        ty: self.graph.concrete_type(
-                            &scope,
-                            &field.ty,
-                            &parameters,
-                            &RefCell::new(BTreeSet::new()),
-                        )?,
+        let project =
+            |fields: &Fields| -> Result<Vec<ConcreteField>, String> {
+                fields
+                    .iter()
+                    .map(|field| {
+                        if field.attrs.iter().any(|attr| {
+                            attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr")
+                        }) {
+                            return Err("conditional concrete field".into());
+                        }
+                        Ok(ConcreteField {
+                            name: field.ident.as_ref().map(ToString::to_string),
+                            ty: self.graph.concrete_type(
+                                &scope,
+                                &field.ty,
+                                &parameters,
+                                &RefCell::new(BTreeSet::new()),
+                            )?,
+                        })
                     })
-                })
-                .collect()
-        };
+                    .collect()
+            };
         match declaration {
             Item::Struct(item) => Ok(ConcreteFields::Struct(project(&item.fields)?)),
             Item::Enum(item) => {
