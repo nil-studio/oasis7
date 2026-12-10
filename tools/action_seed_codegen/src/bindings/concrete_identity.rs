@@ -6,7 +6,24 @@ use super::*;
 pub(super) enum ConcreteType {
     Definition(Identity, Vec<ConcreteType>),
     Builtin(String, Vec<ConcreteType>),
+    Array(Box<ConcreteType>, usize),
     JsonValue,
+}
+
+impl ConcreteType {
+    // A repeated declaration is finite only if the new instance already
+    // occurs as a strict concrete argument subterm of the ancestor.
+    fn contains_argument(&self, needle: &Self) -> bool {
+        match self {
+            Self::Definition(_, args) | Self::Builtin(_, args) => args
+                .iter()
+                .any(|arg| arg == needle || arg.contains_argument(needle)),
+            Self::Array(element, _) => {
+                element.as_ref() == needle || element.contains_argument(needle)
+            }
+            Self::JsonValue => false,
+        }
+    }
 }
 
 // Retain a single isolated lookup session for the root and its fields.
@@ -46,14 +63,14 @@ impl ConcreteSession {
         root: &ConcreteType,
     ) -> Result<BTreeMap<ConcreteType, ConcreteFields>, String> {
         let mut output = BTreeMap::new();
-        self.visit(root, &mut BTreeSet::new(), &mut output)?;
+        self.visit(root, &mut Vec::new(), &mut output)?;
         Ok(output)
     }
 
     fn visit(
         &self,
         ty: &ConcreteType,
-        active: &mut BTreeSet<Identity>,
+        active: &mut Vec<ConcreteType>,
         output: &mut BTreeMap<ConcreteType, ConcreteFields>,
     ) -> Result<(), String> {
         match ty {
@@ -61,9 +78,13 @@ impl ConcreteSession {
                 if output.contains_key(ty) {
                     return Ok(());
                 }
-                if !active.insert(id.clone()) {
+                if active.iter().any(|ancestor| {
+                    matches!(ancestor, ConcreteType::Definition(other, _) if other == id)
+                        && !ancestor.contains_argument(ty)
+                }) {
                     return Err(format!("recursive concrete closure at {id:?}"));
                 }
+                active.push(ty.clone());
                 let fields = self.fields(ty)?;
                 let mut walk = |field: &ConcreteField| {
                     self.visit(&field.ty, active, output).map_err(|error| {
@@ -86,13 +107,16 @@ impl ConcreteSession {
                         }
                     }
                 }
-                active.remove(id);
+                active.pop();
                 output.insert(ty.clone(), fields);
             }
             ConcreteType::Builtin(_, arguments) => {
                 for argument in arguments {
                     self.visit(argument, active, output)?;
                 }
+            }
+            ConcreteType::Array(element, _) => {
+                self.visit(element, active, output)?;
             }
             ConcreteType::JsonValue => {
                 // Recursive JSON is a leaf in the AST, not permission to use
@@ -250,8 +274,26 @@ impl Graph {
         parameters: &BTreeMap<String, ConcreteType>,
         active: &RefCell<BTreeSet<Identity>>,
     ) -> Result<ConcreteType, String> {
+        if let Type::Array(array) = ty {
+            let syn::Expr::Lit(length) = &array.len else {
+                return Err("nonliteral concrete array length".into());
+            };
+            let syn::Lit::Int(length) = &length.lit else {
+                return Err("noninteger concrete array length".into());
+            };
+            let count = length
+                .base10_parse::<usize>()
+                .map_err(|err| err.to_string())?;
+            return Ok(ConcreteType::Array(
+                Box::new(self.concrete_type(scope, &array.elem, parameters, active)?),
+                count,
+            ));
+        }
         let Type::Path(path) = ty else {
-            return Err("unsupported concrete type expression".into());
+            return Err(format!(
+                "unsupported concrete type expression {}",
+                ty.to_token_stream()
+            ));
         };
         if path.qself.is_some() {
             return Err("unsupported associated concrete type".into());
@@ -302,21 +344,29 @@ impl Graph {
                 if declarations.next().is_some() {
                     return Err("ambiguous concrete declaration".into());
                 }
-                // Conservative definition-level recursion guard; nested uses
-                // of the same generic alias are not yet qualified.
-                if !active.borrow_mut().insert(id.clone()) {
+                // Explicit arguments are finite caller syntax. Only alias
+                // bodies and omitted defaults expand a declaration recursively.
+                if active.borrow().contains(&id) {
                     return Err("recursive concrete definition".into());
                 }
+                let bound = bind_type_arguments(
+                    generics,
+                    args,
+                    |ty| self.concrete_type(scope, ty, parameters, active),
+                    |ty, earlier| {
+                        active.borrow_mut().insert(id.clone());
+                        let result = self.concrete_type(&declaration_scope, ty, earlier, active);
+                        active.borrow_mut().remove(&id);
+                        result
+                    },
+                )?;
+                if let Some(alias) = alias {
+                    active.borrow_mut().insert(id.clone());
+                    let result = self.concrete_type(&declaration_scope, alias, &bound, active);
+                    active.borrow_mut().remove(&id);
+                    return result;
+                }
                 let result = (|| {
-                    let bound = bind_type_arguments(
-                        generics,
-                        args,
-                        |ty| self.concrete_type(scope, ty, parameters, active),
-                        |ty, earlier| self.concrete_type(&declaration_scope, ty, earlier, active),
-                    )?;
-                    if let Some(alias) = alias {
-                        return self.concrete_type(&declaration_scope, alias, &bound, active);
-                    }
                     let ordered = generics
                         .params
                         .iter()
@@ -332,7 +382,6 @@ impl Graph {
                         .collect::<Result<Vec<_>, String>>()?;
                     Ok(ConcreteType::Definition(id.clone(), ordered))
                 })();
-                active.borrow_mut().remove(&id);
                 result
             }
             Target::Builtin(name) => {

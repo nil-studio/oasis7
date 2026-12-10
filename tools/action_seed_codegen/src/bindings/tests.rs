@@ -1065,6 +1065,10 @@ fn concrete_identity_resolves_actual_legacy_service_alias_arguments() {
         )
         .unwrap();
     assert_ne!(native, resolved);
+    // The entire scheduler operation profile, not only one resume field.
+    let scheduler_closure = session.closure(&scheduler.fields[0].ty).unwrap();
+    assert!(scheduler_closure.contains_key(operation));
+    assert!(scheduler_closure.contains_key(&resume_arg.ty));
 }
 
 #[test]
@@ -1081,6 +1085,10 @@ fn concrete_closure_keeps_distinct_instances_and_rejects_recursive_fields() {
             pub repeat: Option<Slot<Leaf>>,
         }
         pub struct Recursive { pub next: Option<Box<Recursive>> }
+        pub struct Growing<T> { pub next: Box<Growing<Option<T>>> }
+        pub type Alias<T> = Slot<T>;
+        pub type Cycle = Option<Box<Cycle>>;
+        pub struct Nested { pub value: Alias<Alias<Leaf>>, pub array: [Leaf; 2] }
         "#,
     );
     let graph = repo.graph();
@@ -1106,5 +1114,23 @@ fn concrete_closure_keeps_distinct_instances_and_rejects_recursive_fields() {
             .closure(&recursive)
             .unwrap_err()
             .contains("recursive concrete closure")
+    );
+    let nested = session.resolve(scope, &syn::parse_quote!(Nested)).unwrap();
+    let nested_closure = session.closure(&nested).unwrap();
+    assert_eq!(nested_closure.len(), 4);
+    let growing = session
+        .resolve(scope, &syn::parse_quote!(Growing<u64>))
+        .unwrap();
+    assert!(
+        session
+            .closure(&growing)
+            .unwrap_err()
+            .contains("recursive concrete closure")
+    );
+    assert!(
+        session
+            .resolve(scope, &syn::parse_quote!(Cycle))
+            .unwrap_err()
+            .contains("recursive concrete definition")
     );
 }
