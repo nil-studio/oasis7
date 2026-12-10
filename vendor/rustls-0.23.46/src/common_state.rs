@@ -207,6 +207,20 @@ impl CommonState {
         matches!(self.negotiated_version, Some(ProtocolVersion::TLSv1_3))
     }
 
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn native_layout_credit(
+        &self,
+        layout: core::alloc::Layout,
+    ) -> Result<Option<record_layer::NativeAllocationCredit>, record_layer::RingBackingError> {
+        match &self.native_start_backing {
+            Some(allocator) => Ok(Some(record_layer::NativeAllocationCredit::acquire(
+                allocator.clone(),
+                layout,
+            )?)),
+            None => self.record_layer.acquire_native_state(layout),
+        }
+    }
+
     pub(crate) fn admit_tls13_server_state<T>(
         &mut self,
     ) -> Result<ServerStateAdmission<T>, ServerStateAdmissionError> {
@@ -221,14 +235,8 @@ impl CommonState {
             if self.native_state_credit.is_some() {
                 return Err(ServerStateAdmissionError::Unavailable);
             }
-            let layout = core::alloc::Layout::new::<T>();
-            let credit = match &self.native_start_backing {
-                Some(allocator) => record_layer::NativeAllocationCredit::acquire(
-                    allocator.clone(),
-                    layout,
-                ).map(Some),
-                None => self.record_layer.acquire_native_state(layout),
-            }.map_err(ServerStateAdmissionError::Backing)?;
+            let credit = self.native_layout_credit(core::alloc::Layout::new::<T>())
+                .map_err(ServerStateAdmissionError::Backing)?;
             match credit {
                 Some(credit) => {
                     let generation = self

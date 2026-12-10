@@ -647,6 +647,7 @@ mod client_hello {
                 hello.psk_index,
                 hello.resumedata.map(|resume| &resume.master_secret.0[..]),
                 &self.config,
+                &mut output,
             )?;
             if !self.previous_hello.is_some() {
                 emit_fake_ccs(cx.common);
@@ -806,16 +807,47 @@ mod client_hello {
         chosen_psk_idx: Option<usize>,
         resuming_psk: Option<&[u8]>,
         config: &ServerConfig,
+        _output: &mut Option<&mut dyn FlightOutput>,
     ) -> Result<KeyScheduleHandshake, Error> {
         // Prepare key exchange; the caller already found the matching SupportedKxGroup
         let (share, kxgroup) = share_and_kxgroup;
         debug_assert_eq!(kxgroup.name(), share.group);
+        let reject = |common: &mut CommonState, error| {
+            common.send_fatal_alert(AlertDescription::IllegalParameter, error)
+        };
+        #[cfg(all(feature = "ring", feature = "std"))]
+        let mut funded = if cx.common.record_layer.has_ring_key_backing() {
+            use crate::crypto::ring::FundedKeyExchangeError;
+            use crate::record_layer::RingBackingError;
+
+            Some(
+                crate::crypto::ring::start_and_complete_funded(share.group, share.bytes, |bytes| {
+                    let layout = core::alloc::Layout::array::<u8>(bytes)
+                        .map_err(|_| RingBackingError::Denied)?;
+                    cx.common.native_layout_credit(layout)?.ok_or(RingBackingError::Denied)
+                })
+                .map_err(|error| match error {
+                    FundedKeyExchangeError::Tls(error) => reject(cx.common, error),
+                    FundedKeyExchangeError::Backing(error) => match _output {
+                        Some(output) => output.state_error(ServerStateAdmissionError::Backing(error)),
+                        None => Error::EncryptError,
+                    },
+                })?,
+            )
+        } else {
+            None
+        };
+        #[cfg(all(feature = "ring", feature = "std"))]
+        let ckx = match &mut funded {
+            Some(funded) => funded.exchange.take().expect("unused funded exchange"),
+            None => kxgroup
+                .start_and_complete(share.bytes)
+                .map_err(|error| reject(cx.common, error))?,
+        };
+        #[cfg(not(all(feature = "ring", feature = "std")))]
         let ckx = kxgroup
             .start_and_complete(share.bytes)
-            .map_err(|err| {
-                cx.common
-                    .send_fatal_alert(AlertDescription::IllegalParameter, err)
-            })?;
+            .map_err(|error| reject(cx.common, error))?;
         cx.common.kx_state.complete();
 
         let extensions = Box::new(ServerExtensions {
