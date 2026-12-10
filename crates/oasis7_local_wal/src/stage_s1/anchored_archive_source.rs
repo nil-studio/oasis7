@@ -18,7 +18,7 @@ use std::{
 };
 
 #[path = "archive_checkpoint_heads.rs"]
-mod checkpoint_heads;
+pub(super) mod checkpoint_heads;
 
 // Two live endpoint checks and their fixed packet digests, before opening a
 // segment in the predecessor walk. The walk charges each link separately.

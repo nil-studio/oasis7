@@ -629,6 +629,217 @@ fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
 }
 
 #[test]
+fn strict_cold_reopen_requires_both_committed_heads_after_real_publish_cuts() {
+    use super::super::{
+        anchored_writer::{WalScope, tests::temporary_root},
+        command_wal::WalFrame,
+        sequencer::LocalFlockSequencer,
+    };
+    use std::{ffi::OsStr, fs::OpenOptions, io::Write, path::PathBuf};
+
+    struct World(PathBuf);
+    impl Drop for World {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let scope = WalScope::new("world", "genesis").unwrap();
+    let leaf = OsStr::new("wal");
+    let replay = |wire, parent, original: &WalFrame| {
+        assert_eq!(wire, scope.wire);
+        assert_eq!(parent, [original.tick as u8; 32]);
+        assert_eq!(original, &frame(original.tick));
+        Ok([original.tick as u8 + 1; 32])
+    };
+    for cut in [Some(11), Some(12), None] {
+        let world = World(temporary_root());
+        let directory = world.0.join(leaf);
+        let lock = LocalFlockSequencer::acquire(&world.0).unwrap();
+        let fence = || WalFence::Local(&lock);
+        let mut writer =
+            AnchoredWriter::create_genesis(&directory, scope, [1; 32], fence()).unwrap();
+        for tick in 1..=3 {
+            let ledger = [tick as u8 + 1; 32];
+            writer.commit(&frame(tick), ledger, fence()).unwrap();
+            if tick < 3 {
+                writer
+                    .seal_at_checkpoint(tick, ledger, &mut work(), fence())
+                    .unwrap();
+            }
+        }
+        let propose = |writer: &mut AnchoredWriter, index| {
+            writer
+                .open_sealed_segment(index, &memory, &mut work(), fence(), |parent, original| {
+                    replay(scope.wire, parent, original)
+                })
+                .unwrap()
+                .prepare_archive_inventory([index as u8; 32], [index as u8 + 10; 32], &mut work())
+                .unwrap()
+        };
+        let first = propose(&mut writer, 1);
+        writer
+            .publish_archive_with_checkpoint_heads(first, &mut work(), fence())
+            .unwrap();
+        let mut read_work = work();
+        assert_eq!(
+            ArchiveInventoryV2::read_selected_checkpoint(leaf, scope, &mut read_work, fence())
+                .unwrap(),
+            first
+        );
+        let mut exact = AnchorRecoveryWork {
+            bytes: work().bytes - read_work.bytes,
+            ..work()
+        };
+        assert_eq!(
+            ArchiveInventoryV2::read_selected_checkpoint(leaf, scope, &mut exact, fence()).unwrap(),
+            first
+        );
+        let mut short = AnchorRecoveryWork {
+            bytes: work().bytes - read_work.bytes - 1,
+            ..work()
+        };
+        assert_eq!(
+            ArchiveInventoryV2::read_selected_checkpoint(leaf, scope, &mut short, fence())
+                .unwrap_err()
+                .to_string(),
+            "anchor work exhausted"
+        );
+        let latest = world.0.join("LATEST_CHECKPOINT");
+        let previous_head = fs::read(&latest).unwrap();
+        let second = propose(&mut writer, 2);
+        let outcome =
+            writer.publish_archive_selection(second, &mut work(), fence(), true, &mut |phase| {
+                if Some(phase) == cut {
+                    assert!(LocalFlockSequencer::acquire(&world.0).is_err());
+                    return Err(io::Error::other("injected cold publication cut"));
+                }
+                Ok(())
+            });
+        assert_eq!(outcome.is_err(), cut.is_some());
+        drop(writer);
+        drop(lock);
+
+        // A new independently acquired OS lock owner reads the preserved files.
+        let new_lock = LocalFlockSequencer::acquire(&world.0).unwrap();
+        let fence = || WalFence::Local(&new_lock);
+        let snapshot = || {
+            [&world.0, &directory]
+                .into_iter()
+                .flat_map(|directory| {
+                    fs::read_dir(directory)
+                        .unwrap()
+                        .map(|entry| entry.unwrap().path())
+                })
+                .filter(|path| path.is_file())
+                .map(|path| {
+                    let bytes = fs::read(&path).unwrap();
+                    (path, bytes)
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let before = snapshot();
+        assert_eq!(
+            ArchiveInventoryV2::read_selected(leaf, scope, &mut work(), fence()).unwrap(),
+            if cut.is_some() { first } else { second }
+        );
+        assert_eq!(
+            AnchoredWriter::recover_selected_checkpoint_paid_linked(
+                leaf,
+                scope,
+                first,
+                &memory,
+                &mut work(),
+                fence(),
+                |_, _, _| panic!("unqualified cold selection reached replay"),
+            )
+            .err()
+            .unwrap()
+            .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(snapshot(), before);
+        if cut.is_some() {
+            assert_eq!(
+                ArchiveInventoryV2::read_selected_checkpoint(leaf, scope, &mut work(), fence())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::WouldBlock
+            );
+            let mut bad = fs::read(&latest).unwrap();
+            assert_eq!(bad == previous_head, cut == Some(11));
+            bad[119] ^= 1;
+            fs::write(&latest, bad).unwrap();
+            assert_eq!(
+                ArchiveInventoryV2::read_selected_checkpoint(leaf, scope, &mut work(), fence())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        } else {
+            let selected =
+                ArchiveInventoryV2::read_selected_checkpoint(leaf, scope, &mut work(), fence())
+                    .unwrap();
+            assert_eq!(selected, second);
+
+            // An out-of-contract file change during provisional replay must
+            // not escape qualification or truncate an otherwise repairable tail.
+            let active = segment_path(&directory, 3);
+            OpenOptions::new()
+                .append(true)
+                .open(&active)
+                .unwrap()
+                .write_all(&[0])
+                .unwrap();
+            assert_eq!(
+                AnchoredWriter::recover_selected_checkpoint_paid_linked(
+                    leaf,
+                    scope,
+                    selected,
+                    &memory,
+                    &mut work(),
+                    fence(),
+                    |wire, parent, original| {
+                        fs::write(&latest, &previous_head)?;
+                        replay(wire, parent, original)
+                    },
+                )
+                .err()
+                .unwrap()
+                .kind(),
+                io::ErrorKind::WouldBlock
+            );
+            let mut expected = before.clone();
+            expected.get_mut(&active).unwrap().push(0);
+            expected.insert(latest.clone(), previous_head);
+            assert_eq!(snapshot(), expected);
+            fs::write(&latest, &before[&latest]).unwrap();
+
+            let mut seen = Vec::new();
+            let (mut reopened, ledger) = AnchoredWriter::recover_selected_checkpoint_paid_linked(
+                leaf,
+                scope,
+                selected,
+                &memory,
+                &mut work(),
+                fence(),
+                |wire, parent, original| {
+                    assert!(LocalFlockSequencer::acquire(&world.0).is_err());
+                    seen.push(original.tick);
+                    replay(wire, parent, original)
+                },
+            )
+            .unwrap();
+            assert_eq!(seen, [3]);
+            assert_eq!(ledger, [4; 32]);
+            assert_eq!(snapshot(), before);
+            reopened.commit(&frame(4), [5; 32], fence()).unwrap();
+            assert_eq!(reopened.last_tick(), 4);
+        }
+    }
+}
+
+#[test]
 fn failed_checkpoint_publication_recovers_the_original_tip() {
     for phase in 0..=3 {
         let f = Fixture::new();
