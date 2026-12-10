@@ -22,6 +22,30 @@ pub(super) struct ManagedLocalOrigin {
     pub service_public_key: [u8; 32],
 }
 
+/// Independently verified launcher configuration, never derived from child stdout.
+/// The eventual caller must obtain these values before spawning, for example
+/// from a verified local preview provisioning receipt.
+pub(super) struct ManagedLocalPin {
+    world: WorldIdentity,
+    service_public_key: ed25519_dalek::VerifyingKey,
+}
+
+impl ManagedLocalPin {
+    pub(super) fn new(
+        world: WorldIdentity,
+        service_public_key: ed25519_dalek::VerifyingKey,
+    ) -> Result<Self, String> {
+        world.validate().map_err(|e| e.to_string())?;
+        if service_public_key.is_weak() {
+            return Err("local service verification key invalid".into());
+        }
+        Ok(Self {
+            world,
+            service_public_key,
+        })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ManagedLocalError {
     WriterBusy,
@@ -47,7 +71,7 @@ impl ManagedLocalServer {
     pub(super) fn spawn(
         binary: &Path,
         world_dir: &Path,
-        world_id: &str,
+        pin: &ManagedLocalPin,
         node_id: &str,
         node_config: &Path,
         timeout: Duration,
@@ -56,7 +80,7 @@ impl ManagedLocalServer {
             .arg("--world-dir")
             .arg(world_dir)
             .arg("--world-id")
-            .arg(world_id)
+            .arg(&pin.world.world_id)
             .arg("--node-id")
             .arg(node_id)
             .arg("--node-config")
@@ -86,7 +110,7 @@ impl ManagedLocalServer {
             let frame = rx
                 .recv_timeout(timeout)
                 .map_err(|e| format!("local ready handshake: {e}"))??;
-            let origin = validate_ready(frame, world_id)?;
+            let origin = validate_ready(frame, pin)?;
             if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
                 return Err(format!("local service exited during startup: {status}"));
             }
@@ -137,9 +161,12 @@ fn read_ready(reader: &mut impl BufRead) -> Result<LocalReadyFrame, String> {
     serde_json::from_slice(&line).map_err(|_| "invalid local ready frame".into())
 }
 
-fn validate_ready(frame: LocalReadyFrame, world_id: &str) -> Result<ManagedLocalOrigin, String> {
-    if frame.world_id != world_id || frame.world.world_id != world_id {
-        return Err("local ready identity mismatch".into());
+fn validate_ready(
+    frame: LocalReadyFrame,
+    pin: &ManagedLocalPin,
+) -> Result<ManagedLocalOrigin, String> {
+    if frame.world_id != pin.world.world_id || frame.world != pin.world {
+        return Err("local ready world identity mismatch".into());
     }
     frame.world.validate().map_err(|e| e.to_string())?;
     let address: SocketAddr = frame
@@ -165,6 +192,9 @@ fn validate_ready(frame: LocalReadyFrame, world_id: &str) -> Result<ManagedLocal
         .map_err(|_| "local service verification key invalid")?;
     if key.is_weak() {
         return Err("local service verification key invalid".into());
+    }
+    if key != pin.service_public_key {
+        return Err("local ready service key mismatch".into());
     }
     Ok(ManagedLocalOrigin {
         endpoint: frame.endpoint,
@@ -203,6 +233,17 @@ mod tests {
             .to_bytes()
     }
 
+    pub(super) fn pin(world: &str) -> ManagedLocalPin {
+        ManagedLocalPin::new(
+            WorldIdentity {
+                world_id: world.into(),
+                genesis_digest: "genesis-digest".into(),
+            },
+            ed25519_dalek::VerifyingKey::from_bytes(&service_key()).unwrap(),
+        )
+        .unwrap()
+    }
+
     pub(super) fn frame(endpoint: &str, world: &str) -> serde_json::Value {
         serde_json::json!({
             "type": "LocalServerReadyFrame",
@@ -215,7 +256,7 @@ mod tests {
 
     fn validate(frame: serde_json::Value) -> Result<ManagedLocalOrigin, String> {
         let line = format!("{frame}\n");
-        validate_ready(read_ready(&mut line.as_bytes())?, "world")
+        validate_ready(read_ready(&mut line.as_bytes())?, &pin("world"))
     }
 
     #[test]
@@ -244,9 +285,21 @@ mod tests {
                 "world",
                 serde_json::json!({ "world_id": "world", "genesis_digest": "" }),
             ),
+            (
+                "world",
+                serde_json::json!({ "world_id": "world", "genesis_digest": "other-genesis" }),
+            ),
             ("service_public_key", serde_json::json!("a1".repeat(31))),
             ("service_public_key", serde_json::json!("A1".repeat(32))),
             ("service_public_key", serde_json::json!("00".repeat(32))),
+            (
+                "service_public_key",
+                serde_json::json!(hex::encode(
+                    ed25519_dalek::SigningKey::from_bytes(&[8; 32])
+                        .verifying_key()
+                        .to_bytes()
+                )),
+            ),
         ] {
             let mut bad = valid.clone();
             bad[field] = value;
@@ -290,13 +343,14 @@ mod process_tests {
         ));
         std::fs::create_dir_all(&root).unwrap();
         let binary = root.join("child");
+        let expected = super::tests::pin("w");
         let ready = super::tests::frame("http://127.0.0.1:9000", "w");
         std::fs::write(&binary, format!("#!/bin/sh\nprintf '%s\\n' '{ready}'\nwhile IFS= read -r line; do :; done\nprintf closed > \"$2/closed\"\n")).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let child = ManagedLocalServer::spawn(
             &binary,
             &root,
-            "w",
+            &expected,
             "node",
             &root.join("node.toml"),
             Duration::from_secs(2),
@@ -307,13 +361,49 @@ mod process_tests {
         assert_eq!(child.origin.service_public_key, super::tests::service_key());
         drop(child);
         assert_eq!(std::fs::read(root.join("closed")).unwrap(), b"closed");
+        let same_name_other_genesis = ManagedLocalPin::new(
+            WorldIdentity {
+                world_id: "w".into(),
+                genesis_digest: "another-genesis".into(),
+            },
+            ed25519_dalek::VerifyingKey::from_bytes(&super::tests::service_key()).unwrap(),
+        )
+        .unwrap();
+        let same_world_other_key = ManagedLocalPin::new(
+            expected.world.clone(),
+            ed25519_dalek::SigningKey::from_bytes(&[8; 32]).verifying_key(),
+        )
+        .unwrap();
+        // The same child sends the same valid frame. Only the independent pin
+        // changes, and a refused child must still see EOF and be reaped.
+        for (pin, reason) in [
+            (
+                &same_name_other_genesis,
+                "local ready world identity mismatch",
+            ),
+            (&same_world_other_key, "local ready service key mismatch"),
+        ] {
+            std::fs::remove_file(root.join("closed")).unwrap();
+            assert!(matches!(
+                ManagedLocalServer::spawn(
+                    &binary,
+                    &root,
+                    pin,
+                    "node",
+                    &root.join("node.toml"),
+                    Duration::from_secs(2),
+                ),
+                Err(ManagedLocalError::Startup(message)) if message == reason
+            ));
+            assert_eq!(std::fs::read(root.join("closed")).unwrap(), b"closed");
+        }
         std::fs::write(&binary, "#!/bin/sh\nwhile IFS= read -r line; do :; done\n").unwrap();
         let start = std::time::Instant::now();
         assert!(
             ManagedLocalServer::spawn(
                 &binary,
                 &root,
-                "w",
+                &expected,
                 "node",
                 &root.join("node.toml"),
                 Duration::from_millis(50)
@@ -326,7 +416,7 @@ mod process_tests {
             ManagedLocalServer::spawn(
                 &binary,
                 &root,
-                "w",
+                &expected,
                 "node",
                 &root.join("node.toml"),
                 Duration::from_secs(2)
