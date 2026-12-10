@@ -284,11 +284,12 @@ where
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
                 let alliances = alliances.project(&world.state, maximum_projection, ctx)?;
                 // Both canonical passes validate the retained outer keys and pointers.
-                // With completions, also pay for adjacent order, new IDs and optional receipts.
+                // A completion can compare its key to the adjacent key, the next
+                // retained key, its embedded ID and the next receipt key in each pass.
                 let (visits, key_bytes) = if factories.completed == 0 {
                     (2, 4)
                 } else {
-                    (10, 12)
+                    (10, 16)
                 };
                 ctx.charge_work(visits * (factories.rows.len() as u64 + 1), 0)?;
                 for row in &factories.rows {
