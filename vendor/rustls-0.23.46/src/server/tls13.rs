@@ -95,6 +95,7 @@ mod client_hello {
     }
 
     trait FlightOutput {
+        fn admit(&mut self, common: &mut CommonState) -> Result<(), Error>;
         fn start(&mut self, common: &mut CommonState) -> Result<(), Error>;
         fn append(&mut self, bytes: &[u8], common: &mut CommonState) -> Result<(), Error>;
         fn finish(&mut self, common: &mut CommonState) -> Result<(), Error>;
@@ -102,6 +103,10 @@ mod client_hello {
 
     #[cfg(all(feature = "ring", feature = "std"))]
     impl FlightOutput for crate::server::RingHandshakeOutput<'_> {
+        fn admit(&mut self, common: &mut CommonState) -> Result<(), Error> {
+            self.admit_record_keys(common)
+        }
+
         fn start(&mut self, common: &mut CommonState) -> Result<(), Error> {
             self.drain(common)
         }
@@ -598,6 +603,9 @@ mod client_hello {
             extension_offers: impl FnOnce(&ServerConfig) -> hs::ClientHelloExtensionOffers<'a>,
             mut output: Option<&mut dyn FlightOutput>,
         ) -> hs::NextStateOrError<'static> {
+            if let Some(output) = &mut output {
+                output.admit(cx.common)?;
+            }
             let full_handshake = hello.resumedata.is_none();
             let key_schedule = emit_server_hello(
                 &mut self.transcript,

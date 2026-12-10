@@ -685,6 +685,15 @@ mod tests {
         hello: crate::server::PreparedRingClientHello<'_, '_>,
         client: &mut crate::ClientConnection,
     ) {
+        send_flight_with_backing(hello, client, None).unwrap();
+    }
+
+    #[cfg(feature = "ring")]
+    fn send_flight_with_backing(
+        hello: crate::server::PreparedRingClientHello<'_, '_>,
+        client: &mut crate::ClientConnection,
+        storage: Option<Arc<dyn crate::server::RingServerAllocation>>,
+    ) -> Result<(), crate::server::RingHandshakeAcceptError> {
         use std::io::{self, Write};
 
         use crate::server::RING_SERVER_FLIGHT_BUFFER_BYTES;
@@ -703,9 +712,159 @@ mod tests {
         }
 
         let mut backing = [0; RING_SERVER_FLIGHT_BUFFER_BYTES];
-        hello
-            .accept_streamed(&mut backing, &mut ClientTransport(client))
-            .unwrap();
+        let mut transport = ClientTransport(client);
+        match storage {
+            Some(storage) => {
+                hello.accept_streamed_with_record_backing(&mut backing, &mut transport, storage)
+            }
+            None => hello.accept_streamed(&mut backing, &mut transport),
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn funded_ring_keys_use_exact_backing_through_handshake_and_updates() {
+        use core::alloc::Layout;
+        use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+        use std::sync::Mutex;
+
+        use crate::crypto::ring::default_provider;
+        use crate::crypto::ring::tls13::{Tls13MessageDecrypter, Tls13MessageEncrypter};
+        use crate::server::{
+            RingBackingError, RingHandshakeAcceptError, RingServerAllocation, RingTls13ServerProfile,
+        };
+        use crate::unbuffered::ConnectionState;
+        use crate::{ClientConfig, ClientConnection};
+
+        struct ExactBacking {
+            limit: usize,
+            used: Mutex<[usize; 2]>,
+            activity: Mutex<(usize, usize)>,
+            unwind_on_denial: bool,
+        }
+
+        impl RingServerAllocation for ExactBacking {
+            fn acquire(&self, layout: Layout) -> Result<usize, RingBackingError> {
+                let mut used = self.used.lock().unwrap();
+                let prior: usize = used.iter().sum();
+                if prior + layout.size() > self.limit {
+                    drop(used);
+                    if self.unwind_on_denial {
+                        resume_unwind(Box::new("deny the second native allocation"));
+                    }
+                    return Err(RingBackingError::Denied);
+                }
+                let slot = used.iter().position(|bytes| *bytes == 0).unwrap();
+                used[slot] = layout.size();
+                self.activity.lock().unwrap().0 += 1;
+                Ok(slot)
+            }
+
+            fn release(&self, token: usize) {
+                let mut used = self.used.lock().unwrap();
+                ::core::assert_ne!(used[token], 0);
+                used[token] = 0;
+                self.activity.lock().unwrap().1 += 1;
+            }
+        }
+
+        struct UnwindingTransport;
+
+        impl std::io::Write for UnwindingTransport {
+            fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+                resume_unwind(Box::new("transport failed during native output"))
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let capacity = Layout::new::<Tls13MessageEncrypter>().size()
+            + Layout::new::<Tls13MessageDecrypter>().size();
+        let config = Arc::new(
+            ClientConfig::builder_with_provider(default_provider().into())
+                .with_protocol_versions(&[&version::TLS13])
+                .unwrap()
+                .with_root_certificates(server_test_roots())
+                .with_no_client_auth(),
+        );
+        let profile = RingTls13ServerProfile::new(server_cert(), server_key(), Vec::new()).unwrap();
+
+        for (limit, unwind_on_denial) in [(capacity - 1, false), (capacity - 1, true), (capacity, false)] {
+            let allocator = Arc::new(ExactBacking {
+                limit,
+                used: Mutex::new([0; 2]),
+                activity: Mutex::new((0, 0)),
+                unwind_on_denial,
+            });
+            let mut server = profile.start().unwrap();
+            let mut client =
+                ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+            let hello = prepare_streamed_client_hello(&mut server, &mut client);
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                send_flight_with_backing(hello, &mut client, Some(allocator.clone()))
+            }));
+
+            if limit < capacity {
+                if unwind_on_denial {
+                    ::core::assert!(result.is_err());
+                } else {
+                    ::core::assert!(::core::matches!(
+                        result,
+                        Ok(Err(RingHandshakeAcceptError::Backing(RingBackingError::Denied)))
+                    ));
+                }
+                ::core::assert_eq!(*allocator.activity.lock().unwrap(), (1, 1));
+                ::core::assert_eq!(*allocator.used.lock().unwrap(), [0, 0]);
+                ::core::assert!(!server.native().core.common_state.wants_write());
+                continue;
+            }
+
+            result.unwrap().unwrap();
+            let (mut client, mut server) =
+                finish_unbuffered_tls13(client, server.into_native(), Vec::new()).unwrap();
+            client.refresh_traffic_keys().unwrap();
+            let mut update = Vec::new();
+            client.write_tls(&mut update).unwrap();
+            let received = server.process_tls_records_borrowed(&mut update);
+            ::core::assert!(::core::matches!(received.state, Ok(ConnectionState::WriteTraffic(_))));
+            ::core::assert_eq!(received.discard, update.len());
+            native_encrypted_request_reply(&mut client, &mut server);
+            ::core::assert_eq!(*allocator.activity.lock().unwrap(), (2, 0));
+            ::core::assert_eq!(
+                *allocator.used.lock().unwrap(),
+                [
+                    Layout::new::<Tls13MessageEncrypter>().size(),
+                    Layout::new::<Tls13MessageDecrypter>().size(),
+                ],
+            );
+            drop(server);
+            ::core::assert_eq!(*allocator.activity.lock().unwrap(), (2, 2));
+            ::core::assert_eq!(*allocator.used.lock().unwrap(), [0, 0]);
+        }
+
+        let allocator = Arc::new(ExactBacking {
+            limit: capacity,
+            used: Mutex::new([0; 2]),
+            activity: Mutex::new((0, 0)),
+            unwind_on_denial: false,
+        });
+        let mut server = profile.start().unwrap();
+        let mut client =
+            ClientConnection::new(config, "localhost".try_into().unwrap()).unwrap();
+        let hello = prepare_streamed_client_hello(&mut server, &mut client);
+        let caught = catch_unwind(AssertUnwindSafe(|| {
+            hello.accept_streamed_with_record_backing(
+                &mut [0; crate::server::RING_SERVER_FLIGHT_BUFFER_BYTES],
+                &mut UnwindingTransport,
+                allocator.clone(),
+            )
+        }));
+        ::core::assert!(caught.is_err());
+        ::core::assert_eq!(*allocator.activity.lock().unwrap(), (2, 2));
+        ::core::assert_eq!(*allocator.used.lock().unwrap(), [0, 0]);
+        ::core::assert!(!server.native().core.common_state.wants_write());
     }
 
     #[cfg(feature = "ring")]

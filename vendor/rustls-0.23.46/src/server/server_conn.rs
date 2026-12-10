@@ -1022,7 +1022,9 @@ mod ring_stream {
 
     use pki_types::{CertificateDer, PrivateKeyDer};
 
-    use super::{Arc, ServerConfig, UnbufferedServerConnection, hs};
+    use super::{
+        Arc, ConnectionCore, ServerConfig, ServerConnectionData, UnbufferedServerConnection, hs,
+    };
     use crate::common_state::CommonState;
     use crate::crypto::ring::default_provider;
     use crate::enums::ContentType;
@@ -1030,6 +1032,7 @@ mod ring_stream {
     use crate::msgs::fragmenter::MAX_FRAGMENT_LEN;
     use crate::msgs::message::HEADER_SIZE;
     use crate::hash_hs::RingClientHelloHashes;
+    use crate::record_layer::{RingBackingError, RingServerAllocation};
     use crate::server::NoServerSessionStorage;
     use crate::sign::{CertifiedKey, SingleCertAndKey};
     use crate::unbuffered::{
@@ -1047,6 +1050,8 @@ mod ring_stream {
     pub enum RingHandshakeAcceptError {
         /// The transport could not finish sending a record.
         Transport(io::Error),
+        /// The parent declined or could not attach the native record backing.
+        Backing(RingBackingError),
         /// The TLS engine rejected the input or could not advance.
         Tls(Error),
     }
@@ -1054,18 +1059,30 @@ mod ring_stream {
     pub(crate) struct RingHandshakeOutput<'a> {
         buffer: &'a mut [u8; RING_SERVER_FLIGHT_BUFFER_BYTES],
         transport: &'a mut dyn Write,
-        error: Option<io::Error>,
+        error: Option<RingHandshakeAcceptError>,
         length: usize,
+        record_backing: Option<Arc<dyn RingServerAllocation>>,
     }
 
     impl RingHandshakeOutput<'_> {
+        pub(crate) fn admit_record_keys(&mut self, common: &mut CommonState) -> Result<(), Error> {
+            let Some(backing) = self.record_backing.take() else {
+                return Ok(());
+            };
+            if let Err(error) = common.record_layer.admit_ring_keys(backing) {
+                self.error = Some(RingHandshakeAcceptError::Backing(error));
+                return Err(Error::EncryptError);
+            }
+            Ok(())
+        }
+
         pub(crate) fn drain(&mut self, common: &mut CommonState) -> Result<(), Error> {
             if self.error.is_some() {
                 return Err(Error::EncryptError);
             }
             while let Some(record) = common.sendable_tls.pop() {
                 if let Err(error) = self.transport.write_all(&record) {
-                    self.error = Some(error);
+                    self.error = Some(RingHandshakeAcceptError::Transport(error));
                     return Err(Error::EncryptError);
                 }
             }
@@ -1102,7 +1119,7 @@ mod ring_stream {
             )?;
             self.length = 0;
             if let Err(error) = self.transport.write_all(&self.buffer[..len]) {
-                self.error = Some(error);
+                self.error = Some(RingHandshakeAcceptError::Transport(error));
                 return Err(Error::EncryptError);
             }
             Ok(())
@@ -1239,6 +1256,23 @@ mod ring_stream {
         record_aligned: bool,
     }
 
+    struct AcceptGuard<'core> {
+        core: &'core mut ConnectionCore<ServerConnectionData>,
+        streamed: bool,
+        committed: bool,
+    }
+
+    impl Drop for AcceptGuard<'_> {
+        fn drop(&mut self) {
+            if !self.committed {
+                self.core.common_state.record_layer.release_ring_keys();
+                if self.streamed {
+                    while self.core.common_state.sendable_tls.pop().is_some() {}
+                }
+            }
+        }
+    }
+
     impl PreparedRingClientHello<'_, '_> {
         /// Applies the native handshake policy and queues its flight or alert.
         pub fn accept(self) -> Result<(), Error> {
@@ -1254,21 +1288,51 @@ mod ring_stream {
             buffer: &mut [u8; RING_SERVER_FLIGHT_BUFFER_BYTES],
             transport: &mut impl Write,
         ) -> Result<(), RingHandshakeAcceptError> {
+            self.accept_streamed_with_backing(buffer, transport, None)
+        }
+
+        /// Streams the flight and uses actual parent-admitted storage for both
+        /// Ring AEAD directions. Handshake and traffic keys replace each other
+        /// in those exact allocations, including on later key updates.
+        ///
+        /// This backing covers the AEAD payloads. The caller supplies the
+        /// separate record buffer and admits the connection's other owners.
+        pub fn accept_streamed_with_record_backing(
+            self,
+            buffer: &mut [u8; RING_SERVER_FLIGHT_BUFFER_BYTES],
+            transport: &mut impl Write,
+            storage: Arc<dyn RingServerAllocation>,
+        ) -> Result<(), RingHandshakeAcceptError> {
+            self.accept_streamed_with_backing(buffer, transport, Some(storage))
+        }
+
+        fn accept_streamed_with_backing(
+            self,
+            buffer: &mut [u8; RING_SERVER_FLIGHT_BUFFER_BYTES],
+            transport: &mut impl Write,
+            record_backing: Option<Arc<dyn RingServerAllocation>>,
+        ) -> Result<(), RingHandshakeAcceptError> {
             let mut output = RingHandshakeOutput {
                 buffer,
                 transport,
                 error: None,
                 length: 0,
+                record_backing,
             };
             let result = self.advance(Some(&mut output));
             if let Some(error) = output.error {
-                return Err(RingHandshakeAcceptError::Transport(error));
+                return Err(error);
             }
             result.map_err(RingHandshakeAcceptError::Tls)
         }
 
         fn advance(self, mut output: Option<&mut RingHandshakeOutput<'_>>) -> Result<(), Error> {
-            let core = &mut self.connection.native.inner.core;
+            let mut transition = AcceptGuard {
+                core: &mut self.connection.native.inner.core,
+                streamed: output.is_some(),
+                committed: false,
+            };
+            let core = &mut *transition.core;
             let key = &self.connection.profile.key;
             let state = core::mem::replace(&mut core.state, Err(Error::HandshakeNotComplete))?;
             core.common_state.aligned_handshake = self.record_aligned;
@@ -1289,15 +1353,10 @@ mod ring_stream {
                 Err(err) => Err(cx.common.send_fatal_alert(err.clone().into(), err)),
             };
             core.state = match output {
-                Some(output) => {
-                    let result = output.drain(cx.common).and(result);
-                    if output.error.is_some() {
-                        while cx.common.sendable_tls.pop().is_some() {}
-                    }
-                    result
-                }
+                Some(output) => output.drain(cx.common).and(result),
                 None => result,
             };
+            transition.committed = core.state.is_ok();
             core.state.as_ref().map(|_| ()).map_err(Clone::clone)
         }
     }
