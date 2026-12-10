@@ -405,6 +405,49 @@ impl BlobProvider {
     }
 }
 impl<'a> BlobUpload<'a> {
+    /// Lend the receive backing from this upload's publication phase. The
+    /// callback borrows initialized backing, which is freed before this returns;
+    /// the original phase still holds the charge after the free.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_funded_receive<T>(
+        &mut self,
+        mut work: impl FnMut() -> io::Result<()>,
+        receive: impl FnOnce(&mut Self, &mut [u8]) -> T,
+    ) -> io::Result<T> {
+        use oasis7_client_api::orthogonal_blob_upload::CHUNK_BYTES;
+        use oasis7_transport_storage::{Account, Buffer, Error};
+
+        fn status(error: Error<io::Error>) -> io::Error {
+            match error {
+                Error::Work(error) => error,
+                Error::Capacity { .. } | Error::Memory { .. } => io::ErrorKind::WouldBlock.into(),
+                _ => io::ErrorKind::Other.into(),
+            }
+        }
+
+        work()?;
+        let length = CHUNK_BYTES.min(self.permit.request.request().byte_len as usize);
+        let bytes = length
+            .checked_add(Account::prepaid_control_bytes())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        let credit = self
+            ._phase
+            .transport_credit_from(&self.provider.scope, bytes)
+            .map_err(|error| match error {
+                PhaseCreditError::Capacity { .. } => io::ErrorKind::WouldBlock,
+                PhaseCreditError::InvalidScope => io::ErrorKind::InvalidData,
+            })?;
+        let account =
+            Account::from_ordinary_credit(&self.provider.transfers.0.budget, credit, |_, _| work())
+                .map_err(status)?;
+        let mut chunk = Buffer::from_account(account);
+        chunk
+            .try_extend_zeroed(length, |_, _| work())
+            .map_err(status)?;
+        work()?;
+        Ok(receive(self, chunk.as_mut_slice()))
+    }
+
     pub fn push_chunk(
         &mut self,
         current: &impl CurrentWorld,

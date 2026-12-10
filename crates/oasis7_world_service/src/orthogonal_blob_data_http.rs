@@ -380,13 +380,38 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .map_err(read::storage)?;
             drop(admission);
             let total = authority.request().byte_len;
-            let mut chunk = vec![0; CHUNK_BYTES];
-            read_upload_chunks(output, total, &mut chunk, |bytes, siblings| {
-                receiver
-                    .push_chunk(self.get.current, bytes, siblings)
-                    .map_err(read::storage)
-            })?;
-            drop(chunk);
+            #[cfg(target_os = "linux")]
+            let deadline = output.deadline;
+            let consume = |receiver: &mut crate::orthogonal_blob::BlobUpload<'_>,
+                           chunk: &mut [u8]| {
+                read_upload_chunks(output, total, chunk, |bytes, siblings| {
+                    receiver
+                        .push_chunk(self.get.current, bytes, siblings)
+                        .map_err(read::storage)
+                })
+            };
+            #[cfg(target_os = "linux")]
+            receiver
+                .with_funded_receive(
+                    || {
+                        if Instant::now() >= deadline {
+                            return Err(io::ErrorKind::TimedOut.into());
+                        }
+                        Ok(())
+                    },
+                    consume,
+                )
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::TimedOut => 408_u16,
+                    io::ErrorKind::WouldBlock => 429_u16,
+                    _ => 503_u16,
+                })??;
+            #[cfg(not(target_os = "linux"))]
+            {
+                let mut consume = consume;
+                let mut chunk = vec![0; CHUNK_BYTES];
+                consume(&mut receiver, &mut chunk)?;
+            }
             drop(authority);
             read::no_extra(output)?;
             #[cfg(target_os = "linux")]
