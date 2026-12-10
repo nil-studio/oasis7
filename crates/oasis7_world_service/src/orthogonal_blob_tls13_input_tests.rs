@@ -2,32 +2,52 @@ use super::*;
 use crate::orthogonal_blob_read_http::{
     Admission, Timed,
     tls13_input::{
-        PLAINTEXT_HANDSHAKE_READ_WINDOW, PreClientHelloRecord, RecordReadError,
-        RingClientHelloReadError, TLS13_MAX_WIRE_RECORD, Tls13ServerProfile,
+        InitialRingServerFlightError, PLAINTEXT_HANDSHAKE_READ_WINDOW, PreClientHelloRecord,
+        RecordReadError, RingClientHelloReadError, TLS13_MAX_WIRE_RECORD, Tls13ServerProfile,
         client_hello::{ClientHelloCursor, ClientHelloFragment, HandshakeHeader},
-        prepare_initial_ring_client_hello,
+        prepare_initial_ring_client_hello, send_initial_ring_server_flight,
     },
 };
 use bounded_rustls::{
-    ClientConfig, ClientConnection, ContentType, Error, InvalidMessage, PeerMisbehaved,
+    ClientConfig, ClientConnection, ContentType, Error, InvalidMessage, NamedGroup, PeerMisbehaved,
     ProtocolVersion, RootCertStore,
-    pki_types::{PrivatePkcs8KeyDer, ServerName},
-    server::{ResolvesServerCertUsingSni, RingTls13ServerProfile},
+    crypto::ring::{default_provider, kx_group::SECP256R1},
+    pki_types::{PrivatePkcs8KeyDer, ServerName, UnixTime},
+    server::{
+        ResolvesServerCertUsingSni, RingBackingError, RingHandshakeAcceptError,
+        RingServerAllocation, RingTls13ServerProfile,
+    },
+    time_provider::TimeProvider,
     unbuffered::{
         CLIENT_HELLO_EXTENSION_BITMAP_BYTES, RingClientHelloPrefix, TLS_RECORD_HEADER_BYTES,
         record_wire_len,
     },
 };
-use std::{io, net::Shutdown, sync::Arc, thread};
+use oasis7_transport_storage::{Account, AllocationLease};
+use std::{
+    alloc::Layout,
+    convert::Infallible,
+    io,
+    net::Shutdown,
+    sync::{Arc, Mutex},
+    thread,
+};
 
 fn with_slot(run: impl FnOnce(&Tls13ServerProfile, &Admission<'_>)) {
-    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    with_slot_and_connection_credit(0, |profile, slot, _| run(profile, slot));
+}
+
+fn with_slot_and_connection_credit(
+    native_credit: usize,
+    run: impl FnOnce(&Tls13ServerProfile, &Admission<'_>, &Storage),
+) {
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES + native_credit);
     let signer = SigningKey::from_bytes(&[61; 32]);
     let server = http(&f, &f.current, &signer);
     let baseline = f.budget.used();
     let profile = Tls13ServerProfile::new(Arc::new(ResolvesServerCertUsingSni::new())).unwrap();
     let slot = server.admit().unwrap();
-    run(&profile, &slot);
+    run(&profile, &slot, &f);
     assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
     assert_eq!(f.budget.used(), baseline);
     drop(slot);
@@ -749,4 +769,250 @@ fn initial_ring_client_hello_refunds_after_truncation() {
         ));
         assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
     });
+}
+
+#[derive(Debug)]
+struct FlightFixtureTime;
+
+impl TimeProvider for FlightFixtureTime {
+    fn current_time(&self) -> Option<UnixTime> {
+        // A fixed instant within both fixture certificates' validity.
+        Some(UnixTime::since_unix_epoch(Duration::from_secs(
+            1_893_456_000,
+        )))
+    }
+}
+
+fn verified_ring_flight_pair() -> (RingTls13ServerProfile, ClientConnection) {
+    // Disposable test-only CA and server leaf, never a deployment identity.
+    let root = hex::decode(concat!(
+        "3082015530820107a00302010202010b300506032b65703020311e301c06035504030c154f41",
+        "5349533720466c696768742054657374204341301e170d3236313231303130353831305a170d",
+        "3336313230373130353831305a3020311e301c06035504030c154f415349533720466c696768",
+        "742054657374204341302a300506032b65700321000afcf403d175c12e08a8d6f6b80bbb19af",
+        "e883ed6fa1f2b9add659f62e3561aea3663064301d0603551d0e041604146e6bfbecbe2e7fc3",
+        "98d9a7c890b871c2c92219b3301f0603551d230418301680146e6bfbecbe2e7fc398d9a7c890",
+        "b871c2c92219b330120603551d130101ff040830060101ff020100300e0603551d0f0101ff04",
+        "0403020106300506032b65700341000f87099586180105bce585e573dc35e8123a52fbf5c441",
+        "fce38f7bdf96dc238a766417c5bbab85c47359bfeb76a0d13faa0db94feeabefb849b4a27274",
+        "73ae0f",
+    ))
+    .unwrap();
+    let leaf = hex::decode(concat!(
+        "3082017030820122a00302010202010c300506032b65703020311e301c06035504030c154f41",
+        "5349533720466c696768742054657374204341301e170d3236313231303130353831305a170d",
+        "3336313230373130353831305a30143112301006035504030c096c6f63616c686f7374302a30",
+        "0506032b657003210013e56a720efbe4c59256037dc4c872c81ae01b2f48b68ae4f58e75c846",
+        "e61f4ca3818c308189300c0603551d130101ff04023000300e0603551d0f0101ff0404030207",
+        "8030130603551d25040c300a06082b0601050507030130140603551d11040d300b82096c6f63",
+        "616c686f7374301d0603551d0e04160414685d94c1a506a9e8c7e8c2b7d131e49904b3372c30",
+        "1f0603551d230418301680146e6bfbecbe2e7fc398d9a7c890b871c2c92219b3300506032b65",
+        "700341008dbd55da018eb8d1f5143912097c01c6d10493430d4c1d86b520ed0e40f87c583fe1",
+        "a1bc1b1bd3dd0733a1af4df36ce3eb0fc1656d5358da404d98236d601802",
+    ))
+    .unwrap();
+    let key = hex::decode(concat!(
+        "302e020100300506032b6570042204204ce0e895288e0de7e79e67038647b26a7913c38f07e4",
+        "87512c0afaf0d3ea8f1e",
+    ))
+    .unwrap();
+    let mut roots = RootCertStore::empty();
+    roots.add(root.into()).unwrap();
+    let mut provider = default_provider();
+    provider.kx_groups = vec![SECP256R1];
+    let mut config =
+        ClientConfig::builder_with_details(Arc::new(provider), Arc::new(FlightFixtureTime))
+            .with_protocol_versions(&[&bounded_rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    let client =
+        ClientConnection::new(Arc::new(config), ServerName::try_from("localhost").unwrap())
+            .unwrap();
+    let server = RingTls13ServerProfile::new(
+        vec![leaf.into()],
+        PrivatePkcs8KeyDer::from(key).into(),
+        vec![b"h2".to_vec()],
+    )
+    .unwrap();
+    (server, client)
+}
+
+// A fixture-only bridge to real same-parent Ordinary allocations. The Arc
+// and table are test harness metadata, not proof of their production funding.
+struct RingFlightCredits {
+    account: Account,
+    observed: Mutex<ObservedRingFlightCredits>,
+}
+
+#[derive(Default)]
+struct ObservedRingFlightCredits {
+    live: [Option<AllocationLease>; 8],
+    peak: usize,
+}
+
+impl ObservedRingFlightCredits {
+    fn live_bytes(&self) -> usize {
+        self.live
+            .iter()
+            .flatten()
+            .map(|lease| lease.layout().size())
+            .sum()
+    }
+}
+
+impl RingFlightCredits {
+    fn new(storage: &Storage, native_bytes: usize) -> Arc<Self> {
+        let reserved = storage
+            .provider
+            .reserve_transport_ordinary(Account::prepaid_control_bytes() + native_bytes)
+            .unwrap();
+        let account = storage.provider.transport_account(reserved).unwrap();
+        assert!(account.uses_parent(&storage.budget));
+        Arc::new(Self {
+            account,
+            observed: Mutex::default(),
+        })
+    }
+}
+
+impl RingServerAllocation for RingFlightCredits {
+    fn acquire(&self, layout: Layout) -> std::result::Result<usize, RingBackingError> {
+        let mut observed = self.observed.lock().map_err(|_| RingBackingError::Denied)?;
+        let token = observed
+            .live
+            .iter()
+            .position(Option::is_none)
+            .ok_or(RingBackingError::Denied)?;
+        observed.live[token] = Some(
+            self.account
+                .acquire(layout, |_, _| Ok::<(), Infallible>(()))
+                .map_err(|_| RingBackingError::Denied)?,
+        );
+        observed.peak = observed.peak.max(observed.live_bytes());
+        Ok(token)
+    }
+
+    fn release(&self, token: usize) {
+        let mut observed = self
+            .observed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let lease = observed.live.get_mut(token).and_then(Option::take);
+        drop(lease);
+    }
+}
+
+fn write_flight_fixture_client_hello(client: &mut ClientConnection, socket: &mut TcpStream) {
+    while client.wants_write() {
+        assert!(client.write_tls(socket).unwrap() > 0);
+    }
+}
+
+#[test]
+fn paid_initial_ring_server_flight_authenticates_and_refunds() {
+    const NATIVE_ROOM: usize = 16 * 1024;
+    with_slot_and_connection_credit(
+        Account::prepaid_control_bytes() + NATIVE_ROOM,
+        |_, slot, storage| {
+            let baseline = storage.budget.used();
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut client_socket, mut peer) = tcp_pair();
+            client_socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut client_socket);
+            // This slot cannot hold both the admission for a whole ClientHello
+            // handoff and a flight. Success proves sequential reuse.
+            let room = 2 * CLIENT_HELLO_EXTENSION_BITMAP_BYTES + PLAINTEXT_HANDSHAKE_READ_WINDOW;
+            let competing = slot.buffer(slot.test_buffer_capacity() - room).unwrap();
+            let credits = RingFlightCredits::new(storage, NATIVE_ROOM);
+            let mut connection = send_initial_ring_server_flight(
+                &mut timed(&mut peer),
+                slot,
+                &profile,
+                credits.clone(),
+            )
+            .unwrap();
+            assert!(slot.buffer(room).is_ok());
+            let negotiated = connection.native();
+            assert_eq!(
+                negotiated.protocol_version(),
+                Some(ProtocolVersion::TLSv1_3)
+            );
+            assert_eq!(negotiated.alpn_protocol(), Some(b"h2".as_slice()));
+            assert!(negotiated.is_handshaking());
+            while client.is_handshaking() {
+                assert!(client.read_tls(&mut client_socket).unwrap() > 0);
+                client.process_new_packets().unwrap();
+            }
+            assert_eq!(client.alpn_protocol(), Some(b"h2".as_slice()));
+            assert_eq!(
+                client.negotiated_key_exchange_group().unwrap().name(),
+                NamedGroup::secp256r1,
+            );
+            assert!(client.wants_write()); // Never send the client's Finished.
+            assert!(connection.native().is_handshaking());
+            let peak = {
+                let observed = credits.observed.lock().unwrap();
+                let live = observed.live_bytes();
+                assert!(live > 0, "the native connection still owns state and keys");
+                assert!(
+                    observed.peak > live,
+                    "transient key exchange backing was released"
+                );
+                observed.peak
+            };
+            drop(connection);
+            assert!(
+                credits
+                    .observed
+                    .lock()
+                    .unwrap()
+                    .live
+                    .iter()
+                    .all(Option::is_none)
+            );
+            drop(credits);
+            assert_eq!(storage.budget.used(), baseline);
+
+            // Use the same actual layouts with one byte less than their
+            // observed simultaneous demand, not a mock allocator refusal.
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut client_socket, mut peer) = tcp_pair();
+            client_socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut client_socket);
+            let short = RingFlightCredits::new(storage, peak - 1);
+            let result = send_initial_ring_server_flight(
+                &mut timed(&mut peer),
+                slot,
+                &profile,
+                short.clone(),
+            );
+            assert!(matches!(
+                result,
+                Err(InitialRingServerFlightError::Accept(
+                    RingHandshakeAcceptError::Backing(RingBackingError::Denied),
+                )),
+            ));
+            peer.shutdown(Shutdown::Write).unwrap();
+            assert_eq!(client_socket.read(&mut [0; 1]).unwrap(), 0);
+            assert!(
+                short
+                    .observed
+                    .lock()
+                    .unwrap()
+                    .live
+                    .iter()
+                    .all(Option::is_none)
+            );
+            assert!(slot.buffer(room).is_ok());
+            drop(short);
+            drop(competing);
+            assert_eq!(storage.budget.used(), baseline);
+        },
+    );
 }
