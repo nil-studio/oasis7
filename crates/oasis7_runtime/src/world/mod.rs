@@ -1131,6 +1131,8 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
+#[cfg(not(target_arch = "wasm32"))]
+pub use paged_actions::StageS1SessionAuthorityLoan;
 pub use paged_actions::{
     PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,
     PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedEffectFailure,

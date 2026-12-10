@@ -239,3 +239,110 @@ fn registered_delegation_is_rechecked_at_commit_sequence_even_for_expired_intent
     );
     assert_eq!(world.snapshot(), before);
 }
+
+#[cfg(unix)]
+#[test]
+fn paid_session_authority_borrows_the_original_writer_and_retained_root() {
+    use crate::stage_s1::{
+        anchored_writer::{AnchoredWriter, WalFence, WalScope},
+        command_wal::WalFrame,
+        sequencer::LocalFlockSequencer,
+    };
+    use crate::world::paged_actions::tests::{pages, quota, work};
+    use oasis7_formal_protocol::incremental_execution::RootSetV1;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_world_state::control_page_cbor::ControlPageContext;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    };
+
+    let mut world = registered_world();
+    let cert = certificate(&world, 72);
+    world
+        .append_capability_authorization_event_batch(vec![
+            CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                certificate_bytes: cert.encode(),
+                host_tick: 1,
+            },
+        ])
+        .unwrap();
+    let expected = world
+        .stage_s1_session_authority(cert.world_id, cert.actor_id, 1)
+        .unwrap();
+    assert!(expected.as_ref().unwrap().active);
+    let manifest = &world.chain_resource_manifest;
+    let roots = RootSetV1::empty(manifest.world_id.clone(), [9; 32]).unwrap();
+    let scope =
+        WalScope::new(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap()).unwrap();
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "o7-session-loan-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let lock = LocalFlockSequencer::acquire(&directory).unwrap();
+    let fence = || WalFence::Local(&lock);
+    let mut writer =
+        AnchoredWriter::create_genesis(&directory.join("wal"), scope, [1; 32], fence()).unwrap();
+    writer
+        .commit(
+            &WalFrame {
+                epoch: 1,
+                tick: 1,
+                payload: vec![9],
+            },
+            [2; 32],
+            fence(),
+        )
+        .unwrap();
+    let append = writer
+        .qualify_intent_append(fence(), |_, _| Ok(()))
+        .unwrap();
+
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let owner = PagedActionWorld::bootstrap(
+        Box::new(world),
+        &roots,
+        Arc::new(pages.clone()),
+        &mut pages.clone(),
+        &mut ctx,
+    )
+    .map_err(|(_, error)| error)
+    .unwrap();
+    let root_digest = ctx.root_digest(owner.roots()).unwrap();
+    let loan = owner
+        .lend_stage_s1_session_authority(&append, cert.actor_id, &mut ctx)
+        .unwrap();
+    assert!(std::ptr::eq(loan.tip(), append.tip()));
+    assert_eq!(loan.tip().ledger(), [2; 32]);
+    assert_eq!(loan.parent_root_digest(), root_digest);
+    assert_eq!(loan.actor(), cert.actor_id);
+    assert_eq!(loan.view(), expected.as_ref());
+    let absent = owner
+        .lend_stage_s1_session_authority(&append, [11; 32], &mut ctx)
+        .unwrap();
+    assert!(absent.view().is_none());
+    assert_eq!(absent.tip().tick(), 1);
+    assert_eq!(absent.parent_root_digest(), root_digest);
+
+    let foreign_memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut foreign_io = quota();
+    let mut foreign_ctx =
+        ControlPageContext::new(&foreign_memory, &mut foreign_io, work(), 1_000_000, || {
+            false
+        })
+        .unwrap();
+    assert!(matches!(
+        owner.lend_stage_s1_session_authority(&append, cert.actor_id, &mut foreign_ctx),
+        Err(crate::world::PagedActionError::Invalid(
+            "Stage S1 authority source pool"
+        ))
+    ));
+    drop(writer);
+    drop(lock);
+    std::fs::remove_dir_all(directory).unwrap();
+}
