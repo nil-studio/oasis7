@@ -878,11 +878,7 @@ fn legacy_head_lookup_is_not_a_concrete_generic_instantiation_key() {
         "#,
     );
     let graph = repo.graph();
-    let head = |scope: &str, ty: Type| {
-        graph
-            .type_head(scope, &ty, &mut BTreeSet::new())
-            .unwrap()
-    };
+    let head = |scope: &str, ty: Type| graph.type_head(scope, &ty, &mut BTreeSet::new()).unwrap();
     let model = "oasis7_agent_api::model";
     let caller = "oasis7_agent_api::caller";
     let holder = head(model, syn::parse_quote!(Holder));
@@ -935,7 +931,9 @@ fn concrete_arguments_preserve_caller_and_default_declaration_provenance() {
 #[test]
 fn concrete_arguments_refuse_missing_extra_and_unsupported_parameters() {
     use concrete_arguments::bind_type_arguments;
-    let decl: syn::ItemStruct = syn::parse_quote!(struct Holder<A>(A););
+    let decl: syn::ItemStruct = syn::parse_quote!(
+        struct Holder<A>(A);
+    );
     for ty in [
         syn::parse_quote!(Holder),
         syn::parse_quote!(Holder<u8, u16>),
@@ -954,7 +952,9 @@ fn concrete_arguments_refuse_missing_extra_and_unsupported_parameters() {
             .is_err()
         );
     }
-    let bounded: syn::ItemStruct = syn::parse_quote!(struct Holder<A: Clone>(A););
+    let bounded: syn::ItemStruct = syn::parse_quote!(
+        struct Holder<A: Clone>(A);
+    );
     let ty: syn::TypePath = syn::parse_quote!(Holder<u8>);
     assert!(
         bind_type_arguments(
