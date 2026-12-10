@@ -16,6 +16,43 @@ pub struct TickFactoryBuildFields<'a> {
 }
 
 impl TickFactoryBuildFields<'_> {
+    pub(in super::super) fn matches_factory_rows(
+        &self,
+        state: &WorldState,
+        rows: &[TickFactoryFields<'_>],
+    ) -> bool {
+        if state.factories.len().checked_add(self.settled.len()) != Some(rows.len())
+            || !rows.windows(2).all(|pair| pair[0].id < pair[1].id)
+        {
+            return false;
+        }
+
+        let mut retained = state.factories.iter().peekable();
+        let mut receipts = self.receipts.iter().peekable();
+        for row in rows {
+            if let Some((id, factory)) = retained.peek() {
+                match row.id.cmp(id.as_str()) {
+                    std::cmp::Ordering::Equal => {
+                        if !std::ptr::eq(row.factory, *factory) {
+                            return false;
+                        }
+                        retained.next();
+                        continue;
+                    }
+                    std::cmp::Ordering::Greater => return false,
+                    std::cmp::Ordering::Less => {}
+                }
+            }
+            if row.id != row.factory.factory_id {
+                return false;
+            }
+            if receipts.peek().is_some_and(|(id, _)| *id == row.id) {
+                receipts.next();
+            }
+        }
+        retained.next().is_none() && receipts.next().is_none()
+    }
+
     pub(super) fn serialize_jobs<S: SerializeStruct>(
         &self,
         state: &WorldState,

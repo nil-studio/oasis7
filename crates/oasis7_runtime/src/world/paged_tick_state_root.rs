@@ -283,16 +283,21 @@ where
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
                 let alliances = alliances.project(&world.state, maximum_projection, ctx)?;
-                // Each serialization validates the exact outer-key sequence and
-                // original borrowed row pointer; pay both passes before hashing.
-                ctx.charge_work(2 * (factories.rows.len() as u64 + 1), 0)?;
+                // Both canonical passes validate the retained outer keys and pointers.
+                // With completions, also pay for adjacent order, new IDs and optional receipts.
+                let (visits, key_bytes) = if factories.completed == 0 {
+                    (2, 4)
+                } else {
+                    (10, 12)
+                };
+                ctx.charge_work(visits * (factories.rows.len() as u64 + 1), 0)?;
                 for row in &factories.rows {
                     let bytes = row
                         .id
                         .len()
-                        .checked_mul(4)
+                        .checked_mul(key_bytes)
                         .ok_or(PagedActionError::Invalid("tick root factory key work"))?;
-                    ctx.charge_work(2, bytes as u64)?;
+                    ctx.charge_work(visits, bytes as u64)?;
                 }
                 // The existing map projections perform membership/get operations in
                 // addition to serializing their output. Pay both actual state passes

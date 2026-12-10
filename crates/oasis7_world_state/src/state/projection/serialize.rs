@@ -100,6 +100,8 @@ where
 {
     if tick_factory_builds.is_some_and(|builds| {
         industry_overlay.is_some()
+            || (builds.settled.is_empty()
+                && (!builds.receipts.is_empty() || builds.stage.is_some()))
             || (builds.stage.is_some() && core_policy_overlay.is_some())
             || (!builds.settled.is_empty()
                 && tick_overlay.is_none_or(|overlay| overlay.factories.is_none()))
