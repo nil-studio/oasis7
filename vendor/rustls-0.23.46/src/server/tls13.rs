@@ -341,6 +341,7 @@ mod client_hello {
                     selected_kxg.name(),
                     client_hello.preshared_key_offer.is_some(),
                     early_data_requested,
+                    None,
                 );
             };
 
@@ -507,6 +508,7 @@ mod client_hello {
                     group.name(),
                     offers.preshared_key.is_some(),
                     offers.early_data,
+                    output.map(|sink| -> &mut dyn FlightOutput { sink }),
                 );
             }
             if let Some(psk) = offers.preshared_key {
@@ -560,6 +562,7 @@ mod client_hello {
             group: NamedGroup,
             offered_psk: bool,
             early_data_requested: bool,
+            mut output: Option<&mut dyn FlightOutput>,
         ) -> hs::NextStateOrError<'static> {
             if self.previous_hello.is_some() {
                 return Err(cx.common.send_fatal_alert(
@@ -567,6 +570,19 @@ mod client_hello {
                     PeerMisbehaved::RefusedToFollowHelloRetryRequest,
                 ));
             }
+
+            let mut state_error = |error: ServerStateAdmissionError| match &mut output {
+                Some(output) => output.state_error(error),
+                None => error.into(),
+            };
+            let admission = cx.common
+                .admit_tls13_server_state::<hs::ExpectClientHello>()
+                .map_err(&mut state_error)?;
+            let wrapper_admission = early_data_requested
+                .then(|| cx.common.admit_tls13_server_state::<ExpectAndSkipRejectedEarlyData>())
+                .transpose()
+                .map_err(state_error)?;
+            let native_generation = admission.native_generation();
 
             emit_hello_retry_request(
                 &mut self.transcript,
@@ -579,7 +595,8 @@ mod client_hello {
 
             let skip_early_data = max_early_data_size(self.config.max_early_data_size);
 
-            let next = Box::new(hs::ExpectClientHello {
+            let next = cx.common.allocate_tls13_server_state(admission, hs::ExpectClientHello {
+                native_generation,
                 config: self.config,
                 transcript: HandshakeHashOrBuffer::Hash(self.transcript),
                 #[cfg(feature = "tls12")]
@@ -594,8 +611,8 @@ mod client_hello {
                 extra_exts: self.extra_exts,
             });
 
-            if early_data_requested {
-                Ok(Box::new(ExpectAndSkipRejectedEarlyData {
+            if let Some(admission) = wrapper_admission {
+                Ok(cx.common.allocate_tls13_retry_wrapper(admission, ExpectAndSkipRejectedEarlyData {
                     skip_data_left: skip_early_data,
                     next,
                 }))
@@ -1155,6 +1172,14 @@ struct ExpectAndSkipRejectedEarlyData {
 }
 
 impl State<ServerConnectionData> for ExpectAndSkipRejectedEarlyData {
+    fn requires_streamed_client_hello(&self) -> bool {
+        self.next.requires_streamed_client_hello()
+    }
+
+    fn native_generation(&self) -> Option<u64> {
+        self.next.native_generation
+    }
+
     fn handle<'m>(
         mut self: Box<Self>,
         cx: &mut ServerContext<'_>,

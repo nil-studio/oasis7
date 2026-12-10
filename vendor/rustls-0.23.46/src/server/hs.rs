@@ -342,6 +342,7 @@ impl ExtensionProcessing {
 }
 
 pub(super) struct ExpectClientHello {
+    pub(super) native_generation: Option<u64>,
     pub(super) config: Arc<ServerConfig>,
     pub(super) extra_exts: ServerExtensionsInput<'static>,
     pub(super) transcript: HandshakeHashOrBuffer,
@@ -365,6 +366,7 @@ impl ExpectClientHello {
         }
 
         Self {
+            native_generation: None,
             config,
             extra_exts,
             transcript: HandshakeHashOrBuffer::Buffer(transcript_buffer),
@@ -804,6 +806,14 @@ pub(super) struct PreviousClientHello {
 }
 
 impl State<ServerConnectionData> for ExpectClientHello {
+    fn requires_streamed_client_hello(&self) -> bool {
+        self.native_generation.is_some()
+    }
+
+    fn native_generation(&self) -> Option<u64> {
+        self.native_generation
+    }
+
     fn handle<'m>(
         self: Box<Self>,
         cx: &mut ServerContext<'_>,

@@ -728,6 +728,7 @@ mod tests {
         use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
         use std::sync::Mutex;
 
+        use crate::client::{ClientSessionMemoryCache, ClientSessionStore, Resumption};
         use crate::crypto::ring::default_provider;
         use crate::crypto::ring::tls13::{Tls13MessageDecrypter, Tls13MessageEncrypter};
         use crate::server::tls13::native_tls13_state_layouts;
@@ -735,7 +736,7 @@ mod tests {
             RingBackingError, RingHandshakeAcceptError, RingServerAllocation, RingTls13ServerProfile,
         };
         use crate::unbuffered::ConnectionState;
-        use crate::{ClientConfig, ClientConnection};
+        use crate::{ClientConfig, ClientConnection, HandshakeKind, NamedGroup};
 
         struct ExactBacking {
             limit: usize,
@@ -879,6 +880,72 @@ mod tests {
             ::core::assert_eq!(*allocator.activity.lock().unwrap(), (4, 4));
             ::core::assert_eq!(*allocator.used.lock().unwrap(), [0; 4]);
         }
+
+        let start_bytes = Layout::new::<crate::server::hs::ExpectClientHello>().size();
+        let capacity = (2 * start_bytes).max(start_bytes + accept_capacity).max(traffic_capacity);
+        let backing = |limit| Arc::new(ExactBacking {
+            limit,
+            used: Mutex::new([0; 4]),
+            activity: Mutex::new((0, 0)),
+            unwind_on_denial: false,
+        });
+        let short = backing(start_bytes - 1);
+        ::core::assert!(::core::matches!(profile.start_funded(short.clone()), Err(Error::EncryptError)));
+        ::core::assert_eq!(*short.activity.lock().unwrap(), (0, 0));
+        let ordinary = backing(capacity);
+        let mut server = profile.start_funded(ordinary.clone()).unwrap();
+        let mut client = ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        // Even an incomplete ClientHello is refused before the stock deframer
+        // consumes the complete containing TLS record.
+        let original = wire;
+        for (mut input, fragmented) in [
+            (original.clone(), false),
+            ([original[0], original[1], original[2], 0, 1, original[5]].to_vec(), true),
+        ] {
+            let ordinary = if fragmented { backing(capacity) } else { ordinary.clone() };
+            if fragmented {
+                server = profile.start_funded(ordinary.clone()).unwrap();
+            }
+            for _ in 0..2 {
+                let rejected = server.native().process_tls_records_borrowed(&mut input);
+                ::core::assert_eq!(rejected.discard, 0);
+                ::core::assert_eq!(rejected.state.err(), Some(Error::EncryptError));
+                ::core::assert_eq!(*ordinary.used.lock().unwrap(), [0; 4]);
+            }
+        }
+
+        let native = backing(capacity);
+        let foreign = backing(capacity);
+        let mut server = profile.start_funded(native.clone()).unwrap();
+        let mut client = ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+        let hello = prepare_streamed_client_hello(&mut server, &mut client);
+        ::core::assert!(::core::matches!(
+            send_flight_with_backing(hello, &mut client, Some(foreign.clone())),
+            Err(RingHandshakeAcceptError::Backing(RingBackingError::ForeignOwner))
+        ));
+        ::core::assert_eq!(*native.activity.lock().unwrap(), (1, 0));
+        ::core::assert_eq!(*foreign.activity.lock().unwrap(), (0, 0));
+
+        let name = crate::pki_types::ServerName::try_from("localhost").unwrap();
+        let sessions = Arc::new(ClientSessionMemoryCache::new(2));
+        sessions.set_kx_hint(name.clone(), NamedGroup::secp384r1);
+        let mut retry_config = (*config).clone();
+        retry_config.resumption = Resumption::store(sessions);
+        let mut client = ClientConnection::new(Arc::new(retry_config), name).unwrap();
+        let first = prepare_streamed_client_hello(&mut server, &mut client);
+        send_flight_with_backing(first, &mut client, None).unwrap();
+        ::core::assert_eq!(client.handshake_kind(), Some(HandshakeKind::FullWithHelloRetryRequest));
+        ::core::assert_eq!(*native.activity.lock().unwrap(), (2, 1));
+        let second = prepare_streamed_client_hello(&mut server, &mut client);
+        send_flight_with_backing(second, &mut client, None).unwrap();
+        let (mut client, mut server) = finish_unbuffered_tls13(client, server.into_native(), Vec::new()).unwrap();
+        native_encrypted_request_reply(&mut client, &mut server);
+        ::core::assert_eq!(*native.activity.lock().unwrap(), (6, 3));
+        drop(server);
+        ::core::assert_eq!(*native.activity.lock().unwrap(), (6, 6));
+        ::core::assert_eq!(*native.used.lock().unwrap(), [0; 4]);
 
         let allocator = Arc::new(ExactBacking {
             limit: accept_capacity,

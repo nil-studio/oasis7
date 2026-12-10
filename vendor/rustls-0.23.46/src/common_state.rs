@@ -39,6 +39,8 @@ pub struct CommonState {
     pub(crate) native_state_credit: Option<NativeServerStateCredit>,
     #[cfg(all(feature = "ring", feature = "std"))]
     native_state_generation: u64,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) native_start_backing: Option<crate::sync::Arc<dyn record_layer::RingServerAllocation>>,
     pub(crate) suite: Option<SupportedCipherSuite>,
     pub(crate) kx_state: KxState,
     pub(crate) alpn_protocol: Option<ProtocolName>,
@@ -80,6 +82,8 @@ impl CommonState {
             native_state_credit: None,
             #[cfg(all(feature = "ring", feature = "std"))]
             native_state_generation: 0,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_start_backing: None,
             suite: None,
             kx_state: KxState::default(),
             alpn_protocol: None,
@@ -217,11 +221,15 @@ impl CommonState {
             if self.native_state_credit.is_some() {
                 return Err(ServerStateAdmissionError::Unavailable);
             }
-            match self
-                .record_layer
-                .acquire_native_state(core::alloc::Layout::new::<T>())
-                .map_err(ServerStateAdmissionError::Backing)?
-            {
+            let layout = core::alloc::Layout::new::<T>();
+            let credit = match &self.native_start_backing {
+                Some(allocator) => record_layer::NativeAllocationCredit::acquire(
+                    allocator.clone(),
+                    layout,
+                ).map(Some),
+                None => self.record_layer.acquire_native_state(layout),
+            }.map_err(ServerStateAdmissionError::Backing)?;
+            match credit {
                 Some(credit) => {
                     let generation = self
                         .native_state_generation
@@ -230,7 +238,7 @@ impl CommonState {
                     self.native_state_generation = generation;
                     ServerStateAdmission {
                         generation: Some(generation),
-                        credit: Some(NativeServerStateCredit { generation, _credit: credit }),
+                        credit: Some(NativeServerStateCredit { generation, _credit: credit, wrapper: None }),
                         ..admission
                     }
                 }
@@ -238,6 +246,20 @@ impl CommonState {
             }
         };
         Ok(admission)
+    }
+
+    pub(crate) fn has_streamed_start_owner(&self) -> bool {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        return self.native_start_backing.is_some();
+        #[cfg(not(all(feature = "ring", feature = "std")))]
+        false
+    }
+
+    pub(crate) fn discard_streamed_client_hello_credit(&mut self) {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        {
+            self.native_state_credit = None;
+        }
     }
 
     pub(crate) fn allocate_tls13_server_state<T>(
@@ -249,6 +271,24 @@ impl CommonState {
         #[cfg(all(feature = "ring", feature = "std"))]
         {
             self.native_state_credit = admission.credit;
+        }
+        #[cfg(not(all(feature = "ring", feature = "std")))]
+        let _ = admission;
+        boxed
+    }
+
+    pub(crate) fn allocate_tls13_retry_wrapper<T>(
+        &mut self,
+        admission: ServerStateAdmission<T>,
+        state: T,
+    ) -> Box<T> {
+        let boxed = Box::new(state);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(admitted) = admission.credit {
+            self.native_state_credit
+                .as_mut()
+                .expect("admitted inner retry state")
+                .wrapper = Some(admitted._credit);
         }
         #[cfg(not(all(feature = "ring", feature = "std")))]
         let _ = admission;
@@ -1017,6 +1057,7 @@ impl IoState {
 pub(crate) struct NativeServerStateCredit {
     pub(crate) generation: u64,
     _credit: record_layer::NativeAllocationCredit,
+    wrapper: Option<record_layer::NativeAllocationCredit>,
 }
 
 pub(crate) enum ServerStateAdmissionError {
@@ -1051,6 +1092,10 @@ impl<T> ServerStateAdmission<T> {
 }
 
 pub(crate) trait State<Data>: Send + Sync {
+    fn requires_streamed_client_hello(&self) -> bool {
+        false
+    }
+
     fn native_generation(&self) -> Option<u64> {
         None
     }
