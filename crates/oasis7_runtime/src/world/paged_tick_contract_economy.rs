@@ -206,6 +206,19 @@ fn pay_projection<T, C: FnMut() -> bool>(
 }
 
 impl ContractRows<'_> {
+    pub(in super::super) fn detached_treasury_electricity<C: FnMut() -> bool>(
+        &self,
+        base: &WorldState,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<i64>> {
+        self.qualify(ctx)?;
+        ctx.charge_work(2, size_of::<i64>() as u64)?;
+        if !std::ptr::eq(self.base, base) {
+            return Err(invalid());
+        }
+        Ok(self.economy.treasury(ResourceKind::Electricity))
+    }
+
     pub(in crate::world) fn treasury_updates(&self) -> [Option<(ResourceKind, i64)>; 2] {
         [ResourceKind::Electricity, ResourceKind::Data]
             .map(|kind| self.economy.treasury(kind).map(|balance| (kind, balance)))
