@@ -188,26 +188,44 @@ impl<'owner> IntentParent<'owner> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<DurableIntentPrefix<'owner>, super::HostAdmissionError> {
         use super::HostAdmissionError;
-        let Self { append, watermarks, watermark_tick } = self;
+        let Self {
+            append,
+            watermarks,
+            watermark_tick,
+        } = self;
         let invalid = HostAdmissionError::Invalid("paid gameplay session original");
-        let [operation] = staged.operations else { return Err(invalid); };
+        let [operation] = staged.operations else {
+            return Err(invalid);
+        };
         let tick = append.tip().tick().checked_add(1).ok_or(invalid)?;
         if operation.kind != StageS1OriginalKind::Register
             || !staged.consumed.iter().next().is_none()
             || !matches_parent(append.tip(), &staged.identity, tick)
             || !watermarks.uses_paid_budget(ctx.memory_budget())
         {
-            return Err(HostAdmissionError::Invalid("paid gameplay session original"));
+            return Err(HostAdmissionError::Invalid(
+                "paid gameplay session original",
+            ));
         }
         let (frame, ledger) = prepare_stage_s1_original_frame(ctx, staged, limits)
             .map_err(|error| HostAdmissionError::Persistence(io::Error::other(error)))?;
         let memory = ctx.memory_budget().clone();
-        let watermarks = watermarks.prepare_publish_batch(&[], &memory, &mut |visits, bytes| {
-            ctx.charge_work(visits, bytes).map_err(io::Error::other)
-        }).map_err(HostAdmissionError::Persistence)?;
+        let watermarks = watermarks
+            .prepare_publish_batch(&[], &memory, &mut |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            })
+            .map_err(HostAdmissionError::Persistence)?;
         PreparedIntentWal {
-            append, frame, ledger, commit_tick: tick, watermarks, watermark_tick, consumed: None,
-        }.persist(fence, ctx).map_err(persist_error)
+            append,
+            frame,
+            ledger,
+            commit_tick: tick,
+            watermarks,
+            watermark_tick,
+            consumed: None,
+        }
+        .persist(fence, ctx)
+        .map_err(persist_error)
     }
 }
 
@@ -215,10 +233,13 @@ pub(super) fn persist_error(error: PersistIntentPrefixError) -> super::HostAdmis
     use super::HostAdmissionError;
     match error {
         PersistIntentPrefixError::WriterRecoveryRequired(_)
-        | PersistIntentPrefixError::RetentionRecoveryRequired(_) => HostAdmissionError::RecoveryRequired,
+        | PersistIntentPrefixError::RetentionRecoveryRequired(_) => {
+            HostAdmissionError::RecoveryRequired
+        }
         PersistIntentPrefixError::Rejected(error) => HostAdmissionError::Persistence(error),
-        PersistIntentPrefixError::RetentionPreflight(error) =>
-            HostAdmissionError::Persistence(io::Error::other(format!("{error:?}"))),
+        PersistIntentPrefixError::RetentionPreflight(error) => {
+            HostAdmissionError::Persistence(io::Error::other(format!("{error:?}")))
+        }
     }
 }
 

@@ -64,14 +64,22 @@ pub(super) fn project_gameplay<C: FnMut() -> bool>(
         }
         let memory = ctx.memory_budget().clone();
         let root_fee = memory.reserve(8192, MemoryClass::Ordinary)?;
-        ctx.charge_work(16, (2 * (manifest.world_id.len() + genesis.len()) + 1024) as u64)?;
+        ctx.charge_work(
+            16,
+            (2 * (manifest.world_id.len() + genesis.len()) + 1024) as u64,
+        )?;
         let mut roots = RootSetV1::empty(
             manifest.world_id.clone(),
-            blake3::derive_key("oasis7.stage-s1.gameplay-commitment.genesis.v1", genesis.as_bytes()),
+            blake3::derive_key(
+                "oasis7.stage-s1.gameplay-commitment.genesis.v1",
+                genesis.as_bytes(),
+            ),
         )?;
         roots.height = height;
         roots.simulation_tick = world.state().time;
-        let envelope = world.commitment_envelope_v2().map_err(|e| ControlPageError::State(e.to_string()))?;
+        let envelope = world
+            .commitment_envelope_v2()
+            .map_err(|e| ControlPageError::State(e.to_string()))?;
         let canonical = ctx.canonical_bytes(&envelope, MAX_COMMITMENT_BYTES)?;
         ctx.charge_work(16, (4 * canonical.len() + 1024) as u64)?;
         let mut value_io = ValueIoBudget {
@@ -80,7 +88,14 @@ pub(super) fn project_gameplay<C: FnMut() -> bool>(
             write_bytes_remaining: (MAX_COMMITMENT_BYTES + 128) as u64,
         };
         let mut input = canonical.as_slice();
-        let value = write_value(&mut input, canonical.len() as u64, sink, &memory, &mut value_io, || false)?;
+        let value = write_value(
+            &mut input,
+            canonical.len() as u64,
+            sink,
+            &memory,
+            &mut value_io,
+            || false,
+        )?;
         let id = value.digest()?;
         let _write_fee = memory.reserve(256 + GAMEPLAY_PROJECTION.len(), MemoryClass::Ordinary)?;
         let mut stopped = None;
@@ -124,4 +139,3 @@ pub(super) fn project_gameplay<C: FnMut() -> bool>(
         })
     })
 }
-

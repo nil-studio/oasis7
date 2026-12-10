@@ -1,0 +1,441 @@
+use super::*;
+use ed25519_dalek::SigningKey;
+use oasis7_agent_api::world_action::{MaterialLedgerId, ResourceKind};
+use oasis7_cas::{
+    LocalCasStore,
+    verified_retention::{BlobDescriptor, Recovery, RetentionCheckpoint},
+};
+use oasis7_distfs::incremental_page_store::PageCompression;
+use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use oasis7_proto::{
+    memory_budget::MemoryBudget,
+    orthogonal_intent::{SCOPE_GAMEPLAY, world_wire_id},
+    viewer::GameplayActionRequest,
+};
+use oasis7_runtime::stage_s1::host_contract::DelegationLimits;
+use oasis7_runtime::{Action, ChainResourceDerivationContext, DomainEvent, WorldEventBody};
+use oasis7_runtime_host::bootstrap::{
+    FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
+};
+use oasis7_world_state::control_page_cbor::CanonicalCborWorkV1;
+use std::{
+    collections::BTreeMap,
+    fs,
+    os::unix::process::ExitStatusExt,
+    path::PathBuf,
+    process::{Child, Command},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const CHILD: &str = "OASIS7_STAGE_S1_PAID_CRASH_CHILD";
+const DIRECTORY: &str = "OASIS7_STAGE_S1_PAID_CRASH_DIRECTORY";
+const WORLD: &str = "paid-smelter-crash-world";
+const PLAYER: &str = "paid-smelter-builder";
+const COMMIT: u64 = 2;
+
+struct CaseDirectory(PathBuf);
+
+impl Drop for CaseDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct KillOnDrop(Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit() {
+    if let Some(mode) = std::env::var_os(CHILD) {
+        let dir = PathBuf::from(std::env::var_os(DIRECTORY).unwrap());
+        run_child(&dir, mode == "commit");
+        return;
+    }
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = CaseDirectory(
+        std::env::temp_dir().join(format!("o7-paid-crash-{}-{unique}", std::process::id())),
+    );
+    fs::create_dir(&dir.0).unwrap();
+    let module = module_path!().split_once("::").unwrap().1;
+    let test = format!(
+        "{module}::sigkill_after_native_paid_commit_returns_exact_original_without_second_debit"
+    );
+    let child = |mode| {
+        KillOnDrop(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &test, "--nocapture"])
+                .env(CHILD, mode)
+                .env(DIRECTORY, &dir.0)
+                .spawn()
+                .unwrap(),
+        )
+    };
+
+    let mut first = child("commit");
+    let original_pid = first.0.id();
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !dir.0.join("durable").exists() {
+        assert!(
+            first.0.try_wait().unwrap().is_none(),
+            "commit subprocess ended before durability"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "commit subprocess did not reach durability"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        fs::read(dir.0.join("durable")).unwrap(),
+        original_pid.to_le_bytes()
+    );
+    assert!(!dir.0.join("ack").exists());
+    let durable_wal = wal_bytes(&dir.0);
+    assert!(!durable_wal.is_empty());
+    first.0.kill().unwrap();
+    assert_eq!(first.0.wait().unwrap().signal(), Some(9));
+    assert!(!dir.0.join("ack").exists());
+
+    let mut restarted = child("recover");
+    assert_ne!(restarted.0.id(), original_pid);
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let status = loop {
+        if let Some(status) = restarted.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "restart subprocess did not finish"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(status.success(), "recovery subprocess exited with {status}");
+    assert_eq!(
+        fs::read(dir.0.join("original-receipt")).unwrap(),
+        fs::read(dir.0.join("ack")).unwrap()
+    );
+    assert_eq!(
+        wal_bytes(&dir.0),
+        durable_wal,
+        "retry must not append another paid frame"
+    );
+}
+
+fn wal_bytes(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    fs::read_dir(dir.join("wal"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file())
+        .map(|path| (path.file_name().unwrap().into(), fs::read(&path).unwrap()))
+        .collect()
+}
+
+fn run_child(dir: &Path, commit: bool) {
+    let world = initial_world();
+    let manifest = world.chain_resource_manifest();
+    let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
+    let (certificate, request) = sign_original(world_id);
+    let memory = MemoryBudget::new(96 << 20, 24 << 20).unwrap();
+    let mut values = ValueIoBudget {
+        nodes_remaining: 1000,
+        read_bytes_remaining: 16 << 20,
+        write_bytes_remaining: 16 << 20,
+    };
+    let mut ctx = ControlPageContext::new(
+        &memory,
+        &mut values,
+        CanonicalCborWorkV1 {
+            visits_remaining: 4_000_000,
+            bytes_remaining: 64 << 20,
+            max_depth: 64,
+            max_map_keys: 64,
+            max_key_bytes: 512,
+        },
+        1000,
+        || false,
+    )
+    .unwrap();
+    let limits = StageS1OriginalLimits {
+        payload_bytes: 2 << 20,
+        metadata_bytes: 1 << 20,
+        event_bytes: 1 << 20,
+    };
+    let mut anchor_work = AnchorRecoveryWork {
+        metadata_ops: 1000,
+        frames: 32,
+        bytes: 16 << 20,
+    };
+    let page_dir = dir.join("pages");
+    let store = if commit {
+        IncrementalPageStore::create(&page_dir, memory.clone(), PageCompression::Raw)
+    } else {
+        IncrementalPageStore::open(
+            &page_dir,
+            memory.clone(),
+            PageCompression::Raw,
+            MemoryClass::Ordinary,
+        )
+    }
+    .unwrap();
+    let allowance = || PageIoBudget {
+        reads_remaining: 1000,
+        read_bytes_remaining: 16 << 20,
+        writes_remaining: 1000,
+        write_bytes_remaining: 16 << 20,
+    };
+    let pages = GameplayPages::new(Arc::new(store), allowance(), allowance()).unwrap();
+    let lock = LocalFlockSequencer::acquire(dir).unwrap();
+    let wal = dir.join("wal");
+    let cas = LocalCasStore::new(dir.join("cas"));
+    let request_path = dir.join("signed-intent");
+    let initial_electricity = world
+        .agent_resource_balance(BUILDER, ResourceKind::Electricity)
+        .unwrap();
+    let ledger = MaterialLedgerId::agent(BUILDER);
+    let initial_material = ["structural_frame", "heat_coil", "refractory_brick"]
+        .into_iter()
+        .map(|kind| (kind, world.ledger_material_balance(&ledger, kind)))
+        .collect();
+    if commit {
+        let mut host = PaidGameplayHost::create(&wal, &lock, world, pages, &mut ctx).unwrap();
+        let scope = VerifiedAssetScope::create_new(cas, &memory, world_id).unwrap();
+        host.register_session(&certificate.encode(), limits, &mut ctx)
+            .unwrap();
+        let wire = request.encode().unwrap();
+        fs::write(&request_path, &wire).unwrap();
+        let intent = verified(&request, &wire, &certificate);
+        let SubmittedGameplay::Durable(durable) = host
+            .submit_at_durable(intent, &scope, &mut anchor_work, limits, &mut ctx)
+            .unwrap()
+        else {
+            panic!("first request must have a newly durable original");
+        };
+        assert_eq!(durable.receipt.outcome_code, 0);
+        assert_eq!(durable.receipt.commit_tick.get(), COMMIT);
+        assert_paid_once(
+            durable.pending.world(),
+            &initial_material,
+            initial_electricity,
+            &request,
+        );
+        fs::write(
+            dir.join("original-receipt"),
+            ctx.canonical_bytes(&durable.receipt, 2048)
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap();
+        fs::write(dir.join("pid"), std::process::id().to_le_bytes()).unwrap();
+        fs::rename(dir.join("pid"), dir.join("durable")).unwrap();
+        loop {
+            std::hint::black_box(&durable);
+            thread::park();
+        }
+    } else {
+        let mut host = PaidGameplayHost::recover(
+            &wal,
+            &lock,
+            world,
+            pages,
+            &mut anchor_work,
+            limits,
+            &mut ctx,
+        )
+        .unwrap();
+        assert_eq!(host.owner.writer.last_tick(), COMMIT);
+        assert_paid_once(
+            host.world.as_deref().unwrap(),
+            &initial_material,
+            initial_electricity,
+            &request,
+        );
+        let digest = ctx.root_digest(&host.roots).unwrap();
+        let scope = VerifiedAssetScope::recover(
+            cas,
+            &memory,
+            world_id,
+            Some(Recovery {
+                checkpoint: RetentionCheckpoint {
+                    commit_tick: COMMIT,
+                    root_digest: digest,
+                },
+                references: std::iter::empty::<BlobDescriptor>(),
+            }),
+            COMMIT,
+        )
+        .unwrap();
+        let wire = fs::read(request_path).unwrap();
+        let original = IntentEnvelope::decode(&wire).unwrap();
+        let receipt = host
+            .submit(
+                verified(&original, &wire, &certificate),
+                &scope,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(
+            receipt.original_intent_digest,
+            *blake3::hash(&wire).as_bytes()
+        );
+        assert_eq!(host.owner.writer.last_tick(), COMMIT);
+        assert_eq!(host.owner.watermark_tick, COMMIT);
+        assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+        assert_paid_once(
+            host.world.as_deref().unwrap(),
+            &initial_material,
+            initial_electricity,
+            &original,
+        );
+        fs::write(
+            dir.join("ack"),
+            ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
+        )
+        .unwrap();
+    }
+}
+
+fn initial_world() -> Box<World> {
+    let (mut world, _) = bootstrap_formal_release_runtime_world().unwrap();
+    let master = SigningKey::from_bytes(&[72; 32]);
+    world.submit_action(Action::ClaimStarterOc {
+        agent_id: BUILDER.into(),
+        player_id: PLAYER.into(),
+        public_key: Some(hex::encode(master.verifying_key().to_bytes())),
+    });
+    world.step().unwrap();
+    world
+        .install_capability_agent_identity(BUILDER, PLAYER, 1)
+        .unwrap();
+    world
+        .bind_cognition_runtime(WORLD, "main", 0, None, "pending", 0)
+        .unwrap();
+    let genesis = hex::encode([7; 32]);
+    let snapshot = world.snapshot_with_chain_resource_context(
+        ChainResourceDerivationContext {
+            world_id: WORLD,
+            chain_id: "paid-smelter-chain",
+            genesis_ref: Some(&genesis),
+            created_at_height: 0,
+            manifest_height: 0,
+            commit_block_hash: None,
+            tick: world.state().time,
+        },
+        hex::encode([8; 32]),
+        hex::encode([9; 32]),
+    );
+    Box::new(oasis7_runtime_host::world::from_snapshot(snapshot, world.journal().clone()).unwrap())
+}
+
+fn sign_original(world_id: [u8; 16]) -> (SessionDelegationCert, IntentEnvelope) {
+    let master = SigningKey::from_bytes(&[72; 32]);
+    let session = SigningKey::from_bytes(&[90; 32]);
+    let mut certificate = SessionDelegationCert {
+        world_id,
+        actor_id: master.verifying_key().to_bytes(),
+        session_pubkey: session.verifying_key().to_bytes(),
+        session_epoch: 0,
+        issued_at_tick: 0,
+        expires_at_tick: 100,
+        allowed_scope_mask: SCOPE_GAMEPLAY,
+        max_quota_spend: 100,
+        master_signature: [0; 64],
+    };
+    certificate.sign(&master).unwrap();
+    let mut request = IntentEnvelope {
+        world_id,
+        actor_id: certificate.actor_id,
+        session_epoch: 0,
+        client_seq: 1,
+        max_tick_expiry: COMMIT,
+        action: GameplayActionRequest {
+            action_id: ACTION_BUILD_SMELTER_MK1.into(),
+            target_agent_id: BUILDER.into(),
+            actor_agent_id: None,
+            player_id: PLAYER.into(),
+            public_key: None,
+            auth: None,
+        },
+        blob_refs: BlobRefList::default(),
+        signature: [0; 64],
+    };
+    request.sign(&session).unwrap();
+    (certificate, request)
+}
+
+fn verified<'a>(
+    request: &IntentEnvelope,
+    wire: &'a [u8],
+    certificate: &SessionDelegationCert,
+) -> VerifiedIntent<'a> {
+    VerifiedIntent {
+        world_wire_id: request.world_id,
+        actor_pubkey: request.actor_id,
+        session_epoch: request.session_epoch,
+        client_seq: request.client_seq,
+        max_tick_expiry: request.max_tick_expiry,
+        signed_bytes: wire,
+        delegation: DelegationLimits {
+            session_pubkey: certificate.session_pubkey,
+            certificate_digest: *blake3::hash(&certificate.encode()).as_bytes(),
+            allowed_scope_mask: certificate.allowed_scope_mask,
+            max_quota_spend: certificate.max_quota_spend,
+        },
+    }
+}
+
+fn assert_paid_once(
+    world: &World,
+    initial_material: &BTreeMap<&str, i64>,
+    initial_electricity: i64,
+    request: &IntentEnvelope,
+) {
+    assert_eq!(world.state().pending_factory_builds.len(), 1);
+    let job = world
+        .state()
+        .pending_factory_builds
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(
+        world
+            .agent_resource_balance(BUILDER, ResourceKind::Electricity)
+            .unwrap(),
+        initial_electricity - 10
+    );
+    let ledger = MaterialLedgerId::agent(BUILDER);
+    let mut spend = 10;
+    for stack in &job.spec.build_cost {
+        let after = world.ledger_material_balance(&ledger, &stack.kind);
+        assert_eq!(after + stack.amount, initial_material[stack.kind.as_str()]);
+        spend += u64::try_from(stack.amount).unwrap();
+    }
+    let authority = world
+        .stage_s1_session_authority(request.world_id, request.actor_id, COMMIT)
+        .unwrap()
+        .unwrap();
+    assert_eq!(authority.cumulative_quota_spend, spend);
+    let starts = world
+        .journal()
+        .events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event.body,
+                WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { .. })
+            )
+        })
+        .count();
+    assert_eq!(starts, 1);
+}
