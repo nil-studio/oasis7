@@ -417,7 +417,7 @@ class WorkflowCorePart3(unittest.TestCase):
         )
         for name, job in maintenance_jobs:
             with self.subTest(job=name):
-                self.assertIn('image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:1d82d54d19cee31da469c4535f64376228a2b9b1a8ae91dc5fd64d5706fca441', job)
+                self.assertIn('image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:f5ac91b073678556ba8353a72caeb57c428c38464a7865d741a47d2aa00579a7', job)
                 self.assertIn('options: --user 1001:1001 --init', job)
                 self.assertIn('packages: read', job)
                 self.assertIn('sys.version_info[:2] == (3, 12)', job)

@@ -176,7 +176,7 @@ class AdmissionTests(unittest.TestCase):
             for override in ({'GITHUB_JOB': f'formal-{other}-build-trusted'},
                              {'INPUT_SHARED-KEY': f'ci-formal-{component}-deps-trusted-v1'},
                              {'INPUT_SHARED-KEY': admission.FAMILIES[f'formal-{other}-image'][0]},
-                             {'RUST_FORMAL_BUILD_IMAGE': image[:-1] + '0'},
+                             {'RUST_FORMAL_BUILD_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
                              {'INPUT_CACHE-PROVIDER': 'other'}, {'GITHUB_EVENT_NAME': 'push'},
                              {'GITHUB_WORKSPACE': str(self.root)}):
                 with self.subTest(component=component, override=override):
@@ -223,9 +223,9 @@ class AdmissionTests(unittest.TestCase):
             self.api,
         )['allowed'])
         images = {
-            'rust-image-components': 'ci-rust-build-components-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be',
-            'rust-image-net': 'ci-rust-wasm-build-a6e7dfa8d470523269307e814d3d7e23d7c7f70e8a36c996edbedfad7323780b',
-            'rust-image-support': 'ci-rust-package-runtime-b11500c84ee7dbbe0334361784b7fe56a28b3002d738b4347bfaf4a7153b183f',
+            'rust-image-components': 'ci-rust-build-components-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',
+            'rust-image-net': 'ci-rust-wasm-build-f82ed31030868c2df156d9a6b678e178bf5fd55e2ba4a103402695132413731d',
+            'rust-image-support': 'ci-rust-package-runtime-0ef40b72abb6374efbb3817fe9f4bf6b9a1603c87de17e7b614623f9fabdde19',
         }
         event = self.root / 'component-image-event.json'
         for family, namespace in images.items():
@@ -340,7 +340,7 @@ class AdmissionTests(unittest.TestCase):
 
     def test_component_image_writer_rejects_a_different_actual_checkout(self):
         family = 'rust-image-components'
-        namespace = 'ci-rust-build-components-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be'
+        namespace = 'ci-rust-build-components-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad'
         environment = self.environment | {'OASIS7_DEPENDENCY_CACHE_FAMILY': family,
             'INPUT_SHARED-KEY': namespace, 'GITHUB_JOB': 'rust-image-component-cache'}
         self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
@@ -435,7 +435,7 @@ class AdmissionTests(unittest.TestCase):
                             {'GITHUB_WORKFLOW_SHA': 'c' * 40}, {'GITHUB_SHA': 'c' * 40},
                             {'GITHUB_REPOSITORY': 'fork/oasis7'},
                             {'GITHUB_WORKFLOW_REF': 'nil-studio/oasis7/.github/workflows/other.yml@refs/heads/main'},
-                            {'ORDINARY_BUILD_IMAGE': image[:-1] + '0'}, {'ORDINARY_BUILD_IMAGE': ''},
+                            {'ORDINARY_BUILD_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')}, {'ORDINARY_BUILD_IMAGE': ''},
                             {'ORDINARY_BUILD_IMAGE': image.replace('/ci-rust-ordinary-builder@', '/ci-rust-build@')
                              if '/ci-rust-ordinary-builder@' in image else image.replace('/ci-rust-build@', '/ci-rust-ordinary-builder@')},
                             {'INPUT_SHARED-KEY': 'ci-shared-native-trusted-v4'},
@@ -542,7 +542,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertIn('release-packages-web-wasm-trusted-v3', admission.maintenance.DEPENDENCY_NAMESPACES)
         for override in (
                 {'RUST_RELEASE_WEB_IMAGE': image.replace('ci-rust-release-web@', 'ci-rust-viewer@')},
-                {'RUST_RELEASE_WEB_IMAGE': image[:-1] + '0'}, {'RUST_RELEASE_WEB_IMAGE': ''},
+                {'RUST_RELEASE_WEB_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')}, {'RUST_RELEASE_WEB_IMAGE': ''},
                 {'INPUT_SHARED-KEY': 'release-packages-web-wasm-trusted-v3'},
                 {'GITHUB_JOB': 'release_gate_web'}, {'GITHUB_REF': 'refs/pull/1/merge'},
                 {'GITHUB_WORKFLOW_SHA': '0' * 40}, {'INPUT_CACHE-PROVIDER': 'warpbuild'},
@@ -576,7 +576,7 @@ class AdmissionTests(unittest.TestCase):
         self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
         self.assertIn(namespace, admission.maintenance.DEPENDENCY_NAMESPACES)
         for override in ({'GITHUB_JOB': 'native'}, {'GITHUB_REF': 'refs/heads/candidate'},
-                         {'RUST_ECS_NATIVE_IMAGE': image[:-1] + '0'}, {'RUST_ECS_NATIVE_IMAGE': ''},
+                         {'RUST_ECS_NATIVE_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')}, {'RUST_ECS_NATIVE_IMAGE': ''},
                          {'INPUT_SHARED-KEY': 'oasis7-ecs-native-linux-ecs-v2'}, {'INPUT_CACHE-PROVIDER': 'buildjet'}):
             with self.subTest(override=override):
                 self.api.list_caches.reset_mock()
@@ -749,7 +749,7 @@ class AdmissionTests(unittest.TestCase):
             }
             self.assertIn(namespace, admission.maintenance.DEPENDENCY_NAMESPACES)
             self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
-            for override in ({'RUST_PACKAGE_NATIVE_IMAGE': image[:-1] + '0'},
+            for override in ({'RUST_PACKAGE_NATIVE_IMAGE': image[:-1] + ('1' if image.endswith('0') else '0')},
                              {'INPUT_SHARED-KEY': 'oasis7-package-native-Linux-native-packaging-trusted-v2'},
                              {'INPUT_CACHE-PROVIDER': 'buildjet'},
                              {'OASIS7_DEPENDENCY_CACHE_SOURCE_SHA': 'b' * 40},
@@ -1093,7 +1093,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_ordinary['_reusable-rust-ordinary-builds.yml'] = drifted_ordinary[
             '_reusable-rust-ordinary-builds.yml'
         ].replace(
-            'ci-ordinary-image-d0654390e7ca8f91c131590ea831b9ea4f2984df43862c2ba7346c8aa3c92e92',
+            'ci-ordinary-image-676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0',
             'ci-ordinary-image-' + 'f' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'ordinary-image' shared-key"):
@@ -1104,7 +1104,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         drifted_formal['_reusable-rust-formal-debug-builds.yml'] = drifted_formal[
             '_reusable-rust-formal-debug-builds.yml'
         ].replace(
-            'ci-formal-debug-deps-image-27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be',
+            'ci-formal-debug-deps-image-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',
             'ci-formal-debug-deps-image-' + 'd' * 64,
         )
         with self.assertRaisesRegex(AssertionError, "writer 'formal-debug-image' shared-key"):
