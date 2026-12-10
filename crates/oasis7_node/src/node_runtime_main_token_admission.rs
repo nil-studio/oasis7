@@ -673,12 +673,9 @@ mod tests {
         let pointer = first.payload_cbor.as_ptr();
         let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len() * 2).unwrap();
         assert!(queue.try_push(first).is_ok());
-        let exact = crate::NodeConsensusAction::from_payload(
-            8,
-            config.player_id.clone(),
-            bytes.clone(),
-        )
-        .unwrap();
+        let exact =
+            crate::NodeConsensusAction::from_payload(8, config.player_id.clone(), bytes.clone())
+                .unwrap();
         let required = std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>()
             + exact.payload_cbor.capacity()
             + exact.submitter_player_id.capacity()
@@ -696,7 +693,10 @@ mod tests {
         let mut borrowed = queue.originals();
         assert_eq!(borrowed.len(), 1);
         assert_eq!(borrowed.clone().next().unwrap().action_id, 7);
-        assert_eq!(borrowed.clone().next().unwrap().payload_cbor.as_ptr(), pointer);
+        assert_eq!(
+            borrowed.clone().next().unwrap().payload_cbor.as_ptr(),
+            pointer
+        );
         assert_eq!(borrowed.next().unwrap().payload_cbor.as_ptr(), pointer);
         drop(short);
         drop(queue);
