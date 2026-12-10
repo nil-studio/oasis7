@@ -11,6 +11,13 @@ fn phase_transport_credit_keeps_exact_scope_and_financial_exclusivity_until_drop
     let publication = scope.begin_publication(0).unwrap();
     let mut phase = publication.ordinary_phase().unwrap();
     let original = phase.workspace.bytes();
+    let foreign = VerifiedAssetScope::create_new(f.store.clone(), &f.budget, [3; 16]).unwrap();
+    assert_eq!(
+        phase.transport_credit_from(&foreign, 1024).unwrap_err(),
+        PhaseCreditError::InvalidScope,
+    );
+    assert_eq!(phase.workspace.bytes(), original);
+    drop(foreign);
     assert_eq!(
         phase.transport_credit(usize::MAX).unwrap_err(),
         PhaseCreditError::Capacity {
@@ -19,7 +26,7 @@ fn phase_transport_credit_keeps_exact_scope_and_financial_exclusivity_until_drop
         }
     );
     assert_eq!(phase.workspace.bytes(), original);
-    let credit = phase.transport_credit(1024).unwrap();
+    let credit = phase.transport_credit_from(&scope, 1024).unwrap();
     assert_eq!(credit.bytes(), 1024);
     assert!(credit.uses_budget(&f.budget));
     assert_eq!(phase.workspace.bytes(), original - 1024);
