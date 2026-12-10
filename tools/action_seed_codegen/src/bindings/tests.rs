@@ -989,10 +989,11 @@ fn concrete_identity_resolves_actual_legacy_service_alias_arguments() {
         .unwrap();
     let graph = Graph::load(root).unwrap();
     let scope = "oasis7_client_api::legacy_world_service";
-    let resolved = graph
-        .concrete_identity(scope, &syn::parse_quote!(WorldServicePayloadV1))
+    let session = graph.concrete_session();
+    let resolved = session
+        .resolve(scope, &syn::parse_quote!(WorldServicePayloadV1))
         .unwrap();
-    let ConcreteType::Definition(id, args) = resolved else {
+    let ConcreteType::Definition(id, args) = &resolved else {
         panic!("legacy payload must resolve to the concrete definition");
     };
     assert_eq!(id.name, "WorldServicePayloadV1");
@@ -1011,4 +1012,51 @@ fn concrete_identity_resolves_actual_legacy_service_alias_arguments() {
     };
     assert_eq!(operation.name, "SchedulerOperationV1");
     assert_eq!(args.len(), 7);
+
+    use concrete_identity::ConcreteFields;
+    let ConcreteFields::Enum(payloads) = session.fields(&resolved).unwrap() else {
+        panic!("service payload must be an enum");
+    };
+    assert_eq!(payloads.len(), 13);
+    let scheduler = payloads
+        .iter()
+        .find(|variant| variant.name == "Scheduler")
+        .unwrap();
+    let ConcreteType::Definition(signed, signed_args) = &scheduler.fields[0].ty else {
+        panic!("scheduler must use a concrete signed request");
+    };
+    assert_eq!(signed.name, "SignedReadRequest");
+    assert_eq!(signed_args.len(), 1);
+    let ConcreteFields::Struct(intent_fields) = session.fields(&signed_args[0]).unwrap() else {
+        panic!("scheduler intent must be a struct");
+    };
+    let operation = &intent_fields
+        .iter()
+        .find(|field| field.name.as_deref() == Some("operation"))
+        .unwrap()
+        .ty;
+    let ConcreteFields::Enum(operations) = session.fields(operation).unwrap() else {
+        panic!("scheduler operations must be an enum");
+    };
+    assert_eq!(operations.len(), 12);
+    let resume = operations
+        .iter()
+        .find(|variant| variant.name == "ResumeWake")
+        .unwrap();
+    let resume_arg = resume
+        .fields
+        .iter()
+        .find(|field| field.name.as_deref() == Some("resume"))
+        .unwrap();
+    let ConcreteType::Definition(id, _) = &resume_arg.ty else {
+        panic!("resume request must resolve to its concrete declaration");
+    };
+    assert_eq!(id.name, "CognitionContinuationResumeRequestV1");
+    let native = session
+        .resolve(
+            "oasis7_client_api::world_service_wire",
+            &syn::parse_quote!(WorldServicePayloadV1),
+        )
+        .unwrap();
+    assert_ne!(native, resolved);
 }

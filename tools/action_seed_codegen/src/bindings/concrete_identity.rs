@@ -9,6 +9,117 @@ pub(super) enum ConcreteType {
     JsonValue,
 }
 
+// Retain a single isolated lookup session for the root and its fields.
+pub(super) struct ConcreteSession {
+    graph: Graph,
+}
+
+#[derive(Debug)]
+pub(super) struct ConcreteField {
+    pub(super) name: Option<String>,
+    pub(super) ty: ConcreteType,
+}
+
+#[derive(Debug)]
+pub(super) struct ConcreteVariant {
+    pub(super) name: String,
+    pub(super) fields: Vec<ConcreteField>,
+}
+
+#[derive(Debug)]
+pub(super) enum ConcreteFields {
+    Struct(Vec<ConcreteField>),
+    Enum(Vec<ConcreteVariant>),
+}
+
+impl ConcreteSession {
+    pub(super) fn resolve(&self, scope: &str, ty: &Type) -> Result<ConcreteType, String> {
+        self.graph
+            .concrete_type(scope, ty, &BTreeMap::new(), &RefCell::new(BTreeSet::new()))
+    }
+
+    // Project one actual declaration with its ordered instance arguments.
+    // This is an AST projection, not a serde grammar or recursive decoder.
+    pub(super) fn fields(&self, ty: &ConcreteType) -> Result<ConcreteFields, String> {
+        let ConcreteType::Definition(id, args) = ty else {
+            return Err("concrete fields require a declared type".into());
+        };
+        let scope = module_key(&id.package, &id.module);
+        let module = self
+            .graph
+            .modules
+            .get(&scope)
+            .ok_or("missing concrete module")?;
+        let mut declarations = module.items.iter().filter(|item| {
+            !inactive(item)
+                && (matches!(item, Item::Struct(item) if item.ident == id.name)
+                    || matches!(item, Item::Enum(item) if item.ident == id.name))
+        });
+        let declaration = declarations.next().ok_or("missing concrete declaration")?;
+        if declarations.next().is_some() {
+            return Err("ambiguous concrete declaration".into());
+        }
+        let generics = match declaration {
+            Item::Struct(item) => &item.generics,
+            Item::Enum(item) => &item.generics,
+            _ => return Err("unsupported concrete declaration".into()),
+        };
+        if generics.params.len() != args.len() {
+            return Err("concrete declaration arity mismatch".into());
+        }
+        let mut parameters = BTreeMap::new();
+        for (param, arg) in generics.params.iter().zip(args) {
+            let syn::GenericParam::Type(param) = param else {
+                return Err("unsupported concrete parameter".into());
+            };
+            parameters.insert(param.ident.to_string(), arg.clone());
+        }
+        let project = |fields: &Fields| -> Result<Vec<ConcreteField>, String> {
+            fields
+                .iter()
+                .map(|field| {
+                    if field.attrs.iter().any(|attr| {
+                        attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr")
+                    }) {
+                        return Err("conditional concrete field".into());
+                    }
+                    Ok(ConcreteField {
+                        name: field.ident.as_ref().map(ToString::to_string),
+                        ty: self.graph.concrete_type(
+                            &scope,
+                            &field.ty,
+                            &parameters,
+                            &RefCell::new(BTreeSet::new()),
+                        )?,
+                    })
+                })
+                .collect()
+        };
+        match declaration {
+            Item::Struct(item) => Ok(ConcreteFields::Struct(project(&item.fields)?)),
+            Item::Enum(item) => {
+                let variants = item
+                    .variants
+                    .iter()
+                    .map(|variant| {
+                        if variant.attrs.iter().any(|attr| {
+                            attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr")
+                        }) {
+                            return Err("conditional concrete variant".into());
+                        }
+                        Ok(ConcreteVariant {
+                            name: variant.ident.to_string(),
+                            fields: project(&variant.fields)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(ConcreteFields::Enum(variants))
+            }
+            _ => Err("unsupported concrete declaration".into()),
+        }
+    }
+}
+
 impl Graph {
     pub(super) fn definition_target(
         &self,
@@ -51,6 +162,10 @@ impl Graph {
     // Keep the existing head-only cache and binding digest untouched.
     // This candidate owns its lookup/cache state for the entire resolution.
     pub(super) fn concrete_identity(&self, scope: &str, ty: &Type) -> Result<ConcreteType, String> {
+        self.concrete_session().resolve(scope, ty)
+    }
+
+    pub(super) fn concrete_session(&self) -> ConcreteSession {
         let mut graph = self.clone();
         graph.preserve_aliases = true;
         graph.lookup_hit_cache.get_mut().clear();
@@ -60,7 +175,7 @@ impl Graph {
         graph.lookup_dep_frames.get_mut().clear();
         graph.min_cycle_depth.set(usize::MAX);
         graph.lookup_cycle_hits.set(0);
-        graph.concrete_type(scope, ty, &BTreeMap::new(), &RefCell::new(BTreeSet::new()))
+        ConcreteSession { graph }
     }
 
     fn concrete_type(
