@@ -419,3 +419,296 @@ fn repeated_or_untrusted_original_never_appends_the_prepared_prefix() {
         );
     }
 }
+
+#[cfg(unix)]
+mod intent_session_recheck {
+    use super::super::super::build_factory::tests::with_live_owner_frame;
+    use super::*;
+    use crate::stage_s1::{
+        anchored_writer::{AnchoredWriter, WalFence, WalScope},
+        command_wal::WalFrame,
+        host_contract::DelegationLimits,
+        sequencer::LocalFlockSequencer,
+    };
+    use crate::world::paged_actions::tests::{Pages, bootstrap_with_roots, pages, quota, work};
+    use oasis7_formal_protocol::{
+        incremental_execution::RootSetV1, incremental_value::ValueTreeError,
+    };
+    use oasis7_proto::{
+        memory_budget::MemoryBudget, orthogonal_intent::IntentEnvelope,
+        viewer::GameplayActionRequest,
+    };
+    use oasis7_world_state::control_page_cbor::ControlPageError;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn with_unchanged_live_owner<C: FnMut() -> bool>(
+        world: &World,
+        cancelled: C,
+        run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget),
+    ) {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let mut roots =
+            RootSetV1::empty(world.chain_resource_manifest.world_id.clone(), [9; 32]).unwrap();
+        roots.simulation_tick = world.state.time;
+        let owner = bootstrap_with_roots(world.clone(), &pages, &roots);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let owner = owner
+            .bootstrap_effects(&mut pages.clone(), &mut ctx)
+            .ok()
+            .unwrap();
+        let before = owner.roots().clone();
+        let (owner, ()) = with_live_owner_frame(owner, cancelled, run);
+        let live = &owner.state().world;
+        assert_eq!(owner.roots(), &before);
+        assert_eq!(live.journal, world.journal);
+        assert_eq!(
+            live.capability_revocation_state.session_delegations,
+            world.capability_revocation_state.session_delegations
+        );
+    }
+
+    fn with_writer(
+        world: &World,
+        accepted_parent_original: Option<&[u8]>,
+        run: impl FnOnce(&QualifiedIntentAppend<'_>),
+    ) {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "o7-s1-intent-session-recheck-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let lock = LocalFlockSequencer::acquire(&directory).unwrap();
+        let fence = || WalFence::Local(&lock);
+        let manifest = &world.chain_resource_manifest;
+        let scope =
+            WalScope::new(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap()).unwrap();
+        let mut writer =
+            AnchoredWriter::create_genesis(&directory.join("wal"), scope, [2; 32], fence())
+                .unwrap();
+        let tick = u64::from(accepted_parent_original.is_some());
+        if let Some(original) = accepted_parent_original {
+            // This physical fixture supplies the real writer's tick, not
+            // semantic provenance for the separately prepared native owner.
+            writer
+                .commit(
+                    &WalFrame {
+                        epoch: 1,
+                        tick: 1,
+                        payload: original.to_vec(),
+                    },
+                    *blake3::hash(original).as_bytes(),
+                    fence(),
+                )
+                .unwrap();
+        }
+        {
+            let append = writer
+                .qualify_intent_append(fence(), |_, _| Ok(()))
+                .unwrap();
+            assert_eq!(append.tip().tick(), tick);
+            run(&append);
+        }
+        assert_eq!(writer.last_tick(), tick);
+        drop(writer);
+        drop(lock);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    fn signed_intent(cert: &SessionDelegationCert, seed: u8) -> Vec<u8> {
+        let mut original = IntentEnvelope {
+            world_id: cert.world_id,
+            actor_id: cert.actor_id,
+            session_epoch: cert.session_epoch,
+            client_seq: 1,
+            max_tick_expiry: 8,
+            action: GameplayActionRequest {
+                action_id: "build_factory_smelter_mk1".into(),
+                target_agent_id: "builder".into(),
+                actor_agent_id: None,
+                player_id: "session-owner".into(),
+                public_key: None,
+                auth: None,
+            },
+            blob_refs: BlobRefList::default(),
+            signature: [0; 64],
+        };
+        original.sign(&SigningKey::from_bytes(&[seed; 32])).unwrap();
+        original.encode().unwrap()
+    }
+
+    fn verified_input<'wire>(
+        cert: &SessionDelegationCert,
+        signed_bytes: &'wire [u8],
+    ) -> VerifiedIntent<'wire> {
+        VerifiedIntent {
+            world_wire_id: cert.world_id,
+            actor_pubkey: cert.actor_id,
+            session_epoch: cert.session_epoch,
+            client_seq: 1,
+            max_tick_expiry: 8,
+            signed_bytes,
+            delegation: DelegationLimits {
+                session_pubkey: cert.session_pubkey,
+                certificate_digest: *blake3::hash(&cert.encode()).as_bytes(),
+                allowed_scope_mask: cert.allowed_scope_mask,
+                max_quota_spend: cert.max_quota_spend,
+            },
+        }
+    }
+
+    fn assert_aborted<C: FnMut() -> bool>(frame: &TickFrame<'_, '_, '_, '_, Pages, Pages, C>) {
+        frame.control.with_io(|tx, _, _, ctx| {
+            assert!(ctx.is_poisoned());
+            assert!(matches!(
+                tx.is_staged_branch_v1(),
+                Err(oasis7_formal_protocol::incremental_execution::ExecutionError::Aborted)
+            ));
+        });
+    }
+
+    fn assert_denied(result: Result<(), PagedActionError>) {
+        let Err(PagedActionError::Effects(failure)) = result else {
+            panic!("the current authority must refuse the intent: {result:?}");
+        };
+        assert!(matches!(
+            failure.world_error(),
+            Some(WorldError::CapabilityAuthorizationDenied { reason })
+                if reason == "current session signature/authority"
+        ));
+    }
+
+    #[test]
+    fn next_writer_tick_rechecks_real_staged_authority_and_fails_closed() {
+        let world = base();
+        let cert = certificate(&world, 72, 0);
+        let register = cert.encode();
+        let revoked = revoke(&cert);
+        let good = signed_intent(&cert, 90);
+        let wrong = signed_intent(&cert, 91);
+        with_writer(&world, None, |writer| {
+            let last = Cell::new(0);
+            for (name, signed) in [
+                ("accepted", &good),
+                ("wrong signature", &wrong),
+                ("revoked", &good),
+                ("late cancel", &good),
+            ] {
+                let polls = Cell::new(None);
+                with_unchanged_live_owner(
+                    &world,
+                    || {
+                        let Some(n) = polls.get() else {
+                            return false;
+                        };
+                        polls.set(Some(n + 1));
+                        name == "late cancel" && n + 1 == last.get()
+                    },
+                    |frame, memory| {
+                        let originals = [
+                            SessionAuthorityOriginal::Register(&register),
+                            SessionAuthorityOriginal::Revoke(&revoked),
+                        ];
+                        let originals = &originals[..1 + usize::from(name == "revoked")];
+                        frame
+                            .contribute_stage_s1_authority_prefix(1, originals, LIMIT)
+                            .unwrap();
+                        let retained = memory.used();
+                        polls.set(Some(0));
+                        let result = frame.recheck_stage_s1_intent_session(
+                            writer,
+                            &verified_input(&cert, signed),
+                        );
+                        let count = polls.replace(None).unwrap();
+                        match name {
+                            "accepted" => {
+                                result.unwrap();
+                                assert!(count > 1);
+                                // Stop on precisely the final poll of this real successful input.
+                                last.set(count);
+                                frame
+                                    .with_stage_s1_session_authority(1, cert.actor_id, |row| {
+                                        assert_eq!(row.unwrap().cumulative_quota_spend, 0);
+                                        Ok(())
+                                    })
+                                    .unwrap();
+                            }
+                            "late cancel" => {
+                                assert_eq!(count, last.get());
+                                assert!(matches!(
+                                    result,
+                                    Err(PagedActionError::Page(ControlPageError::Value(
+                                        ValueTreeError::Cancelled
+                                    )))
+                                ));
+                                assert_aborted(frame);
+                            }
+                            _ => {
+                                assert_denied(result);
+                                assert_aborted(frame);
+                            }
+                        }
+                        assert_eq!(memory.used(), retained, "{name}");
+                        assert_eq!(
+                            frame
+                                .commands
+                                .stage
+                                .as_ref()
+                                .unwrap()
+                                .stage_s1_authority_event_cursor()
+                                .2,
+                            originals.len()
+                        );
+                    },
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn next_writer_tick_denies_a_session_valid_only_at_the_accepted_parent() {
+        let mut world = base();
+        let mut cert = certificate(&world, 72, 0);
+        cert.expires_at_tick = 1;
+        cert.sign(&SigningKey::from_bytes(&[72; 32])).unwrap();
+        let register = cert.encode();
+        world
+            .append_capability_authorization_event_batch(vec![
+                CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                    certificate_bytes: register.clone(),
+                    host_tick: 1,
+                },
+            ])
+            .unwrap();
+        let signed = signed_intent(&cert, 90);
+        let intent = verified_input(&cert, &signed);
+        with_writer(&world, Some(&register), |writer| {
+            let authority = world
+                .stage_s1_session_authority(cert.world_id, cert.actor_id, writer.tip().tick())
+                .unwrap()
+                .unwrap();
+            assert!(authority.active);
+            with_unchanged_live_owner(
+                &world,
+                || false,
+                |frame, _| {
+                    frame
+                        .contribute(|ctx| {
+                            assert!(
+                                verify_current_intent(cert.world_id, &intent, authority, ctx)
+                                    .is_ok()
+                            );
+                            Ok(())
+                        })
+                        .unwrap();
+                    assert_denied(frame.recheck_stage_s1_intent_session(writer, &intent));
+                    assert!(frame.stage_s1_prepared_authority().is_none());
+                    assert!(frame.commands.stage.is_none());
+                },
+            );
+        });
+    }
+}

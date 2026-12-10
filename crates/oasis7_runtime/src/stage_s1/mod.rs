@@ -6,6 +6,8 @@ pub mod archived_checkpoint_namespace;
 // dark: #8601
 pub mod archived_originals;
 pub mod host_contract;
+// dark: #8600
+pub mod intent_wire;
 // dark: #8601
 pub mod prepared_original;
 pub mod seam;
