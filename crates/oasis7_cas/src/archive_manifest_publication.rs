@@ -98,8 +98,15 @@ impl LocalCasStore {
         }
         let (root_width, root_depth) = path_bound(self.root(), 0)?;
         (budget.charge_work)(1 + root_depth, root_width + scope.len() as u64)?;
-        self.check_archive_store(scope)?;
         let _scratch = archive_memory(budget.memory, PIN_AND_PATH_SCRATCH_BYTES)?;
+        #[cfg(windows)]
+        {
+            // The native validator rejects unsupported drive prefixes and
+            // device components before probing any ancestor metadata.
+            (budget.charge_work)(1 + 2 * root_depth, root_width * (1 + 2 * root_depth))?;
+            crate::windows_local::validate_path(self.root())?;
+        }
+        self.check_archive_store(scope)?;
         let _wire = archive_memory(budget.memory, wire_len(count)?)?;
         manifest.validate_continuity_with_work(budget.charge_work)?;
         let bytes = manifest.encode_with_work(true, budget.charge_work)?;
