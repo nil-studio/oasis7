@@ -87,6 +87,13 @@ impl StateDataWorkspaceV1 {
     pub fn uses_budget(&self, memory: &MemoryBudget) -> bool {
         self.memory.same_pool(memory)
     }
+    pub(super) fn scan_empty_table(
+        &self,
+        memory: &MemoryBudget,
+        class: MemoryClass,
+    ) -> Option<&[String]> {
+        (self.uses_budget(memory) && self.class == class).then_some(&self.empty)
+    }
     fn source(&self, reader: &impl MerkleNodeReader) -> Result<(), ExecutionError> {
         if reader.allocation_class() != Some(self.class)
             || reader
