@@ -4,11 +4,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 
 PROBE = Path(__file__).resolve().parents[1] / 'package-local-server-process-probe.py'
+REPO = PROBE.parents[1]
 FIXTURE = r'''
 import json
 import os
@@ -57,14 +60,19 @@ finally:
 '''
 
 
-def run_cases(bundle):
+def install_fixtures(bundle):
     bin_dir = bundle / 'bin'
-    bin_dir.mkdir()
+    bin_dir.mkdir(parents=True)
     for name in ['oasis7_local_server', 'oasis7_chain_runtime']:
         p = bin_dir / name
         p.write_text('#!' + sys.executable + '\n' + FIXTURE)
         p.chmod(0o755)
-    digest = hashlib.sha256((bin_dir / 'oasis7_local_server').read_bytes()).hexdigest()
+    return hashlib.sha256((bin_dir / 'oasis7_local_server').read_bytes()).hexdigest()
+
+
+def run_cases(bundle):
+    digest = install_fixtures(bundle)
+    bin_dir = bundle / 'bin'
     command = [sys.executable, str(PROBE), '--bundle-dir', str(bundle),
                '--local-server-sha256', digest, '--chain-runtime-sha256', digest]
 
@@ -96,7 +104,159 @@ def run_cases(bundle):
     assert result.returncode == 1 and 'missing regular executable: oasis7_local_server' in result.stderr, result
 
 
+def workflow_probe():
+    yaml = (REPO / '.github/workflows/testnet-packages.yml').read_text()
+    assert yaml.split('      probe_linux_deb:\n', 1)[1].split('\npermissions:', 1)[0].endswith(
+        '        type: boolean\n        default: false\n'
+    )
+    markers = [
+        'Admit opt-in Linux installer lifecycle evidence',
+        'Require complete CI for the exact package source',
+        'Package native installer',
+        'Verify isolated local-server lifecycle from the Linux .deb',
+        'Generate checksums',
+        'Verify staged installer upload inventory',
+        'Upload testnet package artifacts',
+    ]
+    positions = [yaml.index('      - name: ' + name + '\n') for name in markers]
+    assert positions == sorted(positions)
+    admission = yaml[positions[0]:positions[1]]
+    assert 'git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_WORKFLOW_SHA"' in admission
+    assert '"$GITHUB_REF" != refs/heads/main' in admission
+    assert 'git show "$GITHUB_WORKFLOW_SHA:$checker" | sha256sum' in admission
+    assert '[[ "$trusted" == "$selected" ]]' in admission
+    step = yaml[positions[3]:positions[4]].split('\n      - name:', 1)[0]
+    assert "if: inputs.probe_linux_deb && matrix.platform == 'linux-x64'" in step
+    assert "CHECKER_SHA256: ${{ needs.plan.outputs.probeCheckerSha256 }}" in step
+    for start, end in list(zip(positions[4:], positions[5:])) + [(positions[-1], len(yaml))]:
+        assert 'linux-x64-local-server-probe.json' in yaml[start:end]
+    return textwrap.dedent(step.split('        run: |\n', 1)[1])
+
+
+def run_deb_cases(temporary, step):
+    assets = temporary / 'output/testnet-packages/assets'
+    assets.mkdir(parents=True)
+    native = temporary / 'output/native-stage/native-build.json'
+    native.parent.mkdir()
+    assembly = assets / 'linux-x64-bundle-manifest.json'
+    assembly.write_text('{"fixture":true}\n')
+    deb = assets / 'oasis7-linux-x64.deb'
+    source = 'a' * 40
+    workflow_sha = 'b' * 40
+    source_plan = assets / 'linux-x64-SOURCEPLAN.json'
+    info = assets / 'linux-x64-BUILDINFO'
+    plan = {'checkoutSha': source, 'workflowSha': workflow_sha, 'eventSha': workflow_sha,
+            'repository': 'nil-studio/oasis7', 'resolvedRef': source}
+    source_plan.write_text(json.dumps(plan))
+    fields = {'workflow': 'Testnet Packages', 'repository': plan['repository'], 'commit': source,
+              'run_id': '123', 'run_number': '7', 'requested_ref': source,
+              'build_profile': 'packaging', 'package_scope': 'linux_only', 'platform': 'linux-x64',
+              'target_triple': 'native', 'runner_os': 'Linux',
+              'package_version': '0.0.0+testnet.7.' + source[:12],
+              'web_delivery_mode': 'canonical-only', 'published': 'false'}
+    info_text = ''.join(f'{key}={value}\n' for key, value in fields.items())
+    info.write_text(info_text)
+    checker = temporary / 'scripts' / PROBE.name
+    checker.parent.mkdir()
+    checker.write_bytes(PROBE.read_bytes())
+    trusted_checker = hashlib.sha256(PROBE.read_bytes()).hexdigest()
+
+    def build(embedded_info):
+        pkg = temporary / 'deb'
+        control = pkg / 'DEBIAN/control'
+        control.parent.mkdir(parents=True)
+        control.write_text('Package: oasis7-test-fixture\nVersion: 0.0.1\nArchitecture: all\n'
+                           'Maintainer: Tests <tests@example.invalid>\nDescription: Synthetic test\n')
+        bundle = pkg / 'opt/oasis7'
+        digest = install_fixtures(bundle)
+        shutil.copyfile(assembly, bundle / '.oasis7-bundle-manifest.json')
+        if embedded_info is not None:
+            (bundle / 'BUILDINFO').write_text(embedded_info)
+        subprocess.run(['dpkg-deb', '--build', '--root-owner-group', pkg, deb],
+                       check=True, capture_output=True, timeout=20)
+        # The only executable fixture is inside the .deb; no staged-bundle test can pass.
+        shutil.rmtree(pkg)
+        return digest
+
+    digest = build(info_text)
+    stage = {'schema': 1, 'source': source, 'profile': 'packaging', 'target': 'native',
+             'platform': 'linux-x64', 'files': {f'bin/{p}': {'sha256': digest} for p in (
+                 'oasis7_local_server', 'oasis7_chain_runtime')}}
+    receipt_path = assets / 'linux-x64-local-server-probe.json'
+    runner_tmp = temporary / 'runner'
+    runner_tmp.mkdir()
+
+    def run(checker_digest=trusted_checker):
+        native.write_text(json.dumps(stage))
+        return subprocess.run(['bash', '-e', '-c', step], cwd=REPO, capture_output=True,
+                              text=True, check=False, timeout=30, env={
+                                  **os.environ, 'GITHUB_WORKSPACE': str(temporary),
+                                  'RUNNER_TEMP': str(runner_tmp), 'SOURCE_SHA': source,
+                                  'CHECKER_SHA256': checker_digest, 'PACKAGE_VERSION': fields['package_version'],
+                                  'GITHUB_WORKFLOW_SHA': workflow_sha, 'GITHUB_SHA': workflow_sha,
+                                  'GITHUB_REPOSITORY': plan['repository'], 'GITHUB_RUN_NUMBER': '7',
+                                  'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2',
+                              })
+
+    def reject(message, checker_digest=trusted_checker):
+        rejected = run(checker_digest)
+        assert rejected.returncode != 0 and message in rejected.stderr, rejected
+        assert not receipt_path.exists() and not list(runner_tmp.iterdir())
+        return rejected
+
+    passed = run()
+    assert passed.returncode == 0, passed.stderr
+    receipt = json.loads(receipt_path.read_text())
+    assert receipt['source'] == source and receipt['run_attempt'] == '2'
+    assert receipt['workflow_sha'] == workflow_sha and receipt['checker_sha256'] == trusted_checker
+    assert receipt['package_sha256'] == hashlib.sha256(deb.read_bytes()).hexdigest()
+    assert receipt['assembly_manifest_sha256'] == hashlib.sha256(assembly.read_bytes()).hexdigest()
+    assert receipt['native_build_manifest_sha256'] == hashlib.sha256(native.read_bytes()).hexdigest()
+    assert receipt['outer_source_plan_sha256'] == hashlib.sha256(source_plan.read_bytes()).hexdigest()
+    assert receipt['buildinfo_sha256'] == hashlib.sha256(info.read_bytes()).hexdigest()
+    assert receipt['probe']['duplicate_writer_exit'] == 75
+    assert receipt['probe']['reopened_same_world_and_service'] is True
+    receipt_path.unlink()
+    stage['source'] = 'b' * 40
+    reject('native stage identity')
+    stage['source'] = source
+    assembly.write_text('{"fixture":false}\n')
+    reject('does not match official assembly')
+    assembly.write_text('{"fixture":true}\n')
+    stage['files']['bin/oasis7_local_server']['sha256'] = '0' * 64
+    reject('SHA-256 mismatch: oasis7_local_server')
+    stage['files']['bin/oasis7_local_server']['sha256'] = digest
+    build(info_text.replace('commit=' + source, 'commit=' + workflow_sha))
+    reject('embedded BUILDINFO does not match')
+    build(None)
+    reject('missing, empty or linked probe input: BUILDINFO')
+    build(info_text)
+    info.write_text(info_text.replace('published=false', 'published=true'))
+    reject('outer BUILDINFO does not match')
+    info.write_text(info_text)
+    source_plan.write_text(json.dumps({**plan, 'checkoutSha': workflow_sha}))
+    reject('outer SOURCEPLAN does not match')
+    source_plan.unlink()
+    reject('missing, empty or linked probe input: linux-x64-SOURCEPLAN.json')
+    source_plan.write_text(json.dumps(plan))
+    checker.write_text('raise SystemExit("mismatched checker executed")\n')
+    rejected = reject('checker bytes do not match trusted workflow policy')
+    assert 'mismatched checker executed' not in rejected.stderr
+    # Even an exit-zero checker supplied by the synthetic trusted policy must give typed evidence.
+    valid = receipt['probe']
+    for bad in ({}, {**valid, 'ready': 1}, {**valid, 'scope': 'formal-s1'},
+                {**valid, 'chain_runtime_sha256': '0' * 64}):
+        checker.write_text(f'print({json.dumps(bad)!r})\n')
+        reject('invalid typed Linux installer probe receipt',
+               hashlib.sha256(checker.read_bytes()).hexdigest())
+
+
+step = workflow_probe()
 if sys.platform in ('linux', 'darwin'):
     with tempfile.TemporaryDirectory() as temporary:
         run_cases(Path(temporary))
     print('ok: synthetic local-server probe verifies bytes, lifecycle and refusals (no native bundle evidence)')
+if sys.platform == 'linux' and shutil.which('dpkg-deb'):
+    with tempfile.TemporaryDirectory() as temporary:
+        run_deb_cases(Path(temporary), step)
+    print('ok: synthetic .deb tests exact Testnet extraction and evidence binding (no native bundle evidence)')
