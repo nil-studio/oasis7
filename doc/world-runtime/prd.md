@@ -346,6 +346,21 @@ native、WASM、tick module 和 compatibility fallback 必须最终进入一条�
 
 `step_with_modules()` 不是绕过 native 规则的特殊真值；当前 gameplay module 激活时的整体 directive/fallback 语义继续兼容。wrapper 与 `step()` 现已共享“clone 后执行、成功才发布”的 coarse staged boundary，但内部执行顺序仍是 legacy/current compatibility behavior，不能宣称已经满足上述统一 pipeline。迁移完成后，quote/resolve、final affordability、atomic apply、receipt 与 replay conformance 必须证明两个入口的状态转换等价；在证据闭合前，ExecutionReceipt 只属于 target contract。后续拆分 `WorldExecutor`、`KernelSystem`、`PhysicsSystem`、`ResourceSystem`、`ModuleSystem`、`JobSystem`、`CommitSystem` 应按阶段逐步完成，保留固定顺序与既有 replay fixture；不进行一次性 ECS 或 WorldState 大迁移。
 
+<a id="runtime-autonomous-tick-rule"></a>
+### 普通 Tick 的自治规则组合
+
+Trace ID: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
+
+Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc
+
+世界可以在没有玩家动作时推进多项规则。规则作者应能独立更新[受治理的 L1 模型](#kernelgoverned-physics-与-institution-module-边界)，也能把多个模型组合为一项结算。L0 保留时间、权限、资源守恒与提交权。L2 制度试点范围不变。
+
+- **同一输入得到同一结果。** 上游结果经过验证才能交给下游。模块安装顺序、并行度、缓存和机器快慢不得改变玩家看到的结算、费用、失败原因或队首动作。缺少必需模块、结果无效或整组失败时，保留上一次已确认状态并报告原因，不跳过规则或重复消费动作。
+- **整套规则按版本生效。** 绑定每个执行位置适用的依赖关系、工件和预算。允许单独替换一个计算模块，须重新核对其影响的整套计划。升级和回滚仅影响生效边界起的执行。遵循[确定性提交](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)和[历史选版](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。
+- **容量按整轮验收。** 激活前须在目标规模下证明组合后的调用数、内存、尾延迟和持续处理能力满足[发布条件](runtime/runtime-integration.md#rule-plan-performance)。已激活的世界不能因单台机器变慢而少执行一项规则。
+
+首个接入点为普通 Tick 的动作队列之前。参见[规则计划](design.md#runtime-autonomous-tick-design)及[厂房用例](#factory-wear-example)。多模块组合和真实性能均待实现验证。
+
 <a name="executionreceipt、tick-compatibility-与-finality-边界"></a>
 
 ### ExecutionReceipt、tick compatibility 与 finality 边界
@@ -415,20 +430,12 @@ proposer 可以提交候选 receipt；active validator 必须从同一 committed
 | Output bundle / branch | `produce`/`byproducts` vectors 与 output ledger 没有 bundle/branch identity。 | 当前不能表达 atomic-vs-split disposition、branch pending/residual 或 branch receipt/finality。 | 单一 bundle identity、branch identities、atomic default 或显式 split fan-out，以及逐 branch finality。 | M4 bundle domain contract；`PRD-WORLD_RUNTIME-043` 执行目标。 |
 | Factory construction power quote | simulator legacy/current-local config 与 event 有 `factory_build_electricity_cost`；该事实不自动成为 runtime authority。 | runtime `BuildFactory` 校验 material `build_cost` 并进入 pending construction；modern `FactoryBuildStarted` (contract version 1) pins site/location/profile/receipt facts and retains the source ledger, while version 0 is replay-only compatibility. | 最小目标由 [Factory site admission and construction power contract](#factory-site-admission-and-construction-power-contract) 冻结：site/access 持久 authority、builder-held `start-only sink`、resolved obligation revision 与 legacy replay 边界；仍须 fresh runtime/QA evidence 才能写成 current。 | 产品 `BuildFactory` 报价合同；M4 construction profile；runtime event/state/replay；gameplay 选择。 |
 
-<a id="runtime-autonomous-tick-rule"></a>
-### 普通 Tick 的自治规则与厂房折旧
+<a id="factory-wear-example"></a>
+### 自治规则用例之一 · 厂房折旧
 
-Trace ID: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
+同一 Tick 先折旧，后维护或排产。即使没有玩家动作，也要结算存量厂房。建成当轮、当前耐久度为零或无维护需求时不扣损耗。零损耗不产生折旧事件。折旧不消耗维修零件，也不向玩家、工件所有人或国库新增收费。队首维修读取最新耐久度与物料，恢复不能重复扣损耗或扣料。
 
-Trace refs: O7-REQ-cf672e18-ed16-42a3-9338-ab7b965ac607, O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc
-
-本条细化[同输入确定性提交](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-001)和[历史选版](../product/world-infrastructure/deterministic-world-execution.prd.md#req-dwe-004)。即使没有玩家动作，普通 Tick 仍要结算已建厂房的损耗。折旧属于[受治理的 L1 数值模型](#kernelgoverned-physics-与-institution-module-边界)，首个 WASM 目标只替换计算方式，保留经济参数和事件语义。L0 继续控制时间、权限、资源和提交。L2 制度试点的选取范围不变。
-
-- **先折旧，后操作。** 玩家在同一 Tick 发出的第一条维护或排产动作，使用折旧后的耐久度和相应物料余额。新建当 Tick、耐久度已为零或无维护需求的厂房不扣损耗。自动损耗不消耗维修零件，也不向玩家、工件所有人或国库新增收费。
-- **只结算一次。** 可观察结果包括按序的耐久度变更、变更原因和后续动作回执。合法零损耗不产生折旧事件。中断后从已核实的进度恢复，不能重复扣损耗、重复扣料或吞掉队首动作。模块失败不能被解释为零损耗。
-- **按世界版本生效。** 同一执行位置只能有一个生效规则。安装或缓存新模块不会改变已确认的历史。升级与回滚均需明确生效边界。无法确定规则来源或取得所需工件时，保留最后一次已确认结果并报告原因。
-
-现有[原生规则](../../crates/oasis7_runtime/src/world/factory_depreciation.rs)作为首版对照。WASM 前序求值尚未实现。验收按[普通 Tick 执行设计](design.md#runtime-autonomous-tick-design)和[差分与恢复用例](design.md#runtime-autonomous-tick-verification)逐项核对。
+按[自治规则组合](#runtime-autonomous-tick-rule)接入时，保留[原生模型](../../crates/oasis7_runtime/src/world/factory_depreciation.rs)的参数和事件语义。第一版只需一个计算节点。验收见[折旧与恢复对照](runtime/runtime-integration.md#factory-wear-integration)。
 
 ### Factory site admission and construction power contract
 
