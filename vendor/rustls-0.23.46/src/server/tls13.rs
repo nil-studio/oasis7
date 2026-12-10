@@ -606,6 +606,7 @@ mod client_hello {
             if let Some(output) = &mut output {
                 output.admit(cx.common)?;
             }
+            let next_state = cx.common.admit_tls13_server_state::<ExpectFinished>()?;
             let full_handshake = hello.resumedata.is_none();
             let key_schedule = emit_server_hello(
                 &mut self.transcript,
@@ -750,13 +751,20 @@ mod client_hello {
                     send_tickets: self.send_tickets,
                 }))
             } else {
-                Ok(Box::new(ExpectFinished {
-                    config: self.config,
-                    transcript: self.transcript,
-                    suite: self.suite,
-                    key_schedule: key_schedule_traffic,
-                    send_tickets: self.send_tickets,
-                }))
+                #[cfg(all(feature = "ring", feature = "std"))]
+                let native_generation = next_state.native_generation();
+                Ok(cx.common.allocate_tls13_server_state(
+                    next_state,
+                    ExpectFinished {
+                        #[cfg(all(feature = "ring", feature = "std"))]
+                        native_generation,
+                        config: self.config,
+                        transcript: self.transcript,
+                        suite: self.suite,
+                        key_schedule: key_schedule_traffic,
+                        send_tickets: self.send_tickets,
+                    },
+                ))
             }
         }
     }
@@ -1400,6 +1408,8 @@ impl State<ServerConnectionData> for ExpectCertificate {
                 debug!("client auth requested but no certificate supplied");
                 self.transcript.abandon_client_auth();
                 return Ok(Box::new(ExpectFinished {
+                    #[cfg(all(feature = "ring", feature = "std"))]
+                    native_generation: None,
                     config: self.config,
                     suite: self.suite,
                     key_schedule: self.key_schedule,
@@ -1484,6 +1494,8 @@ impl State<ServerConnectionData> for ExpectCertificateVerify {
 
         self.transcript.add_message(&m);
         Ok(Box::new(ExpectFinished {
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_generation: None,
             config: self.config,
             suite: self.suite,
             key_schedule: self.key_schedule,
@@ -1539,6 +1551,8 @@ impl State<ServerConnectionData> for ExpectEarlyData {
                     .update_decrypter(cx.common);
                 self.transcript.add_message(&m);
                 Ok(Box::new(ExpectFinished {
+                    #[cfg(all(feature = "ring", feature = "std"))]
+                    native_generation: None,
                     config: self.config,
                     suite: self.suite,
                     key_schedule: self.key_schedule,
@@ -1586,6 +1600,8 @@ fn get_server_session_value(
 }
 
 struct ExpectFinished {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    native_generation: Option<u64>,
     config: Arc<ServerConfig>,
     transcript: HandshakeHash,
     suite: &'static Tls13CipherSuite,
@@ -1650,6 +1666,11 @@ impl ExpectFinished {
 }
 
 impl State<ServerConnectionData> for ExpectFinished {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn native_generation(&self) -> Option<u64> {
+        self.native_generation
+    }
+
     fn handle<'m>(
         mut self: Box<Self>,
         cx: &mut ServerContext<'_>,
@@ -1691,20 +1712,30 @@ impl State<ServerConnectionData> for ExpectFinished {
         }
         flight.finish(cx.common);
 
-        // Application data may now flow, even if we have client auth enabled.
-        cx.common
-            .start_traffic(&mut cx.sendable_plaintext);
-
-        Ok(match cx.common.is_quic() {
+        let next: hs::NextState<'_> = match cx.common.is_quic() {
             true => Box::new(ExpectQuicTraffic {
                 key_schedule: key_schedule_traffic,
                 _fin_verified: fin,
             }),
-            false => Box::new(ExpectTraffic {
-                key_schedule: key_schedule_traffic,
-                _fin_verified: fin,
-            }),
-        })
+            false => {
+                let admission = cx.common.admit_tls13_server_state::<ExpectTraffic>()?;
+                #[cfg(all(feature = "ring", feature = "std"))]
+                let native_generation = admission.native_generation();
+                cx.common.allocate_tls13_server_state(
+                    admission,
+                    ExpectTraffic {
+                        #[cfg(all(feature = "ring", feature = "std"))]
+                        native_generation,
+                        key_schedule: key_schedule_traffic,
+                        _fin_verified: fin,
+                    },
+                )
+            }
+
+        };
+        // Application data may now flow, even if we have client auth enabled.
+        cx.common.start_traffic(&mut cx.sendable_plaintext);
+        Ok(next)
     }
 
     fn into_owned(self: Box<Self>) -> hs::NextState<'static> {
@@ -1713,7 +1744,14 @@ impl State<ServerConnectionData> for ExpectFinished {
 }
 
 // --- Process traffic ---
+#[cfg(all(test, feature = "ring", feature = "std"))]
+pub(super) fn native_tls13_state_layouts() -> [core::alloc::Layout; 2] {
+    [core::alloc::Layout::new::<ExpectFinished>(), core::alloc::Layout::new::<ExpectTraffic>()]
+}
+
 struct ExpectTraffic {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    native_generation: Option<u64>,
     key_schedule: KeyScheduleTraffic,
     _fin_verified: verify::FinishedMessageVerified,
 }
@@ -1746,6 +1784,11 @@ impl ExpectTraffic {
 }
 
 impl State<ServerConnectionData> for ExpectTraffic {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn native_generation(&self) -> Option<u64> {
+        self.native_generation
+    }
+
     fn handle<'m>(
         mut self: Box<Self>,
         cx: &mut ServerContext<'_>,

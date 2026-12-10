@@ -29,7 +29,6 @@
     "src/client/tls12.rs": "169295b363f745d24a7887521f6055161e40a2e91612bf0d1b92645062d9a8d3",
     "src/client/tls13.rs": "33cb7515303a456e47d0aeac5c89bfd9f9706f347ec95e4cadc658b0bad0c1ce",
     "src/compress.rs": "c886ac583015ee53dccbbdc7958ad63d16ff276b8f2afc56011c282d16e2b438",
-    "src/conn/kernel.rs": "ecdbb41cd6e4aa95c33a16584723befe6b310754452174cee9ab201917ffb87e",
     "src/crypto/aws_lc_rs/hpke.rs": "1cf05be7c5c65fbdcaae50dbdb1e66edaaf95db87e8868777048defe79c6c4f7",
     "src/crypto/aws_lc_rs/mod.rs": "e50e9f80fff948d5ed959c408ba89558dc99892fa6297d73fad3062b595db018",
     "src/crypto/aws_lc_rs/pq/hybrid.rs": "a1ac53e228fe7bb6851b3a73b1ba4aa64f09bdbc77a09053f59ae89c8ea152b8",

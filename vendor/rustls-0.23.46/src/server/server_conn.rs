@@ -1266,6 +1266,7 @@ mod ring_stream {
         fn drop(&mut self) {
             if !self.committed {
                 self.core.common_state.record_layer.release_ring_keys();
+                drop(self.core.common_state.native_state_credit.take());
                 if self.streamed {
                     while self.core.common_state.sendable_tls.pop().is_some() {}
                 }

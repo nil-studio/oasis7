@@ -895,6 +895,22 @@ pub(crate) struct ConnectionCore<Data> {
     seen_consecutive_empty_fragments: u8,
 }
 
+#[cfg(all(feature = "ring", feature = "std"))]
+struct FundedStateTransition<'a, Data> {
+    core: &'a mut ConnectionCore<Data>,
+    committed: bool,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+impl<Data> Drop for FundedStateTransition<'_, Data> {
+    fn drop(&mut self) {
+        if !self.committed {
+            drop(self.core.common_state.native_state_credit.take());
+            self.core.common_state.record_layer.release_ring_keys();
+        }
+    }
+}
+
 impl<Data> ConnectionCore<Data> {
     pub(crate) fn new(state: Box<dyn State<Data>>, data: Data, common_state: CommonState) -> Self {
         Self {
@@ -1168,6 +1184,44 @@ impl<Data> ConnectionCore<Data> {
 
             error => error,
         }
+    }
+
+    fn process_unbuffered_message(
+        &mut self,
+        msg: InboundPlainMessage<'_>,
+        state: Box<dyn State<Data>>,
+        borrowed_plaintext: Option<&mut BorrowedPlaintext>,
+    ) -> Result<Box<dyn State<Data>>, Error> {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(current) = self.common_state.native_state_credit.take() {
+            // The old credit stays live across the whole call, including when
+            // native Finished briefly owns both the old and the next state.
+            let mut transition = FundedStateTransition {
+                core: self,
+                committed: false,
+            };
+            if state.native_generation() != Some(current.generation) {
+                drop(state);
+                return Err(Error::InsufficientNativeBacking);
+            }
+            let next = transition
+                .core
+                .process_msg(msg, state, None, borrowed_plaintext)?;
+            let retained = &mut transition.core.common_state.native_state_credit;
+            let generation = retained
+                .as_ref()
+                .map_or(current.generation, |next| next.generation);
+            if next.native_generation() != Some(generation) {
+                return Err(Error::InsufficientNativeBacking);
+            }
+            if retained.is_none() {
+                *retained = Some(current);
+            }
+            transition.committed = true;
+            return Ok(next);
+        }
+
+        self.process_msg(msg, state, None, borrowed_plaintext)
     }
 
     fn process_msg(

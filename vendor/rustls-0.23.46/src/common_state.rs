@@ -35,6 +35,10 @@ pub struct CommonState {
     pub(crate) handshake_kind: Option<HandshakeKind>,
     pub(crate) side: Side,
     pub(crate) record_layer: record_layer::RecordLayer,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) native_state_credit: Option<NativeServerStateCredit>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    native_state_generation: u64,
     pub(crate) suite: Option<SupportedCipherSuite>,
     pub(crate) kx_state: KxState,
     pub(crate) alpn_protocol: Option<ProtocolName>,
@@ -72,6 +76,10 @@ impl CommonState {
             handshake_kind: None,
             side,
             record_layer: record_layer::RecordLayer::new(),
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_state_credit: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_state_generation: 0,
             suite: None,
             kx_state: KxState::default(),
             alpn_protocol: None,
@@ -193,6 +201,53 @@ impl CommonState {
 
     pub(crate) fn is_tls13(&self) -> bool {
         matches!(self.negotiated_version, Some(ProtocolVersion::TLSv1_3))
+    }
+
+    pub(crate) fn admit_tls13_server_state<T>(&mut self) -> Result<ServerStateAdmission<T>, Error> {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        let credit = {
+            if self.native_state_credit.is_some() {
+                return Err(Error::InsufficientNativeBacking);
+            }
+            match self
+                .record_layer
+                .acquire_native_state(core::alloc::Layout::new::<T>())?
+            {
+                Some(credit) => {
+                    let generation = self
+                        .native_state_generation
+                        .checked_add(1)
+                        .ok_or(Error::InsufficientNativeBacking)?;
+                    self.native_state_generation = generation;
+                    Some(NativeServerStateCredit {
+                        generation,
+                        _credit: credit,
+                    })
+                }
+                None => None,
+            }
+        };
+
+        Ok(ServerStateAdmission {
+            #[cfg(all(feature = "ring", feature = "std"))]
+            credit,
+            state: core::marker::PhantomData,
+        })
+    }
+
+    pub(crate) fn allocate_tls13_server_state<T>(
+        &mut self,
+        admission: ServerStateAdmission<T>,
+        state: T,
+    ) -> Box<T> {
+        let boxed = Box::new(state);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        {
+            self.native_state_credit = admission.credit;
+        }
+        #[cfg(not(all(feature = "ring", feature = "std")))]
+        let _ = admission;
+        boxed
     }
 
     pub(crate) fn process_main_protocol<Data>(
@@ -953,7 +1008,31 @@ impl IoState {
     }
 }
 
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) struct NativeServerStateCredit {
+    pub(crate) generation: u64,
+    _credit: record_layer::NativeAllocationCredit,
+}
+
+pub(crate) struct ServerStateAdmission<T> {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    credit: Option<NativeServerStateCredit>,
+    state: core::marker::PhantomData<T>,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+impl<T> ServerStateAdmission<T> {
+    pub(crate) fn native_generation(&self) -> Option<u64> {
+        self.credit.as_ref().map(|credit| credit.generation)
+    }
+}
+
 pub(crate) trait State<Data>: Send + Sync {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn native_generation(&self) -> Option<u64> {
+        None
+    }
+
     fn handle<'m>(
         self: Box<Self>,
         cx: &mut Context<'_, Data>,

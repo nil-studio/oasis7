@@ -9,6 +9,8 @@ use crate::msgs::message::{InboundPlainMessage, OutboundOpaqueMessage, OutboundP
 #[cfg(all(feature = "ring", feature = "std"))]
 pub use native_ring::{RingBackingError, RingServerAllocation};
 #[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) use native_ring::NativeAllocationCredit;
+#[cfg(all(feature = "ring", feature = "std"))]
 use native_ring::RingRecordBacking;
 
 #[cfg(all(feature = "ring", feature = "std"))]
@@ -111,6 +113,10 @@ mod native_ring {
         pub(super) fn uses(&self, allocator: &Arc<dyn RingServerAllocation>) -> bool {
             Arc::ptr_eq(&self.encrypter.credit.allocator, allocator)
         }
+
+        pub(super) fn acquire(&self, layout: Layout) -> Result<NativeAllocationCredit, Error> {
+            NativeAllocationCredit::acquire(self.encrypter.credit.allocator.clone(), layout)
+        }
     }
 }
 
@@ -193,6 +199,14 @@ impl RecordLayer {
             self.decrypt_state = DirectionState::Invalid;
         }
         drop(backing);
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn acquire_native_state(
+        &self,
+        layout: core::alloc::Layout,
+    ) -> Result<Option<NativeAllocationCredit>, Error> {
+        self.ring_backing.as_ref().map(|backing| backing.acquire(layout)).transpose()
     }
 
     #[cfg(all(feature = "ring", feature = "std"))]
