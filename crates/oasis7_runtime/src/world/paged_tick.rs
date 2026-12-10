@@ -86,6 +86,8 @@ pub(in crate::world) mod module_read_view;
 mod module_registry;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
+#[path = "paged_tick_consensus.rs"]
+mod tick_consensus;
 // dark: #8600
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;
