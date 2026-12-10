@@ -303,7 +303,8 @@ def validate_prebaked_oasis7_ci_base(dockerfile, build):
             'ENV RUSTUP_AUTO_INSTALL=0\n',
             'COPY --from=oasis7-ci-source . /tmp/oasis7-ci-input/\n',
             'RUN --network=none bash -euo pipefail -c',
-            'python3 -I /tmp/oasis7-ci-input/oasis7_ci_launcher.py package',
+            'launcher=/tmp/oasis7-ci-input/governance/ci_launcher/oasis7_ci_launcher.py;',
+            'python3 -I "$launcher" package',
             '--measure-host-binary',
             '--prebuilt-bin-dir /opt/oasis7-ci',
             '--verify-manifest-bin-sha',
@@ -317,10 +318,12 @@ def validate_prebaked_oasis7_ci_base(dockerfile, build):
             '--build-context "oasis7-ci-source=$oasis7_ci_context"',
             '--build-arg "OASIS7_CI_RUST_BASE=${oasis7_ci_rust_base}@${oasis7_ci_rust_digest}"',
             '--build-arg "OASIS7_CI_VERSION=$oasis7_ci_version"',
-            'cp ../../scripts/governance/ci_launcher/oasis7_ci_launcher.py "$oasis7_ci_context/oasis7_ci_launcher.py"',
+            'cp ../../scripts/governance/ci_launcher/oasis7_ci_launcher.py "$oasis7_ci_context/governance/ci_launcher/oasis7_ci_launcher.py"',
+            'cp ../../scripts/governance/ci_admission/release_admission.py "$oasis7_ci_context/governance/ci_admission/release_admission.py"',
             'cp ../../tools/oasis7-ci/{Cargo.toml,Cargo.lock} "$oasis7_ci_context/source/"',
             'cp -R ../../tools/oasis7-ci/src "$oasis7_ci_context/source/src"',
             'type=bind,src=$oasis7_ci_context,dst=/oasis7-ci-proof,readonly',
+            'proof / "governance" / "ci_launcher" / "oasis7_ci_launcher.py"',
             'test "$(stat -c "%u:%g:%a" "$p")" = "0:0:755"',
             'test "$(stat -c "%u:%g:%a" "$manifest")" = "0:0:444"',
             'prebuilt_bin_dir=Path("/opt/oasis7-ci")',
@@ -684,6 +687,8 @@ class WorkflowCorePart9(unittest.TestCase):
                 (dockerfile.replace('COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n', ''), base_build),
                 (dockerfile, base_build.replace('type=bind,src=$oasis7_ci_context,dst=/oasis7-ci-proof,readonly', 'type=bind,src=$PWD,dst=/workspace')),
                 (dockerfile, base_build.replace('--network none --user 1001:1001', '--network none --user 0:0')),
+                (dockerfile, base_build.replace(
+                    'cp ../../scripts/governance/ci_admission/release_admission.py "$oasis7_ci_context/governance/ci_admission/release_admission.py"\n', '')),
                 (dockerfile, base_build + '\n--privileged\n')):
             with self.assertRaises(AssertionError):
                 validate_prebaked_oasis7_ci_base(invalid_df, invalid_bs)

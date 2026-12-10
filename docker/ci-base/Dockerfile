@@ -22,13 +22,14 @@ ENV RUSTUP_TOOLCHAIN=${OASIS7_CI_RUST_TOOLCHAIN}
 ENV RUSTUP_AUTO_INSTALL=0
 COPY --from=oasis7-ci-source . /tmp/oasis7-ci-input/
 RUN --network=none bash -euo pipefail -c '\
-    python3 -I /tmp/oasis7-ci-input/oasis7_ci_launcher.py package \
+    launcher=/tmp/oasis7-ci-input/governance/ci_launcher/oasis7_ci_launcher.py; \
+    python3 -I "$launcher" package \
       --source-dir /tmp/oasis7-ci-input/source \
       --output-bundle-dir /tmp/oasis7-ci-bundle \
       --ci-version "$OASIS7_CI_VERSION" \
       --measure-host-binary \
       --cargo-home /tmp/oasis7-ci-empty-cargo-home; \
-    bin_path="$(python3 -I /tmp/oasis7-ci-input/oasis7_ci_launcher.py bootstrap \
+    bin_path="$(python3 -I "$launcher" bootstrap \
       --bundle-dir /tmp/oasis7-ci-bundle \
       --cache-root /tmp/oasis7-ci-cache \
       --cargo-home /tmp/oasis7-ci-bootstrap-cargo-home \
@@ -37,7 +38,7 @@ RUN --network=none bash -euo pipefail -c '\
     install -m 0755 "$bin_path" "/opt/oasis7-ci/$OASIS7_CI_VERSION/bin/oasis7-ci"; \
     install -m 0444 /tmp/oasis7-ci-bundle/RELEASE_MANIFEST.json "/opt/oasis7-ci/$OASIS7_CI_VERSION/RELEASE_MANIFEST.json"; \
     test "$("/opt/oasis7-ci/$OASIS7_CI_VERSION/bin/oasis7-ci" --version)" = "oasis7-ci $OASIS7_CI_VERSION"; \
-    python3 -I /tmp/oasis7-ci-input/oasis7_ci_launcher.py bootstrap \
+    python3 -I "$launcher" bootstrap \
       --bundle-dir /tmp/oasis7-ci-bundle \
       --cache-root /tmp/oasis7-ci-unused-cache \
       --prebuilt-bin-dir /opt/oasis7-ci \

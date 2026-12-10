@@ -45,8 +45,9 @@ oasis7_ci_rust_digest=$(docker buildx imagetools inspect "$oasis7_ci_rust_base" 
 }
 oasis7_ci_context=$(mktemp -d)
 cleanup_dirs+=("$oasis7_ci_context")
-mkdir -p "$oasis7_ci_context/source"
-cp ../../scripts/governance/ci_launcher/oasis7_ci_launcher.py "$oasis7_ci_context/oasis7_ci_launcher.py"
+mkdir -p "$oasis7_ci_context/governance/ci_launcher" "$oasis7_ci_context/governance/ci_admission" "$oasis7_ci_context/source"
+cp ../../scripts/governance/ci_launcher/oasis7_ci_launcher.py "$oasis7_ci_context/governance/ci_launcher/oasis7_ci_launcher.py"
+cp ../../scripts/governance/ci_admission/release_admission.py "$oasis7_ci_context/governance/ci_admission/release_admission.py"
 cp ../../tools/oasis7-ci/{Cargo.toml,Cargo.lock} "$oasis7_ci_context/source/"
 cp -R ../../tools/oasis7-ci/src "$oasis7_ci_context/source/src"
 for optional_file in build.rs README.md LICENSE LICENSE-MIT LICENSE-APACHE; do
@@ -177,30 +178,32 @@ docker run --rm --platform linux/amd64 --network none --user 1001:1001 \
     test "$actual_bin_sha" = "$expected_bin_sha"
     scratch=$(mktemp -d)
     trap "rm -rf -- \"$scratch\"" EXIT
-    python3 -I - "$scratch" "$OASIS7_CI_EXPECTED_VERSION" "$expected_bin_sha" "$source_tree_sha" "$bin" <<\PY
+    python3 -I - "$scratch" "$expected_bin_sha" "$source_tree_sha" "$bin" "$manifest" <<\PY
 import importlib.util
 from pathlib import Path
+import shutil
 import sys
 
-scratch_dir, ci_ver, bin_sha, expected_tree_sha, expected_bin = sys.argv[1:]
+scratch_dir, bin_sha, expected_tree_sha, expected_bin, manifest_path = sys.argv[1:]
 scratch = Path(scratch_dir)
 proof = Path("/oasis7-ci-proof")
 
-spec = importlib.util.spec_from_file_location("launcher", proof / "oasis7_ci_launcher.py")
+spec = importlib.util.spec_from_file_location("launcher", proof / "governance" / "ci_launcher" / "oasis7_ci_launcher.py")
 launcher = importlib.util.module_from_spec(spec)
 sys.modules["launcher"] = launcher
 spec.loader.exec_module(launcher)
 
 bundle_dir = scratch / "bundle"
-packaged = launcher.package_frozen_rust_bundle(
-    proof / "source",
-    bundle_dir,
-    ci_version=ci_ver,
-    linux_x86_64_bin_sha256=bin_sha,
-    measure_host_binary=False,
-)
-assert packaged["source_tree_sha256"] == expected_tree_sha, (
-    packaged["source_tree_sha256"],
+shutil.copytree(proof / "source", bundle_dir, symlinks=False)
+(bundle_dir / ".cargo").mkdir(parents=True, exist_ok=True)
+(bundle_dir / ".cargo/config.toml").write_text(launcher._OFFLINE_CARGO_CONFIG_TOML, encoding="utf-8")
+(bundle_dir / "vendor").mkdir(parents=True, exist_ok=True)
+launcher._materialize_offline_anchor_crate(bundle_dir / "vendor")
+shutil.copy2(manifest_path, bundle_dir / "RELEASE_MANIFEST.json")
+
+verified = launcher.verify_frozen_rust_bundle(bundle_dir)
+assert verified["source_tree_sha256"] == expected_tree_sha, (
+    verified["source_tree_sha256"],
     expected_tree_sha,
 )
 
