@@ -8,6 +8,7 @@ use oasis7_proto::{
 };
 use oasis7_runtime::stage_s1::{
     anchored_writer::WalScope,
+    dedup_table::DedupTable,
     prepared_original::prepare_stage_s1_original_frame,
     sequencer::{EpochFencedSequencer, LocalFlockSequencer},
 };
@@ -26,6 +27,9 @@ use std::{
 
 const WORLD: &str = "authority-history";
 const GENESIS: &str = "authority-history-genesis";
+// Genesis initializes the fixed paid table before it touches the WAL. Keep
+// that exact Work admission separate from the history scan's own fixed quota.
+const GENESIS_WORK_BYTES: u64 = DedupTable::allocation_bytes() as u64;
 const LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
     payload_bytes: 64 << 10,
     metadata_bytes: 64 << 10,
@@ -69,7 +73,7 @@ impl Fixture {
             scope,
             [0; 32],
             WalFence::Local(&lock),
-            &mut context(&memory, &mut quota(), || false),
+            &mut context_with_bytes(&memory, &mut quota(), GENESIS_WORK_BYTES, || false),
         )
         .unwrap();
         Self {
@@ -251,12 +255,21 @@ fn context<'a, C: FnMut() -> bool>(
     quota: &'a mut ValueIoBudget,
     cancel: C,
 ) -> ControlPageContext<'a, C> {
+    context_with_bytes(memory, quota, 8 << 20, cancel)
+}
+
+fn context_with_bytes<'a, C: FnMut() -> bool>(
+    memory: &'a MemoryBudget,
+    quota: &'a mut ValueIoBudget,
+    bytes_remaining: u64,
+    cancel: C,
+) -> ControlPageContext<'a, C> {
     ControlPageContext::new(
         memory,
         quota,
         CanonicalCborWorkV1 {
             visits_remaining: 100_000,
-            bytes_remaining: 8 << 20,
+            bytes_remaining,
             max_depth: 64,
             max_map_keys: 64,
             max_key_bytes: 512,
@@ -449,16 +462,27 @@ fn stage_s1_authority_history_refuses_a_new_epoch_on_the_original_loan() {
     let world = world_wire_id(WORLD, GENESIS);
     let old = EpochFencedSequencer::acquire(&lease, world, 1, 3).unwrap();
     let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let scope = WalScope::new(WORLD, GENESIS).unwrap();
+    let create = |bytes| {
+        StageS1IntentOwner::create_genesis(
+            &wal,
+            scope,
+            [0; 32],
+            WalFence::Fenced(&old, 2),
+            &mut context_with_bytes(&memory, &mut quota(), bytes, || false),
+        )
+    };
+    assert!(matches!(
+        create(GENESIS_WORK_BYTES - 1),
+        Err(HostAdmissionError::Persistence(_))
+    ));
+    assert!(!wal.exists());
+    assert_eq!(memory.used(), 0);
+    let mut owner = create(GENESIS_WORK_BYTES).unwrap();
+    assert_eq!(memory.used(), GENESIS_WORK_BYTES as usize);
+
     let mut io = quota();
     let mut ctx = context(&memory, &mut io, || false);
-    let mut owner = StageS1IntentOwner::create_genesis(
-        &wal,
-        WalScope::new(WORLD, GENESIS).unwrap(),
-        [0; 32],
-        WalFence::Fenced(&old, 2),
-        &mut ctx,
-    )
-    .unwrap();
     let parent = owner
         .qualify_intent_parent(WalFence::Fenced(&old, 2), &mut ctx)
         .unwrap();
