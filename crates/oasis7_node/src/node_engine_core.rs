@@ -595,7 +595,16 @@ impl PosNodeEngine {
                     "decision.height",
                     "applying rejected decision",
                 )?;
-                merge_pending_consensus_actions_with_budget(
+                if incoming_already_reserved
+                    && action_payload_bytes(decision.committed_actions.iter())
+                        != proposal_payload_bytes
+                {
+                    return Err(NodeError::Consensus {
+                        reason: "rejected decision differs from owned proposal byte reservation"
+                            .into(),
+                    });
+                }
+                crate::consensus_support::merge_rejected_consensus_actions_with_budget(
                     &mut self.pending_consensus_actions,
                     decision.committed_actions.clone(),
                     self.max_pending_consensus_actions,
@@ -603,30 +612,11 @@ impl PosNodeEngine {
                     self.max_pending_consensus_action_queue_bytes,
                     incoming_already_reserved,
                 )
-                .map_err(|err| {
-                    if incoming_already_reserved
-                        && let Err(recovery_err) = reserve_action_payload_bytes(
-                            &self.pending_consensus_action_queue_bytes,
-                            self.max_pending_consensus_action_queue_bytes,
-                            proposal_payload_bytes,
-                        )
-                    {
-                        self.pending_consensus_action_reservation_bytes = 0;
-                        self.pending_consensus_action_reservation_owned = false;
-                        self.pending = None;
-                        return NodeError::Consensus {
-                            reason: format!(
-                                "requeue rejected consensus actions failed at height {} and proposal reservation could not be restored: {}; original error: {}",
-                                decision.height, recovery_err, err
-                            ),
-                        };
-                    }
-                    NodeError::Consensus {
-                        reason: format!(
-                            "requeue rejected consensus actions failed at height {}: {}",
-                            decision.height, err
-                        ),
-                    }
+                .map_err(|err| NodeError::Consensus {
+                    reason: format!(
+                        "requeue rejected consensus actions failed at height {}: {}",
+                        decision.height, err
+                    ),
                 })?;
                 self.next_height = next_height;
                 self.pending_consensus_action_reservation_bytes = 0;
