@@ -1004,11 +1004,17 @@ mod tests {
         ::core::assert_eq!(first_error.state.err(), Some(Error::DecryptError));
         let alert = server.native().process_tls_records_borrowed(&mut finished);
         ::core::assert_eq!(alert.discard, 0);
-        let Ok(ConnectionState::EncodeTlsData(mut alert)) = alert.state else {
-            panic!("expected queued fatal alert");
-        };
         let mut output = [0; 64];
-        ::core::assert!(alert.encode(&mut output).unwrap() > 0);
+        let alert_bytes = match alert.state {
+            Ok(ConnectionState::EncodeTlsData(mut alert)) => Some(alert.encode(&mut output).unwrap()),
+            _ => None,
+        }
+        .unwrap();
+        client.read_tls(&mut &output[..alert_bytes]).unwrap();
+        ::core::assert_eq!(
+            client.process_new_packets().err(),
+            Some(Error::AlertReceived(crate::AlertDescription::BadRecordMac)),
+        );
         let repeated = server.native().process_tls_records_borrowed(&mut finished);
         ::core::assert_eq!(repeated.discard, 0);
         ::core::assert_eq!(repeated.state.err(), Some(Error::DecryptError));
