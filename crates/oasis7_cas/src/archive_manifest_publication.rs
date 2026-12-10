@@ -126,6 +126,8 @@ impl LocalCasStore {
         // Pre-admit existing path/lock metadata, including Windows prefix
         // verification and limited file opens. The native lock never waits.
         (budget.charge_work)(16 + 16 * depth, (16 + 32 * depth) * width)?;
+        #[cfg(windows)]
+        crate::windows_local::validate_path(&path)?;
         let _retention = self
             .try_lock_retention()?
             .ok_or(RawArchivePublishError::RetentionBusy)?;
