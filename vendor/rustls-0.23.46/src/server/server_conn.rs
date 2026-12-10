@@ -1050,7 +1050,7 @@ mod ring_stream {
     pub enum RingHandshakeAcceptError {
         /// The transport could not finish sending a record.
         Transport(io::Error),
-        /// The parent declined or could not attach the native record backing.
+        /// The parent declined or could not attach the native state or record backing.
         Backing(RingBackingError),
         /// The TLS engine rejected the input or could not advance.
         Tls(Error),
@@ -1070,10 +1070,14 @@ mod ring_stream {
                 return Ok(());
             };
             if let Err(error) = common.record_layer.admit_ring_keys(backing) {
-                self.error = Some(RingHandshakeAcceptError::Backing(error));
-                return Err(Error::EncryptError);
+                return Err(self.record_backing_failure(error));
             }
             Ok(())
+        }
+
+        pub(crate) fn record_backing_failure(&mut self, error: RingBackingError) -> Error {
+            self.error.get_or_insert(RingHandshakeAcceptError::Backing(error));
+            Error::EncryptError
         }
 
         pub(crate) fn drain(&mut self, common: &mut CommonState) -> Result<(), Error> {
@@ -1266,6 +1270,7 @@ mod ring_stream {
         fn drop(&mut self) {
             if !self.committed {
                 self.core.common_state.record_layer.release_ring_keys();
+                drop(self.core.common_state.native_state_credit.take());
                 if self.streamed {
                     while self.core.common_state.sendable_tls.pop().is_some() {}
                 }
@@ -1295,8 +1300,9 @@ mod ring_stream {
         /// Ring AEAD directions. Handshake and traffic keys replace each other
         /// in those exact allocations, including on later key updates.
         ///
-        /// This backing covers the AEAD payloads. The caller supplies the
-        /// separate record buffer and admits the connection's other owners.
+        /// This backing covers the native AEAD and server state allocations.
+        /// The caller supplies the separate record buffer and admits the
+        /// connection's other owners.
         pub fn accept_streamed_with_record_backing(
             self,
             buffer: &mut [u8; RING_SERVER_FLIGHT_BUFFER_BYTES],

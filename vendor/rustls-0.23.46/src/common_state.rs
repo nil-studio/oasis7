@@ -35,6 +35,10 @@ pub struct CommonState {
     pub(crate) handshake_kind: Option<HandshakeKind>,
     pub(crate) side: Side,
     pub(crate) record_layer: record_layer::RecordLayer,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) native_state_credit: Option<NativeServerStateCredit>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    native_state_generation: u64,
     pub(crate) suite: Option<SupportedCipherSuite>,
     pub(crate) kx_state: KxState,
     pub(crate) alpn_protocol: Option<ProtocolName>,
@@ -72,6 +76,10 @@ impl CommonState {
             handshake_kind: None,
             side,
             record_layer: record_layer::RecordLayer::new(),
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_state_credit: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_state_generation: 0,
             suite: None,
             kx_state: KxState::default(),
             alpn_protocol: None,
@@ -193,6 +201,58 @@ impl CommonState {
 
     pub(crate) fn is_tls13(&self) -> bool {
         matches!(self.negotiated_version, Some(ProtocolVersion::TLSv1_3))
+    }
+
+    pub(crate) fn admit_tls13_server_state<T>(
+        &mut self,
+    ) -> Result<ServerStateAdmission<T>, ServerStateAdmissionError> {
+        let admission = ServerStateAdmission {
+            generation: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            credit: None,
+            state: core::marker::PhantomData,
+        };
+        #[cfg(all(feature = "ring", feature = "std"))]
+        let admission = {
+            if self.native_state_credit.is_some() {
+                return Err(ServerStateAdmissionError::Unavailable);
+            }
+            match self
+                .record_layer
+                .acquire_native_state(core::alloc::Layout::new::<T>())
+                .map_err(ServerStateAdmissionError::Backing)?
+            {
+                Some(credit) => {
+                    let generation = self
+                        .native_state_generation
+                        .checked_add(1)
+                        .ok_or(ServerStateAdmissionError::Unavailable)?;
+                    self.native_state_generation = generation;
+                    ServerStateAdmission {
+                        generation: Some(generation),
+                        credit: Some(NativeServerStateCredit { generation, _credit: credit }),
+                        ..admission
+                    }
+                }
+                None => admission,
+            }
+        };
+        Ok(admission)
+    }
+
+    pub(crate) fn allocate_tls13_server_state<T>(
+        &mut self,
+        admission: ServerStateAdmission<T>,
+        state: T,
+    ) -> Box<T> {
+        let boxed = Box::new(state);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        {
+            self.native_state_credit = admission.credit;
+        }
+        #[cfg(not(all(feature = "ring", feature = "std")))]
+        let _ = admission;
+        boxed
     }
 
     pub(crate) fn process_main_protocol<Data>(
@@ -953,7 +1013,48 @@ impl IoState {
     }
 }
 
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) struct NativeServerStateCredit {
+    pub(crate) generation: u64,
+    _credit: record_layer::NativeAllocationCredit,
+}
+
+pub(crate) enum ServerStateAdmissionError {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    Unavailable,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    Backing(record_layer::RingBackingError),
+}
+
+impl From<ServerStateAdmissionError> for Error {
+    fn from(error: ServerStateAdmissionError) -> Self {
+        match error {
+            #[cfg(all(feature = "ring", feature = "std"))]
+            ServerStateAdmissionError::Unavailable | ServerStateAdmissionError::Backing(_) => {
+                Self::EncryptError
+            }
+        }
+    }
+}
+
+pub(crate) struct ServerStateAdmission<T> {
+    generation: Option<u64>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    credit: Option<NativeServerStateCredit>,
+    state: core::marker::PhantomData<T>,
+}
+
+impl<T> ServerStateAdmission<T> {
+    pub(crate) fn native_generation(&self) -> Option<u64> {
+        self.generation
+    }
+}
+
 pub(crate) trait State<Data>: Send + Sync {
+    fn native_generation(&self) -> Option<u64> {
+        None
+    }
+
     fn handle<'m>(
         self: Box<Self>,
         cx: &mut Context<'_, Data>,
