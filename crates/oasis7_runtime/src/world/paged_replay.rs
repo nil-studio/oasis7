@@ -19,6 +19,7 @@ use commands::{
     fields::CommandFieldAllocations,
 };
 use effects::ReceiptAllocations;
+use oasis7_formal_protocol::incremental_execution::{ExecutionFence, SealedExecutionTransitionV1};
 use oasis7_world_state::control_page_cbor::StageS1OriginalRecord;
 
 #[derive(Clone, Copy)]
@@ -310,6 +311,54 @@ impl<R> PreparedPagedReplay<R> {
     pub fn simulation_tick(&self) -> u64 {
         self.candidate.state().world.state.time
     }
+
+    /// Seal one original and keep its transition with the qualified private owner.
+    // dark: #8601
+    pub fn seal_stage_s1_original<C: FnMut() -> bool>(
+        self,
+        transaction: ExecutionTransaction<'_, R>,
+        live: &ExecutionFence,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(ReadyPagedReplay<R>, SealedExecutionTransitionV1), PagedActionError>
+    where
+        R: MerkleNodeReader,
+    {
+        ctx.contribute(|ctx| {
+            if self.original_next_root.is_none() {
+                return Err(PagedActionError::Invalid("Stage S1 original replay seal"));
+            }
+            if !transaction.uses_budget(ctx.memory_budget())
+                || !self.candidate.state().memory.same_pool(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("replay seal pool"));
+            }
+            let guard = transaction.guard();
+            ctx.charge_work(1, 0)?;
+            if !self.guard.same_cut(&guard) {
+                return Err(ExecutionError::StaleGuard.into());
+            }
+            let mut stopped = None;
+            let sealed = transaction.seal_with_binding_with_work(
+                &guard,
+                live,
+                self.simulation_tick(),
+                &mut |visits, bytes| {
+                    ctx.charge_work(visits, bytes).map_err(|error| {
+                        stopped = Some(error);
+                        ExecutionError::Aborted
+                    })
+                },
+            );
+            if let Some(error) = stopped {
+                return Err(error.into());
+            }
+            let sealed = sealed?;
+            let ready = self.qualify(sealed.binding(), &sealed.transition().record.after, ctx)?;
+            ctx.charge_work(1, 0)?;
+            Ok((ready, sealed))
+        })
+    }
+
     pub fn qualify<C: FnMut() -> bool>(
         self,
         binding: &SealedExecutionBindingV1,
@@ -318,7 +367,6 @@ impl<R> PreparedPagedReplay<R> {
     ) -> Result<ReadyPagedReplay<R>, PagedActionError> {
         ctx.contribute(|ctx| {
             binding.validate_source_guard(&self.guard, &self.candidate.state().memory)?;
-            binding.validate_after_roots(after, &self.candidate.state().memory)?;
             if !self.candidate.state().memory.same_pool(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid("replay qualify pool"));
             }
@@ -326,10 +374,17 @@ impl<R> PreparedPagedReplay<R> {
             if after.simulation_tick != self.simulation_tick() {
                 return Err(PagedActionError::Invalid("replay simulation tick"));
             }
-            if let Some(expected) = self.original_next_root
-                && ctx.root_digest(after)? != expected
-            {
-                return Err(PagedActionError::Invalid("original replay after RootSet"));
+            if let Some(expected) = self.original_next_root {
+                ctx.charge_work(2, 128)?;
+                let actual = ctx.root_digest(after)?;
+                if actual != binding.after_roots_digest() {
+                    return Err(ExecutionError::Invalid("sealed binding after roots").into());
+                }
+                if actual != expected {
+                    return Err(PagedActionError::Invalid("original replay after RootSet"));
+                }
+            } else {
+                binding.validate_after_roots(after, &self.candidate.state().memory)?;
             }
             let RootSetV1 {
                 world_id,
