@@ -33,6 +33,7 @@ const MAX_SEEN_MESSAGES_V2: usize = (BFT_MAX_ROUNDS_PER_HEIGHT_V2 as usize + 1)
 
 pub(super) struct WorkerSetup {
     pub config: NodeConfig,
+    pub memory_budget: oasis7_proto::memory_budget::MemoryBudget,
     pub selected: SelectedNodeBftConfigV2,
     pub set: BftValidatorSetV2,
     pub schedule: BftHeightProposerScheduleV2,

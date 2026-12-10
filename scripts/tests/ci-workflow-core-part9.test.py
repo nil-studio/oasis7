@@ -256,7 +256,7 @@ def validate_private_image_build_routes(job, package_runtime, fixture_service=Fa
 
 def validate_package_runtime_leaf(leaf, build):
     assert ('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-            '31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a AS runtime-base\n') in leaf
+            'bb3ee22f73ff2a8e814d8ea5e300975763e148551ef24794a1bb836c3eac40dc AS runtime-base\n') in leaf
     assert 'FROM runtime-base AS rust-package-runtime\n' in leaf
     assert 'apt-get install -y --no-install-recommends netcat-openbsd' in leaf
     assert 'RUN --network=none python3 /opt/package-runtime-build/prepare.py install-python' in leaf
@@ -272,7 +272,7 @@ def validate_package_runtime_leaf(leaf, build):
 
 def validate_fixture_service_leaf(leaf, build):
     assert leaf.startswith('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-                           '31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a\n')
+                           'bb3ee22f73ff2a8e814d8ea5e300975763e148551ef24794a1bb836c3eac40dc\n')
     for required in (
             'COPY docker/ci-base/workspace-support-fixture/service.py /opt/oasis7-support-fixture/service.py',
             'COPY crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py /opt/oasis7-support-fixture/fixture.py',
@@ -295,9 +295,56 @@ def validate_fixture_service_leaf(leaf, build):
     for forbidden in ('--privileged', 'docker.sock', 'dst=/workspace', 'dst=/home', '--cap-add SYS_ADMIN'):
         assert forbidden not in build
 
+def validate_prebaked_oasis7_ci_base(dockerfile, build):
+    for required in (
+            'ARG OASIS7_CI_RUST_BASE=rust:1.96.0-bookworm',
+            'FROM ${OASIS7_CI_RUST_BASE} AS oasis7-ci-rust-tools\n',
+            'FROM ${UBUNTU_BASE} AS oasis7-ci-tools\n',
+            'ENV RUSTUP_AUTO_INSTALL=0\n',
+            'COPY --from=oasis7-ci-source . /tmp/oasis7-ci-input/\n',
+            'RUN --network=none bash -euo pipefail -c',
+            'launcher=/tmp/oasis7-ci-input/governance/ci_launcher/oasis7_ci_launcher.py;',
+            'python3 -I "$launcher" package',
+            '--measure-host-binary',
+            '--prebuilt-bin-dir /opt/oasis7-ci',
+            '--verify-manifest-bin-sha',
+            'install -m 0755 "$bin_path" "/opt/oasis7-ci/$OASIS7_CI_VERSION/bin/oasis7-ci"',
+            'install -m 0444 /tmp/oasis7-ci-bundle/RELEASE_MANIFEST.json "/opt/oasis7-ci/$OASIS7_CI_VERSION/RELEASE_MANIFEST.json"',
+            'FROM ${UBUNTU_BASE} AS runtime\n'
+            'COPY --from=node-tools /usr/local/bin/node /usr/local/bin/node\n'
+            'COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n'):
+        assert required in dockerfile, required
+    for required in (
+            '--build-context "oasis7-ci-source=$oasis7_ci_context"',
+            '--build-arg "OASIS7_CI_RUST_BASE=${oasis7_ci_rust_base}@${oasis7_ci_rust_digest}"',
+            '--build-arg "OASIS7_CI_VERSION=$oasis7_ci_version"',
+            'cp ../../scripts/governance/ci_launcher/oasis7_ci_launcher.py "$oasis7_ci_context/governance/ci_launcher/oasis7_ci_launcher.py"',
+            'cp ../../scripts/governance/ci_admission/release_admission.py "$oasis7_ci_context/governance/ci_admission/release_admission.py"',
+            'cp ../../tools/oasis7-ci/{Cargo.toml,Cargo.lock} "$oasis7_ci_context/source/"',
+            'cp -R ../../tools/oasis7-ci/src "$oasis7_ci_context/source/src"',
+            'type=bind,src=$oasis7_ci_context,dst=/oasis7-ci-proof,readonly',
+            'proof / "governance" / "ci_launcher" / "oasis7_ci_launcher.py"',
+            'test "$(stat -c "%u:%g:%a" "$p")" = "0:0:755"',
+            'test "$(stat -c "%u:%g:%a" "$manifest")" = "0:0:444"',
+            'prebuilt_bin_dir=Path("/opt/oasis7-ci")',
+            'verify_manifest_bin_sha=True'):
+        assert required in build, required
+    assert 'cp -R ../../tools/oasis7-ci ' not in build
+    assert 'tools/oasis7-ci/target' not in build
+    assert dockerfile.count('--verify-manifest-bin-sha') == 2
+    assert '--privileged' not in dockerfile
+    assert '--privileged' not in build
+    smoke = build.split(
+        '# Verify read-only pre-baked oasis7-ci binary, manifest parity, and zero-cargo prebuilt resolution.\n',
+        1,
+    )[1].split('\nif [[ "$target" == runtime ]]; then\n', 1)[0]
+    assert '--network none --user 1001:1001' in smoke
+    assert '--user 0:' not in smoke
+
+
 class WorkflowCorePart9(unittest.TestCase):
     def assert_full_container_handoff(self, writer, candidate, producer):
-        pin = '31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a'
+        pin = 'bb3ee22f73ff2a8e814d8ea5e300975763e148551ef24794a1bb836c3eac40dc'
         self.assertIn(f'ci-rust-full-regression@sha256:{pin}', writer)
         self.assertIn('    timeout-minutes: 210', writer)
         self.assertIn("--user 1001:1001 --init", writer)
@@ -632,6 +679,19 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertEqual(set(ci_base_jobs), {'build', 'publish'})
         targets = ['runtime', 'build', 'browser', 'rust-build', 'rust-wasm-build']
         dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
+        base_build = (ROOT / 'docker/ci-base/build.sh').read_text()
+        validate_prebaked_oasis7_ci_base(dockerfile, base_build)
+        for invalid_df, invalid_bs in (
+                (dockerfile.replace('RUN --network=none bash', 'RUN bash', 1), base_build),
+                (dockerfile.replace('--verify-manifest-bin-sha', '', 1), base_build),
+                (dockerfile.replace('COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n', ''), base_build),
+                (dockerfile, base_build.replace('type=bind,src=$oasis7_ci_context,dst=/oasis7-ci-proof,readonly', 'type=bind,src=$PWD,dst=/workspace')),
+                (dockerfile, base_build.replace('--network none --user 1001:1001', '--network none --user 0:0')),
+                (dockerfile, base_build.replace(
+                    'cp ../../scripts/governance/ci_admission/release_admission.py "$oasis7_ci_context/governance/ci_admission/release_admission.py"\n', '')),
+                (dockerfile, base_build + '\n--privileged\n')):
+            with self.assertRaises(AssertionError):
+                validate_prebaked_oasis7_ci_base(invalid_df, invalid_bs)
         if re.search(r'^FROM build AS codeql-rust$', dockerfile, re.M):
             targets.append('codeql-rust')
         if re.search(r'^FROM runtime AS api-runtime$', dockerfile, re.M):
@@ -685,7 +745,7 @@ class WorkflowCorePart9(unittest.TestCase):
         oss_leaf = ROOT / 'docker/ci-base/ecs-oss/Dockerfile'
         if oss_leaf.is_file():
             leaf = oss_leaf.read_text()
-            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e AS api-base\n', leaf)
+            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:6c33075af3276add2d6ab21b156c48db305b8f62dd8d92511a64d726d8cb0682 AS api-base\n', leaf)
             self.assertIn('FROM api-base AS ecs-oss-publisher\n', leaf)
             self.assertIn('RUN --network=none python3 /opt/oss-build/prepare.py install /tmp/oss-distributions\n', leaf)
             self.assertIn('COPY --from=sdk-builder /opt/oasis7-oss /opt/oasis7-oss\n', leaf)
@@ -701,7 +761,7 @@ class WorkflowCorePart9(unittest.TestCase):
             package_build = (ROOT / 'docker/ci-base/package-runtime/build.sh').read_text()
             validate_package_runtime_leaf(leaf, package_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a', '0' * 64), package_build),
+                    (leaf.replace('bb3ee22f73ff2a8e814d8ea5e300975763e148551ef24794a1bb836c3eac40dc', '0' * 64), package_build),
                     (leaf.replace('RUN --network=none python3', 'RUN python3'), package_build),
                     (leaf.replace('--locked --offline', '--locked'), package_build),
                     (leaf, package_build.replace('--user 1001:1001', '--user 0:0')),
@@ -718,7 +778,7 @@ class WorkflowCorePart9(unittest.TestCase):
             service_build = (ROOT / 'docker/ci-base/workspace-support-fixture/build.sh').read_text()
             validate_fixture_service_leaf(leaf, service_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a', '0' * 64), service_build),
+                    (leaf.replace('bb3ee22f73ff2a8e814d8ea5e300975763e148551ef24794a1bb836c3eac40dc', '0' * 64), service_build),
                     (leaf.replace('USER 0:1001', 'USER 0:0'), service_build),
                     (leaf, service_build.replace('--network none', '--network bridge')),
                     (leaf, service_build.replace('--cap-drop ALL', '--privileged')),

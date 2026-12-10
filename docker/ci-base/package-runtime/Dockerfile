@@ -1,4 +1,7 @@
-FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a AS runtime-base
+FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:bb3ee22f73ff2a8e814d8ea5e300975763e148551ef24794a1bb836c3eac40dc AS runtime-base
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 FROM runtime-base AS distributions
 COPY artifacts.json prepare.py /opt/package-runtime-build/

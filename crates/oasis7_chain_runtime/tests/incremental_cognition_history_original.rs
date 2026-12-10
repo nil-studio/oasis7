@@ -200,7 +200,7 @@ mod absence;
 #[path = "support/cognition_history_cache_physical.rs"]
 mod cache_physical;
 
-#[cfg(feature = "test_tier_full")]
+#[cfg(feature = "test_tier_required")]
 #[path = "support/cognition_history_v2_signed.rs"]
 mod v2_signed;
 
@@ -211,6 +211,13 @@ mod normal_accept;
 #[path = "support/cognition_history_lifecycle_physical.rs"]
 mod lifecycle_physical;
 
-#[cfg(feature = "test_tier_full")]
+#[cfg(feature = "test_tier_required")]
+#[path = "support/cognition_history_journal_event.rs"]
+mod journal_event;
+
+#[cfg(feature = "test_tier_required")]
 #[path = "support/cognition_history_journal_normal.rs"]
 mod journal_normal;
+
+#[path = "support/cognition_proof_binding_carry.rs"]
+mod binding_carry;

@@ -276,8 +276,8 @@ class WorkflowCorePart2(unittest.TestCase):
             self.assertIn('save-if: false', rust_cache_steps(job)[0])
             return
         allowed_images = (
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:27bf5d464536fc0a23f591a67ed078a25a44ed419b730bffe3bde8c9acb453be',
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:d0654390e7ca8f91c131590ea831b9ea4f2984df43862c2ba7346c8aa3c92e92',
         )
         image = re.search(r'^      image: (\S+)$', job, re.M)[1]
         self.assertIn(image, allowed_images)
@@ -691,6 +691,22 @@ class WorkflowCorePart2(unittest.TestCase):
                 'ordinary_deferred_wasm_fixtures=["builtin_test_modules","provider_preview_wasm"]\n',
                 proj_out.read_text(),
             )
+
+    def test_runtime_libtest_scheduling_uses_only_standard_candidate_context(self):
+        workflow = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
+        candidate, other = workflow.split('\n  oasis7-wasm-fixtures-candidate:', 1)
+        self.assertIn(
+            "ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER: ${{ inputs.candidate_runs_on == 'ubuntu-24.04' }}",
+            candidate,
+        )
+        self.assertNotIn('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER:', other)
+        preflight = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', candidate, re.M | re.S)
+                         if 'name: Verify candidate ordinary image and source' in step)
+        self.assertIn('if: job.container.id', preflight)
+        for marker in ('ORDINARY_BUILD_IMAGE=', 'OASIS7_FORBID_ORDINARY_DOCKER_WASM=1'):
+            self.assertIn(marker, preflight)
+            self.assertNotIn(marker, other)
+        self.assertNotIn('CARGO_BUILD_JOBS', workflow_step_script(candidate, 'Build ordinary test artifacts'))
 
     def test_candidate_failure_diagnostics_preserve_exit_and_bound_capacity(self):
         reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()

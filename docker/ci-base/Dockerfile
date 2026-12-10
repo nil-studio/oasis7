@@ -2,13 +2,56 @@ ARG UBUNTU_BASE
 ARG NODE_BASE=node:26-bookworm-slim
 ARG WEB_NODE_BASE=node:26-bookworm-slim
 ARG RUST_BASE=rust:1.96.0-bookworm
+ARG OASIS7_CI_RUST_BASE=rust:1.96.0-bookworm
 FROM ${RUST_BASE} AS rust-tools
+FROM ${OASIS7_CI_RUST_BASE} AS oasis7-ci-rust-tools
 FROM ${NODE_BASE} AS node-tools
+
+# Build pre-baked oasis7-ci on Ubuntu so its ELF binary uses the consumer ABI.
+FROM ${UBUNTU_BASE} AS oasis7-ci-tools
+ARG OASIS7_CI_VERSION=0.1.0
+ARG OASIS7_CI_RUST_TOOLCHAIN=1.96.0
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates gcc libc6-dev python3 zlib1g \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=oasis7-ci-rust-tools /usr/local/cargo/bin/ /opt/oasis7-rust/bin/
+COPY --from=oasis7-ci-rust-tools /usr/local/rustup/ /opt/oasis7-rust/rustup/
+ENV RUSTUP_HOME=/opt/oasis7-rust/rustup
+ENV PATH=/opt/oasis7-rust/bin:$PATH
+ENV RUSTUP_TOOLCHAIN=${OASIS7_CI_RUST_TOOLCHAIN}
+ENV RUSTUP_AUTO_INSTALL=0
+COPY --from=oasis7-ci-source . /tmp/oasis7-ci-input/
+RUN --network=none bash -euo pipefail -c '\
+    launcher=/tmp/oasis7-ci-input/governance/ci_launcher/oasis7_ci_launcher.py; \
+    python3 -I "$launcher" package \
+      --source-dir /tmp/oasis7-ci-input/source \
+      --output-bundle-dir /tmp/oasis7-ci-bundle \
+      --ci-version "$OASIS7_CI_VERSION" \
+      --measure-host-binary \
+      --cargo-home /tmp/oasis7-ci-empty-cargo-home; \
+    bin_path="$(python3 -I "$launcher" bootstrap \
+      --bundle-dir /tmp/oasis7-ci-bundle \
+      --cache-root /tmp/oasis7-ci-cache \
+      --cargo-home /tmp/oasis7-ci-bootstrap-cargo-home \
+      --verify-manifest-bin-sha)"; \
+    install -d -m 0755 /opt/oasis7-ci "/opt/oasis7-ci/$OASIS7_CI_VERSION" "/opt/oasis7-ci/$OASIS7_CI_VERSION/bin"; \
+    install -m 0755 "$bin_path" "/opt/oasis7-ci/$OASIS7_CI_VERSION/bin/oasis7-ci"; \
+    install -m 0444 /tmp/oasis7-ci-bundle/RELEASE_MANIFEST.json "/opt/oasis7-ci/$OASIS7_CI_VERSION/RELEASE_MANIFEST.json"; \
+    test "$("/opt/oasis7-ci/$OASIS7_CI_VERSION/bin/oasis7-ci" --version)" = "oasis7-ci $OASIS7_CI_VERSION"; \
+    python3 -I "$launcher" bootstrap \
+      --bundle-dir /tmp/oasis7-ci-bundle \
+      --cache-root /tmp/oasis7-ci-unused-cache \
+      --prebuilt-bin-dir /opt/oasis7-ci \
+      --verify-manifest-bin-sha >/dev/null; \
+    rm -rf /tmp/oasis7-ci-input /tmp/oasis7-ci-bundle /tmp/oasis7-ci-cache \
+      /tmp/oasis7-ci-empty-cargo-home /tmp/oasis7-ci-bootstrap-cargo-home /tmp/oasis7-ci-unused-cache'
 
 FROM ${UBUNTU_BASE} AS runtime
 COPY --from=node-tools /usr/local/bin/node /usr/local/bin/node
+COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 COPY runtime-packages.txt /tmp/ci-packages.txt
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && xargs apt-get install -y --no-install-recommends </tmp/ci-packages.txt \
     && rm -rf /var/lib/apt/lists/* /tmp/ci-packages.txt
 

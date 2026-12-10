@@ -13,8 +13,24 @@ serde.workspace = true
 serde_json.workspace = true
 serde_cbor.workspace = true
 blake3 = "1"
-ed25519-dalek = "3"
+ed25519-dalek.workspace = true
 hex.workspace = true
+# L0 third-party feature floor to prevent cross-invocation Cargo fingerprint splits (#8828).
+digest.workspace = true
+memchr.workspace = true
+subtle.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Native-only L0 feature floor; kept out of wasm32 targets (#8828).
+crypto-common.workspace = true
+getrandom.workspace = true
+libc.workspace = true
+
+[build-dependencies]
+# Host build/proc-macro feature floors so blake3 build-script and shared derives keep one fingerprint (#8828).
+cc = { version = "1", features = ["parallel"] }
+syn = { version = "2", features = ["full", "extra-traits", "fold", "visit", "visit-mut"] }
+syn3 = { package = "syn", version = "3", features = ["full", "extra-traits", "fold", "visit", "visit-mut"] }
 
 [dev-dependencies]
 # Retained solely for the shared serde_cbor oracle in cbor_compatibility_tests.rs (#8430).

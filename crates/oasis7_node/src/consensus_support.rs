@@ -1,6 +1,37 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Physical requested clone capacity, excluding the source allocations and
+/// other selection scratch. Shared by all three BFT proposal owners.
+pub(super) fn proposal_action_copy_layout(actions: &[NodeConsensusAction]) -> Option<usize> {
+    proposal_action_copy_layout_from_iter(actions.iter())
+}
+
+pub(super) fn proposal_action_copy_layout_from_iter<'a>(
+    mut actions: impl ExactSizeIterator<Item = &'a NodeConsensusAction>,
+) -> Option<usize> {
+    let backing = std::mem::size_of::<NodeConsensusAction>().checked_mul(actions.len())?;
+    actions.try_fold(backing, |total, action| {
+        total
+            .checked_add(action.payload_cbor.len())?
+            .checked_add(action.payload_hash.len())?
+            .checked_add(action.submitter_player_id.len())
+    })
+}
+
+pub(super) fn reserve_proposal_action_copies(
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    actions: &[NodeConsensusAction],
+) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, NodeError> {
+    let bytes = proposal_action_copy_layout(actions).ok_or_else(|| NodeError::Consensus {
+        reason: "BFT proposal copy layout overflow".into(),
+    })?;
+    // Capacity is transient backpressure, not a consensus or layout fault.
+    Ok(memory
+        .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+        .ok())
+}
+
 pub(super) fn node_pos_error(err: NodePosError) -> NodeError {
     NodeError::Consensus { reason: err.reason }
 }

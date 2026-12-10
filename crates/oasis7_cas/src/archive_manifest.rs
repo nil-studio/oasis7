@@ -1,10 +1,228 @@
 //! Stage S1 cold history index. A validated index is not an authority receipt.
-use crate::WorldError;
+use crate::{
+    CheckpointReadBudget, HashAlgorithm, LocalCasStore, WorldError,
+    local_blob_codec::read_paid_blake3_file,
+};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
+use std::{collections::BTreeSet, fs, io, mem::size_of};
 
 pub const MAX_RAW_WAL_BYTES: u32 = 64 * 1024 * 1024;
 pub const MAX_COLD_BUNDLE_BYTES: u32 = 65 * 1024 * 1024;
 const HEADER_BYTES: usize = 109;
 const ENTRY_BYTES: usize = 224;
+pub(super) const PIN_AND_PATH_SCRATCH_BYTES: usize = 128 * 1024;
+
+impl LocalCasStore {
+    /// Retain the canonical index in an already initialized archive CAS. The
+    /// caller supplies the actual previously retained checkpoints and bundles
+    /// when building `manifest`. Publication here does not select a head.
+    // dark: #8601
+    pub fn persist_archive_manifest(
+        &self,
+        scope: &str,
+        manifest: &ArchiveManifestV1,
+        max_segments: usize,
+        memory: &MemoryBudget,
+    ) -> Result<[u8; 32], WorldError> {
+        self.check_archive_store(scope)?;
+        let count = manifest.segments().len();
+        if count > max_segments {
+            return Err(invalid());
+        }
+        manifest.validate_continuity()?;
+        let _scratch = archive_memory(memory, PIN_AND_PATH_SCRATCH_BYTES)?;
+        let _input = memory
+            .reserve(wire_len(count)?, MemoryClass::Ordinary)
+            .map_err(|_| invalid())?;
+        let bytes = manifest.encode()?;
+        let digest = blake3::hash(&bytes);
+        let hash = digest.to_hex();
+
+        let _retention = self.lock_retention()?;
+        let path = self.pin_scope_shard_path(scope, hash.as_str())?;
+        match fs::symlink_metadata(&path) {
+            Ok(_) => {
+                let pins = BTreeSet::from([hash.to_string()]);
+                self.verify_pin_scope_shard_unlocked(scope, hash.as_str(), &pins)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        let blob = self.blob_path(hash.as_str())?;
+        if let Some(file) = crate::store::open_existing_blob(&blob)? {
+            let mut physical_bytes = u64::MAX;
+            let (length, _) = read_paid_blake3_file(
+                file,
+                hash.as_str(),
+                bytes.len(),
+                memory,
+                &mut physical_bytes,
+                "invalid Stage S1 archive manifest",
+                |reader| io::copy(reader, &mut io::sink()),
+            )?;
+            if length != bytes.len() as u64 {
+                return Err(invalid());
+            }
+        } else {
+            // Preserve canonical bytes directly for new O7AM members.
+            crate::write_bytes_atomic(&blob, &bytes)?;
+        }
+        #[cfg(unix)]
+        fs::File::open(self.blobs_dir())?.sync_all()?;
+        #[cfg(windows)]
+        crate::windows_local::confirm_namespace(self.blobs_dir(), &self.blob_path(hash.as_str())?)?;
+        crate::bao_stream::durable_pin(self, hash.as_str(), scope)?;
+        Ok(*digest.as_bytes())
+    }
+
+    /// Reopen a retained index selected by a trusted archive head. A missing
+    /// or inconsistent CAS receipt is a failure and is never repaired here.
+    // dark: #8601
+    pub fn read_retained_archive_manifest(
+        &self,
+        scope: &str,
+        expected_scope: [u8; 32],
+        cid: [u8; 32],
+        max_segments: usize,
+        memory: &MemoryBudget,
+    ) -> Result<ReservedValue<ArchiveManifestV1>, WorldError> {
+        let mut physical_bytes = u64::MAX;
+        self.read_paid_retained_archive_manifest(
+            scope,
+            expected_scope,
+            cid,
+            max_segments,
+            memory,
+            &mut physical_bytes,
+        )
+    }
+
+    /// Verify the scoped manifest while charging the exact physical source.
+    pub fn read_paid_retained_archive_manifest(
+        &self,
+        scope: &str,
+        expected_scope: [u8; 32],
+        cid: [u8; 32],
+        max_segments: usize,
+        memory: &MemoryBudget,
+        physical_bytes: &mut u64,
+    ) -> Result<ReservedValue<ArchiveManifestV1>, WorldError> {
+        self.read_metered_retained_archive_manifest(
+            scope,
+            expected_scope,
+            cid,
+            max_segments,
+            memory,
+            CheckpointReadBudget {
+                physical_bytes,
+                charge_work: &mut |_, _| Ok(()),
+            },
+        )
+    }
+
+    /// Charge logical archive indexing on the same Work owner as replay.
+    // dark: #8601
+    pub fn read_metered_retained_archive_manifest(
+        &self,
+        scope: &str,
+        expected_scope: [u8; 32],
+        cid: [u8; 32],
+        max_segments: usize,
+        memory: &MemoryBudget,
+        budget: CheckpointReadBudget<'_>,
+    ) -> Result<ReservedValue<ArchiveManifestV1>, WorldError> {
+        let maximum = wire_len(max_segments)?;
+        let input_work = (maximum as u64).checked_mul(3).ok_or_else(invalid)?;
+        // Initialize the bounded input, decode it and verify the decoded CID.
+        (budget.charge_work)(4, input_work)?;
+        self.check_archive_store(scope)?;
+        let _scratch = archive_memory(memory, PIN_AND_PATH_SCRATCH_BYTES)?;
+        let _wire = memory
+            .reserve(maximum, MemoryClass::Ordinary)
+            .map_err(|_| invalid())?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(maximum).map_err(|_| invalid())?;
+        if bytes.capacity() != maximum {
+            return Err(invalid());
+        }
+        bytes.resize(maximum, 0);
+
+        let _retention = self.lock_retention()?;
+        let hash = blake3::Hash::from_bytes(cid).to_hex();
+        self.verify_pin_scope_shard_unlocked(
+            scope,
+            hash.as_str(),
+            &BTreeSet::from([hash.to_string()]),
+        )?;
+        let file = crate::store::open_existing_blob(&self.blob_path(hash.as_str())?)?.ok_or_else(
+            || WorldError::BlobNotFound {
+                content_hash: hash.to_string(),
+            },
+        )?;
+        let (count, _) = read_paid_blake3_file(
+            file,
+            hash.as_str(),
+            maximum,
+            memory,
+            budget.physical_bytes,
+            "invalid Stage S1 archive manifest",
+            |reader| {
+                let mut filled = 0;
+                while filled < bytes.len() {
+                    let read = reader.read(&mut bytes[filled..])?;
+                    if read == 0 {
+                        break;
+                    }
+                    filled += read;
+                }
+                Ok(filled)
+            },
+        )?;
+        let count_segments = count.checked_sub(HEADER_BYTES).ok_or_else(invalid)? / ENTRY_BYTES;
+        if count != wire_len(count_segments)? {
+            return Err(invalid());
+        }
+        // Both the fixed-width entry decoder and its continuity validator
+        // walk the actual manifest. Charge them before materializing entries.
+        (budget.charge_work)(1 + 4 * count_segments as u64, 3 * count as u64)?;
+        let heap = count_segments
+            .checked_mul(size_of::<ArchiveSegmentV1>())
+            .and_then(|bytes| bytes.checked_add(size_of::<ArchiveManifestV1>()))
+            .ok_or_else(invalid)?;
+        let decoded = memory
+            .reserve(heap, MemoryClass::Ordinary)
+            .map_err(|_| invalid())?;
+        let manifest = ArchiveManifestV1::decode(&bytes[..count], max_segments)?;
+        if manifest.scope() != expected_scope {
+            return Err(invalid());
+        }
+        Ok(decoded.retain(manifest))
+    }
+
+    pub(super) fn check_archive_store(&self, scope: &str) -> Result<(), WorldError> {
+        if !cfg!(any(unix, windows))
+            || self.hash_algorithm() != HashAlgorithm::Blake3
+            || scope.len() > 255
+        {
+            return Err(invalid());
+        }
+        crate::pin_store::check_public_pin_scope(scope)?;
+        crate::validate_pin_path_component(scope, "archive pin scope")?;
+        if !fs::symlink_metadata(self.root())?.is_dir() {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+}
+
+fn archive_memory(
+    memory: &MemoryBudget,
+    bytes: usize,
+) -> Result<oasis7_proto::memory_budget::MemoryReservation, WorldError> {
+    memory
+        .reserve(bytes, MemoryClass::Ordinary)
+        .map_err(|_| invalid())
+}
 
 fn invalid() -> WorldError {
     WorldError::DistributedValidationFailed {
@@ -180,6 +398,9 @@ impl ArchiveManifestV1 {
         };
         let mut segments = Vec::new();
         segments.try_reserve_exact(count).map_err(|_| invalid())?;
+        if segments.capacity() != count {
+            return Err(invalid());
+        }
         for entry in bytes[HEADER_BYTES..].chunks_exact(ENTRY_BYTES) {
             segments.push(ArchiveSegmentV1 {
                 first_tick: u64::from_le_bytes(entry[..8].try_into().unwrap()),
@@ -290,5 +511,247 @@ mod tests {
         }
         let empty = ArchiveManifestV1::new([9; 32], [0; 32], None, Vec::new()).unwrap();
         assert!(empty.locate_tick_range(1, 1).is_err());
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn retained_archive_reopens_exact_bytes_after_retry_and_gc() {
+        use crate::BlobStore;
+
+        let root = crate::tests::temp_dir("retained-archive");
+        fs::create_dir(&root).unwrap();
+        let store = LocalCasStore::new(&root);
+        let memory = MemoryBudget::new(PIN_AND_PATH_SCRATCH_BYTES + 8192, 0).unwrap();
+        let archive = ArchiveManifestV1::new(
+            [9; 32],
+            [0; 32],
+            None,
+            vec![segment(1, 5, 0, 1), segment(6, 9, 1, 2)],
+        )
+        .unwrap();
+        let expected = archive.encode().unwrap();
+        let cid = store
+            .persist_archive_manifest("wal", &archive, 2, &memory)
+            .unwrap();
+        assert_eq!(&cid, blake3::hash(&expected).as_bytes());
+        let reopened = LocalCasStore::new(&root);
+        assert_eq!(
+            reopened
+                .persist_archive_manifest("wal", &archive, 2, &memory)
+                .unwrap(),
+            cid
+        );
+        assert_eq!(memory.used(), 0);
+
+        let garbage = reopened.put_bytes(b"discarded provisional index").unwrap();
+        assert!(reopened.prune_unpinned(0).unwrap() > 0);
+        assert!(!reopened.has(&garbage).unwrap());
+        let result = reopened
+            .read_retained_archive_manifest("wal", [9; 32], cid, 2, &memory)
+            .unwrap();
+        assert_eq!(*result, archive);
+        assert_eq!(result.encode().unwrap(), expected);
+        assert_eq!(memory.used(), result.reserved_bytes());
+        drop(result);
+        assert_eq!(memory.used(), 0);
+
+        let physical_length = expected.len() as u64 + 1;
+        for refusal in [0, 1, 2] {
+            let mut physical = physical_length;
+            let mut checkpoints = 0;
+            let read = reopened.read_metered_retained_archive_manifest(
+                "wal",
+                [9; 32],
+                cid,
+                2,
+                &memory,
+                CheckpointReadBudget {
+                    physical_bytes: &mut physical,
+                    charge_work: &mut |visits, bytes| {
+                        assert!(visits > 0 && bytes > 0);
+                        let checkpoint = checkpoints;
+                        checkpoints += 1;
+                        if checkpoint == refusal {
+                            return Err(io::Error::other("archive manifest Work refusal"));
+                        }
+                        Ok(())
+                    },
+                },
+            );
+            if refusal == 2 {
+                assert_eq!(*read.unwrap(), archive);
+                assert_eq!(checkpoints, 2);
+            } else {
+                assert!(matches!(
+                    read,
+                    Err(WorldError::Io(message)) if message == "archive manifest Work refusal"
+                ));
+                assert_eq!(checkpoints, refusal + 1);
+            }
+            assert_eq!(physical, if refusal == 0 { physical_length } else { 0 });
+            assert_eq!(memory.used(), 0);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn archive_wrong_scope_short_budget_and_conflicting_receipt_fail_closed() {
+        use crate::BlobStore;
+
+        let root = crate::tests::temp_dir("retained-archive-refusal");
+        fs::create_dir(&root).unwrap();
+        let store = LocalCasStore::new(&root);
+        let memory = MemoryBudget::new(PIN_AND_PATH_SCRATCH_BYTES + 8192, 0).unwrap();
+        let short =
+            MemoryBudget::new(PIN_AND_PATH_SCRATCH_BYTES + wire_len(1).unwrap() - 1, 0).unwrap();
+        let archive =
+            ArchiveManifestV1::new([9; 32], [0; 32], None, vec![segment(1, 5, 0, 1)]).unwrap();
+        assert!(
+            store
+                .persist_archive_manifest("wal", &archive, 0, &memory)
+                .is_err()
+        );
+        assert!(
+            store
+                .persist_archive_manifest("wal", &archive, 1, &short)
+                .is_err()
+        );
+        assert!(store.list_effective_pins().unwrap().is_empty());
+        assert_eq!(short.used(), 0);
+        let cid = store
+            .persist_archive_manifest("wal", &archive, 1, &memory)
+            .unwrap();
+        assert!(
+            store
+                .read_retained_archive_manifest("other", [9; 32], cid, 1, &memory)
+                .is_err()
+        );
+        assert!(
+            store
+                .read_retained_archive_manifest("wal", [8; 32], cid, 1, &memory)
+                .is_err()
+        );
+        assert!(
+            store
+                .read_retained_archive_manifest("wal", [9; 32], cid, 0, &memory)
+                .is_err()
+        );
+        assert!(
+            store
+                .read_retained_archive_manifest("wal", [9; 32], cid, 1, &short)
+                .is_err()
+        );
+        assert_eq!(memory.used(), 0);
+        let hash = blake3::Hash::from_bytes(cid).to_hex();
+        let wrong = store.put_bytes(b"different retained object").unwrap();
+        store
+            .replace_pin_scope_shard("wal", hash.as_str(), &BTreeSet::from([wrong.clone()]))
+            .unwrap();
+        assert!(
+            store
+                .persist_archive_manifest("wal", &archive, 1, &memory)
+                .is_err()
+        );
+        assert!(
+            store
+                .read_retained_archive_manifest("wal", [9; 32], cid, 1, &memory)
+                .is_err()
+        );
+        assert_eq!(store.list_effective_pins().unwrap(), [wrong]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn compatible_compressed_archive_charges_decoder_before_retry_or_read() {
+        use crate::BlobStore;
+
+        let root = crate::tests::temp_dir("retained-compressed-archive");
+        let store = LocalCasStore::new(&root);
+        let count = 16;
+        let entries = (1..=count)
+            .map(|tick| segment(tick as u64, tick as u64, (tick - 1) as u8, tick as u8))
+            .collect();
+        let archive = ArchiveManifestV1::new([9; 32], [0; 32], None, entries).unwrap();
+        let bytes = archive.encode().unwrap();
+        let cid = *blake3::hash(&bytes).as_bytes();
+        let hash = store.put_bytes(&bytes).unwrap();
+        let path = store.blob_path(&hash).unwrap();
+        let compressed = fs::read(&path).unwrap();
+        assert!(compressed.starts_with(crate::COMPRESSED_BLOB_MAGIC));
+
+        let ordinary = PIN_AND_PATH_SCRATCH_BYTES + wire_len(count).unwrap() + 8192;
+        let small = MemoryBudget::new(ordinary, 0).unwrap();
+        let full =
+            MemoryBudget::new(ordinary + crate::verified_retention::PREPARATION_BYTES, 0).unwrap();
+        assert!(
+            store
+                .persist_archive_manifest("wal", &archive, count, &small)
+                .is_err()
+        );
+        assert!(store.list_effective_pins().unwrap().is_empty());
+        assert_eq!(
+            store
+                .persist_archive_manifest("wal", &archive, count, &full)
+                .unwrap(),
+            cid
+        );
+        assert!(
+            store
+                .read_retained_archive_manifest("wal", [9; 32], cid, count, &small)
+                .is_err()
+        );
+        let mut physical_bytes = compressed.len() as u64;
+        assert!(
+            store
+                .read_paid_retained_archive_manifest(
+                    "wal",
+                    [9; 32],
+                    cid,
+                    count,
+                    &full,
+                    &mut physical_bytes
+                )
+                .is_err()
+        );
+        assert_eq!(physical_bytes, compressed.len() as u64);
+        physical_bytes += 1;
+        let read = store
+            .read_paid_retained_archive_manifest(
+                "wal",
+                [9; 32],
+                cid,
+                count,
+                &full,
+                &mut physical_bytes,
+            )
+            .unwrap();
+        assert_eq!(physical_bytes, 0);
+        assert_eq!(*read, archive);
+        drop(read);
+        assert_eq!(fs::read(&path).unwrap(), compressed);
+        let mut overlong = compressed;
+        overlong.extend_from_slice(&0x184D2A50u32.to_le_bytes());
+        overlong.extend_from_slice(&8192u32.to_le_bytes());
+        overlong.extend_from_slice(&[0; 8192]);
+        fs::write(path, overlong).unwrap();
+        physical_bytes = u64::MAX;
+        assert!(
+            store
+                .read_paid_retained_archive_manifest(
+                    "wal",
+                    [9; 32],
+                    cid,
+                    count,
+                    &full,
+                    &mut physical_bytes
+                )
+                .is_err()
+        );
+        assert_eq!(physical_bytes, u64::MAX);
+        assert_eq!(small.used(), 0);
+        assert_eq!(full.used(), 0);
+        fs::remove_dir_all(root).unwrap();
     }
 }
