@@ -360,14 +360,12 @@ mod tests {
     #[cfg(feature = "ring")]
     #[test]
     fn real_psk_offer_shape_allows_full_unbuffered_ring_handshake_and_traffic() {
-        use std::io::{Read, Write};
-
         use crate::crypto::ring::default_provider;
         use crate::msgs::deframer::DeframerIter;
         use crate::server::{NoServerSessionStorage, UnbufferedServerConnection};
         use crate::unbuffered::{
             ClientHelloExtensionStep, ClientHelloExtensionStream, ClientHelloPskOfferDecoder,
-            ConnectionState, RingClientHelloPrefix, CLIENT_HELLO_EXTENSION_BITMAP_BYTES,
+            RingClientHelloPrefix, CLIENT_HELLO_EXTENSION_BITMAP_BYTES,
         };
         use crate::{ClientConfig, ClientConnection};
 
@@ -468,6 +466,18 @@ mod tests {
         ::core::assert_eq!(server.handshake_kind(), Some(crate::HandshakeKind::Full));
         ::core::assert_eq!(client.tls13_tickets_received(), 0);
 
+        native_encrypted_request_reply(&mut client, &mut server);
+    }
+
+    #[cfg(feature = "ring")]
+    fn native_encrypted_request_reply(
+        client: &mut crate::ClientConnection,
+        server: &mut crate::server::UnbufferedServerConnection,
+    ) {
+        use std::io::{Read, Write};
+
+        use crate::unbuffered::ConnectionState;
+
         let mut ciphertext = Vec::new();
         client.writer().write_all(b"request").unwrap();
         client.write_tls(&mut ciphertext).unwrap();
@@ -490,6 +500,211 @@ mod tests {
         let mut clear = [0; 5];
         client.reader().read_exact(&mut clear).unwrap();
         ::core::assert_eq!(&clear, b"reply");
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_ring_client_hello_drives_the_native_tls_connection() {
+        use crate::client::{ClientSessionMemoryCache, ClientSessionStore, Resumption};
+        use crate::crypto::ring::default_provider;
+        use crate::pki_types::ServerName;
+        use crate::server::RingTls13ServerProfile;
+        use crate::{CipherSuite, ClientConfig, ClientConnection, HandshakeKind, NamedGroup};
+
+        let server = RingTls13ServerProfile::new(
+            server_cert(),
+            server_key(),
+            Vec::from([b"gateway".to_vec()]),
+        )
+        .unwrap();
+        for suite in [
+            CipherSuite::TLS13_AES_128_GCM_SHA256,
+            CipherSuite::TLS13_AES_256_GCM_SHA384,
+        ] {
+            for retry in [false, true] {
+                let mut provider = default_provider();
+                provider.cipher_suites.retain(|item| item.suite() == suite);
+                let mut config = ClientConfig::builder_with_provider(provider.into())
+                    .with_protocol_versions(&[&version::TLS13])
+                    .unwrap()
+                    .with_root_certificates(server_test_roots())
+                    .with_no_client_auth();
+                config.max_fragment_size = Some(512);
+                config.alpn_protocols.push(b"gateway".to_vec());
+                for letter in b'a'..b'f' {
+                    config.alpn_protocols.push([letter; 240].to_vec());
+                }
+                let name = ServerName::try_from("LOCALHOST").unwrap();
+                if retry {
+                    let sessions = Arc::new(ClientSessionMemoryCache::new(2));
+                    sessions.set_kx_hint(name.clone(), NamedGroup::secp384r1);
+                    config.resumption = Resumption::store(sessions);
+                }
+                let mut client = ClientConnection::new(Arc::new(config), name).unwrap();
+                let mut connection = server.start().unwrap();
+                feed_streamed_client_hello(&mut connection, &mut client);
+                let handshake = if retry {
+                    HandshakeKind::FullWithHelloRetryRequest
+                } else {
+                    HandshakeKind::Full
+                };
+                ::core::assert_eq!(connection.native().handshake_kind(), Some(handshake));
+                if retry {
+                    transfer_ring_server_flight(connection.native(), &mut client);
+                    ::core::assert_eq!(client.handshake_kind(), Some(handshake));
+                    feed_streamed_client_hello(&mut connection, &mut client);
+                }
+                let (mut client, mut native) =
+                    finish_unbuffered_tls13(client, connection.into_native(), Vec::new()).unwrap();
+                ::core::assert_eq!(client.handshake_kind(), Some(handshake));
+                ::core::assert_eq!(native.negotiated_cipher_suite().unwrap().suite(), suite);
+                ::core::assert_eq!(native.alpn_protocol(), Some(&b"gateway"[..]));
+                ::core::assert_eq!(
+                    native.core.data.sni.as_ref().map(AsRef::<str>::as_ref),
+                    Some("localhost"),
+                );
+                native_encrypted_request_reply(&mut client, &mut native);
+            }
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn typed_ring_client_hello_rejects_syntax_and_record_alignment_like_native() {
+        use crate::server::RingTls13ServerProfile;
+        use crate::unbuffered::{CLIENT_HELLO_EXTENSION_BITMAP_BYTES, TLS_RECORD_HEADER_BYTES};
+
+        let profile = RingTls13ServerProfile::new(server_cert(), server_key(), Vec::new()).unwrap();
+        let mut bad_signatures = minimal_client_hello();
+        bad_signatures.signature_schemes = Some(Vec::new());
+        let mut bad_compression = minimal_client_hello();
+        bad_compression.compression_methods = Vec::from([Compression::from(1)]);
+
+        let cases: [(ClientHelloPayload, &[u8], Error); 3] = [
+            (
+                bad_signatures,
+                &[][..],
+                crate::InvalidMessage::NoSignatureSchemes.into(),
+            ),
+            (
+                bad_compression,
+                &[][..],
+                PeerIncompatible::NullCompressionRequired.into(),
+            ),
+            (
+                minimal_client_hello(),
+                &[1, 0, 0, 0][..],
+                PeerMisbehaved::KeyEpochWithPendingFragment.into(),
+            ),
+        ];
+        for (hello, remainder, expected) in cases {
+            let mut wire = Message {
+                version: ProtocolVersion::TLSv1_2,
+                payload: MessagePayload::handshake(HandshakeMessagePayload(
+                    HandshakePayload::ClientHello(hello),
+                )),
+            }
+            .into_wire_bytes();
+            let mut typed = profile.start().unwrap();
+            let mut extensions = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+            let mut shares = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+            let (header, body) = wire[TLS_RECORD_HEADER_BYTES..].split_at(4);
+            let mut input = typed
+                .start_client_hello(header.try_into().unwrap(), &mut extensions, &mut shares)
+                .unwrap();
+            // The caller still drains the framed message after latching a syntax error.
+            let _ = input.push(body);
+            ::core::assert_eq!(input.prepare(remainder.is_empty()).accept(), Err(expected.clone()));
+            wire.extend_from_slice(remainder);
+            let length = u16::try_from(wire.len() - TLS_RECORD_HEADER_BYTES).unwrap();
+            wire[3..5].copy_from_slice(&length.to_be_bytes());
+            let mut native = profile.start().unwrap().into_native();
+            ::core::assert_eq!(
+                native.process_tls_records_borrowed(&mut wire).state.err(),
+                Some(expected),
+            );
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    fn feed_streamed_client_hello(
+        connection: &mut crate::server::RingTls13ServerConnection<'_>,
+        client: &mut crate::ClientConnection,
+    ) {
+        use crate::unbuffered::{
+            CLIENT_HELLO_EXTENSION_BITMAP_BYTES, ConnectionState, TLS_RECORD_HEADER_BYTES,
+            record_wire_len,
+        };
+        use crate::ContentType;
+
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        let mut wire = wire.as_mut_slice();
+        while wire.first() == Some(&u8::from(ContentType::ChangeCipherSpec)) {
+            let record_len = record_wire_len(wire).unwrap().unwrap();
+            let (record, rest) = wire.split_at_mut(record_len);
+            let status = connection.native().process_tls_records_borrowed(record);
+            ::core::assert_eq!(status.discard, record_len);
+            ::core::assert!(::core::matches!(status.state, Ok(ConnectionState::BlockedHandshake)));
+            wire = rest;
+        }
+
+        let first_len = record_wire_len(wire).unwrap().unwrap();
+        let (first, mut wire) = wire.split_at(first_len);
+        let (header, mut fragment) = first[TLS_RECORD_HEADER_BYTES..].split_at(4);
+        let header: &[u8; 4] = header.try_into().unwrap();
+        let prepared = {
+            let mut extensions = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+            let mut groups = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+            let mut hello = connection
+                .start_client_hello(header, &mut extensions, &mut groups)
+                .unwrap();
+            let mut remaining = usize::from(u16::from_be_bytes([header[2], header[3]]));
+            loop {
+                let count = fragment.len().min(remaining);
+                let (body, remainder) = fragment.split_at(count);
+                for part in body.chunks(37) {
+                    hello.push(part).unwrap();
+                }
+                remaining -= count;
+                if remaining == 0 {
+                    break hello.prepare(remainder.is_empty());
+                }
+                let record_len = record_wire_len(wire).unwrap().unwrap();
+                let (record, rest) = wire.split_at(record_len);
+                ::core::assert_eq!(record[0], u8::from(ContentType::Handshake));
+                fragment = &record[TLS_RECORD_HEADER_BYTES..];
+                wire = rest;
+            }
+        };
+        prepared.accept().unwrap();
+        ::core::assert!(wire.is_empty());
+    }
+
+    #[cfg(feature = "ring")]
+    fn transfer_ring_server_flight(
+        server: &mut crate::server::UnbufferedServerConnection,
+        client: &mut crate::ClientConnection,
+    ) {
+        use crate::unbuffered::ConnectionState;
+        let mut output = Vec::new();
+        loop {
+            match server.process_tls_records_borrowed(&mut []).state.unwrap() {
+                ConnectionState::EncodeTlsData(mut record) => {
+                    let offset = output.len();
+                    output.resize(offset + 32 * 1024, 0);
+                    let written = record.encode(&mut output[offset..]).unwrap();
+                    output.truncate(offset + written);
+                }
+                ConnectionState::TransmitTlsData(status) => {
+                    client.read_tls(&mut output.as_slice()).unwrap();
+                    client.process_new_packets().unwrap();
+                    status.done();
+                    return;
+                }
+                _ => return,
+            }
+        }
     }
 
     #[cfg(feature = "ring")]

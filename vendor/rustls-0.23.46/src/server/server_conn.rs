@@ -1007,6 +1007,179 @@ impl DerefMut for UnbufferedServerConnection {
     }
 }
 
+#[cfg(all(feature = "ring", feature = "std"))]
+pub use ring_stream::{
+    PreparedRingClientHello, RingClientHelloInput, RingTls13ServerConnection, RingTls13ServerProfile,
+};
+
+#[cfg(all(feature = "ring", feature = "std"))]
+mod ring_stream {
+    use alloc::vec::Vec;
+
+    use pki_types::{CertificateDer, PrivateKeyDer};
+
+    use super::{Arc, ServerConfig, UnbufferedServerConnection, hs};
+    use crate::crypto::ring::default_provider;
+    use crate::error::{Error, InvalidMessage};
+    use crate::hash_hs::RingClientHelloHashes;
+    use crate::server::NoServerSessionStorage;
+    use crate::sign::{CertifiedKey, SingleCertAndKey};
+    use crate::unbuffered::{
+        CLIENT_HELLO_EXTENSION_BITMAP_BYTES, RingClientHello, RingClientHelloStream,
+    };
+
+    /// The closed TCP TLS 1.3 profile supported by streaming ClientHello decoding.
+    pub struct RingTls13ServerProfile {
+        config: Arc<ServerConfig>,
+        key: Arc<CertifiedKey>,
+    }
+
+    impl RingTls13ServerProfile {
+        /// Configures a single shared Ring certificate chain, without resumption
+        /// or client authentication. The server's ALPN preference is given in order.
+        pub fn new(
+            certificates: Vec<CertificateDer<'static>>,
+            private_key: PrivateKeyDer<'static>,
+            alpn: Vec<Vec<u8>>,
+        ) -> Result<Self, Error> {
+            let provider = Arc::new(default_provider());
+            let key = Arc::new(CertifiedKey::from_der(certificates, private_key, &provider)?);
+            let mut config = ServerConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[&crate::version::TLS13])?
+                .with_no_client_auth()
+                .with_cert_resolver(Arc::new(SingleCertAndKey::from(Arc::clone(&key))));
+            config.session_storage = Arc::new(NoServerSessionStorage {});
+            config.send_tls13_tickets = 0;
+            config.max_tls13_tickets = 0;
+            config.max_early_data_size = 0;
+            config.cert_compressors.clear();
+            config.cert_decompressors.clear();
+            config.alpn_protocols = alpn;
+            Ok(Self {
+                config: Arc::new(config),
+                key,
+            })
+        }
+
+        /// Starts a native unbuffered connection using this profile.
+        pub fn start(&self) -> Result<RingTls13ServerConnection<'_>, Error> {
+            Ok(RingTls13ServerConnection {
+                native: UnbufferedServerConnection::new(Arc::clone(&self.config))?,
+                profile: self,
+            })
+        }
+    }
+
+    /// Native unbuffered connection with an opt-in streamed plaintext ClientHello input.
+    pub struct RingTls13ServerConnection<'profile> {
+        native: UnbufferedServerConnection,
+        profile: &'profile RingTls13ServerProfile,
+    }
+
+    impl<'profile> RingTls13ServerConnection<'profile> {
+        /// Accesses the ordinary record engine for control records, output and encrypted traffic.
+        pub fn native(&mut self) -> &mut UnbufferedServerConnection {
+            &mut self.native
+        }
+
+        /// Returns the native engine after plaintext ClientHello handling.
+        pub fn into_native(self) -> UnbufferedServerConnection {
+            self.native
+        }
+
+        /// Starts one ClientHello at its verbatim four-byte handshake header.
+        ///
+        /// Supply complete ordered fragments from the plaintext handshake framer.
+        /// This also supports the second ClientHello after sending a native retry.
+        pub fn start_client_hello<'connection, 'storage>(
+            &'connection mut self,
+            header: &[u8; 4],
+            extension_types: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+            key_share_groups: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+        ) -> Result<RingClientHelloInput<'connection, 'storage, 'profile>, Error> {
+            let hashes = self
+                .native
+                .inner
+                .core
+                .state
+                .as_ref()
+                .map_err(Clone::clone)?
+                .start_ring_client_hello(header)?;
+            let body_len = u16::from_be_bytes([header[2], header[3]]);
+            let parser = RingClientHelloStream::new(
+                body_len,
+                extension_types,
+                key_share_groups,
+                &self.profile.config.alpn_protocols,
+            );
+            Ok(RingClientHelloInput {
+                connection: self,
+                parser,
+                hashes,
+            })
+        }
+    }
+
+    /// One ClientHello parse and transcript bound to its native engine state.
+    pub struct RingClientHelloInput<'connection, 'storage, 'profile> {
+        connection: &'connection mut RingTls13ServerConnection<'profile>,
+        parser: RingClientHelloStream<'storage, 'profile>,
+        hashes: RingClientHelloHashes,
+    }
+
+    impl<'connection, 'profile> RingClientHelloInput<'connection, '_, 'profile> {
+        /// Accepts the next ordered body fragment, retaining no wire slice.
+        pub fn push(&mut self, bytes: &[u8]) -> Result<(), InvalidMessage> {
+            self.parser.push(bytes)?;
+            self.hashes.push(bytes)
+        }
+
+        /// Prepares the native transition after the plaintext record is fully framed.
+        ///
+        /// Set `record_aligned` only if the handshake message ended exactly at the
+        /// containing record boundary, even if an earlier socket read ended there.
+        /// The returned value no longer borrows either duplicate bitmap, so the
+        /// caller can release both before the native engine constructs its flight.
+        pub fn prepare(self, record_aligned: bool) -> PreparedRingClientHello<'connection, 'profile> {
+            PreparedRingClientHello {
+                connection: self.connection,
+                parsed: self.parser.finish(),
+                hashes: self.hashes,
+                record_aligned,
+            }
+        }
+    }
+
+    /// A complete ClientHello scan ready to advance the native engine.
+    pub struct PreparedRingClientHello<'connection, 'profile> {
+        connection: &'connection mut RingTls13ServerConnection<'profile>,
+        parsed: Result<RingClientHello<'profile>, InvalidMessage>,
+        hashes: RingClientHelloHashes,
+        record_aligned: bool,
+    }
+
+    impl PreparedRingClientHello<'_, '_> {
+        /// Applies the native handshake policy and queues its flight or alert.
+        pub fn accept(self) -> Result<(), Error> {
+            let core = &mut self.connection.native.inner.core;
+            let key = &self.connection.profile.key;
+            let state = core::mem::replace(&mut core.state, Err(Error::HandshakeNotComplete))?;
+            core.common_state.aligned_handshake = self.record_aligned;
+            let mut cx = hs::ServerContext {
+                common: &mut core.common_state,
+                data: &mut core.data,
+                sendable_plaintext: None,
+                borrowed_plaintext: None,
+            };
+            core.state = match self.parsed {
+                Ok(hello) => state.handle_ring_client_hello(&mut cx, hello, self.hashes, key),
+                Err(err) => Err(cx.common.send_fatal_alert(err.clone().into(), err)),
+            };
+            core.state.as_ref().map(|_| ()).map_err(Clone::clone)
+        }
+    }
+}
+
 impl UnbufferedConnectionCommon<ServerConnectionData> {
     pub(crate) fn pop_early_data(&mut self) -> Option<Vec<u8>> {
         self.core.data.early_data.pop()

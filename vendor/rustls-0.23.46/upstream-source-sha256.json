@@ -84,7 +84,6 @@
     "src/server/builder.rs": "4ec5532bbaaf9d60ae2fb577e8f463e2f3f6915aa80d0f11627829214fa7eb8c",
     "src/server/common.rs": "aef13bfc295f17218aa9b157f69c6fdfb9802ee90263acd43e880465a707bb20",
     "src/server/handy.rs": "b3a6d338ee0fe635190b2d14094ebf5cfcb5dbdf34568e7f4cf431e0867104ff",
-    "src/server/server_conn.rs": "603cddb8a3a415737b7e047deedd32a2a6e4f918c2372af0bfb50ebb04de2163",
     "src/server/tls12.rs": "b7d083644d3be9bb6bf6cca4c654537cd22d3bc545f932ab2c9354503ebd7056",
     "src/stream.rs": "c66b3e178560d8b6c61bc2ca40fc67546185d5255b8d7e527598b478a4c03935",
     "src/suites.rs": "a39b270c0341c0bcd3e97e600c132eaa0918a2ef08e99497b160c08d215fda25",
