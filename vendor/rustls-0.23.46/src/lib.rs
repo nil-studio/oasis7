@@ -667,6 +667,11 @@ pub mod server {
     };
     #[cfg(feature = "std")]
     pub use server_conn::{AcceptedAlert, Acceptor, ReadEarlyData, ServerConnection};
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub use server_conn::{
+        PreparedRingClientHello, RingClientHelloInput, RingTls13ServerConnection,
+        RingTls13ServerProfile,
+    };
 
     pub use crate::enums::CertificateType;
     pub use crate::verify::NoClientAuth;

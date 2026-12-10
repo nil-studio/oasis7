@@ -962,6 +962,25 @@ pub(crate) trait State<Data>: Send + Sync {
     where
         Self: 'm;
 
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn start_ring_client_hello(
+        &self,
+        _header: &[u8; 4],
+    ) -> Result<crate::hash_hs::RingClientHelloHashes, Error> {
+        Err(Error::HandshakeNotComplete)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn handle_ring_client_hello(
+        self: Box<Self>,
+        _cx: &mut Context<'_, Data>,
+        _hello: crate::unbuffered::RingClientHello<'_>,
+        _hashes: crate::hash_hs::RingClientHelloHashes,
+        _key: &crate::sign::CertifiedKey,
+    ) -> Result<Box<dyn State<Data>>, Error> {
+        Err(Error::HandshakeNotComplete)
+    }
+
     fn export_keying_material(
         &self,
         _output: &mut [u8],
