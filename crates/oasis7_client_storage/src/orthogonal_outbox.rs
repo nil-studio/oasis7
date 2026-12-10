@@ -254,6 +254,11 @@ impl OutboxState {
         if self.next_sequence(record.epoch)? != Some(record.seq) {
             return Err(OutboxError::Conflict);
         }
+        // A newer certificate or a bare watermark cannot settle another
+        // epoch's retained original in this same durable partition.
+        if self.0.pending.iter().any(|old| old.epoch != record.epoch) {
+            return Err(OutboxError::RecoveryRequired);
+        }
         self.0
             .epochs
             .iter_mut()
