@@ -5,9 +5,10 @@ use crate::{
     orthogonal_blob_read_http::{self as read, BlobReadHttp, CorsHeaders, Head, Timed},
 };
 use oasis7_client_api::orthogonal_blob_upload::{
-    CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UploadTicket,
+    CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageReply, StorageResult, UploadTicket,
     validate_storage_trust,
 };
+use oasis7_client_api::world_service::SignedServiceResponse;
 use std::{
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
@@ -388,6 +389,24 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             drop(chunk);
             drop(authority);
             read::no_extra(output)?;
+            #[cfg(target_os = "linux")]
+            receiver
+                .finish_transport_with_funded_ack(
+                    self.get.current,
+                    ACK_BYTES,
+                    MAX_DATA_REPLY,
+                    |_, tick, body| {
+                        output.remaining()?;
+                        let signed =
+                            self.sign_reply(&expected, tick, StorageResult::Stored(ticket))?;
+                        let mut body = io::Cursor::new(body);
+                        serde_json::to_writer(&mut body, &signed).map_err(io::Error::other)?;
+                        let len = usize::try_from(body.position()).map_err(io::Error::other)?;
+                        Self::write_reply(output, started, cors, &body.into_inner()[..len])
+                    },
+                )
+                .map_err(read::storage)?;
+            #[cfg(not(target_os = "linux"))]
             receiver
                 .finish_transport(self.get.current, |_, tick| {
                     self.reply(
@@ -453,11 +472,29 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             .reserve_transport(ACK_BYTES)
             .map_err(|_| io::ErrorKind::WouldBlock)?;
         output.remaining()?;
-        let secret = zeroize::Zeroizing::new(hex::encode(self.get.signer.to_bytes()));
-        let signed = expected
-            .sign(tick, result, &secret)
-            .map_err(io::Error::other)?;
+        let signed = self.sign_reply(expected, tick, result)?;
         let bytes = serde_json::to_vec(&signed).map_err(io::Error::other)?;
+        Self::write_reply(output, started, cors, &bytes)
+    }
+
+    fn sign_reply(
+        &self,
+        expected: &ExpectedStorageReply,
+        tick: u64,
+        result: StorageResult,
+    ) -> io::Result<SignedServiceResponse<StorageReply>> {
+        let secret = zeroize::Zeroizing::new(hex::encode(self.get.signer.to_bytes()));
+        expected
+            .sign(tick, result, &secret)
+            .map_err(io::Error::other)
+    }
+
+    fn write_reply(
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &CorsHeaders<'_>,
+        bytes: &[u8],
+    ) -> io::Result<()> {
         if bytes.len() > MAX_DATA_REPLY {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -468,7 +505,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             "HTTP/1.1 200 OK\r\n{cors}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             bytes.len()
         )?;
-        output.write_all(&bytes)
+        output.write_all(bytes)
     }
 }
 fn random() -> std::result::Result<[u8; 32], String> {
