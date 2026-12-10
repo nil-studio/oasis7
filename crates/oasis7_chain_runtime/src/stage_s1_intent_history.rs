@@ -1,13 +1,19 @@
 //! Exact original receipt readback from the writer that classified the intent.
 use super::{
-    ClassifiedIntent, ControlPageContext, ControlPageError, HostAdmissionError, IntentPath,
+    ClassifiedIntent, ControlPageContext, ControlPageError, HostAdmissionError, IntentParent,
+    IntentPath,
 };
-use oasis7_client_api::orthogonal_response::IntentReceipt;
-use oasis7_runtime::stage_s1::anchored_writer::{AnchorRecoveryWork, WalFence};
+use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt};
+use oasis7_proto::{
+    memory_budget::{MemoryClass, ReservedValue},
+    orthogonal_intent::{SessionDelegationCert, SessionRevocation},
+};
+use oasis7_runtime::stage_s1::anchored_writer::{AnchorRecoveryWork, QualifiedIntentTip, WalFence};
 use oasis7_world_state::control_page_cbor::{
     StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
     StageS1OriginalReadError, StageS1OriginalReceipt,
 };
+use oasis7_world_state::session_delegation::SessionAuthorityOriginal;
 use std::{io, mem::size_of};
 
 enum MatchedOriginal {
@@ -110,3 +116,214 @@ pub(super) fn data_error(error: StageS1OriginalReadError) -> io::Error {
 fn corrupt(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
+
+/// Readback of one exact signed authority original. This can inform a
+/// separately authorized history response, never current authority or install.
+pub(super) struct RetainedAuthorityOriginal {
+    tip: QualifiedIntentTip,
+    receipt: AuthorityOperation,
+    operation_digest: [u8; 32],
+    parent_ledger: [u8; 32],
+    frame_ledger: [u8; 32],
+}
+
+impl RetainedAuthorityOriginal {
+    pub(super) fn receipt(&self) -> &AuthorityOperation {
+        &self.receipt
+    }
+}
+
+struct AuthorityKey {
+    kind: StageS1OriginalKind,
+    actor: [u8; 32],
+    epoch: u32,
+    sequence: u64,
+    registration_window: Option<std::ops::RangeInclusive<u64>>,
+}
+
+impl IntentParent<'_> {
+    /// Borrowed writer identity and one continuing paid scan are the only
+    /// source of this proof. An unavailable archive is not an empty history.
+    // dark: #8601
+    pub(super) fn read_retained_authority_original<C: FnMut() -> bool>(
+        self,
+        query: SessionAuthorityOriginal<'_>,
+        fence: WalFence<'_>,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<ReservedValue<RetainedAuthorityOriginal>>, HostAdmissionError> {
+        let tip = *self.append.tip();
+        let epoch = match &fence {
+            WalFence::Local(_) => None,
+            WalFence::Fenced(sequencer, _) => Some(sequencer.lease().active_epoch),
+        };
+        if epoch != tip.fence_epoch() {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let memory = ctx.memory_budget().clone();
+        if !self.watermarks.uses_paid_budget(&memory) {
+            return Err(HostAdmissionError::Invalid(
+                "Stage S1 authority history pool",
+            ));
+        }
+        let Some((key, bytes)) = authority_key(query, tip.world(), ctx)
+            .map_err(|error| super::PreflightError::Control(error).into_host())?
+        else {
+            return Err(HostAdmissionError::Unauthorized(
+                "Stage S1 authority history wire or signature",
+            ));
+        };
+        let mut matched_identity = false;
+        let mut found = None;
+        ctx.contribute(|ctx| -> Result<(), super::PreflightError> {
+            self.append
+                .scan_committed_linked(&memory, anchor_work, fence, |frame, parent_ledger| {
+                    let original = ctx
+                        .decode_stage_s1_original_record(
+                            &frame.payload,
+                            StageS1OriginalExpectation {
+                                tick: frame.tick,
+                                leader_epoch: frame.epoch,
+                                parent_ledger,
+                            },
+                            limits,
+                        )
+                        .map_err(data_error)?;
+                    ctx.check_stage_s1_original_authority_events(&original, tip.world())
+                        .map_err(data_error)?;
+                    let record = original.metadata();
+                    for operation in record.operations {
+                        ctx.charge_work(1, 1 + 32 + 4 + 8)
+                            .map_err(io::Error::other)?;
+                        if (operation.kind, operation.actor, operation.sequence)
+                            != (key.kind, key.actor, key.sequence)
+                            || (key.kind == StageS1OriginalKind::Register
+                                && operation.epoch != key.epoch)
+                        {
+                            continue;
+                        }
+                        if std::mem::replace(&mut matched_identity, true) {
+                            return Err(corrupt("duplicate Stage S1 retained authority original"));
+                        }
+                        let receipt = match (&operation.receipt, key.kind) {
+                            (
+                                StageS1OriginalReceipt::Register(receipt),
+                                StageS1OriginalKind::Register,
+                            )
+                            | (
+                                StageS1OriginalReceipt::Revoke(receipt),
+                                StageS1OriginalKind::Revoke,
+                            ) => receipt,
+                            _ => return Err(corrupt("Stage S1 retained authority receipt kind")),
+                        };
+                        ctx.charge_work(1, bytes.len() as u64)
+                            .map_err(io::Error::other)?;
+                        if operation.original.as_slice() != bytes {
+                            continue;
+                        }
+                        if key
+                            .registration_window
+                            .as_ref()
+                            .is_some_and(|window| !window.contains(&frame.tick))
+                        {
+                            return Err(corrupt("Stage S1 retained registration time"));
+                        }
+                        let size = size_of::<RetainedAuthorityOriginal>();
+                        ctx.charge_work(1, size as u64).map_err(io::Error::other)?;
+                        let fee = memory
+                            .reserve(size, MemoryClass::Ordinary)
+                            .map_err(io::Error::other)?;
+                        found = Some(fee.retain(RetainedAuthorityOriginal {
+                            tip,
+                            receipt: receipt.clone(),
+                            operation_digest: operation.digest,
+                            parent_ledger,
+                            frame_ledger: record.ledger,
+                        }));
+                    }
+                    Ok(record.ledger)
+                })
+                .map_err(super::PreflightError::Io)?;
+            // contribute also polls the same context after the final physical
+            // guard and ownership release, before the provisional proof escapes.
+            Ok(())
+        })
+        .map_err(super::PreflightError::into_host)?;
+        if matched_identity && found.is_none() {
+            return Err(HostAdmissionError::Invalid(
+                "different signed Stage S1 authority original for committed identity",
+            ));
+        }
+        Ok(found)
+    }
+}
+
+fn authority_key<'wire, C: FnMut() -> bool>(
+    query: SessionAuthorityOriginal<'wire>,
+    world: [u8; 16],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<(AuthorityKey, &'wire [u8])>, ControlPageError> {
+    let (kind, bytes) = match query {
+        SessionAuthorityOriginal::Register(bytes) => (StageS1OriginalKind::Register, bytes),
+        SessionAuthorityOriginal::Revoke(bytes) => (StageS1OriginalKind::Revoke, bytes),
+    };
+    // Both wire decoders below have exact fixed lengths and verify immutable
+    // signed bytes without requiring any current session or caller clock.
+    ctx.charge_work(4, 3 * bytes.len().min(256) as u64)?;
+    let (actor, epoch, sequence, registration_window) = match kind {
+        StageS1OriginalKind::Register => {
+            let Ok(original) = SessionDelegationCert::decode_borrowed(bytes) else {
+                return Ok(None);
+            };
+            let cert = original.certificate();
+            if cert.world_id != world
+                || original
+                    .verify(
+                        cert.issued_at_tick,
+                        cert.session_epoch,
+                        cert.allowed_scope_mask,
+                        0,
+                    )
+                    .is_err()
+            {
+                return Ok(None);
+            }
+            (
+                cert.actor_id,
+                cert.session_epoch,
+                u64::from(cert.session_epoch),
+                Some(cert.issued_at_tick..=cert.expires_at_tick),
+            )
+        }
+        StageS1OriginalKind::Revoke => {
+            let Ok(original) = SessionRevocation::decode(bytes) else {
+                return Ok(None);
+            };
+            if original.world_id != world || original.verify_signature().is_err() {
+                return Ok(None);
+            }
+            (
+                original.actor_id,
+                original.revoked_epoch,
+                original.revocation_nonce,
+                None,
+            )
+        }
+        StageS1OriginalKind::Intent => unreachable!("authority wire kind"),
+    };
+    Ok(Some((
+        AuthorityKey {
+            kind,
+            actor,
+            epoch,
+            sequence,
+            registration_window,
+        },
+        bytes,
+    )))
+}
+
+#[cfg(all(test, unix))]
+#[path = "stage_s1_intent_authority_history_tests.rs"]
+mod authority_history_tests;
