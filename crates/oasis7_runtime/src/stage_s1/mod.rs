@@ -9,3 +9,10 @@ pub mod host_contract;
 // dark: #8601
 pub mod prepared_original;
 pub mod seam;
+
+// dark: #8600
+pub mod paid_gameplay {
+    pub use crate::world::stage_s1_paid_gameplay::{
+        PreparedPaidGameplay, PreparedPaidSessionRegistration,
+    };
+}
