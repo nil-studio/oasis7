@@ -790,7 +790,8 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
         }
         let prepared = prepared.unwrap();
         if case == ReplayCase::SealCancelled {
-            polls.set(Some(2));
+            // Pass the guard preflight and stop inside the seal's first Work debit.
+            polls.set(Some(5));
         }
         let ready = prepared.seal_stage_s1_original(tx, &fence, &mut ctx);
         if case == ReplayCase::SealCancelled {

@@ -398,7 +398,10 @@ fn metered_replay_seal_keeps_original_roots_and_refuses_the_last_work_call() {
                 Ok(())
             })
             .unwrap();
-        sealed.binding().validate_source_guard(&guard, &memory).unwrap();
+        sealed
+            .binding()
+            .validate_source_guard(&guard, &memory)
+            .unwrap();
         assert_eq!(**sealed.transition(), **legacy.transition());
         assert_eq!(
             sealed.binding().after_roots_digest(),
