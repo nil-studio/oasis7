@@ -428,4 +428,4 @@ mod tests;
 #[path = "orthogonal_outbox_native.rs"]
 mod native;
 #[cfg(any(unix, windows))]
-pub use native::{DurablePacket, NativeOutbox};
+pub use native::{DurablePacket, NativeContinueStatus, NativeOutbox};
