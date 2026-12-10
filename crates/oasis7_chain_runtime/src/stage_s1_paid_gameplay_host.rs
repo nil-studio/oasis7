@@ -82,13 +82,8 @@ impl GameplayPages {
     }
 }
 
-pub(super) enum SubmittedGameplay<'host> {
-    Retained(IntentReceipt),
-    Durable(DurableGameplay<'host>),
-}
-
 /// A durable commit whose Runtime and Host watermark have not been installed.
-pub(super) struct DurableGameplay<'host> {
+struct DurableGameplay<'host> {
     pending: PreparedPaidGameplay,
     committed: DurableIntentPrefix<'host>,
     receipt: IntentReceipt,
@@ -98,7 +93,7 @@ pub(super) struct DurableGameplay<'host> {
 }
 
 impl DurableGameplay<'_> {
-    pub(super) fn finish(self) -> IntentReceipt {
+    fn finish(self) -> IntentReceipt {
         let Self {
             pending,
             committed,
@@ -350,20 +345,29 @@ impl<'lock> PaidGameplayHost<'lock> {
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<IntentReceipt, HostAdmissionError> {
-        match self.submit_at_durable(intent, scope, anchor_work, limits, ctx)? {
-            SubmittedGameplay::Retained(receipt) => Ok(receipt),
-            SubmittedGameplay::Durable(durable) => Ok(durable.finish()),
-        }
+        self.submit_with_durability_probe(
+            intent,
+            scope,
+            anchor_work,
+            limits,
+            ctx,
+            #[cfg(all(test, unix))]
+            |_, _| {},
+        )
     }
 
-    fn submit_at_durable<C: FnMut() -> bool>(
+    fn submit_with_durability_probe<C: FnMut() -> bool>(
         &mut self,
         intent: VerifiedIntent<'_>,
         scope: &VerifiedAssetScope,
         anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<SubmittedGameplay<'_>, HostAdmissionError> {
+        #[cfg(all(test, unix))] after_sync: impl FnOnce(
+            &DurableGameplay<'_>,
+            &mut ControlPageContext<'_, C>,
+        ),
+    ) -> Result<IntentReceipt, HostAdmissionError> {
         let world = self
             .world
             .as_ref()
@@ -388,7 +392,6 @@ impl<'lock> PaidGameplayHost<'lock> {
             IntentPath::HistoryRequired => {
                 return classified
                     .read_retained_original(WalFence::Local(self.fence), anchor_work, limits, ctx)?
-                    .map(SubmittedGameplay::Retained)
                     .ok_or(HostAdmissionError::RecoveryRequired);
             }
             IntentPath::Fresh { commit_tick } => *commit_tick,
@@ -482,14 +485,18 @@ impl<'lock> PaidGameplayHost<'lock> {
             .map_err(|error: PrepareIntentError| persistence(format!("{error:?}")))?
             .persist(WalFence::Local(self.fence), ctx)
             .map_err(persist_error)?;
-        Ok(SubmittedGameplay::Durable(DurableGameplay {
+        let durable = DurableGameplay {
             pending,
             committed,
             receipt,
             live_world: &mut self.world,
             live_roots: &mut self.roots,
             next_roots: after.roots,
-        }))
+        };
+        // The crash test stops here; production always installs after sync.
+        #[cfg(all(test, unix))]
+        after_sync(&durable, ctx);
+        Ok(durable.finish())
     }
 }
 

@@ -33,6 +33,7 @@ const DIRECTORY: &str = "OASIS7_STAGE_S1_PAID_CRASH_DIRECTORY";
 const WORLD: &str = "paid-smelter-crash-world";
 const PLAYER: &str = "paid-smelter-builder";
 const COMMIT: u64 = 2;
+const WRITER_DIRECTORY: &str = "writer";
 
 struct CaseDirectory(PathBuf);
 
@@ -100,7 +101,8 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         original_pid.to_le_bytes()
     );
     assert!(!dir.0.join("ack").exists());
-    let durable_wal = wal_bytes(&dir.0);
+    let wal = dir.0.join(WRITER_DIRECTORY).join("wal");
+    let durable_wal = wal_bytes(&wal);
     assert!(!durable_wal.is_empty());
     first.0.kill().unwrap();
     assert_eq!(first.0.wait().unwrap().signal(), Some(9));
@@ -125,7 +127,7 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         fs::read(dir.0.join("ack")).unwrap()
     );
     assert_eq!(
-        wal_bytes(&dir.0),
+        wal_bytes(&wal),
         durable_wal,
         "retry must not append another paid frame"
     );
@@ -135,8 +137,8 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
     );
 }
 
-fn wal_bytes(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    fs::read_dir(dir.join("wal"))
+fn wal_bytes(wal: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    fs::read_dir(wal)
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_file())
@@ -217,8 +219,11 @@ fn run_child(dir: &Path, commit: bool) {
         write_bytes_remaining: 16 << 20,
     };
     let pages = GameplayPages::new(Arc::new(store), allowance(), allowance()).unwrap();
-    let lock = LocalFlockSequencer::acquire(dir).unwrap();
-    let wal = dir.join("wal");
+    // The fence initializes only in an empty coordination root. Fixture
+    // snapshots, pages and process markers stay outside that root.
+    let writer_directory = dir.join(WRITER_DIRECTORY);
+    let lock = LocalFlockSequencer::acquire(&writer_directory).unwrap();
+    let wal = writer_directory.join("wal");
     let cas = LocalCasStore::new(dir.join("cas"));
     let request_path = dir.join("signed-intent");
     let initial_electricity = world
@@ -237,33 +242,38 @@ fn run_child(dir: &Path, commit: bool) {
         let wire = request.encode().unwrap();
         fs::write(&request_path, &wire).unwrap();
         let intent = verified(&request, &wire, &certificate);
-        let SubmittedGameplay::Durable(durable) = host
-            .submit_at_durable(intent, &scope, &mut anchor_work, limits, &mut ctx)
-            .unwrap()
-        else {
-            panic!("first request must have a newly durable original");
-        };
-        assert_eq!(durable.receipt.outcome_code, 0);
-        assert_eq!(durable.receipt.commit_tick.get(), COMMIT);
-        assert_paid_once(
-            durable.pending.world(),
-            &initial_material,
-            initial_electricity,
-            &request,
-        );
-        fs::write(
-            dir.join("original-receipt"),
-            ctx.canonical_bytes(&durable.receipt, 2048)
-                .unwrap()
-                .as_slice(),
+        host.submit_with_durability_probe(
+            intent,
+            &scope,
+            &mut anchor_work,
+            limits,
+            &mut ctx,
+            |durable, ctx| {
+                assert_eq!(durable.receipt.outcome_code, 0);
+                assert_eq!(durable.receipt.commit_tick.get(), COMMIT);
+                assert_paid_once(
+                    durable.pending.world(),
+                    &initial_material,
+                    initial_electricity,
+                    &request,
+                );
+                fs::write(
+                    dir.join("original-receipt"),
+                    ctx.canonical_bytes(&durable.receipt, 2048)
+                        .unwrap()
+                        .as_slice(),
+                )
+                .unwrap();
+                fs::write(dir.join("pid"), std::process::id().to_le_bytes()).unwrap();
+                fs::rename(dir.join("pid"), dir.join("durable")).unwrap();
+                loop {
+                    std::hint::black_box(durable);
+                    thread::park();
+                }
+            },
         )
         .unwrap();
-        fs::write(dir.join("pid"), std::process::id().to_le_bytes()).unwrap();
-        fs::rename(dir.join("pid"), dir.join("durable")).unwrap();
-        loop {
-            std::hint::black_box(&durable);
-            thread::park();
-        }
+        panic!("first request must reach the newly durable crash probe");
     } else {
         let mut host = PaidGameplayHost::recover(
             &wal,
