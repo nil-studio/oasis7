@@ -421,6 +421,7 @@ impl<'a> BlobUpload<'a> {
         drop(phase);
         Ok(stored)
     }
+    #[cfg(any(not(target_os = "linux"), test))]
     pub(crate) fn finish_transport<T>(
         self,
         current: &impl CurrentWorld,
@@ -436,8 +437,6 @@ impl<'a> BlobUpload<'a> {
     /// The reply borrows exact initialized backing funded by that same phase.
     /// Workspace bytes include reply capacity, account control, and scratch.
     #[cfg(target_os = "linux")]
-    // dark: #8602, native TLS will provide the synchronous terminal write.
-    #[allow(dead_code, reason = "funded ACK precedes native TLS response wiring")]
     pub(crate) fn finish_transport_with_funded_ack<T>(
         self,
         current: &impl CurrentWorld,
