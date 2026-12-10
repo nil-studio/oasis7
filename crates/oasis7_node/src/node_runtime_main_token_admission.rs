@@ -750,6 +750,98 @@ mod tests {
     }
 
     #[test]
+    fn paid_pending_default_window_admits_originals_and_refunds_at_capacity() {
+        let config = NodeConfig::new("node", "world", NodeRole::Observer).unwrap();
+        let count = config.max_pending_consensus_actions;
+        let logical_limit = config.max_pending_consensus_action_queue_bytes;
+        let payload_len = logical_limit / count;
+        assert_eq!(count, 4096);
+        assert_eq!(logical_limit, 64 << 20);
+        assert_eq!(payload_len * count, logical_limit);
+        let pool = config.consensus_memory_budget();
+        let mut queue = PaidPendingOwnerV1::new(&pool, count, logical_limit).unwrap();
+        let make = |id: u64| {
+            // Storage/layout qualification only, not an authorization fixture.
+            // Charge the retained wrapper/children before allocating them.
+            let player = "reader";
+            let bytes = std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>()
+                + payload_len
+                + player.len()
+                + 64;
+            let _scratch = pool
+                .reserve(256 + player.len(), MemoryClass::Ordinary)
+                .unwrap();
+            let fee = pool.reserve(bytes, MemoryClass::Ordinary).unwrap();
+            let action =
+                crate::NodeConsensusAction::from_payload(id, player, vec![0; payload_len]).unwrap();
+            assert_eq!(action.payload_cbor.capacity(), payload_len);
+            assert_eq!(action.submitter_player_id.capacity(), player.len());
+            assert_eq!(action.payload_hash.capacity(), 64);
+            fee.retain(action)
+        };
+        for id in 1..=count as u64 {
+            assert!(queue.try_push(make(id)).is_ok());
+        }
+        assert_eq!(queue.len(), count);
+        assert_eq!(queue.payload_bytes(), logical_limit);
+        let full = pool.used();
+        assert!(full > logical_limit);
+        let first = queue.originals().next().unwrap().payload_cbor.as_ptr();
+
+        // Same-pool proposal copy can coexist with the full retained window.
+        let copy_bytes = crate::consensus_support::proposal_action_copy_layout_from_iter(
+            queue.originals().take(1),
+        )
+        .unwrap();
+        let copy_fee = pool.reserve(copy_bytes, MemoryClass::Ordinary).unwrap();
+        let copy = vec![queue.originals().next().unwrap().clone()];
+        assert_eq!(pool.used(), full + copy_bytes);
+        assert_ne!(copy[0].payload_cbor.as_ptr(), first);
+        drop(copy);
+        drop(copy_fee);
+
+        let mut duplicate = Some(make(1));
+        assert!(
+            !queue
+                .admit_bft(&mut duplicate, &mut allowance(), &mut || false)
+                .unwrap()
+        );
+        assert!(duplicate.is_none());
+        assert_eq!(pool.used(), full);
+
+        let mut distinct = Some(make(count as u64 + 1));
+        let candidate_pointer = distinct.as_ref().unwrap().payload_cbor.as_ptr();
+        let mut work = allowance();
+        work.bytes_remaining = 0;
+        assert!(matches!(
+            queue.admit_bft(&mut distinct, &mut work, &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert_eq!(
+            distinct.as_ref().unwrap().payload_cbor.as_ptr(),
+            candidate_pointer
+        );
+        assert_eq!(queue.len(), count);
+        assert_eq!(queue.payload_bytes(), logical_limit);
+        assert_eq!(
+            queue.originals().next().unwrap().payload_cbor.as_ptr(),
+            first
+        );
+        drop(distinct);
+        assert_eq!(pool.used(), full);
+
+        let original = queue.pop().unwrap();
+        assert_eq!(original.payload_cbor.as_ptr(), first);
+        assert_eq!(queue.payload_bytes(), logical_limit - payload_len);
+        assert_eq!(pool.used(), full);
+        let original_fee = original.reserved_bytes();
+        drop(original);
+        assert_eq!(pool.used(), full - original_fee);
+        drop(queue);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
     fn prepared_original_keeps_both_owners_and_existing_wire_identity() {
         let (bytes, config) = fixture();
         let expected =
