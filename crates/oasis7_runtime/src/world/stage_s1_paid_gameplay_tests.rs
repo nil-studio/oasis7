@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    AgentLocationAuthorityV1, CapabilityAuthorizationEvent, FactoryConstructionPowerMode,
-    FactoryConstructionPowerProfileV1, FactoryProfileV1, FactorySiteAuthorityV1, LocationAnchorV1,
+    AgentLocationAuthorityV1, FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1,
+    FactoryProfileV1, FactorySiteAuthorityV1, LocationAnchorV1,
 };
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::{MaterialLedgerId, ResourceKind};
@@ -96,14 +96,16 @@ fn funded_smelter() -> (World, IntentEnvelope) {
         master_signature: [0; 64],
     };
     cert.sign(&master).unwrap();
-    world
-        .append_capability_authorization_event_batch(vec![
-            CapabilityAuthorizationEvent::SessionDelegationRegistered {
-                certificate_bytes: cert.encode(),
-                host_tick: 1,
-            },
-        ])
+    let registration = Box::new(world)
+        .prepare_stage_s1_paid_session_registration(&cert.encode(), 1)
         .unwrap();
+    assert_eq!(registration.events().len(), 1);
+    let world = registration.install();
+    assert!(
+        Box::new(world.as_ref().clone())
+            .prepare_stage_s1_paid_session_registration(&cert.encode(), 2)
+            .is_err()
+    );
     let mut original = IntentEnvelope {
         world_id: cert.world_id,
         actor_id: cert.actor_id,
@@ -122,7 +124,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
         signature: [0; 64],
     };
     original.sign(&session).unwrap();
-    (world, original)
+    (*world, original)
 }
 
 fn verified<'a>(world: &World, original: &IntentEnvelope, wire: &'a [u8]) -> VerifiedIntent<'a> {
