@@ -24,7 +24,7 @@ use oasis7_world_state::state::FactoryBuildJobState;
 use oasis7_world_state::state::industry_transition::factory_build_start::{
     FactoryBuildStart, FactoryBuildStartError, FactoryBuildStartSource, plan_factory_build_start,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
@@ -32,6 +32,7 @@ type Result<T> = std::result::Result<T, PagedActionError>;
 // dark: #8600
 #[path = "paged_tick_factory_build_completion.rs"]
 mod completion;
+pub(in crate::world) use completion::NativeFactoryBuiltEvent;
 
 pub(super) struct FactoryBuildRejection<'a> {
     front: &'a FrontData,
@@ -86,6 +87,8 @@ type PendingBuildJobs = BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>;
 pub(super) struct PendingBuildRows<'base> {
     base: &'base WorldState,
     jobs: PendingBuildJobs,
+    settled: BTreeSet<ActionId>,
+    settled_nodes: Option<MemoryReservation>,
     nodes: Option<MemoryReservation>,
 }
 
@@ -94,8 +97,47 @@ impl<'base> PendingBuildRows<'base> {
         Self {
             base,
             jobs: BTreeMap::new(),
+            settled: BTreeSet::new(),
+            settled_nodes: None,
             nodes: None,
         }
+    }
+
+    fn completed<C: FnMut() -> bool>(
+        &self,
+        id: ActionId,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        pay_job_lookup(self.settled.len(), ctx)?;
+        if self
+            .settled_nodes
+            .as_ref()
+            .is_some_and(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(PagedActionError::Invalid("tick settled build owner pool"));
+        }
+        Ok(self.settled.contains(&id))
+    }
+
+    fn prepare_settlement<C: FnMut() -> bool>(
+        &self,
+        id: ActionId,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildSettlement> {
+        if self.completed(id, ctx)? {
+            return Err(PagedActionError::Invalid(
+                "tick build completion already applied",
+            ));
+        }
+        let count = self
+            .settled
+            .len()
+            .checked_add(1)
+            .ok_or(PagedActionError::Invalid("tick settled build capacity"))?;
+        pay_job_lookup(count, ctx)?;
+        let growth =
+            MapGrowth::prepare::<ActionId, (), _>(count, self.settled_nodes.as_ref(), ctx)?;
+        Ok(PreparedBuildSettlement { id, growth })
     }
 
     pub(super) fn project<C: FnMut() -> bool>(
@@ -109,6 +151,13 @@ impl<'base> PendingBuildRows<'base> {
         ctx.charge_work(1, 0)?;
         if !std::ptr::eq(self.base, base) {
             return Err(INVALID);
+        }
+        // Completion also needs canonical active Factory, receipt and settled
+        // fields. Until that joint projection exists, do not seal a stale root.
+        if !self.settled.is_empty() {
+            return Err(PagedActionError::Unsupported(
+                "paid factory completion state root",
+            ));
         }
         if self.jobs.is_empty() {
             return Ok(None);
@@ -191,6 +240,20 @@ fn pay_job_lookup<C: FnMut() -> bool>(
     Ok(())
 }
 
+struct PreparedBuildSettlement {
+    id: ActionId,
+    growth: MapGrowth,
+}
+
+impl PreparedBuildSettlement {
+    fn apply(self, pending: &mut PendingBuildRows<'_>) {
+        self.growth.apply(&mut pending.settled_nodes);
+        // Keep the original paid storage until the candidate drops; this
+        // numeric tombstone hides exactly the native completed outer key.
+        pending.settled.insert(self.id);
+    }
+}
+
 struct PreparedPendingBuild {
     job: ReservedValue<FactoryBuildJobState>,
     growth: MapGrowth,
@@ -238,7 +301,7 @@ impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for BuildRead<'_, '_> {
         }
         let base = &self.agents.projection_base().state.pending_factory_builds;
         ctx.charge_work(1, 0)?;
-        for job in self.pending.jobs.values() {
+        for (&key, job) in &self.pending.jobs {
             ctx.charge_work(
                 1,
                 factory_id.len() as u64 + size_of::<ReservedValue<FactoryBuildJobState>>() as u64,
@@ -246,16 +309,16 @@ impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for BuildRead<'_, '_> {
             if !job.uses_budget(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid("tick pending build owner pool"));
             }
-            if job.spec.factory_id == factory_id {
+            if !self.pending.completed(key, ctx)? && job.spec.factory_id == factory_id {
                 return Ok(true);
             }
         }
-        for job in base.values() {
+        for (&key, job) in base {
             ctx.charge_work(
                 1,
                 factory_id.len() as u64 + size_of::<&FactoryBuildJobState>() as u64,
             )?;
-            if job.spec.factory_id == factory_id {
+            if !self.pending.completed(key, ctx)? && job.spec.factory_id == factory_id {
                 return Ok(true);
             }
         }
@@ -312,7 +375,8 @@ impl<C: FnMut() -> bool> FactoryBuildStartSource for BuildReplayRead<'_, '_, '_,
         }
         pay_job_lookup(self.state.pending_factory_builds.len(), self.ctx)?;
         pay_job_lookup(self.state.settled_factory_build_ids.len(), self.ctx)?;
-        Ok(self.state.pending_factory_builds.contains_key(&id)
+        Ok(self.latest.pending.completed(id, self.ctx)?
+            || self.state.pending_factory_builds.contains_key(&id)
             || self.state.settled_factory_build_ids.contains(&id))
     }
     fn builder_exists(&mut self, id: &str) -> Result<bool> {

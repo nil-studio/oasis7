@@ -33,6 +33,7 @@ mod alliance_rows;
 mod body_actions;
 #[path = "paged_tick_build_factory.rs"]
 mod build_factory;
+pub(in crate::world) use build_factory::NativeFactoryBuiltEvent;
 #[path = "paged_tick_claim_acquisition.rs"]
 mod claim_acquisition;
 #[path = "paged_tick_claim_due.rs"]

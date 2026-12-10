@@ -154,10 +154,10 @@ impl PreparedFactoryLifecycle {
         let FactoryBuildCompletion {
             job_id,
             builder,
-            site_id,
             spec,
+            ..
         } = input;
-        let pending = match decide_factory_build_completion(
+        let built = match decide_factory_build_completion(
             input,
             now,
             &mut HotFactoryBuildCompletionSource(state),
@@ -169,31 +169,9 @@ impl PreparedFactoryLifecycle {
             FactoryBuildCompletionDecision::MatchingReplay => {
                 return Ok(Self::no_op(state, event, builder, materials, world));
             }
-            FactoryBuildCompletionDecision::Complete(pending) => pending,
+            FactoryBuildCompletionDecision::Complete(built) => built,
         };
-        let site_ledger = MaterialLedgerId::site(site_id.to_string());
-        let factory = FactoryState {
-            factory_id: spec.factory_id.clone(),
-            site_id: site_id.into(),
-            builder_agent_id: builder.into(),
-            spec: spec.clone(),
-            input_ledger: site_ledger.clone(),
-            output_ledger: site_ledger,
-            durability_ppm: 1_000_000,
-            production: FactoryProductionState::default(),
-            site_authority_revision: pending.site_authority_revision,
-            site_location_id: pending.site_location_id.clone(),
-            location_anchor_revision: pending.location_anchor_revision,
-            construction_power_profile_key: pending
-                .construction_power_obligation
-                .as_ref()
-                .map(|value| value.profile_key.clone()),
-            construction_power_profile_revision: pending
-                .construction_power_obligation
-                .as_ref()
-                .map(|value| value.profile_revision),
-            built_at: now,
-        };
+        let factory = built.factory();
         let agent = state.agents.get(builder).cloned().map(|mut cell| {
             cell.last_active = now;
             (builder.to_string(), cell)
@@ -211,9 +189,9 @@ impl PreparedFactoryLifecycle {
             materials,
             agent,
             progress: Some(progress),
-            construction_receipt: pending
-                .construction_power_obligation
-                .clone()
+            construction_receipt: built
+                .construction_receipt()
+                .cloned()
                 .map(|value| (spec.factory_id.clone(), value)),
             recycle_receipt: None,
         })

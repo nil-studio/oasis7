@@ -165,6 +165,12 @@ fn invalid() -> PagedActionError {
 }
 
 impl FactoryRows<'_> {
+    pub(super) fn apply_industry_stage(&mut self, progress: Option<(IndustryStage, u64)>) {
+        if let Some(progress) = progress {
+            self.service.progress = Some(progress);
+        }
+    }
+
     pub(super) fn industry_stage(&self) -> IndustryStage {
         self.service
             .progress

@@ -910,7 +910,266 @@ fn completed_factory_candidate_replays_only_matching_native_terminal_receipt() {
                 }
                 assert!(frame.commands.stage.is_none());
                 assert!(frame.pending_builds.jobs.is_empty());
+                if !mismatch {
+                    assert!(
+                        frame
+                            .contribute_factory_built(job_id, MAXIMUM)
+                            .unwrap()
+                            .is_some()
+                    );
+                    assert_eq!(
+                        frame.commands.stage.as_ref().unwrap().private_event_count(),
+                        1
+                    );
+                    assert!(frame.pending_builds.settled.is_empty());
+                    frame
+                        .contribute(|ctx| {
+                            let builder = frame.agents.read(BUILDER, ctx)?.unwrap();
+                            assert_eq!(
+                                builder.last_active(),
+                                frame.base.state.agents[BUILDER].last_active
+                            );
+                            assert_eq!(
+                                frame.factories.built.receipt("legacy-completion", ctx)?,
+                                None
+                            );
+                            Ok(())
+                        })
+                        .unwrap();
+                }
             },
         );
     }
+}
+
+fn retained_due_build() -> (World, ActionId) {
+    let mut source = world(&["install-completion"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 30)
+        .unwrap();
+    let front = source.pending_actions.pop_front().unwrap();
+    let started = source.action_to_event(&front).unwrap();
+    source
+        .append_event(started, Some(crate::CausedBy::Action(front.id)))
+        .unwrap();
+    source.state.time = source.state.pending_factory_builds[&front.id].ready_at - 1;
+    // Legacy compatibility must normalize from the retained nonempty World
+    // ledger, not from the stale compatibility copy.
+    source.state.materials.insert("ore".into(), 99);
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::World,
+        BTreeMap::from([("ore".into(), 12)]),
+    );
+    (source, front.id)
+}
+
+#[test]
+fn admitted_factory_completion_applies_exact_hot_owned_rows_and_journal() {
+    let (source, job_id) = retained_due_build();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let mut expected = hot.process_due_industrial_completions().unwrap();
+            let expected = expected.pop().unwrap();
+            assert_eq!(
+                frame.contribute_factory_built(job_id, MAXIMUM).unwrap(),
+                Some(expected.id)
+            );
+            assert_eq!(
+                frame.contribute_factory_built(job_id, MAXIMUM).unwrap(),
+                None
+            );
+            let stage = frame.commands.stage.as_ref().unwrap();
+            assert_eq!(stage.private_event_count(), 1);
+            assert_eq!(
+                stage
+                    .clone_private_tick_event(frame.control, 0, MAXIMUM)
+                    .unwrap()
+                    .value(),
+                &expected
+            );
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.pending_builds.completed(job_id, ctx)?);
+                    let id = "install-completion";
+                    assert_eq!(
+                        frame.factories.read(id, ctx)?.unwrap().factory(),
+                        &hot.state.factories[id]
+                    );
+                    assert_eq!(
+                        frame.factories.built.receipt(id, ctx)?,
+                        hot.state.factory_construction_receipts.get(id)
+                    );
+                    assert_eq!(
+                        frame.factories.industry_stage(),
+                        hot.state.industry_progress.stage
+                    );
+                    let actual = frame.agents.read(BUILDER, ctx)?.unwrap();
+                    let expected = &hot.state.agents[BUILDER];
+                    assert_eq!(actual.last_active(), expected.last_active);
+                    assert_eq!(actual.mailbox().len(ctx)?, expected.mailbox.len());
+                    for (index, entry) in expected.mailbox.iter().enumerate() {
+                        assert_eq!(actual.mailbox().get(index, ctx)?, Some(entry));
+                    }
+                    assert_eq!(
+                        frame
+                            .materials
+                            .raw_balance(&MaterialLedgerId::World, "ore", ctx)?,
+                        12
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            assert!(
+                frame
+                    .base
+                    .state
+                    .pending_factory_builds
+                    .contains_key(&job_id)
+            );
+            assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
+            assert!(matches!(
+                frame.prefix_state_root(MAXIMUM),
+                Err(PagedActionError::Unsupported(
+                    "paid factory completion state root"
+                ))
+            ));
+        },
+    );
+}
+
+#[test]
+fn factory_completion_late_cancel_does_not_change_candidate_rows() {
+    let (source, job_id) = retained_due_build();
+    let polls = Cell::new(0usize);
+    let total = with_frame(
+        source.clone(),
+        || {
+            polls.set(polls.get() + 1);
+            false
+        },
+        |frame, _| {
+            polls.set(0);
+            assert!(
+                frame
+                    .contribute_factory_built(job_id, MAXIMUM)
+                    .unwrap()
+                    .is_some()
+            );
+            polls.get()
+        },
+    );
+    let armed = Cell::new(false);
+    with_frame(
+        source,
+        || {
+            if !armed.get() {
+                return false;
+            }
+            polls.set(polls.get() + 1);
+            polls.get() == total
+        },
+        |frame, _| {
+            polls.set(0);
+            armed.set(true);
+            assert!(frame.contribute_factory_built(job_id, MAXIMUM).is_err());
+            assert_eq!(polls.get(), total);
+            assert!(frame.pending_builds.settled.is_empty());
+            assert!(
+                frame
+                    .base
+                    .state
+                    .pending_factory_builds
+                    .contains_key(&job_id)
+            );
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                0
+            );
+            assert!(frame.contribute(|_| Ok(())).is_err());
+        },
+    );
+}
+
+#[test]
+fn factory_completion_uses_native_stable_history_after_prior_paid_pause() {
+    use oasis7_world_state::state::FactoryProductionSnapshot;
+
+    let (mut source, job_id) = retained_due_build();
+    let mut previous = source.clone();
+    previous.state.time += 1;
+    let mut stable = {
+        previous.process_due_industrial_completions().unwrap();
+        previous
+            .state
+            .factories
+            .remove("install-completion")
+            .unwrap()
+    };
+    let paused_id = "prior-stable-line";
+    stable.factory_id = paused_id.into();
+    stable.spec.factory_id = paused_id.into();
+    stable.production.completed_jobs = 4;
+    stable.production.last_completed_recipe_id = Some("recipe".into());
+    stable.production.same_recipe_repeat_count = 3;
+    stable.production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
+        recipe_id: "recipe".into(),
+        ..Default::default()
+    });
+    source.state.factories.insert(paused_id.into(), stable);
+    source.state.industry_progress.stage = crate::IndustryStage::ScaleOut;
+    source.submit_action(Action::PauseFactoryProduction {
+        requester_agent_id: BUILDER.into(),
+        factory_id: paused_id.into(),
+        reason: "pause prior line".into(),
+    });
+
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            hot.state.time = now;
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let expected = hot.action_to_event(&front.original).unwrap();
+            let paused = frame
+                .contribute_factory_service(&front, MAXIMUM, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(expected, WorldEventBody::Domain(paused.value().clone()));
+            hot.state.apply_domain_event(paused.value(), now).unwrap();
+            assert_eq!(
+                frame.factories.industry_stage(),
+                crate::IndustryStage::Bootstrap
+            );
+            assert!(
+                frame
+                    .contribute_factory_built(job_id, MAXIMUM)
+                    .unwrap()
+                    .is_some()
+            );
+            hot.process_due_industrial_completions().unwrap();
+            assert_eq!(
+                hot.state.industry_progress.stage,
+                crate::IndustryStage::Bootstrap
+            );
+            assert_eq!(
+                frame.factories.industry_stage(),
+                hot.state.industry_progress.stage
+            );
+        },
+    );
 }

@@ -6,7 +6,10 @@ use super::{
 use crate::world::{
     effect_event_stage::StageError,
     paged_actions::{
-        PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome,
+        PagedActionError,
+        commands::authorization::tick::{
+            NativeFactoryBuiltEvent, action_outcome::PreparedActionOutcome,
+        },
     },
 };
 use crate::{
@@ -77,6 +80,7 @@ enum Domain {
     ActorAction(u64),
     FactoryService(u64),
     FactoryBuild(u64),
+    FactoryBuilt,
     EconomicContract(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
@@ -108,6 +112,7 @@ impl Domain {
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
+            | Self::FactoryBuilt
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
             | Self::GovernedProposal
@@ -159,6 +164,10 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted { job_id, .. })
                     if *job_id == id
+            ),
+            Self::FactoryBuilt => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::FactoryBuilt { .. })
             ),
             Self::RecipeStart(id) => matches!(
                 body,
@@ -945,6 +954,26 @@ impl TrustedCommandStage<'_> {
             stocks.install(self);
         }
         Ok(id)
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_factory_built<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: NativeFactoryBuiltEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event.into_owned(),
+            Domain::FactoryBuilt,
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
     }
 
     fn append_owned_module_event<R, W, C>(
