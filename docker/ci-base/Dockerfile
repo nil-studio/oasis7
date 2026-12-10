@@ -51,6 +51,7 @@ COPY --from=node-tools /usr/local/bin/node /usr/local/bin/node
 COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci
 COPY runtime-packages.txt /tmp/ci-packages.txt
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && xargs apt-get install -y --no-install-recommends </tmp/ci-packages.txt \
     && rm -rf /var/lib/apt/lists/* /tmp/ci-packages.txt
 
