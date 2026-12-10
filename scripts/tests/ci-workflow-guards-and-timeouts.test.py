@@ -413,6 +413,13 @@ class DependabotCoverageGuardTests(unittest.TestCase):
             '/crates/oasis7': 'retired umbrella crate removed from workspace members (#6152); pending physical deletion',
         } if (ROOT / 'crates/oasis7/Cargo.toml').is_file() else {}),
         '/tools/oasis7-ci': 'zero-dependency standalone pure-std CI foundation workspace (#8985)',
+        **({
+            '/third_party/oasis7-ci': 'frozen versioned CI foundation source release (#8835)',
+        } if (ROOT / 'third_party/oasis7-ci/Cargo.toml').is_file() else {}),
+        **({
+            f'/{p.parent.relative_to(ROOT).as_posix()}': 'vendored offline anchor crate for frozen third_party/oasis7-ci (#8835)'
+            for p in sorted((ROOT / 'third_party/oasis7-ci/vendor').glob('*/Cargo.toml'))
+        } if (ROOT / 'third_party/oasis7-ci/vendor').is_dir() else {}),
         '/tools/wasm_build_suite/templates/minimal_module': 'zero-dependency minimal template',
         '/vendor/if-watch-3.2.2': 'vendored crate patched by root Cargo.toml',
         '/vendor/libp2p-quic-0.15.0': 'vendored crate patched by root Cargo.toml',
