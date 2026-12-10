@@ -2,7 +2,67 @@
 //! parser and derive binding checks; this is not decoder emission.
 use super::*;
 
+fn is_scheduler_revision_field(id: &Identity, path: &str) -> bool {
+    id.package == "oasis7_client_api"
+        && id.module == ["world_service_wire"]
+        && id.name == "SchedulerIntentV1"
+        && id.file == Path::new("crates/oasis7_client_api/src/world_service_wire.rs")
+        && path == ".task_prefix_binding_revision"
+}
+
+fn verify_zero_revision_shape(function: &syn::ItemFn) -> Result<(), String> {
+    let expected: syn::ItemFn = syn::parse_quote! {
+        fn is_zero_revision(value: &u16) -> bool { *value == 0 }
+    };
+    if function.to_token_stream().to_string() != expected.to_token_stream().to_string() {
+        return Err("scheduler revision predicate signature or body changed".into());
+    }
+    Ok(())
+}
+
 impl ConcreteSession {
+    fn verify_zero_revision(&self, owner: &Identity) -> Result<(), String> {
+        let scope = module_key(&owner.package, &owner.module);
+        let module = self
+            .graph
+            .modules
+            .get(&scope)
+            .ok_or("missing revision owner")?;
+        let function = module
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Fn(function) if function.sig.ident == "is_zero_revision" => Some(function),
+                _ => None,
+            })
+            .ok_or("missing revision predicate")?;
+        verify_zero_revision_shape(function)?;
+        let field = module
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Struct(item) if item.ident == owner.name => {
+                    item.fields.iter().find(|field| {
+                        field
+                            .ident
+                            .as_ref()
+                            .is_some_and(|name| name == "task_prefix_binding_revision")
+                    })
+                }
+                _ => None,
+            })
+            .ok_or("missing scheduler revision field")?;
+        if self.resolve(&scope, &field.ty)? != ConcreteType::Builtin("u16".into(), Vec::new())
+            || self.resolve(&scope, &syn::parse_quote!(u16))?
+                != ConcreteType::Builtin("u16".into(), Vec::new())
+            || self.resolve(&scope, &syn::parse_quote!(bool))?
+                != ConcreteType::Builtin("bool".into(), Vec::new())
+        {
+            return Err("scheduler revision primitive identity changed".into());
+        }
+        self.graph.verify_function(&owner.file, "is_zero_revision")
+    }
+
     pub(super) fn audit_serde(&self, root: &ConcreteType) -> Result<Vec<String>, String> {
         let closure = self.closure(root)?;
         let mut audited = BTreeSet::new();
@@ -30,7 +90,24 @@ impl ConcreteSession {
                 })
                 .ok_or("missing audited declaration")?;
             let mut check = |site: Site<'_>, path: &str, attributes: &[syn::Attribute]| {
-                if let Err(error) = site_attrs(attributes, site) {
+                let owner_field = is_scheduler_revision_field(id, path);
+                let result = site_attrs_with_predicate(attributes, site, |predicate| {
+                    owner_field && predicate == "is_zero_revision"
+                })
+                .and_then(|attrs| {
+                    if attrs.predicate.as_deref() == Some("is_zero_revision") {
+                        if attrs.default != Some(None)
+                            || attrs.rename.is_some()
+                            || attrs.custom.is_some()
+                            || attrs.flatten
+                        {
+                            return Err("scheduler revision attribute contract changed".into());
+                        }
+                        self.verify_zero_revision(id)?;
+                    }
+                    Ok(())
+                });
+                if let Err(error) = result {
                     failures.push(format!("{id:?}{path}: {error}"));
                 }
             };
@@ -77,7 +154,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn actual_legacy_root_audit_reports_unqualified_owner_predicate() {
+    fn actual_legacy_root_audit_qualifies_exact_owner_predicate() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -93,12 +170,39 @@ mod tests {
             .unwrap();
         let failures = session.audit_serde(&ty).unwrap();
         assert!(
-            failures.iter().any(|error| {
+            !failures.iter().any(|error| {
                 error.contains("SchedulerIntentV1")
                     && error.contains("task_prefix_binding_revision")
-                    && error.contains("unreviewed skip predicate is_zero_revision")
             }),
             "{failures:#?}"
         );
+        // The original parser still refuses this predicate in every other
+        // profile; only the reviewed field has the additional contract.
+        let attributes = [syn::parse_quote!(
+            #[serde(default, skip_serializing_if = "is_zero_revision")]
+        )];
+        assert!(site_attrs(&attributes, Site::Field).is_err());
+    }
+
+    #[test]
+    fn revision_predicate_body_and_owner_cannot_drift() {
+        let actual: syn::ItemFn = syn::parse_quote! {
+            fn is_zero_revision(value: &u16) -> bool { *value == 0 }
+        };
+        assert!(verify_zero_revision_shape(&actual).is_ok());
+        let drift: syn::ItemFn = syn::parse_quote! {
+            fn is_zero_revision(value: &u16) -> bool { *value == 1 }
+        };
+        assert!(verify_zero_revision_shape(&drift).is_err());
+        let foreign = Identity {
+            package: "oasis7_agent_api".into(),
+            module: vec!["world_service_wire".into()],
+            name: "SchedulerIntentV1".into(),
+            file: PathBuf::from("crates/oasis7_agent_api/src/world_service_wire.rs"),
+        };
+        assert!(!is_scheduler_revision_field(
+            &foreign,
+            ".task_prefix_binding_revision"
+        ));
     }
 }
