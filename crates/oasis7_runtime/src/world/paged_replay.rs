@@ -19,6 +19,7 @@ use commands::{
     fields::CommandFieldAllocations,
 };
 use effects::ReceiptAllocations;
+use oasis7_world_state::control_page_cbor::StageS1OriginalRecord;
 
 #[derive(Clone, Copy)]
 pub struct PagedReplayLimits {
@@ -29,23 +30,66 @@ pub struct PagedReplayLimits {
 pub struct PreparedPagedReplay<R> {
     candidate: PagedActionWorld<R>,
     guard: PreparedGuard,
+    original_next_root: Option<[u8; 32]>,
 }
 pub struct ReadyPagedReplay<R> {
     candidate: PagedActionWorld<R>,
     roots: Arc<ReservedValue<RootSetV1>>,
 }
+enum OriginalReplayInput<'a> {
+    CompleteJournal(&'a Journal),
+    StageS1(&'a StageS1OriginalRecord),
+}
+
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// Consume this existing opaque baseline. Any failure destroys the sole
     /// candidate; no partially restored World or replacement IDs can escape.
     pub fn prepare_replay<W: ValueNodeWriter, C: FnMut() -> bool>(
-        mut self,
+        self,
         tx: &mut ExecutionTransaction<'_, R>,
         sink: &mut W,
         ctx: &mut ControlPageContext<'_, C>,
         journal: &Journal,
         limits: PagedReplayLimits,
     ) -> Result<PreparedPagedReplay<R>, PagedActionError> {
-        tx.contribute(|tx| {
+        self.prepare_original_replay(
+            tx,
+            sink,
+            ctx,
+            OriginalReplayInput::CompleteJournal(journal),
+            limits,
+        )
+    }
+
+    /// Replay a paid enqueue-only WAL event suffix on a private Runtime owner.
+    /// Other Stage S1 event and operation kinds require their paid replay owners.
+    // dark: #8601
+    pub fn prepare_stage_s1_original_replay<W: ValueNodeWriter, C: FnMut() -> bool>(
+        self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        original: &StageS1OriginalRecord,
+        limits: PagedReplayLimits,
+    ) -> Result<PreparedPagedReplay<R>, PagedActionError> {
+        self.prepare_original_replay(
+            tx,
+            sink,
+            ctx,
+            OriginalReplayInput::StageS1(original),
+            limits,
+        )
+    }
+
+    fn prepare_original_replay<W: ValueNodeWriter, C: FnMut() -> bool>(
+        mut self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        input: OriginalReplayInput<'_>,
+        limits: PagedReplayLimits,
+    ) -> Result<PreparedPagedReplay<R>, PagedActionError> {
+        let original_next_root = tx.contribute(|tx| {
             ctx.contribute(|ctx| {
                 EffectEventStage::validate_profile(&self.state().world)?;
                 tx.claim_world_event_counter()?;
@@ -70,33 +114,34 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 {
                     return Err(PagedActionError::Invalid("replay allocator/cache"));
                 }
-                ctx.charge_work(journal.events.len() as u64, 0)?;
-                let prefix = crate::world::persistence::validate_recovery_journal_structure(
-                    journal,
-                    self.state().world.journal.events.len(),
-                    self.state().world.journal.events.last().map_or(0, |v| v.id),
+                let (tail, original_next_root) = replay_suffix(
+                    &self.state().world,
+                    tx.parent_fence().parent_roots,
+                    input,
+                    ctx,
                 )?;
-                let retained = prefix_hash(&self.state().world.journal.events, ctx)?;
-                let incoming = prefix_hash(&journal.events[..prefix.prefix_len()], ctx)?;
-                ctx.charge_work(1, 128)?;
-                if *retained != *incoming {
-                    return Err(PagedActionError::World(WorldError::JournalMismatch));
-                }
-                drop((retained, incoming));
+                let total = self
+                    .state()
+                    .world
+                    .journal
+                    .events
+                    .len()
+                    .checked_add(tail.len())
+                    .ok_or(PagedActionError::Invalid("original replay journal extent"))?;
                 let source = self.state().source.clone();
                 let state = self.state_mut();
                 let adopter = ReplayJournal::begin(
                     &mut state.world,
                     &mut state.event_allocations,
                     &state.memory,
-                    journal.events.len(),
+                    total,
                     OriginalLimits {
                         encoded: limits.maximum_event_encoded_bytes,
                         owned: limits.maximum_event_owned_bytes,
                     },
                     ctx,
                 )?;
-                for original in prefix.tail() {
+                for original in tail {
                     ctx.charge_work(1, 0)?;
                     let encoded =
                         ctx.canonical_bytes(original, limits.maximum_event_encoded_bytes)?;
@@ -127,9 +172,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         actions,
                         failure: None,
                     };
-                    let result = state
-                        .world
-                        .replay_original_events(prefix.tail(), &mut control);
+                    let result = state.world.replay_original_events(tail, &mut control);
                     if let Some(error) = control.failure.take() {
                         return Err(error);
                     }
@@ -140,7 +183,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         return Err(error.into());
                     }
                     result?;
-                    if !prefix.tail().is_empty() {
+                    if !tail.is_empty() {
                         control.history(&state.world)?;
                     }
                 }
@@ -195,12 +238,13 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 write_action_owner_metadata(tx, &*source, sink, ctx, actions)?;
                 write_effect_owner_metadata(tx, &*source, sink, ctx, metadata)?;
                 state.effects = Some(metadata);
-                Ok(())
+                Ok(original_next_root)
             })
         })?;
         Ok(PreparedPagedReplay {
             candidate: self,
             guard: tx.guard(),
+            original_next_root,
         })
     }
 }
@@ -224,6 +268,11 @@ impl<R> PreparedPagedReplay<R> {
             ctx.charge_work(1, 2 * std::mem::size_of::<u64>() as u64)?;
             if after.simulation_tick != self.simulation_tick() {
                 return Err(PagedActionError::Invalid("replay simulation tick"));
+            }
+            if let Some(expected) = self.original_next_root
+                && ctx.root_digest(after)? != expected
+            {
+                return Err(PagedActionError::Invalid("original replay after RootSet"));
             }
             let RootSetV1 {
                 world_id,
@@ -267,6 +316,67 @@ impl<R> ReadyPagedReplay<R> {
         self.candidate
     }
 }
+
+fn replay_suffix<'a, C: FnMut() -> bool>(
+    world: &World,
+    parent_root: [u8; 32],
+    input: OriginalReplayInput<'a>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(&'a [WorldEvent], Option<[u8; 32]>), PagedActionError> {
+    let original = match input {
+        OriginalReplayInput::CompleteJournal(journal) => {
+            ctx.charge_work(journal.events.len() as u64, 0)?;
+            let retained_events = &world.journal.events;
+            let prefix = crate::world::persistence::validate_recovery_journal_structure(
+                journal,
+                retained_events.len(),
+                retained_events.last().map_or(0, |event| event.id),
+            )?;
+            let retained = prefix_hash(retained_events, ctx)?;
+            let incoming = prefix_hash(&journal.events[..prefix.prefix_len()], ctx)?;
+            ctx.charge_work(1, 128)?;
+            if *retained != *incoming {
+                return Err(PagedActionError::World(WorldError::JournalMismatch));
+            }
+            return Ok((prefix.tail(), None));
+        }
+        OriginalReplayInput::StageS1(original) => original,
+    };
+    if !original.uses_budget(ctx.memory_budget()) {
+        return Err(PagedActionError::Invalid("original replay record pool"));
+    }
+    let meta = original.metadata();
+    let digest = |bytes: &[u8], ctx: &mut ControlPageContext<'_, C>| {
+        let compressions = bytes.len().div_ceil(64) + bytes.len().div_ceil(1024);
+        ctx.charge_work(1 + compressions as u64, bytes.len() as u64)?;
+        Ok::<_, ControlPageError>(*blake3::hash(bytes).as_bytes())
+    };
+    if digest(meta.parent_roots, ctx)? != parent_root {
+        return Err(PagedActionError::Invalid("original replay parent RootSet"));
+    }
+    if !meta.operations.is_empty() || meta.consumed.iter().next().is_some() {
+        return Err(PagedActionError::Unsupported(
+            "Stage S1 original operation replay",
+        ));
+    }
+    let events = original.events();
+    let mut allocator = (world.next_event_id, world.next_event_id_era);
+    for event in events {
+        ctx.charge_work(1, 0)?;
+        let (expected, next, era) = World::preview_next_event_id(allocator.0, allocator.1);
+        if event.id != expected {
+            return Err(PagedActionError::World(WorldError::JournalMismatch));
+        }
+        if !matches!(event.body, WorldEventBody::EffectQueued(_)) {
+            return Err(PagedActionError::Unsupported(
+                "Stage S1 original event replay",
+            ));
+        }
+        allocator = (next, era);
+    }
+    Ok((events, Some(digest(meta.next_roots, ctx)?)))
+}
+
 fn prefix_hash<C: FnMut() -> bool>(
     events: &[WorldEvent],
     ctx: &mut ControlPageContext<'_, C>,

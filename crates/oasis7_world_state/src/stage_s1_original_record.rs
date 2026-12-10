@@ -166,6 +166,12 @@ pub struct StageS1OriginalRecord {
 }
 
 impl StageS1OriginalRecord {
+    /// The decoded event graph and record metadata use the same pool.
+    // dark: #8601
+    pub fn uses_budget(&self, memory: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self.events.uses_budget(memory)
+    }
+
     pub fn metadata(&self) -> StageS1OriginalMetadata<'_> {
         let data = self.data.value();
         StageS1OriginalMetadata {
