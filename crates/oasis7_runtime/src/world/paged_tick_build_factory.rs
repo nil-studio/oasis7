@@ -32,6 +32,9 @@ type Result<T> = std::result::Result<T, PagedActionError>;
 // dark: #8600
 #[path = "paged_tick_factory_build_completion.rs"]
 mod completion;
+// dark: #8600
+#[path = "paged_tick_factory_build_due.rs"]
+mod due;
 pub(in crate::world) use completion::NativeFactoryBuiltEvent;
 
 pub(super) struct FactoryBuildRejection<'a> {
