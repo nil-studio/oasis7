@@ -328,7 +328,7 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
         rec = graph_info["reconcile"]
         self.assertTrue(cg["passed"])
         self.assertGreaterEqual(cg["package_count"], 59)
-        self.assertGreaterEqual(cg["migrated_count"], 12)
+        self.assertGreaterEqual(cg["migrated_count"], 18)
         self.assertEqual(cg["violations"], [])
         self.assertTrue(rec["passed"])
         self.assertEqual(rec["violations"], [])
