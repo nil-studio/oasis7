@@ -3,6 +3,8 @@ use super::*;
 use crate::world::paged_actions::tests::{
     Pages, bootstrap, bootstrap_with_roots, limits as tx_limits, pages, parent, quota, work,
 };
+use oasis7_formal_protocol::incremental_value::ValueTreeError;
+
 fn replay_limits() -> PagedReplayLimits {
     PagedReplayLimits {
         maximum_event_encoded_bytes: 2 << 20,
@@ -684,6 +686,7 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
         WrongParent,
         WrongPosition,
         WrongAfter,
+        SealCancelled,
         SessionEvent,
         Accepted,
     }
@@ -691,6 +694,7 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
         ReplayCase::WrongParent,
         ReplayCase::WrongPosition,
         ReplayCase::WrongAfter,
+        ReplayCase::SealCancelled,
         ReplayCase::SessionEvent,
         ReplayCase::Accepted,
     ] {
@@ -737,8 +741,17 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
         let mut tx =
             ExecutionTransaction::begin(source, [8; 32], &pages, &memory, tx_limits()).unwrap();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let polls = std::cell::Cell::new(None);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || {
+            if let Some(remaining) = polls.get() {
+                if remaining == 0 {
+                    return true;
+                }
+                polls.set(Some(remaining - 1));
+            }
+            false
+        })
+        .unwrap();
         let image = ctx
             .encode_stage_s1_original_record(&original, limits)
             .unwrap();
@@ -776,15 +789,20 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
             continue;
         }
         let prepared = prepared.unwrap();
-        let guard = tx.guard();
-        let sealed = tx
-            .seal_with_binding(&guard, &fence, prepared.simulation_tick())
-            .unwrap();
-        let ready = prepared.qualify(
-            sealed.binding(),
-            &sealed.transition().record.after,
-            &mut ctx,
-        );
+        if case == ReplayCase::SealCancelled {
+            polls.set(Some(2));
+        }
+        let ready = prepared.seal_stage_s1_original(tx, &fence, &mut ctx);
+        if case == ReplayCase::SealCancelled {
+            assert!(matches!(
+                ready,
+                Err(PagedActionError::Page(ControlPageError::Value(
+                    ValueTreeError::Cancelled
+                )))
+            ));
+            assert!(ctx.is_poisoned());
+            continue;
+        }
         if case == ReplayCase::WrongAfter {
             assert!(matches!(
                 ready,
@@ -792,7 +810,9 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
             ));
             continue;
         }
-        let restored = ready.unwrap().install();
+        let (ready, sealed) = ready.unwrap();
+        let restored = ready.install();
+        assert_eq!(restored.roots(), &sealed.transition().record.after);
         assert_eq!(restored.roots(), expected.roots());
         assert_eq!(restored.state().world.journal, hot.journal);
         assert_eq!(restored.state().world.next_intent_id, hot.next_intent_id);
@@ -982,18 +1002,11 @@ fn signed_stage_s1_replay_qualifies_only_the_actual_authorization_root() {
             continue;
         }
         let prepared = prepared.unwrap();
-        let guard = tx.guard();
-        let sealed = tx
-            .seal_with_binding(&guard, &fence, prepared.simulation_tick())
+        let (ready, sealed) = prepared
+            .seal_stage_s1_original(tx, &fence, &mut ctx)
             .unwrap();
-        let restored = prepared
-            .qualify(
-                sealed.binding(),
-                &sealed.transition().record.after,
-                &mut ctx,
-            )
-            .unwrap()
-            .install();
+        let restored = ready.install();
+        assert_eq!(restored.roots(), &sealed.transition().record.after);
         assert_eq!(
             &restored.state().world.capability_authorization_root,
             authorization
