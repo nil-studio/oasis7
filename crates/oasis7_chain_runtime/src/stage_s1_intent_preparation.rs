@@ -1,9 +1,19 @@
 //! Bind one staged original to the authenticated writer and its input policy.
-use super::{AssetAdmittedIntent, IntentParent, IntentPath};
+use super::{
+    AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent,
+    prefix::{AdmittedPrefixInputs, AssetAdmittedPrefix},
+};
+#[cfg(test)]
+use oasis7_cas::verified_retention::RetentionError;
 use oasis7_cas::verified_retention::{MeteredAssetLeaseError, PreparedConsumedAssetLease};
 use oasis7_client_api::orthogonal_response::IntentReceipt;
+use oasis7_proto::{memory_budget::MemoryClass, orthogonal_intent::MAX_BLOB_REFS_PER_INTENT};
+#[cfg(test)]
+use oasis7_runtime::stage_s1::anchored_writer::{
+    PreparedAppendError, PreparedIntentAppendIdentity,
+};
 use oasis7_runtime::stage_s1::{
-    anchored_writer::QualifiedIntentAppend,
+    anchored_writer::{QualifiedIntentAppend, QualifiedIntentTip},
     command_wal::PreparedWalFrame,
     dedup_table::{DedupSlot64, PreparedDedupBatch},
     host_contract::actor_key_digest,
@@ -11,7 +21,8 @@ use oasis7_runtime::stage_s1::{
 };
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, StageS1OriginalExpectation, StageS1OriginalKind,
-    StageS1OriginalLimits, StageS1OriginalReadError, StageS1OriginalReceipt, StageS1OriginalWrite,
+    StageS1OriginalLimits, StageS1OriginalOperation, StageS1OriginalReadError,
+    StageS1OriginalReceipt, StageS1OriginalWrite,
 };
 use std::io;
 
@@ -28,6 +39,108 @@ pub(super) struct PreparedIntent<'owner, 'cas, 'staged> {
     watermarks: PreparedDedupBatch<'owner>,
     watermark_tick: &'owner mut u64,
     consumed: Option<PreparedConsumedAssetLease<'cas, 'staged>>,
+}
+
+/// The candidate FIFO is represented by one physical frame and one native
+/// no-fail watermark update. Both still belong to the held writer.
+pub(super) struct PreparedIntentPrefix<'owner, 'cas, 'staged, 'run, 'budget, C> {
+    append: QualifiedIntentAppend<'owner>,
+    frame: PreparedWalFrame,
+    ledger: [u8; 32],
+    commit_tick: u64,
+    watermarks: PreparedDedupBatch<'owner>,
+    watermark_tick: &'owner mut u64,
+    consumed: Option<PreparedConsumedAssetLease<'cas, 'staged>>,
+    ctx: &'run mut ControlPageContext<'budget, C>,
+}
+
+/// The exact FIFO frame is durable and its consumed assets are retained.
+#[cfg(test)]
+pub(super) struct DurableIntentPrefix<'owner> {
+    commit_tick: u64,
+    watermarks: PreparedDedupBatch<'owner>,
+    watermark_tick: &'owner mut u64,
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) enum PersistIntentPrefixError {
+    Rejected(io::Error),
+    RetentionPreflight(MeteredAssetLeaseError<ControlPageError>),
+    WriterRecoveryRequired(io::Error),
+    RetentionRecoveryRequired(RetentionError),
+}
+
+#[cfg(test)]
+impl<'owner, C: FnMut() -> bool> PreparedIntentPrefix<'owner, '_, '_, '_, '_, C> {
+    pub(super) fn observe_ledger(&self) -> [u8; 32] {
+        self.ledger
+    }
+
+    /// Exercise native append, retention, and watermark ordering with an
+    /// isolated fixture. Production requires a paid Runtime execution owner.
+    pub(super) fn persist_originals_fixture(
+        self,
+        fence: super::WalFence<'_>,
+    ) -> Result<DurableIntentPrefix<'owner>, PersistIntentPrefixError> {
+        let Self {
+            append,
+            frame,
+            ledger,
+            commit_tick,
+            watermarks,
+            watermark_tick,
+            consumed,
+            ctx,
+        } = self;
+        let consumed = consumed
+            .map(|lease| lease.precharge_commit(|visits, bytes| ctx.charge_work(visits, bytes)))
+            .transpose()
+            .map_err(PersistIntentPrefixError::RetentionPreflight)?;
+        let identity = append
+            .prepared_identity(&frame, ledger, |visits, bytes| {
+                let fixed = 2 * size_of::<PreparedIntentAppendIdentity>()
+                    + size_of::<DurableIntentPrefix<'_>>();
+                ctx.charge_work(visits + 1, bytes + fixed as u64)
+                    .map_err(io::Error::other)
+            })
+            .map_err(PersistIntentPrefixError::Rejected)?;
+        let confirmation =
+            append.commit_prepared_confirmed(frame, ledger, fence, |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            });
+        let failure = match confirmation {
+            Ok(confirmation) if confirmation.matches(&identity) => {
+                if let Some(consumed) = consumed {
+                    consumed
+                        .commit_after_durable()
+                        .map_err(PersistIntentPrefixError::RetentionRecoveryRequired)?;
+                }
+                return Ok(DurableIntentPrefix {
+                    commit_tick,
+                    watermarks,
+                    watermark_tick,
+                });
+            }
+            Err(PreparedAppendError::Rejected(error)) => {
+                return Err(PersistIntentPrefixError::Rejected(error));
+            }
+            Err(PreparedAppendError::RecoveryRequired(error)) => error,
+            Ok(_) => io::Error::other("confirmed WAL original differs from the prepared FIFO"),
+        };
+        if let Some(consumed) = consumed {
+            consumed.require_recovery();
+        }
+        Err(PersistIntentPrefixError::WriterRecoveryRequired(failure))
+    }
+}
+
+#[cfg(test)]
+impl DurableIntentPrefix<'_> {
+    pub(super) fn install_watermarks_fixture(self) {
+        self.watermarks.install();
+        *self.watermark_tick = self.commit_tick;
+    }
 }
 
 #[cfg(test)]
@@ -82,7 +195,6 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
             return Err(PrepareIntentError::ForeignOriginal);
         };
         let tip = append.tip();
-        let identity = &staged.identity;
         let bound = 2 * original.signed_bytes.len()
             + size_of::<PreparedIntent<'_, '_, '_>>()
             + size_of::<StageS1OriginalExpectation>()
@@ -94,18 +206,8 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
                 "Stage S1 watermark source pool",
             )));
         }
-        if identity.tick != commit_tick
-            || identity.parent_ledger != tip.ledger()
-            || identity.leader_epoch < tip.committed_epoch()
-            || tip
-                .fence_epoch()
-                .is_some_and(|epoch| epoch != identity.leader_epoch)
-            || operation.kind != StageS1OriginalKind::Intent
-            || operation.actor != original.actor_pubkey
-            || operation.epoch != original.session_epoch
-            || operation.sequence != original.client_seq
-            || operation.original.as_slice() != original.signed_bytes
-            || (receipt.outcome_code == OUTCOME_EXPIRED_NOOP) != expired
+        if !matches_parent(tip, &staged.identity, commit_tick)
+            || !matches_original(&original, operation, receipt, expired)
         {
             return Err(PrepareIntentError::ForeignOriginal);
         }
@@ -129,16 +231,7 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
         };
         let (frame, ledger) = prepare_stage_s1_original_frame(ctx, staged, limits)
             .map_err(PrepareIntentError::Original)?;
-        ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
-            .map_err(PrepareIntentError::Control)?;
-        let slot = DedupSlot64 {
-            last_seq: receipt.client_seq.get(),
-            session_epoch: receipt.session_epoch,
-            outcome_code: receipt.outcome_code,
-            last_active_window: 0,
-            actor_key_digest: actor_key_digest(tip.world(), receipt.actor_pubkey),
-            receipt_hash: receipt.receipt_hash,
-        };
+        let slot = watermark_slot(tip, receipt, ctx)?;
         let memory = ctx.memory_budget().clone();
         let watermarks = watermarks
             .prepare_publish_batch(&[slot], &memory, &mut |visits, bytes| {
@@ -155,4 +248,161 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
             consumed,
         })
     }
+}
+
+impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
+    AssetAdmittedPrefix<'owner, '_, 'cas, 'run, 'budget, C>
+{
+    /// Bind the one candidate frame's exact FIFO and asset subset before the
+    /// original, native watermark plan and physical lease can travel together.
+    pub(super) fn prepare_originals<'staged>(
+        self,
+        staged: &StageS1OriginalWrite<'staged>,
+        limits: StageS1OriginalLimits,
+    ) -> Result<PreparedIntentPrefix<'owner, 'cas, 'staged, 'run, 'budget, C>, PrepareIntentError>
+    {
+        let AdmittedPrefixInputs {
+            parent:
+                IntentParent {
+                    append,
+                    watermarks,
+                    watermark_tick,
+                },
+            commit_tick,
+            ordered,
+            authorized_refs,
+            lease,
+            ctx,
+        } = self.into_inputs();
+        let tip = append.tip();
+        let slot_bytes = ordered.len() * size_of::<DedupSlot64>();
+        ctx.charge_work(
+            5,
+            (size_of::<PreparedIntentPrefix<'_, '_, '_, '_, '_, C>>() + slot_bytes) as u64,
+        )
+        .map_err(PrepareIntentError::Control)?;
+        if !ordered.uses_budget(ctx.memory_budget())
+            || !watermarks.uses_paid_budget(ctx.memory_budget())
+            || !matches_parent(tip, &staged.identity, commit_tick)
+            || ordered.len() != staged.operations.len()
+        {
+            return Err(PrepareIntentError::ForeignOriginal);
+        }
+        let memory = ctx.memory_budget().clone();
+        let _slot_allocation = memory
+            .reserve(slot_bytes, MemoryClass::Ordinary)
+            .map_err(|error| PrepareIntentError::Watermarks(io::Error::other(error)))?;
+        let mut slots = Vec::new();
+        slots
+            .try_reserve_exact(ordered.len())
+            .map_err(|error| PrepareIntentError::Watermarks(io::Error::other(error)))?;
+        if slots.capacity() != ordered.len() {
+            return Err(PrepareIntentError::ForeignOriginal);
+        }
+        for (candidate, operation) in ordered.iter().zip(staged.operations) {
+            let original = candidate.original();
+            ctx.charge_work(
+                8,
+                (2 * original.signed_bytes.len() + size_of::<IntentReceipt>()) as u64,
+            )
+            .map_err(PrepareIntentError::Control)?;
+            let StageS1OriginalReceipt::Intent(receipt) = &operation.receipt else {
+                return Err(PrepareIntentError::ForeignOriginal);
+            };
+            let expired = candidate.fresh_blob_refs().is_none();
+            if !matches_original(original, operation, receipt, expired)
+                || (expired
+                    && (operation.spend != 0 || operation.event_start != operation.event_end))
+            {
+                return Err(PrepareIntentError::ForeignOriginal);
+            }
+            slots.push(watermark_slot(tip, receipt, ctx)?);
+        }
+        for consumed in staged.consumed.iter() {
+            let references = MAX_BLOB_REFS_PER_INTENT as u64;
+            ctx.charge_work(
+                1 + references,
+                2 * references * size_of_val(consumed) as u64,
+            )
+            .map_err(PrepareIntentError::Control)?;
+            if !authorized_refs
+                .iter()
+                .any(|authorized| authorized == consumed)
+            {
+                return Err(PrepareIntentError::ForeignOriginal);
+            }
+        }
+        let consumed = match lease {
+            Some(lease) => Some(
+                lease
+                    .prepare_consumed(staged.consumed, |visits, bytes| {
+                        ctx.charge_work(visits, bytes)
+                    })
+                    .map_err(PrepareIntentError::Assets)?,
+            ),
+            None if staged.consumed.iter().next().is_none() => None,
+            None => return Err(PrepareIntentError::ForeignOriginal),
+        };
+        let watermarks = watermarks
+            .prepare_publish_batch(&slots, &memory, &mut |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            })
+            .map_err(PrepareIntentError::Watermarks)?;
+        let (frame, ledger) = prepare_stage_s1_original_frame(ctx, staged, limits)
+            .map_err(PrepareIntentError::Original)?;
+        Ok(PreparedIntentPrefix {
+            append,
+            frame,
+            ledger,
+            commit_tick,
+            watermarks,
+            watermark_tick,
+            consumed,
+            ctx,
+        })
+    }
+}
+
+fn matches_parent(
+    tip: &QualifiedIntentTip,
+    identity: &StageS1OriginalExpectation,
+    commit_tick: u64,
+) -> bool {
+    identity.tick == commit_tick
+        && identity.parent_ledger == tip.ledger()
+        && identity.leader_epoch >= tip.committed_epoch()
+        && tip
+            .fence_epoch()
+            .is_none_or(|epoch| epoch == identity.leader_epoch)
+}
+
+fn matches_original(
+    original: &VerifiedIntent<'_>,
+    operation: &StageS1OriginalOperation,
+    receipt: &IntentReceipt,
+    expired: bool,
+) -> bool {
+    operation.kind == StageS1OriginalKind::Intent
+        && operation.actor == original.actor_pubkey
+        && operation.epoch == original.session_epoch
+        && operation.sequence == original.client_seq
+        && operation.original.as_slice() == original.signed_bytes
+        && (receipt.outcome_code == OUTCOME_EXPIRED_NOOP) == expired
+}
+
+fn watermark_slot<C: FnMut() -> bool>(
+    tip: &QualifiedIntentTip,
+    receipt: &IntentReceipt,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<DedupSlot64, PrepareIntentError> {
+    ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
+        .map_err(PrepareIntentError::Control)?;
+    Ok(DedupSlot64 {
+        last_seq: receipt.client_seq.get(),
+        session_epoch: receipt.session_epoch,
+        outcome_code: receipt.outcome_code,
+        last_active_window: 0,
+        actor_key_digest: actor_key_digest(tip.world(), receipt.actor_pubkey),
+        receipt_hash: receipt.receipt_hash,
+    })
 }
