@@ -2,6 +2,7 @@
 use super::*;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::capability_authorization_command_stage::ModuleVmFailureView as _;
 use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work};
 use crate::{Action, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldEventBody};
 use oasis7_agent_api::world_action::GeoPos;
