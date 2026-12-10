@@ -1,7 +1,7 @@
 //! Original alliance decisions over borrowed current state.
 use super::{
     World,
-    event_processing::{WAR_MAX_ALLIANCE_MEMBERS, WAR_MIN_ALLIANCE_MEMBERS},
+    event_processing::{WAR_MAX_ALLIANCE_MEMBERS, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id},
 };
 use crate::{Action, ActionId, DomainEvent, RejectReason, WorldEventBody};
 use std::{cmp::Ordering, convert::Infallible, fmt, mem::size_of};
@@ -119,7 +119,7 @@ pub(super) fn evaluate<'a, R: Read<'a>>(
         return Ok(Err(Denial::MissingActor(request.proposer)));
     }
     read.work(1, request.key.len() as u64)?;
-    let key = request.key.trim();
+    let key = canonical_alliance_id(request.key);
     if key.is_empty() {
         return Ok(Err(Denial::EmptyKey));
     }
@@ -317,7 +317,7 @@ pub(super) fn evaluate_membership<'a, R: MembershipRead<'a>>(
         return Ok(Err(Refusal::MissingActor(member)));
     }
     read.work(1, key.len() as u64)?;
-    let key = key.trim();
+    let key = canonical_alliance_id(key);
     if key.is_empty() {
         return Ok(Err(Refusal::EmptyKey));
     }
