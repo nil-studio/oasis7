@@ -3,7 +3,7 @@ use crate::CapabilityAuthorizationEvent;
 use ed25519_dalek::SigningKey;
 use oasis7_proto::orthogonal_intent::{SCOPE_GAMEPLAY, SessionDelegationCert, SessionRevocation};
 
-fn registered_world() -> World {
+pub(super) fn registered_world() -> World {
     let mut world = super::participant_tests::fixture();
     world
         .install_private_participant_fixture_policy(super::participant_tests::policy())

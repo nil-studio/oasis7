@@ -182,11 +182,19 @@ pub(in crate::world) fn owner_world(owner: &PagedActionWorld<Pages>) -> &World {
 }
 
 pub(in crate::world) fn bootstrap(world: World, p: &Pages) -> PagedActionWorld<Pages> {
+    bootstrap_with_roots(world, p, &RootSetV1::empty("owner".into(), [9; 32]).unwrap())
+}
+
+pub(in crate::world) fn bootstrap_with_roots(
+    world: World,
+    p: &Pages,
+    roots: &RootSetV1,
+) -> PagedActionWorld<Pages> {
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
     PagedActionWorld::bootstrap(
         Box::new(world),
-        &RootSetV1::empty("owner".into(), [9; 32]).unwrap(),
+        roots,
         Arc::new(p.clone()),
         &mut p.clone(),
         &mut ctx,
