@@ -1134,3 +1134,26 @@ fn concrete_closure_keeps_distinct_instances_and_rejects_recursive_fields() {
             .contains("recursive concrete definition")
     );
 }
+
+#[test]
+fn concrete_builtin_paths_share_existing_normalization() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        r#"
+        use std::collections::BTreeMap as Map;
+        pub struct BTreeMap;
+        "#,
+    );
+    let graph = repo.graph();
+    let session = graph.concrete_session();
+    let scope = "oasis7_agent_api::model";
+    let resolve = |ty: Type| session.resolve(scope, &ty).unwrap();
+    let canonical = resolve(syn::parse_quote!(alloc::collections::BTreeMap<String, u64>));
+    assert_eq!(canonical, resolve(syn::parse_quote!(Map<String, u64>)));
+    assert_eq!(
+        canonical,
+        resolve(syn::parse_quote!(std::collections::BTreeMap<String, u64>))
+    );
+    assert_ne!(canonical, resolve(syn::parse_quote!(BTreeMap)));
+}

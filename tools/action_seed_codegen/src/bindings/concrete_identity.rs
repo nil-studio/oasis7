@@ -382,6 +382,21 @@ impl Graph {
                 Ok(ConcreteType::Definition(id.clone(), ordered))
             }
             Target::Builtin(name) => {
+                // Intermediate module lookup can already have produced a
+                // Builtin prefix (e.g. std::collections). Canonicalize the
+                // completed path using the existing normalization contract.
+                let name = match name.split_once("::") {
+                    Some((package, path)) if ["std", "core", "alloc"].contains(&package) => {
+                        match normalize_external(
+                            package.into(),
+                            path.split("::").map(str::to_owned).collect(),
+                        ) {
+                            Target::Builtin(canonical) => canonical,
+                            _ => return Err("invalid concrete builtin identity".into()),
+                        }
+                    }
+                    _ => name,
+                };
                 let count = match name.as_str() {
                     "alloc::vec::Vec"
                     | "alloc::boxed::Box"
