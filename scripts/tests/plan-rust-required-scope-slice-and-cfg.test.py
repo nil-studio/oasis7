@@ -845,5 +845,54 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
                 )
 
 
+    def test_ci_release_policy_templates_and_frozen_third_party_bundle_scope_safely(self):
+        expected_groups = {'baseline', 'rust_baseline', 'cargo_tooling_contracts', 'workflow_governance'}
+        base_root_toml = (
+            '[workspace]\n'
+            'members=["crates/oasis7_runtime", "crates/oasis7_context", '
+            '"crates/oasis7_local_signer", "crates/oasis7_custody_worker"]\n'
+            'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center", "tools/oasis7-ci"]\n'
+            'resolver="2"\n'
+            '[workspace.dependencies]\n'
+            'serde="1"\n'
+            '[patch.crates-io]\n'
+            'if-watch={path="vendor/if-watch-3.2.2"}\n'
+        )
+        self.write('Cargo.toml', base_root_toml)
+        base_rev = self.commit()
+
+        ci_manifest = '[workspace]\n\n[package]\nname="oasis7-ci"\nversion="0.1.1"\nedition="2024"\n'
+        ci_lock = 'version = 4\n\n[[package]]\nname = "oasis7-ci"\nversion = "0.1.1"\n'
+        self.write('ci/policy.toml', 'ci_version = "0.1.1"\ncarrier_kind = "rust-cli-v1"\n')
+        self.write('ci/workflows/rust.yml.tmpl', 'name: Rust\n')
+        self.write('ci/workflows/rust-full.yml.tmpl', 'name: Rust Full\n')
+        self.write('third_party/oasis7-ci/RELEASE_MANIFEST.json', '{"ci_version":"0.1.1"}\n')
+        self.write('third_party/oasis7-ci/.cargo/config.toml', '[source.crates-io]\nreplace-with = "vendored-sources"\n')
+        self.write('third_party/oasis7-ci/Cargo.toml', ci_manifest)
+        self.write('third_party/oasis7-ci/Cargo.lock', ci_lock)
+        self.write('third_party/oasis7-ci/src/main.rs', 'fn main() {}\n')
+        self.write('third_party/oasis7-ci/vendor/mini_dep/Cargo.toml', '[package]\nname="mini_dep"\nversion="0.1.0"\nedition="2024"\n')
+        self.write('third_party/oasis7-ci/vendor/mini_dep/src/lib.rs', 'pub fn ok() {}\n')
+        rel_head = self.commit()
+
+        rel_plan = selector.select(self.config, base_rev, rel_head, profile='pr-fast')
+        self.assertEqual(rel_plan['scope'], 'targeted', rel_plan['reasons'])
+        self.assertEqual(set(rel_plan['groups']), expected_groups)
+        self.assertEqual(rel_plan['affected_packages'], [])
+        self.assertEqual(rel_plan['workspace_support_profiles'], [])
+
+        # Dynamic-only ci/policy.toml edit also stays targeted with zero business crates selected
+        self.write('ci/policy.toml', 'ci_version = "0.1.1"\ncarrier_kind = "rust-cli-v1"\n[routing]\nmax_shard_slots = 8\n')
+        dyn_head = self.commit()
+        dyn_plan = selector.select(self.config, rel_head, dyn_head, profile='pr-fast')
+        self.assertEqual(dyn_plan['scope'], 'targeted', dyn_plan['reasons'])
+        self.assertEqual(set(dyn_plan['groups']), expected_groups)
+
+        # Smuggling [patch.crates-io] inside third_party/oasis7-ci/Cargo.toml fails closed to full
+        self.write('third_party/oasis7-ci/Cargo.toml', ci_manifest + '[patch.crates-io]\nevil={path="../evil"}\n')
+        bad_head = self.commit()
+        self.assertEqual(selector.select(self.config, rel_head, bad_head, profile='pr-fast')['scope'], 'full')
+
+
 if __name__ == '__main__':
     unittest.main()
