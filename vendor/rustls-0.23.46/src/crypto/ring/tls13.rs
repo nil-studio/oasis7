@@ -170,19 +170,25 @@ struct AeadAlgorithm(&'static aead::Algorithm);
 
 impl AeadAlgorithm {
     fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
-        // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageEncrypter {
-            enc_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
-            iv,
-        })
+        Box::new(self.encrypter_value(key, iv))
     }
 
     fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
-        // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageDecrypter {
+        Box::new(self.decrypter_value(key, iv))
+    }
+
+    fn encrypter_value(&self, key: AeadKey, iv: Iv) -> Tls13MessageEncrypter {
+        Tls13MessageEncrypter {
+            enc_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
+            iv,
+        }
+    }
+
+    fn decrypter_value(&self, key: AeadKey, iv: Iv) -> Tls13MessageDecrypter {
+        Tls13MessageDecrypter {
             dec_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
             iv,
-        })
+        }
     }
 
     fn key_len(&self) -> usize {
@@ -190,14 +196,35 @@ impl AeadAlgorithm {
     }
 }
 
-struct Tls13MessageEncrypter {
+pub(crate) struct Tls13MessageEncrypter {
     enc_key: aead::LessSafeKey,
     iv: Iv,
 }
 
-struct Tls13MessageDecrypter {
+pub(crate) struct Tls13MessageDecrypter {
     dec_key: aead::LessSafeKey,
     iv: Iv,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+fn native_algorithm(suite: CipherSuite) -> AeadAlgorithm {
+    let algorithm = match suite {
+        CipherSuite::TLS13_AES_128_GCM_SHA256 => Some(&aead::AES_128_GCM),
+        CipherSuite::TLS13_AES_256_GCM_SHA384 => Some(&aead::AES_256_GCM),
+        CipherSuite::TLS13_CHACHA20_POLY1305_SHA256 => Some(&aead::CHACHA20_POLY1305),
+        _ => None,
+    };
+    AeadAlgorithm(algorithm.expect("sealed Ring TLS 1.3 cipher suite"))
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) fn native_encrypter(suite: CipherSuite, key: AeadKey, iv: Iv) -> Tls13MessageEncrypter {
+    native_algorithm(suite).encrypter_value(key, iv)
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) fn native_decrypter(suite: CipherSuite, key: AeadKey, iv: Iv) -> Tls13MessageDecrypter {
+    native_algorithm(suite).decrypter_value(key, iv)
 }
 
 impl MessageEncrypter for Tls13MessageEncrypter {

@@ -6,6 +6,114 @@ use crate::error::Error;
 use crate::log::trace;
 use crate::msgs::message::{InboundPlainMessage, OutboundOpaqueMessage, OutboundPlainMessage};
 
+#[cfg(all(feature = "ring", feature = "std"))]
+pub use native_ring::{RingBackingError, RingServerAllocation};
+#[cfg(all(feature = "ring", feature = "std"))]
+use native_ring::RingRecordBacking;
+
+#[cfg(all(feature = "ring", feature = "std"))]
+mod native_ring {
+    use alloc::boxed::Box;
+    use core::alloc::Layout;
+
+    use crate::crypto::ring::tls13::{Tls13MessageDecrypter, Tls13MessageEncrypter};
+    use crate::sync::Arc;
+
+    /// The sealed Ring profile could not attach its native record storage.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RingBackingError {
+        /// The parent declined the exact allocation layout.
+        Denied,
+        /// An existing allocation belongs to another source.
+        ForeignOwner,
+        /// The record layer already holds live keys of a different kind.
+        LiveKeys,
+    }
+
+    /// Exact allocation credits for the opt-in Ring server engine.
+    ///
+    /// The implementation holds each granted layout in the connection's parent
+    /// account until Rustls releases its token. Rustls acquires credit before
+    /// allocating its typed Box and releases it only after the Box is freed.
+    pub trait RingServerAllocation: Send + Sync {
+        /// Admit one actual Rustls allocation of `layout` and identify its credit.
+        fn acquire(&self, layout: Layout) -> Result<usize, RingBackingError>;
+
+        /// Return a previously granted credit. Rustls calls this once per grant,
+        /// including during unwinding, so implementations must not panic.
+        fn release(&self, token: usize);
+    }
+
+    pub(crate) struct NativeAllocationCredit {
+        allocator: Arc<dyn RingServerAllocation>,
+        token: usize,
+    }
+
+    impl NativeAllocationCredit {
+        pub(crate) fn acquire(
+            allocator: Arc<dyn RingServerAllocation>,
+            layout: Layout,
+        ) -> Result<Self, RingBackingError> {
+            let token = allocator.acquire(layout)?;
+            Ok(Self { allocator, token })
+        }
+    }
+
+    impl Drop for NativeAllocationCredit {
+        fn drop(&mut self) {
+            self.allocator.release(self.token);
+        }
+    }
+
+    pub(super) struct Slot<T> {
+        // Field drop order releases the real storage before its parent credit.
+        value: Option<Box<T>>,
+        credit: NativeAllocationCredit,
+    }
+
+    impl<T> Slot<T> {
+        fn new(allocator: Arc<dyn RingServerAllocation>) -> Result<Self, RingBackingError> {
+            Ok(Self {
+                value: None,
+                credit: NativeAllocationCredit::acquire(allocator, Layout::new::<T>())?,
+            })
+        }
+
+        pub(super) fn replace(&mut self, value: T) {
+            match &mut self.value {
+                Some(current) => **current = value,
+                None => self.value = Some(Box::new(value)),
+            }
+        }
+
+        pub(super) fn as_ref(&self) -> Option<&T> {
+            self.value.as_deref()
+        }
+
+        pub(super) fn as_mut(&mut self) -> Option<&mut T> {
+            self.value.as_deref_mut()
+        }
+    }
+
+    pub(super) struct RingRecordBacking {
+        pub(super) encrypter: Slot<Tls13MessageEncrypter>,
+        pub(super) decrypter: Slot<Tls13MessageDecrypter>,
+    }
+
+    impl RingRecordBacking {
+        pub(super) fn new(allocator: Arc<dyn RingServerAllocation>) -> Result<Self, RingBackingError> {
+            Ok(Self {
+                encrypter: Slot::new(allocator.clone())?,
+                decrypter: Slot::new(allocator)?,
+            })
+        }
+
+        pub(super) fn uses(&self, allocator: &Arc<dyn RingServerAllocation>) -> bool {
+            Arc::ptr_eq(&self.encrypter.credit.allocator, allocator)
+        }
+    }
+}
+
 #[derive(PartialEq)]
 enum DirectionState {
     /// No keying material.
@@ -22,6 +130,8 @@ enum DirectionState {
 pub(crate) struct RecordLayer {
     message_encrypter: Box<dyn MessageEncrypter>,
     message_decrypter: Box<dyn MessageDecrypter>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    ring_backing: Option<RingRecordBacking>,
     write_seq_max: u64,
     write_seq: u64,
     read_seq: u64,
@@ -41,6 +151,8 @@ impl RecordLayer {
         Self {
             message_encrypter: <dyn MessageEncrypter>::invalid(),
             message_decrypter: <dyn MessageDecrypter>::invalid(),
+            #[cfg(all(feature = "ring", feature = "std"))]
+            ring_backing: None,
             write_seq_max: 0,
             write_seq: 0,
             read_seq: 0,
@@ -49,6 +161,83 @@ impl RecordLayer {
             decrypt_state: DirectionState::Invalid,
             trial_decryption_len: None,
         }
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn admit_ring_keys(
+        &mut self,
+        allocator: crate::sync::Arc<dyn RingServerAllocation>,
+    ) -> Result<(), RingBackingError> {
+        if let Some(backing) = &self.ring_backing {
+            if backing.uses(&allocator) {
+                return Ok(());
+            }
+            return Err(RingBackingError::ForeignOwner);
+        }
+        // The sealed profile starts with invalid keys. Both allocations must
+        // succeed before either is attached or any key is constructed.
+        if self.encrypt_state != DirectionState::Invalid
+            || self.decrypt_state != DirectionState::Invalid
+        {
+            return Err(RingBackingError::LiveKeys);
+        }
+        self.ring_backing = Some(RingRecordBacking::new(allocator)?);
+        Ok(())
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn release_ring_keys(&mut self) {
+        let backing = self.ring_backing.take();
+        if backing.is_some() {
+            self.encrypt_state = DirectionState::Invalid;
+            self.decrypt_state = DirectionState::Invalid;
+        }
+        drop(backing);
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn has_ring_key_backing(&self) -> bool {
+        self.ring_backing.is_some()
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn set_ring_encrypter(
+        &mut self,
+        cipher: crate::crypto::ring::tls13::Tls13MessageEncrypter,
+        max_messages: u64,
+    ) {
+        self.ring_backing.as_mut().unwrap().encrypter.replace(cipher);
+        self.reset_send_counter(max_messages);
+        self.start_encrypting();
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn set_ring_decrypter(
+        &mut self,
+        cipher: crate::crypto::ring::tls13::Tls13MessageDecrypter,
+        trial: Option<usize>,
+    ) {
+        self.ring_backing.as_mut().unwrap().decrypter.replace(cipher);
+        self.read_seq = 0;
+        self.decrypt_state = DirectionState::Prepared;
+        self.start_decrypting();
+        self.trial_decryption_len = trial;
+    }
+
+    fn encrypter(&mut self) -> &mut dyn MessageEncrypter {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(backing) = &mut self.ring_backing {
+            return backing.encrypter.as_mut().expect("admitted Ring write key");
+        }
+        self.message_encrypter.as_mut()
+    }
+
+    fn decrypter(&mut self) -> &mut dyn MessageDecrypter {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(backing) = &mut self.ring_backing {
+            return backing.decrypter.as_mut().expect("admitted Ring read key");
+        }
+        self.message_decrypter.as_mut()
     }
 
     /// Decrypt a TLS message.
@@ -78,9 +267,8 @@ impl RecordLayer {
         let want_close_before_decrypt = self.read_seq == SEQ_SOFT_LIMIT;
 
         let encrypted_len = encr.payload.len();
-        match self
-            .message_decrypter
-            .decrypt(encr, self.read_seq)
+        let seq = self.read_seq;
+        match self.decrypter().decrypt(encr, seq)
         {
             Ok(plaintext) => {
                 self.read_seq += 1;
@@ -109,7 +297,7 @@ impl RecordLayer {
         plain: OutboundPlainMessage<'_>,
     ) -> OutboundOpaqueMessage {
         let seq = self.take_write_sequence();
-        self.message_encrypter
+        self.encrypter()
             .encrypt(plain, seq)
             .unwrap()
     }
@@ -120,7 +308,7 @@ impl RecordLayer {
         output: &mut [u8],
     ) -> usize {
         let seq = self.take_write_sequence();
-        self.message_encrypter
+        self.encrypter()
             .encrypt_to(plain, seq, output)
             .unwrap()
     }
@@ -133,7 +321,7 @@ impl RecordLayer {
         record: &mut [u8],
     ) -> Result<usize, Error> {
         let seq = self.take_write_sequence();
-        self.message_encrypter.encrypt_in_place(typ, plain_len, seq, record)
+        self.encrypter().encrypt_in_place(typ, plain_len, seq, record)
     }
 
     fn take_write_sequence(&mut self) -> u64 {
@@ -152,6 +340,10 @@ impl RecordLayer {
         max_messages: u64,
     ) {
         self.message_encrypter = cipher;
+        self.reset_send_counter(max_messages);
+    }
+
+    fn reset_send_counter(&mut self, max_messages: u64) {
         self.write_seq = 0;
         self.write_seq_max = min(SEQ_SOFT_LIMIT, max_messages);
         self.encrypt_state = DirectionState::Prepared;
@@ -250,8 +442,15 @@ impl RecordLayer {
     }
 
     pub(crate) fn encrypted_len(&self, payload_len: usize) -> usize {
-        self.message_encrypter
-            .encrypted_payload_len(payload_len)
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(backing) = &self.ring_backing {
+            return backing
+                .encrypter
+                .as_ref()
+                .expect("admitted Ring write key")
+                .encrypted_payload_len(payload_len);
+        }
+        self.message_encrypter.encrypted_payload_len(payload_len)
     }
 
     fn doing_trial_decryption(&mut self, requested: usize) -> bool {
