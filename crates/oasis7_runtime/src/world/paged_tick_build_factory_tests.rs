@@ -713,9 +713,9 @@ fn paid_build_starts_hash_retained_and_selected_pending_jobs_in_native_order() {
 }
 
 #[test]
-fn completed_factory_candidate_uses_latest_paid_start_at_saturating_tick() {
+fn completed_factory_candidate_waits_for_the_saturating_ready_tick() {
     let mut source = world(&["latest-completion"]);
-    source.state.time = u64::MAX - 1;
+    source.state.time = u64::MAX - 2;
     source
         .state
         .agents
@@ -727,12 +727,12 @@ fn completed_factory_candidate_uses_latest_paid_start_at_saturating_tick() {
         .unwrap();
     let mut hot = source.clone();
     let treasury = source.state.resources.clone();
-    with_frame(
+    let job_id = with_frame(
         source,
         || false,
         |frame, _| {
             let now = frame.clock.time();
-            assert_eq!(now, u64::MAX);
+            assert_eq!(now, u64::MAX - 1);
             hot.state.time = now;
             let front = frame
                 .next_governance_front(MAXIMUM, MAXIMUM)
@@ -780,6 +780,7 @@ fn completed_factory_candidate_uses_latest_paid_start_at_saturating_tick() {
                     ..
                 })
             ));
+            assert_eq!(hot.pending_actions.pop_front().unwrap().id, job_id);
             hot.append_event(started, Some(crate::CausedBy::Action(job_id)))
                 .unwrap();
             let mut settled = Some(settled);
@@ -787,8 +788,46 @@ fn completed_factory_candidate_uses_latest_paid_start_at_saturating_tick() {
                 .dispatch_settled_action(&front, &mut settled, MAXIMUM)
                 .unwrap()
                 .unwrap();
-            let events = hot.process_due_industrial_completions().unwrap();
-            assert_eq!(events.len(), 1);
+            assert!(
+                frame
+                    .prepare_factory_built(job_id, MAXIMUM)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                1
+            );
+            frame
+                .contribute(|ctx| {
+                    let pending = frame.pending_builds.get(job_id, ctx)?.unwrap();
+                    let original = &hot.state.pending_factory_builds[&job_id];
+                    assert_eq!(pending.ready_at, original.ready_at);
+                    assert_eq!(pending.spec, original.spec);
+                    Ok(())
+                })
+                .unwrap();
+            assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
+            assert!(frame.base.state.factories.is_empty());
+
+            job_id
+        },
+    );
+
+    // A start must be strictly before readiness. Retain the actual Hot start
+    // event at MAX-1, then compare both completion paths on the following tick.
+    let retained = hot.clone();
+    hot.state.time = u64::MAX;
+    let events = hot.process_due_industrial_completions().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].caused_by, None);
+    assert!(hot.state.settled_factory_build_ids.contains(&job_id));
+    assert!(hot.state.factories.contains_key("latest-completion"));
+    with_frame(
+        retained,
+        || false,
+        |frame, _| {
+            assert_eq!(frame.clock.time(), u64::MAX);
             let staged = frame
                 .prepare_factory_built(job_id, MAXIMUM)
                 .unwrap()
@@ -797,31 +836,20 @@ fn completed_factory_candidate_uses_latest_paid_start_at_saturating_tick() {
                 &events[0].body,
                 &WorldEventBody::Domain(staged.value().clone())
             );
-            assert_eq!(events[0].caused_by, None);
-            assert!(hot.state.settled_factory_build_ids.contains(&job_id));
-            assert!(hot.state.factories.contains_key("latest-completion"));
 
-            assert_eq!(
-                frame.commands.stage.as_ref().unwrap().private_event_count(),
-                1
+            // Funding failure must leave the retained job and the original
+            // event boundary untouched.
+            assert!(frame.prepare_factory_built(job_id, 1).is_err());
+            assert!(frame.commands.stage.is_none());
+            assert!(
+                frame
+                    .base
+                    .state
+                    .pending_factory_builds
+                    .contains_key(&job_id)
             );
-            frame
-                .contribute(|ctx| {
-                    assert!(frame.pending_builds.get(job_id, ctx)?.is_some());
-                    Ok(())
-                })
-                .unwrap();
             assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
             assert!(frame.base.state.factories.is_empty());
-
-            // The event graph has real fixed storage; an insufficient limit cannot
-            // publish a completion or remove the already accepted pending job.
-            assert!(frame.prepare_factory_built(job_id, 1).is_err());
-            assert_eq!(
-                frame.commands.stage.as_ref().unwrap().private_event_count(),
-                1
-            );
-            assert!(frame.pending_builds.jobs.contains_key(&job_id));
         },
     );
 }
