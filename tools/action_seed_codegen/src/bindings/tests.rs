@@ -1069,6 +1069,34 @@ fn concrete_identity_resolves_actual_legacy_service_alias_arguments() {
     let scheduler_closure = session.closure(&scheduler.fields[0].ty).unwrap();
     assert!(scheduler_closure.contains_key(operation));
     assert!(scheduler_closure.contains_key(&resume_arg.ty));
+
+    // Exercise the actual submit wrapper and every legacy payload branch,
+    // using the same binding session and concrete declaration identities.
+    let request = session
+        .resolve(
+            scope,
+            &syn::parse_quote!(SubmitIntentRequest<WorldServicePayloadV1>),
+        )
+        .unwrap();
+    let ConcreteFields::Struct(request_fields) = session.fields(&request).unwrap() else {
+        panic!("legacy submit request must be a struct");
+    };
+    assert_eq!(
+        request_fields
+            .iter()
+            .find(|field| field.name.as_deref() == Some("signed_payload"))
+            .unwrap()
+            .ty,
+        resolved
+    );
+    let closure = session.closure(&request).unwrap();
+    assert!(closure.contains_key(&request));
+    assert!(closure.contains_key(&resolved));
+    assert!(scheduler_closure.keys().all(|ty| closure.contains_key(ty)));
+    assert!(!closure.contains_key(&native));
+    assert!(closure.keys().any(|ty| {
+        matches!(ty, ConcreteType::Definition(id, _) if id.name == "CognitionCausalProposalV1")
+    }));
 }
 
 #[test]
