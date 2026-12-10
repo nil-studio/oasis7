@@ -266,12 +266,10 @@ fn native_build_fifo_advances_one_real_front_after_nonempty_depreciation() {
                     wear.durability_ppm(),
                     hot.state.factories[WEAR].durability_ppm
                 );
-                let power = frame
-                    .agents
-                    .resources(BUILDER, ctx)
-                    .unwrap()
-                    .unwrap()
-                    .get(ResourceKind::Electricity);
+                // `resources` borrows the unchanged cell, before native Actor edits.
+                let base = frame.agents.resources(BUILDER, ctx).unwrap().unwrap();
+                assert_eq!(base.get(ResourceKind::Electricity), 42);
+                let power = frame.agents.build_actor_electricity(BUILDER, ctx).unwrap();
                 assert_eq!(power, 32);
                 let hot_power = hot.agent_resource_balance(BUILDER, ResourceKind::Electricity);
                 assert_eq!(hot_power.unwrap(), power);
