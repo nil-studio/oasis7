@@ -8,7 +8,7 @@ use std::{num::NonZeroU32, ops::Range};
 
 // dark: #8602, caller-owned output before native coordinator integration.
 mod control_output;
-pub use control_output::{ControlEncodeError, ControlFrame};
+pub use control_output::{encode_response_head, ControlEncodeError, ControlFrame};
 
 mod hpack_header_syntax;
 pub use crate::hpack::DecoderError as HpackHeaderError;
@@ -46,6 +46,26 @@ pub struct DataFrameHeader {
 }
 
 impl DataFrameHeader {
+    /// Encode the fixed unpadded DATA header without copying the caller's body.
+    /// The caller enforces the negotiated frame limit and both send windows.
+    pub fn encode_unpadded(
+        stream_id: NonZeroU32,
+        length: usize,
+        end_stream: bool,
+    ) -> Result<[u8; FRAME_HEADER_BYTES], DataError> {
+        if length > 0x00ff_ffff {
+            return Err(DataError::FrameSize);
+        }
+        if stream_id.get() > u32::from(frame::StreamId::MAX) {
+            return Err(DataError::StreamId);
+        }
+        let mut data = frame::Data::new(stream_id.get().into(), ());
+        data.set_end_stream(end_stream);
+        let mut wire = [0; FRAME_HEADER_BYTES];
+        data.head().encode(length, &mut &mut wire[..]);
+        Ok(wire)
+    }
+
     /// Check the exact nine-byte header. Returns None for other frame types.
     /// Apply the connection and stream state before accepting body bytes.
     pub fn read(
@@ -695,6 +715,32 @@ mod tests {
             length[1], length[2], length[3], kind, flags, stream[0], stream[1], stream[2],
             stream[3],
         ]
+    }
+
+    #[test]
+    fn unpadded_data_output_is_the_native_fixed_header() {
+        for length in [0, 1, 16_384, 0x00ff_ffff] {
+            for stream_id in [1, u32::from(frame::StreamId::MAX)] {
+                for end_stream in [false, true] {
+                    let id = NonZeroU32::new(stream_id).unwrap();
+                    let wire = DataFrameHeader::encode_unpadded(id, length, end_stream).unwrap();
+                    ::core::assert_eq!(wire, header(length, 0, u8::from(end_stream), stream_id));
+                    let decoded = DataFrameHeader::read(&wire, length).unwrap().unwrap();
+                    ::core::assert_eq!(decoded.stream_id(), stream_id);
+                    ::core::assert_eq!(decoded.flow_controlled_len(), length);
+                    ::core::assert_eq!(decoded.is_end_stream(), end_stream);
+                    ::core::assert!(!decoded.is_padded());
+                }
+            }
+        }
+        ::core::assert_eq!(
+            DataFrameHeader::encode_unpadded(NonZeroU32::new(1).unwrap(), 1 << 24, false),
+            Err(DataError::FrameSize),
+        );
+        ::core::assert_eq!(
+            DataFrameHeader::encode_unpadded(NonZeroU32::new(1 << 31).unwrap(), 0, false),
+            Err(DataError::StreamId),
+        );
     }
 
     #[test]
