@@ -115,10 +115,12 @@ use consensus_support::{
     checked_consensus_successor, checked_replication_successor, dequeue_pending_consensus_actions,
     drain_ordered_consensus_actions, merge_pending_consensus_actions_with_budget,
     node_consensus_error, node_pos_error, release_action_payload_bytes,
-    reserve_action_payload_bytes, sign_attestation_message, sign_commit_message,
-    sign_proposal_message, validate_consensus_action_root, verify_attestation_message_signature,
+    sign_attestation_message, sign_commit_message, sign_proposal_message,
+    validate_consensus_action_root, verify_attestation_message_signature,
     verify_commit_message_signature, verify_proposal_message_signature,
 };
+#[cfg(test)]
+use consensus_support::reserve_action_payload_bytes;
 pub use error::NodeError;
 pub use execution_hook::NodeBftPrivateCandidatePackageV3;
 use gossip_udp::{
