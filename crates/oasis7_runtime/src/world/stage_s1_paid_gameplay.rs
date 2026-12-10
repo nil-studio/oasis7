@@ -1,0 +1,367 @@
+//! One successful native Smelter start held privately until Stage S1 durability.
+use super::World;
+use crate::{
+    Action, CausedBy, DomainEvent, WorldError, WorldEvent, WorldEventBody,
+    stage_s1::host_contract::{DelegationLimits, VerifiedIntent},
+};
+use oasis7_client_api::{
+    gameplay_actions::{ACTION_BUILD_SMELTER_MK1, FACTORY_SMELTER_MK1},
+    orthogonal_response::IntentReceipt,
+};
+use oasis7_proto::orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY};
+use oasis7_world_state::control_page_cbor::{
+    StageS1OriginalKind, StageS1OriginalReceipt, StageS1OriginalRecord,
+};
+
+const SMELTER_SITE: &str = "site-smelter";
+
+/// The sole World and its actual native after-image, prepared ahead of WAL sync.
+/// Once preparation begins, failure requires recovering the predecessor.
+pub struct PreparedPaidGameplay {
+    world: Box<World>,
+    journal_start: usize,
+    receipt: IntentReceipt,
+    spend: u64,
+}
+
+impl PreparedPaidGameplay {
+    pub fn events(&self) -> &[WorldEvent] {
+        &self.world.journal().events[self.journal_start..]
+    }
+
+    pub fn receipt(&self) -> &IntentReceipt {
+        &self.receipt
+    }
+
+    pub fn spend(&self) -> u64 {
+        self.spend
+    }
+
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The sole writer calls this after confirming the durable original.
+    pub fn install(self) -> Box<World> {
+        self.world
+    }
+}
+
+impl World {
+    /// Execute the production native Tick with a single verified Smelter build.
+    /// The Host owns signed admission, adjacent ledger identity and durability.
+    pub fn prepare_stage_s1_paid_gameplay(
+        self: Box<Self>,
+        intent: &VerifiedIntent<'_>,
+        verified_player_id: &str,
+        action: Action,
+        commit_tick: u64,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
+        let original = decode_intent(intent.signed_bytes)?;
+        if original.world_id != intent.world_wire_id
+            || original.actor_id != intent.actor_pubkey
+            || original.session_epoch != intent.session_epoch
+            || original.client_seq != intent.client_seq
+            || original.max_tick_expiry != intent.max_tick_expiry
+            || original.action.player_id != verified_player_id
+            || smelter_action(&original)? != action
+        {
+            return Err(invalid("verified action differs from original gameplay"));
+        }
+        self.prepare_native_gameplay(&original, intent, action, commit_tick)
+    }
+
+    /// Restore the exact accepted effect from a physically selected original.
+    /// Native execution is private until the ordered journal, debit and receipt
+    /// all match. The caller still verifies the complete commitment and ledger.
+    pub fn replay_stage_s1_paid_gameplay(
+        self: Box<Self>,
+        record: &StageS1OriginalRecord,
+    ) -> Result<Box<Self>, WorldError> {
+        let metadata = record.metadata();
+        let [operation] = metadata.operations else {
+            return Err(invalid("expected one original gameplay operation"));
+        };
+        let StageS1OriginalReceipt::Intent(receipt) = &operation.receipt else {
+            return Err(invalid("expected original gameplay receipt"));
+        };
+        let event_count = record.events().len();
+        if operation.kind != StageS1OriginalKind::Intent
+            || operation.ordinal != 0
+            || operation.event_start != 0
+            || operation.event_end != event_count
+            || metadata.tail != (event_count..event_count)
+            || metadata.consumed.iter().next().is_some()
+        {
+            return Err(invalid("unexpected gameplay original shape"));
+        }
+        let original = decode_intent(&operation.original)?;
+        if operation.actor != original.actor_id
+            || operation.epoch != original.session_epoch
+            || operation.sequence != original.client_seq
+        {
+            return Err(invalid("original gameplay identity differs from operation"));
+        }
+        let view = self
+            .stage_s1_session_authority(original.world_id, original.actor_id, metadata.tick)?
+            .ok_or_else(|| invalid("missing original gameplay session"))?;
+        let intent = VerifiedIntent {
+            world_wire_id: original.world_id,
+            actor_pubkey: original.actor_id,
+            session_epoch: original.session_epoch,
+            client_seq: original.client_seq,
+            max_tick_expiry: original.max_tick_expiry,
+            signed_bytes: &operation.original,
+            delegation: DelegationLimits {
+                session_pubkey: view.session_pubkey,
+                certificate_digest: view.certificate_digest,
+                allowed_scope_mask: view.allowed_scope_mask,
+                max_quota_spend: view.max_quota_spend,
+            },
+        };
+        let action = smelter_action(&original)?;
+        let prepared = self.prepare_native_gameplay(&original, &intent, action, metadata.tick)?;
+        if prepared.events() != record.events()
+            || prepared.spend() != operation.spend
+            || prepared.receipt() != receipt
+            || prepared.receipt().original_intent_digest != operation.digest
+        {
+            return Err(invalid("replayed gameplay differs from durable original"));
+        }
+        Ok(prepared.install())
+    }
+
+    fn prepare_native_gameplay(
+        mut self: Box<Self>,
+        original: &IntentEnvelope,
+        intent: &VerifiedIntent<'_>,
+        action: Action,
+        commit_tick: u64,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
+        self.reject_ordinary_step_during_formal_execution()?;
+        if self.pending_actions_len() != 0
+            || commit_tick == 0
+            || commit_tick > intent.max_tick_expiry
+        {
+            return Err(invalid("gameplay predecessor or signed expiry"));
+        }
+        let builder = original.action.target_agent_id.trim();
+        let owner = self
+            .current_agent_owner(builder)
+            .ok_or_else(|| invalid("gameplay Agent has no current owner"))?;
+        if owner.player_id != original.action.player_id
+            || crate::service_admission::agent_authority::owner_public_key(&self, builder)
+                .map_err(|_| invalid("gameplay Agent has no canonical owner key"))?
+                != hex::encode(intent.actor_pubkey)
+        {
+            return Err(invalid(
+                "gameplay player or signer differs from Agent owner",
+            ));
+        }
+        let view = self
+            .stage_s1_session_authority(original.world_id, original.actor_id, commit_tick)?
+            .ok_or_else(|| invalid("missing gameplay session"))?;
+        let before = view.cumulative_quota_spend;
+        self.validate_stage_s1_prepared_delegation(intent, commit_tick, SCOPE_GAMEPLAY, before)?;
+        original
+            .verify_session_signature_with_key(view.session_pubkey)
+            .map_err(|_| invalid("original gameplay session signature"))?;
+
+        let journal_start = self.journal.len();
+        let first_event = self.next_event_id;
+        let first_retained = self.journal.events.first().map(|event| event.id);
+        let action_id = self.submit_action(action);
+        self.step_inner()?;
+        if first_retained
+            .is_some_and(|id| self.journal.events.first().map(|event| event.id) != Some(id))
+        {
+            return Err(invalid("native Tick evicted predecessor gameplay journal"));
+        }
+        let events = self
+            .journal
+            .events
+            .get(journal_start..)
+            .filter(|events| events.first().is_some_and(|event| event.id == first_event))
+            .ok_or_else(|| invalid("native Tick did not retain its full gameplay journal"))?;
+        let mut starts = events.iter().filter(|event| {
+            matches!(event.caused_by, Some(CausedBy::Action(id)) if id == action_id)
+                && matches!(
+                    event.body,
+                    WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { .. })
+                )
+        });
+        let start = starts
+            .next()
+            .filter(|_| starts.next().is_none())
+            .ok_or_else(|| invalid("native Tick did not accept exactly one factory start"))?;
+        let spend = construction_spend(start, action_id, builder)?;
+        let after = before
+            .checked_add(spend)
+            .ok_or_else(|| invalid("gameplay quota overflow"))?;
+        self.validate_stage_s1_prepared_delegation(intent, commit_tick, SCOPE_GAMEPLAY, after)?;
+        let receipt = make_receipt(intent, commit_tick, spend, start)?;
+        self.capability_revocation_state
+            .session_delegations
+            .spend(intent.actor_pubkey, intent.session_epoch, before, after)
+            .map_err(|_| invalid("gameplay session changed before debit"))?;
+        self.refresh_capability_authorization_root()?;
+
+        Ok(PreparedPaidGameplay {
+            world: self,
+            journal_start,
+            receipt,
+            spend,
+        })
+    }
+}
+
+fn decode_intent(bytes: &[u8]) -> Result<IntentEnvelope, WorldError> {
+    IntentEnvelope::decode(bytes).map_err(|_| invalid("invalid original gameplay wire"))
+}
+
+fn smelter_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
+    let request = &original.action;
+    let builder = request.target_agent_id.trim();
+    if request.action_id != ACTION_BUILD_SMELTER_MK1
+        || request.player_id.is_empty()
+        || builder.is_empty()
+        || original.blob_refs.iter().next().is_some()
+    {
+        return Err(invalid("expected asset-free Smelter build gameplay"));
+    }
+    let spec = crate::builtin_factory_spec(FACTORY_SMELTER_MK1, FACTORY_SMELTER_MK1)
+        .ok_or_else(|| invalid("missing built-in Smelter spec"))?;
+    Ok(Action::BuildFactory {
+        builder_agent_id: builder.to_owned(),
+        site_id: SMELTER_SITE.to_owned(),
+        spec,
+    })
+}
+
+fn construction_spend(
+    event: &WorldEvent,
+    action_id: u64,
+    builder: &str,
+) -> Result<u64, WorldError> {
+    let WorldEventBody::Domain(DomainEvent::FactoryBuildStarted {
+        job_id,
+        builder_agent_id,
+        site_id,
+        spec,
+        contract_version,
+        construction_power_obligation,
+        consume_ledger,
+        ..
+    }) = &event.body
+    else {
+        return Err(invalid("unexpected native gameplay event"));
+    };
+    if *job_id != action_id
+        || builder_agent_id != builder
+        || site_id != SMELTER_SITE
+        || spec.factory_id != FACTORY_SMELTER_MK1
+        || *contract_version != Some(crate::FACTORY_BUILD_STARTED_MODERN_VERSION)
+    {
+        return Err(invalid(
+            "native factory start does not match original gameplay",
+        ));
+    }
+    let obligation = construction_power_obligation
+        .as_ref()
+        .filter(|row| {
+            row.payer_agent_id == builder && row.material_ledger.as_ref() == Some(consume_ledger)
+        })
+        .ok_or_else(|| invalid("native construction has no exact debit obligation"))?;
+    let electricity = debit_delta(
+        obligation.electricity_before,
+        obligation.electricity_after,
+        "invalid native electricity debit",
+    )?;
+    if u64::try_from(obligation.electricity_amount).ok() != Some(electricity) {
+        return Err(invalid(
+            "native electricity debit disagrees with obligation",
+        ));
+    }
+    let before = obligation
+        .material_balances_before
+        .as_ref()
+        .ok_or_else(|| invalid("native construction lacks starting materials"))?;
+    let after = obligation
+        .material_balances_after
+        .as_ref()
+        .filter(|rows| rows.len() == before.len())
+        .ok_or_else(|| invalid("native construction lacks ending materials"))?;
+    let materials = before.iter().try_fold(0u64, |total, (kind, balance)| {
+        let delta = debit_delta(
+            Some(*balance),
+            after.get(kind).copied(),
+            "invalid native material debit",
+        )?;
+        total
+            .checked_add(delta)
+            .ok_or_else(|| invalid("native material debit overflow"))
+    })?;
+    let expected_materials = spec.build_cost.iter().try_fold(0u64, |total, stack| {
+        u64::try_from(stack.amount)
+            .ok()
+            .filter(|amount| *amount != 0)
+            .and_then(|amount| total.checked_add(amount))
+            .ok_or_else(|| invalid("invalid native material cost"))
+    })?;
+    if materials != expected_materials {
+        return Err(invalid(
+            "native material debit disagrees with the build cost",
+        ));
+    }
+    let spend = electricity
+        .checked_add(materials)
+        .ok_or_else(|| invalid("native construction debit overflow"))?;
+    if spend == 0 {
+        return Err(invalid("native construction did not spend resources"));
+    }
+    Ok(spend)
+}
+
+fn debit_delta(
+    before: Option<i64>,
+    after: Option<i64>,
+    reason: &'static str,
+) -> Result<u64, WorldError> {
+    before
+        .zip(after)
+        .and_then(|(before, after)| before.checked_sub(after))
+        .and_then(|delta| u64::try_from(delta).ok())
+        .ok_or_else(|| invalid(reason))
+}
+
+fn make_receipt(
+    intent: &VerifiedIntent<'_>,
+    tick: u64,
+    spend: u64,
+    event: &WorldEvent,
+) -> Result<IntentReceipt, WorldError> {
+    let original_intent_digest = *blake3::hash(intent.signed_bytes).as_bytes();
+    let event_digest =
+        oasis7_world_state::codec::journal_events_json_hash(std::slice::from_ref(event))
+            .map_err(|_| invalid("failed to commit native gameplay event"))?;
+    let mut hash = blake3::Hasher::new_derive_key("oasis7.stage-s1.native-gameplay-receipt.v1");
+    hash.update(&original_intent_digest);
+    hash.update(&tick.to_le_bytes());
+    hash.update(&spend.to_le_bytes());
+    hash.update(event_digest.as_bytes());
+    Ok(IntentReceipt {
+        actor_pubkey: intent.actor_pubkey,
+        session_epoch: intent.session_epoch,
+        client_seq: intent.client_seq.into(),
+        commit_tick: tick.into(),
+        original_intent_digest,
+        receipt_hash: *hash.finalize().as_bytes(),
+        outcome_code: 0,
+    })
+}
+
+fn invalid(reason: &'static str) -> WorldError {
+    WorldError::DistributedValidationFailed {
+        reason: reason.to_owned(),
+    }
+}
