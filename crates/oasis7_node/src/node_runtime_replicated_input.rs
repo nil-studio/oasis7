@@ -129,16 +129,17 @@ pub(super) fn bind_pending_replicated_execution_inputs(
     }
     // Bootstrap may have restored an original guarded proposal reservation.
     // Check the staged queue and engine-owned reservation before replacement.
-    let pending_bytes = action_payload_bytes(pending.iter().enumerate().map(|(index, action)| {
-        match &replacement {
-            Some((replacement_index, bound, _)) if *replacement_index == index => bound,
-            _ => action,
-        }
-    }))
-    .checked_add(engine_reserved_bytes)
-    .ok_or_else(|| NodeError::Consensus {
-        reason: "pending execution input and restored proposal byte count overflow".to_string(),
-    })?;
+    let pending_bytes =
+        action_payload_bytes(pending.iter().enumerate().map(
+            |(index, action)| match &replacement {
+                Some((replacement_index, bound, _)) if *replacement_index == index => bound,
+                _ => action,
+            },
+        ))
+        .checked_add(engine_reserved_bytes)
+        .ok_or_else(|| NodeError::Consensus {
+            reason: "pending execution input and restored proposal byte count overflow".to_string(),
+        })?;
     if pending_bytes > runtime.config.max_pending_consensus_action_queue_bytes {
         return Err(NodeError::Consensus {
             reason: format!(
