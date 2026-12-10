@@ -66,7 +66,7 @@ pub fn compute_consensus_action_root(actions: &[NodeConsensusAction]) -> Result<
 
 pub(super) fn merge_pending_consensus_actions_with_budget(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
-    incoming: Vec<NodeConsensusAction>,
+    mut incoming: Vec<NodeConsensusAction>,
     max_pending_actions: usize,
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
@@ -79,7 +79,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     };
     merge_pending_consensus_actions(
         pending,
-        incoming,
+        &mut incoming,
         max_pending_actions,
         queue_bytes,
         max_queue_bytes,
@@ -89,7 +89,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
 
 pub(super) fn merge_rejected_consensus_actions_with_budget(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
-    incoming: Vec<NodeConsensusAction>,
+    incoming: &mut Vec<NodeConsensusAction>,
     max_pending_actions: usize,
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
@@ -121,7 +121,7 @@ enum IncomingReservation {
 
 fn merge_pending_consensus_actions(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
-    incoming: Vec<NodeConsensusAction>,
+    incoming: &mut Vec<NodeConsensusAction>,
     max_pending_actions: usize,
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
@@ -135,7 +135,7 @@ fn merge_pending_consensus_actions(
     }
 
     let mut incoming_bytes = 0usize;
-    for action in &incoming {
+    for action in incoming.iter() {
         incoming_bytes = match incoming_bytes.checked_add(action.payload_cbor.len()) {
             Some(total) => total,
             None => {
@@ -152,7 +152,7 @@ fn merge_pending_consensus_actions(
     // The index lives only until validation and accounting finish. Borrow
     // the original actions instead of allocating duplicate identity strings.
     let mut unique_incoming = BTreeMap::<u64, &NodeConsensusAction>::new();
-    for action in &incoming {
+    for action in incoming.iter() {
         if let Err(err) = action.validate() {
             if release_on_error {
                 release_action_payload_bytes(queue_bytes, incoming_bytes);
@@ -180,7 +180,7 @@ fn merge_pending_consensus_actions(
         }
     }
 
-    for action in &incoming {
+    for action in incoming.iter() {
         if let Some(existing) = pending.get(&action.action_id) {
             if existing.payload_hash != action.payload_hash {
                 if release_on_error {
@@ -270,7 +270,7 @@ fn merge_pending_consensus_actions(
     }
 
     drop(unique_incoming);
-    for action in incoming {
+    for action in std::mem::take(incoming) {
         pending.entry(action.action_id).or_insert(action);
     }
     if incoming_already_reserved {

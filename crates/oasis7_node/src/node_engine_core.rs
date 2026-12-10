@@ -604,9 +604,32 @@ impl PosNodeEngine {
                             .into(),
                     });
                 }
+                // Prefer the authoritative pending proposal's original
+                // allocation. It must match the rejected decision exactly;
+                // the shared merge only takes its Vec after validation.
+                let mut unreserved = Vec::new();
+                let incoming = if let Some(proposal) = self.pending.as_mut() {
+                    if proposal.height != decision.height
+                        || proposal.block_hash != decision.block_hash
+                        || proposal.action_root != decision.action_root
+                        || proposal.committed_actions != decision.committed_actions
+                    {
+                        return Err(NodeError::Consensus {
+                            reason: "rejected decision differs from pending proposal".into(),
+                        });
+                    }
+                    &mut proposal.committed_actions
+                } else if incoming_already_reserved {
+                    return Err(NodeError::Consensus {
+                        reason: "owned rejected proposal is missing".into(),
+                    });
+                } else {
+                    unreserved.extend_from_slice(&decision.committed_actions);
+                    &mut unreserved
+                };
                 crate::consensus_support::merge_rejected_consensus_actions_with_budget(
                     &mut self.pending_consensus_actions,
-                    decision.committed_actions.clone(),
+                    incoming,
                     self.max_pending_consensus_actions,
                     &self.pending_consensus_action_queue_bytes,
                     self.max_pending_consensus_action_queue_bytes,

@@ -824,6 +824,11 @@ fn rejected_proposal_requeue_keeps_owned_reservation_on_conflict() {
         decision.committed_actions[0]
     );
     assert_eq!(
+        engine.pending_consensus_actions[&1].payload_cbor.as_ptr(),
+        pointer,
+        "successful requeue moves the original allocation"
+    );
+    assert_eq!(
         engine
             .pending_consensus_action_queue_bytes
             .load(Ordering::Acquire),
