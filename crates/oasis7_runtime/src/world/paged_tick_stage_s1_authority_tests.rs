@@ -2,7 +2,10 @@ use super::super::build_factory::tests::with_frame;
 use super::*;
 use crate::world::{participant_tests, session_delegation};
 use ed25519_dalek::SigningKey;
-use oasis7_proto::orthogonal_intent::SCOPE_GAMEPLAY;
+use oasis7_proto::orthogonal_intent::{BlobRefList, SCOPE_GAMEPLAY};
+use oasis7_world_state::control_page_cbor::{
+    StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalWrite,
+};
 use std::cell::Cell;
 
 #[path = "paged_tick_stage_s1_session_owner_tests.rs"]
@@ -126,6 +129,92 @@ fn signed_prefix_matches_native_original_journal_receipts_and_latest_authority()
                     })
                     .unwrap();
             }
+            let owner_root = &frame.stage_s1_parent_roots;
+            // This fixture retains all three new events. The output is tied
+            // to those events' offsets from the first staged authority event.
+            let events: Vec<WorldEvent> = actual.iter().map(|event| (**event).clone()).collect();
+            let identity = StageS1OriginalExpectation {
+                tick: COMMIT,
+                leader_epoch: 1,
+                parent_ledger: [5; 32],
+            };
+            let limits = StageS1OriginalLimits {
+                payload_bytes: LIMIT,
+                metadata_bytes: LIMIT,
+                event_bytes: LIMIT,
+            };
+            frame
+                .contribute(|ctx| {
+                    let required = originals.len() * size_of::<StageS1OriginalOperation>()
+                        + register_first.len()
+                        + revoke_first.len()
+                        + register_second.len();
+                    let operations = prepared.prepare_wal_operations(required, ctx)?;
+                    assert_eq!(operations.reserved_bytes(), required);
+                    assert!(operations.uses_budget(memory));
+                    assert_eq!(operations.len(), originals.len());
+                    for (index, operation) in operations.iter().enumerate() {
+                        let staged = &prepared.operations[index];
+                        assert_eq!(
+                            operation.original.as_slice(),
+                            [&register_first[..], &revoke_first[..], &register_second[..]][index]
+                        );
+                        assert_eq!(operation.actor, first.actor_id);
+                        assert_eq!(operation.epoch, [0, 0, 1][index]);
+                        assert_eq!(operation.sequence, [0, 1, 1][index]);
+                        assert_eq!(operation.ordinal, index as u32);
+                        assert_eq!(
+                            (operation.event_start, operation.event_end),
+                            (index, index + 1)
+                        );
+                        assert_eq!(operation.digest, staged.original_digest);
+                        assert_eq!(operation.spend, 0);
+                        let receipt = match (&operation.kind, &operation.receipt, index) {
+                            (
+                                StageS1OriginalKind::Register,
+                                StageS1OriginalReceipt::Register(receipt),
+                                0 | 2,
+                            )
+                            | (
+                                StageS1OriginalKind::Revoke,
+                                StageS1OriginalReceipt::Revoke(receipt),
+                                1,
+                            ) => receipt,
+                            _ => panic!("authority original kind or ordinal changed"),
+                        };
+                        assert_eq!(receipt, &staged.receipt);
+                    }
+
+                    // The validator checks original/receipt/event identity.
+                    // Keep the retained RootSet as a codec fixture, not an
+                    // asserted post-transaction root or a durability witness.
+                    let fixture_roots = owner_root.canonical_bytes().unwrap();
+                    let image = ctx
+                        .encode_stage_s1_original_record(
+                            &StageS1OriginalWrite {
+                                identity,
+                                deterministic_time_ms: COMMIT * 1000,
+                                parent_roots: &fixture_roots,
+                                next_roots: &fixture_roots,
+                                state_root: "fixture state root",
+                                authorization_root: "fixture authorization root",
+                                receipts_root: "fixture receipts root",
+                                operations: operations.as_slice(),
+                                events: &events,
+                                tail: events.len()..events.len(),
+                                consumed: &BlobRefList::default(),
+                            },
+                            limits,
+                        )
+                        .unwrap();
+                    let original = ctx
+                        .decode_stage_s1_original_record(image.payload(), identity, limits)
+                        .unwrap();
+                    ctx.check_stage_s1_original_authority_events(&original, first.world_id)
+                        .unwrap();
+                    Ok(())
+                })
+                .unwrap();
             frame
                 .with_stage_s1_session_authority(COMMIT, first.actor_id, |row| {
                     let row = row.unwrap();
@@ -154,14 +243,75 @@ fn signed_prefix_matches_native_original_journal_receipts_and_latest_authority()
             let authorization = frame
                 .prepare_stage_s1_authorization_root(COMMIT, LIMIT)
                 .unwrap();
-            assert_eq!(authorization.as_str(), native.capability_authorization_root());
-            assert_ne!(authorization.as_str(), frame.base.capability_authorization_root());
+            assert_eq!(
+                authorization.as_str(),
+                native.capability_authorization_root()
+            );
+            assert_ne!(
+                authorization.as_str(),
+                frame.base.capability_authorization_root()
+            );
             assert!(frame.commands.root.is_none());
             assert!(authorization.uses_budget(memory));
             drop(authorization);
             assert_eq!(memory.used(), before);
         },
     );
+}
+
+#[test]
+fn authority_wal_operations_refuse_short_budget_or_cancellation_without_install() {
+    for cancel in [false, true] {
+        let world = base();
+        let bytes = certificate(&world, 72, 0).encode();
+        let cancelled = Cell::new(false);
+        with_frame(
+            world,
+            || cancelled.get(),
+            |frame, memory| {
+                frame
+                    .contribute_stage_s1_authority_prefix(
+                        COMMIT,
+                        &[SessionAuthorityOriginal::Register(&bytes)],
+                        LIMIT,
+                    )
+                    .unwrap();
+                let prepared = frame.stage_s1_prepared_authority().unwrap();
+                let before = memory.used();
+                let base_journal_len = frame.base.journal.events.len();
+                let base_next_event = frame.base.next_event_id;
+                cancelled.set(cancel);
+                let result = frame.contribute(|ctx| {
+                    let maximum = if cancel {
+                        LIMIT
+                    } else {
+                        size_of::<StageS1OriginalOperation>() + bytes.len() - 1
+                    };
+                    prepared.prepare_wal_operations(maximum, ctx)
+                });
+                if cancel {
+                    assert!(result.is_err());
+                } else {
+                    assert!(matches!(
+                        result,
+                        Err(PagedActionError::Invalid(
+                            "Stage S1 WAL authority operation bound"
+                        ))
+                    ));
+                }
+                assert_eq!(memory.used(), before);
+                assert_eq!(frame.base.journal.events.len(), base_journal_len);
+                assert_eq!(frame.base.next_event_id, base_next_event);
+                assert!(
+                    frame
+                        .base
+                        .capability_revocation_state
+                        .session_delegations
+                        .is_empty()
+                );
+            },
+        );
+    }
 }
 
 #[test]
@@ -213,7 +363,13 @@ fn stage_s1_commitment_rejects_stale_clock_or_cancellation_before_publication() 
                 }
                 assert_eq!(memory.used(), before);
                 assert!(frame.commands.root.is_none());
-                assert!(frame.base.capability_revocation_state.session_delegations.is_empty());
+                assert!(
+                    frame
+                        .base
+                        .capability_revocation_state
+                        .session_delegations
+                        .is_empty()
+                );
             },
         );
     }
