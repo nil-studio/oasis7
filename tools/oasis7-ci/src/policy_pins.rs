@@ -193,6 +193,41 @@ pub fn validate_lane_command(scope: &str, cmd: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn validate_workflow_template_rel_path(label: &str, rel_path: &str) -> Result<(), String> {
+    if rel_path.is_empty()
+        || !is_printable_ascii(rel_path)
+        || rel_path
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b == b'\\')
+    {
+        return Err(format!(
+            "{label} must be printable ASCII without whitespace or backslashes: '{rel_path}'"
+        ));
+    }
+    if !rel_path.starts_with("ci/workflows/") || !rel_path.ends_with(".yml.tmpl") {
+        return Err(format!(
+            "{label} must reside under locked 'ci/workflows/*.yml.tmpl', got '{rel_path}'"
+        ));
+    }
+    let segments: Vec<&str> = rel_path.split('/').collect();
+    let valid_segments = segments.len() >= 3
+        && segments.iter().all(|seg| {
+            !seg.is_empty()
+                && *seg != "."
+                && *seg != ".."
+                && seg.as_bytes()[0].is_ascii_alphanumeric()
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        });
+    if !valid_segments {
+        return Err(format!(
+            "{label} contains unsafe or empty path segment: '{rel_path}'"
+        ));
+    }
+    Ok(())
+}
+
 #[must_use]
 pub fn default_canonical_policy_toml() -> &'static str {
     r#"ci_version = "0.1.0"

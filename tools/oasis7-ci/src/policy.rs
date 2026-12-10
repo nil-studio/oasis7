@@ -95,6 +95,15 @@ pub struct TerminalGatesSpec {
     pub timeout_full_minutes: u32,
 }
 
+/// Optional SHA-256-pinned repository workflow templates under `ci/workflows/*.yml.tmpl`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinnedWorkflowTemplates {
+    pub rust_template_path: String,
+    pub rust_template_sha256: String,
+    pub rust_full_template_path: String,
+    pub rust_full_template_sha256: String,
+}
+
 /// Declarative 5-stage static topology projection consumed by `workflow_compiler`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticTopologyProjection {
@@ -103,6 +112,7 @@ pub struct StaticTopologyProjection {
     pub default_runner: String,
     pub candidate_cache_mode: CacheMode,
     pub full_schedule_cron: String,
+    pub workflow_templates: Option<PinnedWorkflowTemplates>,
     pub select: SelectStageSpec,
     pub preflight: StageLaneSpec,
     pub targeted_lanes: Vec<StageLaneSpec>,
@@ -319,6 +329,10 @@ fn parse_static_topology_projection(
             "default_runner",
             "candidate_cache_mode",
             "full_schedule_cron",
+            "rust_template_path",
+            "rust_template_sha256",
+            "rust_full_template_path",
+            "rust_full_template_sha256",
             "select",
             "preflight",
             "targeted_lanes",
@@ -354,6 +368,7 @@ fn parse_static_topology_projection(
 
     let full_schedule_cron = require_str(tbl, "full_schedule_cron", scope)?;
     validate_cron_expr(&full_schedule_cron)?;
+    let workflow_templates = parse_optional_workflow_templates(tbl, scope)?;
 
     let sel_scope = "[static_topology_projection.select]";
     let select_tbl = require_table(tbl, "select", scope)?;
@@ -497,6 +512,7 @@ fn parse_static_topology_projection(
         default_runner,
         candidate_cache_mode,
         full_schedule_cron,
+        workflow_templates,
         select,
         preflight,
         targeted_lanes,
@@ -504,6 +520,62 @@ fn parse_static_topology_projection(
         cache_maintenance,
         terminal_gates,
     })
+}
+
+fn parse_optional_workflow_templates(
+    tbl: &TomlTable,
+    scope: &str,
+) -> Result<Option<PinnedWorkflowTemplates>, String> {
+    let keys = [
+        "rust_template_path",
+        "rust_template_sha256",
+        "rust_full_template_path",
+        "rust_full_template_sha256",
+    ];
+    let present_count = keys.iter().filter(|k| tbl.contains_key(**k)).count();
+    if present_count == 0 {
+        return Ok(None);
+    }
+    if present_count != keys.len() {
+        return Err(format!(
+            "{scope} must declare all four workflow template keys (rust_template_path, rust_template_sha256, rust_full_template_path, rust_full_template_sha256) or none"
+        ));
+    }
+    let rust_template_path = require_str(tbl, "rust_template_path", scope)?;
+    let rust_template_sha256 = require_str(tbl, "rust_template_sha256", scope)?;
+    let rust_full_template_path = require_str(tbl, "rust_full_template_path", scope)?;
+    let rust_full_template_sha256 = require_str(tbl, "rust_full_template_sha256", scope)?;
+
+    validate_workflow_template_rel_path(
+        &format!("{scope}.rust_template_path"),
+        &rust_template_path,
+    )?;
+    validate_workflow_template_rel_path(
+        &format!("{scope}.rust_full_template_path"),
+        &rust_full_template_path,
+    )?;
+    if rust_template_path == rust_full_template_path {
+        return Err(format!(
+            "{scope}.rust_template_path and rust_full_template_path must be distinct files"
+        ));
+    }
+    if !is_lower_hex_n(&rust_template_sha256, 64) {
+        return Err(format!(
+            "{scope}.rust_template_sha256 must be 64 lowercase hex characters, got '{rust_template_sha256}'"
+        ));
+    }
+    if !is_lower_hex_n(&rust_full_template_sha256, 64) {
+        return Err(format!(
+            "{scope}.rust_full_template_sha256 must be 64 lowercase hex characters, got '{rust_full_template_sha256}'"
+        ));
+    }
+
+    Ok(Some(PinnedWorkflowTemplates {
+        rust_template_path,
+        rust_template_sha256,
+        rust_full_template_path,
+        rust_full_template_sha256,
+    }))
 }
 
 fn parse_lane_array(
