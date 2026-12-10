@@ -5819,14 +5819,22 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 )
 
 
-def expand_ordinary_batches(entries, binaries):
-    """Isolate four-Node cases without changing coverage or partition ownership."""
+ORDINARY_PR_PACKAGE_ROLLBACK_CASE = (
+    'node_lifecycle::process::package_failed_start_tests::'
+    'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image'
+)
+
+
+def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
+    """Isolate exact cases without changing coverage or partition ownership."""
+    if exclusive_cases is None:
+        exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
     expanded = []
     for entry in entries:
         binary = binaries[entry['binary']]
         skipped = set(entry.get('skip', ())) | set(entry.get('skip_exact', ()))
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        exclusive = sorted(tests & ORDINARY_EXCLUSIVE_RUNTIME_CASES) if (
+        exclusive = sorted(tests & exclusive_cases) if (
             entry.get('batch') and binary.get('target_kind') == ['lib']
             and binary.get('package') == binary.get('target') == _PRIMARY_RUNTIME_PACKAGE) else []
         if not exclusive:
@@ -6342,6 +6350,13 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                    if artifact_partition else ordinary_entries(manifest))
         if not (artifact_partition and plan['ordinary_artifact_partition_version'] == 2):
             entries = expand_ordinary_batches(entries, manifest['binaries'])
+        elif (plan.get('ordinary_artifact_delivery_version') == 2
+              and plan.get('execution_profile') == 'pr-fast'
+              and plan.get('test_policy_changed') is True):
+            # Keep the verified archive, existing native owner and original
+            # Full test selection. Isolate only this owner's exact rollback case.
+            entries = expand_ordinary_batches(entries, manifest['binaries'],
+                exclusive_cases={ORDINARY_PR_PACKAGE_ROLLBACK_CASE})
         # Original ordinary environment did not contain formal-process child paths.
         for variable in list(env):
             if variable.startswith('OASIS7_FORMAL_') or variable in ('OASIS7_CHAIN_RUNTIME_BIN', 'OASIS7_NODE_LIFECYCLE_TEST_BIN'):
@@ -6394,6 +6409,8 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 command += ['--test-threads=1', '--nocapture']
             elif entry.get('exclusive'):
                 command += ['--test-threads=1']
+                if name == ORDINARY_PR_PACKAGE_ROLLBACK_CASE:
+                    command.append('--show-output')  # Existing fixture phase timings on success.
             cwd = ROOT / binary['cwd']
         test_env = dict(env, CARGO_MANIFEST_DIR=str(cwd))
         effective_plan = plan if isinstance(plan, dict) else manifest.get('execution_plan')
