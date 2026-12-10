@@ -3,7 +3,7 @@ mod expired_original;
 #[path = "stage_s1_ordered_intent_prefix_tests.rs"]
 mod ordered_prefix;
 
-use super::recovery::RecoveredIntentLedger;
+use super::recovery::{IntentRecoveryGenesis, RecoveredIntentLedger};
 use super::*;
 use oasis7_client_api::orthogonal_response::IntentReceipt;
 use oasis7_formal_protocol::{incremental_execution::RootSetV1, incremental_value::ValueIoBudget};
@@ -231,8 +231,28 @@ fn commit_original(
     preceding: [u8; 32],
     outcome_code: u16,
 ) -> (IntentReceipt, [u8; 32]) {
+    commit_original_from(
+        host,
+        tick,
+        sequence,
+        original,
+        preceding,
+        outcome_code,
+        tick - 1,
+    )
+}
+
+fn commit_original_from(
+    host: &mut Fixture,
+    tick: u64,
+    sequence: u64,
+    original: &[u8],
+    preceding: [u8; 32],
+    outcome_code: u16,
+    parent_tick: u64,
+) -> (IntentReceipt, [u8; 32]) {
     let mut parent = RootSetV1::empty("fixture-world".into(), [7; 32]).unwrap();
-    parent.simulation_tick = tick - 1;
+    parent.simulation_tick = parent_tick;
     let mut next = parent.clone();
     next.simulation_tick = tick;
     let roots = |root: &RootSetV1| {
@@ -413,12 +433,27 @@ fn recover_original_ledger(
     initial_ledger: [u8; 32],
     frames: u64,
 ) -> Result<RecoveredIntentLedger, HostAdmissionError> {
+    let roots = RootSetV1::empty("fixture-world".into(), [7; 32]).unwrap();
+    recover_original_ledger_from(directory, lock, memory, initial_ledger, frames, &roots)
+}
+
+fn recover_original_ledger_from(
+    directory: &Directory,
+    lock: &LocalFlockSequencer,
+    memory: &MemoryBudget,
+    initial_ledger: [u8; 32],
+    frames: u64,
+    roots: &RootSetV1,
+) -> Result<RecoveredIntentLedger, HostAdmissionError> {
     let mut io = quota();
     let mut ctx = ControlPageContext::new(memory, &mut io, work(16 << 20), 1000, || false).unwrap();
     RecoveredIntentLedger::recover(
         &directory.0.join("wal"),
-        WalScope::new("fixture-world", "fixture-genesis").unwrap(),
-        initial_ledger,
+        IntentRecoveryGenesis {
+            roots,
+            genesis_ref: "fixture-genesis",
+            ledger: initial_ledger,
+        },
         &mut AnchorRecoveryWork {
             frames,
             metadata_ops: 256,
@@ -464,6 +499,9 @@ fn recovery_rebuilds_the_paid_original_watermark_and_native_endpoint() {
         let recovered = recover_original_ledger(&directory, &lock, &memory, [0; 32], 3).unwrap();
         let (owner, actual_ledger) = recovered.observed();
         assert_eq!(actual_ledger, ledger);
+        let mut expected_roots = RootSetV1::empty("fixture-world".into(), [7; 32]).unwrap();
+        expected_roots.simulation_tick = last_sequence;
+        assert_eq!(recovered.observed_roots(), expected_roots.digest().unwrap());
         assert_eq!(owner.writer.last_tick(), last_sequence);
         assert_eq!(owner.watermark_tick, last_sequence);
         assert!(owner.watermarks.uses_paid_budget(&memory));
@@ -488,6 +526,57 @@ fn recovery_rebuilds_the_paid_original_watermark_and_native_endpoint() {
         drop(recovered);
         assert_eq!(memory.used(), 0);
     }
+}
+
+#[test]
+fn recovery_refuses_the_same_wal_scope_with_a_different_canonical_genesis() {
+    let mut host = Fixture::new();
+    let original = host.encoded(host.world, 1, 4, "first canonical transition");
+    commit_original(&mut host, 1, 1, &original, [0; 32], 0);
+    let Fixture {
+        owner,
+        lock,
+        memory,
+        directory,
+        ..
+    } = host;
+    drop(owner);
+    let path = directory.0.join("wal/wal_00000000000000000001.seg");
+    let before = std::fs::read(&path).unwrap();
+    let different = RootSetV1::empty("fixture-world".into(), [8; 32]).unwrap();
+    assert!(
+        recover_original_ledger_from(&directory, &lock, &memory, [0; 32], 2, &different).is_err()
+    );
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    assert_eq!(memory.used(), 0);
+    assert!(recover_original_ledger(&directory, &lock, &memory, [0; 32], 2).is_ok());
+}
+
+#[test]
+fn recovery_refuses_a_late_root_fork_even_when_the_original_ledger_links() {
+    let mut host = Fixture::new();
+    let first = host.encoded(host.world, 1, 4, "first");
+    let (_, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32], 0);
+    let second = host.encoded(host.world, 2, 4, "forked second root");
+    commit_original_from(&mut host, 2, 2, &second, ledger, 0, 0);
+    let Fixture {
+        owner,
+        lock,
+        memory,
+        directory,
+        ..
+    } = host;
+    drop(owner);
+    let path = directory.0.join("wal/wal_00000000000000000001.seg");
+    let before = std::fs::read(&path).unwrap();
+    assert!(matches!(
+        recover_original_ledger(&directory, &lock, &memory, [0; 32], 3),
+        Err(HostAdmissionError::Persistence(ref error))
+            if error.kind() == std::io::ErrorKind::InvalidData
+                && error.to_string() == "Stage S1 original RootSet continuity"
+    ));
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    assert_eq!(memory.used(), 0);
 }
 
 #[test]

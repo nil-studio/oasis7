@@ -4,9 +4,11 @@ use super::{
     prepare_intent_watermarks,
 };
 use crate::stage_s1_intent_verification::retained_intent_has_identity;
+use oasis7_formal_protocol::incremental_execution::RootSetV1;
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_runtime::stage_s1::{
     anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence, WalScope},
+    archived_originals::check_stage_s1_original_root_transition,
     dedup_table::{DedupSlot64, DedupTable},
     host_contract::HostAdmissionError,
 };
@@ -23,6 +25,14 @@ use std::{io, mem::size_of, path::Path};
 pub(super) struct RecoveredIntentLedger {
     owner: StageS1IntentOwner,
     final_ledger: [u8; 32],
+    final_roots: [u8; 32],
+}
+
+// dark: #8601
+pub(super) struct IntentRecoveryGenesis<'a> {
+    pub(super) roots: &'a RootSetV1,
+    pub(super) genesis_ref: &'a str,
+    pub(super) ledger: [u8; 32],
 }
 
 #[cfg(test)]
@@ -30,27 +40,37 @@ impl RecoveredIntentLedger {
     pub(super) fn observed(&self) -> (&StageS1IntentOwner, [u8; 32]) {
         (&self.owner, self.final_ledger)
     }
+
+    pub(super) fn observed_roots(&self) -> [u8; 32] {
+        self.final_roots
+    }
 }
 
 impl RecoveredIntentLedger {
     // dark: #8601
     pub(super) fn recover<C: FnMut() -> bool>(
         directory: &Path,
-        scope: WalScope,
-        initial_ledger: [u8; 32],
+        genesis: IntentRecoveryGenesis<'_>,
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, HostAdmissionError> {
         ctx.contribute(|ctx| -> Result<Self, PreflightError> {
+            let mut final_roots = ctx.root_digest(genesis.roots)?;
+            ctx.charge_work(
+                6,
+                (2 * (genesis.roots.world_id.len() + genesis.genesis_ref.len()) + 96) as u64,
+            )?;
+            let scope = WalScope::new(&genesis.roots.world_id, genesis.genesis_ref)
+                .map_err(PreflightError::Io)?;
             let mut watermarks = prepare_intent_watermarks(ctx)?;
             let memory = ctx.memory_budget().clone();
-            let mut replayed = (0, initial_ledger);
+            let mut replayed = (0, genesis.ledger);
             let (writer, final_ledger) = AnchoredWriter::recover_genesis_paid_linked(
                 directory,
                 scope,
-                initial_ledger,
+                genesis.ledger,
                 &memory,
                 work,
                 fence,
@@ -67,6 +87,13 @@ impl RecoveredIntentLedger {
                         )
                         .map_err(data_error)?;
                     let original = original.metadata();
+                    final_roots = check_stage_s1_original_root_transition(
+                        ctx,
+                        &memory,
+                        &original,
+                        final_roots,
+                        genesis.roots,
+                    )?;
                     apply_intent_watermarks(&mut watermarks, world, original.operations, ctx)?;
                     replayed = (frame.tick, original.ledger);
                     Ok(original.ledger)
@@ -85,6 +112,7 @@ impl RecoveredIntentLedger {
                     watermark_tick: replayed.0,
                 },
                 final_ledger,
+                final_roots,
             })
         })
         .map_err(PreflightError::into_host)
