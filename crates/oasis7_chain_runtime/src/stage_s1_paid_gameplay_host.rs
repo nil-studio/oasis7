@@ -188,7 +188,7 @@ impl<'lock> PaidGameplayHost<'lock> {
                     StageS1OriginalReceipt::Register(receipt) => (
                         current
                             .replay_stage_s1_paid_session_registration(original)
-                            .map_err(io::Error::other)?,
+                            .map_err(|error| io::Error::other(format!("{error:?}")))?,
                         ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
                     ),
                     StageS1OriginalReceipt::Intent(receipt) => {
@@ -201,7 +201,7 @@ impl<'lock> PaidGameplayHost<'lock> {
                         (
                             current
                                 .replay_stage_s1_paid_gameplay(original)
-                                .map_err(io::Error::other)?,
+                                .map_err(|error| io::Error::other(format!("{error:?}")))?,
                             ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
                         )
                     }

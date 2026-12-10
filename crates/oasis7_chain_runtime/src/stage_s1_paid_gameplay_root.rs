@@ -79,7 +79,7 @@ pub(super) fn project_gameplay<C: FnMut() -> bool>(
         roots.simulation_tick = world.state().time;
         let envelope = world
             .commitment_envelope_v2()
-            .map_err(|e| ControlPageError::State(e.to_string()))?;
+            .map_err(|error| ControlPageError::State(format!("{error:?}")))?;
         let canonical = ctx.canonical_bytes(&envelope, MAX_COMMITMENT_BYTES)?;
         ctx.charge_work(16, (4 * canonical.len() + 1024) as u64)?;
         let mut value_io = ValueIoBudget {

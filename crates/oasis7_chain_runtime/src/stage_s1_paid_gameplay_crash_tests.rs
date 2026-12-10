@@ -17,7 +17,7 @@ use oasis7_runtime::{Action, ChainResourceDerivationContext, DomainEvent, WorldE
 use oasis7_runtime_host::bootstrap::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
 };
-use oasis7_world_state::control_page_cbor::CanonicalCborWorkV1;
+use oasis7_wasm_abi::CanonicalCborWorkV1;
 use std::{
     collections::BTreeMap,
     fs,
@@ -128,6 +128,10 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         wal_bytes(&dir.0),
         durable_wal,
         "retry must not append another paid frame"
+    );
+    eprintln!(
+        "paid Smelter original at tick {COMMIT}: PID {original_pid} killed before ACK; PID {} returned the same receipt with one build and one debit",
+        restarted.0.id(),
     );
 }
 
