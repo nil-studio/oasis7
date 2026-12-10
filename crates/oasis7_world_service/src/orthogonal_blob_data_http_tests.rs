@@ -160,6 +160,7 @@ fn native_stored_ack_uses_the_original_phase_through_the_socket_write() {
                 raw: &raw,
                 presign_wire: &presign(&raw, &cert),
                 data,
+                certificate: &cert,
             },
             |ticket| upload(&raw, &cert, ticket, data),
             close_before_reply,

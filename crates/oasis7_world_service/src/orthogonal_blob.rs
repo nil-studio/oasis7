@@ -2,8 +2,10 @@
 use crate::orthogonal_auth::{AuthorizedBlob, AuthorizedBlobRead, WorldAuthority};
 use oasis7_cas::{LocalCasStore, bao_stream::BaoVerifiedStreamWriter, verified_retention::*};
 use oasis7_client_api::world_service::WorldIdentity;
+#[cfg(any(not(target_os = "linux"), test))]
+use oasis7_proto::memory_budget::MemoryReservation;
 use oasis7_proto::{
-    memory_budget::{MemoryBudget, MemoryReservation, OrdinaryReservation},
+    memory_budget::{MemoryBudget, OrdinaryReservation},
     orthogonal_intent::{BlobKind, BlobRef, BlobRefList, world_wire_id},
 };
 use std::{
@@ -135,6 +137,7 @@ impl BlobProvider {
         )
     }
 
+    #[cfg(any(not(target_os = "linux"), test))]
     pub(crate) fn reserve_transport(&self, bytes: usize) -> Result<MemoryReservation> {
         self.transfers
             .0
