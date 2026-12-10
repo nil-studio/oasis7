@@ -231,6 +231,10 @@ impl CommonState {
 
         Ok(ServerStateAdmission {
             #[cfg(all(feature = "ring", feature = "std"))]
+            generation: credit.as_ref().map(|credit| credit.generation),
+            #[cfg(not(all(feature = "ring", feature = "std")))]
+            generation: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
             credit,
             state: core::marker::PhantomData,
         })
@@ -1034,20 +1038,19 @@ impl From<ServerStateAdmissionError> for Error {
 }
 
 pub(crate) struct ServerStateAdmission<T> {
+    generation: Option<u64>,
     #[cfg(all(feature = "ring", feature = "std"))]
     credit: Option<NativeServerStateCredit>,
     state: core::marker::PhantomData<T>,
 }
 
-#[cfg(all(feature = "ring", feature = "std"))]
 impl<T> ServerStateAdmission<T> {
     pub(crate) fn native_generation(&self) -> Option<u64> {
-        self.credit.as_ref().map(|credit| credit.generation)
+        self.generation
     }
 }
 
 pub(crate) trait State<Data>: Send + Sync {
-    #[cfg(all(feature = "ring", feature = "std"))]
     fn native_generation(&self) -> Option<u64> {
         None
     }

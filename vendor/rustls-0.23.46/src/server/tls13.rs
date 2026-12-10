@@ -763,12 +763,10 @@ mod client_hello {
                     send_tickets: self.send_tickets,
                 }))
             } else {
-                #[cfg(all(feature = "ring", feature = "std"))]
                 let native_generation = next_state.native_generation();
                 Ok(cx.common.allocate_tls13_server_state(
                     next_state,
                     ExpectFinished {
-                        #[cfg(all(feature = "ring", feature = "std"))]
                         native_generation,
                         config: self.config,
                         transcript: self.transcript,
@@ -1420,7 +1418,6 @@ impl State<ServerConnectionData> for ExpectCertificate {
                 debug!("client auth requested but no certificate supplied");
                 self.transcript.abandon_client_auth();
                 return Ok(Box::new(ExpectFinished {
-                    #[cfg(all(feature = "ring", feature = "std"))]
                     native_generation: None,
                     config: self.config,
                     suite: self.suite,
@@ -1506,7 +1503,6 @@ impl State<ServerConnectionData> for ExpectCertificateVerify {
 
         self.transcript.add_message(&m);
         Ok(Box::new(ExpectFinished {
-            #[cfg(all(feature = "ring", feature = "std"))]
             native_generation: None,
             config: self.config,
             suite: self.suite,
@@ -1563,7 +1559,6 @@ impl State<ServerConnectionData> for ExpectEarlyData {
                     .update_decrypter(cx.common);
                 self.transcript.add_message(&m);
                 Ok(Box::new(ExpectFinished {
-                    #[cfg(all(feature = "ring", feature = "std"))]
                     native_generation: None,
                     config: self.config,
                     suite: self.suite,
@@ -1612,7 +1607,6 @@ fn get_server_session_value(
 }
 
 struct ExpectFinished {
-    #[cfg(all(feature = "ring", feature = "std"))]
     native_generation: Option<u64>,
     config: Arc<ServerConfig>,
     transcript: HandshakeHash,
@@ -1678,7 +1672,6 @@ impl ExpectFinished {
 }
 
 impl State<ServerConnectionData> for ExpectFinished {
-    #[cfg(all(feature = "ring", feature = "std"))]
     fn native_generation(&self) -> Option<u64> {
         self.native_generation
     }
@@ -1731,12 +1724,10 @@ impl State<ServerConnectionData> for ExpectFinished {
             }),
             false => {
                 let admission = cx.common.admit_tls13_server_state::<ExpectTraffic>()?;
-                #[cfg(all(feature = "ring", feature = "std"))]
                 let native_generation = admission.native_generation();
                 cx.common.allocate_tls13_server_state(
                     admission,
                     ExpectTraffic {
-                        #[cfg(all(feature = "ring", feature = "std"))]
                         native_generation,
                         key_schedule: key_schedule_traffic,
                         _fin_verified: fin,
@@ -1762,7 +1753,6 @@ pub(super) fn native_tls13_state_layouts() -> [core::alloc::Layout; 2] {
 }
 
 struct ExpectTraffic {
-    #[cfg(all(feature = "ring", feature = "std"))]
     native_generation: Option<u64>,
     key_schedule: KeyScheduleTraffic,
     _fin_verified: verify::FinishedMessageVerified,
@@ -1796,7 +1786,6 @@ impl ExpectTraffic {
 }
 
 impl State<ServerConnectionData> for ExpectTraffic {
-    #[cfg(all(feature = "ring", feature = "std"))]
     fn native_generation(&self) -> Option<u64> {
         self.native_generation
     }
