@@ -34,7 +34,10 @@ pub(super) fn bind_type_arguments<T>(
             Some(GenericArgument::Type(ty)) => explicit(ty)?,
             Some(_) => return Err("unsupported concrete generic argument".into()),
             None => default(
-                param.default.as_ref().ok_or("missing concrete generic argument")?,
+                param
+                    .default
+                    .as_ref()
+                    .ok_or("missing concrete generic argument")?,
                 &bound,
             )?,
         };
