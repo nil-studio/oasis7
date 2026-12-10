@@ -1,5 +1,7 @@
 use super::*;
-use crate::consensus_support::{release_action_payload_bytes, selection_buffer, stable_action_order};
+use crate::consensus_support::{
+    release_action_payload_bytes, selection_buffer, stable_action_order,
+};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicUsize;
 

@@ -69,7 +69,9 @@ pub(super) fn selection_buffer<T>(count: usize) -> Result<Vec<T>, NodeError> {
 }
 
 /// Stable ID order using one explicitly admitted index vector.
-pub(super) fn stable_action_order(pending: &[NodeConsensusAction]) -> Result<Vec<usize>, NodeError> {
+pub(super) fn stable_action_order(
+    pending: &[NodeConsensusAction],
+) -> Result<Vec<usize>, NodeError> {
     let mut ordered = selection_buffer(pending.len())?;
     ordered.extend(0..pending.len());
     ordered.sort_unstable_by_key(|&index| (pending[index].action_id, index));
