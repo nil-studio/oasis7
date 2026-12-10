@@ -127,6 +127,156 @@ fn fixtures() -> Vec<(&'static str, World, DomainEvent)> {
     ]
 }
 
+#[test]
+fn alliance_membership_keeps_native_first_refusal_and_original_roster() {
+    fn rejected(world: &World, action: Action) -> RejectReason {
+        let event = capture(world, action, |e| {
+            matches!(e, DomainEvent::ActionRejected { .. })
+        });
+        let DomainEvent::ActionRejected { reason, .. } = event else {
+            panic!("expected a refusal");
+        };
+        reason
+    }
+    fn denied(world: &World, action: Action, expected: &str) {
+        assert!(matches!(
+            rejected(world, action),
+            RejectReason::RuleDenied { notes } if notes == [expected]
+        ));
+    }
+    fn join(operator: &str, id: &str, member: &str) -> Action {
+        Action::JoinAlliance {
+            operator_agent_id: operator.into(),
+            alliance_id: id.into(),
+            member_agent_id: member.into(),
+        }
+    }
+    fn leave(operator: &str, member: &str) -> Action {
+        Action::LeaveAlliance {
+            operator_agent_id: operator.into(),
+            alliance_id: " red ".into(),
+            member_agent_id: member.into(),
+        }
+    }
+    fn dissolve(reason: &str) -> Action {
+        Action::DissolveAlliance {
+            operator_agent_id: "a".into(),
+            alliance_id: " red ".into(),
+            reason: reason.into(),
+        }
+    }
+
+    let cases = fixtures();
+    let red = &cases[1].1;
+    let joined = &cases[2].1;
+    let wartime = &cases[5].1;
+    assert!(matches!(
+        rejected(red, join("missing-operator", " ", "missing-member")),
+        RejectReason::AgentNotFound { agent_id } if agent_id == "missing-operator"
+    ));
+    assert!(matches!(
+        rejected(red, join("a", " ", "missing-member")),
+        RejectReason::AgentNotFound { agent_id } if agent_id == "missing-member"
+    ));
+    denied(red, join("a", " ", "c"), "alliance_id cannot be empty");
+    denied(
+        red,
+        join("a", " absent ", "c"),
+        "alliance not found: absent",
+    );
+    denied(
+        red,
+        leave("d", "c"),
+        "operator d is not a member of alliance red",
+    );
+    denied(red, leave("a", "c"), "member c is not in alliance red");
+    denied(
+        red,
+        leave("a", "b"),
+        "alliance must keep at least 2 members; use dissolve_alliance instead",
+    );
+    denied(
+        wartime,
+        join("a", " red ", "b"),
+        "member b already in alliance red",
+    );
+    denied(
+        wartime,
+        join("a", " red ", "c"),
+        "member c already belongs to alliance blue",
+    );
+    denied(
+        wartime,
+        leave("a", "b"),
+        "alliance red has active war and cannot change members",
+    );
+    denied(
+        wartime,
+        dissolve("  "),
+        "alliance red has active war and cannot dissolve",
+    );
+    denied(red, dissolve("  "), "dissolve reason cannot be empty");
+    assert!(matches!(
+        capture(joined, dissolve(" done "), |e| matches!(e, DomainEvent::AllianceDissolved { .. })),
+        DomainEvent::AllianceDissolved { operator_agent_id, alliance_id, reason, former_members }
+            if operator_agent_id == "a" && alliance_id == "red" && reason == "done"
+                && former_members == ["a", "b", "c"]
+    ));
+
+    let mut fifo = red.clone();
+    let first = fifo.journal().events.len();
+    let join_id = fifo.submit_action(join("a", " red ", "c"));
+    let leave_id = fifo.submit_action(leave("a", "b"));
+    let dissolve_id = fifo.submit_action(Action::DissolveAlliance {
+        operator_agent_id: "c".into(),
+        alliance_id: " red ".into(),
+        reason: " done ".into(),
+    });
+    fifo.step().unwrap();
+    let lifecycle: Vec<_> = fifo.journal().events[first..]
+        .iter()
+        .filter_map(|entry| match &entry.body {
+            WorldEventBody::Domain(
+                event @ (DomainEvent::AllianceJoined { .. }
+                | DomainEvent::AllianceLeft { .. }
+                | DomainEvent::AllianceDissolved { .. }),
+            ) => Some((entry.caused_by.clone(), event.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lifecycle,
+        [
+            (
+                Some(CausedBy::Action(join_id)),
+                DomainEvent::AllianceJoined {
+                    operator_agent_id: "a".into(),
+                    alliance_id: "red".into(),
+                    member_agent_id: "c".into(),
+                }
+            ),
+            (
+                Some(CausedBy::Action(leave_id)),
+                DomainEvent::AllianceLeft {
+                    operator_agent_id: "a".into(),
+                    alliance_id: "red".into(),
+                    member_agent_id: "b".into(),
+                }
+            ),
+            (
+                Some(CausedBy::Action(dissolve_id)),
+                DomainEvent::AllianceDissolved {
+                    operator_agent_id: "c".into(),
+                    alliance_id: "red".into(),
+                    reason: "done".into(),
+                    former_members: vec!["a".into(), "c".into()],
+                }
+            ),
+        ]
+    );
+    assert!(!fifo.state().alliances.contains_key("red"));
+}
+
 fn unchanged(world: &World, before: &World, root: &str) {
     assert_eq!(world.snapshot(), before.snapshot());
     assert_eq!(world.journal(), before.journal());
