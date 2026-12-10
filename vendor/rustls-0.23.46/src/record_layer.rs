@@ -125,6 +125,17 @@ impl RecordLayer {
             .unwrap()
     }
 
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn encrypt_outgoing_in_place(
+        &mut self,
+        typ: crate::ContentType,
+        plain_len: usize,
+        record: &mut [u8],
+    ) -> Result<usize, Error> {
+        let seq = self.take_write_sequence();
+        self.message_encrypter.encrypt_in_place(typ, plain_len, seq, record)
+    }
+
     fn take_write_sequence(&mut self) -> u64 {
         debug_assert!(self.encrypt_state == DirectionState::Active);
         assert!(self.next_pre_encrypt_action() != PreEncryptAction::Refuse);

@@ -1009,24 +1009,105 @@ impl DerefMut for UnbufferedServerConnection {
 
 #[cfg(all(feature = "ring", feature = "std"))]
 pub use ring_stream::{
-    PreparedRingClientHello, RingClientHelloInput, RingTls13ServerConnection, RingTls13ServerProfile,
+    PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingClientHelloInput,
+    RingHandshakeAcceptError, RingTls13ServerConnection, RingTls13ServerProfile,
 };
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) use ring_stream::RingHandshakeOutput;
 
 #[cfg(all(feature = "ring", feature = "std"))]
 mod ring_stream {
     use alloc::vec::Vec;
+    use std::io::{self, Write};
 
     use pki_types::{CertificateDer, PrivateKeyDer};
 
     use super::{Arc, ServerConfig, UnbufferedServerConnection, hs};
+    use crate::common_state::CommonState;
     use crate::crypto::ring::default_provider;
+    use crate::enums::ContentType;
     use crate::error::{Error, InvalidMessage};
+    use crate::msgs::fragmenter::MAX_FRAGMENT_LEN;
+    use crate::msgs::message::HEADER_SIZE;
     use crate::hash_hs::RingClientHelloHashes;
     use crate::server::NoServerSessionStorage;
     use crate::sign::{CertifiedKey, SingleCertAndKey};
     use crate::unbuffered::{
         CLIENT_HELLO_EXTENSION_BITMAP_BYTES, RingClientHello, RingClientHelloStream,
     };
+
+    /// Caller-owned backing for one Ring TLS 1.3 flight record.
+    ///
+    /// The native fragment size is preserved. Plaintext staged after the record
+    /// header is sealed in place, followed by one inner type octet and a Ring tag.
+    pub const RING_SERVER_FLIGHT_BUFFER_BYTES: usize = HEADER_SIZE + MAX_FRAGMENT_LEN + 1 + 16;
+
+    /// Error while advancing the handshake and writing its streamed flight.
+    #[derive(Debug)]
+    pub enum RingHandshakeAcceptError {
+        /// The transport could not finish sending a record.
+        Transport(io::Error),
+        /// The TLS engine rejected the input or could not advance.
+        Tls(Error),
+    }
+
+    pub(crate) struct RingHandshakeOutput<'a> {
+        buffer: &'a mut [u8; RING_SERVER_FLIGHT_BUFFER_BYTES],
+        transport: &'a mut dyn Write,
+        error: Option<io::Error>,
+        length: usize,
+    }
+
+    impl RingHandshakeOutput<'_> {
+        pub(crate) fn drain(&mut self, common: &mut CommonState) -> Result<(), Error> {
+            if self.error.is_some() {
+                return Err(Error::EncryptError);
+            }
+            while let Some(record) = common.sendable_tls.pop() {
+                if let Err(error) = self.transport.write_all(&record) {
+                    self.error = Some(error);
+                    return Err(Error::EncryptError);
+                }
+            }
+            Ok(())
+        }
+
+        pub(crate) fn append(
+            &mut self,
+            mut bytes: &[u8],
+            common: &mut CommonState,
+        ) -> Result<(), Error> {
+            while !bytes.is_empty() {
+                let count = bytes.len().min(MAX_FRAGMENT_LEN - self.length);
+                let end = self.length + count;
+                self.buffer[HEADER_SIZE + self.length..HEADER_SIZE + end]
+                    .copy_from_slice(&bytes[..count]);
+                self.length = end;
+                bytes = &bytes[count..];
+                if self.length == MAX_FRAGMENT_LEN {
+                    self.flush_record(common)?;
+                }
+            }
+            Ok(())
+        }
+
+        pub(crate) fn flush_record(&mut self, common: &mut CommonState) -> Result<(), Error> {
+            if self.length == 0 {
+                return Ok(());
+            }
+            let len = common.record_layer.encrypt_outgoing_in_place(
+                ContentType::Handshake,
+                self.length,
+                self.buffer,
+            )?;
+            self.length = 0;
+            if let Err(error) = self.transport.write_all(&self.buffer[..len]) {
+                self.error = Some(error);
+                return Err(Error::EncryptError);
+            }
+            Ok(())
+        }
+    }
 
     /// The closed TCP TLS 1.3 profile supported by streaming ClientHello decoding.
     pub struct RingTls13ServerProfile {
@@ -1161,6 +1242,32 @@ mod ring_stream {
     impl PreparedRingClientHello<'_, '_> {
         /// Applies the native handshake policy and queues its flight or alert.
         pub fn accept(self) -> Result<(), Error> {
+            self.advance(None)
+        }
+
+        /// Seals and writes the native handshake flight in bounded records.
+        ///
+        /// Supply backing from the admission source before calling this method.
+        /// A transport failure is terminal because a record may have been sent in part.
+        pub fn accept_streamed(
+            self,
+            buffer: &mut [u8; RING_SERVER_FLIGHT_BUFFER_BYTES],
+            transport: &mut impl Write,
+        ) -> Result<(), RingHandshakeAcceptError> {
+            let mut output = RingHandshakeOutput {
+                buffer,
+                transport,
+                error: None,
+                length: 0,
+            };
+            let result = self.advance(Some(&mut output));
+            if let Some(error) = output.error {
+                return Err(RingHandshakeAcceptError::Transport(error));
+            }
+            result.map_err(RingHandshakeAcceptError::Tls)
+        }
+
+        fn advance(self, mut output: Option<&mut RingHandshakeOutput<'_>>) -> Result<(), Error> {
             let core = &mut self.connection.native.inner.core;
             let key = &self.connection.profile.key;
             let state = core::mem::replace(&mut core.state, Err(Error::HandshakeNotComplete))?;
@@ -1171,9 +1278,25 @@ mod ring_stream {
                 sendable_plaintext: None,
                 borrowed_plaintext: None,
             };
-            core.state = match self.parsed {
-                Ok(hello) => state.handle_ring_client_hello(&mut cx, hello, self.hashes, key),
+            let result = match self.parsed {
+                Ok(hello) => state.handle_ring_client_hello(
+                    &mut cx,
+                    hello,
+                    self.hashes,
+                    key,
+                    output.as_deref_mut(),
+                ),
                 Err(err) => Err(cx.common.send_fatal_alert(err.clone().into(), err)),
+            };
+            core.state = match output {
+                Some(output) => {
+                    let result = output.drain(cx.common).and(result);
+                    if output.error.is_some() {
+                        while cx.common.sendable_tls.pop().is_some() {}
+                    }
+                    result
+                }
+                None => result,
             };
             core.state.as_ref().map(|_| ()).map_err(Clone::clone)
         }

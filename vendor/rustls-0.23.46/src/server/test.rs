@@ -521,7 +521,7 @@ mod tests {
             CipherSuite::TLS13_AES_128_GCM_SHA256,
             CipherSuite::TLS13_AES_256_GCM_SHA384,
         ] {
-            for retry in [false, true] {
+            for (retry, streamed) in [(false, false), (false, true), (true, false), (true, true)] {
                 let mut provider = default_provider();
                 provider.cipher_suites.retain(|item| item.suite() == suite);
                 let mut config = ClientConfig::builder_with_provider(provider.into())
@@ -542,7 +542,7 @@ mod tests {
                 }
                 let mut client = ClientConnection::new(Arc::new(config), name).unwrap();
                 let mut connection = server.start().unwrap();
-                feed_streamed_client_hello(&mut connection, &mut client);
+                advance_ring_server_flight(&mut connection, &mut client, streamed);
                 let handshake = if retry {
                     HandshakeKind::FullWithHelloRetryRequest
                 } else {
@@ -550,9 +550,8 @@ mod tests {
                 };
                 ::core::assert_eq!(connection.native().handshake_kind(), Some(handshake));
                 if retry {
-                    transfer_ring_server_flight(connection.native(), &mut client);
                     ::core::assert_eq!(client.handshake_kind(), Some(handshake));
-                    feed_streamed_client_hello(&mut connection, &mut client);
+                    advance_ring_server_flight(&mut connection, &mut client, streamed);
                 }
                 let (mut client, mut native) =
                     finish_unbuffered_tls13(client, connection.into_native(), Vec::new()).unwrap();
@@ -627,10 +626,10 @@ mod tests {
     }
 
     #[cfg(feature = "ring")]
-    fn feed_streamed_client_hello(
-        connection: &mut crate::server::RingTls13ServerConnection<'_>,
+    fn prepare_streamed_client_hello<'connection, 'profile>(
+        connection: &'connection mut crate::server::RingTls13ServerConnection<'profile>,
         client: &mut crate::ClientConnection,
-    ) {
+    ) -> crate::server::PreparedRingClientHello<'connection, 'profile> {
         use crate::unbuffered::{
             CLIENT_HELLO_EXTENSION_BITMAP_BYTES, ConnectionState, TLS_RECORD_HEADER_BYTES,
             record_wire_len,
@@ -677,8 +676,51 @@ mod tests {
                 wire = rest;
             }
         };
-        prepared.accept().unwrap();
         ::core::assert!(wire.is_empty());
+        prepared
+    }
+
+    #[cfg(feature = "ring")]
+    fn send_flight_to_client(
+        hello: crate::server::PreparedRingClientHello<'_, '_>,
+        client: &mut crate::ClientConnection,
+    ) {
+        use std::io::{self, Write};
+
+        use crate::server::RING_SERVER_FLIGHT_BUFFER_BYTES;
+
+        struct ClientTransport<'a>(&'a mut crate::ClientConnection);
+        impl Write for ClientTransport<'_> {
+            fn write(&mut self, mut bytes: &[u8]) -> io::Result<usize> {
+                let count = self.0.read_tls(&mut bytes)?;
+                self.0.process_new_packets().map_err(io::Error::other)?;
+                Ok(count)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut backing = [0; RING_SERVER_FLIGHT_BUFFER_BYTES];
+        hello
+            .accept_streamed(&mut backing, &mut ClientTransport(client))
+            .unwrap();
+    }
+
+    #[cfg(feature = "ring")]
+    fn advance_ring_server_flight(
+        connection: &mut crate::server::RingTls13ServerConnection<'_>,
+        client: &mut crate::ClientConnection,
+        streamed: bool,
+    ) {
+        let hello = prepare_streamed_client_hello(connection, client);
+        if streamed {
+            send_flight_to_client(hello, client);
+        } else {
+            hello.accept().unwrap();
+            transfer_ring_server_flight(connection.native(), client);
+        }
     }
 
     #[cfg(feature = "ring")]
@@ -705,6 +747,88 @@ mod tests {
                 _ => return,
             }
         }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn native_streamed_flight_preserves_large_valid_certificate_chains() {
+        use crate::crypto::ring::default_provider;
+        use crate::server::RingTls13ServerProfile;
+        use crate::{ClientConfig, ClientConnection};
+
+        let config = Arc::new(
+            ClientConfig::builder_with_provider(default_provider().into())
+                .with_protocol_versions(&[&version::TLS13])
+                .unwrap()
+                .with_root_certificates(server_test_roots())
+                .with_no_client_auth(),
+        );
+        for count in [18, 74] {
+            let mut certs = server_cert();
+            certs.resize(count, certs[1].clone());
+            let profile = RingTls13ServerProfile::new(certs, server_key(), Vec::new()).unwrap();
+            let mut server = profile.start().unwrap();
+            let mut client =
+                ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+            let hello = prepare_streamed_client_hello(&mut server, &mut client);
+            send_flight_to_client(hello, &mut client);
+            let (mut client, mut server) =
+                finish_unbuffered_tls13(client, server.into_native(), Vec::new()).unwrap();
+            ::core::assert_eq!(client.peer_certificates().unwrap().len(), count);
+            native_encrypted_request_reply(&mut client, &mut server);
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_server_flight_aborts_native_output_after_partial_transport_failure() {
+        use std::io::{self, Write};
+
+        use crate::crypto::ring::default_provider;
+        use crate::server::{
+            RING_SERVER_FLIGHT_BUFFER_BYTES, RingHandshakeAcceptError, RingTls13ServerProfile,
+        };
+        use crate::{ClientConfig, ClientConnection};
+
+        struct PartialWriter(bool);
+        impl Write for PartialWriter {
+            fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+                if self.0 {
+                    Err(io::ErrorKind::BrokenPipe.into())
+                } else {
+                    self.0 = true;
+                    Ok(1)
+                }
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let config = ClientConfig::builder_with_provider(default_provider().into())
+            .with_protocol_versions(&[&version::TLS13])
+            .unwrap()
+            .with_root_certificates(server_test_roots())
+            .with_no_client_auth();
+        let mut client =
+            ClientConnection::new(config.into(), "localhost".try_into().unwrap()).unwrap();
+        let profile = RingTls13ServerProfile::new(server_cert(), server_key(), Vec::new()).unwrap();
+        let mut server = profile.start().unwrap();
+        let hello = prepare_streamed_client_hello(&mut server, &mut client);
+        let result = hello.accept_streamed(
+            &mut [0; RING_SERVER_FLIGHT_BUFFER_BYTES],
+            &mut PartialWriter(false),
+        );
+        ::core::assert!(::core::matches!(
+            result,
+            Err(RingHandshakeAcceptError::Transport(err)) if err.kind() == io::ErrorKind::BrokenPipe,
+        ));
+        ::core::assert_eq!(
+            server.native().core.state.as_ref().err(),
+            Some(&Error::EncryptError),
+        );
+        ::core::assert!(!server.native().core.common_state.wants_write());
     }
 
     #[cfg(feature = "ring")]

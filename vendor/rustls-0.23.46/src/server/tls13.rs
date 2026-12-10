@@ -94,6 +94,82 @@ mod client_hello {
         resumedata: Option<&'a persist::ServerSessionValue>,
     }
 
+    trait FlightOutput {
+        fn start(&mut self, common: &mut CommonState) -> Result<(), Error>;
+        fn append(&mut self, bytes: &[u8], common: &mut CommonState) -> Result<(), Error>;
+        fn finish(&mut self, common: &mut CommonState) -> Result<(), Error>;
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    impl FlightOutput for crate::server::RingHandshakeOutput<'_> {
+        fn start(&mut self, common: &mut CommonState) -> Result<(), Error> {
+            self.drain(common)
+        }
+
+        fn append(&mut self, bytes: &[u8], common: &mut CommonState) -> Result<(), Error> {
+            self.append(bytes, common)
+        }
+
+        fn finish(&mut self, common: &mut CommonState) -> Result<(), Error> {
+            self.flush_record(common)
+        }
+    }
+
+    enum ServerFlight<'a, 'output> {
+        Queued(HandshakeFlightTls13<'a>),
+        Direct {
+            transcript: &'a mut HandshakeHash,
+            output: &'output mut dyn FlightOutput,
+        },
+    }
+
+    impl<'a, 'output> ServerFlight<'a, 'output> {
+        fn new(
+            transcript: &'a mut HandshakeHash,
+            direct: Option<&'output mut dyn FlightOutput>,
+        ) -> Self {
+            match direct {
+                Some(output) => Self::Direct { transcript, output },
+                None => Self::Queued(HandshakeFlightTls13::new(transcript)),
+            }
+        }
+
+        fn transcript(&self) -> &HandshakeHash {
+            match self {
+                Self::Queued(flight) => flight.transcript,
+                Self::Direct { transcript, .. } => transcript,
+            }
+        }
+
+        fn add(
+            &mut self,
+            message: HandshakeMessagePayload<'_>,
+            common: &mut CommonState,
+        ) -> Result<(), Error> {
+            match self {
+                Self::Queued(flight) => {
+                    flight.add(message);
+                    Ok(())
+                }
+                Self::Direct { transcript, output } => {
+                    let encoded = message.get_encoding();
+                    transcript.add(&encoded);
+                    output.append(&encoded, common)
+                }
+            }
+        }
+
+        fn finish(self, common: &mut CommonState) -> Result<(), Error> {
+            match self {
+                Self::Queued(flight) => {
+                    flight.finish(common);
+                    Ok(())
+                }
+                Self::Direct { output, .. } => output.finish(common),
+            }
+        }
+    }
+
     fn max_early_data_size(configured: u32) -> usize {
         if configured != 0 {
             configured as usize
@@ -353,6 +429,7 @@ mod client_hello {
                     resumedata: resumedata.as_ref(),
                 },
                 |config| hs::ClientHelloExtensionOffers::from_handshake(config, client_hello),
+                None,
             )
         }
 
@@ -365,6 +442,7 @@ mod client_hello {
             group: &'static dyn SupportedKxGroup,
             signature_schemes: &[SignatureScheme],
             has_dns_name: bool,
+            output: Option<&mut crate::server::RingHandshakeOutput<'_>>,
         ) -> hs::NextStateOrError<'static> {
             use crate::unbuffered::RingClientHelloKeyShare;
 
@@ -458,6 +536,7 @@ mod client_hello {
                     client_certificate_types: offers.client_certificate_types,
                     server_certificate_types: offers.server_certificate_types,
                 },
+                output.map(|sink| -> &mut dyn FlightOutput { sink }),
             )
         }
 
@@ -517,6 +596,7 @@ mod client_hello {
             cx: &mut ServerContext<'_>,
             hello: SelectedClientHello<'a>,
             extension_offers: impl FnOnce(&ServerConfig) -> hs::ClientHelloExtensionOffers<'a>,
+            mut output: Option<&mut dyn FlightOutput>,
         ) -> hs::NextStateOrError<'static> {
             let full_handshake = hello.resumedata.is_none();
             let key_schedule = emit_server_hello(
@@ -543,7 +623,10 @@ mod client_hello {
             }
 
             let mut ocsp_response = hello.server_key.get_ocsp();
-            let mut flight = HandshakeFlightTls13::new(&mut self.transcript);
+            if let Some(output) = &mut output {
+                output.start(cx.common)?;
+            }
+            let mut flight = ServerFlight::new(&mut self.transcript, output);
             let doing_early_data = emit_encrypted_extensions(
                 &mut flight,
                 self.suite,
@@ -557,18 +640,25 @@ mod client_hello {
             )?;
 
             let doing_client_auth = if full_handshake {
-                let client_auth = emit_certificate_req_tls13(&mut flight, &self.config)?;
+                let client_auth =
+                    emit_certificate_req_tls13(&mut flight, cx.common, &self.config)?;
 
                 if let Some(compressor) = hello.cert_compressor {
                     emit_compressed_certificate_tls13(
                         &mut flight,
+                        cx.common,
                         &self.config,
                         hello.server_key.get_cert(),
                         ocsp_response,
                         compressor,
-                    );
+                    )?;
                 } else {
-                    emit_certificate_tls13(&mut flight, hello.server_key.get_cert(), ocsp_response);
+                    emit_certificate_tls13(
+                        &mut flight,
+                        cx.common,
+                        hello.server_key.get_cert(),
+                        ocsp_response,
+                    )?;
                 }
                 emit_certificate_verify_tls13(
                     &mut flight,
@@ -607,7 +697,7 @@ mod client_hello {
 
             cx.common.check_aligned_handshake()?;
             let key_schedule_traffic =
-                emit_finished_tls13(flight, &self.randoms, cx, key_schedule, &self.config);
+                emit_finished_tls13(flight, &self.randoms, cx, key_schedule, &self.config)?;
 
             if !doing_client_auth && self.config.send_half_rtt_data {
                 // Application data can be sent immediately after Finished, in one
@@ -847,7 +937,7 @@ mod client_hello {
     }
 
     fn emit_encrypted_extensions<'a>(
-        flight: &mut HandshakeFlightTls13<'_>,
+        flight: &mut ServerFlight<'_, '_>,
         suite: &'static Tls13CipherSuite,
         cx: &mut ServerContext<'_>,
         ocsp_response: &mut Option<&[u8]>,
@@ -883,12 +973,13 @@ mod client_hello {
         let ee = HandshakeMessagePayload(HandshakePayload::EncryptedExtensions(ep.extensions));
 
         trace!("sending encrypted extensions {ee:?}");
-        flight.add(ee);
+        flight.add(ee, cx.common)?;
         Ok(early_data)
     }
 
     fn emit_certificate_req_tls13(
-        flight: &mut HandshakeFlightTls13<'_>,
+        flight: &mut ServerFlight<'_, '_>,
+        common: &mut CommonState,
         config: &ServerConfig,
     ) -> Result<bool, Error> {
         if !config.verifier.offer_client_auth() {
@@ -922,37 +1013,48 @@ mod client_hello {
         let creq = HandshakeMessagePayload(HandshakePayload::CertificateRequestTls13(cr));
 
         trace!("Sending CertificateRequest {creq:?}");
-        flight.add(creq);
+        flight.add(creq, common)?;
         Ok(true)
     }
 
     fn emit_certificate_tls13(
-        flight: &mut HandshakeFlightTls13<'_>,
+        flight: &mut ServerFlight<'_, '_>,
+        common: &mut CommonState,
         cert_chain: &[CertificateDer<'static>],
         ocsp_response: Option<&[u8]>,
-    ) {
+    ) -> Result<(), Error> {
+        if let ServerFlight::Direct { transcript, output } = flight {
+            if ocsp_response.is_some() {
+                return Err(Error::EncryptError);
+            }
+            return CertificatePayloadTls13::stream_server_chain(cert_chain, |part| {
+                transcript.add(part);
+                output.append(part, common)
+            });
+        }
         let cert = HandshakeMessagePayload(HandshakePayload::CertificateTls13(
             CertificatePayloadTls13::new(cert_chain.iter(), ocsp_response),
         ));
 
         trace!("sending certificate {cert:?}");
-        flight.add(cert);
+        flight.add(cert, common)
     }
 
     fn emit_compressed_certificate_tls13(
-        flight: &mut HandshakeFlightTls13<'_>,
+        flight: &mut ServerFlight<'_, '_>,
+        common: &mut CommonState,
         config: &ServerConfig,
         cert_chain: &[CertificateDer<'static>],
         ocsp_response: Option<&[u8]>,
         cert_compressor: &'static dyn CertCompressor,
-    ) {
+    ) -> Result<(), Error> {
         let payload = CertificatePayloadTls13::new(cert_chain.iter(), ocsp_response);
 
         let Ok(entry) = config
             .cert_compression_cache
             .compression_for(cert_compressor, &payload)
         else {
-            return emit_certificate_tls13(flight, cert_chain, ocsp_response);
+            return emit_certificate_tls13(flight, common, cert_chain, ocsp_response);
         };
 
         let c = HandshakeMessagePayload(HandshakePayload::CompressedCertificate(
@@ -960,16 +1062,16 @@ mod client_hello {
         ));
 
         trace!("sending compressed certificate {c:?}");
-        flight.add(c);
+        flight.add(c, common)
     }
 
     fn emit_certificate_verify_tls13(
-        flight: &mut HandshakeFlightTls13<'_>,
+        flight: &mut ServerFlight<'_, '_>,
         common: &mut CommonState,
         signing_key: &dyn sign::SigningKey,
         schemes: &[SignatureScheme],
     ) -> Result<(), Error> {
-        let message = construct_server_verify_message(&flight.transcript.current_hash());
+        let message = construct_server_verify_message(&flight.transcript().current_hash());
 
         let signer = signing_key
             .choose_scheme(schemes)
@@ -988,36 +1090,36 @@ mod client_hello {
         let cv = HandshakeMessagePayload(HandshakePayload::CertificateVerify(cv));
 
         trace!("sending certificate-verify {cv:?}");
-        flight.add(cv);
+        flight.add(cv, common)?;
         Ok(())
     }
 
     fn emit_finished_tls13(
-        mut flight: HandshakeFlightTls13<'_>,
+        mut flight: ServerFlight<'_, '_>,
         randoms: &ConnectionRandoms,
         cx: &mut ServerContext<'_>,
         key_schedule: KeyScheduleHandshake,
         config: &ServerConfig,
-    ) -> KeyScheduleTrafficWithClientFinishedPending {
-        let handshake_hash = flight.transcript.current_hash();
+    ) -> Result<KeyScheduleTrafficWithClientFinishedPending, Error> {
+        let handshake_hash = flight.transcript().current_hash();
         let verify_data = key_schedule.sign_server_finish(&handshake_hash);
         let verify_data_payload = Payload::new(verify_data.as_ref());
 
         let fin = HandshakeMessagePayload(HandshakePayload::Finished(verify_data_payload));
 
         trace!("sending finished {fin:?}");
-        flight.add(fin);
-        let hash_at_server_fin = flight.transcript.current_hash();
-        flight.finish(cx.common);
+        flight.add(fin, cx.common)?;
+        let hash_at_server_fin = flight.transcript().current_hash();
+        flight.finish(cx.common)?;
 
         // Now move to application data keys.  Read key change is deferred until
         // the Finish message is received & validated.
-        key_schedule.into_traffic_with_client_finished_pending(
+        Ok(key_schedule.into_traffic_with_client_finished_pending(
             hash_at_server_fin,
             &*config.key_log,
             &randoms.client,
             cx.common,
-        )
+        ))
     }
 }
 
@@ -1064,8 +1166,9 @@ impl State<ServerConnectionData> for ExpectAndSkipRejectedEarlyData {
         hello: crate::unbuffered::RingClientHello<'_>,
         hashes: crate::hash_hs::RingClientHelloHashes,
         key: &crate::sign::CertifiedKey,
+        output: Option<&mut crate::server::RingHandshakeOutput<'_>>,
     ) -> hs::NextStateOrError<'static> {
-        self.next.handle_ring_client_hello(cx, hello, hashes, key)
+        self.next.handle_ring_client_hello(cx, hello, hashes, key, output)
     }
 
     fn into_owned(self: Box<Self>) -> hs::NextState<'static> {
