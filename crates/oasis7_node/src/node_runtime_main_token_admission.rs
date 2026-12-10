@@ -698,6 +698,7 @@ mod tests {
             pointer
         );
         assert_eq!(borrowed.next().unwrap().payload_cbor.as_ptr(), pointer);
+        drop(borrowed);
         drop(short);
         drop(queue);
         drop(input);
