@@ -902,3 +902,67 @@ fn legacy_head_lookup_is_not_a_concrete_generic_instantiation_key() {
     assert_ne!(original_left, shadow);
     assert_ne!(original_right, shadow);
 }
+
+#[path = "concrete_arguments.rs"]
+mod concrete_arguments;
+
+#[test]
+fn concrete_arguments_preserve_caller_and_default_declaration_provenance() {
+    use concrete_arguments::bind_type_arguments;
+    let decl: syn::ItemStruct = syn::parse_quote!(
+        struct Holder<A, B = A, C = left::Item>(A, B, C);
+    );
+    let path: syn::TypePath = syn::parse_quote!(Holder<left::Item>);
+    let args = &path.path.segments.last().unwrap().arguments;
+    let result = bind_type_arguments(
+        &decl.generics,
+        args,
+        |ty| Ok(format!("caller:{}", ty.to_token_stream())),
+        |ty, previous| {
+            let spelling = ty.to_token_stream().to_string();
+            Ok(previous
+                .get(&spelling)
+                .cloned()
+                .unwrap_or_else(|| format!("declaration:{spelling}")))
+        },
+    )
+    .unwrap();
+    assert_eq!(result["A"], "caller:left :: Item");
+    assert_eq!(result["B"], result["A"]);
+    assert_eq!(result["C"], "declaration:left :: Item");
+}
+
+#[test]
+fn concrete_arguments_refuse_missing_extra_and_unsupported_parameters() {
+    use concrete_arguments::bind_type_arguments;
+    let decl: syn::ItemStruct = syn::parse_quote!(struct Holder<A>(A););
+    for ty in [
+        syn::parse_quote!(Holder),
+        syn::parse_quote!(Holder<u8, u16>),
+        syn::parse_quote!(Holder<'static>),
+        syn::parse_quote!(Holder<3>),
+        syn::parse_quote!(Holder<Item = u8>),
+    ] {
+        let ty: syn::TypePath = ty;
+        assert!(
+            bind_type_arguments(
+                &decl.generics,
+                &ty.path.segments.last().unwrap().arguments,
+                |_| Ok(()),
+                |_, _| Ok(()),
+            )
+            .is_err()
+        );
+    }
+    let bounded: syn::ItemStruct = syn::parse_quote!(struct Holder<A: Clone>(A););
+    let ty: syn::TypePath = syn::parse_quote!(Holder<u8>);
+    assert!(
+        bind_type_arguments(
+            &bounded.generics,
+            &ty.path.segments.last().unwrap().arguments,
+            |_| Ok(()),
+            |_, _| Ok(()),
+        )
+        .is_err()
+    );
+}
