@@ -1,6 +1,6 @@
 //! Concrete instantiation identity, using the existing namespace graph.
-use super::*;
 use super::concrete_arguments::bind_type_arguments;
+use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ConcreteType {
@@ -50,11 +50,7 @@ impl Graph {
 
     // Keep the existing head-only cache and binding digest untouched.
     // This candidate owns its lookup/cache state for the entire resolution.
-    pub(super) fn concrete_identity(
-        &self,
-        scope: &str,
-        ty: &Type,
-    ) -> Result<ConcreteType, String> {
+    pub(super) fn concrete_identity(&self, scope: &str, ty: &Type) -> Result<ConcreteType, String> {
         let mut graph = self.clone();
         graph.preserve_aliases = true;
         graph.lookup_hit_cache.get_mut().clear();
@@ -81,7 +77,8 @@ impl Graph {
             return Err("unsupported associated concrete type".into());
         }
         let segment = path.path.segments.last().ok_or("empty concrete path")?;
-        if path.path.leading_colon.is_none() && path.path.segments.len() == 1
+        if path.path.leading_colon.is_none()
+            && path.path.segments.len() == 1
             && let Some(value) = parameters.get(&segment.ident.to_string())
         {
             if !matches!(segment.arguments, PathArguments::None) {
@@ -89,7 +86,11 @@ impl Graph {
             }
             return Ok(value.clone());
         }
-        if path.path.segments.iter().take(path.path.segments.len() - 1)
+        if path
+            .path
+            .segments
+            .iter()
+            .take(path.path.segments.len() - 1)
             .any(|s| !matches!(s.arguments, PathArguments::None))
         {
             return Err("unsupported generic path qualifier".into());
@@ -99,16 +100,25 @@ impl Graph {
         match target {
             Target::Definition(id) => {
                 let declaration_scope = module_key(&id.package, &id.module);
-                let module = self.modules.get(&declaration_scope).ok_or("missing declaration module")?;
-                let mut declarations = module.items.iter().filter(|item| !inactive(item)).filter_map(|item| {
-                    match item {
+                let module = self
+                    .modules
+                    .get(&declaration_scope)
+                    .ok_or("missing declaration module")?;
+                let mut declarations = module
+                    .items
+                    .iter()
+                    .filter(|item| !inactive(item))
+                    .filter_map(|item| match item {
                         Item::Struct(item) if item.ident == id.name => Some((&item.generics, None)),
                         Item::Enum(item) if item.ident == id.name => Some((&item.generics, None)),
-                        Item::Type(item) if item.ident == id.name => Some((&item.generics, Some(item.ty.as_ref()))),
+                        Item::Type(item) if item.ident == id.name => {
+                            Some((&item.generics, Some(item.ty.as_ref())))
+                        }
                         _ => None,
-                    }
-                });
-                let (generics, alias) = declarations.next().ok_or("unsupported concrete definition")?;
+                    });
+                let (generics, alias) = declarations
+                    .next()
+                    .ok_or("unsupported concrete definition")?;
                 if declarations.next().is_some() {
                     return Err("ambiguous concrete declaration".into());
                 }
@@ -127,12 +137,19 @@ impl Graph {
                     if let Some(alias) = alias {
                         return self.concrete_type(&declaration_scope, alias, &bound, active);
                     }
-                    let ordered = generics.params.iter().map(|param| {
-                        let syn::GenericParam::Type(param) = param else {
-                            return Err("unsupported concrete parameter".into());
-                        };
-                        bound.get(&param.ident.to_string()).cloned().ok_or_else(|| "missing concrete parameter".into())
-                    }).collect::<Result<Vec<_>, String>>()?;
+                    let ordered = generics
+                        .params
+                        .iter()
+                        .map(|param| {
+                            let syn::GenericParam::Type(param) = param else {
+                                return Err("unsupported concrete parameter".into());
+                            };
+                            bound
+                                .get(&param.ident.to_string())
+                                .cloned()
+                                .ok_or_else(|| "missing concrete parameter".into())
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
                     Ok(ConcreteType::Definition(id.clone(), ordered))
                 })();
                 active.borrow_mut().remove(&id);
@@ -140,28 +157,53 @@ impl Graph {
             }
             Target::Builtin(name) => {
                 let count = match name.as_str() {
-                    "alloc::vec::Vec" | "alloc::boxed::Box" | "core::option::Option"
+                    "alloc::vec::Vec"
+                    | "alloc::boxed::Box"
+                    | "core::option::Option"
                     | "alloc::collections::BTreeSet" => 1,
                     "alloc::collections::BTreeMap" => 2,
-                    "alloc::string::String" | "u8" | "u16" | "u32" | "u64" | "u128"
-                    | "usize" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
-                    | "f32" | "f64" | "bool" | "char" => 0,
+                    "alloc::string::String"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+                    | "u128"
+                    | "usize"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "i128"
+                    | "isize"
+                    | "f32"
+                    | "f64"
+                    | "bool"
+                    | "char" => 0,
                     _ => return Err(format!("unsupported concrete builtin {name}")),
                 };
                 let arguments = match args {
                     PathArguments::None if count == 0 => Vec::new(),
-                    PathArguments::AngleBracketed(args) if args.args.len() == count => args.args.iter().map(|arg| {
-                        let GenericArgument::Type(ty) = arg else {
-                            return Err("unsupported concrete builtin argument".into());
-                        };
-                        self.concrete_type(scope, ty, parameters, active)
-                    }).collect::<Result<Vec<_>, String>>()?,
+                    PathArguments::AngleBracketed(args) if args.args.len() == count => args
+                        .args
+                        .iter()
+                        .map(|arg| {
+                            let GenericArgument::Type(ty) = arg else {
+                                return Err("unsupported concrete builtin argument".into());
+                            };
+                            self.concrete_type(scope, ty, parameters, active)
+                        })
+                        .collect::<Result<Vec<_>, String>>()?,
                     _ => return Err("invalid concrete builtin arity".into()),
                 };
                 Ok(ConcreteType::Builtin(name, arguments))
             }
-            Target::External(package, path) if package == "serde_json" && path == ["Value"]
-                && matches!(args, PathArguments::None) => Ok(ConcreteType::JsonValue),
+            Target::External(package, path)
+                if package == "serde_json"
+                    && path == ["Value"]
+                    && matches!(args, PathArguments::None) =>
+            {
+                Ok(ConcreteType::JsonValue)
+            }
             _ => Err("unsupported concrete binding target".into()),
         }
     }
