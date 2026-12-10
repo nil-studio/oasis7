@@ -2,6 +2,9 @@
 use super::concrete_arguments::bind_type_arguments;
 use super::*;
 
+#[path = "concrete_audit.rs"]
+mod concrete_audit;
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ConcreteType {
     Definition(Identity, Vec<ConcreteType>),
