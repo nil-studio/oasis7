@@ -110,8 +110,17 @@ test("64 exact 4096-byte originals, bounded ciphertext and full u64 strings", { 
   });
   assert.equal(result.count, 64); assert.deepEqual(result.sizes, [4096]); assert(result.size < 1048576); assert.equal(result.next, "104");
   await reset();
-  assert.deepEqual(await page.evaluate(async () => { await w.create("resume_max"); return { next: await p.nextSequence("0"), tick: (await p.metadata()).lastServiceTick }; }),
-    { next: undefined, tick: "18446744073709551615" });
+  assert.deepEqual(await page.evaluate(async () => {
+    await w.create("resume_max");
+    const before = await w.db();
+    const status = await p.continuationStatus("0");
+    await p.continuationStatus("0");
+    await w.refused(() => p.continuationStatus("1"), "outbox_recovery_required");
+    const after = await w.db();
+    return { status, unchanged: before.sealed.toString() === after.sealed.toString(),
+      next: await p.nextSequence("0"), tick: (await p.metadata()).lastServiceTick };
+  }), { status: { oldEpochRequiresProof: [], retained: 0, nextSequence: undefined, serverTick: "18446744073709551615" },
+    unchanged: true, next: undefined, tick: "18446744073709551615" });
 });
 test("two independent tabs cannot commit different originals at the same sequence", { timeout: 120000 }, async () => {
   await reset(); await page.evaluate(() => w.create());
