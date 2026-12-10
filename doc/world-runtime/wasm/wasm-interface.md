@@ -10,6 +10,7 @@
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 具体 obligation 与适用条件 | 本设计条款（path#anchor） | 外部 owner / dependency | 明确排除或未覆盖范围 |
 | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](../prd.md#runtime-autonomous-tick-rule) | 按版本绑定只读输入，只接收连续、完整、受限的损耗结果。 | [折旧接口](#wasm-factory-wear-v1) | Runtime 决定调用与发布，WASM 平台限制输出和计量。 | 不开放通用订阅或世界写权限。 |
 | [RCP-01 / RCP-02](wasm-executor.prd.md#sr2-domain-case-1) | 输入 wrong request/target/block/digest、不可获取 proof、local signer/provider/CI 伪装；断言 不计 success；external trust/finality 检查失败；新 effects=0 | [本域合同](wasm-interface.md#sr2-execution-contract) | runtime/QA；[RCP-01 / RCP-02外部receiver](wasm-executor.design.md#sr2-host-publication) | 当前localfixture不能证明full finality/provider/headed |
 | [MIG-01 / MIG-02 / MIG-03](wasm-executor.prd.md#sr2-domain-case-2) | 输入 wrong from/to/hash、oversize/noncanonical output、namespace/caller forgery、旧 bytes跨迁移 restart；断言 拒绝完整 staged publication；old bytes保留；重放 recorded hashes一致 | [本域合同](wasm-interface.md#sr2-execution-contract) | runtime/QA；[MIG-01 / MIG-02 / MIG-03外部receiver](../module/module-lifecycle.md#sr2-migration-publication) | 当前localfixture不能证明full finality/provider/headed |
 | [MET-01 / MET-02](wasm-executor.prd.md#sr2-domain-case-3) | 输入 历史 commit后改价、overflow/fuel/balance不足、unordered访问；断言 历史费用不变；提交前拒绝；free coefficient不抹 actual access | [本域合同](wasm-interface.md#sr2-execution-contract) | runtime/QA；[MET-01 / MET-02外部receiver](wasm-interface.md#sr2-metering-contract) | 当前localfixture不能证明full finality/provider/headed |
@@ -65,6 +66,8 @@
 目标 `H(domain,body)=SHA256(UTF8(domain)||0x00||CanonicalCBOR(body))`。CBOR 使用 definite lengths、唯一 canonical map keys、shortest integers、无 float、semantic arrays 保序、sets 按完整稳定键排序且唯一。ContentRef locator、自身 ID/signature、本地 timestamp 与递归依赖 containing-block/finality wrapper 均不进入 core。外层 JSON 不是 CBOR hash 替身。
 
 精确域为 `oasis7/execution-result/v1`、`oasis7/module-execution-receipt/v1`、`oasis7/intent-request/v1`、`oasis7/intent-decision/v1`、`oasis7/external-effect-receipt/v1`、`oasis7/version-activation/v1`、`oasis7/module-state-migrated/v1`、`oasis7/world-execution-state-sync-attachment/v1`。现行 `receipt_leaf_hash` 与 modsig domains 保持原义，不是这些域的 alias。
+[厂房折旧接口](#wasm-factory-wear-v1)另用 `oasis7/factory-wear-execution/v1`、`oasis7/factory-wear-binding/v1` 和 `oasis7/factory-wear-batch/v1` 三个独立域，分别标识执行、规则绑定和一次批次调用。
+
 <a id="sr2-execution-contract"></a>
 ### 6.2 有效执行 core / finality wrapper
 以下是 target/unimplemented 精确记录，各处 schema_version 均为对应类型名 literal：
@@ -98,6 +101,27 @@ SchemaMigrationV1 = { object_kind:component|event,namespace:Id,name:Id, from_sch
 ```
 ModuleStateMigratedCoreV1 是上方事件排除 containing-block hash/height 的 hash body 投影（不是第二种 event wire）；domain module-state-migrated 的 ID 由该 body 计算，block wrapper 与 governance proof 单独校验。旧 `component` 示例精确映射 migration.name；不删除旧示例，不把其缺字段形状当新合同。from/to versions 必须为确切声明且不等，numeric 大小不授予迁移权；instance/entity/namespace/name/object 和所有 descriptor/artifact/state/manifest hashes 必须匹配。
 迁移只能输出 declared namespace 的 bounded canonical state；event adapter 不改历史 caller/time/caused_by/kernel identity。失败保留旧 state/version/artifact，零部分 event/charge。old schema replay 到边界，执行显式迁移后 new schema replay；旧 bytes 永不改写，无 migration 仅可由声明支持旧版本的 reducer 处理。[publication ordering](../module/module-lifecycle.md#sr2-migration-publication) 与 [activation](../module/module-lifecycle.md#sr2-activation-contract) 是 runtime authority。
+
+<a id="wasm-factory-wear-v1"></a>
+### 6.5 厂房折旧的纯计算接口（目标）
+
+[普通 Tick 前序](../design.md#runtime-autonomous-tick-design)由宿主对每个非空批次直接调用一次，无厂房时不调用。沿用 [M4 的 Pure / Domain 与 call 导出](../../../crates/oasis7_runtime/src/world/bootstrap_economy.rs)和 [wasm-1 外层类型](../../../crates/oasis7_wasm_abi/src/lib.rs)。新约定仅适用于清单指定的系统实例，`subscriptions=[]`、无外部能力、无私有状态。订阅枚举和[既有 Tick 唤醒、挂起、重放](#wasm-tick-journal-replay)保持原义。既有工厂建造模块不会自动获得折旧调用资格。
+
+**调用身份。** 宿主核对激活记录、实例、版本、工件、接口、计量表及上限，注入 `caller=System { system_id: "factory_depreciation" }`、`origin={kind:"system",id:"factory_depreciation"}` 和 `ctx.stage="factory_depreciation_v1"`。沿用 `ctx.time` 传逻辑时间，固定世界配置与模块清单哈希。`journal_height` 为前序入口权威事件前缀的逻辑高度（U64），归档和本地日志截断不能改变该值。该 stage 只标识直接调用。宿主从受信入口授予权限，[SDK 上下文](../../../crates/oasis7_wasm_sdk/src/lib.rs)可忽略额外字段，来宾填入同名字符串无授权效果。
+
+| 方向 | V1 数据与约束 |
+| --- | --- |
+| 请求 | `ModuleCallInput.action` 装入 [Canonical CBOR](#sr2-types) 编码的定长结构 `[1, first, rows]`，省略 `event` 和 `state`。沿用经济模块传递领域数据的字节槽，不产生玩家 Action。每批非空，`first` 是从零开始的全局行号，连续行按偏移隐含编号。 |
+| 行 | `[built_at, current_ppm, maintenance, slots, jobs]`。时间和行号为 U64，当前值为 0 至 1,000,000，维护量与合并负载为 0 至 i64::MAX，槽位为 1 至 65,535，均用无符号整数。宿主保留行号到原厂房的映射，模块不能指定写入对象。 |
+| 绑定 | `ModuleCallRequest.trace_id` 与 `ctx.trace_id` 同取下述批次摘要的 64 个小写十六进制字符。宿主保存本次请求与未消费区间，回传摘要仅用于核对对应关系。 |
+| 返回 | `ModuleOutput` 恰有一个 `kind="economy.factory_wear.v1"` 的 `ModuleEmit`。其 `payload` 为 [SDK 值数组](../../../crates/oasis7_wasm_sdk/src/lib.rs) `[1, trace_id, [[ordinal, loss_ppm], …]]`。该数组以 CBOR 整数传编号和损耗。每行恰有一个结果，编号从 `first` 连续递增。损耗为整数，范围从零到该行当前值，零明确表示不变。必须满足 `new_state=None`、`effects=[]`、`tick_lifecycle=None`，禁止额外 emit。 |
+
+批次摘要为 `SHA256(UTF8("oasis7/factory-wear-batch/v1") || 0x00 || CanonicalCBOR([execution, binding, time, journal_height, first, rows]))`。其中 `execution` 是本次执行已固定的世界和分支、原位置、父根及有序输入的承诺，`binding` 是该位置适用的规则绑定承诺，按 [Runtime 的定义](../design.md#runtime-autonomous-tick-design)各编码为 32 字节的 CBOR 字节串。计算不含 `trace_id` 自身、最终区块证明或本地时间。
+
+**接收顺序。** 本次扩展只对新调用严格约束内层数组长度与类型。先限制原始长度，再按原有计量规则解码外层。验证必需的 `output_bytes` 可解为 u64，以实际原始长度计量并显式执行 [validate_module_output_limits_v1](../../../crates/oasis7_wasm_abi/src/module_raw_output.rs)。在丢失原始类型前拒绝负数、浮点、非整数编号、错误形状或越界长度。核验批次摘要、结果数、每行编号、数值及禁止项，漏行、重复、乱序、跨批复用或空输出均整批失败。执行器完整成功后，宿主只消费一次结果。旧模块保持原有外层编解码和默认值。
+
+此 emit 只传计算结果，宿主在[通用模块发布](../../../crates/oasis7_runtime/src/world/module_runtime.rs)之前取走并验证，禁止流入通用 emit、收费、状态或 wake 分派。沿用[计量要求](#sr2-metering-contract)与[执行器发布边界](wasm-executor.design.md#sr2-host-publication)，新系统调用的成本与审计由[前序预算和提交](../design.md#runtime-autonomous-tick-budget)承接。现有 `wasm-1` 能承载字节，尚缺受治理的调用选择、严格结果接收与相应执行证据。
+
 ## 7. 状态、事务与持久化
 本域记录不能把 accepted/built/decoded/observed 当 applied。SDK/build/metrics 的本地输出不拥有世界事务；interface定义receipt core，runtime staged commit拥有state/effects/charges/registry/journal/winner同一发布点。失败全体不发布，crash在prepublish与postpublish由durable receipt/winner/index恢复，禁止重跑已commit WASM。实际prototype atomic seam仅bounded prepared proposal，不能推导完整事务。snapshot保留原manifest/artifact/schedule/lineage与历史bytes。
 ## 8. 部署、安全与运行约束
@@ -117,6 +141,7 @@ ModuleStateMigratedCoreV1 是上方事件排除 containing-block hash/height 的
 
 | 上游 requirement / product AC / professional acceptance（path#fragment） | 本设计条款（path#anchor） | 独立 obligation 与适用条件 | 准确验证方法、test/manual source 或 ID、scenario/layer、candidate/environment 要求或选择规则 | evidence target | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](../prd.md#runtime-autonomous-tick-rule) | [折旧接口](#wasm-factory-wear-v1) | 拒绝错批、漏行、越界和额外输出，保留合法零值。 | 扩展[折旧测试](../../../crates/oasis7_runtime/src/world/paged_tick_factory_depreciation_tests.rs)，在 Linux 对同一工件执行 SDK 编解码向量及真实 Worker 多批正反例。 | 批次摘要、原始长度、调用数、拒绝原因与零部分发布。 | 目标用例尚未运行。 |
 | [RCP-01 / RCP-02](wasm-executor.prd.md#sr2-domain-case-1) | [本域合同](wasm-interface.md#sr2-execution-contract) | 不计 success；external trust/finality 检查失败；新 effects=0 | [现有partial ABI source](../../../crates/oasis7_wasm_abi/tests/open_module_commands.rs)；target case `RCP-01 / RCP-02` 输入 wrong request/target/block/digest、不可获取 proof、local signer/provider/CI 伪装；required deterministic/codec、full actual canonical，同candidate/world/window选择；existing source不宣称已覆盖target | 本文档采纳；实际task evidence存candidate/artifact/proof与exitcode | 本次未执行；proof语义与真实环境未证明 |
 | [MIG-01 / MIG-02 / MIG-03](wasm-executor.prd.md#sr2-domain-case-2) | [本域合同](wasm-interface.md#sr2-execution-contract) | 拒绝完整 staged publication；old bytes保留；重放 recorded hashes一致 | [现有partial ABI source](../../../crates/oasis7_wasm_abi/tests/open_module_commands.rs)；target case `MIG-01 / MIG-02 / MIG-03` 输入 wrong from/to/hash、oversize/noncanonical output、namespace/caller forgery、旧 bytes跨迁移 restart；required deterministic/codec、full actual canonical，同candidate/world/window选择；existing source不宣称已覆盖target | 本文档采纳；实际task evidence存candidate/artifact/proof与exitcode | 本次未执行；proof语义与真实环境未证明 |
 | [MET-01 / MET-02](wasm-executor.prd.md#sr2-domain-case-3) | [本域合同](wasm-interface.md#sr2-execution-contract) | 历史费用不变；提交前拒绝；free coefficient不抹 actual access | [现有partial ABI source](../../../crates/oasis7_wasm_abi/tests/open_module_commands.rs)；target case `MET-01 / MET-02` 输入 历史 commit后改价、overflow/fuel/balance不足、unordered访问；required deterministic/codec、full actual canonical，同candidate/world/window选择；existing source不宣称已覆盖target | 本文档采纳；实际task evidence存candidate/artifact/proof与exitcode | 本次未执行；proof语义与真实环境未证明 |
