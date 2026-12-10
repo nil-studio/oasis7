@@ -1025,11 +1025,12 @@ mod ring_stream {
     use super::{
         Arc, ConnectionCore, ServerConfig, ServerConnectionData, UnbufferedServerConnection, hs,
     };
-    use crate::common_state::CommonState;
+    use crate::common_state::{CommonState, Side};
     use crate::crypto::ring::default_provider;
     use crate::enums::ContentType;
     use crate::error::{Error, InvalidMessage};
     use crate::msgs::fragmenter::MAX_FRAGMENT_LEN;
+    use crate::msgs::handshake::ServerExtensionsInput;
     use crate::msgs::message::HEADER_SIZE;
     use crate::hash_hs::RingClientHelloHashes;
     use crate::record_layer::{RingBackingError, RingServerAllocation};
@@ -1066,11 +1067,11 @@ mod ring_stream {
 
     impl RingHandshakeOutput<'_> {
         pub(crate) fn admit_record_keys(&mut self, common: &mut CommonState) -> Result<(), Error> {
-            let Some(backing) = self.record_backing.take() else {
-                return Ok(());
-            };
-            if let Err(error) = common.record_layer.admit_ring_keys(backing) {
-                return Err(self.record_backing_failure(error));
+            let requested = self.record_backing.take();
+            if let Some(backing) = common.native_start_backing.clone().or(requested) {
+                if let Err(error) = common.record_layer.admit_ring_keys(backing) {
+                    return Err(self.record_backing_failure(error));
+                }
             }
             Ok(())
         }
@@ -1167,6 +1168,24 @@ mod ring_stream {
         pub fn start(&self) -> Result<RingTls13ServerConnection<'_>, Error> {
             Ok(RingTls13ServerConnection {
                 native: UnbufferedServerConnection::new(Arc::clone(&self.config))?,
+                profile: self,
+            })
+        }
+        /// Starts the closed Ring native profile with its initial state admitted
+        /// by the same allocator used for retry, stream and traffic state.
+        pub fn start_funded(
+            &self,
+            allocator: Arc<dyn RingServerAllocation>,
+        ) -> Result<RingTls13ServerConnection<'_>, Error> {
+            let mut common = CommonState::new(Side::Server);
+            common.native_start_backing = Some(allocator);
+            let core = ConnectionCore::for_server_with_state(
+                Arc::clone(&self.config),
+                ServerExtensionsInput::default(),
+                common,
+            )?;
+            Ok(RingTls13ServerConnection {
+                native: UnbufferedServerConnection { inner: super::UnbufferedConnectionCommon::from(core) },
                 profile: self,
             })
         }
@@ -1333,6 +1352,13 @@ mod ring_stream {
         }
 
         fn advance(self, mut output: Option<&mut RingHandshakeOutput<'_>>) -> Result<(), Error> {
+            let start_backing = &self.connection.native.inner.core.common_state.native_start_backing;
+            if let Some(owner) = start_backing {
+                let sink = output.as_mut().ok_or(Error::HandshakeNotComplete)?;
+                if sink.record_backing.as_ref().is_some_and(|requested| !Arc::ptr_eq(owner, requested)) {
+                    return Err(sink.record_backing_failure(RingBackingError::ForeignOwner));
+                }
+            }
             let mut transition = AcceptGuard {
                 core: &mut self.connection.native.inner.core,
                 streamed: output.is_some(),
@@ -1340,7 +1366,13 @@ mod ring_stream {
             };
             let core = &mut *transition.core;
             let key = &self.connection.profile.key;
+            let previous = core.common_state.native_state_credit.take();
             let state = core::mem::replace(&mut core.state, Err(Error::HandshakeNotComplete))?;
+            let generation = previous.as_ref().map(|credit| credit.generation);
+            if state.native_generation() != generation {
+                drop(state);
+                return Err(Error::EncryptError);
+            }
             core.common_state.aligned_handshake = self.record_aligned;
             let mut cx = hs::ServerContext {
                 common: &mut core.common_state,
@@ -1356,8 +1388,19 @@ mod ring_stream {
                     key,
                     output.as_deref_mut(),
                 ),
-                Err(err) => Err(cx.common.send_fatal_alert(err.clone().into(), err)),
+                Err(err) => {
+                    drop(state);
+                    Err(cx.common.send_fatal_alert(err.clone().into(), err))
+                }
             };
+            drop(previous);
+            let result = result.and_then(|next| {
+                let paid = cx.common.native_state_credit.as_ref().map(|credit| credit.generation);
+                if next.native_generation() != paid || (generation.is_some() && paid.is_none()) {
+                    return Err(Error::EncryptError);
+                }
+                Ok(next)
+            });
             core.state = match output {
                 Some(output) => output.drain(cx.common).and(result),
                 None => result,
@@ -1584,15 +1627,27 @@ impl ConnectionCore<ServerConnectionData> {
         config: Arc<ServerConfig>,
         extra_exts: ServerExtensionsInput<'static>,
     ) -> Result<Self, Error> {
-        let mut common = CommonState::new(Side::Server);
+        Self::for_server_with_state(config, extra_exts, CommonState::new(Side::Server))
+    }
+
+    fn for_server_with_state(
+        config: Arc<ServerConfig>,
+        extra_exts: ServerExtensionsInput<'static>,
+        mut common: CommonState,
+    ) -> Result<Self, Error> {
         common.set_max_fragment_size(config.max_fragment_size)?;
         common.enable_secret_extraction = config.enable_secret_extraction;
         common.fips = config.fips();
-        Ok(Self::new(
-            Box::new(hs::ExpectClientHello::new(config, extra_exts)),
-            ServerConnectionData::default(),
-            common,
-        ))
+        let admission = common.admit_tls13_server_state::<hs::ExpectClientHello>()?;
+        let state = hs::ExpectClientHello::new(config, extra_exts);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        let state = {
+            let mut state = state;
+            state.native_generation = admission.native_generation();
+            state
+        };
+        let state = common.allocate_tls13_server_state(admission, state);
+        Ok(Self::new(state, ServerConnectionData::default(), common))
     }
 
     #[cfg(feature = "std")]

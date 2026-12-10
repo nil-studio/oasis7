@@ -992,6 +992,11 @@ impl<Data> ConnectionCore<Data> {
         buffer: &'b mut [u8],
         buffer_progress: &mut BufferProgress,
     ) -> Result<Option<InboundPlainMessage<'b>>, Error> {
+        if self.common_state.has_streamed_start_owner() {
+            if let Err(error) = &self.state {
+                return Err(error.clone());
+            }
+        }
         // before processing any more of `buffer`, return any extant messages from `hs_deframer`
         if self.hs_deframer.has_message_ready() {
             Ok(self.take_handshake_message(buffer, buffer_progress))
@@ -1039,6 +1044,17 @@ impl<Data> ConnectionCore<Data> {
                     Ok(None) => return Ok(None),
                     Err(err) => return Err(self.handle_deframe_error(err, state)),
                 };
+
+                // The funded initial or Retry state consumes ClientHello through
+                // the dedicated streaming parser, before ordinary deframing can
+                // retain or materialize any of its handshake fragments.
+                if message.typ == ContentType::Handshake
+                    && self.state.as_ref().is_ok_and(|state| state.requires_streamed_client_hello())
+                {
+                    self.state = Err(Error::EncryptError);
+                    self.common_state.discard_streamed_client_hello_credit();
+                    return Err(Error::EncryptError);
+                }
 
                 let allowed_plaintext = match message.typ {
                     // CCS messages are always plaintext.
