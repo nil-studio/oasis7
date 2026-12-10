@@ -30,6 +30,10 @@ on:
           - linux_macos_x64
           - linux_macos_arm64
           - all_existing
+      probe_linux_deb:
+        description: "Verify the extracted Linux .deb local-server lifecycle before upload (canonical-only Linux packaging on main)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,6 +75,7 @@ jobs:
       checkoutSha: ${{ steps.source.outputs.checkoutSha }}
       resolvedRef: ${{ steps.source.outputs.resolvedRef }}
       sourcePlan: ${{ steps.source.outputs.sourcePlan }}
+      probeCheckerSha256: ${{ steps.probe_policy.outputs.checkerSha256 }}
       ref: ${{ steps.source.outputs.resolvedRef }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -88,6 +93,27 @@ jobs:
         env:
           REQUESTED_REF: ${{ inputs.ref_or_sha || github.ref }}
         run: python3 scripts/package-source-plan.py
+      - name: Admit opt-in Linux installer lifecycle evidence
+        id: probe_policy
+        if: inputs.probe_linux_deb
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.checkoutSha }}
+          BUILD_PROFILE: ${{ inputs.build_profile }}
+          PACKAGE_SCOPE: ${{ inputs.package_scope }}
+          CANONICAL_ONLY_WEB: ${{ inputs.canonical_only_web }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main || "$BUILD_PROFILE" != packaging ||
+                "$PACKAGE_SCOPE" != linux_only || "$CANONICAL_ONLY_WEB" != true ]]; then
+            echo "error: Linux installer lifecycle probe requires main, packaging, linux_only and canonical_only_web=true" >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_WORKFLOW_SHA"
+          checker=scripts/package-local-server-process-probe.py
+          trusted="$(git show "$GITHUB_WORKFLOW_SHA:$checker" | sha256sum)"
+          selected="$(git show "$SOURCE_SHA:$checker" | sha256sum)"
+          [[ "$trusted" == "$selected" ]] || { echo "error: historical package probe checker differs from workflow policy" >&2; exit 1; }
+          printf 'checkerSha256=%s\n' "${trusted%% *}" >> "$GITHUB_OUTPUT"
       - id: plan
         env:
           INPUT_SCOPE: ${{ inputs.package_scope }}
@@ -375,6 +401,148 @@ jobs:
             --out-dir output/testnet-packages/assets \
             --asset-name "${{ matrix.asset_name }}" \
             --version "${{ steps.package_version.outputs.value }}"
+      - name: Verify isolated local-server lifecycle from the Linux .deb
+        if: inputs.probe_linux_deb && matrix.platform == 'linux-x64'
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ needs.plan.outputs.checkoutSha }}
+          PACKAGE_VERSION: ${{ steps.package_version.outputs.value }}
+          CHECKER_SHA256: ${{ needs.plan.outputs.probeCheckerSha256 }}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
+          def regular(path):
+              if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+                  raise SystemExit(f"missing, empty or linked probe input: {path.name}")
+              return path
+
+          def sha256(path):
+              with regular(path).open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+          def snapshot(path):
+              with regular(path).open("rb") as stream:
+                  data = stream.read(1024 * 1024 + 1)
+              if not data or len(data) > 1024 * 1024:
+                  raise SystemExit(f"invalid probe metadata size: {path.name}")
+              return data
+
+          def unique_fields(pairs):
+              fields = dict(pairs)
+              if len(fields) != len(pairs):
+                  raise SystemExit("duplicate probe metadata field")
+              return fields
+
+          def json_object(raw):
+              value = json.loads(raw, object_pairs_hook=unique_fields)
+              if not isinstance(value, dict):
+                  raise SystemExit("expected probe metadata object")
+              return value
+
+          workspace = Path(os.environ["GITHUB_WORKSPACE"])
+          output = workspace / "output"
+          assets = output / "testnet-packages/assets"
+          deb = assets / "oasis7-linux-x64.deb"
+          metadata = {
+              "assembly_manifest_sha256": assets / "linux-x64-bundle-manifest.json",
+              "native_build_manifest_sha256": output / "native-stage/native-build.json",
+              # SOURCEPLAN is an adjacent Actions artifact member, not installed in the .deb.
+              "outer_source_plan_sha256": assets / "linux-x64-SOURCEPLAN.json",
+              "buildinfo_sha256": assets / "linux-x64-BUILDINFO",
+              "checker_sha256": workspace / "scripts/package-local-server-process-probe.py",
+          }
+          originals = {key: snapshot(path) for key, path in metadata.items()}
+          digests = {key: hashlib.sha256(data).hexdigest() for key, data in originals.items()}
+          if digests["checker_sha256"] != os.environ["CHECKER_SHA256"]:
+              raise SystemExit("package probe checker bytes do not match trusted workflow policy")
+
+          source = os.environ["SOURCE_SHA"]
+          workflow_sha = os.environ["GITHUB_WORKFLOW_SHA"]
+          repository = os.environ["GITHUB_REPOSITORY"]
+          run_id = os.environ["GITHUB_RUN_ID"]
+          plan = json_object(originals["outer_source_plan_sha256"])
+          if (plan["checkoutSha"], plan["workflowSha"], plan["repository"], plan["eventSha"]) != (
+              source, workflow_sha, repository, os.environ["GITHUB_SHA"]
+          ):
+              raise SystemExit("outer SOURCEPLAN does not match immutable package and workflow identity")
+          buildinfo = unique_fields([line.split("=", 1) for line in originals["buildinfo_sha256"].decode().splitlines()])
+          expected_info = {
+              "workflow": "Testnet Packages", "repository": repository, "commit": source,
+              "run_id": run_id, "run_number": os.environ["GITHUB_RUN_NUMBER"],
+              "requested_ref": plan["resolvedRef"], "build_profile": "packaging",
+              "package_scope": "linux_only", "platform": "linux-x64", "target_triple": "native",
+              "package_version": os.environ["PACKAGE_VERSION"],
+              "runner_os": "Linux", "web_delivery_mode": "canonical-only", "published": "false",
+          }
+          if any(buildinfo.get(key) != value for key, value in expected_info.items()):
+              raise SystemExit("outer BUILDINFO does not match Linux installer identity")
+          stage = json_object(originals["native_build_manifest_sha256"])
+          if (stage["schema"], stage["source"], stage["profile"], stage["target"], stage["platform"]) != (
+              1, source, "packaging", "native", "linux-x64"
+          ):
+              raise SystemExit("native stage identity does not match the Linux installer source")
+          local_sha = stage["files"]["bin/oasis7_local_server"]["sha256"]
+          chain_sha = stage["files"]["bin/oasis7_chain_runtime"]["sha256"]
+          if not all(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)
+                     for sha in (local_sha, chain_sha)):
+              raise SystemExit("invalid native stage member digest")
+          payload = sha256(deb)
+          with tempfile.TemporaryDirectory(prefix="testnet-deb-probe-", dir=os.environ["RUNNER_TEMP"]) as tmp:
+              root = Path(tmp)
+              unpacked = root / "package"
+              subprocess.run(["dpkg-deb", "--extract", deb, unpacked], check=True, timeout=120)
+              bundle = unpacked / "opt/oasis7"
+              if any(p.is_symlink() or not p.is_dir() for p in (unpacked, unpacked / "opt", bundle)):
+                  raise SystemExit("invalid extracted Linux installer bundle root")
+              if snapshot(bundle / ".oasis7-bundle-manifest.json") != originals["assembly_manifest_sha256"]:
+                  raise SystemExit("extracted bundle manifest does not match official assembly")
+              if snapshot(bundle / "BUILDINFO") != originals["buildinfo_sha256"]:
+                  raise SystemExit("embedded BUILDINFO does not match independently checked outer BUILDINFO")
+              checker = root / "checker.py"
+              checker.write_bytes(originals["checker_sha256"])
+              home = root / "home"
+              home.mkdir(mode=0o700)
+              proof = json_object(subprocess.check_output([
+                  sys.executable, "-I", checker,
+                  "--bundle-dir", bundle,
+                  "--local-server-sha256", local_sha, "--chain-runtime-sha256", chain_sha,
+              ], cwd=root, env={"HOME": str(home), "TMPDIR": str(home), "PATH": os.defpath, "LC_ALL": "C"}))
+          expected_proof = {
+              "scope": "bundle-local-server-lifecycle-only", "platform": "linux",
+              "local_server_sha256": local_sha, "chain_runtime_sha256": chain_sha,
+              "ready": True, "duplicate_writer_exit": 75, "clean_stdin_shutdowns": 2,
+              "reopened_same_world_and_service": True,
+          }
+          if proof.keys() != expected_proof.keys() or any(
+              type(proof[key]) is not type(value) or proof[key] != value for key, value in expected_proof.items()
+          ):
+              raise SystemExit("invalid typed Linux installer probe receipt")
+          receipt = {
+              "schema": 1,
+              "source": source,
+              "workflow_sha": workflow_sha,
+              "run_id": run_id,
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "package_sha256": payload,
+              **digests,
+              "probe": proof,
+          }
+          if sha256(deb) != payload:
+              raise SystemExit("Linux installer changed during lifecycle probe")
+          if any(snapshot(path) != originals[key] for key, path in metadata.items()):
+              raise SystemExit("installer metadata changed during lifecycle probe")
+          (assets / "linux-x64-local-server-probe.json").write_text(
+              json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          PY
       - name: Stage Windows governed deployment closure
         if: matrix.platform == 'windows-x64'
         shell: bash
@@ -410,6 +578,8 @@ jobs:
           done
       - name: Generate checksums
         shell: bash
+        env:
+          PROBE_LINUX_DEB: ${{ inputs.probe_linux_deb }}
         run: |
           set -euo pipefail
           cd output/testnet-packages/assets
@@ -437,6 +607,9 @@ jobs:
               "${{ matrix.platform }}-entrypoint-validation.log"
               "oasis7-${{ matrix.platform }}-ops-tools.tar.gz"
             )
+            if [[ "${PROBE_LINUX_DEB:-false}" == true ]]; then
+              files+=("linux-x64-local-server-probe.json")
+            fi
             for file in "${files[@]}"; do
               [[ -f "${file}" ]] || { echo "error: missing package artifact ${file}" >&2; exit 1; }
             done
@@ -462,6 +635,8 @@ jobs:
           fi
       - name: Verify staged installer upload inventory
         shell: bash
+        env:
+          PROBE_LINUX_DEB: ${{ inputs.probe_linux_deb }}
         run: |
           set -euo pipefail
           platform="${{ matrix.platform }}"
@@ -477,6 +652,9 @@ jobs:
             "$platform-SHA256SUMS" "$platform-ops-tools-SHA256SUMS"
             "oasis7-$platform-ops-tools.tar.gz"
           )
+          if [[ "${PROBE_LINUX_DEB:-false}" == true ]]; then
+            required+=("linux-x64-local-server-probe.json")
+          fi
           for item in "${required[@]}"; do
             [[ -f "$payload/$item" && -s "$payload/$item" && ! -L "$payload/$item" ]] || {
               echo "error: missing, empty or symlinked staged installer artifact $payload/$item" >&2
@@ -510,6 +688,9 @@ jobs:
             archive="oasis7-$platform-ops-tools.tar.gz"
             files=("$asset" "$platform-BUILDINFO" "$platform-SOURCEPLAN.json"
                    "$platform-bundle-manifest.json" "$platform-entrypoint-validation.log" "$archive")
+            if [[ "${PROBE_LINUX_DEB:-false}" == true ]]; then
+              files+=("linux-x64-local-server-probe.json")
+            fi
             if [[ "$platform" == windows-x64 ]]; then
               symlinks="$(find . -type l -print -quit)"
               [[ -z "$symlinks" ]] || { echo "error: symlink in Windows governed closure" >&2; exit 1; }
@@ -537,6 +718,7 @@ jobs:
             output/testnet-packages/assets/${{ matrix.platform }}-SHA256SUMS
             output/testnet-packages/assets/${{ matrix.platform }}-bundle-manifest.json
             output/testnet-packages/assets/${{ matrix.platform }}-entrypoint-validation.log
+            output/testnet-packages/assets/linux-x64-local-server-probe.json
             output/testnet-packages/assets/oasis7-${{ matrix.platform }}-ops-tools.tar.gz
             output/testnet-packages/assets/${{ matrix.platform }}-ops-tools-SHA256SUMS
             output/testnet-packages/assets/windows-governed-closure/**
