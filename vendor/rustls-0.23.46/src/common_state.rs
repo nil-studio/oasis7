@@ -977,6 +977,7 @@ pub(crate) trait State<Data>: Send + Sync {
         _hello: crate::unbuffered::RingClientHello<'_>,
         _hashes: crate::hash_hs::RingClientHelloHashes,
         _key: &crate::sign::CertifiedKey,
+        _output: Option<&mut crate::server::RingHandshakeOutput<'_>>,
     ) -> Result<Box<dyn State<Data>>, Error> {
         Err(Error::HandshakeNotComplete)
     }

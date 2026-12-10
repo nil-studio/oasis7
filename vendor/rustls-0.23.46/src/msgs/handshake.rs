@@ -3931,6 +3931,30 @@ impl<'a> CertificatePayloadTls13<'a> {
         }
     }
 
+    /// Encodes the server's empty-context certificate message without retaining
+    /// its chain in a flight buffer. This profile does not staple OCSP.
+    pub(crate) fn stream_server_chain(
+        certs: &[CertificateDer<'_>],
+        mut part: impl FnMut(&[u8]) -> Result<(), crate::Error>,
+    ) -> Result<(), crate::Error> {
+        let list_len = certs
+            .iter()
+            .try_fold(0usize, |len, cert| len.checked_add(cert.len())?.checked_add(5))
+            .filter(|len| *len <= 0xff_ffff - 4)
+            .ok_or(crate::Error::EncryptError)?;
+        let mut header = [0; 8];
+        header[0] = HandshakeType::Certificate.into();
+        header[1..4].copy_from_slice(&((list_len + 4) as u32).to_be_bytes()[1..]);
+        header[5..8].copy_from_slice(&(list_len as u32).to_be_bytes()[1..]);
+        part(&header)?;
+        for cert in certs {
+            part(&(cert.len() as u32).to_be_bytes()[1..])?;
+            part(cert.as_ref())?;
+            part(&[0, 0])?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn into_owned(self) -> CertificatePayloadTls13<'static> {
         CertificatePayloadTls13 {
             context: self.context,
