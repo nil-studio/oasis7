@@ -1,5 +1,5 @@
 use super::*;
-use crate::consensus_support::release_action_payload_bytes;
+use crate::consensus_support::{release_action_payload_bytes, selection_buffer, stable_action_order};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicUsize;
 
@@ -81,9 +81,7 @@ fn retain_selected_originals(
 }
 
 fn ordered_local_indices(pending: &[NodeConsensusAction]) -> Result<Vec<usize>, NodeError> {
-    let mut ordered = selection_buffer(pending.len())?;
-    ordered.extend(0..pending.len());
-    ordered.sort_unstable_by_key(|&index| (pending[index].action_id, index));
+    let ordered = stable_action_order(pending)?;
     for pair in ordered.windows(2) {
         let first = &pending[pair[0]];
         let second = &pending[pair[1]];
@@ -97,21 +95,6 @@ fn ordered_local_indices(pending: &[NodeConsensusAction]) -> Result<Vec<usize>, 
         }
     }
     Ok(ordered)
-}
-
-fn selection_buffer<T>(count: usize) -> Result<Vec<T>, NodeError> {
-    let mut buffer = Vec::new();
-    buffer
-        .try_reserve_exact(count)
-        .map_err(|_| NodeError::Consensus {
-            reason: "BFT local selection allocation refused".into(),
-        })?;
-    if buffer.capacity() != count {
-        return Err(NodeError::Consensus {
-            reason: "BFT local selection capacity differs from admission".into(),
-        });
-    }
-    Ok(buffer)
 }
 
 impl NodeRuntime {

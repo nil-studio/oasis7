@@ -53,6 +53,47 @@ pub(super) fn reserve_local_bft_selection(
         .ok())
 }
 
+pub(super) fn selection_buffer<T>(count: usize) -> Result<Vec<T>, NodeError> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(count)
+        .map_err(|_| NodeError::Consensus {
+            reason: "BFT local selection allocation refused".into(),
+        })?;
+    if buffer.capacity() != count {
+        return Err(NodeError::Consensus {
+            reason: "BFT local selection capacity differs from admission".into(),
+        });
+    }
+    Ok(buffer)
+}
+
+/// Stable ID order using one explicitly admitted index vector.
+pub(super) fn stable_action_order(pending: &[NodeConsensusAction]) -> Result<Vec<usize>, NodeError> {
+    let mut ordered = selection_buffer(pending.len())?;
+    ordered.extend(0..pending.len());
+    ordered.sort_unstable_by_key(|&index| (pending[index].action_id, index));
+    Ok(ordered)
+}
+
+/// Reorder the original values by permutation cycles, without copying their
+/// children or allocating another sort buffer. Equal IDs preserve their order.
+pub(super) fn apply_stable_action_order(
+    pending: &mut [NodeConsensusAction],
+    mut ordered: Vec<usize>,
+) {
+    for start in 0..ordered.len() {
+        let mut current = start;
+        while ordered[current] != start {
+            let next = ordered[current];
+            pending.swap(current, next);
+            ordered[current] = current;
+            current = next;
+        }
+        ordered[current] = current;
+    }
+}
+
 pub(super) fn node_pos_error(err: NodePosError) -> NodeError {
     NodeError::Consensus { reason: err.reason }
 }
