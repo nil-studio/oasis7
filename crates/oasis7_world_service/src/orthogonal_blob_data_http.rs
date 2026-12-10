@@ -424,10 +424,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                         output.remaining()?;
                         let signed =
                             self.sign_reply(&expected, tick, StorageResult::Stored(ticket))?;
-                        let mut body = io::Cursor::new(body);
-                        serde_json::to_writer(&mut body, &signed).map_err(io::Error::other)?;
-                        let len = usize::try_from(body.position()).map_err(io::Error::other)?;
-                        Self::write_reply(output, started, cors, &body.into_inner()[..len])
+                        Self::write_funded_reply(output, started, cors, &signed, body)
                     },
                 )
                 .map_err(read::storage)?;
@@ -491,15 +488,60 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         tick: u64,
         result: StorageResult,
     ) -> io::Result<()> {
-        let _workspace = self
-            .get
-            .provider
-            .reserve_transport(ACK_BYTES)
-            .map_err(|_| io::ErrorKind::WouldBlock)?;
-        output.remaining()?;
-        let signed = self.sign_reply(expected, tick, result)?;
-        let bytes = serde_json::to_vec(&signed).map_err(io::Error::other)?;
-        Self::write_reply(output, started, cors, &bytes)
+        #[cfg(target_os = "linux")]
+        {
+            use oasis7_transport_storage::{Account, Buffer, Error};
+
+            let provider = self.get.provider;
+            let mut scratch = provider
+                .reserve_transport_ordinary(ACK_BYTES)
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            output.remaining()?;
+            let signed = self.sign_reply(expected, tick, result)?;
+            let backing = MAX_DATA_REPLY
+                .checked_add(Account::prepaid_control_bytes())
+                .ok_or(io::ErrorKind::InvalidData)?;
+            let credit = scratch
+                .split(backing)
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            let account = provider
+                .transport_account(credit)
+                .map_err(|_| io::ErrorKind::OutOfMemory)?;
+            let mut reply = Buffer::from_account(account);
+            reply
+                .try_extend_zeroed(MAX_DATA_REPLY, |_, _| output.remaining().map(|_| ()))
+                .map_err(|error| match error {
+                    Error::Work(error) => error,
+                    _ => io::ErrorKind::OutOfMemory.into(),
+                })?;
+            Self::write_funded_reply(output, started, cors, &signed, reply.as_mut_slice())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _workspace = self
+                .get
+                .provider
+                .reserve_transport(ACK_BYTES)
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            output.remaining()?;
+            let signed = self.sign_reply(expected, tick, result)?;
+            let bytes = serde_json::to_vec(&signed).map_err(io::Error::other)?;
+            Self::write_reply(output, started, cors, &bytes)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn write_funded_reply(
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &CorsHeaders<'_>,
+        signed: &SignedServiceResponse<StorageReply>,
+        body: &mut [u8],
+    ) -> io::Result<()> {
+        let mut body = io::Cursor::new(body);
+        serde_json::to_writer(&mut body, signed).map_err(io::Error::other)?;
+        let len = usize::try_from(body.position()).map_err(io::Error::other)?;
+        Self::write_reply(output, started, cors, &body.into_inner()[..len])
     }
 
     fn sign_reply(
@@ -651,7 +693,8 @@ pub(crate) mod stored_ack_probe {
     use crate::orthogonal_auth::WorldAuthority;
     use ed25519_dalek::SigningKey;
     use oasis7_cas::{BlobStore, LocalCasStore};
-    use oasis7_client_api::orthogonal_control::PresignRequest;
+    use oasis7_client_api::orthogonal_control::{PRESIGN_PATH, PresignRequest};
+    use oasis7_game_client::native_blob_upload::{UploadConfig, UploadSource, upload_blob};
     use oasis7_proto::memory_budget::MemoryBudget;
     use std::net::TcpListener;
 
@@ -669,6 +712,7 @@ pub(crate) mod stored_ack_probe {
         pub(crate) raw: &'a [u8],
         pub(crate) presign_wire: &'a [u8],
         pub(crate) data: &'a [u8],
+        pub(crate) certificate: &'a [u8],
     }
 
     struct Observed<'a, C> {
@@ -730,6 +774,69 @@ pub(crate) mod stored_ack_probe {
         &response[start..]
     }
 
+    fn resume_with_native_client<C: CurrentWorld + Sync>(
+        http: &BlobDataHttp<'_, C>,
+        upload: &SignedUpload<'_>,
+        world: oasis7_client_api::world_service::WorldIdentity,
+        service_key: &str,
+    ) {
+        struct NoUpload;
+        impl Read for NoUpload {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                panic!("a retained original must not upload twice");
+            }
+        }
+        impl UploadSource for NoUpload {
+            fn proof(&mut self, _: u32) -> io::Result<Vec<[u8; 32]>> {
+                panic!("a retained original must not need its upload proof again");
+            }
+        }
+        let session = SigningKey::from_bytes(&[8; 32]);
+        let secret = zeroize::Zeroizing::new(hex::encode(session.to_bytes()));
+        let original = oasis7_client_api::world_service::sign_read_request(
+            PRESIGN_PATH,
+            &upload.request,
+            &secret,
+        )
+        .unwrap();
+        assert_eq!(serde_json::to_vec(&original).unwrap(), upload.raw);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = UploadConfig {
+            endpoint: format!("http://{}", listener.local_addr().unwrap()),
+            world,
+            service_public_key: service_key.to_owned(),
+            timeout: Duration::from_secs(4),
+        };
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(4);
+                let mut peer = loop {
+                    match listener.accept() {
+                        Ok((peer, _)) => break peer,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            assert!(Instant::now() < deadline, "native presign must connect");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        Err(error) => panic!("{error}"),
+                    }
+                };
+                drop(listener);
+                http.serve_connection(&mut peer).unwrap();
+            });
+            let receipt = upload_blob(
+                &config,
+                upload.request.clone(),
+                upload.certificate,
+                &session,
+                NoUpload,
+            )
+            .unwrap();
+            assert_eq!(receipt.reply().result, StorageResult::AlreadyPresent);
+            worker.join().unwrap();
+        });
+    }
+
     pub(crate) fn check<C: CurrentWorld + Sync>(
         fixture: ProbeFixture<'_, C>,
         upload: SignedUpload<'_>,
@@ -744,6 +851,7 @@ pub(crate) mod stored_ack_probe {
         };
         let signer = SigningKey::from_bytes(&[31; 32]);
         let service_key = hex::encode(signer.verifying_key().to_bytes());
+        let before_http = fixture.budget.used();
         let http = BlobDataHttp::new(
             fixture.provider,
             &current,
@@ -825,15 +933,44 @@ pub(crate) mod stored_ack_probe {
                 .unwrap();
             assert_eq!(body, serde_json::to_vec(&signed).unwrap());
         }
-        let retry = current.exchange(&http, upload.presign_wire, false);
-        assert_eq!(
-            presign
-                .verify(response_body(&retry))
-                .unwrap()
-                .payload()
-                .result,
-            StorageResult::AlreadyPresent
-        );
-        assert_eq!(fixture.budget.used(), idle);
+        if close_before_reply {
+            // Drop all HTTP generation/history state, leaving the real CAS and
+            // current session authority in the same owner.
+            drop(http);
+            assert_eq!(fixture.budget.used(), before_http);
+            let reopened = BlobDataHttp::new(
+                fixture.provider,
+                &current,
+                &signer,
+                service_key.clone(),
+                vec!["https://viewer.example".into()],
+                Duration::from_secs(3),
+            )
+            .unwrap();
+            resume_with_native_client(
+                &reopened,
+                &upload,
+                fixture.provider.identity().clone(),
+                &service_key,
+            );
+            assert_eq!(fixture.budget.used(), idle);
+            drop(reopened);
+            assert_eq!(fixture.budget.used(), before_http);
+            assert_eq!(
+                fixture.store.get(&hex::encode(upload.request.cid)).unwrap(),
+                upload.data
+            );
+        } else {
+            let retry = current.exchange(&http, upload.presign_wire, false);
+            assert_eq!(
+                presign
+                    .verify(response_body(&retry))
+                    .unwrap()
+                    .payload()
+                    .result,
+                StorageResult::AlreadyPresent
+            );
+            assert_eq!(fixture.budget.used(), idle);
+        }
     }
 }
