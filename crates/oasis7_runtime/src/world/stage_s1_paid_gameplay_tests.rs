@@ -219,6 +219,18 @@ fn native_signed_smelter_rejects_substitute_player_and_forged_session() {
             .prepare_stage_s1_paid_gameplay(&intent, "another-player", action.clone(), COMMIT_TICK)
             .is_err()
     );
+    let attached_legacy_world = world.clone();
+    *attached_legacy_world.persistence_dir.borrow_mut() = Some("legacy-journal".into());
+    assert!(
+        Box::new(attached_legacy_world)
+            .prepare_stage_s1_paid_gameplay(
+                &intent,
+                &original.action.player_id,
+                action.clone(),
+                COMMIT_TICK
+            )
+            .is_err()
+    );
     original.signature[0] ^= 1;
     let wire = original.encode().unwrap();
     let intent = verified(&world, &original, &wire);

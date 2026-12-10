@@ -1,8 +1,8 @@
 //! One successful native Smelter start held privately until Stage S1 durability.
 use super::World;
 use crate::{
-    Action, CapabilityAuthorizationEvent, CausedBy, DomainEvent, WorldError, WorldEvent,
-    WorldEventBody,
+    Action, CapabilityAuthorizationEvent, CausedBy, DomainEvent, FactoryModuleSpec, WorldError,
+    WorldEvent, WorldEventBody,
     stage_s1::host_contract::{DelegationLimits, VerifiedIntent},
 };
 use oasis7_client_api::{
@@ -77,7 +77,7 @@ impl World {
         certificate: &[u8],
         commit_tick: u64,
     ) -> Result<PreparedPaidSessionRegistration, WorldError> {
-        self.reject_ordinary_step_during_formal_execution()?;
+        self.check_stage_s1_gameplay_predecessor()?;
         let decoded = SessionDelegationCert::decode_borrowed(certificate)
             .map_err(|_| invalid("invalid original registration wire"))?;
         let cert = decoded.certificate();
@@ -208,6 +208,21 @@ impl World {
         Ok(prepared.install())
     }
 
+    fn check_stage_s1_gameplay_predecessor(&self) -> Result<(), WorldError> {
+        self.reject_ordinary_step_during_formal_execution()?;
+        if self.persistence_dir.borrow().is_some()
+            || self
+                .cognition
+                .get("scheduler_state")
+                .is_some_and(|state| !state.is_null())
+        {
+            return Err(invalid(
+                "gameplay profile requires sole WAL persistence and no cognition scheduler",
+            ));
+        }
+        Ok(())
+    }
+
     fn prepare_native_gameplay(
         mut self: Box<Self>,
         original: &IntentEnvelope,
@@ -215,7 +230,7 @@ impl World {
         action: Action,
         commit_tick: u64,
     ) -> Result<PreparedPaidGameplay, WorldError> {
-        self.reject_ordinary_step_during_formal_execution()?;
+        self.check_stage_s1_gameplay_predecessor()?;
         if self.pending_actions_len() != 0
             || commit_tick == 0
             || commit_tick > intent.max_tick_expiry
@@ -244,6 +259,10 @@ impl World {
             .verify_session_signature_with_key(view.session_pubkey)
             .map_err(|_| invalid("original gameplay session signature"))?;
 
+        let Action::BuildFactory { spec, .. } = &action else {
+            return Err(invalid("unexpected admitted gameplay action"));
+        };
+        let expected_spec = spec.clone();
         let journal = JournalBoundary::capture(&self);
         let action_id = self.submit_action(action);
         self.step_inner()?;
@@ -259,7 +278,7 @@ impl World {
             .next()
             .filter(|_| starts.next().is_none())
             .ok_or_else(|| invalid("native Tick did not accept exactly one factory start"))?;
-        let spend = construction_spend(start, action_id, builder)?;
+        let spend = construction_spend(start, action_id, builder, &expected_spec)?;
         let after = before
             .checked_add(spend)
             .ok_or_else(|| invalid("gameplay quota overflow"))?;
@@ -380,7 +399,7 @@ fn construction_spend(
     if *job_id != action_id
         || builder_agent_id != builder
         || site_id != SMELTER_SITE
-        || spec.factory_id != FACTORY_SMELTER_MK1
+        || spec != expected_spec
         || *contract_version != Some(crate::FACTORY_BUILD_STARTED_MODERN_VERSION)
     {
         return Err(invalid(
