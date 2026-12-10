@@ -897,10 +897,22 @@ fn legacy_head_lookup_is_not_a_concrete_generic_instantiation_key() {
     assert_ne!(original_left, original_right);
     assert_ne!(original_left, shadow);
     assert_ne!(original_right, shadow);
-}
 
-#[path = "concrete_arguments.rs"]
-mod concrete_arguments;
+    let concrete = |scope: &str, ty: Type| graph.concrete_identity(scope, &ty).unwrap();
+    let left = concrete(model, syn::parse_quote!(Left));
+    let right = concrete(model, syn::parse_quote!(Right));
+    assert_ne!(left, right);
+    assert_eq!(concrete(model, syn::parse_quote!(Defaulted)), left);
+    assert_eq!(concrete(model, syn::parse_quote!(LeftAgain)), left);
+    assert_eq!(concrete(caller, syn::parse_quote!(Imported)), left);
+    assert_eq!(concrete(caller, syn::parse_quote!(Right)), right);
+    assert_ne!(
+        concrete(caller, syn::parse_quote!(super::model::Holder<left::Item>)),
+        left
+    );
+    // A concrete query must not alter the existing head-only cache.
+    assert_eq!(head(model, syn::parse_quote!(Left)), holder);
+}
 
 #[test]
 fn concrete_arguments_preserve_caller_and_default_declaration_provenance() {
@@ -965,4 +977,38 @@ fn concrete_arguments_refuse_missing_extra_and_unsupported_parameters() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn concrete_identity_resolves_actual_legacy_service_alias_arguments() {
+    use concrete_identity::ConcreteType;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let graph = Graph::load(root).unwrap();
+    let scope = "oasis7_client_api::legacy_world_service";
+    let resolved = graph
+        .concrete_identity(scope, &syn::parse_quote!(WorldServicePayloadV1))
+        .unwrap();
+    let ConcreteType::Definition(id, args) = resolved else {
+        panic!("legacy payload must resolve to the concrete definition");
+    };
+    assert_eq!(id.name, "WorldServicePayloadV1");
+    assert_eq!(args.len(), 2);
+    let ConcreteType::Definition(chat, _) = &args[0] else {
+        panic!("concrete AgentChat request");
+    };
+    assert_eq!(chat.name, "AgentChatRequest");
+    let ConcreteType::Definition(intent, args) = &args[1] else {
+        panic!("concrete scheduler intent");
+    };
+    assert_eq!(intent.name, "SchedulerIntentV1");
+    assert_eq!(args.len(), 1);
+    let ConcreteType::Definition(operation, args) = &args[0] else {
+        panic!("concrete scheduler operation");
+    };
+    assert_eq!(operation.name, "SchedulerOperationV1");
+    assert_eq!(args.len(), 7);
 }
