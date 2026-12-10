@@ -544,7 +544,7 @@ mod tests {
                 .unwrap()
         );
         assert!(first.is_none());
-        assert_eq!(queue.payload_bytes, bytes.len());
+        assert_eq!(queue.payload_bytes(), bytes.len());
 
         let before = pool.used();
         let mut duplicate = Some(make(7));
@@ -555,7 +555,7 @@ mod tests {
         );
         assert!(duplicate.is_none());
         assert_eq!(pool.used(), before);
-        assert_eq!(queue.payload_bytes, bytes.len());
+        assert_eq!(queue.payload_bytes(), bytes.len());
 
         let mut other_config = config;
         other_config.player_id = "other-player".into();
@@ -583,10 +583,10 @@ mod tests {
             queue.admit_bft(&mut second, &mut allowance(), &mut || true),
             Err(WorkError::Cancelled)
         ));
-        assert_eq!(queue.payload_bytes, bytes.len());
+        assert_eq!(queue.payload_bytes(), bytes.len());
         let moved = queue.pop().unwrap();
         assert_eq!(moved.payload_cbor.as_ptr(), pointer);
-        assert_eq!(queue.payload_bytes, 0);
+        assert_eq!(queue.payload_bytes(), 0);
         assert!(
             queue
                 .admit_bft(&mut second, &mut allowance(), &mut || false)
@@ -594,7 +594,7 @@ mod tests {
         );
         assert!(second.is_none());
         assert_eq!(queue.pop().unwrap().payload_cbor.as_ptr(), second_ptr);
-        assert_eq!(queue.payload_bytes, 0);
+        assert_eq!(queue.payload_bytes(), 0);
         drop(moved);
         drop(queue);
         drop(input);
@@ -636,15 +636,15 @@ mod tests {
             queue.retire_completed(&completed, &mut allowance(), &mut || true),
             Err(WorkError::Cancelled)
         ));
-        assert_eq!(queue.entries.len(), 2);
-        assert_eq!(queue.payload_bytes, bytes.len() * 2);
+        assert_eq!(queue.len(), 2);
+        assert_eq!(queue.payload_bytes(), bytes.len() * 2);
         assert_eq!(pool.used(), before);
 
         queue
             .retire_completed(&completed, &mut allowance(), &mut || false)
             .unwrap();
-        assert_eq!(queue.entries.len(), 1);
-        assert_eq!(queue.payload_bytes, bytes.len());
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.payload_bytes(), bytes.len());
         assert_eq!(pool.used(), before - first_fee);
         // A repeated completion is idempotent and cannot release the survivor.
         queue
@@ -654,8 +654,51 @@ mod tests {
         let surviving = queue.pop().unwrap();
         assert_eq!(surviving.action_id, 8);
         assert_eq!(surviving.payload_cbor.as_ptr(), second_ptr);
-        assert_eq!(queue.payload_bytes, 0);
+        assert_eq!(queue.payload_bytes(), 0);
         drop(surviving);
+        drop(queue);
+        drop(input);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
+    fn paid_pending_borrowed_originals_and_short_owner_refusal() {
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let input = raw(&bytes, &pool);
+        let first = runtime
+            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
+            .unwrap();
+        let pointer = first.payload_cbor.as_ptr();
+        let mut queue = PaidPendingOwnerV1::new(&pool, 2, bytes.len() * 2).unwrap();
+        assert!(queue.try_push(first).is_ok());
+        let exact = crate::NodeConsensusAction::from_payload(
+            8,
+            config.player_id.clone(),
+            bytes.clone(),
+        )
+        .unwrap();
+        let required = std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>()
+            + exact.payload_cbor.capacity()
+            + exact.submitter_player_id.capacity()
+            + exact.payload_hash.capacity();
+        // Deliberately underpaid test fixture; not a production constructor.
+        let short = pool
+            .reserve(required - 1, MemoryClass::Ordinary)
+            .unwrap()
+            .retain(exact);
+        let before = pool.used();
+        let short = queue.try_push(short).unwrap_err();
+        assert_eq!(pool.used(), before);
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.payload_bytes(), bytes.len());
+        let mut borrowed = queue.originals();
+        assert_eq!(borrowed.len(), 1);
+        assert_eq!(borrowed.clone().next().unwrap().action_id, 7);
+        assert_eq!(borrowed.clone().next().unwrap().payload_cbor.as_ptr(), pointer);
+        assert_eq!(borrowed.next().unwrap().payload_cbor.as_ptr(), pointer);
+        drop(short);
         drop(queue);
         drop(input);
         assert_eq!(pool.used(), 0);

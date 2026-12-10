@@ -11,10 +11,10 @@ use std::cell::RefCell;
 // each boxed entry moves the already paid wrapper and its original children.
 // No live queue or stateful admission uses this candidate yet.
 pub(super) struct PaidPendingOwnerV1 {
-    pub(super) entries: std::collections::VecDeque<Box<ReservedValue<crate::NodeConsensusAction>>>,
+    entries: std::collections::VecDeque<Box<ReservedValue<crate::NodeConsensusAction>>>,
     capacity: usize,
     max_payload_bytes: usize,
-    pub(super) payload_bytes: usize,
+    payload_bytes: usize,
     pool: MemoryBudget,
     _backing: MemoryReservation,
 }
@@ -47,6 +47,22 @@ impl PaidPendingOwnerV1 {
             pool: pool.clone(),
             _backing: fee,
         })
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(super) fn payload_bytes(&self) -> usize {
+        self.payload_bytes
+    }
+
+    // Only shared views cross the owner boundary: callers cannot mutate a
+    // retained entry or change the backing without admission.
+    pub(super) fn originals(
+        &self,
+    ) -> impl ExactSizeIterator<Item = &crate::NodeConsensusAction> + Clone {
+        self.entries.iter().map(|entry| &***entry)
     }
 
     fn valid_entry(&self, entry: &ReservedValue<crate::NodeConsensusAction>) -> bool {
@@ -111,7 +127,7 @@ impl PaidPendingOwnerV1 {
             )?;
             charge(&source, 2, add(entry_bytes, existing_bytes)?)?;
         }
-        let status = classify_queue_id(self.entries.iter().map(|item| &***item), entry);
+        let status = classify_queue_id(self.originals(), entry);
         source.charge_work(1, 0)?;
         match status {
             QueueIdStatus::Conflict => Err(WorkError::Invalid("conflicting BFT queued action")),
