@@ -14,7 +14,9 @@ use oasis7_proto::{
     orthogonal_intent::{SessionDelegationCert, SessionRevocation, world_wire_id},
 };
 use oasis7_world_state::{
-    control_page_cbor::OwnedTickEvent,
+    control_page_cbor::{
+        OwnedTickEvent, StageS1OriginalKind, StageS1OriginalOperation, StageS1OriginalReceipt,
+    },
     session_delegation::{
         AuthorityOutcome, PaidSessionAuthorityStep, SessionAuthorityChange, SessionAuthorityError,
         SessionAuthorityOriginal, SessionAuthorityPrefix, SessionAuthorityView,
@@ -78,6 +80,86 @@ impl PreparedSessionPrefix<'_> {
                 };
                 (original, operation)
             })
+    }
+
+    /// Export the real authority operations for the future Stage S1 WAL batch.
+    /// This is only a prefix: no roots, other operations, events, or install
+    /// authority leave here. Authority operations do not spend gameplay quota.
+    // dark: #8600
+    pub(super) fn prepare_wal_operations<C: FnMut() -> bool>(
+        &self,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<Vec<StageS1OriginalOperation>>, PagedActionError> {
+        ctx.contribute(|ctx| {
+            let count = self.operations.len();
+            if count == 0
+                || count > MAX_ORIGINALS
+                || count != self.steps.len()
+                || !self.fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("Stage S1 WAL authority prefix"));
+            }
+            ctx.charge_work(count as u64, 0)?;
+            let bound = || PagedActionError::Invalid("Stage S1 WAL authority operation bound");
+            let backing = count
+                .checked_mul(size_of::<StageS1OriginalOperation>())
+                .ok_or_else(bound)?;
+            let bytes = self.originals().try_fold(backing, |total, (original, _)| {
+                let original = match original {
+                    SessionAuthorityOriginal::Register(bytes)
+                    | SessionAuthorityOriginal::Revoke(bytes) => bytes,
+                };
+                total.checked_add(original.len()).ok_or_else(bound)
+            })?;
+            if bytes > maximum {
+                return Err(bound());
+            }
+            ctx.charge_work(count as u64, bytes as u64)?;
+            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+            let mut operations = Vec::new();
+            operations.try_reserve_exact(count).map_err(|_| bound())?;
+            if operations.capacity() != count {
+                return Err(bound());
+            }
+            for (original, operation) in self.originals() {
+                ctx.charge_work(1, 0)?;
+                let (kind, receipt, bytes) = match original {
+                    SessionAuthorityOriginal::Register(bytes) => (
+                        StageS1OriginalKind::Register,
+                        StageS1OriginalReceipt::Register(operation.receipt.clone()),
+                        bytes,
+                    ),
+                    SessionAuthorityOriginal::Revoke(bytes) => (
+                        StageS1OriginalKind::Revoke,
+                        StageS1OriginalReceipt::Revoke(operation.receipt.clone()),
+                        bytes,
+                    ),
+                };
+                let mut original = Vec::new();
+                original
+                    .try_reserve_exact(bytes.len())
+                    .map_err(|_| bound())?;
+                if original.capacity() != bytes.len() {
+                    return Err(bound());
+                }
+                original.extend_from_slice(bytes);
+                operations.push(StageS1OriginalOperation {
+                    kind,
+                    original,
+                    actor: operation.receipt.actor_pubkey,
+                    epoch: operation.original_epoch,
+                    sequence: operation.sequence_or_nonce,
+                    receipt,
+                    digest: operation.original_digest,
+                    ordinal: operation.ordinal,
+                    event_start: operation.event_range.start,
+                    event_end: operation.event_range.end,
+                    spend: 0,
+                });
+            }
+            Ok(fee.retain(operations))
+        })
     }
 }
 
@@ -172,7 +254,8 @@ where
                     host_tick: commit_tick,
                 },
                 maximum,
-            )? else {
+            )?
+            else {
                 return Ok(None);
             };
             PreparedStageS1SessionWrite::prepare(
@@ -181,7 +264,8 @@ where
                 self.stage_s1_parent_roots,
                 maximum,
                 ctx,
-            ).map(Some)
+            )
+            .map(Some)
         })
     }
 
@@ -218,8 +302,7 @@ where
     ) -> Result<SessionStepsForTick<'_, 'frame>, PagedActionError> {
         match self.stage_s1_authority.as_ref() {
             Some(prefix) => {
-                if prefix.commit_tick != commit_tick
-                    || !prefix.fee.uses_budget(ctx.memory_budget())
+                if prefix.commit_tick != commit_tick || !prefix.fee.uses_budget(ctx.memory_budget())
                 {
                     return Err(PagedActionError::Invalid(
                         "Stage S1 authority read belongs to a different prefix",
