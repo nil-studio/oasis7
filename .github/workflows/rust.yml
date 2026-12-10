@@ -4346,6 +4346,7 @@ jobs:
           from pathlib import Path
           temp = Path(os.environ['RUNNER_TEMP'])
           core = (
+              'new_epoch_enqueue_waits_for_exact_older_original_proof',
               'expiry_equal_to_the_observed_tick_is_not_locally_discarded',
               'a_newer_response_cannot_roll_back_the_session_commit_watermark',
               'pending_bytes_and_missing_proofs_survive_rekey_and_codec_roundtrip',
@@ -4376,6 +4377,7 @@ jobs:
           required['oasis7_client_storage'].update(
               'operation_store::orthogonal_outbox::tests::native::' + name for name in (
                   'native_restart_and_per_original_proofs_preserve_unproven_forty_one',
+                  'new_epoch_enqueue_waits_for_exact_older_original_proof_after_sealed_reopen',
                   'bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_an_epoch',
                   'concurrent_signed_conflicts_emit_only_the_atomic_winner',
                   'missing_corrupt_and_unknown_write_results_do_not_return_packets_or_recreate_files',
