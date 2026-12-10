@@ -199,7 +199,7 @@ impl<'owner> IntentParent<'owner> {
         };
         let tick = append.tip().tick().checked_add(1).ok_or(invalid)?;
         if operation.kind != StageS1OriginalKind::Register
-            || !staged.consumed.iter().next().is_none()
+            || staged.consumed.iter().next().is_some()
             || !matches_parent(append.tip(), &staged.identity, tick)
             || !watermarks.uses_paid_budget(ctx.memory_budget())
         {

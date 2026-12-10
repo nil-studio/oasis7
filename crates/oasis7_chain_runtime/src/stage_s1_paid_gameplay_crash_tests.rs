@@ -141,7 +141,26 @@ fn wal_bytes(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 fn run_child(dir: &Path, commit: bool) {
-    let world = initial_world();
+    let snapshot = dir.join("genesis-snapshot");
+    let journal = dir.join("genesis-journal");
+    let world = if commit {
+        let world = initial_world();
+        let mut snapshot = fs::File::create(snapshot).unwrap();
+        serde_cbor::to_writer(&mut snapshot, &world.snapshot()).unwrap();
+        snapshot.sync_all().unwrap();
+        let mut journal = fs::File::create(journal).unwrap();
+        serde_cbor::to_writer(&mut journal, world.journal()).unwrap();
+        journal.sync_all().unwrap();
+        world
+    } else {
+        Box::new(
+            oasis7_runtime_host::world::from_snapshot(
+                serde_cbor::from_reader(fs::File::open(snapshot).unwrap()).unwrap(),
+                serde_cbor::from_reader(fs::File::open(journal).unwrap()).unwrap(),
+            )
+            .unwrap(),
+        )
+    };
     let manifest = world.chain_resource_manifest();
     let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
     let (certificate, request) = sign_original(world_id);

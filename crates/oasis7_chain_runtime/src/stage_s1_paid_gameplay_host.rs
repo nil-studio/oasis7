@@ -191,12 +191,20 @@ impl<'lock> PaidGameplayHost<'lock> {
                             .map_err(io::Error::other)?,
                         ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
                     ),
-                    StageS1OriginalReceipt::Intent(receipt) => (
-                        current
-                            .replay_stage_s1_paid_gameplay(original)
-                            .map_err(io::Error::other)?,
-                        ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
-                    ),
+                    StageS1OriginalReceipt::Intent(receipt) => {
+                        ctx.charge_work(16, (4 * operation.original.len()) as u64)
+                            .map_err(io::Error::other)?;
+                        let _decode_fee = ctx
+                            .memory_budget()
+                            .reserve(4 * MAX_INTENT_BYTES, MemoryClass::Ordinary)
+                            .map_err(io::Error::other)?;
+                        (
+                            current
+                                .replay_stage_s1_paid_gameplay(original)
+                                .map_err(io::Error::other)?,
+                            ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
+                        )
+                    }
                     StageS1OriginalReceipt::Revoke(_) => {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
@@ -297,7 +305,7 @@ impl<'lock> PaidGameplayHost<'lock> {
             original: certificate.to_vec(),
             actor: decoded.actor_id,
             epoch: decoded.session_epoch,
-            sequence: 0,
+            sequence: u64::from(decoded.session_epoch),
             receipt: StageS1OriginalReceipt::Register(receipt),
             digest: *blake3::hash(certificate).as_bytes(),
             ordinal: 0,

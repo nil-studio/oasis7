@@ -382,6 +382,7 @@ fn construction_spend(
     event: &WorldEvent,
     action_id: u64,
     builder: &str,
+    expected_spec: &FactoryModuleSpec,
 ) -> Result<u64, WorldError> {
     let WorldEventBody::Domain(DomainEvent::FactoryBuildStarted {
         job_id,
