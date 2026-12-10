@@ -128,6 +128,94 @@ fn new_epoch_enqueue_waits_for_exact_older_original_proof_after_sealed_reopen() 
 }
 
 #[test]
+fn native_continue_status_reads_one_authenticated_version_without_rewriting() {
+    let root = root();
+    let key = [1; 32];
+    let old = [raw(0, 40, 0), raw(0, 41, 0)];
+    {
+        let store = OperationStore::open(&root, key).unwrap();
+        let outbox = store.create_outbox(part(), &resume(0, 39, &[])).unwrap();
+        for original in &old {
+            outbox.enqueue(&authority(0), &cert(0), original).unwrap();
+        }
+        outbox.reconcile(&resume(1, 0, &[])).unwrap();
+    }
+    let observer_store = OperationStore::open_existing(&root, key).unwrap();
+    let writer_store = OperationStore::open_existing(&root, key).unwrap();
+    let observer = observer_store.open_outbox(part()).unwrap();
+    let writer = writer_store.open_outbox(part()).unwrap();
+    let path = record_path(&root);
+    assert_eq!(
+        observer.continuation_status(1).unwrap(),
+        NativeContinueStatus {
+            retained: 2,
+            old_epoch_requires_proof: vec![0],
+            next_sequence: Some(1),
+            server_tick: 100,
+        }
+    );
+
+    // Force the former report's separate reads across two real commits.
+    let old_blockers: std::collections::BTreeSet<_> = observer
+        .pending()
+        .unwrap()
+        .iter()
+        .map(DurablePacket::epoch)
+        .filter(|&epoch| epoch != 1)
+        .collect();
+    assert_eq!(writer.reconcile(&resume(0, 41, &old)).unwrap(), 2);
+    let old_retained = observer.pending().unwrap().len();
+    let before_append = NativeContinueStatus {
+        retained: 0,
+        old_epoch_requires_proof: vec![],
+        next_sequence: Some(1),
+        server_tick: 100,
+    };
+    let ciphertext = std::fs::read(&path).unwrap();
+    assert_eq!(observer.continuation_status(1).unwrap(), before_append);
+    assert_eq!(observer.continuation_status(1).unwrap(), before_append);
+    assert_eq!(std::fs::read(&path).unwrap(), ciphertext);
+
+    let current_cert = cert(1);
+    writer
+        .enqueue(
+            &authority_for(&current_cert, 101),
+            &current_cert,
+            &raw(1, 1, 0),
+        )
+        .unwrap();
+    assert_eq!(
+        (
+            old_blockers,
+            old_retained,
+            observer.next_sequence(1).unwrap(),
+            observer.last_service_tick().unwrap()
+        ),
+        ([0].into(), 0, Some(2), 101),
+    );
+    let after_append = NativeContinueStatus {
+        retained: 1,
+        old_epoch_requires_proof: vec![],
+        next_sequence: Some(2),
+        server_tick: 101,
+    };
+    let ciphertext = std::fs::read(&path).unwrap();
+    assert_eq!(observer.continuation_status(1).unwrap(), after_append);
+    assert_eq!(observer.continuation_status(1).unwrap(), after_append);
+    assert_eq!(std::fs::read(&path).unwrap(), ciphertext);
+    assert_eq!(
+        observer.continuation_status(0),
+        Err(OutboxError::RecoveryRequired)
+    );
+
+    drop(observer);
+    drop(writer);
+    drop(observer_store);
+    drop(writer_store);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn bounded_portable_state_commits_a_complete_ciphertext_and_never_self_assigns_an_epoch() {
     let mut state = OutboxState::initialize(part(), &resume(0, 0, &[])).unwrap();
     for seq in 1..=64 {
