@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e
+      image: ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:6c33075af3276add2d6ab21b156c48db305b8f62dd8d92511a64d726d8cb0682
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
