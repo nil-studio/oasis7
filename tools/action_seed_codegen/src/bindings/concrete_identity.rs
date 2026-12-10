@@ -366,23 +366,20 @@ impl Graph {
                     active.borrow_mut().remove(&id);
                     return result;
                 }
-                let result = (|| {
-                    let ordered = generics
-                        .params
-                        .iter()
-                        .map(|param| {
-                            let syn::GenericParam::Type(param) = param else {
-                                return Err("unsupported concrete parameter".into());
-                            };
-                            bound
-                                .get(&param.ident.to_string())
-                                .cloned()
-                                .ok_or_else(|| "missing concrete parameter".into())
-                        })
-                        .collect::<Result<Vec<_>, String>>()?;
-                    Ok(ConcreteType::Definition(id.clone(), ordered))
-                })();
-                result
+                let ordered = generics
+                    .params
+                    .iter()
+                    .map(|param| {
+                        let syn::GenericParam::Type(param) = param else {
+                            return Err("unsupported concrete parameter".into());
+                        };
+                        bound
+                            .get(&param.ident.to_string())
+                            .cloned()
+                            .ok_or_else(|| "missing concrete parameter".into())
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(ConcreteType::Definition(id.clone(), ordered))
             }
             Target::Builtin(name) => {
                 let count = match name.as_str() {
