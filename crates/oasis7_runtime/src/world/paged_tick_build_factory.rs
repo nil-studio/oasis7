@@ -29,6 +29,10 @@ use std::mem::size_of;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 
+// dark: #8600
+#[path = "paged_tick_factory_build_completion.rs"]
+mod completion;
+
 pub(super) struct FactoryBuildRejection<'a> {
     front: &'a FrontData,
     reason: &'a RejectReason,

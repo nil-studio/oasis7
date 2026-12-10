@@ -711,3 +711,178 @@ fn paid_build_starts_hash_retained_and_selected_pending_jobs_in_native_order() {
         },
     );
 }
+
+#[test]
+fn completed_factory_candidate_uses_latest_paid_start_at_saturating_tick() {
+    let mut source = world(&["latest-completion"]);
+    source.state.time = u64::MAX - 1;
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 30)
+        .unwrap();
+    let mut hot = source.clone();
+    let treasury = source.state.resources.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            assert_eq!(now, u64::MAX);
+            hot.state.time = now;
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let job_id = front.original.id;
+            assert!(
+                frame
+                    .prepare_factory_built(job_id, MAXIMUM)
+                    .unwrap()
+                    .is_none()
+            );
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-build-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAXIMUM as u64,
+                    max_request_bytes: MAXIMUM as u64,
+                    max_output_bytes: MAXIMUM as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAXIMUM,
+            };
+            let settled = frame
+                .run_and_settle_front_rule(
+                    &front,
+                    TickRulePrefix {
+                        treasury: &treasury,
+                        read_reducer_state: &no_reducer,
+                    },
+                    &mut worker,
+                    &[],
+                    MAXIMUM,
+                )
+                .unwrap_or_else(|_| panic!("native Factory rule selection"));
+            let started = hot
+                .action_to_event(frame.admitted_rule_action(&front, &settled).unwrap())
+                .unwrap();
+            assert!(matches!(
+                started,
+                WorldEventBody::Domain(DomainEvent::FactoryBuildStarted {
+                    ready_at: u64::MAX,
+                    ..
+                })
+            ));
+            hot.append_event(started, Some(crate::CausedBy::Action(job_id)))
+                .unwrap();
+            let mut settled = Some(settled);
+            frame
+                .dispatch_settled_action(&front, &mut settled, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let events = hot.process_due_industrial_completions().unwrap();
+            assert_eq!(events.len(), 1);
+            let staged = frame
+                .prepare_factory_built(job_id, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                &events[0].body,
+                &WorldEventBody::Domain(staged.value().clone())
+            );
+            assert_eq!(events[0].caused_by, None);
+            assert!(hot.state.settled_factory_build_ids.contains(&job_id));
+            assert!(hot.state.factories.contains_key("latest-completion"));
+
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                1
+            );
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.pending_builds.get(job_id, ctx)?.is_some());
+                    Ok(())
+                })
+                .unwrap();
+            assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
+            assert!(frame.base.state.factories.is_empty());
+
+            // The event graph has real fixed storage; an insufficient limit cannot
+            // publish a completion or remove the already accepted pending job.
+            assert!(frame.prepare_factory_built(job_id, 1).is_err());
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                1
+            );
+            assert!(frame.pending_builds.jobs.contains_key(&job_id));
+        },
+    );
+}
+
+#[test]
+fn completed_factory_candidate_replays_only_matching_native_terminal_receipt() {
+    let mut source = world(&["legacy-completion"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 30)
+        .unwrap();
+    let front = source.pending_actions.pop_front().unwrap();
+    let job_id = front.id;
+    let started = source.action_to_event(&front).unwrap();
+    source
+        .append_event(started, Some(crate::CausedBy::Action(job_id)))
+        .unwrap();
+    let job = source.state.pending_factory_builds[&job_id].clone();
+    source.state.time = job.ready_at;
+    let mut completions = source.process_due_industrial_completions().unwrap();
+    let expected = completions.pop().unwrap().body;
+    assert!(source.state.settled_factory_build_ids.contains(&job_id));
+    source.state.pending_factory_builds.insert(job_id, job);
+    assert!(source.state.factories.contains_key("legacy-completion"));
+
+    for mismatch in [false, true] {
+        let mut selected = source.clone();
+        if mismatch {
+            selected
+                .state
+                .pending_factory_builds
+                .get_mut(&job_id)
+                .unwrap()
+                .spec
+                .display_name
+                .push_str(" changed");
+        }
+        with_frame(
+            selected,
+            || false,
+            |frame, _| {
+                let result = frame.prepare_factory_built(job_id, MAXIMUM);
+                if mismatch {
+                    let Err(PagedActionError::Effects(error)) = result else {
+                        panic!("mismatched settled completion must fail");
+                    };
+                    assert!(matches!(error.world_error(),
+                        Some(crate::WorldError::ResourceBalanceInvalid { reason })
+                            if reason == &format!("settled factory build completion does not match receipt: job_id={job_id}")));
+                } else {
+                    let body = result.unwrap().unwrap();
+                    assert_eq!(expected, WorldEventBody::Domain(body.value().clone()));
+                }
+                assert!(frame.commands.stage.is_none());
+                assert!(frame.pending_builds.jobs.is_empty());
+            },
+        );
+    }
+}
