@@ -351,7 +351,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             }
             let durable = result.unwrap();
             if end == GroupedPrefixEnd::InstallWatermarks {
-                durable.install_watermarks_fixture();
+                durable.install_watermarks();
             }
         }
     }

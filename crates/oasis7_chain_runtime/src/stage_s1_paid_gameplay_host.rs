@@ -1,0 +1,299 @@
+//! A single-action Stage S1 writer, tied to the actual Runtime candidate.
+use super::{
+    AssetAdmissionError, HostAdmissionError, IntentPath, StageS1IntentOwner,
+    paid_gameplay_root::{GameplayCommitment, encode_roots, project_gameplay},
+    preparation::{DurableIntentPrefix, PersistIntentPrefixError, PrepareIntentError},
+    recovery::{IntentRecoveryGenesis, RecoveredIntentLedger},
+};
+use crate::stage_s1_snapshot_source::RetainedPageSource;
+use oasis7_cas::verified_retention::VerifiedAssetScope;
+use oasis7_client_api::orthogonal_response::IntentReceipt;
+use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
+use oasis7_formal_protocol::incremental_execution::RootSetV1;
+use oasis7_proto::{
+    memory_budget::{MemoryClass, ReservedValue},
+    orthogonal_intent::{BlobRefList, IntentEnvelope, MAX_INTENT_BYTES},
+};
+use oasis7_runtime::{
+    World,
+    stage_s1::{
+        anchored_writer::{AnchorRecoveryWork, WalFence, WalScope},
+        host_contract::VerifiedIntent,
+        paid_gameplay::PreparedPaidGameplay,
+        sequencer::LocalFlockSequencer,
+    },
+};
+use oasis7_runtime_host::gameplay_actions::{
+    ACTION_BUILD_SMELTER_MK1, build_runtime_action_from_gameplay_request,
+};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
+    StageS1OriginalOperation, StageS1OriginalReceipt, StageS1OriginalWrite,
+};
+use std::{io, path::Path, sync::{Arc, atomic::AtomicBool}};
+
+pub(super) struct PaidGameplayHost<'lock> {
+    fence: &'lock LocalFlockSequencer,
+    owner: StageS1IntentOwner,
+    world: Option<Box<World>>,
+    roots: ReservedValue<RootSetV1>,
+    pages: GameplayPages,
+}
+
+pub(super) struct GameplayPages {
+    source: RetainedPageSource,
+    writes: PageIoBudget,
+}
+
+impl GameplayPages {
+    pub(super) fn new(
+        store: Arc<IncrementalPageStore>,
+        reads: PageIoBudget,
+        writes: PageIoBudget,
+    ) -> Result<Self, HostAdmissionError> {
+        Ok(Self {
+            source: RetainedPageSource::new(store, reads).map_err(persistence)?,
+            writes,
+        })
+    }
+
+    fn project<C: FnMut() -> bool>(
+        &mut self,
+        world: &World,
+        tick: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<GameplayCommitment, HostAdmissionError> {
+        let cancelled = AtomicBool::new(false);
+        let mut poll = || false;
+        let mut sink = self.source.store()
+            .buffered_page_writer(&mut self.writes, &cancelled, &mut poll)
+            .map_err(persistence)?;
+        let commitment = project_gameplay(world, tick, &self.source, &mut sink, ctx)
+            .map_err(persistence)?;
+        sink.finish().map_err(persistence)?;
+        ctx.charge_work(1, 0).map_err(persistence)?;
+        Ok(commitment)
+    }
+}
+
+pub(super) enum SubmittedGameplay<'host> {
+    Retained(IntentReceipt),
+    Durable(DurableGameplay<'host>),
+}
+
+/// A durable commit whose Runtime and Host watermark have not been installed.
+pub(super) struct DurableGameplay<'host> {
+    pending: PreparedPaidGameplay,
+    committed: DurableIntentPrefix<'host>,
+    receipt: IntentReceipt,
+    live_world: &'host mut Option<Box<World>>,
+    live_roots: &'host mut ReservedValue<RootSetV1>,
+    next_roots: ReservedValue<RootSetV1>,
+}
+
+impl DurableGameplay<'_> {
+    pub(super) fn finish(self) -> IntentReceipt {
+        let Self { pending, committed, receipt, live_world, live_roots, next_roots } = self;
+        *live_world = Some(pending.install());
+        *live_roots = next_roots;
+        committed.install_watermarks();
+        receipt
+    }
+}
+
+impl<'lock> PaidGameplayHost<'lock> {
+    pub(super) fn create<C: FnMut() -> bool>(
+        directory: &Path,
+        fence: &'lock LocalFlockSequencer,
+        world: Box<World>,
+        mut pages: GameplayPages,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        let initial = pages.project(&world, 0, ctx)?;
+        let manifest = world.chain_resource_manifest();
+        let genesis = manifest.genesis_ref.as_deref()
+            .ok_or(HostAdmissionError::Invalid("paid gameplay genesis"))?;
+        let scope = WalScope::new(&manifest.world_id, genesis).map_err(persistence)?;
+        let owner = StageS1IntentOwner::create_genesis(directory, scope, [0; 32], WalFence::Local(fence), ctx)?;
+        Ok(Self { fence, owner, world: Some(world), roots: initial.roots, pages })
+    }
+
+    pub(super) fn recover<C: FnMut() -> bool>(
+        directory: &Path,
+        fence: &'lock LocalFlockSequencer,
+        world: Box<World>,
+        mut pages: GameplayPages,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        let initial = pages.project(&world, 0, ctx)?;
+        let genesis = world.chain_resource_manifest().genesis_ref.clone()
+            .ok_or(HostAdmissionError::Invalid("paid gameplay genesis"))?;
+        let mut world = Some(world);
+        let mut latest = None;
+        let recovered = RecoveredIntentLedger::recover_with_originals(
+            directory,
+            IntentRecoveryGenesis { roots: &initial.roots, genesis_ref: &genesis, ledger: [0; 32] },
+            anchor_work,
+            WalFence::Local(fence),
+            limits,
+            ctx,
+            |original, ctx| {
+                let current = world.take().ok_or_else(|| io::Error::other("missing replay candidate"))?;
+                let after = current.replay_stage_s1_paid_gameplay(original).map_err(io::Error::other)?;
+                let metadata = original.metadata();
+                let [operation] = metadata.operations else {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "paid gameplay operation count"));
+                };
+                let StageS1OriginalReceipt::Intent(receipt) = &operation.receipt else {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "paid gameplay receipt kind"));
+                };
+                let receipts_root = ctx.canonical_sha256(receipt).map_err(io::Error::other)?;
+                let commitment = pages.project(&after, metadata.tick, ctx)
+                    .map_err(|error| io::Error::other(format!("{error:?}")))?;
+                let encoded = encode_roots(&commitment.roots, ctx).map_err(io::Error::other)?;
+                ctx.charge_work(4, (encoded.len() * 2 + 192) as u64).map_err(io::Error::other)?;
+                if encoded.as_slice() != metadata.next_roots
+                    || commitment.state != metadata.state_root
+                    || commitment.authorization != metadata.authorization_root
+                    || receipts_root.as_str() != metadata.receipts_root
+                    || commitment.roots.simulation_tick.saturating_mul(1000) != metadata.deterministic_time_ms
+                {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "paid gameplay replay commitment"));
+                }
+                latest = Some(commitment.roots);
+                world = Some(after);
+                Ok(())
+            },
+        )?;
+        let roots = latest.unwrap_or(initial.roots);
+        let digest = ctx.root_digest(&roots).map_err(persistence)?;
+        let owner = recovered.into_replayed_owner(digest)?;
+        Ok(Self { fence, owner, world, roots, pages })
+    }
+
+    /// Produce the exact receipt only after the original has been synced and
+    /// the Runtime plus original-writer watermark have both installed.
+    pub(super) fn submit<C: FnMut() -> bool>(
+        &mut self,
+        intent: VerifiedIntent<'_>,
+        scope: &VerifiedAssetScope,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<IntentReceipt, HostAdmissionError> {
+        match self.submit_at_durable(intent, scope, anchor_work, limits, ctx)? {
+            SubmittedGameplay::Retained(receipt) => Ok(receipt),
+            SubmittedGameplay::Durable(durable) => Ok(durable.finish()),
+        }
+    }
+
+    fn submit_at_durable<C: FnMut() -> bool>(
+        &mut self,
+        intent: VerifiedIntent<'_>,
+        scope: &VerifiedAssetScope,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<SubmittedGameplay<'_>, HostAdmissionError> {
+        let world = self.world.as_ref().ok_or(HostAdmissionError::RecoveryRequired)?;
+        let authority = world
+            .stage_s1_session_authority(intent.world_wire_id, intent.actor_pubkey, self.roots.height)
+            .map_err(HostAdmissionError::Execution)?
+            .ok_or(HostAdmissionError::Unauthorized("no current gameplay session"))?;
+        let classified = self.owner.classify_current_intent(WalFence::Local(self.fence), intent, authority, ctx)?;
+        let commit_tick = match classified.path() {
+            IntentPath::HistoryRequired => {
+                return classified
+                    .read_retained_original(WalFence::Local(self.fence), anchor_work, limits, ctx)?
+                    .map(SubmittedGameplay::Retained)
+                    .ok_or(HostAdmissionError::RecoveryRequired);
+            }
+            IntentPath::Fresh { commit_tick } => *commit_tick,
+            IntentPath::Expired { .. } => {
+                return Err(HostAdmissionError::Invalid("paid gameplay original is expired"));
+            }
+        };
+        let asset = classified.lease_for_preparation(scope, ctx).map_err(asset_error)?;
+        let tip = *asset.tip();
+        let original = asset.classified.original();
+        ctx.charge_work(16, (4 * original.signed_bytes.len()) as u64).map_err(persistence)?;
+        let _decode_fee = ctx.memory_budget().reserve(4 * MAX_INTENT_BYTES, MemoryClass::Ordinary)
+            .map_err(persistence)?;
+        let decoded = IntentEnvelope::decode(original.signed_bytes)
+            .map_err(|_| HostAdmissionError::Invalid("paid gameplay original encoding"))?;
+        if decoded.action.action_id != ACTION_BUILD_SMELTER_MK1
+            || decoded.blob_refs.iter().next().is_some()
+        {
+            return Err(HostAdmissionError::Invalid("unsupported paid gameplay original"));
+        }
+        let action = build_runtime_action_from_gameplay_request(&decoded.action)
+            .map_err(|_| HostAdmissionError::Invalid("paid gameplay action"))?;
+        let pending = self.world.take().expect("live gameplay candidate checked")
+            .prepare_stage_s1_paid_gameplay(original, &decoded.action.player_id, action, commit_tick)
+            .map_err(HostAdmissionError::Execution)?;
+        let after = self.pages.project(pending.world(), commit_tick, ctx)?;
+        let before_bytes = encode_roots(&self.roots, ctx).map_err(persistence)?;
+        let after_bytes = encode_roots(&after.roots, ctx).map_err(persistence)?;
+        ctx.charge_work(3, (2 * original.signed_bytes.len() + 128) as u64).map_err(persistence)?;
+        let _operation_fee = ctx.memory_budget().reserve(
+            size_of::<StageS1OriginalOperation>() + original.signed_bytes.len(), MemoryClass::Ordinary,
+        ).map_err(persistence)?;
+        let operation = StageS1OriginalOperation {
+            kind: StageS1OriginalKind::Intent,
+            original: original.signed_bytes.to_vec(),
+            actor: original.actor_pubkey,
+            epoch: original.session_epoch,
+            sequence: original.client_seq,
+            receipt: StageS1OriginalReceipt::Intent(pending.receipt().clone()),
+            digest: *blake3::hash(original.signed_bytes).as_bytes(),
+            ordinal: 0,
+            event_start: 0,
+            event_end: pending.events().len(),
+            spend: pending.spend(),
+        };
+        let receipts_root = ctx.canonical_sha256(pending.receipt()).map_err(persistence)?;
+        let events = pending.events();
+        let write = StageS1OriginalWrite {
+            identity: StageS1OriginalExpectation {
+                tick: commit_tick,
+                leader_epoch: tip.committed_epoch().max(1),
+                parent_ledger: tip.ledger(),
+            },
+            deterministic_time_ms: after.roots.simulation_tick.saturating_mul(1000),
+            parent_roots: &before_bytes,
+            next_roots: &after_bytes,
+            state_root: &after.state,
+            authorization_root: &after.authorization,
+            receipts_root: &receipts_root,
+            operations: std::slice::from_ref(&operation),
+            events,
+            tail: events.len()..events.len(),
+            consumed: &BlobRefList::default(),
+        };
+        let (committed, receipt) = asset.prepare_original(&write, limits, ctx)
+            .map_err(|error: PrepareIntentError| persistence(format!("{error:?}")))?
+            .persist(WalFence::Local(self.fence), ctx)
+            .map_err(|error| match error {
+                PersistIntentPrefixError::WriterRecoveryRequired(_)
+                | PersistIntentPrefixError::RetentionRecoveryRequired(_) => HostAdmissionError::RecoveryRequired,
+                _ => persistence(format!("{error:?}")),
+            })?;
+        Ok(SubmittedGameplay::Durable(DurableGameplay {
+            pending, committed, receipt, live_world: &mut self.world,
+            live_roots: &mut self.roots, next_roots: after.roots,
+        }))
+    }
+}
+
+fn persistence(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> HostAdmissionError {
+    HostAdmissionError::Persistence(io::Error::other(error))
+}
+
+fn asset_error(error: AssetAdmissionError) -> HostAdmissionError {
+    match error {
+        AssetAdmissionError::Host(error) => error,
+        other => persistence(format!("{other:?}")),
+    }
+}
