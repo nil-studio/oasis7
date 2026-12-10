@@ -1,0 +1,466 @@
+use super::super::FactoryDepreciationRoute;
+use super::*;
+use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::paged_actions::tests::{
+    Pages, bootstrap_with_roots, limits, pages, parent, quota, work,
+};
+use crate::world::safe_alternative::tests::{execute, fixture, proposal, signed};
+use crate::{CausedBy, DomainEvent, World, WorldEventBody};
+use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId, ResourceKind};
+use oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Alt;
+use oasis7_formal_protocol::{
+    incremental_execution::{ExecutionError, ExecutionTransaction, RootSetV1},
+    incremental_value::ValueTreeError,
+};
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::{
+    FactoryProfileV1, ModuleCallFailure, ModuleCallRequest, ModuleKind, ModuleLimits,
+    ModuleManifest, ModuleOutput, ModuleRecord, ModuleRegistry, ModuleRole, ModuleSandbox,
+    ModuleSubscription, ModuleSubscriptionStage,
+};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, indexed_action_count, read_action_owner_metadata,
+    write_action_owner_metadata,
+};
+use oasis7_world_state::state::{
+    AgentLocationAuthorityV1, FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1,
+    FactorySiteAuthorityV1, FactoryState, LocationAnchorV1,
+};
+use std::{cell::Cell, path::Path, sync::atomic::AtomicBool};
+
+const MAX: usize = 8 << 20;
+const BUILDER: &str = "builder";
+const FACTORY: &str = "factory.smelter.mk1";
+const WEAR: &str = "earlier-smelter";
+const SITE: &str = "smelter-site";
+const LOC: &str = "smelter-location";
+
+fn funded_build() -> (World, Action) {
+    let mut world = World::new();
+    world.submit_action(Action::RegisterAgent {
+        agent_id: BUILDER.into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
+    world.step().unwrap();
+    world
+        .set_agent_resource_balance(BUILDER, ResourceKind::Electricity, 42)
+        .unwrap();
+    let anchor = LocationAnchorV1 {
+        location_id: LOC.into(),
+        active: true,
+        authority_revision: 1,
+        effective_at: 0,
+    };
+    world.set_location_anchor(anchor).unwrap();
+    let location = AgentLocationAuthorityV1 {
+        agent_id: BUILDER.into(),
+        location_id: LOC.into(),
+        active: true,
+        authority_revision: 1,
+        effective_at: 0,
+    };
+    world.set_agent_location_authority(location).unwrap();
+    let site = FactorySiteAuthorityV1 {
+        site_id: SITE.into(),
+        location_id: LOC.into(),
+        owner_agent_id: BUILDER.into(),
+        authorized_agent_ids: Vec::new(),
+        chunk_ready: true,
+        active: true,
+        authority_revision: 1,
+        registered_at: 0,
+    };
+    world.set_factory_site_authority(site).unwrap();
+    let spec = crate::builtin_factory_spec(FACTORY, FACTORY).unwrap();
+    let profile = FactoryProfileV1 {
+        factory_id: spec.factory_id.clone(),
+        tier: spec.tier,
+        recipe_slots: spec.recipe_slots,
+        tags: spec.tags.clone(),
+    };
+    world.upsert_factory_profile(profile).unwrap();
+    world
+        .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
+            factory_id: FACTORY.into(),
+            factory_kind: FACTORY.into(),
+            source_module_id: None,
+            electricity_amount: 10,
+            mode: FactoryConstructionPowerMode::StartOnlySink,
+            authority_revision: 1,
+            active: true,
+        })
+        .unwrap();
+    let ledger = MaterialLedgerId::agent(BUILDER);
+    for stack in &spec.build_cost {
+        world
+            .set_ledger_material_balance(ledger.clone(), &stack.kind, stack.amount + 1)
+            .unwrap();
+    }
+    let mut wear_spec = crate::builtin_factory_spec(FACTORY, WEAR).unwrap();
+    wear_spec.maintenance_per_tick = 1;
+    world.state.factories.insert(
+        WEAR.into(),
+        FactoryState {
+            factory_id: WEAR.into(),
+            site_id: "original-site".into(),
+            builder_agent_id: BUILDER.into(),
+            spec: wear_spec,
+            input_ledger: ledger.clone(),
+            output_ledger: ledger,
+            durability_ppm: 800_000,
+            production: Default::default(),
+            site_authority_revision: None,
+            site_location_id: None,
+            location_anchor_revision: None,
+            construction_power_profile_key: None,
+            construction_power_profile_revision: None,
+            built_at: 0,
+        },
+    );
+    let build = Action::BuildFactory {
+        builder_agent_id: BUILDER.into(),
+        site_id: SITE.into(),
+        spec,
+    };
+    (world, build)
+}
+
+fn with_phase<C: FnMut() -> bool>(
+    world: World,
+    poll: C,
+    run: impl FnOnce(TickBeforeFifo<'_, '_, '_, '_, Pages, Pages, C>, &mut RawCommandWorker<'_>),
+) {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    // Capture the real pending queue through the same indexed owner bootstrap
+    // used by Runtime, from actual submissions with native allocated IDs.
+    let original = world.pending_actions.iter().cloned().collect::<Vec<_>>();
+    let (live, journal) = (world.state.clone(), world.journal.clone());
+    let mut roots = RootSetV1::empty("owner".into(), [9; 32]).unwrap();
+    roots.simulation_tick = world.state.time;
+    let owner = bootstrap_with_roots(world, &pages, &roots);
+    let mut sink = pages.clone();
+    let mut q = quota();
+    let mut bootstrap_ctx =
+        ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut sink, &mut bootstrap_ctx)
+        .map_err(|(_, error)| error)
+        .unwrap();
+    let before = owner.roots().clone();
+
+    {
+        let mut q = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, poll).unwrap();
+        let mut tx =
+            ExecutionTransaction::begin(parent(before.clone()), [8; 32], &pages, &memory, limits())
+                .unwrap();
+        let control =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAX).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut worker = worker(&cancelled);
+        let route = FactoryDepreciationRoute::WithModules(&mut worker);
+        let phase = TickFrame::begin_before_fifo(&owner, &control, route, MAX)
+            .unwrap_or_else(|_| panic!("real paid depreciation"));
+        run(phase, &mut worker);
+    }
+    let snapshot = owner.snapshot(&mut bootstrap_ctx, MAX).unwrap();
+    assert_eq!(snapshot.pending_actions, original);
+    assert_eq!(owner.state().world.state, live);
+    assert_eq!(owner.state().world.journal, journal);
+    assert_eq!(owner.roots(), &before);
+}
+
+fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
+    RawCommandWorker {
+        executable: WorkerExecutableV1::FixturePath(Path::new("no-module-native-build-fifo")),
+        limits: WorkerLimitsV1 {
+            address_space_bytes: MAX as u64,
+            max_request_bytes: MAX as u64,
+            max_output_bytes: MAX as u64,
+            wall_time_ms: 1_000,
+        },
+        cancelled,
+        maximum_owned: MAX,
+    }
+}
+
+struct NoModule;
+impl ModuleSandbox for NoModule {
+    fn call(&mut self, _: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+        panic!("the selected Hot native fixture has no module invocation")
+    }
+}
+
+#[test]
+fn native_build_fifo_advances_one_real_front_after_nonempty_depreciation() {
+    let (mut world, build) = funded_build();
+    let Action::BuildFactory { spec, .. } = &build else {
+        unreachable!()
+    };
+    let cost = spec.build_cost.clone();
+    let action_id = world.submit_action(build);
+    world.submit_action(Action::RegisterAgent {
+        agent_id: "later".into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
+    let later = world.pending_actions.back().unwrap().clone();
+    let mut hot = world.clone();
+    let journal_start = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let native = &hot.journal.events[journal_start..];
+    let mut starts = native.iter().enumerate().filter(|(_, e)| {
+        matches!(
+            &e.body,
+            WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { .. })
+        )
+    });
+    let (index, start) = starts.next().unwrap();
+    assert!(starts.next().is_none());
+    assert_eq!(start.caused_by, Some(CausedBy::Action(action_id)));
+    assert!(matches!(&native[0].body, WorldEventBody::Domain(
+        DomainEvent::FactoryDurabilityChanged { factory_id, .. }) if factory_id == WEAR));
+    assert_eq!(hot.state.pending_factory_builds.len(), 1);
+    assert!(hot.state.pending_factory_builds[&action_id].ready_at > hot.state.time);
+    assert!(!hot.state.factories.contains_key(FACTORY));
+    let ledger = MaterialLedgerId::agent(BUILDER);
+
+    with_phase(
+        world,
+        || false,
+        |phase, worker| {
+            let next = phase
+                .advance_native_build(worker, MAX)
+                .unwrap_or_else(|_| panic!("actual indexed native build"));
+            let frame = &next.frame;
+            let control = frame.control;
+            assert_eq!(
+                (next.action_id, next.result.id, next.result.index),
+                (action_id, start.id, index)
+            );
+            let stage = frame.commands.stage.as_ref().unwrap();
+            assert_eq!(stage.private_event_count(), index + 1);
+            for (n, expected) in native[..=index].iter().enumerate() {
+                let actual = stage.clone_private_tick_event(control, n, MAX).unwrap();
+                assert_eq!(actual.value(), expected);
+            }
+            control.with_io(|tx, source, _, ctx| {
+                assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 1);
+                let queued = read_indexed_action_front(tx, source, ctx, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(*queued, later);
+                let jobs = frame
+                    .pending_builds
+                    .project(&frame.base.state, ctx)
+                    .unwrap();
+                assert_eq!(jobs.started.len(), 1);
+                assert!(jobs.settled.is_empty());
+                assert_eq!(
+                    &*jobs.started[&action_id],
+                    &hot.state.pending_factory_builds[&action_id]
+                );
+                let wear = frame.factories.read(WEAR, ctx).unwrap().unwrap();
+                assert_eq!(
+                    wear.durability_ppm(),
+                    hot.state.factories[WEAR].durability_ppm
+                );
+                let power = frame
+                    .agents
+                    .resources(BUILDER, ctx)
+                    .unwrap()
+                    .unwrap()
+                    .get(ResourceKind::Electricity);
+                assert_eq!(power, 32);
+                let hot_power = hot.agent_resource_balance(BUILDER, ResourceKind::Electricity);
+                assert_eq!(hot_power.unwrap(), power);
+                for stack in &cost {
+                    let balance = frame
+                        .materials
+                        .raw_balance(&ledger, &stack.kind, ctx)
+                        .unwrap();
+                    assert_eq!(balance, 1);
+                    assert_eq!(hot.ledger_material_balance(&ledger, &stack.kind), balance);
+                }
+            });
+        },
+    );
+}
+
+fn assert_aborted<C: FnMut() -> bool>(
+    control: &IndexedCommandControl<'_, '_, '_, Pages, Pages, C>,
+) {
+    control.with_io(|tx, _, _, ctx| {
+        let status = tx.is_staged_branch_v1();
+        assert!(matches!(status, Err(ExecutionError::Aborted)));
+        assert!(ctx.is_poisoned());
+    });
+}
+
+#[test]
+fn native_build_fifo_rejects_an_earlier_unsupported_original() {
+    let (mut world, build) = funded_build();
+    world.submit_action(Action::QueryObservation {
+        agent_id: BUILDER.into(),
+    });
+    world.submit_action(build);
+    assert_unsupported(world, "native BuildFactory FIFO front");
+}
+
+#[test]
+fn native_build_fifo_rejects_real_safe_alternative_binding() {
+    let (mut world, private) = fixture();
+    let record = world
+        .apply_authenticated_safe_alternative(&proposal(&private, "guard-native-build"))
+        .unwrap();
+    let candidate = &record["candidates"][0];
+    let confirmation = signed(
+        &private,
+        Alt::Confirm {
+            request_id: record["request_id"].as_str().unwrap().into(),
+            generation: 1,
+            candidate_id: candidate["candidate_id"].as_str().unwrap().into(),
+            candidate_digest: candidate["candidate_digest"].as_str().unwrap().into(),
+            confirmation_id: "native-build-confirm".into(),
+            valid_until_tick: 15,
+        },
+    );
+    let record = world
+        .apply_authenticated_safe_alternative(&confirmation)
+        .unwrap();
+    let accepted = world
+        .apply_authenticated_safe_alternative(&execute(&private, &record))
+        .unwrap();
+    let actual = world.pending_actions.front().unwrap();
+    let protected_id = accepted["authorization"]["action_id"].as_u64();
+    assert_eq!(protected_id, Some(actual.id));
+    assert!(world.safe_alternative_action_guard(actual).is_ok());
+    assert_unsupported(world, "native BuildFactory SafeAlternative");
+}
+
+#[test]
+fn native_build_fifo_rejects_a_matching_active_rule() {
+    let (mut world, build) = funded_build();
+    let manifest = ModuleManifest {
+        module_id: "build-rule".into(),
+        name: "Build Rule".into(),
+        version: "v1".into(),
+        kind: ModuleKind::Reducer,
+        role: ModuleRole::Rule,
+        wasm_hash: "rule-no-worker".into(),
+        interface_version: "wasm-1".into(),
+        exports: vec!["run".into()],
+        subscriptions: vec![ModuleSubscription {
+            event_kinds: Vec::new(),
+            action_kinds: vec!["action.economy.build_factory".into()],
+            stage: Some(ModuleSubscriptionStage::PreAction),
+            filters: None,
+        }],
+        required_caps: Vec::new(),
+        abi_contract: Default::default(),
+        artifact_identity: None,
+        limits: ModuleLimits::default(),
+    };
+    world
+        .module_registry
+        .active
+        .insert(manifest.module_id.clone(), manifest.version.clone());
+    world.module_registry.records.insert(
+        ModuleRegistry::record_key(&manifest.module_id, &manifest.version),
+        ModuleRecord {
+            manifest,
+            registered_at: 0,
+            registered_by: "root".into(),
+            audit_event_id: None,
+        },
+    );
+    world.submit_action(build);
+    assert_unsupported(world, "native BuildFactory module/rule profile");
+}
+
+fn assert_unsupported(world: World, expected: &'static str) {
+    with_phase(
+        world,
+        || false,
+        |phase, worker| {
+            let control = phase.frame.control;
+            assert!(matches!(phase.advance_native_build(worker, MAX),
+            Err(NativeBuildFifoFailure::Control(PagedActionError::Unsupported(actual))) if actual == expected));
+            assert_aborted(control);
+        },
+    );
+}
+
+#[test]
+fn native_build_fifo_short_original_and_cancel_leave_no_continuation() {
+    for cancel in [false, true] {
+        let halted = Cell::new(false);
+        let (mut world, build) = funded_build();
+        world.submit_action(build);
+        with_phase(
+            world,
+            || halted.get(),
+            |phase, worker| {
+                let control = phase.frame.control;
+                halted.set(cancel);
+                let failure = phase.advance_native_build(worker, if cancel { MAX } else { 1 });
+                use NativeBuildFifoFailure::Control;
+                use PagedActionError::Page;
+                assert!(match failure {
+                    Err(Control(Page(ControlPageError::Value(ValueTreeError::Cancelled)))) =>
+                        cancel,
+                    Err(Control(Page(ControlPageError::Invalid("action raw output limit")))) =>
+                        !cancel,
+                    _ => false,
+                });
+                assert_aborted(control);
+            },
+        );
+    }
+}
+
+#[test]
+fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
+    use NativeBuildFifoFailure::Control;
+    use PagedActionError::Execution;
+    use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
+        FormalBoundedContextV1, FormalBoundedWorkV1,
+    };
+    for branch in [false, true] {
+        with_phase(
+            World::new(),
+            || false,
+            |phase, worker| {
+                let io = phase.frame.control;
+                let _child = io
+                    .with_control(|tx, source, sink, ctx| {
+                        if branch {
+                            let work = FormalBoundedWorkV1::new(100_000, 16 << 20).unwrap();
+                            let mut stop = || false;
+                            let mut common =
+                                FormalBoundedContextV1::new(ctx.memory_budget(), &work, &mut stop);
+                            let child = tx
+                                .begin_staged_branch_v1(
+                                    &mut common,
+                                    &tx.guard(),
+                                    &tx.parent_fence(),
+                                )
+                                .unwrap();
+                            Ok(Some(child))
+                        } else {
+                            let same = read_action_owner_metadata(tx, source, ctx)?;
+                            write_action_owner_metadata(tx, source, sink, ctx, same)?;
+                            Ok(None)
+                        }
+                    })
+                    .unwrap();
+                assert!(matches!(
+                    phase.advance_native_build(worker, MAX),
+                    Err(Control(Execution(ExecutionError::StaleGuard)))
+                ));
+                assert_aborted(io);
+            },
+        );
+    }
+}

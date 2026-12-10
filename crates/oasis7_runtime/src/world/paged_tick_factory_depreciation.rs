@@ -12,6 +12,7 @@ use crate::world::capability_authorization_command_stage::{
 use crate::world::economy::factory_depreciation::{self, FactoryDepreciationMeter};
 use crate::world::industrial_control::{IndustrialIdentityMeter, IndustrialIdentityWorkMeter};
 use crate::world::paged_actions::PagedActionError;
+use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
@@ -875,16 +876,18 @@ pub(super) enum FactoryDepreciationRoute<'a, 'worker> {
 /// constructor cannot take a caller-supplied Frame or phase flag. No FIFO
 /// entry is removed by constructing it, including when there is no wear.
 // dark: #8600
-pub(super) struct TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C>(
-    TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
-);
+pub(super) struct TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
+    frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+    with_modules: bool,
+    guard: PreparedGuard,
+}
 
 impl<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C>
     TickBeforeFifo<'frame, 'io, 'parent, 'ctx, R, W, C>
 {
     // The future ordinary FIFO consumes this once; the Frame is never cloned.
     pub(super) fn into_tick(self) -> TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C> {
-        self.0
+        self.frame
     }
 }
 
@@ -931,6 +934,7 @@ where
         let batch = frame.prepare_factory_depreciation_batch(maximum)?;
         batch.consume_all(|body| frame.publish_depreciation(body, maximum))?;
 
+        let with_modules = matches!(&route, FactoryDepreciationRoute::WithModules(_));
         if let FactoryDepreciationRoute::WithModules(worker) = route {
             // The Frame was just created; its journal had no private entries.
             // Freeze the end now so subscriber output cannot become another
@@ -963,7 +967,12 @@ where
         // The existing continuing context polls on both sides. An empty
         // prologue goes through the same last check, not an inferred phase.
         frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
-        Ok(TickBeforeFifo(frame))
+        let guard = control.with_io(|tx, _, _, _| tx.guard());
+        Ok(TickBeforeFifo {
+            frame,
+            with_modules,
+            guard,
+        })
     }
 
     fn publish_depreciation(
@@ -1055,6 +1064,9 @@ where
         Ok(changed)
     }
 }
+
+#[path = "paged_tick_native_build_fifo.rs"]
+mod native_build_fifo;
 
 #[cfg(test)]
 #[path = "paged_tick_factory_depreciation_tests.rs"]
