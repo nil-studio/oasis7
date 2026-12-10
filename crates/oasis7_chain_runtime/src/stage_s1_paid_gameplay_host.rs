@@ -2,17 +2,17 @@
 use super::{
     AssetAdmissionError, HostAdmissionError, IntentPath, StageS1IntentOwner,
     paid_gameplay_root::{GameplayCommitment, encode_roots, project_gameplay},
-    preparation::{DurableIntentPrefix, PersistIntentPrefixError, PrepareIntentError},
+    preparation::{DurableIntentPrefix, PrepareIntentError, persist_error},
     recovery::{IntentRecoveryGenesis, RecoveredIntentLedger},
 };
 use crate::stage_s1_snapshot_source::RetainedPageSource;
 use oasis7_cas::verified_retention::VerifiedAssetScope;
-use oasis7_client_api::orthogonal_response::IntentReceipt;
+use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt};
 use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::incremental_execution::RootSetV1;
 use oasis7_proto::{
     memory_budget::{MemoryClass, ReservedValue},
-    orthogonal_intent::{BlobRefList, IntentEnvelope, MAX_INTENT_BYTES},
+    orthogonal_intent::{BlobRefList, IntentEnvelope, MAX_INTENT_BYTES, SessionDelegationCert},
 };
 use oasis7_runtime::{
     World,
@@ -141,15 +141,23 @@ impl<'lock> PaidGameplayHost<'lock> {
             ctx,
             |original, ctx| {
                 let current = world.take().ok_or_else(|| io::Error::other("missing replay candidate"))?;
-                let after = current.replay_stage_s1_paid_gameplay(original).map_err(io::Error::other)?;
                 let metadata = original.metadata();
                 let [operation] = metadata.operations else {
                     return Err(io::Error::new(io::ErrorKind::InvalidData, "paid gameplay operation count"));
                 };
-                let StageS1OriginalReceipt::Intent(receipt) = &operation.receipt else {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "paid gameplay receipt kind"));
+                let (after, receipts_root) = match &operation.receipt {
+                    StageS1OriginalReceipt::Register(receipt) => (
+                        current.replay_stage_s1_paid_session_registration(original).map_err(io::Error::other)?,
+                        ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
+                    ),
+                    StageS1OriginalReceipt::Intent(receipt) => (
+                        current.replay_stage_s1_paid_gameplay(original).map_err(io::Error::other)?,
+                        ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
+                    ),
+                    StageS1OriginalReceipt::Revoke(_) => {
+                        return Err(io::Error::new(io::ErrorKind::InvalidData, "paid gameplay receipt kind"));
+                    }
                 };
-                let receipts_root = ctx.canonical_sha256(receipt).map_err(io::Error::other)?;
                 let commitment = pages.project(&after, metadata.tick, ctx)
                     .map_err(|error| io::Error::other(format!("{error:?}")))?;
                 let encoded = encode_roots(&commitment.roots, ctx).map_err(io::Error::other)?;
@@ -171,6 +179,81 @@ impl<'lock> PaidGameplayHost<'lock> {
         let digest = ctx.root_digest(&roots).map_err(persistence)?;
         let owner = recovered.into_replayed_owner(digest)?;
         Ok(Self { fence, owner, world, roots, pages })
+    }
+
+    pub(super) fn register_session<C: FnMut() -> bool>(
+        &mut self,
+        certificate: &[u8],
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), HostAdmissionError> {
+        let fence = WalFence::Local(self.fence);
+        let parent = self.owner.qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+        let tip = *parent.append.tip();
+        let tick = tip.tick().checked_add(1)
+            .ok_or(HostAdmissionError::Invalid("paid gameplay session height"))?;
+        ctx.charge_work(12, 4 * certificate.len() as u64).map_err(persistence)?;
+        let _fee = ctx.memory_budget().reserve(
+            size_of::<StageS1OriginalOperation>() + certificate.len(), MemoryClass::Ordinary,
+        ).map_err(persistence)?;
+        let decoded = SessionDelegationCert::decode(certificate)
+            .map_err(|_| HostAdmissionError::Invalid("paid gameplay session certificate"))?;
+        if decoded.world_id != tip.world() {
+            return Err(HostAdmissionError::Unauthorized("paid gameplay session World"));
+        }
+        let pending = self.world.take().ok_or(HostAdmissionError::RecoveryRequired)?
+            .prepare_stage_s1_paid_session_registration(certificate, tick)
+            .map_err(HostAdmissionError::Execution)?;
+        let [event] = pending.events() else {
+            return Err(HostAdmissionError::Invalid("paid gameplay session event count"));
+        };
+        let hash = ctx.canonical_sha256(event).map_err(persistence)?;
+        let mut receipt_hash = [0; 32];
+        hex::decode_to_slice(hash.as_bytes(), &mut receipt_hash).map_err(persistence)?;
+        let receipt = AuthorityOperation {
+            actor_pubkey: decoded.actor_id,
+            session_epoch: decoded.session_epoch,
+            commit_tick: tick.into(),
+            receipt_hash,
+            repeated: false,
+        };
+        let receipts_root = ctx.canonical_sha256(&receipt).map_err(persistence)?;
+        let operation = StageS1OriginalOperation {
+            kind: StageS1OriginalKind::Register,
+            original: certificate.to_vec(),
+            actor: decoded.actor_id,
+            epoch: decoded.session_epoch,
+            sequence: 0,
+            receipt: StageS1OriginalReceipt::Register(receipt),
+            digest: *blake3::hash(certificate).as_bytes(),
+            ordinal: 0,
+            event_start: 0,
+            event_end: 1,
+            spend: 0,
+        };
+        let after = self.pages.project(pending.world(), tick, ctx)?;
+        let before_bytes = encode_roots(&self.roots, ctx).map_err(persistence)?;
+        let after_bytes = encode_roots(&after.roots, ctx).map_err(persistence)?;
+        let write = StageS1OriginalWrite {
+            identity: StageS1OriginalExpectation {
+                tick, leader_epoch: tip.committed_epoch().max(1), parent_ledger: tip.ledger(),
+            },
+            deterministic_time_ms: after.roots.simulation_tick.saturating_mul(1000),
+            parent_roots: &before_bytes,
+            next_roots: &after_bytes,
+            state_root: &after.state,
+            authorization_root: &after.authorization,
+            receipts_root: &receipts_root,
+            operations: std::slice::from_ref(&operation),
+            events: pending.events(),
+            tail: 1..1,
+            consumed: &BlobRefList::default(),
+        };
+        let committed = parent.persist_registration(&write, limits, fence, ctx)?;
+        self.world = Some(pending.install());
+        self.roots = after.roots;
+        committed.install_watermarks();
+        Ok(())
     }
 
     /// Produce the exact receipt only after the original has been synced and
@@ -275,11 +358,7 @@ impl<'lock> PaidGameplayHost<'lock> {
         let (committed, receipt) = asset.prepare_original(&write, limits, ctx)
             .map_err(|error: PrepareIntentError| persistence(format!("{error:?}")))?
             .persist(WalFence::Local(self.fence), ctx)
-            .map_err(|error| match error {
-                PersistIntentPrefixError::WriterRecoveryRequired(_)
-                | PersistIntentPrefixError::RetentionRecoveryRequired(_) => HostAdmissionError::RecoveryRequired,
-                _ => persistence(format!("{error:?}")),
-            })?;
+            .map_err(persist_error)?;
         Ok(SubmittedGameplay::Durable(DurableGameplay {
             pending, committed, receipt, live_world: &mut self.world,
             live_roots: &mut self.roots, next_roots: after.roots,
