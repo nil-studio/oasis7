@@ -756,7 +756,8 @@ mod tests {
                 let length = record_wire_len(wire).unwrap().unwrap();
                 let (record, next) = wire.split_at(length);
                 wire = next;
-                let mut paid = vec![0; scratch.prefix_len()];
+                let mut paid = Vec::new();
+                paid.resize(scratch.prefix_len(), 0);
                 paid.extend_from_slice(record);
                 if corrupt && was_fragmented {
                     *paid.last_mut().unwrap() ^= 1;
