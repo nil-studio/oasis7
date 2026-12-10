@@ -43,7 +43,6 @@
     "src/crypto/hpke.rs": "b65ace9c09cc0f83888c000b369376d8b8ca8a49e016d1aa0a9691c7921fdfbc",
     "src/crypto/mod.rs": "46cb1c195e52824c98ea11129c93cbab03d06fb0c3a6daed81a3bab6f9f79e12",
     "src/crypto/ring/hmac.rs": "7df8a4c33176c4e53306c23285ed965c9e35e0aebcc6fd03f1cd68759122ae94",
-    "src/crypto/ring/kx.rs": "d385431f42e76b7aa8bd0749ea256da268239d762114b40a37bee8306b07229d",
     "src/crypto/ring/quic.rs": "5f6df314c0d7a3988a2cfb4e98a910bf5926b11a4771a4a420a2205274ab8967",
     "src/crypto/ring/ticketer.rs": "2ec1193097d3032fc31dda08277cfb0fcb8defc6667af09d4ff1bd16be95eba4",
     "src/crypto/ring/tls12.rs": "a3a65ebd7cf6fe7157dd19500d35ac7a948970fc64f94909ec4cc22e889e3a44",
