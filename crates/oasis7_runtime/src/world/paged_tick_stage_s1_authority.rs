@@ -1,8 +1,14 @@
 //! Actual signed Stage S1 authority originals in the provisional Runtime journal.
 use super::{ControlPageContext, PagedActionError, TickFrame};
+use crate::stage_s1::{
+    anchored_writer::QualifiedIntentAppend,
+    host_contract::VerifiedIntent,
+    intent_wire::{SignedIntentWireError, verify_current_intent},
+};
 use crate::world::industrial_control::{IndustrialIdentityMeter, IndustrialIdentityWorkMeter};
 use crate::world::paged_actions::effects::paid_world_error;
 use crate::world::paged_actions::stage_s1_session_owner::PreparedStageS1SessionWrite;
+use crate::world::session_delegation::session_authority_view;
 use crate::{CapabilityAuthorizationEvent, World, WorldError, WorldEvent, WorldEventBody};
 use oasis7_client_api::orthogonal_response::AuthorityOperation;
 use oasis7_formal_protocol::{
@@ -163,7 +169,7 @@ impl PreparedSessionPrefix<'_> {
     }
 }
 
-impl<'frame, R, W, C> TickFrame<'frame, '_, '_, '_, R, W, C>
+impl<'frame, 'ctx, R, W, C> TickFrame<'frame, '_, '_, 'ctx, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
     W: ValueNodeWriter,
@@ -323,6 +329,66 @@ where
         actor: [u8; 32],
         use_authority: impl FnOnce(Option<SessionAuthorityView<'_>>) -> Result<T, PagedActionError>,
     ) -> Result<T, PagedActionError> {
+        self.with_paid_session_for_tick(commit_tick, actor, |_, latest, _| use_authority(latest))
+    }
+
+    /// Recheck the exact signed input against this Frame and the held writer's
+    /// next commit position, not an earlier observation or a caller's tick.
+    /// The result conveys no current-owner provenance, gameplay/sequence
+    /// admission, quota debit, or right to acknowledge or install anything.
+    // dark: #8600
+    pub(super) fn recheck_stage_s1_intent_session(
+        &self,
+        writer: &QualifiedIntentAppend<'_>,
+        intent: &VerifiedIntent<'_>,
+    ) -> Result<(), PagedActionError> {
+        let tip = writer.tip();
+        let Some(commit_tick) = tip.tick().checked_add(1) else {
+            return self
+                .contribute(|_| Err(PagedActionError::Invalid("Stage S1 intent tick exhausted")));
+        };
+        self.with_paid_session_for_tick(commit_tick, intent.actor_pubkey, |wire, latest, ctx| {
+            let world_id = &self.base.chain_resource_manifest.world_id;
+            let root_world_id = &self.stage_s1_parent_roots.world_id;
+            ctx.charge_work(
+                3,
+                (2 * wire.len() + world_id.len() + root_world_id.len()) as u64,
+            )?;
+            if wire != tip.world() || root_world_id != world_id {
+                return Err(PagedActionError::Invalid("Stage S1 intent writer world"));
+            }
+            let Some(latest) = latest else {
+                return Err(denied(ctx, "unregistered session")?);
+            };
+            ctx.charge_work(12, 8 * latest.certificate_bytes.len() as u64 + 96)?;
+            let authority =
+                match session_authority_view(latest, wire, intent.actor_pubkey, commit_tick) {
+                    Ok(view) => view,
+                    Err(reason) => return Err(denied(ctx, reason)?),
+                };
+            match verify_current_intent(wire, intent, authority, ctx) {
+                Ok(_) => Ok(()),
+                Err(SignedIntentWireError::Invalid) => {
+                    Err(PagedActionError::Invalid("signed intent wire binding"))
+                }
+                Err(SignedIntentWireError::Unauthorized) => {
+                    Err(denied(ctx, "current session signature/authority")?)
+                }
+                Err(SignedIntentWireError::Control(error)) => Err(error.into()),
+            }
+        })
+    }
+
+    fn with_paid_session_for_tick<T>(
+        &self,
+        commit_tick: u64,
+        actor: [u8; 32],
+        use_authority: impl FnOnce(
+            [u8; 16],
+            Option<SessionAuthorityView<'_>>,
+            &mut ControlPageContext<'ctx, C>,
+        ) -> Result<T, PagedActionError>,
+    ) -> Result<T, PagedActionError> {
         self.contribute(|ctx| {
             let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
             let (steps, _fee) = step_refs(steps, ctx)?;
@@ -335,7 +401,7 @@ where
                 },
                 actor,
             )?;
-            use_authority(latest)
+            use_authority(wire, latest, ctx)
         })
     }
 }
