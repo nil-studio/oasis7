@@ -1001,17 +1001,27 @@ impl<Data> ConnectionCore<Data> {
         buffer: &'b mut [u8],
         buffer_progress: &mut BufferProgress,
     ) -> Result<Option<InboundPlainMessage<'b>>, Error> {
-        if self.common_state.has_streamed_start_owner() {
+        if self.common_state.has_native_read_owner() {
             if let Err(error) = &self.state {
                 return Err(error.clone());
             }
         }
         // before processing any more of `buffer`, return any extant messages from `hs_deframer`
-        if self.hs_deframer.has_message_ready() {
+        let result = if self.hs_deframer.has_message_ready() {
             Ok(self.take_handshake_message(buffer, buffer_progress))
         } else {
             self.process_more_input(state, buffer, buffer_progress)
+        };
+        if self.common_state.has_native_read_owner() {
+            if let Err(error) = &result {
+                // Fragment offsets, including any accepted before the error,
+                // belong to this caller's buffer and must not survive it.
+                self.hs_deframer.discard_finished_input();
+                self.state = Err(error.clone());
+                self.common_state.discard_native_handshake_state_credit();
+            }
         }
+        result
     }
 
     fn take_handshake_message<'b>(
@@ -1060,8 +1070,6 @@ impl<Data> ConnectionCore<Data> {
                 if message.typ == ContentType::Handshake
                     && self.state.as_ref().is_ok_and(|state| state.requires_streamed_client_hello())
                 {
-                    self.state = Err(Error::EncryptError);
-                    self.common_state.discard_native_handshake_state_credit();
                     return Err(Error::EncryptError);
                 }
 

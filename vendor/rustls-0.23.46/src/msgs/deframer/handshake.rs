@@ -172,7 +172,6 @@ impl HandshakeDeframer {
         Ok(size)
     }
 
-    #[cfg(all(feature = "ring", feature = "std"))]
     pub(crate) fn discard_finished_input(&mut self) {
         self.spans.clear();
         self.outer_discard = 0;

@@ -992,6 +992,29 @@ mod tests {
             ::core::assert_eq!(*ordinary.used.lock().unwrap(), [0; 7]);
         }
 
+        let fractured = backing(capacity);
+        let mut server = profile.start_funded(fractured.clone()).unwrap();
+        let mut client = ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
+        let hello = prepare_streamed_client_hello(&mut server, &mut client);
+        send_flight_with_backing(hello, &mut client, None).unwrap();
+        let mut finished = Vec::new();
+        client.write_tls(&mut finished).unwrap();
+        *finished.last_mut().unwrap() ^= 1;
+        let first_error = server.native().process_tls_records_borrowed(&mut finished);
+        ::core::assert_eq!(first_error.state.err(), Some(Error::DecryptError));
+        let alert = server.native().process_tls_records_borrowed(&mut finished);
+        ::core::assert_eq!(alert.discard, 0);
+        let Ok(ConnectionState::EncodeTlsData(mut alert)) = alert.state else {
+            panic!("expected queued fatal alert");
+        };
+        let mut output = [0; 64];
+        ::core::assert!(alert.encode(&mut output).unwrap() > 0);
+        let repeated = server.native().process_tls_records_borrowed(&mut finished);
+        ::core::assert_eq!(repeated.discard, 0);
+        ::core::assert_eq!(repeated.state.err(), Some(Error::DecryptError));
+        drop(server);
+        ::core::assert_eq!(*fractured.used.lock().unwrap(), [0; 7]);
+
         let native = backing(capacity);
         let foreign = backing(capacity);
         let mut server = profile.start_funded(native.clone()).unwrap();

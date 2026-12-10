@@ -1123,7 +1123,9 @@ mod ring_stream {
                 // Close native processing before that backing disappears.
                 let core = &mut self.connection.native.inner.core;
                 core.hs_deframer.discard_finished_input();
-                core.state = Err(Error::HandshakeNotComplete);
+                if core.state.is_ok() {
+                    core.state = Err(Error::HandshakeNotComplete);
+                }
                 core.common_state.discard_native_handshake_state_credit();
             }
         }
