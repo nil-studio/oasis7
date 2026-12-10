@@ -497,11 +497,11 @@ fn recovery_rebuilds_the_paid_original_watermark_and_native_endpoint() {
 
         let lock = LocalFlockSequencer::acquire(&directory.0).unwrap();
         let recovered = recover_original_ledger(&directory, &lock, &memory, [0; 32], 3).unwrap();
-        let (owner, actual_ledger, actual_roots) = recovered.observed();
+        let (owner, actual_ledger) = recovered.observed();
         assert_eq!(actual_ledger, ledger);
         let mut expected_roots = RootSetV1::empty("fixture-world".into(), [7; 32]).unwrap();
         expected_roots.simulation_tick = last_sequence;
-        assert_eq!(actual_roots, expected_roots.digest().unwrap());
+        assert_eq!(recovered.observed_roots(), expected_roots.digest().unwrap());
         assert_eq!(owner.writer.last_tick(), last_sequence);
         assert_eq!(owner.watermark_tick, last_sequence);
         assert!(owner.watermarks.uses_paid_budget(&memory));
@@ -569,7 +569,12 @@ fn recovery_refuses_a_late_root_fork_even_when_the_original_ledger_links() {
     drop(owner);
     let path = directory.0.join("wal/wal_00000000000000000001.seg");
     let before = std::fs::read(&path).unwrap();
-    assert!(recover_original_ledger(&directory, &lock, &memory, [0; 32], 3).is_err());
+    assert!(matches!(
+        recover_original_ledger(&directory, &lock, &memory, [0; 32], 3),
+        Err(HostAdmissionError::Persistence(ref error))
+            if error.kind() == std::io::ErrorKind::InvalidData
+                && error.to_string() == "Stage S1 original RootSet continuity"
+    ));
     assert_eq!(std::fs::read(path).unwrap(), before);
     assert_eq!(memory.used(), 0);
 }

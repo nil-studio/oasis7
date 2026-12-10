@@ -37,8 +37,12 @@ pub(super) struct IntentRecoveryGenesis<'a> {
 
 #[cfg(test)]
 impl RecoveredIntentLedger {
-    pub(super) fn observed(&self) -> (&StageS1IntentOwner, [u8; 32], [u8; 32]) {
-        (&self.owner, self.final_ledger, self.final_roots)
+    pub(super) fn observed(&self) -> (&StageS1IntentOwner, [u8; 32]) {
+        (&self.owner, self.final_ledger)
+    }
+
+    pub(super) fn observed_roots(&self) -> [u8; 32] {
+        self.final_roots
     }
 }
 
