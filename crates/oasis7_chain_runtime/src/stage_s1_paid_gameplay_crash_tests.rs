@@ -218,7 +218,21 @@ fn run_child(dir: &Path, commit: bool) {
         writes_remaining: 1000,
         write_bytes_remaining: 16 << 20,
     };
-    let pages = GameplayPages::new(Arc::new(store), allowance(), allowance()).unwrap();
+    // Each child projects genesis, registration and the paid action. One
+    // projection emits 256 sparse branches, a leaf and two value pages.
+    // Publishing a full 256-page batch alone verifies two packs (frames
+    // and recipes), each with a header, payload/index reads and an EOF
+    // probe: 2 * (2 * 256 + 2) reads, before the final small batch.
+    // Reopen validates the retained recipe and frame of each existing page.
+    // Budget the bounded pack lookups as well as new pack publication.
+    const PROJECTIONS: u64 = COMMIT + 1;
+    const PAGES_PER_PROJECTION: u64 = 256 + 1 + 2;
+    let publication_io = PageIoBudget {
+        reads_remaining: PROJECTIONS * (24 * PAGES_PER_PROJECTION + 32),
+        writes_remaining: PROJECTIONS * (3 * PAGES_PER_PROJECTION + 32),
+        ..allowance()
+    };
+    let pages = GameplayPages::new(Arc::new(store), allowance(), publication_io).unwrap();
     // The fence initializes only in an empty coordination root. Fixture
     // snapshots, pages and process markers stay outside that root.
     let writer_directory = dir.join(WRITER_DIRECTORY);
