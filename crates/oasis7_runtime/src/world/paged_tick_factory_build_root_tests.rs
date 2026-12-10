@@ -622,6 +622,7 @@ fn paid_factory_due_census_keeps_a_same_tick_selected_start_pending() {
     source.pending_actions[0].id = 9;
     source.next_action_id = 10;
     let treasury = source.state.resources.clone();
+    let retained = source.journal.events.len();
     let mut hot = source.clone();
     with_frame(
         source,
@@ -685,7 +686,7 @@ fn paid_factory_due_census_keeps_a_same_tick_selected_start_pending() {
                     .unwrap()
                     .indexed_lifecycle_fields_for_test()
                     .2,
-                hot.journal.events.as_slice()
+                &hot.journal.events[retained..]
             );
             assert_eq!(
                 &*frame.prefix_state_root(MAXIMUM).unwrap(),
