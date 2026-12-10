@@ -13,6 +13,11 @@ pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest
 #[allow(dead_code)]
 #[path = "paged_stage_s1_session_owner.rs"]
 mod stage_s1_session_owner;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "paged_stage_s1_authority_loan.rs"]
+mod stage_s1_authority_loan;
+#[cfg(not(target_arch = "wasm32"))]
+pub use stage_s1_authority_loan::StageS1SessionAuthorityLoan;
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
