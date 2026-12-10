@@ -1,7 +1,7 @@
 //! Actual consuming-owner replay, using an original Hot-produced Journal.
 use super::*;
 use crate::world::paged_actions::tests::{
-    Pages, bootstrap, limits as tx_limits, pages, parent, quota, work,
+    Pages, bootstrap, bootstrap_with_roots, limits as tx_limits, pages, parent, quota, work,
 };
 fn replay_limits() -> PagedReplayLimits {
     PagedReplayLimits {
@@ -31,7 +31,10 @@ fn fixture() -> World {
     world
 }
 fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
-    let value = bootstrap(world, p);
+    bootstrap_replay_effects(bootstrap(world, p), p)
+}
+
+fn bootstrap_replay_effects(value: PagedActionWorld<Pages>, p: &Pages) -> PagedActionWorld<Pages> {
     let mut quota = quota();
     let mut ctx =
         ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, || false).unwrap();
@@ -793,5 +796,216 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
         assert_eq!(restored.roots(), expected.roots());
         assert_eq!(restored.state().world.journal, hot.journal);
         assert_eq!(restored.state().world.next_intent_id, hot.next_intent_id);
+    }
+}
+
+#[test]
+fn signed_stage_s1_replay_qualifies_only_the_actual_authorization_root() {
+    use crate::world::{session_delegation_tests, step_staged_clock::TickClockDelta};
+    use ed25519_dalek::SigningKey;
+    use oasis7_client_api::orthogonal_response::AuthorityOperation;
+    use oasis7_proto::orthogonal_intent::{BlobRefList, SessionRevocation};
+    use oasis7_world_state::control_page_cbor::{
+        StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
+        StageS1OriginalOperation, StageS1OriginalReceipt, StageS1OriginalWrite,
+    };
+
+    const COMMIT: u64 = 7;
+    const MAXIMUM: usize = 2 << 20;
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let baseline = session_delegation_tests::registered_world();
+    let world_id = &baseline.chain_resource_manifest.world_id;
+    let mut matching = RootSetV1::empty(world_id.clone(), [9; 32]).unwrap();
+    matching.simulation_tick = baseline.state.time;
+    let certificate = session_delegation_tests::certificate(&baseline, 72);
+    let register = certificate.encode();
+    let mut revocation = SessionRevocation {
+        world_id: certificate.world_id,
+        actor_id: certificate.actor_id,
+        revoked_epoch: 0,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    revocation.sign(&SigningKey::from_bytes(&[72; 32])).unwrap();
+    let revoke = revocation.encode().to_vec();
+    let start = baseline.journal.events.len();
+    let mut hot = baseline.clone();
+    hot.state.time = TickClockDelta::ordinary_after(baseline.state.time).time();
+    hot.append_capability_authorization_event_batch(vec![
+        AuthEvent::SessionDelegationRegistered {
+            certificate_bytes: register.clone(),
+            host_tick: COMMIT,
+        },
+        AuthEvent::SessionDelegationRevoked {
+            revocation_bytes: revoke.clone(),
+            host_tick: COMMIT,
+        },
+    ])
+    .unwrap();
+    let events = &hot.journal.events[start..];
+    let expected = install_original(
+        bootstrap_replay_effects(
+            bootstrap_with_roots(baseline.clone(), &pages, &matching),
+            &pages,
+        ),
+        &pages,
+        &hot.journal,
+    );
+    let authorization = &expected.state().world.capability_authorization_root;
+    assert_eq!(authorization, &hot.capability_authorization_root);
+    let identity = StageS1OriginalExpectation {
+        tick: COMMIT,
+        leader_epoch: 1,
+        parent_ledger: [9; 32],
+    };
+    let limits = StageS1OriginalLimits {
+        payload_bytes: MAXIMUM,
+        metadata_bytes: MAXIMUM,
+        event_bytes: MAXIMUM,
+    };
+
+    #[derive(PartialEq, Eq)]
+    enum OriginalCase {
+        ForeignWorld,
+        WrongAuthorization,
+        Valid,
+    }
+    for case in [
+        OriginalCase::ForeignWorld,
+        OriginalCase::WrongAuthorization,
+        OriginalCase::Valid,
+    ] {
+        let mut roots = matching.clone();
+        let mut after_roots = expected.roots().clone();
+        if case == OriginalCase::ForeignWorld {
+            roots.world_id = "foreign-root-world".into();
+            after_roots.world_id = roots.world_id.clone();
+        }
+        let after = after_roots.canonical_bytes().unwrap();
+        let cold = bootstrap_replay_effects(
+            bootstrap_with_roots(baseline.clone(), &pages, &roots),
+            &pages,
+        );
+        let before = cold.roots().canonical_bytes().unwrap();
+        let source = parent(cold.roots().clone());
+        let fence = source.fence().unwrap();
+        let mut tx =
+            ExecutionTransaction::begin(source, [8; 32], &pages, &memory, tx_limits()).unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let operations = [&register, &revoke]
+            .into_iter()
+            .enumerate()
+            .map(|(ordinal, original)| {
+                let event = &events[ordinal];
+                let event_digest = ctx.canonical_sha256(event).unwrap();
+                let mut receipt_hash = [0; 32];
+                hex::decode_to_slice(event_digest.as_bytes(), &mut receipt_hash).unwrap();
+                let receipt = AuthorityOperation {
+                    actor_pubkey: certificate.actor_id,
+                    session_epoch: ordinal as u32,
+                    commit_tick: COMMIT.into(),
+                    receipt_hash,
+                    repeated: false,
+                };
+                let (kind, receipt) = if ordinal == 0 {
+                    (
+                        StageS1OriginalKind::Register,
+                        StageS1OriginalReceipt::Register(receipt),
+                    )
+                } else {
+                    (
+                        StageS1OriginalKind::Revoke,
+                        StageS1OriginalReceipt::Revoke(receipt),
+                    )
+                };
+                StageS1OriginalOperation {
+                    kind,
+                    receipt,
+                    original: original.clone(),
+                    actor: certificate.actor_id,
+                    epoch: 0,
+                    sequence: ordinal as u64,
+                    digest: *blake3::hash(original).as_bytes(),
+                    ordinal: ordinal as u32,
+                    event_start: ordinal,
+                    event_end: ordinal + 1,
+                    spend: 0,
+                }
+            })
+            .collect::<Vec<_>>();
+        let image = ctx
+            .encode_stage_s1_original_record(
+                &StageS1OriginalWrite {
+                    identity,
+                    deterministic_time_ms: 7_000,
+                    parent_roots: &before,
+                    next_roots: &after,
+                    state_root: "state-root",
+                    authorization_root: if case == OriginalCase::WrongAuthorization {
+                        "wrong-authorization-root"
+                    } else {
+                        authorization
+                    },
+                    receipts_root: "receipts-root",
+                    operations: &operations,
+                    events,
+                    tail: events.len()..events.len(),
+                    consumed: &BlobRefList::default(),
+                },
+                limits,
+            )
+            .unwrap();
+        let original = ctx
+            .decode_stage_s1_original_record(image.payload(), identity, limits)
+            .unwrap();
+        let prepared = cold.prepare_stage_s1_authority_original_replay(
+            &mut tx,
+            &mut pages.clone(),
+            &mut ctx,
+            &original,
+            replay_limits(),
+            MAXIMUM,
+        );
+        let expected_error = match case {
+            OriginalCase::ForeignWorld => Some("Stage S1 authority replay world"),
+            OriginalCase::WrongAuthorization => Some("original replay authorization root"),
+            OriginalCase::Valid => None,
+        };
+        if let Some(expected) = expected_error {
+            assert!(
+                matches!(prepared, Err(PagedActionError::Invalid(reason)) if reason == expected)
+            );
+            assert!(ctx.is_poisoned());
+            continue;
+        }
+        let prepared = prepared.unwrap();
+        let guard = tx.guard();
+        let sealed = tx
+            .seal_with_binding(&guard, &fence, prepared.simulation_tick())
+            .unwrap();
+        let restored = prepared
+            .qualify(
+                sealed.binding(),
+                &sealed.transition().record.after,
+                &mut ctx,
+            )
+            .unwrap()
+            .install();
+        assert_eq!(
+            &restored.state().world.capability_authorization_root,
+            authorization
+        );
+        assert_eq!(
+            restored
+                .state()
+                .world
+                .capability_revocation_state
+                .session_delegations,
+            hot.capability_revocation_state.session_delegations
+        );
+        assert_eq!(restored.state().world.journal, hot.journal);
     }
 }

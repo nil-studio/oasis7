@@ -294,3 +294,149 @@ fn paid_tick_registry_owner_rejects_stale_slots_rebound_roots_and_cancellation()
         );
     }
 }
+
+#[test]
+fn guarded_authority_original_reconstructs_the_same_paid_session_registry() {
+    use crate::world::paged_actions::tests::{bootstrap_with_roots, pages};
+    use crate::world::step_staged_clock::TickClockDelta;
+    use oasis7_formal_protocol::incremental_execution::RootSetV1;
+    use oasis7_proto::orthogonal_intent::BlobRefList;
+    use oasis7_world_state::control_page_cbor::{
+        StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
+        StageS1OriginalOperation, StageS1OriginalReceipt, StageS1OriginalWrite,
+    };
+
+    for wrong_event_time in [false, true] {
+        let world = base();
+        let cert = certificate(&world, 72, 0);
+        let register = cert.encode();
+        let revoke = revoke(&cert);
+        let start = world.journal.events.len();
+        let mut hot = world.clone();
+        hot.state.time = TickClockDelta::ordinary_after(world.state.time).time();
+        hot.append_capability_authorization_event_batch(vec![
+            CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                certificate_bytes: register.clone(),
+                host_tick: COMMIT,
+            },
+            CapabilityAuthorizationEvent::SessionDelegationRevoked {
+                revocation_bytes: revoke.clone(),
+                host_tick: COMMIT,
+            },
+        ])
+        .unwrap();
+        let mut events = hot.journal.events[start..].to_vec();
+        if wrong_event_time {
+            events[1].time += 1;
+        }
+        let mut source_roots =
+            RootSetV1::empty(world.chain_resource_manifest.world_id.clone(), [9; 32]).unwrap();
+        source_roots.simulation_tick = world.state.time;
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let mut owner = bootstrap_with_roots(world, &pages(&memory), &source_roots);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let operations = [&register, &revoke]
+            .into_iter()
+            .enumerate()
+            .map(|(index, bytes)| {
+                let canonical = ctx.canonical_sha256(&events[index]).unwrap();
+                let mut receipt_hash = [0; 32];
+                hex::decode_to_slice(canonical.as_bytes(), &mut receipt_hash).unwrap();
+                let receipt = AuthorityOperation {
+                    actor_pubkey: cert.actor_id,
+                    session_epoch: index as u32,
+                    commit_tick: COMMIT.into(),
+                    receipt_hash,
+                    repeated: false,
+                };
+                StageS1OriginalOperation {
+                    kind: if index == 0 {
+                        StageS1OriginalKind::Register
+                    } else {
+                        StageS1OriginalKind::Revoke
+                    },
+                    original: bytes.clone(),
+                    actor: cert.actor_id,
+                    epoch: 0,
+                    sequence: index as u64,
+                    digest: *blake3::hash(bytes).as_bytes(),
+                    ordinal: index as u32,
+                    event_start: index,
+                    event_end: index + 1,
+                    spend: 0,
+                    receipt: if index == 0 {
+                        StageS1OriginalReceipt::Register(receipt)
+                    } else {
+                        StageS1OriginalReceipt::Revoke(receipt)
+                    },
+                }
+            })
+            .collect::<Vec<_>>();
+        let roots = owner.roots().canonical_bytes().unwrap();
+        let identity = StageS1OriginalExpectation {
+            tick: COMMIT,
+            leader_epoch: 1,
+            parent_ledger: [5; 32],
+        };
+        let limits = StageS1OriginalLimits {
+            payload_bytes: LIMIT,
+            metadata_bytes: LIMIT,
+            event_bytes: LIMIT,
+        };
+        let image = ctx
+            .encode_stage_s1_original_record(
+                &StageS1OriginalWrite {
+                    identity,
+                    deterministic_time_ms: 42,
+                    parent_roots: &roots,
+                    next_roots: &roots,
+                    state_root: "state",
+                    authorization_root: "authorization",
+                    receipts_root: "receipt",
+                    operations: &operations,
+                    events: &events,
+                    tail: events.len()..events.len(),
+                    consumed: &BlobRefList::default(),
+                },
+                limits,
+            )
+            .unwrap();
+        let original = ctx
+            .decode_stage_s1_original_record(image.payload(), identity, limits)
+            .unwrap();
+        let prepared = owner.prepare_recovered_stage_s1_authority(&original, LIMIT, &mut ctx);
+        assert!(
+            owner
+                .state()
+                .world
+                .capability_revocation_state
+                .session_delegations
+                .row(cert.actor_id)
+                .is_none()
+        );
+        if wrong_event_time {
+            assert!(matches!(
+                prepared,
+                Err(PagedActionError::Invalid(
+                    "Stage S1 replayed authority original"
+                ))
+            ));
+            assert!(ctx.is_poisoned());
+            continue;
+        }
+        owner
+            .bind_stage_s1_session_write(prepared.unwrap(), &mut ctx)
+            .unwrap()
+            .install();
+        assert_eq!(
+            owner
+                .state()
+                .world
+                .capability_revocation_state
+                .session_delegations,
+            hot.capability_revocation_state.session_delegations
+        );
+    }
+}

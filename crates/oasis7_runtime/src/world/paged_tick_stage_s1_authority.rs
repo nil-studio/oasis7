@@ -599,6 +599,9 @@ impl<C: FnMut() -> bool> IndustrialIdentityMeter for SessionIdentityMeter<'_, '_
     }
 }
 
+#[path = "paged_tick_stage_s1_authority_recovery.rs"]
+mod original_recovery;
+
 #[cfg(test)]
 #[path = "paged_tick_stage_s1_authority_tests.rs"]
 mod tests;

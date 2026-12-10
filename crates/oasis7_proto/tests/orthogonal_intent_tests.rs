@@ -1,4 +1,4 @@
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signer, SigningKey};
 use oasis7_proto::orthogonal_intent::*;
 #[test]
 fn delegation_scope_epoch_and_signature_are_authoritative() {
@@ -17,6 +17,20 @@ fn delegation_scope_epoch_and_signature_are_authoritative() {
     };
     cert.sign(&master).unwrap();
     let encoded = cert.encode();
+    let signed = [
+        SESSION_CERT_DOMAIN,
+        cert.world_id.as_slice(),
+        cert.actor_id.as_slice(),
+        cert.session_pubkey.as_slice(),
+        &4u32.to_le_bytes(),
+        &10u64.to_le_bytes(),
+        &20u64.to_le_bytes(),
+        &3u64.to_le_bytes(),
+        &50u64.to_le_bytes(),
+    ]
+    .concat();
+    assert_eq!(&encoded[..signed.len()], signed.as_slice());
+    assert_eq!(&encoded[signed.len()..], master.sign(&signed).to_bytes());
     let borrowed = SessionDelegationCert::decode_borrowed(&encoded).unwrap();
     assert_eq!(borrowed.certificate(), &cert);
     for (tick, epoch, scope, spend, valid) in [
@@ -156,8 +170,14 @@ fn revocation_binds_world_actor_epoch_and_nonce() {
         signature: [0; 64],
     };
     revoke.sign(&key).unwrap();
+    let encoded = revoke.encode();
+    let original_signed_bytes = [SESSION_REVOKE_DOMAIN, &encoded[..64]].concat();
+    assert_eq!(
+        revoke.signature,
+        key.sign(&original_signed_bytes).to_bytes()
+    );
     revoke.verify_signature().unwrap();
-    assert_eq!(SessionRevocation::decode(&revoke.encode()).unwrap(), revoke);
+    assert_eq!(SessionRevocation::decode(&encoded).unwrap(), revoke);
     for len in 0..128 {
         assert!(SessionRevocation::decode(&revoke.encode()[..len]).is_err());
     }
