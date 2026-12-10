@@ -2,7 +2,7 @@
 use super::concrete_arguments::bind_type_arguments;
 use super::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ConcreteType {
     Definition(Identity, Vec<ConcreteType>),
     Builtin(String, Vec<ConcreteType>),
@@ -36,6 +36,70 @@ impl ConcreteSession {
     pub(super) fn resolve(&self, scope: &str, ty: &Type) -> Result<ConcreteType, String> {
         self.graph
             .concrete_type(scope, ty, &BTreeMap::new(), &RefCell::new(BTreeSet::new()))
+    }
+
+    // Collect a closed set of instantiated declarations for future emission.
+    // Keep concrete arguments in the key and fail rather than silently skip
+    // a recursive or unsupported field. This is not a codec qualification.
+    pub(super) fn closure(
+        &self,
+        root: &ConcreteType,
+    ) -> Result<BTreeMap<ConcreteType, ConcreteFields>, String> {
+        let mut output = BTreeMap::new();
+        self.visit(root, &mut BTreeSet::new(), &mut output)?;
+        Ok(output)
+    }
+
+    fn visit(
+        &self,
+        ty: &ConcreteType,
+        active: &mut BTreeSet<Identity>,
+        output: &mut BTreeMap<ConcreteType, ConcreteFields>,
+    ) -> Result<(), String> {
+        match ty {
+            ConcreteType::Definition(id, _) => {
+                if output.contains_key(ty) {
+                    return Ok(());
+                }
+                if !active.insert(id.clone()) {
+                    return Err(format!("recursive concrete closure at {id:?}"));
+                }
+                let fields = self.fields(ty)?;
+                let mut walk = |field: &ConcreteField| {
+                    self.visit(&field.ty, active, output).map_err(|error| {
+                        format!("{id:?}.{}: {error}", field.name.as_deref().unwrap_or("_"))
+                    })
+                };
+                match &fields {
+                    ConcreteFields::Struct(fields) => {
+                        for field in fields {
+                            walk(field)?;
+                        }
+                    }
+                    ConcreteFields::Enum(variants) => {
+                        for variant in variants {
+                            for field in &variant.fields {
+                                walk(field).map_err(|error| {
+                                    format!("variant {}: {error}", variant.name)
+                                })?;
+                            }
+                        }
+                    }
+                }
+                active.remove(id);
+                output.insert(ty.clone(), fields);
+            }
+            ConcreteType::Builtin(_, arguments) => {
+                for argument in arguments {
+                    self.visit(argument, active, output)?;
+                }
+            }
+            ConcreteType::JsonValue => {
+                // Recursive JSON is a leaf in the AST, not permission to use
+                // the legacy unbounded reader. Its emitter is still pending.
+            }
+        }
+        Ok(())
     }
 
     // Project one actual declaration with its ordered instance arguments.

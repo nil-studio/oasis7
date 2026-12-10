@@ -1052,6 +1052,12 @@ fn concrete_identity_resolves_actual_legacy_service_alias_arguments() {
         panic!("resume request must resolve to its concrete declaration");
     };
     assert_eq!(id.name, "CognitionContinuationResumeRequestV1");
+    let resume_closure = session.closure(&resume_arg.ty).unwrap();
+    assert_eq!(resume_closure.len(), 1);
+    let ConcreteFields::Struct(resume_fields) = &resume_closure[&resume_arg.ty] else {
+        panic!("resume request must be a struct");
+    };
+    assert_eq!(resume_fields.len(), 5);
     let native = session
         .resolve(
             "oasis7_client_api::world_service_wire",
@@ -1059,4 +1065,46 @@ fn concrete_identity_resolves_actual_legacy_service_alias_arguments() {
         )
         .unwrap();
     assert_ne!(native, resolved);
+}
+
+#[test]
+fn concrete_closure_keeps_distinct_instances_and_rejects_recursive_fields() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        r#"
+        pub struct Leaf { pub value: u64 }
+        pub struct Slot<T> { pub value: T }
+        pub struct Root {
+            pub one: Slot<Leaf>,
+            pub two: Slot<String>,
+            pub repeat: Option<Slot<Leaf>>,
+        }
+        pub struct Recursive { pub next: Option<Box<Recursive>> }
+        "#,
+    );
+    let graph = repo.graph();
+    let session = graph.concrete_session();
+    let scope = "oasis7_agent_api::model";
+    let root = session.resolve(scope, &syn::parse_quote!(Root)).unwrap();
+    let closure = session.closure(&root).unwrap();
+    assert_eq!(closure.len(), 4);
+    assert_eq!(
+        closure
+            .keys()
+            .filter(|ty| {
+                matches!(ty, concrete_identity::ConcreteType::Definition(id, _) if id.name == "Slot")
+            })
+            .count(),
+        2
+    );
+    let recursive = session
+        .resolve(scope, &syn::parse_quote!(Recursive))
+        .unwrap();
+    assert!(
+        session
+            .closure(&recursive)
+            .unwrap_err()
+            .contains("recursive concrete closure")
+    );
 }
