@@ -14,7 +14,7 @@ fn registered_world() -> World {
         .unwrap();
     world
 }
-fn certificate(world: &World, seed: u8) -> SessionDelegationCert {
+pub(super) fn certificate(world: &World, seed: u8) -> SessionDelegationCert {
     let master = SigningKey::from_bytes(&[seed; 32]);
     let mut cert = SessionDelegationCert {
         world_id: super::session_delegation::wire_id(world).unwrap(),

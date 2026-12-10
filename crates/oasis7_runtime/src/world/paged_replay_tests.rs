@@ -632,3 +632,154 @@ fn consuming_replay_reconciled_action_counter_is_visible_to_the_next_real_safe_a
     drop(p);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
+    use oasis7_proto::orthogonal_intent::BlobRefList;
+    use oasis7_world_state::control_page_cbor::{
+        StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalWrite,
+    };
+
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let baseline = fixture();
+    let retained = baseline.journal.events.len();
+    let mut hot = baseline.clone();
+    hot.emit_effect(
+        "original-suffix",
+        serde_json::json!({"delta": true}),
+        "cap",
+        crate::EffectOrigin::System,
+    )
+    .unwrap();
+    let expected = install_original(owner(baseline.clone(), &pages), &pages, &hot.journal);
+    let expected_roots = expected.roots().canonical_bytes().unwrap();
+    let limits = StageS1OriginalLimits {
+        payload_bytes: 2 << 20,
+        metadata_bytes: 2 << 20,
+        event_bytes: 2 << 20,
+    };
+    let identity = StageS1OriginalExpectation {
+        tick: 1,
+        leader_epoch: 1,
+        parent_ledger: [7; 32],
+    };
+    #[derive(PartialEq)]
+    enum ReplayCase {
+        WrongParent,
+        WrongPosition,
+        WrongAfter,
+        SessionEvent,
+        Accepted,
+    }
+    for case in [
+        ReplayCase::WrongParent,
+        ReplayCase::WrongPosition,
+        ReplayCase::WrongAfter,
+        ReplayCase::SessionEvent,
+        ReplayCase::Accepted,
+    ] {
+        let cold = owner(baseline.clone(), &pages);
+        let canonical_parent = cold.roots().canonical_bytes().unwrap();
+        let mut events = hot.journal.events[retained..].to_vec();
+        assert_eq!(events.len(), 1);
+        if case == ReplayCase::WrongPosition {
+            events[0].id += 1;
+        }
+        if case == ReplayCase::SessionEvent {
+            let session_world = crate::world::participant_tests::fixture();
+            let certificate_bytes =
+                crate::world::session_delegation_tests::certificate(&session_world, 72).encode();
+            events[0].body =
+                WorldEventBody::CapabilityAuthorization(AuthEvent::SessionDelegationRegistered {
+                    certificate_bytes,
+                    host_tick: 1,
+                });
+        }
+        let original = StageS1OriginalWrite {
+            identity,
+            deterministic_time_ms: 1000,
+            parent_roots: if case == ReplayCase::WrongParent {
+                &expected_roots
+            } else {
+                &canonical_parent
+            },
+            next_roots: if case == ReplayCase::WrongAfter {
+                &canonical_parent
+            } else {
+                &expected_roots
+            },
+            state_root: "state-root",
+            authorization_root: "authorization-root",
+            receipts_root: "receipts-root",
+            operations: &[],
+            events: &events,
+            tail: 0..events.len(),
+            consumed: &BlobRefList::default(),
+        };
+        let source = parent(cold.roots().clone());
+        let fence = source.fence().unwrap();
+        let mut tx =
+            ExecutionTransaction::begin(source, [8; 32], &pages, &memory, tx_limits()).unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let image = ctx
+            .encode_stage_s1_original_record(&original, limits)
+            .unwrap();
+        let data = ctx
+            .decode_stage_s1_original_record(image.payload(), identity, limits)
+            .unwrap();
+        let prepared = cold.prepare_stage_s1_original_replay(
+            &mut tx,
+            &mut pages.clone(),
+            &mut ctx,
+            &data,
+            replay_limits(),
+        );
+        if case == ReplayCase::WrongParent {
+            assert!(matches!(
+                prepared,
+                Err(PagedActionError::Invalid("original replay parent RootSet"))
+            ));
+            continue;
+        }
+        if case == ReplayCase::WrongPosition {
+            assert!(matches!(
+                prepared,
+                Err(PagedActionError::World(WorldError::JournalMismatch))
+            ));
+            continue;
+        }
+        if case == ReplayCase::SessionEvent {
+            assert!(matches!(
+                prepared,
+                Err(PagedActionError::Unsupported(
+                    "Stage S1 original event replay"
+                ))
+            ));
+            continue;
+        }
+        let prepared = prepared.unwrap();
+        let guard = tx.guard();
+        let sealed = tx
+            .seal_with_binding(&guard, &fence, prepared.simulation_tick())
+            .unwrap();
+        let ready = prepared.qualify(
+            sealed.binding(),
+            &sealed.transition().record.after,
+            &mut ctx,
+        );
+        if case == ReplayCase::WrongAfter {
+            assert!(matches!(
+                ready,
+                Err(PagedActionError::Invalid("original replay after RootSet"))
+            ));
+            continue;
+        }
+        let restored = ready.unwrap().install();
+        assert_eq!(restored.roots(), expected.roots());
+        assert_eq!(restored.state().world.journal, hot.journal);
+        assert_eq!(restored.state().world.next_intent_id, hot.next_intent_id);
+    }
+}
