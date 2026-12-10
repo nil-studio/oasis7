@@ -1,5 +1,6 @@
 use super::FRAME_HEADER_BYTES;
-use crate::frame::{GoAway, Reason, Reset, Settings, StreamId, WindowUpdate};
+use crate::frame::{GoAway, Head, Kind, Ping, Reason, Reset, Settings, StreamId, WindowUpdate};
+use std::num::NonZeroU32;
 
 /// Failure to encode an outbound connection or stream control frame.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -10,6 +11,26 @@ pub enum ControlEncodeError {
     StreamId,
     /// A WINDOW_UPDATE increment is zero or exceeds the 31-bit wire domain.
     WindowIncrement,
+    /// The header block exceeds the 24-bit wire frame length.
+    FrameSize,
+}
+
+/// Encode the wire header for a complete, unpadded HPACK response block.
+pub fn encode_response_head(
+    stream: NonZeroU32,
+    length: usize,
+    end_stream: bool,
+) -> Result<[u8; FRAME_HEADER_BYTES], ControlEncodeError> {
+    if stream.get() > u32::from(StreamId::MAX) {
+        return Err(ControlEncodeError::StreamId);
+    }
+    if length > 0x00ff_ffff {
+        return Err(ControlEncodeError::FrameSize);
+    }
+    let mut wire = [0; FRAME_HEADER_BYTES];
+    Head::new(Kind::Headers, 0x4 | u8::from(end_stream), stream.get().into())
+        .encode(length, &mut &mut wire[..]);
+    Ok(wire)
 }
 
 /// A fixed-length HTTP/2 control frame for caller-owned output.
@@ -17,6 +38,8 @@ pub enum ControlEncodeError {
 pub enum ControlFrame {
     /// Initial server SETTINGS advertising a single concurrent peer stream.
     SingleStreamSettings,
+    /// Acknowledge precisely the eight octets of a peer PING.
+    PingAck([u8; 8]),
     /// Reset an already selected stream.
     Reset {
         /// The nonzero stream ID to reset.
@@ -47,7 +70,7 @@ impl ControlFrame {
             + match self {
                 Self::SingleStreamSettings => 6,
                 Self::Reset { .. } | Self::WindowUpdate { .. } => 4,
-                Self::GoAway { .. } => 8,
+                Self::GoAway { .. } | Self::PingAck(_) => 8,
             }
     }
 
@@ -81,6 +104,7 @@ impl ControlFrame {
                 settings.set_max_concurrent_streams(Some(1));
                 settings.encode(&mut dst);
             }
+            Self::PingAck(payload) => Ping::pong(payload).encode(&mut dst),
             Self::Reset { stream_id, reason } => {
                 Reset::new(stream_id.into(), reason).encode(&mut dst)
             }
@@ -129,6 +153,10 @@ mod tests {
         settings.encode(&mut stock);
         ::core::assert_eq!(&stock[..], &[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1]);
         assert_wire(ControlFrame::SingleStreamSettings, &stock);
+        stock.clear();
+        let payload = *b"wireping";
+        Ping::pong(payload).encode(&mut stock);
+        assert_wire(ControlFrame::PingAck(payload), &stock);
 
         let max = u32::from(StreamId::MAX);
         for (stream_id, reason) in [
@@ -214,5 +242,26 @@ mod tests {
             ::core::assert_eq!(frame.encode(&mut output), Err(expected));
             ::core::assert_eq!(output, [0x81; 32]);
         }
+    }
+
+    #[test]
+    fn response_header_marks_the_complete_hpack_block() {
+        let id = NonZeroU32::new(7).unwrap();
+        ::core::assert_eq!(
+            encode_response_head(id, 16_384, false).unwrap(),
+            [0, 0x40, 0, 1, 4, 0, 0, 0, 7],
+        );
+        ::core::assert_eq!(
+            encode_response_head(id, 1, true).unwrap(),
+            [0, 0, 1, 1, 5, 0, 0, 0, 7],
+        );
+        ::core::assert_eq!(
+            encode_response_head(id, 1 << 24, true),
+            Err(ControlEncodeError::FrameSize),
+        );
+        ::core::assert_eq!(
+            encode_response_head(NonZeroU32::new(1 << 31).unwrap(), 0, false),
+            Err(ControlEncodeError::StreamId),
+        );
     }
 }
