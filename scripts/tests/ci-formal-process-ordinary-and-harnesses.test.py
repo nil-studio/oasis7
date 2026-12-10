@@ -447,6 +447,87 @@ class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
         self.assertEqual(called.count('runtime-tests'), 1)
 
 
+    def test_policy_expanded_v2_pr_isolates_only_the_owned_package_rollback_case(self):
+        case = ('node_lifecycle::process::package_failed_start_tests::'
+                'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image')
+        fixtures = module('tests/ci-formal-process.test')
+        plan = fixtures.FastExecutionSelection().selection(packages=('oasis7_chain_runtime',)) | {
+            'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+            'ordinary_universal_sharding_version': 1,
+            'ordinary_harness_costs': artifacts._DEFAULT_SCOPE_CONFIG['ordinary_harness_costs'],
+            'ordinary_partitions': ['controls', 'native-0', 'native-1', 'native-2', 'native-3'],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, binary = root / 'package_fixture.rs', root / 'runtime-tests'
+            source.write_text('''
+mod node_lifecycle { mod process { mod package_failed_start_tests {
+    use std::{fs::OpenOptions, path::PathBuf};
+    fn ran(name: &str) {
+        let root = PathBuf::from(std::env::var_os("ROLLBACK_FIXTURE_MARKERS").unwrap());
+        OpenOptions::new().write(true).create_new(true).open(root.join(name)).unwrap();
+    }
+    #[test] fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image() {
+        ran("rollback");
+        eprintln!("terminal_record_assertions_finished elapsed_ms=7");
+    }
+    #[test] fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image_neighbor() {
+        ran("neighbor");
+    }
+    #[test] fn other_owner() { ran("other-owner"); }
+    #[test] #[ignore] fn ignored() { panic!("previously ignored stays ignored"); }
+}}}
+''')
+            compile_rust_fixture(source, binary, test=True)
+            all_cases = artifacts.inventory(binary)
+            ignored = artifacts.inventory(binary, True)
+            other = case.rsplit('::', 1)[0] + '::other_owner'
+            for profile, changed, owns_rollback in (
+                ('pr-fast', True, True), ('pr-fast', True, False), ('pr-fast', False, True),
+                ('main-fast', True, True), ('candidate-full', False, True),
+            ):
+                with self.subTest(profile=profile, policy_changed=changed, owner=owns_rollback):
+                    selected = plan | {'execution_profile': profile, 'test_policy_changed': changed}
+                    owner = 'native-3'
+                    if profile == 'candidate-full':
+                        selected = fixtures.complete_partition_selection() | {
+                            'execution_profile': profile, 'scope': 'explicit-full'}
+                        owner = 'runtime'
+                    manifest = dict(scope='ordinary', execution_plan=selected, ordinary_partition=owner,
+                        binaries={'runtime-tests': dict(package='oasis7_chain_runtime',
+                            target='oasis7_chain_runtime', target_kind=['lib'], variant='required',
+                            features=['test_tier_required', 'test_tier_full'], path=binary.name,
+                            cwd='.', tests=all_cases, ignored_tests=ignored)})
+                    skipped = [other] if owns_rollback else [other, case]
+                    batch = dict(binary='runtime-tests', batch=True, batch_label='runtime-tests[1/2]',
+                                 skip_exact=skipped, count=2 if owns_rollback else 1)
+                    pinned_manifest, pinned_batch = copy.deepcopy(manifest), copy.deepcopy(batch)
+                    markers = Path(tempfile.mkdtemp(dir=root))
+                    results, log_path = markers / 'results.jsonl', markers / 'phase.log'
+                    isolate = profile == 'pr-fast' and changed and owns_rollback
+                    with log_path.open('w') as log, redirect_stdout(log), \
+                         patch.object(artifacts, 'ROOT', root), \
+                         patch.object(artifacts, 'load', return_value=(manifest, {
+                             'ROLLBACK_FIXTURE_MARKERS': str(markers)})), \
+                         patch.object(artifacts, 'ordinary_artifact_entries', return_value=[batch]), \
+                         patch.object(artifacts, 'native_cpu_budget', return_value=4):
+                        artifacts.execute(root, 'ordinary', results, plan=selected, ordinary_partition=owner)
+                    records = [json.loads(line) for line in results.read_text().splitlines()]
+                    evidence = log_path.read_text()
+                    self.assertTrue(all(record['passed'] for record in records))
+                    expected = {'runtime-tests[1/2]': 1 if isolate or not owns_rollback else 2}
+                    if isolate:
+                        expected[case] = 1
+                    self.assertCountEqual([(r['test_name'], r['expected_count']) for r in records],
+                                          expected.items())
+                    self.assertEqual('terminal_record_assertions_finished elapsed_ms=7' in evidence, isolate)
+                    self.assertTrue((markers / 'neighbor').is_file())
+                    self.assertEqual((markers / 'rollback').is_file(), owns_rollback)
+                    self.assertFalse((markers / 'other-owner').exists())
+                    self.assertEqual(manifest, pinned_manifest)
+                    self.assertEqual(batch, pinned_batch)
+
+
 class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     standard_candidate = {
         'GITHUB_JOB': 'oasis7-test-build-candidate',
