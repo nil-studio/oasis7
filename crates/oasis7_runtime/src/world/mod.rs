@@ -51,6 +51,8 @@ mod capability_authorization_state;
 pub mod capability_authz;
 mod provider_terminal_authority;
 pub(crate) mod session_delegation;
+// dark: #8600
+pub(crate) mod stage_s1_paid_gameplay;
 #[cfg(test)]
 mod session_delegation_tests;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;

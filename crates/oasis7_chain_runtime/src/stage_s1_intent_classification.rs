@@ -23,6 +23,11 @@ mod prefix;
 mod preparation;
 #[path = "stage_s1_intent_recovery.rs"]
 mod recovery;
+// dark: #8601
+#[path = "stage_s1_paid_gameplay_host.rs"]
+mod paid_gameplay_host;
+#[path = "stage_s1_paid_gameplay_root.rs"]
+mod paid_gameplay_root;
 
 pub(crate) enum IntentPath {
     /// Only this outcome lends the actual signed blob references to CAS.

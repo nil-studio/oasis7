@@ -2,6 +2,7 @@ use super::*;
 use crate::orthogonal_auth::WorldAuthority;
 use crate::orthogonal_blob::{BlobProvider, TransferPool};
 use crate::orthogonal_blob_read_http::{BlobReadHttp, HTTP_ADMISSION_BYTES};
+use crate::orthogonal_world_fixture as fixture_world;
 use ed25519_dalek::SigningKey;
 use oasis7_cas::{LocalCasStore, verified_retention::INDEX_BYTES};
 use oasis7_client_api::{
@@ -14,9 +15,6 @@ use oasis7_proto::{
 };
 use oasis7_runtime::{CapabilityAuthorizationEvent, World};
 use std::{cell::Cell, time::Duration};
-
-#[path = "../tests/support/orthogonal_world.rs"]
-mod fixture_world;
 
 struct Observed {
     world: World,
