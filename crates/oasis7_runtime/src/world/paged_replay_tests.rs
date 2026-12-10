@@ -644,14 +644,26 @@ fn stage_s1_original_replays_only_the_paid_suffix_and_binds_both_roots() {
     let pages = pages(&memory);
     let baseline = fixture();
     let retained = baseline.journal.events.len();
-    let mut hot = baseline.clone();
-    hot.emit_effect(
-        "original-suffix",
-        serde_json::json!({"delta": true}),
-        "cap",
-        crate::EffectOrigin::System,
-    )
-    .unwrap();
+    let mut emitted = baseline.clone();
+    emitted
+        .emit_effect(
+            "original-suffix",
+            serde_json::json!({"delta": true}),
+            "cap",
+            crate::EffectOrigin::System,
+        )
+        .unwrap();
+    let WorldEventBody::EffectQueued(intent) = &emitted.journal.events.last().unwrap().body else {
+        panic!("effect publication should end with the queue event");
+    };
+    // Live emission also writes a policy audit. Build an enqueue-only WAL
+    // suffix with the native event allocator so the retained IDs stay contiguous.
+    let mut source = baseline.clone();
+    source
+        .append_event_for_test(WorldEventBody::EffectQueued(intent.clone()), None)
+        .unwrap();
+    let hot = World::from_snapshot(baseline.snapshot(), source.journal)
+        .expect("enqueue-only suffix should replay through the Hot oracle");
     let expected = install_original(owner(baseline.clone(), &pages), &pages, &hot.journal);
     let expected_roots = expected.roots().canonical_bytes().unwrap();
     let limits = StageS1OriginalLimits {
