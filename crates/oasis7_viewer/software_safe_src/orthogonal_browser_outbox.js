@@ -159,6 +159,13 @@ async function provider(partitionJson, initial) {
     nextSequence: (epoch) => run(core => core.next_sequence(epoch)),
     metadata: () => run(core => ({ certificate: core.certificate(), cursor: core.cursor(), lastServiceTick: core.last_service_tick() })),
     pending: () => run(core => JSON.parse(core.pending_json()).map((_, index) => packet(scope, core, index))),
+    // Report one authenticated persisted version, not current service authority.
+    continuationStatus: (epoch) => run(core => {
+      const nextSequence = core.next_sequence(epoch), pending = JSON.parse(core.pending_json());
+      const oldEpochRequiresProof = [...new Set(pending.map(row => row.epoch))]
+        .filter(other => String(other) !== epoch).sort((a, b) => a - b).map(String);
+      return { oldEpochRequiresProof, retained: pending.length, nextSequence, serverTick: core.last_service_tick() };
+    }),
     async enqueue(request, response, certificate, original) {
       const input = [bytes(request, 8192), bytes(response, 65536), bytes(certificate, 4096), bytes(original, 4096)];
       return run(core => core.enqueue(...input), (core, index) => packet(scope, core, index));

@@ -51,19 +51,17 @@ export async function executeBrowserIntent(config, master, session, lifecycle) {
       // This awaited publication, not a plain pending DTO, is the only route to sending.
       await storage("enqueue", authorityRequest, authorityResponse, certificate, original);
     }
-    const pending = await storage("pending"), oldEpochRequiresProof = new Set();
+    const pending = await storage("pending");
     pending.sort((a, b) => BigInt(a.sequence()) < BigInt(b.sequence()) ? -1 : BigInt(a.sequence()) > BigInt(b.sequence()) ? 1 : 0);
     let acknowledgments = 0;
     for (const packet of pending) {
       if (!isBrowserDurablePacket(packet) || JSON.stringify(packet.partition()) !== partition) throw new Error("durable partition mismatch");
-      if (String(packet.epoch()) !== epoch) { oldEpochRequiresProof.add(String(packet.epoch())); continue; }
+      if (String(packet.epoch()) !== epoch) continue;
       if (!equal(packet.certificate(), certificate)) throw new Error("certificate differs; originals retained");
       const original = packet.original(), response = await call("intent", original, packet.certificate());
       signer.verify_ack(original, response); acknowledgments++;
     }
     await resume(epoch); // ACK alone never removes an original.
-    const metadata = await storage("metadata");
-    return Object.freeze({ acknowledgments, oldEpochRequiresProof: [...oldEpochRequiresProof], retained: (await storage("pending")).length,
-      nextSequence: await storage("nextSequence", epoch), serverTick: metadata.lastServiceTick });
+    return Object.freeze({ acknowledgments, ...(await storage("continuationStatus", epoch)) });
   } finally { outbox?.close(); signer.free(); }
 }
