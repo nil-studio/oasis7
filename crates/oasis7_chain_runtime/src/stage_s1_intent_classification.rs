@@ -16,6 +16,9 @@ use std::path::Path;
 
 #[path = "stage_s1_intent_history.rs"]
 mod history;
+// dark: #8601
+#[path = "stage_s1_intent_prefix.rs"]
+mod prefix;
 #[path = "stage_s1_intent_preparation.rs"]
 mod preparation;
 #[path = "stage_s1_intent_recovery.rs"]
@@ -83,34 +86,19 @@ impl StageS1IntentOwner {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ClassifiedIntent<'owner, 'wire>, HostAdmissionError> {
         let tick = self.writer.last_tick();
-        if self.writer.is_poisoned()
-            || authority.current_tick != tick
-            || self.watermark_tick != tick
-        {
+        if authority.current_tick != tick {
             return Err(HostAdmissionError::RecoveryRequired);
         }
-        let append = ctx
-            .contribute(|ctx| -> Result<_, PreflightError> {
-                if !self.watermarks.uses_paid_budget(ctx.memory_budget()) {
-                    return Err(ControlPageError::Invalid("Stage S1 watermark source pool").into());
-                }
-                self.writer
-                    .qualify_intent_append(fence, |visits, bytes| {
-                        ctx.charge_work(visits, bytes)
-                            .map_err(std::io::Error::other)
-                    })
-                    .map_err(PreflightError::Io)
-            })
-            .map_err(PreflightError::into_host)?;
-
-        let world = append.tip().world();
+        let parent = self.qualify_intent_parent(fence, ctx)?;
+        let world = parent.append.tip().world();
         let blob_refs = verify_current_intent(world, &intent, authority, ctx)?;
         let sequence = ctx
             .contribute(|ctx| -> Result<_, PreflightError> {
                 // The existing entry key hashes fixed world and actor bytes with its
                 // domain context; the actual table charges each following probe.
                 ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)?;
-                self.watermarks
+                parent
+                    .watermarks
                     .classify_metered(
                         &actor_key_digest(world, intent.actor_pubkey),
                         intent.session_epoch,
@@ -125,7 +113,8 @@ impl StageS1IntentOwner {
             .map_err(PreflightError::into_host)?;
         let (path, fresh_blob_refs) = match sequence {
             SequenceDecision::Execute => {
-                let commit_tick = append
+                let commit_tick = parent
+                    .append
                     .tip()
                     .tick()
                     .checked_add(1)
@@ -142,14 +131,38 @@ impl StageS1IntentOwner {
             decision => return Err(HostAdmissionError::Sequence(decision)),
         };
         Ok(ClassifiedIntent {
-            parent: IntentParent {
-                append,
-                watermarks: &mut self.watermarks,
-                watermark_tick: &mut self.watermark_tick,
-            },
+            parent,
             original: intent,
             path,
             fresh_blob_refs,
+        })
+    }
+
+    fn qualify_intent_parent<C: FnMut() -> bool>(
+        &mut self,
+        fence: WalFence<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<IntentParent<'_>, HostAdmissionError> {
+        if self.writer.is_poisoned() || self.watermark_tick != self.writer.last_tick() {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let append = ctx
+            .contribute(|ctx| -> Result<_, PreflightError> {
+                if !self.watermarks.uses_paid_budget(ctx.memory_budget()) {
+                    return Err(ControlPageError::Invalid("Stage S1 watermark source pool").into());
+                }
+                self.writer
+                    .qualify_intent_append(fence, |visits, bytes| {
+                        ctx.charge_work(visits, bytes)
+                            .map_err(std::io::Error::other)
+                    })
+                    .map_err(PreflightError::Io)
+            })
+            .map_err(PreflightError::into_host)?;
+        Ok(IntentParent {
+            append,
+            watermarks: &mut self.watermarks,
+            watermark_tick: &mut self.watermark_tick,
         })
     }
 }
@@ -205,32 +218,7 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
                     .fresh_blob_refs
                     .as_ref()
                     .ok_or(AssetAdmissionError::Source)?;
-                let budget = ctx.contribute(|ctx| {
-                    ctx.qualify_owned_control_allocations()?;
-                    ctx.charge_work(1, size_of::<MemoryBudget>() as u64)?;
-                    if !self.parent.watermarks.uses_paid_budget(ctx.memory_budget()) {
-                        return Err(AssetAdmissionError::Source);
-                    }
-                    Ok(ctx.memory_budget().clone())
-                })?;
-                let lease = scope
-                    .lease_assets_for_world_metered(
-                        refs,
-                        commit_tick,
-                        self.original.world_wire_id,
-                        &budget,
-                        |visits, bytes| ctx.charge_work(visits, bytes),
-                    )
-                    .map_err(|error| match error {
-                        MeteredAssetLeaseError::Work(error) => AssetAdmissionError::Control(error),
-                        MeteredAssetLeaseError::Retention(error) => {
-                            AssetAdmissionError::Retention(error)
-                        }
-                    })?;
-                // The physical owner check can outlast the preceding poll.
-                // A cancelled cut refunds the private lease before returning.
-                ctx.charge_work(0, 0)?;
-                Some(lease)
+                Some(self.parent.lease_assets(scope, refs, commit_tick, ctx)?)
             }
             IntentPath::Expired { .. } | IntentPath::HistoryRequired => None,
         };
@@ -242,6 +230,41 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
 
     pub(crate) fn into_inputs(self) -> (IntentParent<'owner>, VerifiedIntent<'wire>, IntentPath) {
         (self.parent, self.original, self.path)
+    }
+}
+
+impl IntentParent<'_> {
+    fn lease_assets<'cas, C: FnMut() -> bool>(
+        &self,
+        scope: &'cas VerifiedAssetScope,
+        refs: &BlobRefList,
+        commit_tick: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<AssetLease<'cas>, AssetAdmissionError> {
+        let budget = ctx.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, size_of::<MemoryBudget>() as u64)?;
+            if !self.watermarks.uses_paid_budget(ctx.memory_budget()) {
+                return Err(AssetAdmissionError::Source);
+            }
+            Ok(ctx.memory_budget().clone())
+        })?;
+        let lease = scope
+            .lease_assets_for_world_metered(
+                refs,
+                commit_tick,
+                self.append.tip().world(),
+                &budget,
+                |visits, bytes| ctx.charge_work(visits, bytes),
+            )
+            .map_err(|error| match error {
+                MeteredAssetLeaseError::Work(error) => AssetAdmissionError::Control(error),
+                MeteredAssetLeaseError::Retention(error) => AssetAdmissionError::Retention(error),
+            })?;
+        // The physical owner check can outlast the preceding poll. Cancellation
+        // after the check returns the private lease to the retention owner.
+        ctx.charge_work(0, 0)?;
+        Ok(lease)
     }
 }
 

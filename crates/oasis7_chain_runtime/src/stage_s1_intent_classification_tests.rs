@@ -1,5 +1,7 @@
 #[path = "stage_s1_expired_original_tests.rs"]
 mod expired_original;
+#[path = "stage_s1_ordered_intent_prefix_tests.rs"]
+mod ordered_prefix;
 
 use super::recovery::RecoveredIntentLedger;
 use super::*;
