@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 import errno
 import gzip
 import hashlib
@@ -2633,6 +2634,75 @@ def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
     return result
 
 
+_ORDINARY_RUNTIME_RUSTC_GATE = r"""#!/bin/bash
+set -euo pipefail
+compiler=${1:?missing Rust compiler}
+shift
+crate_name=
+test_harness=false
+for arg in "$@"; do
+    case "$arg" in
+        --crate-name) crate_name=pending ;;
+        --crate-name=*) crate_name=${arg#*=} ;;
+        --test) test_harness=true ;;
+        *) if [[ "$crate_name" == pending ]]; then crate_name=$arg; fi ;;
+    esac
+done
+lock_mode=-s
+if [[ "$test_harness" == true && -n "${CARGO_PKG_NAME:-}" &&
+      "$crate_name" == "${CARGO_PKG_NAME//-/_}" ]]; then
+    case " ${OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES:?} " in
+        *" $CARGO_PKG_NAME "*) lock_mode=-x ;;
+    esac
+fi
+# Keep the turnstile while waiting for the compiler gate, so a waiting
+# exclusive test cannot be starved by newly arriving shared compilers.
+exec 8>>"${OASIS7_ORDINARY_RUSTC_GATE_DIR:?}/admit"
+exec 9>>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/compile"
+flock -x 8
+flock "$lock_mode" 9
+flock -u 8
+exec 8>&-
+if [[ "$lock_mode" == -x ]]; then
+    printf '.\n' >>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/libtest-starts" || true
+fi
+# Keep the compiler lock across exec, including the link it drives.
+exec "$compiler" "$@"
+"""
+
+
+def ordinary_runtime_compiler_environment(env, resources):
+    """Bound one Cargo graph without changing its features or artifact selection."""
+    serial = {**env, 'CARGO_BUILD_JOBS': '1'}
+    # Never replace a configured workspace wrapper or increase an explicit
+    # serial setting. Without local locking, retain #9001's serial behavior.
+    if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
+            or env.get('RUSTC_WORKSPACE_WRAPPER') or shutil.which('flock') is None):
+        return serial, 'serial_fallback'
+    try:
+        root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix='o7-rustc-gate-')))
+        wrapper = root / 'rustc-gate'
+        wrapper.write_text(_ORDINARY_RUNTIME_RUSTC_GATE, encoding='utf-8')
+        wrapper.chmod(0o700)
+    except OSError:
+        return serial, 'serial_fallback'
+    return {**env, 'CARGO_BUILD_JOBS': '2', 'RUSTC_WRAPPER': str(wrapper),
+            'OASIS7_ORDINARY_RUSTC_GATE_DIR': str(root),
+            'OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES': ' '.join(
+                _DEFAULT_SCOPE_CONFIG['ordinary_standard_candidate_single_job_libtest_packages'])}, 'exclusive_runtime_libtest'
+
+
+def ordinary_runtime_exclusive_starts(env, scheduling):
+    if scheduling != 'exclusive_runtime_libtest':
+        return None
+    try:
+        return (Path(env['OASIS7_ORDINARY_RUSTC_GATE_DIR']) / 'libtest-starts').stat().st_size // 2
+    except FileNotFoundError:
+        return 0  # A cache hit does not start rustc.
+    except OSError:
+        return None
+
+
 def compiler_environment(env):
     """Inputs shared by split producers; omit credentials and execution-only knobs."""
     flags = {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'RUSTDOCFLAGS', 'CARGO_ENCODED_RUSTDOCFLAGS',
@@ -3237,8 +3307,6 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                           and default_production_binary_contract(plan) is not None))
         variant_env = production_build_environment(env) if controlled else env
         limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(scope, args, features, env)
-        if limit_runtime_jobs:
-            variant_env = {**variant_env, 'CARGO_BUILD_JOBS': '1'}
         build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
@@ -3246,13 +3314,18 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         if diagnostics_dir is not None or (unit_profile is not None and unit_profile.timing is not None):
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
-        if unit_profile is not None:
-            unit_profile.begin(variant, command, env=variant_env)
-        if limit_runtime_jobs:
-            print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
-                variant=variant, phase='before', cargo_build_jobs=1, visible_cgroup=visible_build_memory())), flush=True)
-        with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
-                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
+        with ExitStack() as resources:
+            if limit_runtime_jobs:
+                variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
+                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                    variant=variant, phase='before', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    visible_cgroup=visible_build_memory())), flush=True)
+            if unit_profile is not None:
+                unit_profile.begin(variant, command, env=variant_env)
+            observation = resources.enter_context(BuildObservation(variant, diagnostics_dir, timing_directory))
+            process = resources.enter_context(
+                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT))
             observation.attach(process)
             for line in process.stdout:
                 try:
@@ -3335,7 +3408,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             exit_code = process.wait()
             if limit_runtime_jobs:
                 print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
-                    variant=variant, phase='after', cargo_build_jobs=1,
+                    variant=variant, phase='after', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy),
                     elapsed_seconds=round(time.monotonic() - started, 3), exit_code=exit_code,
                     visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
