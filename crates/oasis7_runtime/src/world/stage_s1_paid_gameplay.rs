@@ -118,7 +118,7 @@ impl World {
             .map_err(|_| invalid("invalid original registration wire"))?;
         if operation.actor != cert.certificate().actor_id
             || operation.epoch != cert.certificate().session_epoch
-            || operation.sequence != 0
+            || operation.sequence != u64::from(cert.certificate().session_epoch)
             || operation.spend != 0
         {
             return Err(invalid(
