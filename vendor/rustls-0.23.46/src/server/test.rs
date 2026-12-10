@@ -494,6 +494,87 @@ mod tests {
 
     #[cfg(feature = "ring")]
     #[test]
+    fn streamed_extension_facts_use_the_real_server_policy_order() {
+        use crate::crypto::ring::default_provider;
+        use crate::msgs::handshake::{ClientHelloCertificateTypes, ServerExtensionsInput};
+        use crate::server::hs::{ClientHelloExtensionOffers, ExtensionProcessing};
+
+        let mut config = ServerConfig::builder_with_provider(default_provider().into())
+            .with_protocol_versions(&[&version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(server_cert(), server_key())
+            .unwrap();
+        config.alpn_protocols.push(b"gateway".to_vec());
+        let protocol = config.alpn_protocols[0].as_slice();
+
+        for (alpn, cert_types, expected) in [
+            (
+                Some(None),
+                ClientHelloCertificateTypes {
+                    x509: false,
+                    raw_public_key: true,
+                },
+                Err(Error::NoApplicationProtocol),
+            ),
+            (
+                None,
+                ClientHelloCertificateTypes {
+                    x509: false,
+                    raw_public_key: true,
+                },
+                Err(PeerIncompatible::IncorrectCertificateTypeExtension.into()),
+            ),
+            (
+                Some(Some(protocol)),
+                ClientHelloCertificateTypes {
+                    x509: true,
+                    raw_public_key: false,
+                },
+                Ok(()),
+            ),
+        ] {
+            let mut common = CommonState::new(Side::Server);
+            common.negotiated_version = Some(ProtocolVersion::TLSv1_3);
+            let mut cx = Context {
+                common: &mut common,
+                data: &mut ServerConnectionData::default(),
+                sendable_plaintext: None,
+                borrowed_plaintext: None,
+            };
+            let mut reply = ExtensionProcessing::new(ServerExtensionsInput::default());
+            let mut ocsp = Some(&b"ocsp"[..]);
+            ::core::assert_eq!(
+                reply.process_offers(
+                    &config,
+                    &mut cx,
+                    &mut ocsp,
+                    ClientHelloExtensionOffers {
+                        alpn,
+                        quic_parameters: None,
+                        dns_name_offered: true,
+                        certificate_status_requested: true,
+                        server_certificate_types: cert_types,
+                        client_certificate_types: ClientHelloCertificateTypes::default(),
+                    },
+                    false,
+                ),
+                expected,
+            );
+            if expected.is_ok() {
+                ::core::assert_eq!(common.alpn_protocol(), Some(protocol));
+                ::core::assert_eq!(reply.extensions.server_name_ack, Some(()));
+                ::core::assert_eq!(
+                    reply.extensions.server_certificate_type,
+                    Some(CertificateType::X509),
+                );
+                ::core::assert_eq!(ocsp, Some(&b"ocsp"[..]));
+            }
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
     fn psk_offer_policy_follows_the_retry_and_checks_modes_before_counts() {
         let config = Arc::new(
             ServerConfig::builder_with_provider(crate::crypto::ring::default_provider().into())

@@ -1450,8 +1450,34 @@ pub struct ClientHelloFlagExtension {
     typ: ExtensionType,
     declared: usize,
     received: Option<usize>,
-    // Both version and mode lists start with a one-byte length.
+    // Variable-length fields supported here have one-byte length prefixes.
     encoded: [u8; 256],
+}
+
+/// Certificate types needed by the server's certificate negotiation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClientHelloCertificateTypes {
+    /// The peer listed X.509.
+    pub x509: bool,
+    /// The peer listed raw public keys.
+    pub raw_public_key: bool,
+}
+
+impl ClientHelloCertificateTypes {
+    pub(crate) fn add(&mut self, ty: CertificateType) {
+        self.x509 |= ty == CertificateType::X509;
+        self.raw_public_key |= ty == CertificateType::RawPublicKey;
+    }
+}
+
+impl FromIterator<CertificateType> for ClientHelloCertificateTypes {
+    fn from_iter<T: IntoIterator<Item = CertificateType>>(iter: T) -> Self {
+        let mut offers = Self::default();
+        for ty in iter {
+            offers.add(ty);
+        }
+        offers
+    }
 }
 
 /// Decoded values of the supported flag extensions.
@@ -1473,6 +1499,19 @@ pub enum ClientHelloExtensionFlags {
     },
     /// The client offered early data.
     EarlyData,
+    /// Certificate types the client can provide for authentication.
+    ClientCertificateTypes(ClientHelloCertificateTypes),
+    /// Certificate types the client can accept from a server.
+    ServerCertificateTypes(ClientHelloCertificateTypes),
+    /// A valid legacy extension with no effect on the sealed TLS 1.3 profile.
+    ValidatedCompatibility,
+    /// A valid ticket request.
+    TicketRequest,
+    /// Certificate compression offers, including their deferred duplicate check.
+    CertificateCompression {
+        /// A wire algorithm identifier appeared twice, even if unsupported.
+        has_duplicates: bool,
+    },
 }
 
 impl ClientHelloFlagExtension {
@@ -1483,7 +1522,18 @@ impl ClientHelloFlagExtension {
         match typ {
             ExtensionType::SupportedVersions
             | ExtensionType::PSKKeyExchangeModes
-            | ExtensionType::EarlyData => Some(Self {
+            | ExtensionType::EarlyData
+            | ExtensionType::ClientCertificateType
+            | ExtensionType::ServerCertificateType
+            | ExtensionType::ECPointFormats
+            | ExtensionType::ExtendedMasterSecret
+            | ExtensionType::RenegotiationInfo
+            | ExtensionType::TicketRequest
+            | ExtensionType::CompressCertificate
+            | ExtensionType::EncryptedClientHelloOuterExtensions
+            | ExtensionType::SessionTicket
+            | ExtensionType::TransportParameters
+            | ExtensionType::TransportParametersDraft => Some(Self {
                 typ,
                 declared: body_len,
                 received: Some(0),
@@ -1502,9 +1552,16 @@ impl ClientHelloFlagExtension {
             self.received = None;
             return Err(invalid);
         }
-        let start = received.min(self.encoded.len());
-        let count = (self.encoded.len() - start).min(bytes.len());
-        self.encoded[start..start + count].copy_from_slice(&bytes[..count]);
+        match self.typ {
+            ExtensionType::SessionTicket
+            | ExtensionType::TransportParameters
+            | ExtensionType::TransportParametersDraft => {}
+            _ => {
+                let start = received.min(self.encoded.len());
+                let count = (self.encoded.len() - start).min(bytes.len());
+                self.encoded[start..start + count].copy_from_slice(&bytes[..count]);
+            }
+        }
         self.received = Some(received + bytes.len());
         Ok(())
     }
@@ -1533,16 +1590,266 @@ impl ClientHelloFlagExtension {
                     psk_dhe: modes.psk_dhe,
                 }
             }
-            _ => {
+            ExtensionType::EarlyData => {
                 <()>::read(&mut reader)?;
                 ClientHelloExtensionFlags::EarlyData
             }
+            ExtensionType::ClientCertificateType | ExtensionType::ServerCertificateType => {
+                let mut offers = ClientHelloCertificateTypes::default();
+                for ty in TlsListIter::<CertificateType>::new(&mut reader)? {
+                    offers.add(ty?);
+                }
+                if self.typ == ExtensionType::ServerCertificateType {
+                    ClientHelloExtensionFlags::ServerCertificateTypes(offers)
+                } else {
+                    ClientHelloExtensionFlags::ClientCertificateTypes(offers)
+                }
+            }
+            ExtensionType::ECPointFormats => {
+                SupportedEcPointFormats::read(&mut reader)?;
+                ClientHelloExtensionFlags::ValidatedCompatibility
+            }
+            ExtensionType::ExtendedMasterSecret => {
+                <()>::read(&mut reader)?;
+                ClientHelloExtensionFlags::ValidatedCompatibility
+            }
+            ExtensionType::RenegotiationInfo => {
+                let len = PayloadU8::<MaybeEmpty>::read_length(&mut reader)?;
+                reader.sub(len)?;
+                ClientHelloExtensionFlags::ValidatedCompatibility
+            }
+            ExtensionType::TicketRequest => {
+                ClientTicketRequest::read(&mut reader)?;
+                ClientHelloExtensionFlags::TicketRequest
+            }
+            ExtensionType::CompressCertificate => {
+                let mut has_duplicates = false;
+                for (index, algorithm) in
+                    TlsListIter::<CertificateCompressionAlgorithm>::new(&mut reader)?.enumerate()
+                {
+                    let algorithm = u16::from(algorithm?).to_be_bytes();
+                    has_duplicates |= self.encoded[1..1 + index * 2]
+                        .chunks_exact(2)
+                        .any(|earlier| earlier == algorithm);
+                }
+                ClientHelloExtensionFlags::CertificateCompression { has_duplicates }
+            }
+            ExtensionType::EncryptedClientHelloOuterExtensions => {
+                let names = TlsListIter::<ExtensionType>::new(&mut reader)?;
+                for name in names {
+                    name?;
+                }
+                ClientHelloExtensionFlags::ValidatedCompatibility
+            }
+            ExtensionType::SessionTicket
+            | ExtensionType::TransportParameters
+            | ExtensionType::TransportParametersDraft => {
+                // ClientSessionTicket and both transport parameter codecs accept
+                // the entire declared body as opaque bytes on a TCP server.
+                return Ok(ClientHelloExtensionFlags::ValidatedCompatibility);
+            }
+            _ => return Err(InvalidMessage::UnexpectedMessage("ClientHelloFlagExtension")),
         };
         reader.expect_empty("ClientExtensions")?;
         if received > self.encoded.len() {
             return Err(InvalidMessage::TrailingData("ClientExtensions"));
         }
         Ok(value)
+    }
+}
+
+/// Validates length-delimited ClientHello fields whose payloads a sealed TCP
+/// server does not need to retain.
+pub struct ClientHelloOpaqueExtension {
+    stage: OpaqueExtensionStage,
+    body: usize,
+    // Both nested lengths come from the original u16 wire codecs.
+    list: u16,
+    skip: u16,
+    header: [u8; 5],
+    received: u8,
+    failure: Option<InvalidMessage>,
+}
+
+#[derive(Clone, Copy)]
+enum OpaqueExtensionStage {
+    Cookie,
+    AuthorityList,
+    AuthorityName,
+    StatusType,
+    ResponderList,
+    ResponderName,
+    OcspExtensions,
+    EchType,
+    EchSuite,
+    EchEncapsulatedKey,
+    EchPayload,
+    OpaqueRest,
+    End,
+}
+
+impl ClientHelloOpaqueExtension {
+    /// Starts a supported extension from its wire type and declared length.
+    pub fn new(typ: u16, body_len: usize) -> Option<Self> {
+        use OpaqueExtensionStage::*;
+        let stage = match ExtensionType::from(typ) {
+            ExtensionType::Cookie => Cookie,
+            ExtensionType::CertificateAuthorities => AuthorityList,
+            ExtensionType::StatusRequest => StatusType,
+            ExtensionType::EncryptedClientHello => EchType,
+            _ => return None,
+        };
+        Some(Self {
+            stage,
+            body: body_len,
+            list: 0,
+            skip: 0,
+            header: [0; 5],
+            received: 0,
+            failure: None,
+        })
+    }
+
+    /// Consumes one fragment, validating every length before discarding the payload.
+    /// The first syntax or framing failure is terminal.
+    pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
+        let result = self.push_inner(input);
+        if let Err(error) = result {
+            self.failure = Some(error);
+        }
+        result
+    }
+
+    fn push_inner(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
+        use OpaqueExtensionStage::*;
+        if input.len() > self.body {
+            return Err(InvalidMessage::TrailingData("ClientExtensions"));
+        }
+
+        loop {
+            let in_name_list = ::core::matches!(self.stage, AuthorityName | ResponderName);
+            if self.skip != 0 {
+                let count = input.len().min(usize::from(self.skip));
+                input = &input[count..];
+                self.body -= count;
+                self.skip -= count as u16;
+                if in_name_list {
+                    self.list -= count as u16;
+                }
+                if self.skip != 0 {
+                    return Ok(());
+                }
+            }
+
+            let (width, available) = match self.stage {
+                AuthorityName if self.list == 0 && self.received == 0 => {
+                    self.stage = End;
+                    continue;
+                }
+                ResponderName if self.list == 0 && self.received == 0 => {
+                    self.stage = OcspExtensions;
+                    continue;
+                }
+                AuthorityName | ResponderName => (2, usize::from(self.list)),
+                StatusType | EchType => (1, self.body),
+                EchSuite => (5, self.body),
+                OpaqueRest => {
+                    self.body -= input.len();
+                    return Ok(());
+                }
+                End => {
+                    if self.body != 0 {
+                        return Err(InvalidMessage::TrailingData("ClientExtensions"));
+                    }
+                    return Ok(());
+                }
+                _ => (2, self.body),
+            };
+
+            let start = usize::from(self.received);
+            let capacity = (width - start).min(available);
+            let count = copy_hello_prefix(&mut self.header[start..start + capacity], &mut input);
+            self.body -= count;
+            if in_name_list {
+                self.list -= count as u16;
+            }
+            let received = start + count;
+            self.received = received as u8;
+            if received < width && count < available {
+                return Ok(());
+            }
+            let mut reader = Reader::init(&self.header[..received]);
+            let next = match self.stage {
+                StatusType => match CertificateStatusType::read(&mut reader)? {
+                    CertificateStatusType::OCSP => ResponderList,
+                    _ => OpaqueRest,
+                },
+                EchType => match EchClientHelloType::read(&mut reader)? {
+                    EchClientHelloType::ClientHelloOuter => EchSuite,
+                    EchClientHelloType::ClientHelloInner => End,
+                    _ => return Err(InvalidMessage::InvalidContentType),
+                },
+                EchSuite => {
+                    HpkeSymmetricCipherSuite::read(&mut reader)?;
+                    u8::read(&mut reader)?;
+                    EchEncapsulatedKey
+                }
+                AuthorityList | ResponderList => {
+                    let len = ListLength::U16.read(&mut reader)?;
+                    self.list = checked_hello_list_len(len, self.body)? as u16;
+                    let is_authority_list = ::core::matches!(self.stage, AuthorityList);
+                    if is_authority_list {
+                        AuthorityName
+                    } else {
+                        ResponderName
+                    }
+                }
+                AuthorityName | ResponderName => {
+                    let is_authority_name = ::core::matches!(self.stage, AuthorityName);
+                    let len = if is_authority_name {
+                        PayloadU16::<NonEmpty>::read_length(&mut reader)?
+                    } else {
+                        PayloadU16::<MaybeEmpty>::read_length(&mut reader)?
+                    };
+                    self.skip = checked_hello_list_len(len, usize::from(self.list))? as u16;
+                    self.stage
+                }
+                Cookie | EchPayload => {
+                    let len = PayloadU16::<NonEmpty>::read_length(&mut reader)?;
+                    self.skip = checked_hello_list_len(len, self.body)? as u16;
+                    End
+                }
+                EchEncapsulatedKey | OcspExtensions => {
+                    let len = PayloadU16::<MaybeEmpty>::read_length(&mut reader)?;
+                    self.skip = checked_hello_list_len(len, self.body)? as u16;
+                    let is_encapsulated_key = ::core::matches!(self.stage, EchEncapsulatedKey);
+                    if is_encapsulated_key {
+                        EchPayload
+                    } else {
+                        End
+                    }
+                }
+                OpaqueRest | End => {
+                    return Err(InvalidMessage::UnexpectedMessage("ClientHelloExtension"));
+                }
+            };
+            self.stage = next;
+            self.received = 0;
+        }
+    }
+
+    /// Requires the complete extension body and its final syntax check.
+    pub fn finish(mut self) -> Result<(), InvalidMessage> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
+        if self.body != 0 {
+            return Err(InvalidMessage::MessageTooShort);
+        }
+        self.push(&[])
     }
 }
 
@@ -2930,6 +3237,279 @@ impl RingClientHelloPrefixFields {
     /// Whether the client offered the null compression method.
     pub fn offers_null_compression(&self) -> bool {
         self.offers.has_null_compression
+    }
+}
+
+#[cfg(feature = "ring")]
+pub use ring_client_hello_stream::{
+    RingClientHello, RingClientHelloExtensions, RingClientHelloStream,
+};
+
+#[cfg(feature = "ring")]
+mod ring_client_hello_stream {
+    use super::*;
+
+    /// A complete ClientHello decoded for the stock Ring TLS 1.3 profile.
+    ///
+    /// Negotiation errors such as missing offers, invalid DNS names and repeat
+    /// key-share groups are deferred until their normal server policy checks.
+    pub struct RingClientHello<'config> {
+        prefix: RingClientHelloPrefixFields,
+        extensions: RingClientHelloExtensions<'config>,
+    }
+
+    impl<'config> RingClientHello<'config> {
+        /// The fixed prefix and original preference of supported ciphers.
+        pub fn prefix(&self) -> &RingClientHelloPrefixFields {
+            &self.prefix
+        }
+
+        /// The decoded facts, with the selected ALPN borrowing server configuration.
+        pub fn extensions(&self) -> &RingClientHelloExtensions<'config> {
+            &self.extensions
+        }
+    }
+
+    /// Extension facts required by the stock Ring TCP TLS 1.3 server.
+    #[derive(Default)]
+    pub struct RingClientHelloExtensions<'config> {
+        /// Requested server DNS name, ignored IP literal or deferred invalid name.
+        pub server_name: Option<ClientHelloServerName>,
+        /// Earliest positions of stock groups in a present supported-groups list.
+        pub groups: Option<RingClientHelloGroups>,
+        /// Stock TLS 1.3 signature support, if the extension was present.
+        pub signatures: Option<RingClientHelloSignatures>,
+        /// Presence of ALPN and the matching entry in server preference order.
+        pub alpn: Option<Option<&'config [u8]>>,
+        /// Stock key shares and the deferred duplicate check for every group.
+        pub key_shares: Option<RingClientHelloKeyShares>,
+        /// Version offer flags for a present supported-versions extension.
+        pub versions: Option<(bool, bool)>,
+        /// Whether the client requested OCSP, including other parsed status request types.
+        pub certificate_status_requested: bool,
+        /// The certificate types the peer can present.
+        pub client_certificate_types: ClientHelloCertificateTypes,
+        /// The certificate types the peer can accept.
+        pub server_certificate_types: ClientHelloCertificateTypes,
+        /// Whether the client repeated any compression algorithm ID.
+        pub duplicate_certificate_compressions: bool,
+        /// Whether the client requested early data.
+        pub early_data: bool,
+        /// Whether and how many PSK identities and binders the client offered.
+        pub preshared_key: Option<ClientHelloPskOfferShape>,
+        /// PSK mode flags for a present key-exchange modes extension.
+        pub psk_modes: Option<(bool, bool)>,
+    }
+
+    /// Incrementally decodes a framed ClientHello body without keeping prior fragments.
+    ///
+    /// The caller supplies separate exact extension and key-share duplicate bitmaps.
+    /// No input backing or attacker-length allocation is retained by the decoder.
+    pub struct RingClientHelloStream<'storage, 'config> {
+        prefix: Option<RingClientHelloPrefix>,
+        decoded_prefix: Option<RingClientHelloPrefixFields>,
+        remaining: usize,
+        extension_types: Option<&'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES]>,
+        key_share_groups: Option<&'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES]>,
+        list: Option<ClientHelloExtensionStream<'storage>>,
+        extension: Option<ExtensionDecoder<'storage, 'config>>,
+        facts: RingClientHelloExtensions<'config>,
+        alpn: &'config [Vec<u8>],
+        ended: bool,
+        failure: Option<InvalidMessage>,
+    }
+
+    enum ExtensionDecoder<'storage, 'config> {
+        Flags(ClientHelloFlagExtension),
+        Opaque(ClientHelloOpaqueExtension, bool),
+        Sni(ClientHelloServerNameDecoder),
+        Groups(RingGroupDecoder),
+        Signatures(RingSignatureDecoder),
+        Alpn(ClientHelloAlpnDecoder<'config>),
+        KeyShares(RingKeyShareDecoder<'storage>),
+        Psk(ClientHelloPskOfferDecoder),
+        Unknown,
+    }
+
+    impl<'storage, 'config> RingClientHelloStream<'storage, 'config> {
+        /// Creates a decoder using the handshake header's declared body length.
+        pub fn new(
+            body_len: u16,
+            extension_types: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+            key_share_groups: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+            alpn: &'config [Vec<u8>],
+        ) -> Self {
+            Self {
+                prefix: Some(RingClientHelloPrefix::new(body_len)),
+                decoded_prefix: None,
+                remaining: usize::from(body_len),
+                extension_types: Some(extension_types),
+                key_share_groups: Some(key_share_groups),
+                list: None,
+                extension: None,
+                facts: RingClientHelloExtensions::default(),
+                alpn,
+                ended: false,
+                failure: None,
+            }
+        }
+
+        /// Consumes a sequential fragment of the ClientHello body.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            if let Some(error) = self.failure {
+                return Err(error);
+            }
+            let result = self.push_body(input);
+            if let Err(error) = result {
+                self.failure = Some(error);
+            }
+            result
+        }
+
+        fn push_body(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
+            self.remaining = self
+                .remaining
+                .checked_sub(input.len())
+                .ok_or(InvalidMessage::TrailingData("ClientHelloPayload"))?;
+            if let Some(prefix) = &mut self.prefix {
+                let Some(rest) = prefix.push(input)? else {
+                    return Ok(());
+                };
+                let prefix = self.prefix.take().unwrap().finish()?;
+                let seen = self.extension_types.take().unwrap();
+                self.list = Some(ClientHelloExtensionStream::new(self.remaining + rest.len(), seen));
+                self.decoded_prefix = Some(prefix);
+                input = rest;
+            }
+
+            loop {
+                let step = self.list.as_mut().unwrap().push(input)?;
+                match step {
+                    ClientHelloExtensionStep::End => {
+                        self.ended = true;
+                        return Ok(());
+                    }
+                    ClientHelloExtensionStep::NeedMore => return Ok(()),
+                    ClientHelloExtensionStep::Body {
+                        typ,
+                        recognized,
+                        body_len,
+                        offset,
+                        bytes,
+                        rest,
+                    } => {
+                        if offset == 0 {
+                            self.extension = Some(self.start_extension(typ, body_len, recognized)?);
+                        }
+                        self.extension.as_mut().unwrap().push(bytes)?;
+                        if offset + bytes.len() == body_len {
+                            self.extension.take().unwrap().finish(&mut self.facts)?;
+                        }
+                        input = rest;
+                    }
+                }
+            }
+        }
+
+        /// Returns a typed ClientHello only after all of the declared bytes are consumed.
+        pub fn finish(mut self) -> Result<RingClientHello<'config>, InvalidMessage> {
+            if let Some(error) = self.failure.take() {
+                return Err(error);
+            }
+            if self.remaining != 0 {
+                return Err(InvalidMessage::MessageTooShort);
+            }
+            self.push(&[])?;
+            if let Some(prefix) = self.prefix {
+                prefix.finish()?;
+            }
+            if !self.ended {
+                return Err(InvalidMessage::MessageTooShort);
+            }
+            Ok(RingClientHello {
+                prefix: self.decoded_prefix.unwrap(),
+                extensions: self.facts,
+            })
+        }
+
+        fn start_extension(
+            &mut self,
+            typ: u16,
+            body_len: usize,
+            recognized: bool,
+        ) -> Result<ExtensionDecoder<'storage, 'config>, InvalidMessage> {
+            use ExtensionDecoder::*;
+            Ok(match ExtensionType::from(typ) {
+                ExtensionType::ServerName => Sni(ClientHelloServerNameDecoder::new(body_len)),
+                ExtensionType::EllipticCurves => Groups(RingClientHelloGroups::decoder(body_len)),
+                ExtensionType::SignatureAlgorithms => {
+                    Signatures(RingClientHelloSignatures::decoder(body_len))
+                }
+                ExtensionType::ALProtocolNegotiation => {
+                    Alpn(ClientHelloAlpnDecoder::new(body_len, self.alpn))
+                }
+                ExtensionType::KeyShare => KeyShares(RingKeyShareDecoder::new(
+                    body_len,
+                    self.key_share_groups.take().unwrap(),
+                )),
+                ExtensionType::PreSharedKey => Psk(ClientHelloPskOfferDecoder::new(body_len)),
+                _ if !recognized => Unknown,
+                other => {
+                    if let Some(flags) = ClientHelloFlagExtension::new(typ, body_len) {
+                        Flags(flags)
+                    } else if let Some(decoder) = ClientHelloOpaqueExtension::new(typ, body_len) {
+                        Opaque(decoder, other == ExtensionType::StatusRequest)
+                    } else {
+                        return Err(InvalidMessage::UnexpectedMessage("ClientHelloExtension"));
+                    }
+                }
+            })
+        }
+    }
+
+    impl<'config> ExtensionDecoder<'_, 'config> {
+        fn push(&mut self, bytes: &[u8]) -> Result<(), InvalidMessage> {
+            match self {
+                Self::Flags(decoder) => decoder.push(bytes),
+                Self::Opaque(decoder, _) => decoder.push(bytes),
+                Self::Sni(decoder) => decoder.push(bytes),
+                Self::Groups(decoder) => decoder.push(bytes),
+                Self::Signatures(decoder) => decoder.push(bytes),
+                Self::Alpn(decoder) => decoder.push(bytes),
+                Self::KeyShares(decoder) => decoder.push(bytes),
+                Self::Psk(decoder) => decoder.push(bytes),
+                Self::Unknown => Ok(()),
+            }
+        }
+
+        fn finish(self, facts: &mut RingClientHelloExtensions<'config>) -> Result<(), InvalidMessage> {
+            use ClientHelloExtensionFlags::*;
+            match self {
+                Self::Flags(decoder) => match decoder.finish()? {
+                    SupportedVersions { tls12, tls13 } => facts.versions = Some((tls12, tls13)),
+                    PskKeyExchangeModes { psk, psk_dhe } => facts.psk_modes = Some((psk, psk_dhe)),
+                    EarlyData => facts.early_data = true,
+                    ClientCertificateTypes(offers) => facts.client_certificate_types = offers,
+                    ServerCertificateTypes(offers) => facts.server_certificate_types = offers,
+                    CertificateCompression { has_duplicates } => {
+                        facts.duplicate_certificate_compressions = has_duplicates;
+                    }
+                    TicketRequest | ValidatedCompatibility => {}
+                },
+                Self::Opaque(decoder, is_status_request) => {
+                    decoder.finish()?;
+                    facts.certificate_status_requested |= is_status_request;
+                }
+                Self::Sni(decoder) => facts.server_name = Some(decoder.finish()?),
+                Self::Groups(decoder) => facts.groups = Some(decoder.finish()?),
+                Self::Signatures(decoder) => facts.signatures = Some(decoder.finish()?),
+                Self::Alpn(decoder) => facts.alpn = Some(decoder.finish()?),
+                Self::KeyShares(decoder) => facts.key_shares = Some(decoder.finish()?),
+                Self::Psk(decoder) => facts.preshared_key = Some(decoder.finish()?),
+                Self::Unknown => {}
+            }
+            Ok(())
+        }
     }
 }
 
@@ -5331,6 +5911,13 @@ mod tests {
         ::core::assert_eq!(flag.push(&[0]), Err(invalid));
         ::core::assert_eq!(flag.push(&[]), Err(invalid));
         ::core::assert_eq!(flag.finish().err(), Some(invalid));
+
+        let mut opaque = ClientHelloOpaqueExtension::new(u16::from(ExtensionType::Cookie), 2)
+            .unwrap();
+        let error = opaque.push(&[0, 0]).unwrap_err();
+        ::core::assert_eq!(opaque.push(&[]), Err(error));
+        ::core::assert_eq!(opaque.push(&[0, 1, 7]), Err(error));
+        ::core::assert_eq!(opaque.finish(), Err(error));
     }
 
     #[test]
@@ -5367,6 +5954,202 @@ mod tests {
                     collect_streamed_extension_flags(&wire, width).err(),
                     expected
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn streamed_opaque_client_extensions_match_ordinary_nested_codecs() {
+        use core::mem;
+
+        let shapes: &[(ExtensionType, &[&[u8]])] = &[
+            (
+                ExtensionType::Cookie,
+                &[&[], &[0], &[0, 0], &[0, 1], &[0, 1, 8], &[0, 1, 8, 9]],
+            ),
+            (
+                ExtensionType::CertificateAuthorities,
+                &[
+                    &[],
+                    &[0, 0],
+                    &[0, 0, 9],
+                    &[0, 1, 0],
+                    &[0, 2, 0, 0],
+                    &[0, 2, 0, 1],
+                    &[0, 3, 0, 1, 9],
+                ],
+            ),
+            (
+                ExtensionType::StatusRequest,
+                &[
+                    &[],
+                    &[0xff, 8, 9],
+                    &[1],
+                    &[1, 0, 0],
+                    &[1, 0, 0, 0, 0],
+                    &[1, 0, 1, 0, 0, 0],
+                    &[1, 0, 2, 0, 0, 0, 0],
+                    &[1, 0, 3, 0, 1, 9, 0, 1, 8],
+                ],
+            ),
+            (
+                ExtensionType::EncryptedClientHello,
+                &[
+                    &[],
+                    &[1],
+                    &[1, 0],
+                    &[0xff],
+                    &[0, 0, 1],
+                    &[0, 0, 1, 0, 1, 0],
+                    &[0, 0, 1, 0, 1, 0, 0, 0, 0, 0],
+                    &[0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0xff],
+                    &[0, 0, 1, 0, 1, 0, 0, 1, 0xff, 0, 1, 0xff],
+                ],
+            ),
+        ];
+        for (typ, bodies) in shapes {
+            let typ = u16::from(*typ);
+            for body in *bodies {
+                let wire = extension_wire(&[(typ, body)]);
+                let expected = ClientExtensions::read_bytes(&wire).map(|_| ());
+                for width in 1..=body.len() + 1 {
+                    let mut stream = ClientHelloOpaqueExtension::new(typ, body.len()).unwrap();
+                    let actual = body
+                        .chunks(width)
+                        .try_for_each(|part| stream.push(part))
+                        .and_then(|()| stream.finish());
+                    ::core::assert_eq!(actual, expected, "extension {typ}, width {width}");
+                }
+            }
+        }
+
+        let payload_len = 60_000u16;
+        let payload = [0xff; 73];
+        let mut cookie = ClientHelloOpaqueExtension::new(
+            u16::from(ExtensionType::Cookie),
+            2 + usize::from(payload_len),
+        )
+        .unwrap();
+        cookie.push(&payload_len.to_be_bytes()).unwrap();
+        let mut remaining = usize::from(payload_len);
+        while remaining != 0 {
+            let count = remaining.min(payload.len());
+            cookie.push(&payload[..count]).unwrap();
+            remaining -= count;
+        }
+        cookie.finish().unwrap();
+        ::core::assert!(mem::size_of::<ClientHelloOpaqueExtension>() <= 48);
+    }
+
+    #[test]
+    fn streamed_certificate_compression_checks_syntax_then_exact_duplicate_ids() {
+        let typ = u16::from(ExtensionType::CompressCertificate);
+        for body in [
+            &[][..],
+            &[0],
+            &[1, 3],
+            &[1, 3, 3],
+            &[2, 0, 1],
+            &[4, 0xff, 0, 0xff, 0],
+            &[4, 0, 1, 0, 2],
+            &[5, 0xff, 0, 0xff, 0, 1],
+        ] {
+            let wire = extension_wire(&[(typ, body)]);
+            let expected = ClientExtensions::read_bytes(&wire).map(|extensions| {
+                let entries = extensions.certificate_compression_algorithms.unwrap();
+                ClientHelloExtensionFlags::CertificateCompression {
+                    has_duplicates: has_duplicates::<_, _, u16>(entries),
+                }
+            });
+            for width in 1..=wire.len() + 1 {
+                ::core::assert_eq!(
+                    collect_streamed_extension_flags(&wire, width)
+                        .map(|mut flags| flags.remove(0)),
+                    expected,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn streamed_compatibility_extension_checks_match_original_with_large_opaque_data() {
+        let outer = u16::from(ExtensionType::EncryptedClientHelloOuterExtensions);
+        for body in [&[][..], &[0], &[1, 3], &[2, 255, 255], &[2, 0, 42, 0]] {
+            let wire = extension_wire(&[(outer, body)]);
+            let expected = ClientExtensions::read_bytes(&wire).err();
+            for width in 1..=wire.len() + 1 {
+                ::core::assert_eq!(collect_streamed_extension_flags(&wire, width).err(), expected);
+            }
+        }
+        let big = Vec::from([0xff; 60_000]);
+        for typ in [
+            ExtensionType::SessionTicket,
+            ExtensionType::TransportParameters,
+            ExtensionType::TransportParametersDraft,
+        ] {
+            let wire = extension_wire(&[(u16::from(typ), &big)]);
+            ClientExtensions::read_bytes(&wire).unwrap();
+            ::core::assert_eq!(
+                collect_streamed_extension_flags(&wire, 37).unwrap(),
+                [ClientHelloExtensionFlags::ValidatedCompatibility],
+            );
+        }
+    }
+
+    #[test]
+    fn streamed_shallow_extensions_use_original_cert_types_and_error_order() {
+        let offers = ClientHelloCertificateTypes {
+            x509: true,
+            raw_public_key: true,
+        };
+        let valid = extension_wire(&[
+            (19, &[3, 0, 0xff, 2]),
+            (20, &[2, 2, 0]),
+            (11, &[2, 0, 0xff]),
+            (23, &[]),
+            (0xff01, &[2, 0, 0xff]),
+        ]);
+        for width in 1..=valid.len() + 1 {
+            ::core::assert_eq!(
+                collect_streamed_extension_flags(&valid, width).unwrap(),
+                [
+                    ClientHelloExtensionFlags::ClientCertificateTypes(offers),
+                    ClientHelloExtensionFlags::ServerCertificateTypes(offers),
+                    ClientHelloExtensionFlags::ValidatedCompatibility,
+                    ClientHelloExtensionFlags::ValidatedCompatibility,
+                    ClientHelloExtensionFlags::ValidatedCompatibility,
+                ],
+            );
+        }
+        let mut long = Vec::from([u8::MAX; 4096]);
+        long[1] = 2;
+        for typ in [
+            ExtensionType::ClientCertificateType,
+            ExtensionType::ServerCertificateType,
+            ExtensionType::ECPointFormats,
+            ExtensionType::ExtendedMasterSecret,
+            ExtensionType::RenegotiationInfo,
+            ExtensionType::TicketRequest,
+        ] {
+            for body in [
+                &[][..],
+                &[0],
+                &[1, 0],
+                &[2, 2],
+                &[1, 0, 0],
+                &long[..256],
+                &long,
+            ] {
+                let wire = extension_wire(&[(u16::from(typ), body)]);
+                let expected = ClientExtensions::read_bytes(&wire).err();
+                for width in [1, 2, 5, 257, wire.len()] {
+                    ::core::assert_eq!(
+                        collect_streamed_extension_flags(&wire, width).err(),
+                        expected,
+                        "extension {typ:?}, body length {}, width {width}",
+                        body.len(),
+                    );
+                }
             }
         }
     }
@@ -5461,16 +6244,65 @@ mod tests {
         ::core::assert_eq!(decoder.finish().err(), Some(error));
     }
 
+    #[cfg(feature = "ring")]
+    fn read_ring_client_hello<'config>(
+        body: &[u8],
+        width: usize,
+        alpn: &'config [Vec<u8>],
+    ) -> Result<RingClientHello<'config>, InvalidMessage> {
+        let mut extensions = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut groups = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut hello = RingClientHelloStream::new(
+            body.len().try_into().unwrap(),
+            &mut extensions,
+            &mut groups,
+            alpn,
+        );
+        for part in body.chunks(width) {
+            hello.push(part)?;
+        }
+        hello.finish()
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn assembled_client_hello_validates_every_known_extension_without_retaining_wire() {
+        let mut legacy = Vec::from([3, 3]);
+        legacy.extend_from_slice(&[0; 32]);
+        legacy.extend_from_slice(&[0, 0, 2, 19, 1, 1, 0]);
+        for typ in ClientExtensions::ALL_EXTENSIONS {
+            let mut body = legacy.clone();
+            body.extend_from_slice(&extension_wire(&[(u16::from(*typ), &[])]));
+            let expected = ClientHelloPayload::read_bytes(&body).err();
+            for width in [1, 3, body.len()] {
+                ::core::assert_eq!(
+                    read_ring_client_hello(&body, width, &[]).err(),
+                    expected,
+                    "extension {typ:?}, fragment {width}",
+                );
+            }
+        }
+
+        let mut extensions = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut groups = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut hello = RingClientHelloStream::new(0, &mut extensions, &mut groups, &[]);
+        let first = hello.push(&[0]).unwrap_err();
+        ::core::assert_eq!(hello.push(&[]), Err(first));
+        ::core::assert_eq!(hello.finish().err(), Some(first));
+    }
+
     #[cfg(all(feature = "ring", feature = "std"))]
     #[test]
     fn client_hello_prefix_matches_the_original_codec_on_a_real_ring_client() {
-        let config = crate::ClientConfig::builder_with_provider(Arc::new(
+        let mut config = crate::ClientConfig::builder_with_provider(Arc::new(
             crate::crypto::ring::default_provider(),
         ))
         .with_protocol_versions(&[&crate::version::TLS13])
         .unwrap()
         .with_root_certificates(crate::RootCertStore::empty())
         .with_no_client_auth();
+        config.alpn_protocols = Vec::from([b"http/1.1".to_vec(), b"h2".to_vec()]);
+        let server_order = [b"h2".to_vec(), b"http/1.1".to_vec()];
         let mut client =
             crate::ClientConnection::new(Arc::new(config), "localhost".try_into().unwrap())
                 .unwrap();
@@ -5504,6 +6336,52 @@ mod tests {
                     .flatten();
                 ::core::assert_eq!(bounded.first_suite_offer(suite.suite()), expected);
             }
+        }
+        for width in [1, 2, 3, 5, 17, body.len()] {
+            let streamed = read_ring_client_hello(body, width, &server_order).unwrap();
+            let ext = streamed.extensions();
+            ::core::assert_eq!(streamed.prefix().random(), &legacy.random.0);
+            ::core::assert_eq!(ext.versions, Some((false, true)));
+            ::core::assert_eq!(ext.alpn, Some(Some(&b"h2"[..])));
+            ::core::assert_eq!(
+                ext.server_name
+                    .as_ref()
+                    .unwrap()
+                    .session_dns_name()
+                    .unwrap()
+                    .as_ref()
+                    .map(AsRef::<str>::as_ref),
+                Some("localhost"),
+            );
+            let groups = ext.groups.as_ref().unwrap();
+            let signatures = ext.signatures.as_ref().unwrap();
+            let key_shares = ext.key_shares.as_ref().unwrap();
+            for group in crate::crypto::ring::DEFAULT_KX_GROUPS {
+                let name = group.name();
+                let expected = full.named_groups.as_ref().unwrap().iter().position(|g| *g == name);
+                ::core::assert_eq!(groups.first_offer(name), expected);
+            }
+            for scheme in crate::crypto::ring::sign::TLS13_SIGNING_SCHEMES {
+                ::core::assert_eq!(
+                    signatures.offered(scheme),
+                    full.signature_schemes.as_ref().unwrap().contains(&scheme),
+                );
+            }
+            for share in full.key_shares.as_ref().unwrap() {
+                let value = match key_shares.share(share.group) {
+                    RingClientHelloKeyShare::Bytes(bytes) => Some(bytes),
+                    _ => None,
+                };
+                ::core::assert_eq!(value, Some(share.payload.0.as_slice()));
+            }
+        }
+        for length in prefix_len..body.len() {
+            let prefix = &body[..length];
+            ::core::assert_eq!(
+                read_ring_client_hello(prefix, 3, &server_order).err(),
+                ClientHelloPayload::read_bytes(prefix).err(),
+                "truncation at {length}",
+            );
         }
         for length in 0..prefix_len {
             let expected = original_client_hello_prefix(&mut Reader::init(&body[..length])).err();
