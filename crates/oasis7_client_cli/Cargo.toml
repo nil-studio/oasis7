@@ -31,3 +31,10 @@ oasis7_simulator = { path = "../oasis7_simulator" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["wasmtime"] }
 oasis7_legacy_viewer_host = { path = "../oasis7_legacy_viewer_host", default-features = false, features = ["test_tier_required"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["client-cli"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]
