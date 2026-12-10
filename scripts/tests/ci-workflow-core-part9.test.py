@@ -295,6 +295,50 @@ def validate_fixture_service_leaf(leaf, build):
     for forbidden in ('--privileged', 'docker.sock', 'dst=/workspace', 'dst=/home', '--cap-add SYS_ADMIN'):
         assert forbidden not in build
 
+def validate_prebaked_oasis7_ci_base(dockerfile, build):
+    for required in (
+            'ARG OASIS7_CI_RUST_BASE=rust:1.96.0-bookworm',
+            'FROM ${OASIS7_CI_RUST_BASE} AS oasis7-ci-rust-tools\n',
+            'FROM ${UBUNTU_BASE} AS oasis7-ci-tools\n',
+            'ENV RUSTUP_AUTO_INSTALL=0\n',
+            'COPY --from=oasis7-ci-source . /tmp/oasis7-ci-input/\n',
+            'RUN --network=none bash -euo pipefail -c',
+            'python3 -I /tmp/oasis7-ci-input/oasis7_ci_launcher.py package',
+            '--measure-host-binary',
+            '--prebuilt-bin-dir /opt/oasis7-ci',
+            '--verify-manifest-bin-sha',
+            'install -m 0755 "$bin_path" "/opt/oasis7-ci/$OASIS7_CI_VERSION/bin/oasis7-ci"',
+            'install -m 0444 /tmp/oasis7-ci-bundle/RELEASE_MANIFEST.json "/opt/oasis7-ci/$OASIS7_CI_VERSION/RELEASE_MANIFEST.json"',
+            'FROM ${UBUNTU_BASE} AS runtime\n'
+            'COPY --from=node-tools /usr/local/bin/node /usr/local/bin/node\n'
+            'COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n'):
+        assert required in dockerfile, required
+    for required in (
+            '--build-context "oasis7-ci-source=$oasis7_ci_context"',
+            '--build-arg "OASIS7_CI_RUST_BASE=${oasis7_ci_rust_base}@${oasis7_ci_rust_digest}"',
+            '--build-arg "OASIS7_CI_VERSION=$oasis7_ci_version"',
+            'cp ../../scripts/governance/ci_launcher/oasis7_ci_launcher.py "$oasis7_ci_context/oasis7_ci_launcher.py"',
+            'cp ../../tools/oasis7-ci/{Cargo.toml,Cargo.lock} "$oasis7_ci_context/source/"',
+            'cp -R ../../tools/oasis7-ci/src "$oasis7_ci_context/source/src"',
+            'type=bind,src=$oasis7_ci_context,dst=/oasis7-ci-proof,readonly',
+            'test "$(stat -c "%u:%g:%a" "$p")" = "0:0:755"',
+            'test "$(stat -c "%u:%g:%a" "$manifest")" = "0:0:444"',
+            'prebuilt_bin_dir=Path("/opt/oasis7-ci")',
+            'verify_manifest_bin_sha=True'):
+        assert required in build, required
+    assert 'cp -R ../../tools/oasis7-ci ' not in build
+    assert 'tools/oasis7-ci/target' not in build
+    assert dockerfile.count('--verify-manifest-bin-sha') == 2
+    assert '--privileged' not in dockerfile
+    assert '--privileged' not in build
+    smoke = build.split(
+        '# Verify read-only pre-baked oasis7-ci binary, manifest parity, and zero-cargo prebuilt resolution.\n',
+        1,
+    )[1].split('\nif [[ "$target" == runtime ]]; then\n', 1)[0]
+    assert '--network none --user 1001:1001' in smoke
+    assert '--user 0:' not in smoke
+
+
 class WorkflowCorePart9(unittest.TestCase):
     def assert_full_container_handoff(self, writer, candidate, producer):
         pin = '31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a'
@@ -632,6 +676,17 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertEqual(set(ci_base_jobs), {'build', 'publish'})
         targets = ['runtime', 'build', 'browser', 'rust-build', 'rust-wasm-build']
         dockerfile = (ROOT / 'docker/ci-base/Dockerfile').read_text()
+        base_build = (ROOT / 'docker/ci-base/build.sh').read_text()
+        validate_prebaked_oasis7_ci_base(dockerfile, base_build)
+        for invalid_df, invalid_bs in (
+                (dockerfile.replace('RUN --network=none bash', 'RUN bash', 1), base_build),
+                (dockerfile.replace('--verify-manifest-bin-sha', '', 1), base_build),
+                (dockerfile.replace('COPY --from=oasis7-ci-tools --chown=0:0 /opt/oasis7-ci /opt/oasis7-ci\n', ''), base_build),
+                (dockerfile, base_build.replace('type=bind,src=$oasis7_ci_context,dst=/oasis7-ci-proof,readonly', 'type=bind,src=$PWD,dst=/workspace')),
+                (dockerfile, base_build.replace('--network none --user 1001:1001', '--network none --user 0:0')),
+                (dockerfile, base_build + '\n--privileged\n')):
+            with self.assertRaises(AssertionError):
+                validate_prebaked_oasis7_ci_base(invalid_df, invalid_bs)
         if re.search(r'^FROM build AS codeql-rust$', dockerfile, re.M):
             targets.append('codeql-rust')
         if re.search(r'^FROM runtime AS api-runtime$', dockerfile, re.M):
