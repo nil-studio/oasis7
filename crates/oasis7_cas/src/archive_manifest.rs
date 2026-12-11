@@ -6,6 +6,10 @@ use crate::{
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::{collections::BTreeSet, fs, io, mem::size_of};
 // dark: #8601
+#[path = "archive_manifest_append.rs"]
+mod append;
+pub use append::{ArchiveManifestPrefixSelection, RetainedArchivePrefix};
+// dark: #8601
 #[path = "archive_manifest_publication.rs"]
 mod publication;
 pub use publication::{RawArchivePublishBudget, RawArchivePublishError};
