@@ -13,6 +13,7 @@ mod emitter;
 mod fixtures;
 mod industrial_profile;
 mod key_backend;
+mod legacy_correlation_seed;
 mod model_fields;
 mod owned_graph;
 mod prepare_profile;
@@ -585,6 +586,7 @@ fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
         prepare_profile::produce(root, check)?;
         action_json_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
+        legacy_correlation_seed::produce(root, check)?;
     }
     Ok(())
 }
