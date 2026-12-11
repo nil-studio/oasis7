@@ -5755,15 +5755,27 @@ def ordinary_entries(manifest):
         excluded = ordinary.intersection(deferred_cases)
         if excluded and not runtime_library:
             raise ValueError('deferred Formal case has a different target identity')
+        # Policy changes deliberately compile Full features for coverage. Feature
+        # presence is not permission to run this end-to-end package transaction
+        # in fast profiles. Filter before partitioning/export so every consumer
+        # shares the same inventory; Full and legacy local runs retain it.
+        full_only = set()
+        runtime_package = _DEFAULT_SCOPE_CONFIG.get('artifact_build_contracts', {}).get('runtime_binary', {}).get('package')
+        if (plan and plan['execution_profile'] in ('pr-fast', 'main-fast')
+                and runtime_package is not None
+                and binary.get('package') == binary.get('target') == runtime_package
+                and binary.get('target_kind') == ['lib']):
+            full_only = ordinary.intersection({FULL_ONLY_PACKAGE_ROLLBACK_CASE})
+        excluded.update(full_only)
         kinds = binary.get('target_kind', [])
         target = prefix_targets.get((binary.get('package'), kinds[0], binary.get('target'),
                                      binary.get('variant'))) if len(kinds) == 1 else None
         selected = target_case_inventory(target, ordinary - excluded) if target is not None else ordinary - excluded
         if ordinary - excluded:
             entry = dict(binary=name, batch=True)
-            if excluded:
-                entry['skip'] = sorted(excluded)
-            remainder = ordinary - excluded - selected
+            if excluded - full_only:
+                entry['skip'] = sorted(excluded - full_only)
+            remainder = (ordinary - excluded - selected) | full_only
             if remainder:
                 entry['skip_exact'] = sorted(remainder)
             entries.append(entry)
@@ -5819,7 +5831,7 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 )
 
 
-ORDINARY_PR_PACKAGE_ROLLBACK_CASE = (
+FULL_ONLY_PACKAGE_ROLLBACK_CASE = (
     'node_lifecycle::process::package_failed_start_tests::'
     'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image'
 )
@@ -6350,13 +6362,6 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                    if artifact_partition else ordinary_entries(manifest))
         if not (artifact_partition and plan['ordinary_artifact_partition_version'] == 2):
             entries = expand_ordinary_batches(entries, manifest['binaries'])
-        elif (plan.get('ordinary_artifact_delivery_version') == 2
-              and plan.get('execution_profile') == 'pr-fast'
-              and plan.get('test_policy_changed') is True):
-            # Keep the verified archive, existing native owner and original
-            # Full test selection. Isolate only this owner's exact rollback case.
-            entries = expand_ordinary_batches(entries, manifest['binaries'],
-                exclusive_cases={ORDINARY_PR_PACKAGE_ROLLBACK_CASE})
         # Original ordinary environment did not contain formal-process child paths.
         for variable in list(env):
             if variable.startswith('OASIS7_FORMAL_') or variable in ('OASIS7_CHAIN_RUNTIME_BIN', 'OASIS7_NODE_LIFECYCLE_TEST_BIN'):
@@ -6409,8 +6414,6 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 command += ['--test-threads=1', '--nocapture']
             elif entry.get('exclusive'):
                 command += ['--test-threads=1']
-                if name == ORDINARY_PR_PACKAGE_ROLLBACK_CASE:
-                    command.append('--show-output')  # Existing fixture phase timings on success.
             cwd = ROOT / binary['cwd']
         test_env = dict(env, CARGO_MANIFEST_DIR=str(cwd))
         effective_plan = plan if isinstance(plan, dict) else manifest.get('execution_plan')
