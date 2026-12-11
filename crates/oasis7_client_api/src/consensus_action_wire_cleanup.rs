@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     action_seed::ActionSeedDecode,
-    world_service::{SignedReadRequest, task_cleanup_v2::TaskCleanupSubmitV2},
+    world_service::task_cleanup_v2::TaskCleanupSubmitV2,
 };
 use oasis7_proto::{
     budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, DecodeResult, decode_budgeted_cbor_root},
@@ -61,20 +61,10 @@ fn cleanup_root(
         None,
         depth + 1,
     )?;
-    let [request, subject_public_key, signature_hex] = frame.fields(
-        original.ok_or(DecodeError::Invalid)?,
-        ["request", "subject_public_key", "signature_hex"],
-        None,
-        depth + 2,
-    )?;
     let request = TaskCleanupSubmitV2 {
         api_revision: required(frame, api_revision, depth + 2)?,
         expected_world: required(frame, expected_world, depth + 2)?,
-        original: SignedReadRequest {
-            request: required(frame, request, depth + 3)?,
-            subject_public_key: required(frame, subject_public_key, depth + 3)?,
-            signature_hex: required(frame, signature_hex, depth + 3)?,
-        },
+        original: required(frame, original, depth + 2)?,
     };
     Ok(ConsensusActionPayloadEnvelope {
         version,

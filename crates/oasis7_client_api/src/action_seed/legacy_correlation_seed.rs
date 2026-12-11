@@ -23,6 +23,27 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_client_api/src/world_service.rs :: SignedReadRequest
+decode_generic_struct!(
+    crate::world_service::SignedReadRequest,
+    T {
+        request: ("request", T, required),
+        subject_public_key: ("subject_public_key", String, required),
+        signature_hex: ("signature_hex", String, required),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/world_service.rs :: SubmitIntentRequest
+decode_generic_struct!(
+    crate::world_service::SubmitIntentRequest,
+    T {
+        contract_version: ("contract_version", u32, required),
+        correlation: ("correlation", crate::world_service::RequestCorrelation, required),
+        deadline_unix_ms: ("deadline_unix_ms", Option<u64>, default),
+        signed_payload: ("signed_payload", T, required),
+    }
+);
+
 // Source: crates/oasis7_client_api/src/world_service.rs :: WorldIdentity
 decode_struct!(
     crate::world_service::WorldIdentity,
