@@ -420,7 +420,7 @@ def _resolve_frozen_binary(
     res = resolve_or_bootstrap_binary(
         bundle_dir,
         cache_root=eff_cache,
-        prebuilt_root=prebuilt if prebuilt.is_dir() else None,
+        prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
         max_bootstrap_seconds=30.0,
         verify_manifest_bin_sha=True,
     )
