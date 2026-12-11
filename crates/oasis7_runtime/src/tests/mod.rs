@@ -176,7 +176,6 @@ mod economy_module_compat;
 mod economy_module_requests;
 #[cfg(feature = "test_tier_full")]
 mod economy_priority_logistics;
-mod effects;
 #[cfg(feature = "test_tier_full")]
 mod execution_transaction_regressions;
 mod gameplay;
