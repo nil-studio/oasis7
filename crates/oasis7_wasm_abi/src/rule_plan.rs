@@ -415,4 +415,161 @@ mod tests {
         trailing.push(0);
         assert_eq!(decode_rule_batch_input_v1(&trailing, BOUNDS), Err(RuleWireErrorV1::Trailing));
     }
+
+    fn fixture_descriptor(id: &str) -> RuleDescriptorRefV1 {
+        RuleDescriptorRefV1 {
+            id: id.into(),
+            version: "1".into(),
+            hash: [0; 32],
+        }
+    }
+
+    fn fixture_plan() -> RulePlanV1 {
+        RulePlanV1 {
+            limits: RulePlanLimitsV1 {
+                groups: 1,
+                nodes: 1,
+                edges: 2,
+                chain: 1,
+                fanout: 1,
+                rows: 1,
+                calls: 1,
+                input_bytes: 512,
+                request_bytes: 512,
+                output_bytes: 512,
+                fuel: 1000,
+                work: 1000,
+                live_bytes: 1024,
+                original_events: 1,
+            },
+            groups: vec![RuleGroupV1 {
+                group_id: "g".into(),
+                source: fixture_descriptor("s"),
+                max_rows: 1,
+                nodes: vec![RuleNodeV1 {
+                    node_id: "n".into(),
+                    system_id: "sys".into(),
+                    instance_id: "i".into(),
+                    module_id: "m".into(),
+                    module_version: "1".into(),
+                    module_manifest_hash: [1; 32],
+                    wasm_hash: [2; 32],
+                    interface_version: "wasm-1".into(),
+                    metering_schedule_hash: [3; 32],
+                    schema: fixture_descriptor("c"),
+                    inputs: vec![RuleInputRefV1::Source(0)],
+                    batch_limits: RuleBatchLimitsV1 {
+                        rows: 1,
+                        input_bytes: 512,
+                        request_bytes: 512,
+                        output_bytes: 512,
+                        batches: 1,
+                    },
+                }],
+                sinks: vec![RuleSinkV1 {
+                    adapter: fixture_descriptor("a"),
+                    inputs: vec![RuleInputRefV1::EarlierNode { node: 0, column: 0 }],
+                }],
+            }],
+        }
+    }
+
+    #[test]
+    fn plan_roundtrip_and_hash_vectors() {
+        let plan = fixture_plan();
+        let bytes = encode_rule_plan_v1(&plan, BOUNDS).unwrap();
+        assert_eq!(decode_rule_plan_v1(&bytes, BOUNDS).unwrap(), plan);
+        assert_eq!(&bytes[..11], b"\x84\x01\x68pre_fifo");
+        for end in 0..bytes.len() {
+            assert!(decode_rule_plan_v1(&bytes[..end], BOUNDS).is_err());
+        }
+        let mut invalid = plan.clone();
+        invalid.limits.groups = 0;
+        assert_eq!(
+            encode_rule_plan_v1(&invalid, BOUNDS),
+            Err(RuleWireErrorV1::Shape)
+        );
+        let execution = rule_execution_hash_v1(
+            &RuleExecutionBindingV1 {
+                world_id: "w",
+                branch_id: "b",
+                authority_profile: "p",
+                position: [1, 2],
+                parent_root: [0; 32],
+                ordered_input_hash: [1; 32],
+            },
+            BOUNDS,
+        )
+        .unwrap();
+        assert_eq!(
+            rule_hash_hex_v1(&execution),
+            "4f55e1c5aef1520915e82f145c88787d1b3e8e3d758990ec843a7bbe3c4ce3ed"
+        );
+        let call = rule_call_hash_v1([0; 32], [1; 32], 3, 4, &[0x80], BOUNDS).unwrap();
+        assert_eq!(
+            rule_hash_hex_v1(&call),
+            "917ccf5f0ebf5883966839be116cf18447a5650f6997dd09b3f7956c7c54cb21"
+        );
+        let digest = rule_plan_hash_v1("v", [4; 32], [5; 32], &plan, BOUNDS).unwrap();
+        assert_ne!(
+            digest,
+            rule_plan_hash_v1("v", [4; 32], [6; 32], &plan, BOUNDS).unwrap()
+        );
+    }
+
+    #[test]
+    fn raw_result_checks_trace_row_types_and_actual_bytes() {
+        use crate::{ModuleCallRequest, ModuleEmit, ModuleLimits, ModuleOutput};
+        let request = ModuleCallRequest {
+            module_id: "m".into(),
+            wasm_hash: "hash".into(),
+            trace_id: "a".repeat(64),
+            entrypoint: "call".into(),
+            input: Vec::new(),
+            wasm_bytes: Default::default(),
+            limits: ModuleLimits {
+                max_output_bytes: 4096,
+                max_emits: 1,
+                ..Default::default()
+            },
+        };
+        let expected = RuleResultExpectationV1 {
+            first: 7,
+            rows: 2,
+            columns: &[(0, 100)],
+        };
+        let encode = |payload| {
+            crate::encode_canonical_cbor(&ModuleOutput {
+                new_state: None,
+                effects: vec![],
+                emits: vec![ModuleEmit {
+                    kind: "runtime.rule_result.v1".into(),
+                    payload,
+                }],
+                tick_lifecycle: None,
+                output_bytes: 0,
+            })
+            .unwrap()
+        };
+        let good = encode(serde_json::json!([1, request.trace_id, [[7, [23]], [8, [24]]]]));
+        let result = decode_rule_result_v1(&good, &request, expected, BOUNDS).unwrap();
+        assert_eq!(result.rows, vec![vec![23], vec![24]]);
+        assert_eq!(result.actual_output_bytes, good.len() as u64);
+        for bad in [
+            serde_json::json!([1, "b".repeat(64), [[7, [23]], [8, [24]]]]),
+            serde_json::json!([1, request.trace_id, [[7, [23]], [7, [24]]]]),
+            serde_json::json!([1, request.trace_id, [[7, [23]]]]),
+            serde_json::json!([1, request.trace_id, [[7, [-1]], [8, [24]]]]),
+            serde_json::json!([1, request.trace_id, [[7, [23.5]], [8, [24]]]]),
+            serde_json::json!([1, request.trace_id, [[7, [101]], [8, [24]]]]),
+        ] {
+            assert!(decode_rule_result_v1(&encode(bad), &request, expected, BOUNDS).is_err());
+        }
+        let mut short = request.clone();
+        short.limits.max_output_bytes = good.len() as u64 - 1;
+        assert_eq!(
+            decode_rule_result_v1(&good, &short, expected, BOUNDS),
+            Err(RuleWireErrorV1::Bounds)
+        );
+    }
 }
