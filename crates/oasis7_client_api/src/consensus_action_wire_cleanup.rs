@@ -3,10 +3,7 @@ use super::{
     ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
     runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
 };
-use crate::{
-    action_seed::ActionSeedDecode,
-    world_service::task_cleanup_v2::TaskCleanupSubmitV2,
-};
+use crate::{action_seed::ActionSeedDecode, world_service::task_cleanup_v2::TaskCleanupSubmitV2};
 use oasis7_proto::{
     budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, DecodeResult, decode_budgeted_cbor_root},
     memory_budget::{MemoryBudget, PaidValue, ReservedValue},
