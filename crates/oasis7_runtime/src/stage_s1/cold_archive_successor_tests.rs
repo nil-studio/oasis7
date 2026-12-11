@@ -79,7 +79,7 @@ fn derived_archive_successor_uses_selected_checkpoint_and_real_sealed_originals(
         max_map_keys: 4096,
         max_key_bytes: 4096,
     };
-    let (parent_cid, c_cid, prefix, successor, warm_roots) = {
+    let (parent_cid, c_cid, prefix, successor, sealed_roots) = {
         let lock = LocalFlockSequencer::acquire(root).unwrap();
         let store = LocalCasStore::new(root.join("cas"));
         let mut q = quota();
@@ -141,6 +141,13 @@ fn derived_archive_successor_uses_selected_checkpoint_and_real_sealed_originals(
             .seal_at_checkpoint(3, ledger, &mut full_wal_work(), WalFence::Local(&lock))
             .unwrap();
         let (_, successor) = retain_sealed_cut(&mut writer, &lock, &store, 2, &mut ctx);
+        let mut warm_roots = roots.clone();
+        warm_roots.height += 1;
+        warm_roots.simulation_tick += 1;
+        let (frame, warm_ledger) = cut_original(&mut ctx, &roots, &warm_roots, ledger, 4);
+        writer
+            .commit_prepared(frame, warm_ledger, WalFence::Local(&lock))
+            .unwrap();
         (parent_cid, *c_cid.as_bytes(), prefix, successor, roots)
     };
 
@@ -193,8 +200,8 @@ fn derived_archive_successor_uses_selected_checkpoint_and_real_sealed_originals(
     )
     .unwrap();
     assert!(!pages.nodes.is_empty());
-    assert_eq!(cut.observed_wal_tick(), 3);
-    assert_eq!(cut.committed_original().state_root, [7; 32]);
+    assert_eq!(cut.observed_wal_tick(), 4);
+    assert_eq!(cut.committed_original().state_root, [8; 32]);
     assert_ne!(
         cut.selected_root_digest(),
         cut.committed_original().canonical_roots_digest
@@ -300,7 +307,7 @@ fn derived_archive_successor_uses_selected_checkpoint_and_real_sealed_originals(
     assert_eq!(endpoint.tick, 3);
     assert_eq!(
         endpoint.canonical_roots_digest,
-        *blake3::hash(&warm_roots.canonical_bytes().unwrap()).as_bytes()
+        *blake3::hash(&sealed_roots.canonical_bytes().unwrap()).as_bytes()
     );
     assert_eq!(read_originals(), original_files);
 }
