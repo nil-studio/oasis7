@@ -196,6 +196,55 @@ impl PaidPendingOwnerV1 {
         Ok(())
     }
 
+    // Qualification only: the caller has separately admitted and validated
+    // the bound input. Keep the old owner live until the caller commits its
+    // surrounding startup transaction. No codec or authority check here.
+    pub(super) fn replace_reserved_input(
+        &mut self,
+        replacement: &mut Option<ReservedValue<crate::NodeConsensusAction>>,
+        work: &mut CanonicalCborWorkV1,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<ReservedValue<crate::NodeConsensusAction>, WorkError> {
+        use crate::{REPLICATED_EXECUTION_INPUT_ACTION_ID, REPLICATED_EXECUTION_INPUT_SUBMITTER};
+        let source = Work {
+            memory: &self.pool,
+            counters: RefCell::new(work),
+            cancelled: RefCell::new(cancelled),
+        };
+        let reserved = |action: &crate::NodeConsensusAction| {
+            action.action_id == REPLICATED_EXECUTION_INPUT_ACTION_ID
+                && action.submitter_player_id == REPLICATED_EXECUTION_INPUT_SUBMITTER
+        };
+        let candidate = replacement
+            .as_ref()
+            .ok_or(WorkError::Invalid("missing replacement input owner"))?;
+        charge(&source, 1, REPLICATED_EXECUTION_INPUT_SUBMITTER.len())?;
+        if !self.valid_entry(candidate) || !reserved(candidate) {
+            return Err(WorkError::Invalid("invalid replacement input owner"));
+        }
+        let mut index = None;
+        for (position, entry) in self.entries.iter().enumerate() {
+            charge(&source, 1, REPLICATED_EXECUTION_INPUT_SUBMITTER.len())?;
+            if reserved(entry) && index.replace(position).is_some() {
+                return Err(WorkError::Invalid("multiple reserved input owners"));
+            }
+        }
+        let index = index.ok_or(WorkError::Invalid("missing reserved input owner"))?;
+        let next_bytes = self
+            .payload_bytes
+            .checked_sub(self.entries[index].payload_cbor.len())
+            .and_then(|bytes| bytes.checked_add(candidate.payload_cbor.len()))
+            .filter(|&bytes| bytes <= self.max_payload_bytes)
+            .ok_or(WorkError::ResourceLimited("replacement input capacity"))?;
+        source.charge_work(1, 0)?;
+        let old = std::mem::replace(
+            self.entries[index].as_mut(),
+            replacement.take().expect("validated replacement owner"),
+        );
+        self.payload_bytes = next_bytes;
+        Ok(old)
+    }
+
     pub(super) fn pop(&mut self) -> Option<ReservedValue<crate::NodeConsensusAction>> {
         let entry = self.entries.pop_front()?;
         self.payload_bytes -= entry.payload_cbor.len();

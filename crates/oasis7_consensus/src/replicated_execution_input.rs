@@ -111,21 +111,36 @@ pub fn validate_replicated_execution_input_actions(
     }
 }
 
-pub fn bind_replicated_execution_input_action(
-    action: &mut NodeConsensusAction,
+/// Stage the existing binding result from the original borrowed action.
+/// The caller retains the original until it commits the surrounding operation.
+/// This is the legacy codec, not a memory-budgeted decoder or admission proof.
+pub fn prepare_bound_replicated_execution_input_action(
+    action: &NodeConsensusAction,
     target_height: u64,
-) -> Result<bool, String> {
+) -> Result<Option<NodeConsensusAction>, String> {
     let Some(mut input) = decode_replicated_execution_input_action(action)? else {
-        return Ok(false);
+        return Ok(None);
     };
     input.bind_target_height(target_height)?;
     let payload_cbor = input.encode()?;
-    *action = NodeConsensusAction::from_payload(
+    NodeConsensusAction::from_payload(
         REPLICATED_EXECUTION_INPUT_ACTION_ID,
         REPLICATED_EXECUTION_INPUT_SUBMITTER,
         payload_cbor,
     )
-    .map_err(|err| format!("rebuild replicated execution input action failed: {err}"))?;
+    .map(Some)
+    .map_err(|err| format!("rebuild replicated execution input action failed: {err}"))
+}
+
+pub fn bind_replicated_execution_input_action(
+    action: &mut NodeConsensusAction,
+    target_height: u64,
+) -> Result<bool, String> {
+    let Some(bound) = prepare_bound_replicated_execution_input_action(action, target_height)?
+    else {
+        return Ok(false);
+    };
+    *action = bound;
     Ok(true)
 }
 #[path = "replicated_execution_input_ops.rs"]
@@ -148,6 +163,33 @@ mod contract_regression_tests {
                 .unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn borrowed_binding_stages_exact_original_contract_without_mutation() {
+        let original = input(0);
+        let pointer = original.payload_cbor.as_ptr();
+        for height in [1, 256, u64::MAX] {
+            let bound = prepare_bound_replicated_execution_input_action(&original, height)
+                .unwrap()
+                .unwrap();
+            assert_eq!(bound, input(height));
+            assert_eq!(original, input(0));
+            assert_eq!(original.payload_cbor.as_ptr(), pointer);
+        }
+        assert!(prepare_bound_replicated_execution_input_action(&original, 0).is_err());
+        assert!(prepare_bound_replicated_execution_input_action(&input(2), 3).is_err());
+        let already_bound = input(2);
+        assert_eq!(
+            prepare_bound_replicated_execution_input_action(&already_bound, 2).unwrap(),
+            Some(already_bound)
+        );
+        let ordinary = NodeConsensusAction::from_payload(1, "player", vec![1]).unwrap();
+        assert!(
+            prepare_bound_replicated_execution_input_action(&ordinary, 2)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

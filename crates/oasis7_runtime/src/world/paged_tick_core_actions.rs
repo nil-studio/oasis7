@@ -1,4 +1,4 @@
-//! Complete paid DATA construction for the RegisterAgent/MoveAgent body lane.
+//! Paid DATA construction for Core actor bodies, including module fallbacks.
 //!
 //! This is not publication, preflight completion, Accepted, actor authority, or
 //! an executable tick subset. The full internal dispatcher supplies the actual
@@ -15,7 +15,7 @@ use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, DomainEventParts, OwnedTickDomainEvent, OwnedTickEvent,
-    RejectReasonParts, TickEventMeta,
+    RejectReasonParts, TickEventMeta, TickTextList,
 };
 use std::{fmt, mem::size_of};
 
@@ -354,6 +354,37 @@ where
                                 ctx,
                             )?;
                             movement_body(envelope.id, agent_id, *to, plan, maximum, ctx).map(Some)
+                        }
+                        Action::QueryObservation { agent_id }
+                        | Action::BodyAction { agent_id, .. } => {
+                            // Only the post-Rule selection reaches native fallback.
+                            let note =
+                                if matches!(&envelope.action, Action::QueryObservation { .. }) {
+                                    "observation requires rule module"
+                                } else {
+                                    "body action requires body module"
+                                };
+                            let notes = [note];
+                            let reason = if self.agents.read(agent_id, ctx)?.is_some() {
+                                RejectReasonParts::RuleDenied {
+                                    notes: TickTextList::Texts(&notes),
+                                }
+                            } else {
+                                RejectReasonParts::AgentNotFound { agent_id }
+                            };
+                            domain_body(
+                                DomainEventParts::ActionRejected {
+                                    action_id: envelope.id,
+                                    reason,
+                                },
+                                maximum,
+                                ctx,
+                            )
+                            .map(Some)
+                        }
+                        Action::EmitObservation { observation } => {
+                            domain_body(DomainEventParts::Observation { observation }, maximum, ctx)
+                                .map(Some)
                         }
                         _ => Ok(None),
                     }
