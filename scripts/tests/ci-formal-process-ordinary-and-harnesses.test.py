@@ -447,7 +447,27 @@ class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
         self.assertEqual(called.count('runtime-tests'), 1)
 
 
-    def test_policy_expanded_v2_pr_isolates_only_the_owned_package_rollback_case(self):
+    def test_full_only_rollback_selection_keeps_local_and_other_target_inventories(self):
+        fixtures = module('tests/ci-formal-process.test')
+        case = artifacts.FULL_ONLY_PACKAGE_ROLLBACK_CASE
+        plan = fixtures.FastExecutionSelection().selection(packages=('oasis7_chain_runtime',))
+        for selected, package, kind, expected in (
+            (plan, 'oasis7_chain_runtime', ['lib'], []),
+            (None, 'oasis7_chain_runtime', ['lib'], [case]),
+            (plan, 'oasis7_runtime', ['lib'], [case]),
+            (plan, 'oasis7_chain_runtime', ['test'], [case]),
+        ):
+            with self.subTest(plan=selected, package=package, kind=kind):
+                manifest = dict(execution_plan=selected, binaries={'fixture': dict(
+                    ordinary=True, package=package, target=package, target_kind=kind,
+                    variant='required', tests=[case], ignored_tests=[])})
+                with patch.object(artifacts, 'snapshot_regressions', return_value=[]):
+                    entries = artifacts.ordinary_entries(manifest)
+                actual = [name for entry in entries for name in [case]
+                          if name not in entry.get('skip_exact', [])]
+                self.assertEqual(actual, expected)
+
+    def test_fast_profiles_defer_package_rollback_but_full_profiles_execute_it(self):
         case = ('node_lifecycle::process::package_failed_start_tests::'
                 'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image')
         fixtures = module('tests/ci-formal-process.test')
@@ -485,26 +505,34 @@ mod node_lifecycle { mod process { mod package_failed_start_tests {
             for profile, changed, owns_rollback in (
                 ('pr-fast', True, True), ('pr-fast', True, False), ('pr-fast', False, True),
                 ('main-fast', True, True), ('candidate-full', False, True),
+                ('periodic-full', False, True),
             ):
                 with self.subTest(profile=profile, policy_changed=changed, owner=owns_rollback):
                     selected = plan | {'execution_profile': profile, 'test_policy_changed': changed}
                     owner = 'native-3'
-                    if profile == 'candidate-full':
+                    if profile in ('candidate-full', 'periodic-full'):
                         selected = fixtures.complete_partition_selection() | {
                             'execution_profile': profile, 'scope': 'explicit-full'}
                         owner = 'runtime'
                     manifest = dict(scope='ordinary', execution_plan=selected, ordinary_partition=owner,
                         binaries={'runtime-tests': dict(package='oasis7_chain_runtime',
                             target='oasis7_chain_runtime', target_kind=['lib'], variant='required',
-                            features=['test_tier_required', 'test_tier_full'], path=binary.name,
+                            features=['test_tier_required', 'test_tier_full'], ordinary=True, path=binary.name,
                             cwd='.', tests=all_cases, ignored_tests=ignored)})
-                    skipped = [other] if owns_rollback else [other, case]
+                    # Use the real selection boundary before simulating shard ownership.
+                    with patch.object(artifacts, 'snapshot_regressions', return_value=[]):
+                        selected_entries = artifacts.ordinary_entries(manifest)
+                    self.assertEqual(len(selected_entries), 1)
+                    deferred = selected_entries[0].get('skip_exact', [])
+                    fast = profile in ('pr-fast', 'main-fast')
+                    self.assertEqual(case in deferred, fast)
+                    skipped = sorted(set(deferred) | ({other} if owns_rollback else {other, case}))
                     batch = dict(binary='runtime-tests', batch=True, batch_label='runtime-tests[1/2]',
-                                 skip_exact=skipped, count=2 if owns_rollback else 1)
+                                 skip_exact=skipped, count=3 - len(skipped))
                     pinned_manifest, pinned_batch = copy.deepcopy(manifest), copy.deepcopy(batch)
                     markers = Path(tempfile.mkdtemp(dir=root))
                     results, log_path = markers / 'results.jsonl', markers / 'phase.log'
-                    isolate = profile == 'pr-fast' and changed and owns_rollback
+                    runs_rollback = owns_rollback and not fast
                     with log_path.open('w') as log, redirect_stdout(log), \
                          patch.object(artifacts, 'ROOT', root), \
                          patch.object(artifacts, 'load', return_value=(manifest, {
@@ -513,16 +541,13 @@ mod node_lifecycle { mod process { mod package_failed_start_tests {
                          patch.object(artifacts, 'native_cpu_budget', return_value=4):
                         artifacts.execute(root, 'ordinary', results, plan=selected, ordinary_partition=owner)
                     records = [json.loads(line) for line in results.read_text().splitlines()]
-                    evidence = log_path.read_text()
                     self.assertTrue(all(record['passed'] for record in records))
-                    expected = {'runtime-tests[1/2]': 1 if isolate or not owns_rollback else 2}
-                    if isolate:
-                        expected[case] = 1
+                    expected = {'runtime-tests[1/2]': 2 if runs_rollback else 1}
                     self.assertCountEqual([(r['test_name'], r['expected_count']) for r in records],
                                           expected.items())
-                    self.assertEqual('terminal_record_assertions_finished elapsed_ms=7' in evidence, isolate)
+                    self.assertNotIn(case, [r['test_name'] for r in records])
                     self.assertTrue((markers / 'neighbor').is_file())
-                    self.assertEqual((markers / 'rollback').is_file(), owns_rollback)
+                    self.assertEqual((markers / 'rollback').is_file(), runs_rollback)
                     self.assertFalse((markers / 'other-owner').exists())
                     self.assertEqual(manifest, pinned_manifest)
                     self.assertEqual(batch, pinned_batch)
