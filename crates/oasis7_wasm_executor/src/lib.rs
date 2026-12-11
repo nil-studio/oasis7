@@ -6,6 +6,8 @@ mod incremental_output;
 mod worker_execution_context;
 mod worker_execution_entry;
 #[cfg(feature = "wasmtime")]
+pub use worker_execution_entry::WasmExecutionUsageV1;
+#[cfg(feature = "wasmtime")]
 use worker_execution_context::WorkerExecutionContextV1;
 mod metrics;
 #[cfg(feature = "wasmtime")]
@@ -693,6 +695,7 @@ impl WasmExecutor {
         request: &ModuleCallRequest,
         consume: impl FnOnce(&[u8]) -> Result<T, ModuleCallFailure>,
         #[cfg(feature = "wasmtime")] context: Option<&Arc<WorkerExecutionContextV1>>,
+        #[cfg(feature = "wasmtime")] usage: Option<&mut Option<WasmExecutionUsageV1>>,
     ) -> Result<T, ModuleCallFailure> {
         #[cfg(not(feature = "wasmtime"))]
         let _ = &consume;
@@ -991,7 +994,28 @@ impl WasmExecutor {
                     }
                     context.consuming();
                 }
-                consume(&output_buf)
+                // Dark: #9169. Capture from this exact Store, not the guest output.
+                let measured = if usage.is_some() {
+                    let fuel_limit = self.requested_fuel(request);
+                    let remaining = store.get_fuel().map_err(|err| {
+                        self.failure(request, ModuleCallErrorCode::SandboxUnavailable, err.to_string())
+                    })?;
+                    let fuel_used = fuel_limit.checked_sub(remaining).ok_or_else(|| {
+                        self.failure(request, ModuleCallErrorCode::SandboxUnavailable, "invalid fuel accounting")
+                    })?;
+                    Some(WasmExecutionUsageV1 {
+                        fuel_limit,
+                        fuel_used,
+                        output_bytes: output_buf.len() as u64,
+                    })
+                } else {
+                    None
+                };
+                let result = consume(&output_buf)?;
+                if let (Some(slot), Some(measured)) = (usage, measured) {
+                    *slot = Some(measured);
+                }
+                Ok(result)
             })();
             metrics::observe_wasm_executor_call_result(
                 &self.metrics,
