@@ -57,6 +57,9 @@ pub fn dispatch_call<M: WasmModuleLifecycle>(input_ptr: i32, input_len: i32) -> 
 }
 
 #[cfg(feature = "wire")]
+pub mod rule_batch;
+
+#[cfg(feature = "wire")]
 pub mod wire {
     use alloc::string::String;
     use alloc::vec::Vec;
