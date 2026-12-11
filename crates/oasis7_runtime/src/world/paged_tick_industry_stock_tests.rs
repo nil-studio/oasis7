@@ -287,13 +287,13 @@ fn actual_industry_sequence(module_first: bool) {
                             &mut worker,
                             MAXIMUM
                         )
-                        .unwrap(),
+                        .unwrap_or_else(|_| panic!("paid industry pre-post event routing")),
                     0
                 );
                 assert_eq!(
                     frame
                         .run_settled_post_action(&front, result, prefix(), &mut worker, MAXIMUM)
-                        .unwrap(),
+                        .unwrap_or_else(|_| panic!("paid industry post-action phase")),
                     0
                 );
                 expected_electricity -= match ordinal {
@@ -343,7 +343,7 @@ fn paid_industry_cancel_after_debit_preparation_keeps_the_previous_prefix() {
     let retained_state_root = source.current_state_root_hash().unwrap();
     let retained_journal = source.journal.events.clone();
     let original = source.pending_actions.back().unwrap().clone();
-    let run = |stop| {
+    let run = |stop: Option<usize>| {
         let polls = Cell::new(0usize);
         let armed = Cell::new(false);
         let (owner, (observed_polls, roots)) = with_frame_owner(
