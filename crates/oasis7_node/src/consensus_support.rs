@@ -436,7 +436,11 @@ pub(super) fn dequeue_pending_consensus_actions(
         admit_merge_index(memory, count)
     };
     let actions = if index_fee.is_some() {
-        pending.drain(..count).collect()
+        if count == pending.len() {
+            std::mem::take(pending)
+        } else {
+            pending.drain(..count).collect()
+        }
     } else {
         Vec::new()
     };
