@@ -269,6 +269,59 @@ fn pending_bytes_and_missing_proofs_survive_rekey_and_codec_roundtrip() {
     assert_eq!(state.next_sequence(1).unwrap(), Some(1));
     assert!(state.next_sequence(0).is_err());
 }
+
+#[test]
+fn reconcile_keeps_unproven_buffers_and_refuses_a_signed_conflict_atomically() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 39, &[])).unwrap();
+    let old_cert = cert(0);
+    let originals: Vec<_> = (40..=43).map(|seq| raw(0, seq, 0)).collect();
+    for original in &originals {
+        state.enqueue(&authority(0), &old_cert, original).unwrap();
+    }
+    let buffers = |state: &OutboxState| {
+        state
+            .pending()
+            .iter()
+            .map(|row| (row.original().as_ptr(), row.certificate().as_ptr()))
+            .collect::<Vec<_>>()
+    };
+    let addresses = buffers(&state);
+    let before = state.encode().unwrap();
+
+    // The first receipt matches, but the later signed receipt names a different original.
+    let other = raw(0, 42, 512);
+    assert_ne!(other, originals[2]);
+    let conflict = resume(0, 43, &[originals[0].clone(), other]);
+    assert!(conflict.proves(40, &originals[0]).is_some());
+    assert!(conflict.proves(42, &originals[2]).is_none());
+    assert_eq!(state.reconcile(&conflict), Err(OutboxError::Conflict));
+    assert_eq!(state.encode().unwrap().as_slice(), before.as_slice());
+    assert_eq!(buffers(&state), addresses);
+
+    assert_eq!(state.reconcile(&bare_resume_at(0, 43, 100)).unwrap(), 0);
+    assert_eq!(buffers(&state), addresses);
+    assert_eq!(state.reconcile(&resume(1, 0, &[])).unwrap(), 0);
+    assert_eq!(buffers(&state), addresses);
+
+    let proof = resume(0, 43, &[originals[0].clone(), originals[2].clone()]);
+    assert_eq!(state.reconcile(&proof).unwrap(), 2);
+    assert_eq!(buffers(&state), [addresses[1], addresses[3]]);
+    let encoded = state.encode().unwrap();
+    let restored = OutboxState::decode(&part(), &encoded).unwrap();
+    assert_eq!(restored.encode().unwrap().as_slice(), encoded.as_slice());
+    assert_eq!(restored.pending().len(), 2);
+    assert_eq!(restored.next_sequence(1).unwrap(), Some(1));
+    assert_eq!(restored.next_sequence(0).unwrap(), Some(44));
+    for (row, original) in restored
+        .pending()
+        .iter()
+        .zip([&originals[1], &originals[3]])
+    {
+        assert_eq!(row.original(), original.as_slice());
+        assert_eq!(row.certificate(), old_cert.as_slice());
+    }
+}
+
 #[test]
 fn full_partition_is_checked_before_accepting_any_watermark_or_deleting_raws() {
     let mut state = OutboxState::initialize(part(), &resume(0, 39, &[])).unwrap();
