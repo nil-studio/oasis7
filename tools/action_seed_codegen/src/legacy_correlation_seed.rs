@@ -30,8 +30,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
-        let signed_leaf = ["AgentSignerDelegationChangeV1", "FeedbackAckIntentV1"]
-            .contains(&name.as_str());
+        let signed_leaf =
+            ["AgentSignerDelegationChangeV1", "FeedbackAckIntentV1"].contains(&name.as_str());
         let owner = if signed_leaf { WIRE_OWNER } else { OWNER };
         let expected_attrs = Attrs {
             deny_unknown: name == "FeedbackAckIntentV1",
