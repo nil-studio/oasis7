@@ -572,6 +572,102 @@ Trace refs: O7-REQ-229af15b-05ad-4a1b-85f4-f7baf15f10bc；承接 [REQ-DWE-004 / 
 
 通过[性能与恢复验收](runtime/runtime-integration.md#rule-plan-performance)后，按[首次正式包含位置](#runtime-activation-first-inclusion)整体启用。回滚也需新的生效边界，不能由单个节点临时切回。原生路径退出当前调度前应收敛所有依赖，按[历史恢复合同](#runtime-activation-lineage-history)保留原程序、计划、工件和计量表。事件回放只应用原记录，隔离重执行才调用原版本模型。
 
+<a id="runtime-rule-orchestrator-architecture"></a>
+#### 框架分层与独立编排组件
+
+Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96
+
+本节是框架目标设计，不是现有实现声明。静态审读基线 [main f09d4429](https://github.com/nil-studio/oasis7/commit/f09d4429bb5f20cdbc3bb851487640f6888752b4)。现有 ABI 的 ModuleCallRequest/ModuleOutput、SDK wire、单次 VM 受限调用、订阅路由、分页 Tick 的私有候选及 work/memory 计量均保留。当前没有 RulePlanV1 的通用计划编译、列依赖求值及整计划结算层。框架的验收不得以单个折旧公式可运行替代。
+
+| 组件（依赖方向由上层指向下层） | 职责 | 不拥有 |
+| --- | --- | --- |
+| Runtime | 从权威执行版本选择计划，解析活动实例及工件，提供有界 source/sink，统一 Tick 预算、领域转移、订阅、事件 ID、提交与恢复 | 不持有通用 DAG 调度及列生命周期算法 |
+| 独立 WASM Orchestrator（拟新增 Rust crate，暂名 oasis7_wasm_orchestrator） | 校验与编译有序图、投影、分批、引用计数、计划级逻辑计量、串行执行及可选并行归并；仅依赖 ABI 与必要的无领域基础类型 | 不依赖 Runtime、WorldState、Chain、Host、具体业务模块或 Wasmtime；不能分配世界事件号、写世界、收费、激活计划或持久提交 |
+| [WASM ABI](../../crates/oasis7_wasm_abi/src/lib.rs) / [SDK](../../crates/oasis7_wasm_sdk/src/lib.rs) | ABI 拥有规范计划和数据协议；SDK 提供来宾编解码、固定向量与生命周期入口；保持旧外层兼容 | 不依赖编排器或领域业务；SDK 不引入宿主依赖 |
+| [WASM Executor](../../crates/oasis7_wasm_executor/src/lib.rs) | 单次调用、可信实际计量、资源隔离、取消；可选受限执行资源复用 | 不选择业务节点、依赖顺序或终端，不控制世界状态 |
+| [WASM Router](../../crates/oasis7_wasm_router/Cargo.toml) | 现有事件/动作订阅准备及匹配 | 不充当数据图执行器；不把列转成事件 |
+| [WorldState](../../crates/oasis7_world_state/Cargo.toml) / Host / Chain | 复用已有领域 reducer、候选与原子持久化、原记录恢复 | 不接管算法选择，不增加第二个 WAL 或提交点 |
+
+目标依赖图（组件名为逻辑名称，未声明新包已经存在）：
+
+```mermaid
+flowchart TD
+    R[World Runtime] --> O[WASM Orchestrator]
+    R --> E[WASM Executor]
+    R --> S[Domain adapters / WorldState]
+    R --> Q[WASM Router]
+    O --> A[WASM ABI]
+    E --> A
+    Q --> A
+    G[Guest SDK / Business WASM] -. wire contract .-> A
+    O -. injected narrow ports .-> E
+```
+
+虚线代表接口/协议，不代表 Cargo 依赖：Runtime 注入执行端口，Executor 无须依赖编排器；SDK 不要求依赖宿主 ABI crate。独立 crate 按[工程依赖边界](../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)落实 workspace 注册、依赖图、CI lane、测试归属和禁止反向依赖，新增包属于后续代码切片。若首片暂在 Runtime 内落地私有接口，也须保持上述单向边界，并在框架验收前完成提取；不为迁移另建第二份计划解释器。
+
+<a id="runtime-rule-orchestrator-ports"></a>
+#### 核心对象、端口与执行权
+
+下表是实现接口的语义约束，不新增第二套 wire schema；字段编码及绑定以 [RulePlanV1](wasm/wasm-interface.md#wasm-rule-plan-v1) 为唯一权威。Rust 类型名为设计示意，可按仓库命名规则实现。
+
+| 对象/端口 | 输入 → 输出 | 权限与生命周期 |
+| --- | --- | --- |
+| PlanCompiler | 规范计划字节 + 已解析的不可变 descriptor/实例/工件/预算声明 → CompiledPlan | 限长解析、版本/权限/覆盖/冲突检查，生成投影、依赖、引用计数与最坏资源上界。缓存键绑定计划摘要、执行版本、descriptor 与生效清单；缓存不授予授权。 |
+| SourcePort | 当前组及可信候选读点 + 已准入预算 → FrozenRows | Runtime 适配器按原规则冻结行映射及只读列。只提供授权列、有限有序行，不向编排器或来宾暴露 World、任意查询或可变引用。 |
+| BatchPlanner / ColumnArena | 冻结列 + 编译计划 → 有序批次、受控列引用及终端暂存 | 批界仅由规范编码和固定限制确定；共享列只读，实际分配、拷贝、传输及引用释放都计量。终端输入跨批保留，不能借零拷贝免除存活内存。 |
+| InvocationPort | 已授权节点调用 + 上限 + 取消上下文 → 原始受限结果和可信实际用量，或具型失败 | Runtime 绑定执行位置、实例、工件、请求摘要并调用现有受限入口；Executor 产生可信用量，不能由 guest 自报。不得把未校验 emit 交给依赖节点。 |
+| LogicalBudgetPort | 计划/组/节点/实例的工作、字节、fuel、调用、内存及事件额度 → 一次性预留/结算凭据 | 由现有 Tick budget 提供，编排器管理逻辑消耗，实际 Worker 预留由现有资源池承担。跨组累计，不重复发放额度；FIFO/到期/提交保留预算不可借支。 |
+| SinkPort | 整组已校验终端列、行映射、绑定及候选读点 → 私有候选贡献 | 仅 Runtime 领域适配器可生成/准入领域事件、分配 ID、应用状态及路由原始事件区间；不能接受任意 guest effect，不能内部提交或递归运行计划。 |
+| ExecutionEvidence | 执行版本/位置、计划/节点/批次绑定、实际用量与结果摘要 → 原事务的有序记录 | 记录格式由权威执行合同版本化，编排器返回待接收证据，不持久化、不占业务事件编号；宿主将记录与原事件、回执、根一同提交。 |
+
+Runtime 持有唯一候选事务和取消/预算上下文，以窄接口串行提供候选视图及终端贡献。编排器不持有跨 Tick 的可变执行状态。单次运行消费已绑定的计划和预算，成功只返回可进入下一阶段的私有候选贡献；失败不产生可继续执行的凭据。已有 [原始输出消费者](../../crates/oasis7_runtime/src/world/paged_command_raw.rs) 和 [受限调用目标](../../crates/oasis7_runtime/src/world/capability_authorization_module_target.rs) 的分层和失败分类应优先复用，不走通用事件收费/发布捷径。现有 [World manifest](../../crates/oasis7_world_state/src/manifest.rs) 不是已实现的计划注册表；新增计划声明须按既有治理及首次包含规则校验，不能仅写入任意 JSON 即视为激活。
+
+<a id="runtime-rule-orchestrator-lifecycle"></a>
+#### 执行生命周期与扩展边界
+
+| 时点 | 框架行为 | 失败/恢复 |
+| --- | --- | --- |
+| 发布/激活 | 校验所有节点、终端、版本及上界，编译不可变计划；选择 native 或 plan 的唯一规则来源 | 任一声明无效即拒绝激活，旧版本保持可用 |
+| Tick 开始 | 固定父根、执行位置、计划及工件；在共享事务内先保留后续阶段预算 | 缺工件、身份或预算失败即停止；空输入不绕过激活检查 |
+| 组/批 | 冻结一次视图，计算批界，按声明拓扑序发出调用；按 [串并行合同](runtime/runtime-integration.md#rule-plan-run) 结算 | 仅经验证的列可供后续节点；并行结果暂存，首错按串行顺序确定；本机暂态资源不足先等待/串行而非改变逻辑预算 |
+| 组完成 | 终端先检查完整性与冲突，宿主在私有候选应用全部原始事件、完成订阅后才读下一组 | 后组或订阅失败撤销整份未提交候选，不留下部分成功 |
+| Tick 完成 | 交回 FIFO/到期等既有阶段，最终由现有事务唯一提交 | 末次取消/提交前失败丢弃候选；提交状态未知查原决定 |
+| 重启/版本切换 | 依据原记录识别前身、受信暂存或已提交；历史事件重放不调用当前 WASM | 仅验证重执行按历史计划/工件重算；原子版本切换，不自动切换失败节点 |
+
+V1 只承载 pre_fifo 的无状态逐行计算，组内行域固定。接口分离 source、invoke、sink、execution position，后续可复用编排内核，但不同阶段的读点、费用、错误处置、持久证据和状态权限必须独立版本化：FIFO 中的 Action/PreAction/PostAction、到期经济任务/产品验证、物流报价/结算、有状态 Gameplay Tick/PostEvent 和跨 Tick 工作均不自动迁入 V1。跨行聚合留给受计量的 source，跨 Tick 交接沿任务、事件、回执；未来新增状态型/多行域契约须另行产品与架构评审，不能增加一个 phase 字符串即启用。原生组织/认领/治理权威与守恒不下放。
+
+<a id="runtime-rule-orchestrator-delivery"></a>
+#### 缺口与实施切片（框架优先）
+
+基线按[内置内容目录](../game/gameplay/builtin-wasm-content-delivery.design.md#builtin-content-catalog)有 37 个 canonical 模块（M1 10、M4 22、M5 5），另有本地测试包。首版不要求重写现有 37 个模块的业务代码；改 ABI/SDK/清单仍须按现有[确定性范围规划](../../scripts/plan-wasm-determinism-scope.sh)回归全部正式模块。新增折旧模块是一个业务接入项，四节点独立 guest 属于测试样本。引入新 crate 后，上一轮 4 个现有 crate 的估算仍为基础，新增独立编排 crate 单列；SDK 可在保持 wire 的条件下延后公共源码改动。正式新增 M4 成员还须处理 [固定成员及历史发布](../../crates/oasis7_distfs/src/bin/sync_builtin_wasm_identity/candidate.rs)；执行桥/WorldState 是否改动以计划证据、根及恢复契约验证为准，不默认大改。
+
+| 切片 | 交付/owner | 前置 | 最小独立验收 |
+| --- | --- | --- | --- |
+| F1 ABI/SDK | 规范计划、请求/响应、固定向量；ABI owner | 无 | 旧 wasm-1 固定向量不变，新协议拒绝非规范/超限/错绑定 |
+| F2 计划编译 | 独立编排组件及治理端口；框架 owner、Runtime owner 分边界 | F1 | 链/分支/汇合、不可达节点、环、权限、单位/值域、重复/漏终端和最坏上界 |
+| F3 数据执行基础 | 批界、列 arena、引用释放、source/sink 端口；框架 owner | F1 | 与直接公式等价、空批、23/24 与 255/256 编码边界、单行超限、跨批重复行、末读释放 |
+| F4 可信用量 | 单次执行器用量证据、逻辑累计与现有预算桥；Executor owner | 可与 F1 并行，接口对齐后集成 | 真实 fuel、实际长度与调用绑定；差一单位拒绝、取消、失败分类；零游戏内费用不等于零计算额度 |
+| F5 串行闭环 | 编排器串行参考实现、Runtime 候选/治理/证据接入；双方按端口分别提交 | F2/F3/F4 | 四个真实独立 guest 的 A/B/C/D 组合，多组失败撤销、后续 FIFO 不提前、前身/暂存/已提交恢复 |
+| F6 并行闭环 | 受控 ready 队列、实际资源准入、确定性归并；框架/Executor owner | F5 | 反转完成顺序与串行字节级一致，首错、预算预留释放、取消及回收 |
+| F7 性能 | 先测单次 Worker，再按瓶颈决定复用；Executor/性能 owner | 基线可与 F1/F4 并行，整轮验收依赖 F5，若启用并行则依赖 F6 | 真实 Linux 受限执行，进程/编译/IPC/数据与整轮 p95/p99、吞吐、峰值和积压，固定生产阈值 |
+| F8 业务适配及发行 | 首个领域 source/sink/guest、发布及正式接入；工业、Runtime、发行 owner | F5；生产激活前 F7 达标，F6 按实际启用策略验收 | 折旧单节点原生等价、四轮损耗、同轮维修、历史工件及旧世界兼容；不改变其他玩法 |
+
+F1/F4/F7 的基线测量先并行，F2/F3 依接口并行。先建立独立 crate 的依赖与测试边界，Runtime 只集成窄端口；各切片使用原仓库 Dark/Docs/正式接入流程、路径所有权与逐片 CI，不为测试而切换生产路径。不阻塞 #8598/#8600 或 #8285 已有范围。F5 可以以串行方式交付正确性框架；若串行未达生产指标，必须先完成必要的 F6/F7 优化，不能绕过准入。F8 不是框架完成的唯一证明。
+
+<a id="runtime-rule-orchestrator-verification"></a>
+#### 框架验收矩阵
+
+| 验收类别 | 验证层与证据 | 放行判据 |
+| --- | --- | --- |
+| 组件独立性 | workspace 依赖图、编排组件独立单元测试、注入 fake ports（仅测试） | 无 Runtime/WorldState/领域反向依赖；生产消费者使用同一框架而非测试专用求值器 |
+| 协议与计划 | ABI/SDK canonical 向量，图编译/约束负例，旧 37 模块确定性回归 | 非法计划在激活前拒绝，旧调用/工件历史不被改写 |
+| 通用性与预算 | [四节点样本](runtime/runtime-integration.md#rule-plan-example)，增加独立 source/sink 的多组测试；真实 Worker 与独立公式/串行对照 | 不使用厂房专用分支实现通用图；行序/结果/逻辑用量/首错/回执一致，短一单位失败无部分提交 |
+| 事务与恢复 | [恢复矩阵](runtime/runtime-integration.md#rule-plan-recovery)，真实 Tick 前序 + FIFO + 后续阶段与历史重放；注入末组/订阅/提交前失败 | 事件、状态根、回执根及队首不发生额外变化；已提交不重算；无第二提交点 |
+| 性能 | [整轮性能](runtime/runtime-integration.md#rule-plan-performance)，原生、单模块、串行/并行多模块同输入；冷启动独立，稳态每档至少 10,000 Tick | 预先批准的目标负载、p95/p99、增量、吞吐、内存和积压均达标，且原有长稳/恢复约束不降级 |
+| 真实业务 | [厂房单节点](runtime/runtime-integration.md#factory-wear-integration)，版本切换、部分激活、历史工件及领域读写顺序 | 同义结果和可解释版本差异、无重复折旧，无其他阶段语义变更 |
+
+本矩阵是未来代码验收要求；当前未交付编排组件、真实四模块执行、可信 fuel 记录、生产性能或正式激活证据。
+
 <a id="runtime-industrial-design"></a>
 ### 工业因果、容量与背压
 代表性流水线的 immutable root/revision/parent/child/stage/edge/batch 与目的地身份在每个首个不可逆 sink 前从 fresh authority 校验；错误/缺失不扣 input、不建立非法 hold/child。accepted 是 intent admission，reservation 必须另经 domain capacity/资源条件，在同事务中绑定有界独占 hold；每条中间 edge/destination buffer 满载，只保留未消费 input、接收仍有容量的已结算 output 或原子拒绝/延期新的承诺。runtime 不选择无限缓存、丢弃、瞬移、隐式改道或伪造 terminal。
@@ -687,7 +783,7 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](prd.md#runtime-autonomous-tick-rule) | 整份计划版本唯一，区分组内传值、组间状态与跨阶段事件，全部成功才交付队首。 | [前序求值](#runtime-autonomous-tick-design) | 工业领域提供负载与转移，WASM 平台执行，执行桥核对恢复点。 | 限普通 Tick 前序，未激活。 |
+| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](prd.md#runtime-autonomous-tick-rule) | 整份计划版本唯一，区分组内传值、组间状态与跨阶段事件，全部成功才交付队首。 | [前序求值](#runtime-autonomous-tick-design)、[框架分层](#runtime-rule-orchestrator-architecture)、[接口](#runtime-rule-orchestrator-ports)、[生命周期](#runtime-rule-orchestrator-lifecycle) | 工业领域提供负载与转移，编排组件调度，WASM 平台执行，执行桥核对恢复点。 | 限普通 Tick 前序，未激活。 |
 | [跨粒度物理真值](../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc7-scale) Trace refs: O7-REQ-5514d066-856a-49e9-9c34-ad0ea3408c99 | 最终拒绝移动无距离费/位置推进，合法时间/采能/调用计费与审计保留。 | [移动结算](#rejected-movement-settlement) | Runtime outcome/transaction；M1 rule/power module；Viewer/Agent 成本投影。 | 目标未实现；不承诺全 tick 回滚、免除调用费或全量 SC-7。 |
 | [普通 generation 持久化](prd.md#runtime-generation-persistence-contract) | 普通保存按精确候选区分提交结果，提交前保留旧闭包、完整候选回退与服务资格分开 | [generation 合同](#runtime-generation-persistence-design) | runtime storage/cognition 现有操作 key；QA 本地故障 oracle | 目标合同；不证明全部 root transaction、正式 authority 或真实故障域恢复 |
 | [单权威提交](../p2p/prd.md#p2p-single-authority-durable-commit) | 固定原决定按精确输入恢复，与当前重审 pending 分开；正式证明先于发布 | [接收设计](#runtime-controlled-candidate-recovery-receiver) | P2P continuation/proof 与存储；WASM/native 工件；QA 故障 oracle | 新接收协议待实施，现有 guarded-local 拒绝边界不变 |
@@ -723,7 +819,7 @@ status/metrics 只投影真实 committed/pending/blocked/partial，read 不推�
 
 | 上游 requirement / acceptance | 本设计条款 | 独立 obligation / 条件 | 验证 source / ID、层级及候选环境 | 证据目标 | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
-| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](prd.md#runtime-autonomous-tick-rule) | [前序求值](#runtime-autonomous-tick-design) | 按[执行与恢复用例](runtime/runtime-integration.md#rule-plan-example)核对多模块依赖、空批、晚失败及跨版本恢复。 | Linux 真实 Worker 与同输入原生对照，扩展[折旧测试](../../crates/oasis7_runtime/src/world/paged_tick_factory_depreciation_tests.rs)及[物料测试](../../crates/oasis7_runtime/src/world/paged_tick_materials_tests.rs)。 | 逐轮损耗、事件顺序、物料、费用、回执、根与预算。 | 尚未验证生产容量或恢复。 |
+| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](prd.md#runtime-autonomous-tick-rule) | [前序求值](#runtime-autonomous-tick-design)、[框架验收矩阵](#runtime-rule-orchestrator-verification)、[实施切片](#runtime-rule-orchestrator-delivery) | 按[执行与恢复用例](runtime/runtime-integration.md#rule-plan-example)核对多模块依赖、空批、晚失败及跨版本恢复。 | Linux 真实 Worker 与同输入原生对照，扩展[折旧测试](../../crates/oasis7_runtime/src/world/paged_tick_factory_depreciation_tests.rs)及[物料测试](../../crates/oasis7_runtime/src/world/paged_tick_materials_tests.rs)。 | 逐轮损耗、事件顺序、物料、费用、回执、根与预算。 | 尚未验证生产容量或恢复。 |
 | [跨粒度物理真值](../product/world-rules-core-gameplay/root-sc-status-and-ownership.prd.md#root-sc7-scale) Trace refs: O7-REQ-5514d066-856a-49e9-9c34-ad0ea3408c99 | [移动结算](#rejected-movement-settlement) | 拒绝/成功的距离费与位置、独立推进和旧历史互不混淆。 | 待扩展 [power bootstrap](../../crates/oasis7_runtime/src/tests/power_bootstrap.rs) 与 module/step 集成测试，执行该节正负例、后继移动、版本迁移及 restore/replay。 | 同 action/result 的资源与模块前后值、规则/最终 outcome、journal 与 consumer 成本。 | 未运行；不代签通用幂等、全量 SC-7 或线上迁移完成。 |
 | [普通 generation 持久化](prd.md#runtime-generation-persistence-contract) | [generation 合同](#runtime-generation-persistence-design) | G1/G2/G3 分项及提交核对与候选回退交叉场景按 [精确矩阵](runtime/runtime-storage-footprint-governance.design.md#storage-generation-validation-matrix) 各自成立 | [现有局部 persistence 测试](../../crates/oasis7_runtime/src/tests/persistence.rs)；目标为同候选单 writer 临时目录中对比返回值、活 World、重启 World、索引与完整引用闭包；现有测试不能代签目标组合 | PR 中实际运行的故障窗、命令、结果与对账；文档检查不代签 | 本次未实现/运行行为验证；不证明跨主机、真实掉电、provider 或正式 serving |
 | [单权威提交](../p2p/prd.md#p2p-single-authority-durable-commit) | [接收设计](#runtime-controlled-candidate-recovery-receiver) | 原决定恢复不重算 admission；正式 proof 才允许共同发布 | Planned CA-R1/R2/R3/CA-C1，承接 P2P 的原 candidate/普通消费者验证计划；现有基线 [execution transaction regressions](../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs) 不覆盖新协议；同候选比较 parent/版本/nonce/roots 与外部调用计数 | 未来 task evidence 中的原身份、故障 seam、恢复 disposition、proof 和一次发布结果 | 本次未实现/运行；不证明 live、BFT 或任意旧 native 可移植 |
