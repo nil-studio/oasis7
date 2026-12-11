@@ -392,6 +392,7 @@ pub fn for_each_action_seed_fixture(f: impl FnMut(oasis7_agent_api::world_action
 }
 
 mod generated;
+mod legacy_correlation_seed;
 
 #[cfg(test)]
 mod tests;

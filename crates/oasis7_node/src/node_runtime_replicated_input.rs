@@ -4,8 +4,8 @@ use crate::consensus_support::reserve_action_payload_bytes;
 use crate::{
     NodeConsensusAction, NodeError, NodeReplicatedExecutionInputV1, NodeRuntime,
     REPLICATED_EXECUTION_INPUT_ACTION_ID, REPLICATED_EXECUTION_INPUT_SUBMITTER,
-    bind_replicated_execution_input_action,
 };
+use oasis7_consensus::replicated_execution_input::prepare_bound_replicated_execution_input_action;
 
 impl NodeRuntime {
     /// Queue a producer-authored execution input for the next canonical
@@ -97,9 +97,9 @@ pub(super) fn bind_pending_replicated_execution_inputs(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     // Stage the one reserved input before changing its original allocation.
-    // Ordinary actions are never copied. Keep the existing binder as the
-    // single identity/encoding contract; the temporary clone is admitted
-    // independently. The binder itself is still the legacy codec (#8337).
+    // The shared binder reads the original without cloning its payload.
+    // Retain the existing temporary reservation conservatively; the legacy
+    // codec scratch and complete physical owner remain follow-ups (#8337).
     let mut replacement = None;
     let mut found_reserved = false;
     for (index, action) in pending.iter().enumerate() {
@@ -120,8 +120,7 @@ pub(super) fn bind_pending_replicated_execution_inputs(
         .ok_or_else(|| NodeError::Consensus {
             reason: "replicated execution input binding copy budget exhausted".into(),
         })?;
-        let mut bound = action.clone();
-        if bind_replicated_execution_input_action(&mut bound, target_height)
+        if let Some(bound) = prepare_bound_replicated_execution_input_action(action, target_height)
             .map_err(|reason| NodeError::Consensus { reason })?
         {
             if bound.payload_cbor.len() > runtime.config.max_consensus_action_payload_bytes {
