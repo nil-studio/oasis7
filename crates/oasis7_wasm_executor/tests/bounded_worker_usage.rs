@@ -23,19 +23,22 @@ use std::{
     },
 };
 
-struct Pool(AtomicUsize);
+struct Pool {
+    used: AtomicUsize,
+    limit: usize,
+}
 struct Charge<'a>(&'a Pool, usize);
 impl Drop for Charge<'_> {
     fn drop(&mut self) {
-        self.0.0.fetch_sub(self.1, Ordering::AcqRel);
+        self.0.used.fetch_sub(self.1, Ordering::AcqRel);
     }
 }
 struct Allocator<'a>(&'a Pool);
 impl<'a> CanonicalCborAllocator for Allocator<'a> {
     type Charge = Charge<'a>;
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-            n.checked_add(bytes).filter(|n| *n <= 600 << 20)
+        self.0.used.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            n.checked_add(bytes).filter(|n| *n <= self.0.limit)
         }).map_err(|_| CanonicalCborStreamError::ResourceLimited("usage fixture pool"))?;
         Ok(Charge(self.0, bytes))
     }
@@ -110,10 +113,17 @@ fn request(infinite: bool) -> ModuleCallRequest {
 
 #[test]
 fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
-    let pool = Pool(AtomicUsize::new(0));
+    let executable_fee = usize::try_from(std::fs::metadata(executable()).unwrap().len())
+        .unwrap()
+        .checked_add(4096)
+        .unwrap();
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        limit: executable_fee.checked_add(600 << 20).unwrap(),
+    };
     let allocator = Allocator(&pool);
     let (file, charge) = sealed_fixture(&allocator);
-    let reserved = pool.0.load(Ordering::Acquire);
+    let reserved = pool.used.load(Ordering::Acquire);
     let stop = AtomicBool::new(false);
     let mut worker = BoundedWorkerSandboxV1 {
         executable: WorkerExecutableV1::SealedFd(&file),
@@ -136,7 +146,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert_eq!(actual.fuel_limit, 1024);
     assert!(actual.fuel_used > 0 && actual.fuel_used < actual.fuel_limit);
     assert_eq!(actual.output_bytes, 1);
-    assert_eq!(pool.0.load(Ordering::Acquire), reserved);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     let mut second = Sink::default();
     assert_eq!(
         worker.call_to_typed_with_usage_v1(&req, &mut second, &mut || false, &mut |_, _| true).unwrap(),
@@ -161,7 +171,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         worker.call_to_typed_with_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false),
         Err(WorkerExecutionErrorV1::Host(_))
     ));
-    assert_eq!(pool.0.load(Ordering::Acquire), reserved);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
 
     // The fixture executable lacks the production native verifier. Its
     // native-bound mode must fail closed, never substitute unbound execution.
@@ -179,8 +189,8 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         Err(WorkerExecutionErrorV1::Host(_))
     ));
     assert_eq!(refused.calls, 0);
-    assert_eq!(pool.0.load(Ordering::Acquire), reserved);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     drop(file);
     drop(charge);
-    assert_eq!(pool.0.load(Ordering::Acquire), 0);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
