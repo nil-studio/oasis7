@@ -1482,11 +1482,16 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
         self.assertEqual(unrelated_rt_plan['ordinary_partitions'], ['native-0', 'native-1', 'native-2', 'native-3'])
         self.git('reset', '--hard', rt_head)
 
-        # 2. Mixed-version safety: when tested_sha scripts/ci-required-scope.json lacks capability (or BASE config lacks it),
-        #    ordinary_unconditional_test_policy_version is withheld and conservative host-Docker fixtures remain active.
-        legacy_cfg = {k: v for k, v in config.items() if k != 'ordinary_unconditional_test_policy_version'}
+        # 2. Mixed-version safety: when BOTH ordinary_unconditional_test_policy_version and
+        #    ordinary_required_tier_lock_version are absent from BASE/tested config, conservative
+        #    host-Docker fixtures remain active.
+        legacy_cfg = {
+            k: v for k, v in config.items()
+            if k not in ('ordinary_unconditional_test_policy_version', 'ordinary_required_tier_lock_version')
+        }
         legacy_base_plan = selector.select(legacy_cfg, base, rt_head, profile='pr-fast')
         self.assertNotIn('ordinary_unconditional_test_policy_version', legacy_base_plan)
+        self.assertNotIn('ordinary_required_tier_lock_version', legacy_base_plan)
         self.assertIs(legacy_base_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
         self.assertEqual(
             legacy_base_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
@@ -1497,8 +1502,11 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
         old_tested_head = self.commit()
         mixed_tested_plan = selector.select(config, base, old_tested_head, profile='pr-fast')
         self.assertNotIn('ordinary_unconditional_test_policy_version', mixed_tested_plan)
+        self.assertNotIn('ordinary_required_tier_lock_version', mixed_tested_plan)
 
-        # 3. Real #[cfg(feature = "test_tier_full")] test edit fails closed: withholds capability and keeps Docker fixtures.
+        # 3. Real #[cfg(feature = "test_tier_full")] test edit withholds ordinary_unconditional_test_policy_version
+        #    (retaining rust-baseline architecture test_tier_full compile check) while ordinary_required_tier_lock_version=1
+        #    keeps oasis7_required strictly in required tier (container-eligible, zero host-Docker WASM fixtures).
         self.git('reset', '--hard', base)
         self.write(
             'crates/oasis7_runtime/src/lib.rs',
@@ -1507,12 +1515,20 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
             '#[cfg(all(test, feature = "test_tier_full"))]\nmod full_tests {\n'
             '    #[test]\n    fn full_only() {}\n    #[test]\n    fn added_full_only() {}\n}\n',
         )
-        full_cfg_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        full_cfg_head = self.commit()
+        full_cfg_plan = selector.select(config, base, full_cfg_head, profile='pr-fast')
         self.assertIs(full_cfg_plan['test_policy_changed'], True)
         self.assertNotIn('ordinary_unconditional_test_policy_version', full_cfg_plan)
-        self.assertIs(full_cfg_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
+        self.assertEqual(full_cfg_plan['ordinary_required_tier_lock_version'], 1)
+        self.assertIs(full_cfg_plan['ordinary_execution_contract']['candidate_container_eligible'], True)
         self.assertEqual(
             full_cfg_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
+            [],
+        )
+        legacy_full_cfg_plan = selector.select(legacy_cfg, base, full_cfg_head, profile='pr-fast')
+        self.assertIs(legacy_full_cfg_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
+        self.assertEqual(
+            legacy_full_cfg_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
             ['builtin_test_modules'],
         )
 
@@ -1561,6 +1577,86 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
         self.assertEqual(compact_plan.get('ordinary_unconditional_test_policy_version'), 1)
         self.assertEqual(compact_plan.get('ordinary_dynamic_partition_version'), 1)
         self.assertEqual(compact_plan['ordinary_partitions'], ['native-0', 'native-1'])
+
+    def test_legacy_unversioned_test_tier_downgrade_transitional_fallback(self):
+        legacy_config = self.fast_config()
+        path = 'crates/core/src/lib.rs'
+        self.write(path, '#[cfg(feature = "test_tier_required")]\n#[test]\nfn regression() {}\n')
+        base = self.commit()
+        self.write(path, '#[cfg(feature = "test_tier_full")]\n#[test]\nfn regression() {}\n')
+        legacy_plan = selector.select(legacy_config, base, self.commit(), profile='pr-fast')
+        self.assertTrue(legacy_plan['test_policy_changed'])
+        self.assertEqual(legacy_plan['test_policy_paths'], [path])
+        self.assertIn('core', legacy_plan['oasis7_required_packages'])
+        self.assertTrue(any('full features' in reason for reason in legacy_plan['fast_plan_exceptions']))
+
+    def test_ordinary_required_tier_lock_decouples_standalone_narrow_and_downgrade_inputs(self):
+        for bad_ver in (0, 2, True, '1', None):
+            bad_cfg = dict(self.fast_config(), ordinary_required_tier_lock_version=bad_ver)
+            with self.assertRaisesRegex(ValueError, 'invalid ordinary required tier lock capability'):
+                selector.validate_config(bad_cfg)
+
+        config = dict(self.fast_config(), ordinary_required_tier_lock_version=1)
+        config['rules'].append(
+            {'match': ['tools/oasis7-ci/**', 'third_party/oasis7-ci/**'],
+             'groups': ['baseline'], 'reason': 'standalone ci workspace'}
+        )
+        self.write('third_party/oasis7-ci/src/sha256.rs', 'pub fn hash() -> u8 { 1 }\n#[test] fn old_t() {}\n')
+        self.write('tools/oasis7-ci/src/lib.rs', 'pub fn cli() -> u8 { 1 }\n#[test] fn old_cli() {}\n')
+        self.write('tools/oasis7-command-center/src/main.rs', 'fn main() {}\n#[test] fn old_cc() {}\n')
+        base_a = self.commit()
+        self.write('third_party/oasis7-ci/src/sha256.rs', 'pub fn hash() -> u8 { 2 }\n#[test] fn renamed_t() {}\n')
+        self.write('tools/oasis7-ci/src/lib.rs', 'pub fn cli() -> u8 { 2 }\n#[test] fn renamed_cli() {}\n')
+        self.write('tools/oasis7-command-center/src/main.rs', 'fn main() {}\n#[test] fn renamed_cc() {}\n')
+        plan_a = selector.select(config, base_a, self.commit(), profile='pr-fast')
+        self.assertFalse(plan_a['test_policy_changed'])
+        self.assertEqual(plan_a['test_policy_paths'], [])
+        self.assertEqual(plan_a['fast_plan_exceptions'], [])
+
+        self.write('crates/core/src/lib.rs',
+                   'pub const EMBED: &str = include_str!("../../../third_party/oasis7-ci/src/sha256.rs");\n')
+        base_embed = self.commit()
+        self.write('third_party/oasis7-ci/src/sha256.rs',
+                   '#[cfg(target_os = "macos")] pub fn hash() -> u8 { 3 }\n')
+        plan_embed = selector.select(config, base_embed, self.commit(), profile='pr-fast')
+        self.assertEqual(plan_embed['scope'], 'full')
+
+        comp_cfg = dict(self.component_config(), ordinary_required_tier_lock_version=1,
+                        ordinary_case_prefix_contract_version=1)
+        self.write('crates/core/src/lib.rs', 'pub mod extra;\n#[cfg(feature="test_tier_full")] mod full_mod;\n')
+        self.write('crates/core/src/extra.rs', 'pub fn val() -> u8 { 1 }\n')
+        self.write('crates/core/src/full_mod.rs', '#[test] fn full_c() {}\n')
+        comp_cfg['ordinary_fast_targets']['core-lib'].update(
+            case_prefixes=['scoped::'], cases=['scoped::c1'],
+        )
+        base_b = self.commit()
+        self.write('crates/core/src/extra.rs', 'pub fn val() -> u8 { 2 }\n#[test] fn unscoped_req() {}\n')
+        plan_b = selector.select(comp_cfg, base_b, self.commit(), profile='pr-fast')
+        self.assertFalse(plan_b['test_policy_changed'])
+        self.assertNotIn('ordinary_fast_targets', plan_b)
+        self.assertTrue(any('expanded coverage: crates/core/src/extra.rs' in r for r in plan_b['reasons']))
+
+        self.git('reset', '--hard', base_b)
+        self.write('crates/core/src/full_mod.rs', '#[test] fn full_c() { assert!(true); }\n')
+        plan_b_full = selector.select(comp_cfg, base_b, self.commit(), profile='pr-fast')
+        self.assertTrue(plan_b_full['test_policy_changed'])
+        self.assertNotIn('test_tier_downgrade_paths', plan_b_full)
+        self.assertEqual(plan_b_full['fast_plan_exceptions'], [selector.REQUIRED_TIER_POLICY_EXCEPTION])
+
+        self.git('reset', '--hard', base_b)
+        self.write('crates/core/src/lib.rs', 'pub mod a;\npub mod b;\n')
+        self.write('crates/core/src/a.rs', '#[test] fn must_run_in_pr() {}\n')
+        self.write('crates/core/src/b.rs', 'pub fn ok() {}\n')
+        base_d = self.commit()
+        self.write('crates/core/src/a.rs', 'pub fn emptied() {}\n')
+        self.write('crates/core/src/b.rs',
+                   'pub fn ok() {}\n#[cfg(feature = "test_tier_full")] #[test] fn moved_to_full() {}\n')
+        plan_d = selector.select(config, base_d, self.commit(), profile='pr-fast')
+        self.assertTrue(plan_d['test_policy_changed'])
+        self.assertEqual(plan_d['test_tier_downgrade_paths'], ['crates/core/src/a.rs', 'crates/core/src/b.rs'])
+        self.assertEqual(plan_d['fast_plan_exceptions'], [selector.REQUIRED_TIER_DOWNGRADE_EXCEPTION])
+        self.assertTrue(any('test tier downgraded from required to full: crates/core/src/a.rs' == r
+                            for r in plan_d['reasons']))
 
 
 if __name__ == '__main__':
