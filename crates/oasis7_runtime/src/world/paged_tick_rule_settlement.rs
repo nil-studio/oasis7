@@ -166,6 +166,9 @@ where
                 Some((result, settled.into_origin()))
             }
             Action::RegisterAgent { .. }
+            | Action::QueryObservation { .. }
+            | Action::EmitObservation { .. }
+            | Action::BodyAction { .. }
             | Action::EmitBodyAttributes { .. }
             | Action::ExpandBodyInterface { .. } => {
                 let Some(prepared) =
