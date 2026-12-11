@@ -65,6 +65,7 @@ fn queued(actions: Vec<NodeConsensusAction>) -> (NodeConfig, PosNodeEngine) {
         engine.pending_consensus_action_queue_bytes.as_ref(),
         engine.max_pending_consensus_action_queue_bytes,
         false,
+        &engine.action_merge_memory,
     )
     .unwrap();
     (config, engine)

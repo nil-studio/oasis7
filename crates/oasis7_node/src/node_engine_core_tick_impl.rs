@@ -58,6 +58,7 @@ impl PosNodeEngine {
             &self.pending_consensus_action_queue_bytes,
             self.max_pending_consensus_action_queue_bytes,
             incoming_actions_already_reserved,
+            &self.action_merge_memory,
         )?;
 
         let mut continuation = with_execution_hook(&mut execution_hook, |hook| match hook {

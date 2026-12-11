@@ -68,6 +68,7 @@ mod node_bft_v3_observation_validation;
 mod node_bft_v3_runtime;
 mod node_bft_wal;
 mod node_engine_core;
+use node_engine_core::{PendingProposal, PosDecision};
 mod node_engine_execution;
 mod node_engine_gap_sync_outcome;
 mod node_engine_guarded_local;
@@ -315,6 +316,7 @@ impl NodeRuntime {
         let mut engine = match PosNodeEngine::new_with_pending_consensus_action_queue_bytes(
             &self.config,
             Arc::clone(&self.pending_consensus_action_queue_bytes),
+            self.memory_budget.clone(),
         ) {
             Ok(engine) => engine,
             Err(err) => {
@@ -1180,6 +1182,7 @@ struct PosNodeEngine {
     recent_finality_latency_ms: VecDeque<i64>,
     execution_bindings: BTreeMap<u64, (String, String)>,
     pending_consensus_actions: BTreeMap<u64, NodeConsensusAction>,
+    action_merge_memory: oasis7_proto::memory_budget::MemoryBudget,
     max_pending_consensus_actions: usize,
     max_consensus_action_payload_bytes: usize,
     pending_consensus_action_queue_bytes: Arc<AtomicUsize>,
@@ -1188,8 +1191,6 @@ struct PosNodeEngine {
     pending_consensus_action_reservation_owned: bool,
 }
 
-type PendingProposal = NodePosPendingProposal<NodeConsensusAction, PosConsensusStatus>;
-type PosDecision = NodePosDecision<NodeConsensusAction, PosConsensusStatus>;
 
 #[cfg(test)]
 include!("tests_modules.rs");

@@ -135,6 +135,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     incoming_already_reserved: bool,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
 ) -> Result<(), NodeError> {
     let reservation = if incoming_already_reserved {
         IncomingReservation::ReleaseOnError
@@ -148,6 +149,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
         queue_bytes,
         max_queue_bytes,
         reservation,
+        memory,
     )
 }
 
@@ -158,6 +160,7 @@ pub(super) fn merge_rejected_consensus_actions_with_budget(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     incoming_already_reserved: bool,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
 ) -> Result<(), NodeError> {
     // The pending proposal remains the authoritative owner until the
     // requeue succeeds. Never release its reservation on a failed merge.
@@ -173,6 +176,7 @@ pub(super) fn merge_rejected_consensus_actions_with_budget(
         queue_bytes,
         max_queue_bytes,
         reservation,
+        memory,
     )
 }
 
@@ -190,6 +194,7 @@ fn merge_pending_consensus_actions(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     reservation: IncomingReservation,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
 ) -> Result<(), NodeError> {
     let incoming_already_reserved = !matches!(reservation, IncomingReservation::Unreserved);
     let release_on_error = matches!(reservation, IncomingReservation::ReleaseOnError);
@@ -213,8 +218,26 @@ fn merge_pending_consensus_actions(
         };
     }
 
-    // The index lives only until validation and accounting finish. Borrow
-    // the original actions instead of allocating duplicate identity strings.
+    // Admit the temporary index before allocating. The original retained
+    // engine map and its child owners remain a separate migration.
+    let index_fee = oasis7_proto::memory_budget::requested_btree_bytes::<u64, &NodeConsensusAction>(
+        incoming.len(),
+    )
+    .and_then(|bytes| {
+        memory
+            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .ok()
+    });
+    let Some(index_fee) = index_fee else {
+        if release_on_error {
+            release_action_payload_bytes(queue_bytes, incoming_bytes);
+        }
+        return Err(NodeError::Consensus {
+            reason: "pending consensus action merge index memory budget exhausted".into(),
+        });
+    };
+    // Borrow the original actions instead of allocating duplicate identity
+    // strings. The fee outlives this index on every return path.
     let mut unique_incoming = BTreeMap::<u64, &NodeConsensusAction>::new();
     for action in incoming.iter() {
         if let Err(err) = action.validate() {
@@ -334,6 +357,7 @@ fn merge_pending_consensus_actions(
     }
 
     drop(unique_incoming);
+    drop(index_fee);
     for action in std::mem::take(incoming) {
         pending.entry(action.action_id).or_insert(action);
     }
