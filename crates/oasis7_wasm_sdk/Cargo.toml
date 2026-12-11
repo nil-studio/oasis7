@@ -17,6 +17,9 @@ serde = { version = "1", features = ["derive"], optional = true }
 serde_cbor = { package = "serde_cbor_2", version = "0.13", optional = true }
 serde_json = { version = "1", optional = true }
 
+[dev-dependencies]
+oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
+
 [lints.clippy]
 correctness = "deny"
 suspicious = "warn"

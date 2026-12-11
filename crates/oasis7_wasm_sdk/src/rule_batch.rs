@@ -184,6 +184,60 @@ mod tests {
     }
 
     #[test]
+    fn host_and_guest_interoperate_on_exact_wire_bytes() {
+        use oasis7_wasm_abi::{
+            ModuleCallRequest, ModuleLimits,
+            rule_plan::{
+                RuleBatchInputV1, RuleResultExpectationV1, RuleWireBoundsV1,
+                decode_rule_result_v1, encode_rule_batch_input_v1,
+            },
+        };
+        let bounds = RuleWireBoundsV1 {
+            max_bytes: 4096,
+            max_items: 4096,
+        };
+        let mut guest_request = input();
+        let host_batch = RuleBatchInputV1 {
+            group_id: "g".into(),
+            node_id: "n".into(),
+            first: 255,
+            rows: vec![vec![23, 24], vec![255, 256], vec![0, u64::MAX]],
+        };
+        guest_request.action = Some(encode_rule_batch_input_v1(&host_batch, bounds).unwrap());
+        let batch = decode_rule_batch(&guest_request, bounds.max_bytes, bounds.max_items).unwrap();
+        assert_eq!(batch.first, host_batch.first);
+        assert_eq!(batch.rows, host_batch.rows);
+        let result = rule_batch_output(&batch, vec![vec![5], vec![6], vec![u64::MAX]], 1).unwrap();
+        let raw = crate::wire::encode_output(result);
+        let host_request = ModuleCallRequest {
+            module_id: "m".into(),
+            wasm_hash: "fixture".into(),
+            trace_id: "a".repeat(64),
+            entrypoint: "call".into(),
+            input: Vec::new(),
+            wasm_bytes: Default::default(),
+            limits: ModuleLimits {
+                max_output_bytes: 4096,
+                max_emits: 1,
+                ..Default::default()
+            },
+        };
+        let decoded = decode_rule_result_v1(
+            &raw,
+            &host_request,
+            RuleResultExpectationV1 {
+                first: 255,
+                rows: 3,
+                columns: &[(0, u64::MAX)],
+            },
+            bounds,
+        )
+        .unwrap();
+        assert_eq!(decoded.rows, vec![vec![5], vec![6], vec![u64::MAX]]);
+        assert_eq!(decoded.actual_output_bytes, raw.len() as u64);
+    }
+
+    #[test]
     fn rejects_invalid_binding_and_noncanonical_data() {
         let mut request = input();
         assert!(decode_rule_batch(&request, 12, 1024).is_err());
