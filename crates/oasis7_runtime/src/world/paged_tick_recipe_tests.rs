@@ -505,10 +505,20 @@ fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
                     frame.factories.recipes.pending_len(),
                     hot.state.pending_recipe_jobs.len()
                 );
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let stock = StagedIndustryStock {
+                    stage,
+                    rows: stage
+                        .indexed_state_root_fields(frame.control)
+                        .unwrap()
+                        .agent_resources,
+                };
                 frame
                     .contribute(|ctx| {
                         assert_eq!(
-                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            frame
+                                .agents
+                                .industry_electricity(Some(stock), BUILDER, ctx)?,
                             hot.state.agents[BUILDER]
                                 .state
                                 .resources
