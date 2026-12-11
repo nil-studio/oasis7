@@ -1,0 +1,585 @@
+#!/usr/bin/env python3
+"""Comprehensive tests for R4 language-neutral dual-corpus replay harness and obligation auditor."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+CI_REPLAY_DIR = Path(__file__).resolve().parent
+GOV_DIR = CI_REPLAY_DIR.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+CURATED_CORPUS_PATH = CI_REPLAY_DIR / "curated_corpus.json"
+
+for _path in (str(GOV_DIR), str(SCRIPTS_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+from ci_engine.dependency_impact import dependency_impact_candidates  # noqa: E402
+from ci_replay import (  # noqa: E402
+    audit_corpus,
+    audit_sample,
+    extract_rolling_corpus,
+    normalize_replay_output,
+    normalize_v0_planner_output,
+    run_compare,
+    run_v0_selfcheck,
+    validate_compile_unit_evidence,
+)
+
+REQUIRED_SCENARIO_IDS = (
+    "pr_8630_typed_auth_cross_crate",
+    "pr_8812_8833_policy_isolation",
+    "pr_8818_host_docker_lane",
+    "ordinary_non_cargo_route",
+    "independent_two_pkg_evolution",
+    "vendor_patch_consumer_closure",
+    "negative_candidate_self_downgrade",
+    "negative_missing_material",
+)
+
+
+def _load_curated_corpus() -> dict:
+    return json.loads(CURATED_CORPUS_PATH.read_text(encoding="utf-8"))
+
+
+def _sample_by_id(corpus: dict, sample_id: str) -> dict:
+    for sample in corpus["samples"]:
+        if sample.get("sample_id") == sample_id:
+            return sample
+    raise KeyError(f"missing sample {sample_id}")
+
+
+class CuratedCorpusTests(unittest.TestCase):
+    def test_curated_corpus_schema_and_all_eight_scenarios(self) -> None:
+        corpus = _load_curated_corpus()
+        self.assertEqual(corpus["corpus_schema_version"], 1)
+        self.assertEqual(corpus["corpus_kind"], "curated")
+        ids = [sample["sample_id"] for sample in corpus["samples"]]
+        self.assertEqual(len(ids), 8)
+        for req_id in REQUIRED_SCENARIO_IDS:
+            self.assertIn(req_id, ids)
+
+        pr_8630 = _sample_by_id(corpus, "pr_8630_typed_auth_cross_crate")
+        self.assertEqual(pr_8630["head_sha"], "75f5292d2ef66289f23565ac50fcdad13231ca78")
+        self.assertEqual(pr_8630["base_sha"], "e900ca0dfacc4e1b246e20d1982e6aca8e5dc2f7")
+        self.assertEqual(pr_8630["profile"], "pr-fast")
+        self.assertEqual(
+            pr_8630["changed_paths"],
+            [
+                "crates/oasis7_client_api/src/lib.rs",
+                "crates/oasis7_client_api/src/runtime_action_auth.rs",
+                "crates/oasis7_world_service/src/consensus_action_payload.rs",
+            ],
+        )
+        self.assertFalse(pr_8630["expected_obligations"]["expect_rejected"])
+        self.assertEqual(
+            pr_8630["expected_obligations"]["packages"],
+            ["oasis7_world_service"],
+        )
+        self.assertIn("oasis7_required", pr_8630["expected_obligations"]["groups"])
+        self.assertIn("oasis7_client_api", pr_8630["expected_obligations"]["affected_packages"])
+
+        missing = _sample_by_id(corpus, "negative_missing_material")
+        self.assertFalse(missing["preserved_material_complete"])
+
+    def test_v0_selfcheck_reconciles_all_curated_scenarios_offline(self) -> None:
+        corpus = _load_curated_corpus()
+        report = run_v0_selfcheck(REPO_ROOT, corpus)
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["total_samples"], 8)
+        self.assertEqual(report["passed_samples"], 7)
+        self.assertEqual(report["failed_samples"], 0)
+        self.assertEqual(report["incomplete_coverage_samples"], 1)
+        self.assertEqual(report["coverage_regressions"], 0)
+        self.assertEqual(report["lane_placement_regressions"], 0)
+        self.assertEqual(report["scope_escalation_regressions"], 0)
+        self.assertEqual(report["unproven_dedup_regressions"], 0)
+        self.assertEqual(report["negative_case_failures"], 0)
+        self.assertFalse(report["gate_passed"])
+        self.assertEqual(report["execution_costs"]["real_execution_samples"], 0)
+        self.assertEqual(report["execution_costs"]["real_execution_seconds"], 0.0)
+        self.assertGreater(report["execution_costs"]["offline_replay_seconds"], 0.0)
+
+        by_id = {row["sample_id"]: row for row in report["sample_results"]}
+        self.assertEqual(by_id["negative_missing_material"]["status"], "incomplete_coverage")
+        self.assertTrue(by_id["negative_candidate_self_downgrade"]["rejected_as_expected"])
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(CI_REPLAY_DIR / "replay_runner.py"),
+                "replay-v0-selfcheck",
+                "--repo-root",
+                str(REPO_ROOT),
+                "--corpus",
+                str(CURATED_CORPUS_PATH),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        cli_report = json.loads(proc.stdout)
+        self.assertEqual(cli_report["passed_samples"], 7)
+        self.assertEqual(cli_report["incomplete_coverage_samples"], 1)
+
+    def test_dependency_impact_engine_preserves_cross_crate_and_vendor_closures(self) -> None:
+        corpus = _load_curated_corpus()
+
+        pr_8630 = _sample_by_id(corpus, "pr_8630_typed_auth_cross_crate")
+        dep_8630 = pr_8630["preserved_materials"]["dependency_graph_fixture"]
+        cons_8630, prop_8630, tests_8630 = dependency_impact_candidates(
+            dep_8630["roots"],
+            [tuple(edge) for edge in dep_8630["edges"]],
+            proven_terminal_dev=dep_8630["proven_terminal_dev"],
+        )
+        self.assertEqual(set(cons_8630), {"oasis7_client_api", "oasis7_world_service"})
+        self.assertEqual(set(prop_8630), {"oasis7_client_api", "oasis7_world_service"})
+        self.assertEqual(set(tests_8630), set())
+
+        vendor = _sample_by_id(corpus, "vendor_patch_consumer_closure")
+        dep_vendor = vendor["preserved_materials"]["dependency_graph_fixture"]
+        cons_vendor, prop_vendor, _ = dependency_impact_candidates(
+            dep_vendor["roots"],
+            [tuple(edge) for edge in dep_vendor["edges"]],
+        )
+        self.assertEqual(set(cons_vendor), set(dep_vendor["expected_reverse_closure"]))
+        self.assertEqual(set(prop_vendor), set(dep_vendor["expected_reverse_closure"]))
+
+    def test_engine_modules_contain_zero_business_crate_or_file_literals(self) -> None:
+        forbidden_tokens = (
+            "oasis7_client_api",
+            "oasis7_world_service",
+            "oasis7_chain_runtime",
+            "oasis7_observability",
+            "oasis7_viewer_codec",
+            "oasis7_net",
+            "crates/oasis7_",
+            "runtime_action_auth",
+            "consensus_action_payload",
+            "iws_legacy_workload",
+            "if-watch",
+        )
+        for filename in ("normalizer.py", "obligation_auditor.py", "replay_runner.py"):
+            source = (CI_REPLAY_DIR / filename).read_text(encoding="utf-8")
+            tree = ast.parse(source, filename=filename)
+            string_literals = [
+                node.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            ]
+            for literal in string_literals:
+                for token in forbidden_tokens:
+                    self.assertNotIn(
+                        token,
+                        literal,
+                        f"{filename} must not hardcode business identifier {token!r}",
+                    )
+            for token in forbidden_tokens:
+                self.assertNotIn(token, source)
+
+
+class NormalizerTests(unittest.TestCase):
+    def test_normalizes_legacy_v0_shapes_to_canonical_v1(self) -> None:
+        raw = {
+            "scope": "targeted",
+            "groups": ["oasis7_required", "baseline", "oasis7_required"],
+            "ordinary_required_packages": ["pkg_b", "pkg_a"],
+            "ordinary_execution": "artifact-v2",
+            "ordinary_full_fast_targets": [
+                {"package": "pkg_b", "target_kind": "test", "target_name": "z_test", "features": ["f2", "f1"]},
+                "pkg_a",
+            ],
+            "ordinary_environment_placement": {
+                "targets": [
+                    {"package": "pkg_a", "target_kind": "test", "target_name": "host_only", "requires_host": True},
+                    {"package": "pkg_b", "target_kind": "lib", "target_name": "pkg_b", "requires_host": False},
+                ]
+            },
+            "ordinary_host_docker_targets": [{"package": "pkg_c", "target_kind": "bin", "target_name": "svc"}],
+            "workspace_support_execution_contract": {
+                "selected_profiles": ["sup_1"],
+                "host_profiles": ["sup_host"],
+                "image_profiles": ["sup_img"],
+            },
+            "ordinary_execution_contract": {
+                "selected_packages": ["pkg_a", "pkg_b"],
+                "host_docker_partitions": ["native-1", "native-0"],
+                "candidate_container_eligible": False,
+                "required_host_docker_wasm_fixtures": ["fix_b", "fix_a"],
+            },
+            "compile_unit_evidence": [
+                {
+                    "package": "pkg_a",
+                    "target_kind": "lib",
+                    "target_name": "pkg_a",
+                    "compile_context": "ordinary-container",
+                    "execution_mode": "nextest",
+                    "profile": "pr-fast",
+                    "default_features": True,
+                    "features": ["b", "a"],
+                    "input_fingerprint": "sha256:deadbeef",
+                    "satisfied_by": "unit-1",
+                }
+            ],
+            "cache_identities": ["key-b", "key-a"],
+        }
+        out = normalize_v0_planner_output("legacy-sample", raw)
+        self.assertEqual(out["schema_version"], 1)
+        self.assertEqual(out["carrier_kind"], "python-v0")
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(out["groups"], ["baseline", "oasis7_required"])
+        self.assertEqual(out["selected_packages"], ["pkg_a", "pkg_b"])
+        self.assertEqual(out["ordinary_execution_mode"], "artifact-v2")
+        self.assertEqual(
+            out["host_docker_targets"],
+            ["pkg_a:test:host_only", "pkg_c:bin:svc"],
+        )
+        self.assertEqual(out["host_docker_partitions"], ["native-0", "native-1"])
+        self.assertFalse(out["candidate_container_eligible"])
+        self.assertEqual(out["workspace_support_profiles"], ["sup_1"])
+        self.assertEqual(out["workspace_support_host_profiles"], ["sup_host"])
+        self.assertEqual(out["workspace_support_image_profiles"], ["sup_img"])
+        self.assertEqual(out["cache_identities"], ["key-a", "key-b"])
+        self.assertEqual(out["compile_unit_evidence"][0]["features"], ["a", "b"])
+
+    def test_malformed_or_conflicting_v0_outputs_fail_closed(self) -> None:
+        cases = [
+            "not-an-object",
+            {},
+            {"scope": "unknown-scope", "groups": ["baseline"]},
+            {"scope": "targeted"},
+            {"scope": "targeted", "groups": "baseline"},
+            {"scope": "targeted", "groups": ["baseline"], "schema_version": 99},
+            {
+                "scope": "targeted",
+                "groups": ["baseline"],
+                "selected_packages": ["pkg_a"],
+                "oasis7_required_packages": ["pkg_b"],
+            },
+        ]
+        for idx, raw in enumerate(cases):
+            with self.subTest(case=idx):
+                norm = normalize_replay_output(f"bad-{idx}", raw)
+                self.assertEqual(norm["status"], "incomplete_coverage")
+                self.assertTrue(norm["failure_reason"])
+
+
+class ObligationAuditorTests(unittest.TestCase):
+    def _base_sample(self, **expected_overrides: object) -> dict:
+        expected = {
+            "expect_rejected": False,
+            "scope": "targeted",
+            "allow_scope_escalation": False,
+            "groups": ["baseline", "rust_baseline", "oasis7_required"],
+            "packages": ["pkg_alpha"],
+            "zero_yaml_drift": True,
+        }
+        expected.update(expected_overrides)
+        return {
+            "sample_id": "synthetic_audit_sample",
+            "base_sha": "a" * 40,
+            "head_sha": "b" * 40,
+            "profile": "pr-fast",
+            "changed_paths": ["crates/pkg_alpha/src/lib.rs"],
+            "preserved_material_complete": True,
+            "expected_obligations": expected,
+        }
+
+    def _base_output(self, **overrides: object) -> dict:
+        payload = {
+            "schema_version": 1,
+            "sample_id": "synthetic_audit_sample",
+            "carrier_kind": "python-v0",
+            "status": "ok",
+            "scope": "targeted",
+            "groups": ["baseline", "rust_baseline", "oasis7_required"],
+            "selected_packages": ["pkg_alpha"],
+            "host_docker_targets": [],
+            "host_docker_partitions": [],
+            "candidate_container_eligible": True,
+            "compile_unit_evidence": [],
+            "zero_yaml_drift": True,
+        }
+        payload.update(overrides)
+        return normalize_replay_output("synthetic_audit_sample", payload)
+
+    def test_detects_package_group_host_docker_and_scope_regressions(self) -> None:
+        sample = self._base_sample(
+            host_docker_targets=["pkg_alpha:test:host_only"],
+            candidate_container_eligible=False,
+        )
+        baseline = self._base_output(
+            host_docker_targets=["pkg_alpha:test:host_only"],
+            host_docker_partitions=["native-0"],
+            candidate_container_eligible=False,
+        )
+
+        dropped_pkg = self._base_output(
+            selected_packages=[],
+            host_docker_targets=["pkg_alpha:test:host_only"],
+            host_docker_partitions=["native-0"],
+            candidate_container_eligible=False,
+        )
+        res_pkg = audit_sample(sample, baseline, dropped_pkg)
+        self.assertEqual(res_pkg["status"], "failed")
+        self.assertEqual(res_pkg["regressions"][0]["type"], "missing_packages")
+
+        dropped_group = self._base_output(
+            groups=["baseline"],
+            host_docker_targets=["pkg_alpha:test:host_only"],
+            host_docker_partitions=["native-0"],
+            candidate_container_eligible=False,
+        )
+        res_grp = audit_sample(sample, baseline, dropped_group)
+        self.assertEqual(res_grp["status"], "failed")
+        self.assertIn("missing_groups", [r["type"] for r in res_grp["regressions"]])
+
+        downgraded_lane = self._base_output(
+            host_docker_targets=[],
+            host_docker_partitions=[],
+            candidate_container_eligible=True,
+        )
+        res_lane = audit_sample(sample, baseline, downgraded_lane)
+        self.assertEqual(res_lane["status"], "failed")
+        lane_types = {r["type"] for r in res_lane["regressions"]}
+        self.assertIn("missing_host_docker_targets", lane_types)
+        self.assertIn("silent_container_downgrade", lane_types)
+
+        escalated = self._base_output(
+            scope="full",
+            host_docker_targets=["pkg_alpha:test:host_only"],
+            host_docker_partitions=["native-0"],
+            candidate_container_eligible=False,
+        )
+        res_scope = audit_sample(sample, baseline, escalated)
+        self.assertEqual(res_scope["status"], "failed")
+        self.assertIn("unexpected_scope_escalation", [r["type"] for r in res_scope["regressions"]])
+
+    def test_negative_expect_rejected_fails_when_candidate_silently_accepts(self) -> None:
+        corpus = _load_curated_corpus()
+        neg_sample = _sample_by_id(corpus, "negative_candidate_self_downgrade")
+        baseline = normalize_v0_planner_output(
+            neg_sample["sample_id"],
+            neg_sample["preserved_materials"]["preserved_v0_output"],
+        )
+        rogue_cand = normalize_replay_output(
+            neg_sample["sample_id"],
+            neg_sample["preserved_materials"]["adversarial_bad_candidate_output"],
+            default_carrier_kind="candidate",
+        )
+        res = audit_sample(neg_sample, baseline, rogue_cand)
+        self.assertEqual(res["status"], "failed")
+        reg_types = {r["type"] for r in res["regressions"]}
+        self.assertIn("expected_rejection_missed", reg_types)
+        self.assertIn("missing_groups", reg_types)
+        self.assertIn("missing_packages", reg_types)
+
+        report = audit_corpus([res], offline_replay_seconds=0.1)
+        self.assertEqual(report["negative_case_failures"], 1)
+        self.assertFalse(report["gate_passed"])
+
+    def test_missing_material_forces_incomplete_coverage_never_passed(self) -> None:
+        corpus = _load_curated_corpus()
+        missing = _sample_by_id(corpus, "negative_missing_material")
+        res = audit_sample(missing, None, None)
+        self.assertEqual(res["status"], "incomplete_coverage")
+
+        report = audit_corpus([res], offline_replay_seconds=0.05)
+        self.assertEqual(report["incomplete_coverage_samples"], 1)
+        self.assertEqual(report["passed_samples"], 0)
+        self.assertFalse(report["gate_passed"])
+
+    def test_compile_unit_evidence_validation_rejects_unproven_dedup(self) -> None:
+        corpus = _load_curated_corpus()
+        pol_sample = copy.deepcopy(_sample_by_id(corpus, "pr_8812_8833_policy_isolation"))
+        pol_sample["expected_obligations"]["require_valid_compile_unit_evidence"] = True
+
+        valid_evidence = pol_sample["preserved_materials"]["compile_unit_evidence_fixture"]
+        self.assertEqual(validate_compile_unit_evidence(valid_evidence), [])
+
+        base_out = normalize_v0_planner_output(
+            pol_sample["sample_id"],
+            pol_sample["preserved_materials"]["preserved_v0_output"],
+        )
+        cand_valid = normalize_replay_output(
+            pol_sample["sample_id"],
+            dict(pol_sample["preserved_materials"]["preserved_v0_output"], compile_unit_evidence=valid_evidence),
+        )
+        self.assertEqual(audit_sample(pol_sample, base_out, cand_valid)["status"], "passed")
+
+        # Partial satisfied_by evidence without input_fingerprint or boolean default_features fails closed.
+        partial_evidence = [
+            {
+                "package": "oasis7_world_service",
+                "target_kind": "lib",
+                "target_name": "oasis7_world_service",
+                "compile_context": "ordinary-container",
+                "execution_mode": "nextest",
+                "profile": "pr-fast",
+                "default_features": 1,
+                "features": [],
+                "input_fingerprint": "",
+                "satisfied_by": "unit-1",
+            }
+        ]
+        cand_bad = normalize_replay_output(
+            pol_sample["sample_id"],
+            dict(pol_sample["preserved_materials"]["preserved_v0_output"], compile_unit_evidence=partial_evidence),
+        )
+        res_bad = audit_sample(pol_sample, base_out, cand_bad)
+        self.assertEqual(res_bad["status"], "failed")
+        self.assertEqual(res_bad["regressions"][0]["type"], "unproven_dedup")
+        self.assertIn("default_features", res_bad["regressions"][0]["missing_fields"])
+        self.assertIn("input_fingerprint", res_bad["regressions"][0]["missing_fields"])
+
+        report = audit_corpus([res_bad], offline_replay_seconds=0.25, real_execution_seconds=12.5, real_execution_samples=2)
+        self.assertEqual(report["unproven_dedup_regressions"], 1)
+        self.assertEqual(report["execution_costs"]["offline_replay_seconds"], 0.25)
+        self.assertEqual(report["execution_costs"]["real_execution_seconds"], 12.5)
+        self.assertEqual(report["execution_costs"]["real_execution_samples"], 2)
+
+
+class RollingAndCompareRunnerTests(unittest.TestCase):
+    def test_extract_rolling_smoke_on_real_repo(self) -> None:
+        rolling = extract_rolling_corpus(REPO_ROOT, count=5)
+        self.assertEqual(rolling["corpus_schema_version"], 1)
+        self.assertEqual(rolling["corpus_kind"], "rolling")
+        self.assertEqual(rolling["extracted_count"], 5)
+        self.assertEqual(rolling["incomplete_coverage_count"], 0)
+        for sample in rolling["samples"]:
+            self.assertTrue(sample["preserved_material_complete"])
+            self.assertTrue(sample["changed_paths"])
+            self.assertTrue(sample["base_sha"])
+            self.assertTrue(sample["head_sha"])
+
+    def test_extract_rolling_marks_unresolvable_commits_incomplete_coverage(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ci-replay-rolling-") as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+
+            (repo / "README.md").write_text("root\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "root"], check=True)
+
+            subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "feat"], check=True)
+            (repo / "file.txt").write_text("feature\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "file.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "feat"], check=True)
+
+            subprocess.run(["git", "-C", str(repo), "checkout", "-q", "master"], check=False)
+            if subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "main"], capture_output=True).returncode == 0:
+                subprocess.run(["git", "-C", str(repo), "checkout", "-q", "main"], check=True)
+            subprocess.run(["git", "-C", str(repo), "merge", "--no-ff", "-qm", "merge feat", "feat"], check=True)
+
+            # Empty merge commit produces an empty parent..commit diff -> fail-closed incomplete_coverage
+            subprocess.run(["git", "-C", str(repo), "commit", "--allow-empty", "-qm", "empty commit"], check=True)
+
+            rolling = extract_rolling_corpus(repo, count=10, merges_only=False)
+            self.assertEqual(rolling["history_mode"], "first_parent_merges")
+            self.assertEqual(rolling["extracted_count"], 1)
+
+            all_commits = extract_rolling_corpus(repo, count=10, merges_only=False)
+            self.assertEqual(all_commits["extracted_count"], 1)
+
+            # Test pure squash/non-merge history with a parentless root + empty commit
+            squash_repo = repo / "squash"
+            squash_repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(squash_repo)], check=True)
+            subprocess.run(["git", "-C", str(squash_repo), "config", "user.email", "t@e.invalid"], check=True)
+            subprocess.run(["git", "-C", str(squash_repo), "config", "user.name", "T"], check=True)
+            (squash_repo / "a.txt").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(squash_repo), "add", "a.txt"], check=True)
+            subprocess.run(["git", "-C", str(squash_repo), "commit", "-qm", "root"], check=True)
+            subprocess.run(["git", "-C", str(squash_repo), "commit", "--allow-empty", "-qm", "empty"], check=True)
+            (squash_repo / "a.txt").write_text("2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(squash_repo), "add", "a.txt"], check=True)
+            subprocess.run(["git", "-C", str(squash_repo), "commit", "-qm", "valid change"], check=True)
+
+            sq_rolling = extract_rolling_corpus(squash_repo, count=5)
+            self.assertEqual(sq_rolling["history_mode"], "first_parent_squash")
+            self.assertEqual(sq_rolling["extracted_count"], 3)
+            self.assertEqual(sq_rolling["incomplete_coverage_count"], 2)
+            statuses = [s["status"] for s in sq_rolling["samples"]]
+            self.assertEqual(statuses, ["complete", "incomplete_coverage", "incomplete_coverage"])
+
+    def test_compare_cli_and_two_tier_execution_costs(self) -> None:
+        corpus = _load_curated_corpus()
+        complete_corpus = {
+            "corpus_schema_version": 1,
+            "corpus_kind": "curated",
+            "samples": [s for s in corpus["samples"] if s["preserved_material_complete"]],
+        }
+        helper_code = """
+import json, sys
+mode = sys.argv[1]
+payload = json.loads(sys.stdin.read())
+preserved = payload.get("preserved_materials", {}).get("preserved_v0_output", {})
+if mode == "good":
+    print(json.dumps(preserved))
+elif mode == "bad_drop_host_docker":
+    out = dict(preserved)
+    out.pop("ordinary_host_docker_targets", None)
+    out["host_docker_targets"] = []
+    if isinstance(out.get("ordinary_execution_contract"), dict):
+        out["ordinary_execution_contract"] = dict(
+            out["ordinary_execution_contract"],
+            candidate_container_eligible=True,
+        )
+    print(json.dumps(out))
+"""
+        with tempfile.TemporaryDirectory(prefix="ci-replay-compare-") as tmp:
+            tmp_path = Path(tmp)
+            helper = tmp_path / "mock_planner.py"
+            helper.write_text(helper_code, encoding="utf-8")
+            corpus_file = tmp_path / "complete_corpus.json"
+            corpus_file.write_text(json.dumps(complete_corpus), encoding="utf-8")
+
+            good_proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(CI_REPLAY_DIR / "replay_runner.py"),
+                    "compare",
+                    "--baseline-cmd",
+                    f"{sys.executable} {helper} good",
+                    "--candidate-cmd",
+                    f"{sys.executable} {helper} good",
+                    "--corpus",
+                    str(corpus_file),
+                    "--repo-root",
+                    str(REPO_ROOT),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(good_proc.returncode, 0, msg=good_proc.stderr)
+            good_report = json.loads(good_proc.stdout)
+            self.assertTrue(good_report["gate_passed"])
+            self.assertEqual(good_report["passed_samples"], 7)
+            self.assertGreater(good_report["execution_costs"]["offline_replay_seconds"], 0.0)
+            self.assertEqual(good_report["execution_costs"]["real_execution_seconds"], 0.0)
+            self.assertEqual(good_report["execution_costs"]["real_execution_samples"], 0)
+
+            bad_report = run_compare(
+                [sys.executable, str(helper), "good"],
+                [sys.executable, str(helper), "bad_drop_host_docker"],
+                complete_corpus,
+                repo_root=REPO_ROOT,
+            )
+            self.assertFalse(bad_report["gate_passed"])
+            self.assertGreaterEqual(bad_report["lane_placement_regressions"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

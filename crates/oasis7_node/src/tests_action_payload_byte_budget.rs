@@ -761,3 +761,77 @@ fn restore_state_clear_releases_owned_pending_reservation() {
         "restore clear must release the owned reservation"
     );
 }
+
+#[test]
+fn rejected_proposal_requeue_keeps_owned_reservation_on_conflict() {
+    let config = proposal_budget_config("world-requeue-owned-reservation", 48);
+    let mut engine = PosNodeEngine::new(&config).expect("engine");
+    let original = proposal_action(&config, 1, 16);
+    let pointer = original.payload_cbor.as_ptr();
+    let conflicting =
+        NodeConsensusAction::from_payload(1, config.player_id.clone(), vec![0xff; 16]).unwrap();
+    let decision = PosDecision {
+        height: 1,
+        slot: 0,
+        epoch: 0,
+        proposer_id: config.node_id.clone(),
+        status: PosConsensusStatus::Rejected,
+        block_hash: "rejected".into(),
+        action_root: compute_consensus_action_root(std::slice::from_ref(&original)).unwrap(),
+        committed_actions: vec![original.clone()],
+        approved_stake: 0,
+        rejected_stake: 100,
+        required_stake: 67,
+        total_stake: 100,
+    };
+    engine.pending = Some(pending_proposal(
+        &config,
+        &config.node_id,
+        1,
+        "rejected",
+        vec![original],
+    ));
+    engine.pending_consensus_actions.insert(1, conflicting);
+    engine.set_pending_action_reservation(16);
+    // Proposal, engine queue, and an independently occupied external slot.
+    engine
+        .pending_consensus_action_queue_bytes
+        .store(48, Ordering::Release);
+    let err = engine.apply_decision(&decision).unwrap_err();
+    assert!(err.to_string().contains("conflicting consensus action"));
+    assert_eq!(engine.pending_action_reservation_bytes(), 16);
+    assert_eq!(
+        engine.pending.as_ref().unwrap().committed_actions[0]
+            .payload_cbor
+            .as_ptr(),
+        pointer
+    );
+    assert_eq!(engine.pending_consensus_actions.len(), 1);
+    assert_eq!(
+        engine
+            .pending_consensus_action_queue_bytes
+            .load(Ordering::Acquire),
+        48
+    );
+    // Release only the unrelated conflicting queue entry and retry.
+    engine.pending_consensus_actions.remove(&1).unwrap();
+    release_action_payload_bytes(&engine.pending_consensus_action_queue_bytes, 16);
+    engine.apply_decision(&decision).unwrap();
+    assert!(engine.pending.is_none());
+    assert_eq!(engine.pending_action_reservation_bytes(), 0);
+    assert_eq!(
+        engine.pending_consensus_actions[&1],
+        decision.committed_actions[0]
+    );
+    assert_eq!(
+        engine.pending_consensus_actions[&1].payload_cbor.as_ptr(),
+        pointer,
+        "successful requeue moves the original allocation"
+    );
+    assert_eq!(
+        engine
+            .pending_consensus_action_queue_bytes
+            .load(Ordering::Acquire),
+        32
+    );
+}

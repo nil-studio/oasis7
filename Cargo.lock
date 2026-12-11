@@ -3144,9 +3144,9 @@ checksum = "9e5e8f6c15a24b9a3ee5efec809ccd006d3b30e8b3bb63c39af737c7f87daa1d"
 
 [[package]]
 name = "email-encoding"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f690ae2169f2ceb3f45b28b6fcd8fa16839f2f5c8818546774b9425f5f71004"
+checksum = "3a39e1f97267413d1585683852a5abb1dd99046e53ad175512f193565a1edc2b"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -3822,6 +3822,23 @@ dependencies = [
 [[package]]
 name = "h2"
 version = "0.4.15"
+dependencies = [
+ "atomic-waker",
+ "bytes",
+ "fnv",
+ "futures-core",
+ "futures-sink",
+ "http",
+ "indexmap",
+ "slab",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "h2"
+version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6cb093c84e8bd9b188d4c4a8cb6579fc016968d14c99882163cd3ff402a4f155"
 dependencies = [
@@ -4138,7 +4155,7 @@ dependencies = [
  "bytes",
  "futures-channel",
  "futures-core",
- "h2",
+ "h2 0.4.15 (registry+https://github.com/rust-lang/crates.io-index)",
  "http",
  "http-body",
  "httparse",
@@ -4639,9 +4656,9 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "lettre"
-version = "0.11.24"
+version = "0.11.26"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f294f3d7cdb313e578acef7d7727d4e8d897e0fcd0d6d58c19959cec95073f19"
+checksum = "35263186e88019728d6587ceb8f70b0ce8fd1b9eb53de5b0707fbf9aecff237e"
 dependencies = [
  "base64 0.23.1",
  "email-encoding",
@@ -5754,6 +5771,7 @@ dependencies = [
  "oasis7_agent_api",
  "oasis7_agent_harness",
  "oasis7_bft_protocol",
+ "oasis7_cas",
  "oasis7_client_api",
  "oasis7_consensus",
  "oasis7_distfs",
@@ -6240,6 +6258,7 @@ dependencies = [
  "oasis7_net",
  "oasis7_protected_bft",
  "oasis7_proto",
+ "oasis7_wasm_abi",
  "serde",
  "serde_cbor_2",
  "serde_json",
@@ -6312,13 +6331,22 @@ name = "oasis7_proto"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "cc",
+ "crypto-common 0.2.2",
+ "digest 0.11.3",
  "ed25519-dalek",
+ "getrandom 0.4.3",
  "hex",
+ "libc",
+ "memchr",
  "oasis7_bft_protocol",
  "oasis7_wasm_abi",
  "serde",
  "serde_cbor_2",
  "serde_json",
+ "subtle",
+ "syn 2.0.119",
+ "syn 3.0.3",
 ]
 
 [[package]]
@@ -6612,6 +6640,7 @@ dependencies = [
  "chacha20poly1305 0.11.0",
  "ed25519-dalek",
  "getrandom 0.4.3",
+ "h2 0.4.15",
  "hex",
  "libc",
  "oasis7_agent_api",
@@ -6619,11 +6648,13 @@ dependencies = [
  "oasis7_cas",
  "oasis7_client_api",
  "oasis7_client_storage",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_game_client",
  "oasis7_proto",
  "oasis7_runtime",
  "oasis7_simulator",
+ "oasis7_transport_storage",
  "oasis7_wasm_abi",
  "oasis7_world_projection",
  "oasis7_world_state",

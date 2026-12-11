@@ -1,0 +1,275 @@
+//! Attribute qualification for the concrete closure. Reuse the existing
+//! parser and derive binding checks; this is not decoder emission.
+use super::*;
+
+fn is_scheduler_revision_field(id: &Identity, path: &str) -> bool {
+    id.package == "oasis7_client_api"
+        && id.module == ["world_service_wire"]
+        && id.name == "SchedulerIntentV1"
+        && id.file == Path::new("crates/oasis7_client_api/src/world_service_wire.rs")
+        && path == ".task_prefix_binding_revision"
+}
+
+fn verify_zero_revision_shape(function: &syn::ItemFn) -> Result<(), String> {
+    let expected: syn::ItemFn = syn::parse_quote! {
+        fn is_zero_revision(value: &u16) -> bool { *value == 0 }
+    };
+    if function.to_token_stream().to_string() != expected.to_token_stream().to_string() {
+        return Err("scheduler revision predicate signature or body changed".into());
+    }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ConcreteSerdeReport {
+    instances: Vec<String>,
+    serde_sites: Vec<String>,
+    failures: Vec<String>,
+}
+
+impl ConcreteSerdeReport {
+    fn render(&self) -> String {
+        let mut lines = vec![
+            "# Legacy SubmitIntentRequest concrete Serde inventory".to_owned(),
+            "# Diagnostic only: parsed attributes do not qualify callbacks or a decoder."
+                .to_owned(),
+        ];
+        for (label, entries) in [
+            ("instance", &self.instances),
+            ("serde-site", &self.serde_sites),
+            ("unresolved", &self.failures),
+        ] {
+            lines.extend(entries.iter().map(|entry| format!("{label}\t{entry}")));
+        }
+        lines.join("\n") + "\n"
+    }
+}
+
+impl Graph {
+    // A fixed diagnostic root, not a new admission or generation mode.
+    pub(crate) fn inspect_legacy_concrete_serde(root: &Path) -> Result<(), String> {
+        let graph = Self::load(root)?;
+        let session = graph.concrete_session();
+        let ty = session.legacy_submit_root()?;
+        print!("{}", session.audit_serde(&ty)?.render());
+        Ok(())
+    }
+}
+
+impl ConcreteSession {
+    fn legacy_submit_root(&self) -> Result<ConcreteType, String> {
+        self.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(SubmitIntentRequest<WorldServicePayloadV1>),
+        )
+    }
+
+    fn verify_zero_revision(&self, owner: &Identity) -> Result<(), String> {
+        let scope = module_key(&owner.package, &owner.module);
+        let module = self
+            .graph
+            .modules
+            .get(&scope)
+            .ok_or("missing revision owner")?;
+        let function = module
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Fn(function) if function.sig.ident == "is_zero_revision" => Some(function),
+                _ => None,
+            })
+            .ok_or("missing revision predicate")?;
+        verify_zero_revision_shape(function)?;
+        let field = module
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Struct(item) if item.ident == owner.name => {
+                    item.fields.iter().find(|field| {
+                        field
+                            .ident
+                            .as_ref()
+                            .is_some_and(|name| name == "task_prefix_binding_revision")
+                    })
+                }
+                _ => None,
+            })
+            .ok_or("missing scheduler revision field")?;
+        if self.resolve(&scope, &field.ty)? != ConcreteType::Builtin("u16".into(), Vec::new())
+            || self.resolve(&scope, &syn::parse_quote!(u16))?
+                != ConcreteType::Builtin("u16".into(), Vec::new())
+            || self.resolve(&scope, &syn::parse_quote!(bool))?
+                != ConcreteType::Builtin("bool".into(), Vec::new())
+        {
+            return Err("scheduler revision primitive identity changed".into());
+        }
+        self.graph.verify_function(&owner.file, "is_zero_revision")
+    }
+
+    fn audit_serde(&self, root: &ConcreteType) -> Result<ConcreteSerdeReport, String> {
+        let closure = self.closure(root)?;
+        let instances = closure.keys().map(|ty| format!("{ty:?}")).collect();
+        let mut audited = BTreeSet::new();
+        let mut serde_sites = Vec::new();
+        let mut failures = Vec::new();
+        for ty in closure.keys() {
+            let ConcreteType::Definition(id, _) = ty else {
+                continue;
+            };
+            if !audited.insert(id) {
+                continue;
+            }
+            let scope = module_key(&id.package, &id.module);
+            let module = self
+                .graph
+                .modules
+                .get(&scope)
+                .ok_or("missing concrete module")?;
+            let declaration = module
+                .items
+                .iter()
+                .find(|item| {
+                    !inactive(item)
+                        && (matches!(item, Item::Struct(item) if item.ident == id.name)
+                            || matches!(item, Item::Enum(item) if item.ident == id.name))
+                })
+                .ok_or("missing audited declaration")?;
+            let mut check = |site: Site<'_>, path: &str, attributes: &[syn::Attribute]| {
+                // Inventory the actual source even if the existing parser
+                // refuses it. Accepted syntax is not an emitter contract.
+                for attr in attributes
+                    .iter()
+                    .filter(|attr| attr.path().is_ident("serde"))
+                {
+                    serde_sites.push(format!("{id:?}{path}: {}", attr.to_token_stream()));
+                }
+                let owner_field = is_scheduler_revision_field(id, path);
+                let result = site_attrs_with_predicate(attributes, site, |predicate| {
+                    owner_field && predicate == "is_zero_revision"
+                })
+                .and_then(|attrs| {
+                    if attrs.predicate.as_deref() == Some("is_zero_revision") {
+                        if attrs.default != Some(None)
+                            || attrs.rename.is_some()
+                            || attrs.custom.is_some()
+                            || attrs.flatten
+                        {
+                            return Err("scheduler revision attribute contract changed".into());
+                        }
+                        self.verify_zero_revision(id)?;
+                    }
+                    Ok(())
+                });
+                if let Err(error) = result {
+                    failures.push(format!("{id:?}{path}: {error}"));
+                }
+            };
+            let attributes = match declaration {
+                Item::Struct(item) => {
+                    check(Site::Struct, "", &item.attrs);
+                    for (index, field) in item.fields.iter().enumerate() {
+                        let name = field
+                            .ident
+                            .as_ref()
+                            .map_or_else(|| index.to_string(), ToString::to_string);
+                        check(Site::Field, &format!(".{name}"), &field.attrs);
+                    }
+                    &item.attrs
+                }
+                Item::Enum(item) => {
+                    check(Site::Enum(&id.name), "", &item.attrs);
+                    for variant in &item.variants {
+                        let path = format!("::{}", variant.ident);
+                        check(Site::Variant, &path, &variant.attrs);
+                        for (index, field) in variant.fields.iter().enumerate() {
+                            let name = field
+                                .ident
+                                .as_ref()
+                                .map_or_else(|| index.to_string(), ToString::to_string);
+                            check(Site::Field, &format!("{path}.{name}"), &field.attrs);
+                        }
+                    }
+                    &item.attrs
+                }
+                _ => return Err("unsupported audited declaration".into()),
+            };
+            if let Err(error) = self.graph.verify_module_derives(&scope, attributes) {
+                failures.push(format!("{id:?}: {error}"));
+            }
+        }
+        serde_sites.sort();
+        failures.sort();
+        Ok(ConcreteSerdeReport {
+            instances,
+            serde_sites,
+            failures,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn actual_legacy_root_audit_qualifies_exact_owner_predicate() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let graph = Graph::load(root).unwrap();
+        let session = graph.concrete_session();
+        let ty = session.legacy_submit_root().unwrap();
+        let report = session.audit_serde(&ty).unwrap();
+        let failures = &report.failures;
+        assert!(report.instances.iter().any(|instance| {
+            instance.contains("SubmitIntentRequest") && instance.contains("WorldServicePayloadV1")
+        }));
+        assert!(report.serde_sites.iter().any(|site| {
+            site.contains("SchedulerIntentV1")
+                && site.contains("task_prefix_binding_revision")
+                && site.contains("is_zero_revision")
+        }));
+        let rendered = report.render();
+        assert!(rendered.contains("Diagnostic only"));
+        assert!(rendered.contains("serde-site\t"));
+        assert_eq!(report, session.audit_serde(&ty).unwrap());
+        assert_eq!(rendered, session.audit_serde(&ty).unwrap().render());
+        assert!(
+            !failures.iter().any(|error| {
+                error.contains("SchedulerIntentV1")
+                    && error.contains("task_prefix_binding_revision")
+            }),
+            "{failures:#?}"
+        );
+        // The original parser still refuses this predicate in every other
+        // profile; only the reviewed field has the additional contract.
+        let attributes = [syn::parse_quote!(
+            #[serde(default, skip_serializing_if = "is_zero_revision")]
+        )];
+        assert!(site_attrs(&attributes, Site::Field).is_err());
+    }
+
+    #[test]
+    fn revision_predicate_body_and_owner_cannot_drift() {
+        let actual: syn::ItemFn = syn::parse_quote! {
+            fn is_zero_revision(value: &u16) -> bool { *value == 0 }
+        };
+        assert!(verify_zero_revision_shape(&actual).is_ok());
+        let drift: syn::ItemFn = syn::parse_quote! {
+            fn is_zero_revision(value: &u16) -> bool { *value == 1 }
+        };
+        assert!(verify_zero_revision_shape(&drift).is_err());
+        let foreign = Identity {
+            package: "oasis7_agent_api".into(),
+            module: vec!["world_service_wire".into()],
+            name: "SchedulerIntentV1".into(),
+            file: PathBuf::from("crates/oasis7_agent_api/src/world_service_wire.rs"),
+        };
+        assert!(!is_scheduler_revision_field(
+            &foreign,
+            ".task_prefix_binding_revision"
+        ));
+    }
+}

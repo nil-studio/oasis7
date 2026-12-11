@@ -138,6 +138,36 @@ fn data_http_signed_ticket_upload_stored_and_existing_share_actual_storage() {
     assert_eq!(output, data);
     assert_eq!(f.budget.used(), baseline);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_stored_ack_uses_the_original_phase_through_the_socket_write() {
+    use crate::orthogonal_blob_data_http::stored_ack_probe::{ProbeFixture, SignedUpload, check};
+
+    let data = b"funded storage acknowledgement over native TCP";
+    for close_before_reply in [false, true] {
+        let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+        let (request, raw, cert) = self::request(&f, data, 1);
+        check(
+            ProbeFixture {
+                provider: &f.provider,
+                current: &f.current,
+                budget: &f.budget,
+                store: &f.store,
+            },
+            SignedUpload {
+                request,
+                raw: &raw,
+                presign_wire: &presign(&raw, &cert),
+                data,
+                certificate: &cert,
+            },
+            |ticket| upload(&raw, &cert, ticket, data),
+            close_before_reply,
+        );
+    }
+}
+
 #[test]
 fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_collected_ack() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
@@ -1012,3 +1042,149 @@ fn stored_ack_io_error_and_unwind_release_the_actual_tail_without_retracting_sto
         assert_eq!(f.provider.expire(1000).unwrap(), 1);
     }
 }
+
+#[test]
+fn native_route_consumption_of_compact_fields_preserves_first_rejection() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(2));
+    let cid = "ab".repeat(32);
+    let read = format!("/v1/blobs/{cid}");
+    let (_, _, cert) = request(&f, b"data", 1);
+    let cert = hex::encode(cert);
+    let oversized = format!("X-Oasis7-Signed-Request: {}\r\n", "ab".repeat(4097));
+
+    for (method, route, access, list, length, other, status) in [
+        (
+            "OPTIONS",
+            read.as_str(),
+            "GET",
+            "x-oasis7-signed-request",
+            "",
+            "",
+            204,
+        ),
+        (
+            "OPTIONS",
+            read.as_str(),
+            "GET",
+            "content-type",
+            "",
+            &oversized,
+            400,
+        ),
+        (
+            "OPTIONS",
+            read.as_str(),
+            "GET",
+            "x-oasis7-session-certificate",
+            "Content-Length: 0\r\n",
+            &oversized,
+            413,
+        ),
+        (
+            "GET",
+            read.as_str(),
+            "GET",
+            "content-type",
+            "",
+            &oversized,
+            413,
+        ),
+        (
+            "GET",
+            read.as_str(),
+            "GET",
+            "",
+            "Content-Length: 00\r\n",
+            &oversized,
+            400,
+        ),
+        (
+            "OPTIONS",
+            PRESIGN_PATH,
+            "POST",
+            "Content-Type, X-Oasis7-Session-Certificate",
+            "Content-Length: 0\r\n",
+            "",
+            204,
+        ),
+        (
+            "OPTIONS",
+            PRESIGN_PATH,
+            "POST",
+            "content-type",
+            "Content-Length:  0\r\n",
+            "",
+            400,
+        ),
+        (
+            "OPTIONS",
+            PRESIGN_PATH,
+            "POST",
+            "x-oasis7-signed-request",
+            "",
+            "",
+            400,
+        ),
+        (
+            "OPTIONS",
+            UPLOAD_PATH,
+            "POST",
+            "x-oasis7-signed-request,x-oasis7-upload-token",
+            "",
+            "",
+            204,
+        ),
+        (
+            "OPTIONS",
+            UPLOAD_PATH,
+            "POST",
+            "x-oasis7-upload-token,",
+            "",
+            "",
+            400,
+        ),
+        (
+            "POST",
+            UPLOAD_PATH,
+            "POST",
+            "content-type",
+            "",
+            &oversized,
+            411,
+        ),
+        (
+            "POST",
+            PRESIGN_PATH,
+            "POST",
+            "content-type",
+            "Content-Length: 18446744073709551616\r\n",
+            "",
+            400,
+        ),
+    ] {
+        let head = format!(
+            "{method} {route} HTTP/1.1\r\nHost: x\r\nOrigin: https://viewer.example\r\nAccess-Control-Request-Method: {access}\r\nAccess-Control-Request-Headers: {list}\r\n{length}{other}\r\n"
+        );
+        let response = exchange(&http, head.as_bytes());
+        assert!(
+            response.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
+            "{method} {route} {length:?} {list:?}: {}",
+            String::from_utf8_lossy(&response)
+        );
+        assert!(String::from_utf8_lossy(&response).contains("Access-Control-Allow-Origin:"));
+    }
+
+    for (certificate, status) in [("00", 400), (cert.as_str(), 413)] {
+        let wire = format!(
+            "POST {PRESIGN_PATH} HTTP/1.1\r\nHost: x\r\nContent-Length: 4097\r\nContent-Type: application/json\r\nX-Oasis7-Session-Certificate: {certificate}\r\n\r\n"
+        );
+        assert!(
+            exchange(&http, wire.as_bytes()).starts_with(format!("HTTP/1.1 {status} ").as_bytes())
+        );
+    }
+}
+
+#[path = "orthogonal_blob_data_http_routing_tests.rs"]
+mod native_routing_tests;
