@@ -168,7 +168,7 @@ class CuratedCorpusTests(unittest.TestCase):
             "iws_legacy_workload",
             "if-watch",
         )
-        for filename in ("normalizer.py", "obligation_auditor.py", "replay_runner.py"):
+        for filename in ("live_shadow_plan.py", "normalizer.py", "obligation_auditor.py", "replay_runner.py"):
             source = (CI_REPLAY_DIR / filename).read_text(encoding="utf-8")
             tree = ast.parse(source, filename=filename)
             string_literals = [
@@ -618,6 +618,49 @@ elif mode == "bad_drop_host_docker":
             )
             self.assertFalse(bad_report["gate_passed"])
             self.assertGreaterEqual(bad_report["lane_placement_regressions"], 1)
+
+
+    def test_live_plan_bridge_and_rolling_shadow_audit_default_flags_false(self) -> None:
+        from ci_replay import (
+            read_phase3b_flags_from_policy,
+            run_live_plan_for_diff,
+            run_rolling_shadow_plan_audit,
+        )
+
+        flags = read_phase3b_flags_from_policy(REPO_ROOT)
+        self.assertEqual(
+            flags,
+            {
+                "enable_evidence_compile_dedup": False,
+                "enable_inline_container_cache": False,
+                "enable_rust_planner": False,
+            },
+        )
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3b-test-cache-") as cache_tmp:
+            c_root = Path(cache_tmp)
+            diff_res = run_live_plan_for_diff(
+                REPO_ROOT,
+                base_ref="HEAD~1",
+                head_ref="HEAD",
+                policy_ref="HEAD",
+                cache_root=c_root,
+            )
+            self.assertIn(diff_res["normalized"]["status"], ("ok", "rejected"))
+            self.assertEqual(
+                diff_res["raw_rust_plan"]["rollout_flags"],
+                {
+                    "enable_evidence_compile_dedup": False,
+                    "enable_inline_container_cache": False,
+                    "enable_rust_planner": False,
+                },
+            )
+            roll_audit = run_rolling_shadow_plan_audit(
+                REPO_ROOT,
+                count=3,
+                cache_root=c_root,
+            )
+            self.assertTrue(roll_audit["all_samples_planned"])
+            self.assertEqual(roll_audit["evaluated_count"], 3)
 
 
 if __name__ == "__main__":
