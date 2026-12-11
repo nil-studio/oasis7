@@ -921,5 +921,53 @@ class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
             self.assertTrue(json.loads(out_p.read_text(encoding="utf-8"))["phase4_exit_passed"])
 
 
+
+class Tier2LivePartitionBridgeTests(unittest.TestCase):
+    def test_live_tier2_extraction_and_frozen_oasis7_ci_partition_conservation(self) -> None:
+        from ci_baseline import (
+            extract_live_tier2_suites,
+            read_tier2_dual_pool_flag,
+            run_live_tier2_partition_bridge,
+        )
+
+        repo_root = Path(__file__).resolve().parents[3]
+        self.assertFalse(read_tier2_dual_pool_flag(repo_root))
+
+        suites = extract_live_tier2_suites(repo_root)
+        self.assertGreaterEqual(len(suites), 10)
+        self.assertTrue(any(s["timing_sensitive"] for s in suites))
+        self.assertTrue(any(not s["timing_sensitive"] for s in suites))
+
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3c-test-cache-") as cache_tmp:
+            c_root = Path(cache_tmp)
+            dark_res = run_live_tier2_partition_bridge(
+                repo_root,
+                candidate_preview=False,
+                cache_root=c_root,
+            )
+            dark_plan = dark_res["partition_plan"]
+            self.assertTrue(dark_plan["valid"])
+            self.assertFalse(dark_plan["active_cutover"])
+            self.assertTrue(dark_plan["conservation_verified"])
+            self.assertTrue(dark_plan["disjointness_verified"])
+            self.assertEqual(dark_plan["serial_timing_pool"]["cargo_test_args"], ["--test-threads=1"])
+            self.assertGreaterEqual(dark_plan["serial_suite_count"], 1)
+            self.assertEqual(
+                dark_plan["serial_suite_count"] + dark_plan["parallel_suite_count"],
+                dark_plan["discovered_suite_count"],
+            )
+
+            cand_res = run_live_tier2_partition_bridge(
+                repo_root,
+                candidate_preview=True,
+                execution_mode="candidate-full",
+                cache_root=c_root,
+            )
+            cand_plan = cand_res["partition_plan"]
+            self.assertTrue(cand_plan["valid"])
+            self.assertTrue(cand_plan["candidate_preview"])
+            self.assertFalse(cand_plan["active_cutover"])
+
+
 if __name__ == "__main__":
     unittest.main()
