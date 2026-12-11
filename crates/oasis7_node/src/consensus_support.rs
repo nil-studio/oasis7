@@ -1,4 +1,5 @@
 use super::*;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, requested_btree_bytes};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Physical requested clone capacity, excluding the source allocations and
@@ -128,9 +129,14 @@ pub fn compute_consensus_action_root(actions: &[NodeConsensusAction]) -> Result<
     core_compute_consensus_action_root(actions).map_err(node_consensus_error)
 }
 
+pub(super) struct QueuedMergeInput {
+    pub(super) actions: Vec<NodeConsensusAction>,
+    pub(super) index_fee: Option<MemoryReservation>,
+}
+
 pub(super) fn merge_pending_consensus_actions_with_budget(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
-    mut incoming: Vec<NodeConsensusAction>,
+    mut incoming: QueuedMergeInput,
     max_pending_actions: usize,
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
@@ -144,12 +150,12 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     };
     merge_pending_consensus_actions(
         pending,
-        &mut incoming,
+        &mut incoming.actions,
         max_pending_actions,
         queue_bytes,
         max_queue_bytes,
         reservation,
-        memory,
+        (memory, incoming.index_fee),
     )
 }
 
@@ -176,7 +182,7 @@ pub(super) fn merge_rejected_consensus_actions_with_budget(
         queue_bytes,
         max_queue_bytes,
         reservation,
-        memory,
+        (memory, None),
     )
 }
 
@@ -194,7 +200,7 @@ fn merge_pending_consensus_actions(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     reservation: IncomingReservation,
-    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    (memory, preadmitted): (&MemoryBudget, Option<MemoryReservation>),
 ) -> Result<(), NodeError> {
     let incoming_already_reserved = !matches!(reservation, IncomingReservation::Unreserved);
     let release_on_error = matches!(reservation, IncomingReservation::ReleaseOnError);
@@ -220,15 +226,12 @@ fn merge_pending_consensus_actions(
 
     // Admit the temporary index before allocating. The original retained
     // engine map and its child owners remain a separate migration.
-    let index_fee =
-        oasis7_proto::memory_budget::requested_btree_bytes::<u64, &NodeConsensusAction>(
-            incoming.len(),
-        )
-        .and_then(|bytes| {
-            memory
-                .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
-                .ok()
-        });
+    let index_fee = match preadmitted {
+        Some(fee) => requested_btree_bytes::<u64, &NodeConsensusAction>(incoming.len())
+            .filter(|&bytes| fee.uses_budget(memory) && fee.bytes() >= bytes)
+            .map(|_| fee),
+        None => admit_merge_index(memory, incoming.len()),
+    };
     let Some(index_fee) = index_fee else {
         if release_on_error {
             release_action_payload_bytes(queue_bytes, incoming_bytes);
@@ -414,18 +417,30 @@ pub(super) fn release_action_payload_bytes(queue_bytes: &AtomicUsize, released_b
     }
 }
 
+fn admit_merge_index(memory: &MemoryBudget, count: usize) -> Option<MemoryReservation> {
+    let bytes = requested_btree_bytes::<u64, &NodeConsensusAction>(count)?;
+    memory.reserve(bytes, MemoryClass::Ordinary).ok()
+}
+
 pub(super) fn dequeue_pending_consensus_actions(
     pending: &mut Vec<NodeConsensusAction>,
-    max_count: usize,
-) -> Vec<NodeConsensusAction> {
-    if max_count == 0 || pending.is_empty() {
-        return Vec::new();
-    }
-    let drain_count = pending.len().min(max_count);
-    if drain_count == pending.len() {
-        return std::mem::take(pending);
-    }
-    pending.drain(..drain_count).collect()
+    capacity: usize,
+    memory: &MemoryBudget,
+) -> QueuedMergeInput {
+    let count = capacity.min(pending.len());
+    // Backpressure before ownership moves. Do not drop or refund the
+    // public queue on a transient scratch shortage.
+    let index_fee = if count == 0 {
+        None
+    } else {
+        admit_merge_index(memory, count)
+    };
+    let actions = if index_fee.is_some() {
+        pending.drain(..count).collect()
+    } else {
+        Vec::new()
+    };
+    QueuedMergeInput { actions, index_fee }
 }
 
 pub(super) fn drain_ordered_consensus_actions(

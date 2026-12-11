@@ -115,7 +115,7 @@ pub use consensus_support::compute_consensus_action_root;
 #[cfg(test)]
 use consensus_support::reserve_action_payload_bytes;
 use consensus_support::{
-    checked_consensus_successor, checked_replication_successor, dequeue_pending_consensus_actions,
+    checked_consensus_successor, checked_replication_successor,
     drain_ordered_consensus_actions, merge_pending_consensus_actions_with_budget,
     node_consensus_error, node_pos_error, release_action_payload_bytes, sign_attestation_message,
     sign_commit_message, sign_proposal_message, validate_consensus_action_root,
@@ -589,10 +589,7 @@ impl NodeRuntime {
                                 let mut pending = pending_consensus_actions
                                     .lock()
                                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                dequeue_pending_consensus_actions(
-                                    &mut pending,
-                                    engine.pending_consensus_action_capacity(),
-                                )
+                                engine.dequeue_paid_pending(&mut pending)
                             };
                             let feedback_publish_result = maybe_publish_runtime_feedback_announces(
                                 feedback_p2p.as_ref(),

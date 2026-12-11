@@ -24,7 +24,10 @@ impl PosNodeEngine {
             replication,
             replication_network,
             consensus_network,
-            queued_actions,
+            crate::consensus_support::QueuedMergeInput {
+                actions: queued_actions,
+                index_fee: None,
+            },
             false,
             execution_hook,
             None,
@@ -44,7 +47,7 @@ impl PosNodeEngine {
         mut replication: Option<&mut ReplicationRuntime>,
         replication_network: Option<&mut ReplicationNetworkEndpoint>,
         consensus_network: Option<&mut ConsensusNetworkEndpoint>,
-        queued_actions: Vec<NodeConsensusAction>,
+        queued_actions: crate::consensus_support::QueuedMergeInput,
         incoming_actions_already_reserved: bool,
         mut execution_hook: Option<&mut dyn NodeExecutionHook>,
         mut progress_callback: Option<

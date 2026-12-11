@@ -60,7 +60,10 @@ fn queued(actions: Vec<NodeConsensusAction>) -> (NodeConfig, PosNodeEngine) {
     let mut engine = PosNodeEngine::new(&config).unwrap();
     merge_pending_consensus_actions_with_budget(
         &mut engine.pending_consensus_actions,
-        actions,
+        crate::consensus_support::QueuedMergeInput {
+            actions: actions,
+            index_fee: None,
+        },
         engine.max_pending_consensus_actions,
         engine.pending_consensus_action_queue_bytes.as_ref(),
         engine.max_pending_consensus_action_queue_bytes,

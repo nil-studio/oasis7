@@ -219,6 +219,17 @@ impl PosNodeEngine {
         })
     }
 
+    pub(super) fn dequeue_paid_pending(
+        &self,
+        pending: &mut Vec<NodeConsensusAction>,
+    ) -> crate::consensus_support::QueuedMergeInput {
+        crate::consensus_support::dequeue_pending_consensus_actions(
+            pending,
+            self.pending_consensus_action_capacity(),
+            &self.action_merge_memory,
+        )
+    }
+
     pub(super) fn restored_consensus_snapshot(&self) -> Result<NodeConsensusSnapshot, NodeError> {
         let decision = self.idle_pending_decision()?;
         Ok(self.snapshot_from_decision(&decision))
