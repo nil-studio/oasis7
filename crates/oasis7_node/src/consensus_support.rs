@@ -1,4 +1,7 @@
 use super::*;
+use oasis7_proto::memory_budget::{
+    MemoryBudget, MemoryClass, MemoryReservation, requested_btree_bytes,
+};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Physical requested clone capacity, excluding the source allocations and
@@ -128,13 +131,19 @@ pub fn compute_consensus_action_root(actions: &[NodeConsensusAction]) -> Result<
     core_compute_consensus_action_root(actions).map_err(node_consensus_error)
 }
 
+pub(super) struct QueuedMergeInput {
+    pub(super) actions: Vec<NodeConsensusAction>,
+    pub(super) index_fee: Option<MemoryReservation>,
+}
+
 pub(super) fn merge_pending_consensus_actions_with_budget(
     pending: &mut BTreeMap<u64, NodeConsensusAction>,
-    mut incoming: Vec<NodeConsensusAction>,
+    mut incoming: QueuedMergeInput,
     max_pending_actions: usize,
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     incoming_already_reserved: bool,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
 ) -> Result<(), NodeError> {
     let reservation = if incoming_already_reserved {
         IncomingReservation::ReleaseOnError
@@ -143,11 +152,12 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     };
     merge_pending_consensus_actions(
         pending,
-        &mut incoming,
+        &mut incoming.actions,
         max_pending_actions,
         queue_bytes,
         max_queue_bytes,
         reservation,
+        (memory, incoming.index_fee),
     )
 }
 
@@ -158,6 +168,7 @@ pub(super) fn merge_rejected_consensus_actions_with_budget(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     incoming_already_reserved: bool,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
 ) -> Result<(), NodeError> {
     // The pending proposal remains the authoritative owner until the
     // requeue succeeds. Never release its reservation on a failed merge.
@@ -173,6 +184,7 @@ pub(super) fn merge_rejected_consensus_actions_with_budget(
         queue_bytes,
         max_queue_bytes,
         reservation,
+        (memory, None),
     )
 }
 
@@ -190,6 +202,7 @@ fn merge_pending_consensus_actions(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     reservation: IncomingReservation,
+    (memory, preadmitted): (&MemoryBudget, Option<MemoryReservation>),
 ) -> Result<(), NodeError> {
     let incoming_already_reserved = !matches!(reservation, IncomingReservation::Unreserved);
     let release_on_error = matches!(reservation, IncomingReservation::ReleaseOnError);
@@ -213,8 +226,24 @@ fn merge_pending_consensus_actions(
         };
     }
 
-    // The index lives only until validation and accounting finish. Borrow
-    // the original actions instead of allocating duplicate identity strings.
+    // Admit the temporary index before allocating. The original retained
+    // engine map and its child owners remain a separate migration.
+    let index_fee = match preadmitted {
+        Some(fee) => requested_btree_bytes::<u64, &NodeConsensusAction>(incoming.len())
+            .filter(|&bytes| fee.uses_budget(memory) && fee.bytes() >= bytes)
+            .map(|_| fee),
+        None => admit_merge_index(memory, incoming.len()),
+    };
+    let Some(index_fee) = index_fee else {
+        if release_on_error {
+            release_action_payload_bytes(queue_bytes, incoming_bytes);
+        }
+        return Err(NodeError::Consensus {
+            reason: "pending consensus action merge index memory budget exhausted".into(),
+        });
+    };
+    // Borrow the original actions instead of allocating duplicate identity
+    // strings. The fee outlives this index on every return path.
     let mut unique_incoming = BTreeMap::<u64, &NodeConsensusAction>::new();
     for action in incoming.iter() {
         if let Err(err) = action.validate() {
@@ -334,6 +363,7 @@ fn merge_pending_consensus_actions(
     }
 
     drop(unique_incoming);
+    drop(index_fee);
     for action in std::mem::take(incoming) {
         pending.entry(action.action_id).or_insert(action);
     }
@@ -389,18 +419,34 @@ pub(super) fn release_action_payload_bytes(queue_bytes: &AtomicUsize, released_b
     }
 }
 
+fn admit_merge_index(memory: &MemoryBudget, count: usize) -> Option<MemoryReservation> {
+    let bytes = requested_btree_bytes::<u64, &NodeConsensusAction>(count)?;
+    memory.reserve(bytes, MemoryClass::Ordinary).ok()
+}
+
 pub(super) fn dequeue_pending_consensus_actions(
     pending: &mut Vec<NodeConsensusAction>,
-    max_count: usize,
-) -> Vec<NodeConsensusAction> {
-    if max_count == 0 || pending.is_empty() {
-        return Vec::new();
-    }
-    let drain_count = pending.len().min(max_count);
-    if drain_count == pending.len() {
-        return std::mem::take(pending);
-    }
-    pending.drain(..drain_count).collect()
+    capacity: usize,
+    memory: &MemoryBudget,
+) -> QueuedMergeInput {
+    let count = capacity.min(pending.len());
+    // Backpressure before ownership moves. Do not drop or refund the
+    // public queue on a transient scratch shortage.
+    let index_fee = if count == 0 {
+        None
+    } else {
+        admit_merge_index(memory, count)
+    };
+    let actions = if index_fee.is_some() {
+        if count == pending.len() {
+            std::mem::take(pending)
+        } else {
+            pending.drain(..count).collect()
+        }
+    } else {
+        Vec::new()
+    };
+    QueuedMergeInput { actions, index_fee }
 }
 
 pub(super) fn drain_ordered_consensus_actions(

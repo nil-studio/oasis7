@@ -7,16 +7,17 @@ const OWNER: &str = "crates/oasis7_client_api/src/world_service.rs";
 
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let model = Model::load(root)?;
-    let closure = model.closure_from(&["RequestCorrelation"])?;
+    let closure = model.closure_from(&["SignedReadRequest", "SubmitIntentRequest"])?;
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         if file != Path::new(OWNER)
-            || !matches!(decl, Decl::Struct(item) if item.generics.params.is_empty())
+            || !matches!(decl, Decl::Struct(_))
             || site_attrs(decl.attributes(), Site::Struct)? != Attrs::default()
         {
             return Err(format!("unreviewed legacy correlation declaration {name}"));
         }
+        let generic = model.generic_struct(name)?;
         let target = model
             .name(name)?
             .replace("crate::service_admission::", "crate::world_service::");
@@ -29,6 +30,14 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         for field in decl.fields() {
             if site_attrs(&field.attrs, Site::Field)? != Attrs::default() {
                 return Err(format!("unreviewed legacy correlation field {name}"));
+            }
+            // The only admitted generic parameter is the exact owner-local T.
+            // Concrete arguments must themselves implement the sealed seed.
+            if field.ty.to_token_stream().to_string() == "T" {
+                if !generic {
+                    return Err(format!("unbound legacy wrapper parameter {name}"));
+                }
+                continue;
             }
             let ty = model
                 .ty_at(file, &field.ty)?
