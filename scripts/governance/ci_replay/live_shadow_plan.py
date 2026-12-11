@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+"""Live repository Git-diff -> `oasis7-ci plan` & Rolling-PR shadow diff bridge (`Sub-3b` Dark).
+
+Builds `plan_request.toml` dynamically from trusted `policy_ref` Git blobs (root `Cargo.toml`,
+member `[package.metadata.ci]` manifests, and `scripts/ci-required-scope.json`) without any
+hardcoded workspace business crate literals, invokes frozen `oasis7-ci plan` with all three
+`Sub-3b` rollout flags defaulting to `false` (or read from `ci/policy.toml`), and audits
+obligations against `plan-rust-required-scope.py` in read-only shadow mode.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Mapping, Sequence
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from typing import Any
+
+if __package__ in (None, ""):
+    _GOV_DIR = Path(__file__).resolve().parents[1]
+    if str(_GOV_DIR) not in sys.path:
+        sys.path.insert(0, str(_GOV_DIR))
+    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
+    from ci_replay.normalizer import (  # type: ignore[import-not-found]
+        normalize_replay_output,
+        normalize_v0_planner_output,
+    )
+    from ci_replay.obligation_auditor import audit_corpus, audit_sample  # type: ignore[import-not-found]
+    from ci_replay.replay_runner import (  # type: ignore[import-not-found]
+        _changed_paths_from_git,
+        _invoke_v0_planner,
+        extract_rolling_corpus,
+    )
+else:
+    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
+    from .normalizer import normalize_replay_output, normalize_v0_planner_output
+    from .obligation_auditor import audit_corpus, audit_sample
+    from .replay_runner import _changed_paths_from_git, _invoke_v0_planner, extract_rolling_corpus
+
+_RING_LABELS: tuple[str, str, str, str] = ("L0", "L1", "L2", "L3")
+_FALLBACK_RUST_BUILD_IMAGE = (
+    "ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:"
+    "307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad"
+)
+
+
+def _toml_quote(text: str) -> str:
+    escaped = (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _toml_str_list(items: Sequence[str]) -> str:
+    return "[" + ", ".join(_toml_quote(item) for item in items) + "]"
+
+
+def _run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        check=False,
+        timeout=30.0,
+    )
+
+
+def _git_blob_text(repo_root: Path, rev: str, rel_path: str) -> str | None:
+    proc = _run_git(repo_root, "show", f"{rev}:{rel_path}")
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+def read_phase3b_flags_from_policy(repo_root: Path) -> dict[str, bool]:
+    """Read the three Sub-3b rollout flags from ci/policy.toml (all defaulting to False)."""
+    defaults = {
+        "enable_evidence_compile_dedup": False,
+        "enable_inline_container_cache": False,
+        "enable_rust_planner": False,
+    }
+    policy_path = repo_root / "ci" / "policy.toml"
+    if not policy_path.is_file() or policy_path.is_symlink():
+        return defaults
+    doc = tomllib.loads(policy_path.read_text(encoding="utf-8"))
+    ff = doc.get("feature_flags")
+    if not isinstance(ff, Mapping):
+        return defaults
+    return {
+        key: bool(ff.get(key) is True)
+        for key in defaults
+    }
+
+
+def _resolve_pinned_rust_build_image(repo_root: Path) -> str:
+    policy_path = repo_root / "ci" / "policy.toml"
+    if policy_path.is_file() and not policy_path.is_symlink():
+        doc = tomllib.loads(policy_path.read_text(encoding="utf-8"))
+        images = doc.get("images")
+        if isinstance(images, Mapping) and isinstance(images.get("ci_rust_build"), str):
+            return images["ci_rust_build"]
+    return _FALLBACK_RUST_BUILD_IMAGE
+
+
+def _compute_monotonic_rings(
+    pkg_names: Sequence[str],
+    deps_by_pkg: Mapping[str, set[str]],
+    pinned_rings: Mapping[str, int],
+) -> dict[str, int]:
+    memo_ring: dict[str, int] = {}
+
+    def _ring(node: str, visiting: frozenset[str]) -> int:
+        if node in memo_ring:
+            return memo_ring[node]
+        if node in visiting:
+            return pinned_rings.get(node, 0)
+        nxt = visiting | {node}
+        r_val = pinned_rings.get(node, 0)
+        for dep in sorted(deps_by_pkg.get(node, ())):
+            if dep in deps_by_pkg:
+                r_val = max(r_val, _ring(dep, nxt))
+        memo_ring[node] = min(3, r_val)
+        return memo_ring[node]
+
+    for name in sorted(pkg_names):
+        _ring(name, frozenset())
+    return memo_ring
+
+
+def build_live_plan_request_toml(
+    repo_root: Path | str,
+    *,
+    policy_ref: str = "HEAD",
+    changed_files: Sequence[str],
+    sample_id: str = "live-diff",
+    profile: str = "pr-fast",
+    flags: Mapping[str, bool] | None = None,
+) -> str:
+    """Build a strongly-typed `oasis7-ci plan` request TOML from trusted `policy_ref` blobs."""
+    root = Path(repo_root)
+    if root.is_symlink():
+        raise ValueError(f"repo_root must not be a symlink: {root}")
+    root = root.resolve()
+
+    eff_flags = read_phase3b_flags_from_policy(root)
+    if flags is not None:
+        for k in tuple(eff_flags.keys()):
+            if k in flags:
+                eff_flags[k] = bool(flags[k])
+
+    raw_root_cargo = _git_blob_text(root, policy_ref, "Cargo.toml")
+    if not raw_root_cargo:
+        raise ValueError(f"cannot read Cargo.toml at policy_ref={policy_ref!r}")
+    cargo_toml = tomllib.loads(raw_root_cargo)
+    ws_tbl = cargo_toml.get("workspace") if isinstance(cargo_toml.get("workspace"), Mapping) else {}
+    ws_members = [str(m).rstrip("/") for m in (ws_tbl.get("members") or ())]
+
+    ws_dep_aliases: dict[str, str] = {}
+    for dep_key, spec in (ws_tbl.get("dependencies") or {}).items():
+        if isinstance(spec, Mapping) and isinstance(spec.get("package"), str):
+            ws_dep_aliases[dep_key] = spec["package"]
+        else:
+            ws_dep_aliases[dep_key] = dep_key
+
+    vendor_patches: dict[str, dict[str, Any]] = {}
+    patch_root = cargo_toml.get("patch")
+    if isinstance(patch_root, Mapping):
+        for source_tbl in patch_root.values():
+            if isinstance(source_tbl, Mapping):
+                for dep_key, spec in source_tbl.items():
+                    if isinstance(spec, Mapping) and isinstance(spec.get("path"), str):
+                        crate_name = str(spec.get("package") or dep_key)
+                        vendor_patches[crate_name] = {
+                            "crate_name": crate_name,
+                            "direct_consumers": set(),
+                            "groups": [],
+                            "path_prefix": spec["path"].rstrip("/"),
+                        }
+
+    member_path_by_pkg: dict[str, str] = {}
+    raw_member_tomls: dict[str, Mapping[str, Any]] = {}
+    pinned_rings: dict[str, int] = {}
+
+    for rel_member in ws_members:
+        raw_m = _git_blob_text(root, policy_ref, f"{rel_member}/Cargo.toml")
+        if not raw_m:
+            continue
+        m_toml = tomllib.loads(raw_m)
+        pkg_tbl = m_toml.get("package")
+        if isinstance(pkg_tbl, Mapping) and isinstance(pkg_tbl.get("name"), str):
+            pkg_name = pkg_tbl["name"]
+            member_path_by_pkg[pkg_name] = rel_member
+            raw_member_tomls[pkg_name] = m_toml
+            meta_ci = (
+                (pkg_tbl.get("metadata") or {}).get("ci")
+                if isinstance(pkg_tbl.get("metadata"), Mapping)
+                else None
+            )
+            if isinstance(meta_ci, Mapping) and meta_ci.get("ring") in _RING_LABELS:
+                pinned_rings[pkg_name] = _RING_LABELS.index(meta_ci["ring"])
+
+    ws_pkg_names = set(member_path_by_pkg.keys())
+    deps_by_pkg: dict[str, set[str]] = {name: set() for name in ws_pkg_names}
+
+    for pkg_name, m_toml in raw_member_tomls.items():
+        sections_to_scan: list[Mapping[str, Any]] = []
+        for sec_name in ("dependencies", "build-dependencies"):
+            sec_tbl = m_toml.get(sec_name)
+            if isinstance(sec_tbl, Mapping):
+                sections_to_scan.append(sec_tbl)
+        target_tbl = m_toml.get("target")
+        if isinstance(target_tbl, Mapping):
+            for cfg_tbl in target_tbl.values():
+                if isinstance(cfg_tbl, Mapping):
+                    for sec_name in ("dependencies", "build-dependencies"):
+                        sec_tbl = cfg_tbl.get(sec_name)
+                        if isinstance(sec_tbl, Mapping):
+                            sections_to_scan.append(sec_tbl)
+
+        for sec_tbl in sections_to_scan:
+            for dep_key, spec in sec_tbl.items():
+                if isinstance(spec, Mapping):
+                    lookup = str(spec.get("package") or dep_key)
+                    dep_name = ws_dep_aliases.get(lookup, lookup) if spec.get("workspace") is True else lookup
+                else:
+                    dep_name = dep_key
+                if dep_name in ws_pkg_names and dep_name != pkg_name:
+                    deps_by_pkg[pkg_name].add(dep_name)
+                if dep_name in vendor_patches:
+                    vendor_patches[dep_name]["direct_consumers"].add(pkg_name)
+
+    rings_by_pkg = _compute_monotonic_rings(sorted(ws_pkg_names), deps_by_pkg, pinned_rings)
+
+    raw_scope_cfg = _git_blob_text(root, policy_ref, "scripts/ci-required-scope.json")
+    scope_cfg: Mapping[str, Any] = json.loads(raw_scope_cfg) if raw_scope_cfg else {}
+    pkg_caps = scope_cfg.get("package_capabilities") if isinstance(scope_cfg.get("package_capabilities"), Mapping) else {}
+    pkg_groups = scope_cfg.get("package_groups") if isinstance(scope_cfg.get("package_groups"), Mapping) else {}
+    hd_rows = scope_cfg.get("ordinary_host_docker_targets") or ()
+
+    cargo_lock_raw = _git_blob_text(root, policy_ref, "Cargo.lock") or ""
+    lock_sha = hashlib.sha256(cargo_lock_raw.encode("utf-8")).hexdigest()
+    toolchain_raw = _git_blob_text(root, policy_ref, "rust-toolchain.toml") or ""
+    rustc_hash = hashlib.sha256(toolchain_raw.encode("utf-8")).hexdigest()
+    rust_build_img = _resolve_pinned_rust_build_image(root)
+
+    all_groups = sorted(
+        {
+            "baseline",
+            "rust_baseline",
+            *(
+                str(g)
+                for g in (scope_cfg.get("known_groups") or ())
+                if isinstance(g, str) and g.strip()
+            ),
+        }
+    )
+
+    lines: list[str] = [
+        "schema_version = 1",
+        f"sample_id = {_toml_quote(sample_id)}",
+        f"profile = {_toml_quote(profile)}",
+        f"changed_files = {_toml_str_list([p for p in changed_files if p.strip()])}",
+        "policy_violations = []",
+        "test_policy_changed = false",
+        "",
+        "[phase3b_flags]",
+        f"enable_inline_container_cache = {'true' if eff_flags['enable_inline_container_cache'] else 'false'}",
+        f"enable_rust_planner = {'true' if eff_flags['enable_rust_planner'] else 'false'}",
+        f"enable_evidence_compile_dedup = {'true' if eff_flags['enable_evidence_compile_dedup'] else 'false'}",
+        "",
+        "[routing]",
+        'baseline_groups = ["baseline"]',
+        'rust_selected_groups = ["rust_baseline"]',
+        'docs_globs = ["doc/**/*.md", "*.md"]',
+        'docs_groups = ["baseline"]',
+        'global_full_trigger_globs = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]',
+        f"all_full_groups = {_toml_str_list(all_groups)}",
+        "enforce_ring_hierarchy = false",
+        "",
+        "[images]",
+        f"ci_rust_build = {_toml_quote(rust_build_img)}",
+        "",
+        "[[jobs]]",
+        'job_id = "cache-maintenance"',
+        'execution_plane = "container"',
+        'container_image_role = "ci_rust_build"',
+        "",
+        "[[jobs]]",
+        'job_id = "compile-and-artifact-build"',
+        'execution_plane = "container"',
+        'container_image_role = "ci_rust_build"',
+        "",
+        "[[cache_families]]",
+        'family_name = "rust-workspace-container"',
+        'version_epoch = "v1"',
+        'writer_job = "cache-maintenance"',
+        'allowed_reader_jobs = ["compile-and-artifact-build"]',
+        'execution_plane = "container"',
+        'container_image_role = "ci_rust_build"',
+        'abi_env_keys = ["CARGO_LOCK_SHA256", "RUSTC_VERSION_HASH"]',
+        "retired = false",
+        "",
+        "[abi_env]",
+        f"CARGO_LOCK_SHA256 = {_toml_quote(lock_sha)}",
+        f"RUSTC_VERSION_HASH = {_toml_quote(rustc_hash)}",
+    ]
+
+    for pkg_name in sorted(ws_pkg_names):
+        cap = pkg_caps.get(pkg_name) if isinstance(pkg_caps.get(pkg_name), Mapping) else {}
+        ordinary = bool(cap.get("ordinary_package", True))
+        groups = [str(g) for g in (pkg_groups.get(pkg_name) or ()) if isinstance(g, str)]
+        sp_raw = cap.get("support_profile")
+        sp_id: str | None = None
+        sp_host = False
+        if isinstance(sp_raw, Mapping) and isinstance(sp_raw.get("profile_id"), str):
+            sp_id = sp_raw["profile_id"]
+            sp_host = bool(sp_raw.get("requires_host_runner", False))
+
+        hd_targets = [
+            f"{pkg_name}:{row.get('target_kind', 'test')}:{row.get('target_name', pkg_name)}"
+            for row in hd_rows
+            if isinstance(row, Mapping) and row.get("package") == pkg_name
+        ]
+        hd_fixtures = [str(fx) for fx in (cap.get("host_docker_wasm_fixtures") or ()) if isinstance(fx, str)]
+        needs_hd = bool(cap.get("full_tier_requires_host_docker", False) or hd_targets or hd_fixtures)
+        req_wasm = bool(cap.get("required_wasm_build", False))
+
+        lines.extend(
+            [
+                "",
+                "[[packages]]",
+                f"name = {_toml_quote(pkg_name)}",
+                f"path_prefix = {_toml_quote(member_path_by_pkg[pkg_name])}",
+                f"ring = {_toml_quote(_RING_LABELS[rings_by_pkg[pkg_name]])}",
+                f"deps = {_toml_str_list(sorted(deps_by_pkg[pkg_name]))}",
+                f"ordinary_package = {'true' if ordinary else 'false'}",
+                f"groups = {_toml_str_list(groups)}",
+                f"support_requires_host = {'true' if sp_host else 'false'}",
+                f"required_wasm = {'true' if req_wasm else 'false'}",
+                f"needs_host_docker = {'true' if needs_hd else 'false'}",
+                f"host_docker_targets = {_toml_str_list(sorted(hd_targets))}",
+                f"host_docker_wasm_fixtures = {_toml_str_list(sorted(hd_fixtures))}",
+            ]
+        )
+        if sp_id is not None:
+            lines.append(f"support_profile = {_toml_quote(sp_id)}")
+
+    scoped_ctrl = scope_cfg.get("scoped_control_paths")
+    if isinstance(scoped_ctrl, Mapping):
+        for ctrl_path, ctrl_groups in sorted(scoped_ctrl.items()):
+            if isinstance(ctrl_path, str) and isinstance(ctrl_groups, Sequence):
+                g_list = [str(g) for g in ctrl_groups if isinstance(g, str)]
+                if g_list:
+                    lines.extend(
+                        [
+                            "",
+                            "[[route_rules]]",
+                            f"globs = {_toml_str_list([ctrl_path])}",
+                            f"groups = {_toml_str_list(g_list)}",
+                            "packages = []",
+                            "test_policy = false",
+                        ]
+                    )
+
+    for rule in scope_cfg.get("rules") or ():
+        if not isinstance(rule, Mapping):
+            continue
+        globs = [str(g) for g in (rule.get("match") or ()) if isinstance(g, str)]
+        groups = [str(g) for g in (rule.get("groups") or ()) if isinstance(g, str)]
+        rule_pkgs = [str(p) for p in (rule.get("packages") or ()) if isinstance(p, str)]
+        if globs and (groups or rule_pkgs):
+            lines.extend(
+                [
+                    "",
+                    "[[route_rules]]",
+                    f"globs = {_toml_str_list(globs)}",
+                    f"groups = {_toml_str_list(groups)}",
+                    f"packages = {_toml_str_list(rule_pkgs)}",
+                    f"test_policy = {'true' if rule.get('test_policy') is True else 'false'}",
+                ]
+            )
+
+    for crate_name in sorted(vendor_patches):
+        vp = vendor_patches[crate_name]
+        lines.extend(
+            [
+                "",
+                "[[vendor_patches]]",
+                f"path_prefix = {_toml_quote(vp['path_prefix'])}",
+                f"crate_name = {_toml_quote(vp['crate_name'])}",
+                f"direct_consumers = {_toml_str_list(sorted(vp['direct_consumers']))}",
+                f"groups = {_toml_str_list(vp['groups'])}",
+            ]
+        )
+
+    return "\n".join(lines) + "\n"
+
+
+def _resolve_frozen_binary(
+    repo_root: Path,
+    *,
+    binary_path: Path | None = None,
+    cache_root: Path | None = None,
+) -> Path:
+    if binary_path is not None:
+        return binary_path.resolve()
+    bundle_dir = repo_root / "third_party" / "oasis7-ci"
+    eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-plan-bridge-cache")
+    prebuilt = Path("/opt/oasis7-ci")
+    res = resolve_or_bootstrap_binary(
+        bundle_dir,
+        cache_root=eff_cache,
+        prebuilt_root=prebuilt if prebuilt.is_dir() else None,
+        max_bootstrap_seconds=30.0,
+        verify_manifest_bin_sha=True,
+    )
+    return res.binary_path
+
+
+def run_live_plan_for_diff(
+    repo_root: Path | str,
+    *,
+    base_ref: str,
+    head_ref: str,
+    policy_ref: str | None = None,
+    profile: str = "pr-fast",
+    sample_id: str = "live-diff",
+    flags: Mapping[str, bool] | None = None,
+    binary_path: Path | None = None,
+    cache_root: Path | None = None,
+) -> dict[str, Any]:
+    """Execute `oasis7-ci plan` on a live `(base_ref, head_ref)` git diff."""
+    root = Path(repo_root)
+    if root.is_symlink():
+        raise ValueError(f"repo_root must not be a symlink: {root}")
+    root = root.resolve()
+    eff_policy_ref = policy_ref or base_ref
+
+    changed_paths, diff_err = _changed_paths_from_git(root, base_ref, head_ref)
+    if diff_err is not None:
+        return {
+            "failure_reason": diff_err,
+            "sample_id": sample_id,
+            "status": "incomplete_coverage",
+        }
+
+    req_toml = build_live_plan_request_toml(
+        root,
+        policy_ref=eff_policy_ref,
+        changed_files=changed_paths,
+        sample_id=sample_id,
+        profile=profile,
+        flags=flags,
+    )
+    bin_file = _resolve_frozen_binary(root, binary_path=binary_path, cache_root=cache_root)
+
+    with tempfile.TemporaryDirectory(prefix="oasis7-ci-live-plan-") as tmp_str:
+        req_path = Path(tmp_str) / "plan_request.toml"
+        req_path.write_text(req_toml, encoding="utf-8")
+        proc = subprocess.run(
+            [str(bin_file), "plan", "--input", str(req_path), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60.0,
+        )
+    if not proc.stdout.strip():
+        return {
+            "failure_reason": (proc.stderr or "empty stdout from oasis7-ci plan").strip(),
+            "sample_id": sample_id,
+            "status": "incomplete_coverage",
+        }
+    raw_json = json.loads(proc.stdout)
+    return {
+        "changed_paths": changed_paths,
+        "normalized": normalize_replay_output(
+            sample_id,
+            raw_json,
+            default_carrier_kind="rust-cli-v1",
+        ),
+        "raw_rust_plan": raw_json,
+        "returncode": proc.returncode,
+        "sample_id": sample_id,
+    }
+
+
+def run_rolling_shadow_plan_audit(
+    repo_root: Path | str,
+    *,
+    count: int = 10,
+    flags: Mapping[str, bool] | None = None,
+    binary_path: Path | None = None,
+    cache_root: Path | None = None,
+) -> dict[str, Any]:
+    """Run `oasis7-ci plan` across the latest `count` first-parent merged PRs and verify valid outputs."""
+    root = Path(repo_root)
+    if root.is_symlink():
+        raise ValueError(f"repo_root must not be a symlink: {root}")
+    root = root.resolve()
+    bin_file = _resolve_frozen_binary(root, binary_path=binary_path, cache_root=cache_root)
+    rolling = extract_rolling_corpus(root, count=count, first_parent_all=True)
+
+    t0 = time.monotonic()
+    planner_script = root / "scripts" / "plan-rust-required-scope.py"
+    sample_rows: list[dict[str, Any]] = []
+    evaluated: list[dict[str, Any]] = []
+
+    for sample in rolling["samples"]:
+        sid = str(sample["sample_id"])
+        if not sample.get("preserved_material_complete"):
+            sample_rows.append(audit_sample(sample, None, None))
+            continue
+        res = run_live_plan_for_diff(
+            root,
+            base_ref=sample["base_sha"],
+            head_ref=sample["head_sha"],
+            policy_ref="HEAD",
+            profile=sample["profile"],
+            sample_id=sid,
+            flags=flags,
+            binary_path=bin_file,
+        )
+        cand_norm = res.get("normalized")
+        v0_raw = _invoke_v0_planner(
+            planner_script,
+            root,
+            base_ref=sample["base_sha"],
+            head_ref=sample["head_sha"],
+            policy_ref="HEAD",
+            profile=sample["profile"],
+        )
+        base_norm = normalize_v0_planner_output(sid, v0_raw)
+        evaluated.append(
+            {
+                "baseline_scope": base_norm.get("scope"),
+                "candidate_scope": cand_norm.get("scope") if isinstance(cand_norm, Mapping) else None,
+                "candidate_status": cand_norm.get("status") if isinstance(cand_norm, Mapping) else "incomplete_coverage",
+                "changed_path_count": len(sample["changed_paths"]),
+                "rollout_flags": (res.get("raw_rust_plan") or {}).get("rollout_flags"),
+                "sample_id": sid,
+            }
+        )
+
+    elapsed = time.monotonic() - t0
+    all_planned = all(item["candidate_status"] in ("ok", "rejected") for item in evaluated)
+    return {
+        "all_samples_planned": all_planned and rolling["incomplete_coverage_count"] == 0,
+        "elapsed_seconds": round(elapsed, 6),
+        "evaluated_count": len(evaluated),
+        "incomplete_coverage_count": rolling["incomplete_coverage_count"],
+        "requested_count": count,
+        "samples": evaluated,
+        "schema_version": 1,
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_diff = sub.add_parser("plan-diff", help="Run oasis7-ci plan on a live git diff.")
+    p_diff.add_argument("--repo-root", type=Path, default=Path.cwd())
+    p_diff.add_argument("--base-ref", required=True)
+    p_diff.add_argument("--head-ref", default="HEAD")
+    p_diff.add_argument("--policy-ref", default=None)
+    p_diff.add_argument("--profile", default="pr-fast")
+    p_diff.add_argument("--output", type=Path, default=None)
+
+    p_roll = sub.add_parser("rolling-shadow", help="Run oasis7-ci plan across recent first-parent merged PRs.")
+    p_roll.add_argument("--repo-root", type=Path, default=Path.cwd())
+    p_roll.add_argument("--count", type=int, default=10)
+    p_roll.add_argument("--output", type=Path, default=None)
+
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.command == "plan-diff":
+        out = run_live_plan_for_diff(
+            args.repo_root,
+            base_ref=args.base_ref,
+            head_ref=args.head_ref,
+            policy_ref=args.policy_ref,
+            profile=args.profile,
+        )
+    else:
+        out = run_rolling_shadow_plan_audit(args.repo_root, count=args.count)
+
+    encoded = json.dumps(out, sort_keys=True, indent=2) + "\n"
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(encoded, encoding="utf-8")
+    else:
+        sys.stdout.write(encoded)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

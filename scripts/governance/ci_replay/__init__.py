@@ -1,5 +1,11 @@
 """Language-neutral dual-corpus CI replay harness and independent obligation auditor."""
 
+from .live_shadow_plan import (
+    build_live_plan_request_toml,
+    read_phase3b_flags_from_policy,
+    run_live_plan_for_diff,
+    run_rolling_shadow_plan_audit,
+)
 from .normalizer import (
     CANONICAL_OUTPUT_SCHEMA_VERSION,
     normalize_replay_output,
@@ -27,5 +33,9 @@ __all__ = [
     "normalize_v0_planner_output",
     "run_compare",
     "run_v0_selfcheck",
+    "build_live_plan_request_toml",
+    "read_phase3b_flags_from_policy",
+    "run_live_plan_for_diff",
+    "run_rolling_shadow_plan_audit",
     "validate_compile_unit_evidence",
 ]
