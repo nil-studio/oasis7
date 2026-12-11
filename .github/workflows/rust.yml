@@ -4347,6 +4347,7 @@ jobs:
           temp = Path(os.environ['RUNNER_TEMP'])
           core = (
               'new_epoch_enqueue_waits_for_exact_older_original_proof',
+              'reconcile_keeps_unproven_buffers_and_refuses_a_signed_conflict_atomically',
               'expiry_equal_to_the_observed_tick_is_not_locally_discarded',
               'a_newer_response_cannot_roll_back_the_session_commit_watermark',
               'pending_bytes_and_missing_proofs_survive_rekey_and_codec_roundtrip',

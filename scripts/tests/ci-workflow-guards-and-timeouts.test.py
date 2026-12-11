@@ -1826,7 +1826,7 @@ class WindowsClientQualification(unittest.TestCase):
         deadline = ['request_deadline::tests::' + name for name in (
             'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
             'manual_clock_is_scoped_restored_and_only_shared_explicitly')]
-        self.assertEqual(len(core), 11)
+        self.assertEqual(len(core), 12)
         native_source = (ROOT / 'crates/oasis7_client_storage/src/orthogonal_outbox_native_tests.rs').read_text()
         native = ['operation_store::orthogonal_outbox::tests::native::' + name
                   for name in re.findall(r'#\[test\]\s+fn (\w+)\(', native_source)]
