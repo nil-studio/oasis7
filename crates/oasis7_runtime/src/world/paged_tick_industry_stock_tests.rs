@@ -126,9 +126,11 @@ fn actual_industry_sequence(module_first: bool) {
         output_bytes: 0,
     };
     let mut hot = source.clone();
+    let mut cancelled = || false;
+    let cancelled: &mut dyn FnMut() -> bool = &mut cancelled;
     with_frame(
         source,
-        || false,
+        cancelled,
         |frame, _| {
             hot.state.time = frame.clock.time();
             frame.ensure_tick_journal_stage().unwrap();
@@ -346,15 +348,17 @@ fn paid_industry_cancel_after_debit_preparation_keeps_the_previous_prefix() {
     let run = |stop: Option<usize>| {
         let polls = Cell::new(0usize);
         let armed = Cell::new(false);
+        let mut cancelled = || {
+            if !armed.get() {
+                return false;
+            }
+            polls.set(polls.get() + 1);
+            stop == Some(polls.get())
+        };
+        let cancelled: &mut dyn FnMut() -> bool = &mut cancelled;
         let (owner, (observed_polls, roots)) = with_frame_owner(
             source.clone(),
-            || {
-                if !armed.get() {
-                    return false;
-                }
-                polls.set(polls.get() + 1);
-                stop == Some(polls.get())
-            },
+            cancelled,
             |frame, memory| {
                 let raw_cancelled = AtomicBool::new(false);
                 let mut worker = RawCommandWorker {
