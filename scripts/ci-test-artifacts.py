@@ -5760,8 +5760,10 @@ def ordinary_entries(manifest):
         # in fast profiles. Filter before partitioning/export so every consumer
         # shares the same inventory; Full and legacy local runs retain it.
         full_only = set()
+        runtime_package = _DEFAULT_SCOPE_CONFIG.get('artifact_build_contracts', {}).get('runtime_binary', {}).get('package')
         if (plan and plan['execution_profile'] in ('pr-fast', 'main-fast')
-                and binary.get('package') == binary.get('target') == 'oasis7_chain_runtime'
+                and runtime_package is not None
+                and binary.get('package') == binary.get('target') == runtime_package
                 and binary.get('target_kind') == ['lib']):
             full_only = ordinary.intersection({FULL_ONLY_PACKAGE_ROLLBACK_CASE})
         excluded.update(full_only)
