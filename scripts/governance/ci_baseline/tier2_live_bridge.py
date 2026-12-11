@@ -25,7 +25,7 @@ _GOV_DIR = Path(__file__).resolve().parents[1]
 if str(_GOV_DIR) not in sys.path:
     sys.path.insert(0, str(_GOV_DIR))
 
-from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
+from ci_launcher.oasis7_ci_launcher import package_frozen_rust_bundle, resolve_or_bootstrap_binary  # type: ignore[import-not-found]
 
 DEFAULT_PARALLEL_SHARDS = 4
 DEFAULT_MAX_WALL_CLOCK_MINUTES = 90
@@ -237,14 +237,35 @@ def run_live_tier2_partition_bridge(
         bundle_dir = root / "third_party" / "oasis7-ci"
         eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-tier2-bridge-cache")
         prebuilt = Path("/opt/oasis7-ci")
-        res = resolve_or_bootstrap_binary(
-            bundle_dir,
-            cache_root=eff_cache,
-            prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
-            max_bootstrap_seconds=30.0,
-            verify_manifest_bin_sha=True,
-        )
-        bin_file = res.binary_path
+        bin_file = None
+        if (bundle_dir / "RELEASE_MANIFEST.json").is_file():
+            try:
+                res = resolve_or_bootstrap_binary(
+                    bundle_dir,
+                    cache_root=eff_cache,
+                    prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
+                    max_bootstrap_seconds=30.0,
+                    verify_manifest_bin_sha=True,
+                )
+                bin_file = res.binary_path
+            except Exception:
+                bin_file = None
+        if bin_file is None:
+            staged_bundle = eff_cache / "staged_bundle"
+            if not (staged_bundle / "RELEASE_MANIFEST.json").is_file():
+                package_frozen_rust_bundle(
+                    root / "tools" / "oasis7-ci",
+                    staged_bundle,
+                    measure_host_binary=True,
+                    overwrite=True,
+                )
+            res = resolve_or_bootstrap_binary(
+                staged_bundle,
+                cache_root=eff_cache,
+                max_bootstrap_seconds=30.0,
+                verify_manifest_bin_sha=True,
+            )
+            bin_file = res.binary_path
 
     with tempfile.TemporaryDirectory(prefix="oasis7-ci-tier2-live-") as tmp_str:
         in_path = Path(tmp_str) / "live_tier2_suites.toml"
