@@ -138,6 +138,18 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("warning: ECS resource monitor", result.stderr)
 
+    def test_unwritable_aggregate_output_is_failure_without_a_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "private-report-directory"
+            output.mkdir()
+            result = subprocess.run([sys.executable, str(SCRIPT), "--out", str(output), "--jobs", "1",
+                                     "--pid", str(os.getpid()), "--aggregate-process-tree"],
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertRegex(result.stderr, r"^warning: ECS resource monitor could not write its report: \w+Error\n$")
+            self.assertNotIn(directory, result.stderr)
+            self.assertNotIn(output.name, result.stderr)
+
 
 class ProcessMonitorTests(unittest.TestCase):
     def process(self, proc, pid, *, parent=1, start=10, user=0, system=0, pages=1,

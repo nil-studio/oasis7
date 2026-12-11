@@ -2616,21 +2616,73 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
     )
 
 
-def ordinary_runtime_observation_dir(scope, args, features, env, plan, variant):
-    """Use the same standard candidate route, with at most one fixed upload root."""
-    if (sys.platform != 'linux' or (plan or {}).get('execution_profile') != 'pr-fast'
-            or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)
-            or not is_featureless_ordinary_libtest(args, features, variant, ('oasis7_runtime',))):
+_STANDARD_CONTAINER_EVENT_PATH = Path('/github/workflow/event.json')
+_RUNTIME_OBSERVER_POLICY_FILE = 'scripts/ci-test-artifacts.py'
+_RUNTIME_OBSERVER_SCOPE_FILE = 'scripts/ci-required-scope.json'
+
+
+def ordinary_runtime_observation_policy(scope, args, features, env, plan, variant):
+    """Opt in on the exact already-selected standard PR candidate. This is diagnostic only."""
+    limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    if (sys.platform != 'linux' or env.get('GITHUB_EVENT_NAME') != 'pull_request'
+            or not isinstance(plan, dict) or plan.get('execution_profile') != 'pr-fast'
+            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
+            or not isinstance(limited, list) or len(limited) != 1
+            or not is_featureless_ordinary_libtest(args, features, variant, limited)
+            or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)):
+        return None
+    policy = env.get('UNIT_PROFILE_POLICY_SHA', '')
+    source = env.get('SOURCE_SHA', '')
+    repo = env.get('GITHUB_REPOSITORY', '')
+    if (not repo or plan.get('policy_sha') != policy or plan.get('source_sha') != source
+            or any(not isinstance(sha, str) or re.fullmatch(r'[0-9a-f]{40}', sha) is None
+                   for sha in (policy, source, plan.get('tested_sha')))
+            or env.get('GITHUB_EVENT_PATH') != str(_STANDARD_CONTAINER_EVENT_PATH)):
         return None
     try:
-        temp = Path(env['RUNNER_TEMP'])
-        path = temp / 'ordinary-runtime-libtest'
-        if (temp.resolve(strict=True) != temp or path.resolve() != path
-                or path.is_relative_to(ROOT.resolve())):
+        # Only the fixed job-container mount, never a candidate-chosen path.
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(_STANDARD_CONTAINER_EVENT_PATH, flags), 'rb') as event:
+            info = os.fstat(event.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 1024 * 1024:
+                return None
+            raw = event.read(1024 * 1024 + 1)
+        if len(raw) != info.st_size:
             return None
-        return path
-    except (OSError, ValueError, KeyError, RuntimeError, TypeError):
+        change = json.loads(raw)['pull_request']
+        base, head = change['base'], change['head']
+        if (base['ref'] != 'main' or base['sha'] != policy or head['sha'] != source
+                or base['repo']['full_name'] != repo or head['repo']['full_name'] != repo):
+            return None
+        if Path(__file__).resolve() != ROOT.resolve() / _RUNTIME_OBSERVER_POLICY_FILE:
+            return None
+        # A pre-observer policy or candidate edit to the executor/selection
+        # config may build normally, but must not opt into this observer.
+        subprocess.run(['git', '--no-replace-objects', 'diff', '--quiet',
+                        '--no-ext-diff', '--no-textconv', policy, '--',
+                        _RUNTIME_OBSERVER_POLICY_FILE, _RUNTIME_OBSERVER_SCOPE_FILE],
+                       cwd=ROOT, timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except (OSError, ValueError, KeyError, RuntimeError, TypeError, subprocess.SubprocessError):
         return None
+    return policy
+
+
+def optional_runtime_observation_dir(resources):
+    try:
+        private_temp = Path(tempfile.mkdtemp(prefix='o7-runtime-observer-'))
+    except OSError:
+        print('::warning::Optional Runtime memory diagnostics unavailable', flush=True)
+        return None
+
+    def discard():
+        try:
+            shutil.rmtree(private_temp)
+        except OSError:
+            # Optional report disposal cannot replace the real build result.
+            pass
+
+    resources.callback(discard)
+    return private_temp / 'metrics'
 
 
 def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
@@ -3225,12 +3277,13 @@ class BuildObservation:
         if self.directory is None or artifact.get('reason') != 'compiler-artifact':
             return
         self.report['completed_units'] += 1
-        target = artifact.get('target', {})
-        self.report['latest_completed_unit'] = dict(
-            observed_at=datetime.now(timezone.utc).isoformat(),
-            target_name=str(target.get('name', ''))[:256],
-            target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
-            fresh=artifact.get('fresh') is True)
+        if self.runtime_policy_sha is None:
+            target = artifact.get('target', {})
+            self.report['latest_completed_unit'] = dict(
+                observed_at=datetime.now(timezone.utc).isoformat(),
+                target_name=str(target.get('name', ''))[:256],
+                target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
+                fresh=artifact.get('fresh') is True)
         now = time.monotonic()
         if now - self.last_unit_write >= 20:
             self.write()
@@ -3296,7 +3349,7 @@ def strip_staged_elf_unneeded(path):
 
 
 def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir=None, ordinary_partition=None,
-          *, defer_host_docker_wasm_fixtures=False, unit_profile=None, runtime_observer_policy_sha=None):
+          *, defer_host_docker_wasm_fixtures=False, unit_profile=None):
     validate_plan_identity(plan)
     image = storage_build_image() if scope in STORAGE_COMPONENTS else None
     if ordinary_partition is not None:
@@ -3394,17 +3447,18 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
                 unit_profile.begin(variant, command, env=variant_env)
-            runtime_directory = (ordinary_runtime_observation_dir(scope, args, features, env, plan, variant)
-                                 if runtime_observer_policy_sha is not None and not runtime_observed
-                                 and (plan or {}).get('policy_sha') == runtime_observer_policy_sha
-                                 and diagnostics_dir is None
-                                 else None)
-            runtime_observed = runtime_observed or runtime_directory is not None
+            runtime_directory = None
+            runtime_policy = (ordinary_runtime_observation_policy(scope, args, features, env, plan, variant)
+                              if not runtime_observed and diagnostics_dir is None else None)
+            if runtime_policy is not None:
+                runtime_observed = True
+                # Registered before the observer so it is reaped before disposal.
+                runtime_directory = optional_runtime_observation_dir(resources)
             # Scoped resource reporting does not opt Cargo into timings or metadata.
             observation = resources.enter_context(BuildObservation(
                 variant, diagnostics_dir or runtime_directory,
                 None if runtime_directory is not None else timing_directory,
-                runtime_policy_sha=runtime_observer_policy_sha if runtime_directory is not None else None))
+                runtime_policy_sha=runtime_policy if runtime_directory is not None else None))
             process = resources.enter_context(
                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT))
             observation.attach(process)
@@ -6688,8 +6742,6 @@ def main():
     parser.add_argument('--unit-profile-dir', type=Path, help='bounded ordinary Unit JSONL outside checkout')
     parser.add_argument('--unit-profile-timings', action='store_true', help='sample existing Cargo invocations via stable timing HTML')
     parser.add_argument('--build-diagnostics', type=Path, help='new directory for per-Cargo timing and resource reports')
-    parser.add_argument('--observe-runtime-policy-sha',
-                        help='trusted policy commit for bounded standard PR Runtime compiler diagnostics')
     parser.add_argument('--measure-only', action='store_true')
     parser.add_argument('--results', type=Path)
     parser.add_argument('--plan', type=Path, help='the same trusted selection used by producer and consumers')
@@ -6827,9 +6879,7 @@ def main():
         try:
             build(args.bundle.resolve(), args.scope, args.cache_state, plan, args.build_diagnostics,
                   args.ordinary_partition, defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures,
-                  **({'unit_profile': profile} if profile is not None else {}),
-                  **({'runtime_observer_policy_sha': args.observe_runtime_policy_sha}
-                     if args.observe_runtime_policy_sha is not None else {}))
+                  **({'unit_profile': profile} if profile is not None else {}))
             success = True
         finally:
             if profile is not None:

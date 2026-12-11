@@ -253,6 +253,16 @@ def main():
         parser.error("--pid must be positive")
     if not math.isfinite(args.heartbeat_seconds) or args.heartbeat_seconds <= 0:
         parser.error("--heartbeat-seconds must be finite and positive")
+    try:
+        return monitor_process(args)
+    except OSError as error:
+        # Candidate aggregate mode must not publish filenames or process paths.
+        detail = type(error).__name__ if args.aggregate_process_tree else str(error)
+        print(f"warning: ECS resource monitor could not write its report: {detail}", file=sys.stderr)
+        return 1
+
+
+def monitor_process(args):
     stopping = False
     def stop(_signal, _frame):
         nonlocal stopping
@@ -309,8 +319,4 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except OSError as error:
-        print(f"warning: ECS resource monitor could not write its report: {error}", file=sys.stderr)
-        sys.exit(1)
+    sys.exit(main())
