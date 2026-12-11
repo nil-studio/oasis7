@@ -68,4 +68,45 @@ impl WasmExecutor {
         })?;
         Ok((result, usage))
     }
+
+    #[cfg(feature = "wasmtime")]
+    pub(super) fn consume_with_usage<T>(
+        &self,
+        request: &ModuleCallRequest,
+        store: &wasmtime::Store<WasmStoreState>,
+        output: &[u8],
+        usage: Option<&mut Option<WasmExecutionUsageV1>>,
+        consume: impl FnOnce(&[u8]) -> Result<T, ModuleCallFailure>,
+    ) -> Result<T, ModuleCallFailure> {
+        // Dark: #9169. Capture from this exact Store, not the guest output.
+        let measured = if usage.is_some() {
+            let fuel_limit = self.requested_fuel(request);
+            let remaining = store.get_fuel().map_err(|err| {
+                self.failure(
+                    request,
+                    ModuleCallErrorCode::SandboxUnavailable,
+                    err.to_string(),
+                )
+            })?;
+            let fuel_used = fuel_limit.checked_sub(remaining).ok_or_else(|| {
+                self.failure(
+                    request,
+                    ModuleCallErrorCode::SandboxUnavailable,
+                    "invalid fuel accounting",
+                )
+            })?;
+            Some(WasmExecutionUsageV1 {
+                fuel_limit,
+                fuel_used,
+                output_bytes: output.len() as u64,
+            })
+        } else {
+            None
+        };
+        let result = consume(output)?;
+        if let (Some(slot), Some(measured)) = (usage, measured) {
+            *slot = Some(measured);
+        }
+        Ok(result)
+    }
 }

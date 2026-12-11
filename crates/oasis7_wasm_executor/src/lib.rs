@@ -994,36 +994,7 @@ impl WasmExecutor {
                     }
                     context.consuming();
                 }
-                // Dark: #9169. Capture from this exact Store, not the guest output.
-                let measured = if usage.is_some() {
-                    let fuel_limit = self.requested_fuel(request);
-                    let remaining = store.get_fuel().map_err(|err| {
-                        self.failure(
-                            request,
-                            ModuleCallErrorCode::SandboxUnavailable,
-                            err.to_string(),
-                        )
-                    })?;
-                    let fuel_used = fuel_limit.checked_sub(remaining).ok_or_else(|| {
-                        self.failure(
-                            request,
-                            ModuleCallErrorCode::SandboxUnavailable,
-                            "invalid fuel accounting",
-                        )
-                    })?;
-                    Some(WasmExecutionUsageV1 {
-                        fuel_limit,
-                        fuel_used,
-                        output_bytes: output_buf.len() as u64,
-                    })
-                } else {
-                    None
-                };
-                let result = consume(&output_buf)?;
-                if let (Some(slot), Some(measured)) = (usage, measured) {
-                    *slot = Some(measured);
-                }
-                Ok(result)
+                self.consume_with_usage(request, &store, &output_buf, usage, consume)
             })();
             metrics::observe_wasm_executor_call_result(
                 &self.metrics,
