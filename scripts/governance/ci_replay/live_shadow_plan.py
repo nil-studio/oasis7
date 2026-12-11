@@ -26,7 +26,7 @@ _GOV_DIR = Path(__file__).resolve().parents[1]
 if str(_GOV_DIR) not in sys.path:
     sys.path.insert(0, str(_GOV_DIR))
 
-from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
+from ci_launcher.oasis7_ci_launcher import package_frozen_rust_bundle, resolve_or_bootstrap_binary  # type: ignore[import-not-found]
 
 if __package__ in (None, ""):
     from ci_replay.normalizer import (  # type: ignore[import-not-found]
@@ -417,10 +417,29 @@ def _resolve_frozen_binary(
     bundle_dir = repo_root / "third_party" / "oasis7-ci"
     eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-plan-bridge-cache")
     prebuilt = Path("/opt/oasis7-ci")
+    if (bundle_dir / "RELEASE_MANIFEST.json").is_file():
+        try:
+            res = resolve_or_bootstrap_binary(
+                bundle_dir,
+                cache_root=eff_cache,
+                prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
+                max_bootstrap_seconds=30.0,
+                verify_manifest_bin_sha=True,
+            )
+            return res.binary_path
+        except Exception:
+            pass
+    staged_bundle = eff_cache / "staged_bundle"
+    if not (staged_bundle / "RELEASE_MANIFEST.json").is_file():
+        package_frozen_rust_bundle(
+            repo_root / "tools" / "oasis7-ci",
+            staged_bundle,
+            measure_host_binary=True,
+            overwrite=True,
+        )
     res = resolve_or_bootstrap_binary(
-        bundle_dir,
+        staged_bundle,
         cache_root=eff_cache,
-        prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
         max_bootstrap_seconds=30.0,
         verify_manifest_bin_sha=True,
     )
