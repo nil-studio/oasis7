@@ -398,7 +398,7 @@ class WorkflowCorePart11(unittest.TestCase):
             for ctx, pr_minutes in evaluated_by_wf['.github/workflows/rust.yml'].items():
                 self.assertGreaterEqual(evaluated_by_wf['.github/workflows/rust-full.yml'][ctx], pr_minutes, ctx)
 
-    def test_only_standard_inline_runtime_pr_all_has_cold_start_job_headroom(self):
+    def test_only_standard_inline_runtime_pr_has_cold_start_job_headroom(self):
         job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
         plain = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                      if 'name: Execute selected group\n' in step)
@@ -409,24 +409,31 @@ class WorkflowCorePart11(unittest.TestCase):
             bindings = {**INLINE_RUNTIME_PR_TIMEOUT_CONTEXT, **overrides}
             return self.ordinary_timeout_minutes(expr, bindings)
 
-        self.assertEqual(budget({}), 70)
-        self.assertEqual(budget({
-            'github.event.pull_request.head.repo.full_name': 'contributor/oasis7',
-            'github.event.pull_request.labels.*.name': ['ci-priority'],
-        }), 70)
-        for field, value in (
-            ('github.event_name', 'push'),
-            ('github.event.pull_request.labels.*.name', ['ci-priority']),
-            ('fromJSON(needs.select.outputs.plan).execution_profile', 'candidate-full'),
-            ('fromJSON(needs.select.outputs.plan).scope', 'full'),
-            ('fromJSON(needs.select.outputs.plan).fast_execution_version', None),
-            ('fromJSON(needs.select.outputs.plan).ordinary_execution', 'artifact'),
-            ('needs.select.outputs.ordinary_runtime_lib_selected', 'false'),
-            ('fromJSON(needs.select.outputs.ordinary_host_docker_partitions)', ['all']),
-            ('matrix.partition', 'runtime'),
-        ):
-            with self.subTest(field=field, value=value):
-                self.assertEqual(budget({field: value}), 50)
+        for owner in ('all', 'oasis7_runtime'):
+            partition = {'matrix.partition': owner}
+            with self.subTest(owner=owner):
+                self.assertEqual(budget(partition), 70)
+                self.assertEqual(budget({
+                    **partition,
+                    'github.event.pull_request.head.repo.full_name': 'contributor/oasis7',
+                    'github.event.pull_request.labels.*.name': ['ci-priority'],
+                }), 70)
+            for field, value in (
+                ('github.event_name', 'push'),
+                ('github.event.pull_request.labels.*.name', ['ci-priority']),
+                ('fromJSON(needs.select.outputs.plan).execution_profile', 'candidate-full'),
+                ('fromJSON(needs.select.outputs.plan).scope', 'full'),
+                ('fromJSON(needs.select.outputs.plan).fast_execution_version', None),
+                ('fromJSON(needs.select.outputs.plan).ordinary_execution', 'artifact'),
+                ('needs.select.outputs.ordinary_runtime_lib_selected', 'false'),
+                ('fromJSON(needs.select.outputs.ordinary_host_docker_partitions)', [owner]),
+            ):
+                with self.subTest(owner=owner, field=field, value=value):
+                    expected = 16 if owner == 'oasis7_runtime' and value == 'artifact' else 50
+                    self.assertEqual(budget({**partition, field: value}), expected)
+        for owner in ('runtime', 'oasis7_world_state', 'native-0'):
+            with self.subTest(owner=owner):
+                self.assertEqual(budget({'matrix.partition': owner}), 50)
 
     def test_cold_runtime_headroom_selects_the_actual_trusted_lib_not_reverse_owners(self):
         select = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['select']
@@ -439,7 +446,7 @@ class WorkflowCorePart11(unittest.TestCase):
         runner_token = 'needs.select.outputs.ordinary_runtime_lib_selected'
         cases = (
             ([runtime_lib], True),
-            ([inventory['world-state-lib'], runtime_lib], True),
+            ([runtime_lib, inventory['world-reducers'], inventory['world-state-lib']], True),
             ([inventory['world-state-lib']], False),
             ([integration], False),
             ([runtime_lib | {'target_kind': 'test'}], False),
@@ -453,22 +460,38 @@ class WorkflowCorePart11(unittest.TestCase):
             root = Path(directory)
             output = root / 'outputs'
             for targets, selected in cases:
-                with self.subTest(targets=targets):
-                    plan = {'oasis7_required_packages': ['oasis7_runtime', 'oasis7_world_state']}
+                with self.subTest(targets=[t['target_name'] for t in targets or []]):
+                    owners = ['oasis7_runtime', 'oasis7_world_state']
+                    plan = dict(
+                        execution_profile='pr-fast', scope='targeted', fast_execution_version=1,
+                        ordinary_execution='inline', ordinary_partitions=owners, test_policy_changed=False,
+                        oasis7_required_wasm_packages=[], oasis7_required_packages=owners,
+                        ordinary_execution_contract=dict(
+                            mode='inline', candidate_container_eligible=True, build_container_eligible=True,
+                            host_docker_partitions=[], deferred_host_docker_wasm_fixtures=[],
+                        ),
+                    )
                     if targets is not None:
                         plan['ordinary_fast_targets'] = targets
                     (root / 'selection.json').write_text(json.dumps(plan))
                     output.unlink(missing_ok=True)
                     result = subprocess.run(['bash', '-euo', 'pipefail', '-c', project],
-                                            env=dict(os.environ, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(output)),
+                                            env=dict(os.environ, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(output), STANDARD_PR_RUNNER='true'),
                                             text=True, capture_output=True)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     values = dict(row.split('=', 1) for row in output.read_text().splitlines())
                     self.assertNotIn('ordinary_fast_targets', json.loads(values['plan']))
-                    actual = self.ordinary_timeout_minutes(expr, {
-                        **INLINE_RUNTIME_PR_TIMEOUT_CONTEXT, runner_token: values['ordinary_runtime_lib_selected'],
-                    })
-                    self.assertEqual(actual, 70 if selected else 50)
+                    self.assertEqual(values['ordinary_runtime_fast_bundle_v1'], 'false')
+                    for owner in owners:
+                        with self.subTest(owner=owner):
+                            actual = self.ordinary_timeout_minutes(expr, {
+                                **INLINE_RUNTIME_PR_TIMEOUT_CONTEXT,
+                                'matrix.partition': owner,
+                                'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)':
+                                    json.loads(values['ordinary_host_docker_partitions']),
+                                runner_token: values['ordinary_runtime_lib_selected'],
+                            })
+                            self.assertEqual(actual, 70 if selected and owner == 'oasis7_runtime' else 50)
 
     def test_runtime_fast_bundle_requires_the_complete_standard_pr_shape(self):
         select = JOBS['select']
