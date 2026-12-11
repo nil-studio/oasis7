@@ -510,7 +510,12 @@ mod tests {
             rule_hash_hex_v1(&call),
             "917ccf5f0ebf5883966839be116cf18447a5650f6997dd09b3f7956c7c54cb21"
         );
+        assert_eq!(bytes.len(), 306);
         let digest = rule_plan_hash_v1("v", [4; 32], [5; 32], &plan, BOUNDS).unwrap();
+        assert_eq!(
+            rule_hash_hex_v1(&digest),
+            "130f1c0a67ee1d926d4baf2cf3db81104152fb4601ad6accc8744ac7e7ecb88c"
+        );
         assert_ne!(
             digest,
             rule_plan_hash_v1("v", [4; 32], [6; 32], &plan, BOUNDS).unwrap()
