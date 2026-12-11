@@ -170,7 +170,7 @@ fn actual_industry_sequence(module_first: bool) {
                     )
                     .unwrap_or_else(|_| panic!("real module charge at {trace}"));
             };
-            let check = |frame: &TickFrame<'_, '_, '_, '_, Pages, Pages, _>,
+            let check = |frame: &mut TickFrame<'_, '_, '_, '_, Pages, Pages, _>,
                          hot: &World,
                          expected_data: i64| {
                 let stage = frame.commands.stage.as_ref().unwrap();

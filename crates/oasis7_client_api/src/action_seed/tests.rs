@@ -26,6 +26,20 @@ pub(super) fn roundtrip<T: ActionSeedDecode + Serialize + PartialEq + std::fmt::
     assert_eq!(memory.used(), 0);
 }
 
+#[test]
+fn generic_world_service_wrappers_roundtrip_with_existing_cleanup_seed() {
+    use crate::world_service::{SignedReadRequest, SubmitIntentRequest};
+    use oasis7_agent_api::game::GameTaskRevokeAndCloseV2;
+    type Signed = SignedReadRequest<GameTaskRevokeAndCloseV2>;
+    let signed = <Signed as Fixture>::fixture();
+    roundtrip(signed.clone());
+    let mut request = <SubmitIntentRequest<Signed> as Fixture>::fixture();
+    request.signed_payload = signed;
+    roundtrip(request.clone());
+    request.deadline_unix_ms = Some(123);
+    roundtrip(request);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

@@ -426,8 +426,9 @@ impl Model {
         if st.generics.params.is_empty() && st.generics.where_clause.is_none() {
             return Ok(false);
         }
-        if name != "SignedReadRequest"
+        if !["SignedReadRequest", "SubmitIntentRequest"].contains(&name)
             || file != Path::new("crates/oasis7_client_api/src/world_service.rs")
+            || st.generics.where_clause.is_some()
             || st.generics.to_token_stream().to_string() != "< T >"
         {
             return Err(format!("unreviewed generic declaration {name}"));
