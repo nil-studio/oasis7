@@ -385,21 +385,20 @@ fn manifest_unknown_failure_never_acknowledges_and_preserves_recovery_boundary()
 #[cfg(target_os = "linux")]
 #[test]
 fn funded_terminal_ack_keeps_same_phase_at_full_admission_and_refunds() {
-    use oasis7_client_api::orthogonal_blob_upload::MAX_DATA_REPLY;
+    use oasis7_client_api::orthogonal_blob_upload::{CHUNK_BYTES, MAX_DATA_REPLY};
 
     const ACK_WORKSPACE: usize = 64 * 1024;
     for refuse_write in [false, true] {
         let f = Storage::new();
-        let data = b"actual CAS upload under full admission";
-        let cid = *blake3::hash(data).as_bytes();
+        let data = vec![41; CHUNK_BYTES];
+        let cid = *blake3::hash(&data).as_bytes();
         let baseline = f.budget.used();
         let BlobAdmission::Upload(permit) =
-            f.provider.presign(&f.current, f.authorize(data)).unwrap()
+            f.provider.presign(&f.current, f.authorize(&data)).unwrap()
         else {
             panic!("new object")
         };
         let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
-        upload.push_chunk(&f.current, data, &[]).unwrap();
         assert_eq!(f.budget.used(), baseline + 512 * 1024);
 
         let limit = f
@@ -408,6 +407,31 @@ fn funded_terminal_ack_keeps_same_phase_at_full_admission_and_refunds() {
             .unwrap_err()
             .admission_limit;
         let pressure = f.budget.reserve_ordinary(limit - f.budget.used()).unwrap();
+        let early_receive = std::cell::Cell::new(false);
+        let expired = upload.with_funded_receive(
+            || Err(io::ErrorKind::TimedOut.into()),
+            |_, _| early_receive.set(true),
+        );
+        assert!(matches!(expired, Err(e) if e.kind() == io::ErrorKind::TimedOut));
+        assert!(!early_receive.get());
+        upload
+            .with_funded_receive(
+                || Ok(()),
+                |upload, receive| {
+                    assert_eq!(receive.len(), CHUNK_BYTES);
+                    assert!(receive.iter().all(|&byte| byte == 0));
+                    assert_eq!(f.budget.used(), limit);
+                    assert!(matches!(
+                        upload.with_funded_receive(|| Ok(()), |_, _| ()),
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock
+                    ));
+                    receive.copy_from_slice(&data);
+                    upload.push_chunk(&f.current, receive, &[]).unwrap();
+                },
+            )
+            .unwrap();
+        assert_eq!(f.budget.used(), limit);
+        assert!(f.budget.reserve_ordinary(1).is_err());
         let called = std::cell::Cell::new(false);
         let outcome = upload.finish_transport_with_funded_ack(
             &f.current,

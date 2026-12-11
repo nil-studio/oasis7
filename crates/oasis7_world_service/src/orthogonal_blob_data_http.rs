@@ -5,9 +5,10 @@ use crate::{
     orthogonal_blob_read_http::{self as read, BlobReadHttp, CorsHeaders, Head, Timed},
 };
 use oasis7_client_api::orthogonal_blob_upload::{
-    CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UploadTicket,
+    CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageReply, StorageResult, UploadTicket,
     validate_storage_trust,
 };
+use oasis7_client_api::world_service::SignedServiceResponse;
 use std::{
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
@@ -379,15 +380,55 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .map_err(read::storage)?;
             drop(admission);
             let total = authority.request().byte_len;
-            let mut chunk = vec![0; CHUNK_BYTES];
-            read_upload_chunks(output, total, &mut chunk, |bytes, siblings| {
-                receiver
-                    .push_chunk(self.get.current, bytes, siblings)
-                    .map_err(read::storage)
-            })?;
-            drop(chunk);
+            #[cfg(target_os = "linux")]
+            let deadline = output.deadline;
+            let consume = |receiver: &mut crate::orthogonal_blob::BlobUpload<'_>,
+                           chunk: &mut [u8]| {
+                read_upload_chunks(output, total, chunk, |bytes, siblings| {
+                    receiver
+                        .push_chunk(self.get.current, bytes, siblings)
+                        .map_err(read::storage)
+                })
+            };
+            #[cfg(target_os = "linux")]
+            receiver
+                .with_funded_receive(
+                    || {
+                        if Instant::now() >= deadline {
+                            return Err(io::ErrorKind::TimedOut.into());
+                        }
+                        Ok(())
+                    },
+                    consume,
+                )
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::TimedOut => 408_u16,
+                    io::ErrorKind::WouldBlock => 429_u16,
+                    _ => 503_u16,
+                })??;
+            #[cfg(not(target_os = "linux"))]
+            {
+                let mut consume = consume;
+                let mut chunk = vec![0; CHUNK_BYTES];
+                consume(&mut receiver, &mut chunk)?;
+            }
             drop(authority);
             read::no_extra(output)?;
+            #[cfg(target_os = "linux")]
+            receiver
+                .finish_transport_with_funded_ack(
+                    self.get.current,
+                    ACK_BYTES,
+                    MAX_DATA_REPLY,
+                    |_, tick, body| {
+                        output.remaining()?;
+                        let signed =
+                            self.sign_reply(&expected, tick, StorageResult::Stored(ticket))?;
+                        Self::write_funded_reply(output, started, cors, &signed, body)
+                    },
+                )
+                .map_err(read::storage)?;
+            #[cfg(not(target_os = "linux"))]
             receiver
                 .finish_transport(self.get.current, |_, tick| {
                     self.reply(
@@ -447,17 +488,80 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         tick: u64,
         result: StorageResult,
     ) -> io::Result<()> {
-        let _workspace = self
-            .get
-            .provider
-            .reserve_transport(ACK_BYTES)
-            .map_err(|_| io::ErrorKind::WouldBlock)?;
-        output.remaining()?;
+        #[cfg(target_os = "linux")]
+        {
+            use oasis7_transport_storage::{Account, Buffer, Error};
+
+            let provider = self.get.provider;
+            let mut scratch = provider
+                .reserve_transport_ordinary(ACK_BYTES)
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            output.remaining()?;
+            let signed = self.sign_reply(expected, tick, result)?;
+            let backing = MAX_DATA_REPLY
+                .checked_add(Account::prepaid_control_bytes())
+                .ok_or(io::ErrorKind::InvalidData)?;
+            let credit = scratch
+                .split(backing)
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            let account = provider
+                .transport_account(credit)
+                .map_err(|_| io::ErrorKind::OutOfMemory)?;
+            let mut reply = Buffer::from_account(account);
+            reply
+                .try_extend_zeroed(MAX_DATA_REPLY, |_, _| output.remaining().map(|_| ()))
+                .map_err(|error| match error {
+                    Error::Work(error) => error,
+                    _ => io::ErrorKind::OutOfMemory.into(),
+                })?;
+            Self::write_funded_reply(output, started, cors, &signed, reply.as_mut_slice())
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _workspace = self
+                .get
+                .provider
+                .reserve_transport(ACK_BYTES)
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            output.remaining()?;
+            let signed = self.sign_reply(expected, tick, result)?;
+            let bytes = serde_json::to_vec(&signed).map_err(io::Error::other)?;
+            Self::write_reply(output, started, cors, &bytes)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn write_funded_reply(
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &CorsHeaders<'_>,
+        signed: &SignedServiceResponse<StorageReply>,
+        body: &mut [u8],
+    ) -> io::Result<()> {
+        let mut body = io::Cursor::new(body);
+        serde_json::to_writer(&mut body, signed).map_err(io::Error::other)?;
+        let len = usize::try_from(body.position()).map_err(io::Error::other)?;
+        Self::write_reply(output, started, cors, &body.into_inner()[..len])
+    }
+
+    fn sign_reply(
+        &self,
+        expected: &ExpectedStorageReply,
+        tick: u64,
+        result: StorageResult,
+    ) -> io::Result<SignedServiceResponse<StorageReply>> {
         let secret = zeroize::Zeroizing::new(hex::encode(self.get.signer.to_bytes()));
-        let signed = expected
+        expected
             .sign(tick, result, &secret)
-            .map_err(io::Error::other)?;
-        let bytes = serde_json::to_vec(&signed).map_err(io::Error::other)?;
+            .map_err(io::Error::other)
+    }
+
+    fn write_reply(
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &CorsHeaders<'_>,
+        bytes: &[u8],
+    ) -> io::Result<()> {
         if bytes.len() > MAX_DATA_REPLY {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -468,7 +572,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             "HTTP/1.1 200 OK\r\n{cors}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             bytes.len()
         )?;
-        output.write_all(&bytes)
+        output.write_all(bytes)
     }
 }
 fn random() -> std::result::Result<[u8; 32], String> {
@@ -580,5 +684,293 @@ mod upload_body_tests {
             read_upload_chunks(&mut truncated, 3, &mut buffer, |_, _| unreachable!()),
             Err(408)
         );
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod stored_ack_probe {
+    use super::*;
+    use crate::orthogonal_auth::WorldAuthority;
+    use ed25519_dalek::SigningKey;
+    use oasis7_cas::{BlobStore, LocalCasStore};
+    use oasis7_client_api::orthogonal_control::{PRESIGN_PATH, PresignRequest};
+    use oasis7_game_client::native_blob_upload::{UploadConfig, UploadSource, upload_blob};
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use std::net::TcpListener;
+
+    const UPLOAD_PHASE: usize = 512 * 1024;
+
+    pub(crate) struct ProbeFixture<'a, C> {
+        pub(crate) provider: &'a BlobProvider,
+        pub(crate) current: &'a C,
+        pub(crate) budget: &'a MemoryBudget,
+        pub(crate) store: &'a LocalCasStore,
+    }
+
+    pub(crate) struct SignedUpload<'a> {
+        pub(crate) request: PresignRequest,
+        pub(crate) raw: &'a [u8],
+        pub(crate) presign_wire: &'a [u8],
+        pub(crate) data: &'a [u8],
+        pub(crate) certificate: &'a [u8],
+    }
+
+    struct Observed<'a, C> {
+        current: &'a C,
+        budget: &'a MemoryBudget,
+        reads: Mutex<Vec<usize>>,
+        close_before_reply: Mutex<Option<TcpStream>>,
+    }
+
+    impl<C: CurrentWorld> CurrentWorld for Observed<'_, C> {
+        fn with_current<T>(
+            &self,
+            read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
+        ) -> crate::orthogonal_blob::Result<T> {
+            let result = self.current.with_current(read);
+            let mut reads = self.reads.lock().unwrap();
+            reads.push(self.budget.used());
+            // The final real authority check follows the terminal lease and
+            // reply credit, before any status line or body can be written.
+            if reads.len() == 8
+                && let Some(peer) = self.close_before_reply.lock().unwrap().take()
+            {
+                peer.shutdown(Shutdown::Write).unwrap();
+            }
+            result
+        }
+    }
+
+    impl<C: CurrentWorld + Sync> Observed<'_, C> {
+        fn exchange(
+            &self,
+            http: &BlobDataHttp<'_, Self>,
+            wire: &[u8],
+            close_before_reply: bool,
+        ) -> Vec<u8> {
+            std::thread::scope(|scope| {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+                client
+                    .set_read_timeout(Some(Duration::from_secs(4)))
+                    .unwrap();
+                let (mut peer, _) = listener.accept().unwrap();
+                if close_before_reply {
+                    *self.close_before_reply.lock().unwrap() = Some(peer.try_clone().unwrap());
+                }
+                let worker = scope.spawn(move || http.serve_connection(&mut peer));
+                client.write_all(wire).unwrap();
+                let mut response = Vec::new();
+                client.read_to_end(&mut response).unwrap();
+                worker.join().unwrap().unwrap();
+                response
+            })
+        }
+    }
+
+    fn response_body(response: &[u8]) -> &[u8] {
+        assert!(response.starts_with(b"HTTP/1.1 200 "), "{response:?}");
+        let start = response.windows(4).position(|v| v == b"\r\n\r\n").unwrap() + 4;
+        &response[start..]
+    }
+
+    fn resume_with_native_client<C: CurrentWorld + Sync>(
+        http: &BlobDataHttp<'_, C>,
+        upload: &SignedUpload<'_>,
+        world: oasis7_client_api::world_service::WorldIdentity,
+        service_key: &str,
+    ) {
+        struct NoUpload;
+        impl Read for NoUpload {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                panic!("a retained original must not upload twice");
+            }
+        }
+        impl UploadSource for NoUpload {
+            fn proof(&mut self, _: u32) -> io::Result<Vec<[u8; 32]>> {
+                panic!("a retained original must not need its upload proof again");
+            }
+        }
+        let session = SigningKey::from_bytes(&[8; 32]);
+        let secret = zeroize::Zeroizing::new(hex::encode(session.to_bytes()));
+        let original = oasis7_client_api::world_service::sign_read_request(
+            PRESIGN_PATH,
+            &upload.request,
+            &secret,
+        )
+        .unwrap();
+        assert_eq!(serde_json::to_vec(&original).unwrap(), upload.raw);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = UploadConfig {
+            endpoint: format!("http://{}", listener.local_addr().unwrap()),
+            world,
+            service_public_key: service_key.to_owned(),
+            timeout: Duration::from_secs(4),
+        };
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                let deadline = Instant::now() + Duration::from_secs(4);
+                let mut peer = loop {
+                    match listener.accept() {
+                        Ok((peer, _)) => break peer,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            assert!(Instant::now() < deadline, "native presign must connect");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        Err(error) => panic!("{error}"),
+                    }
+                };
+                drop(listener);
+                http.serve_connection(&mut peer).unwrap();
+            });
+            let receipt = upload_blob(
+                &config,
+                upload.request.clone(),
+                upload.certificate,
+                &session,
+                NoUpload,
+            )
+            .unwrap();
+            assert_eq!(receipt.reply().result, StorageResult::AlreadyPresent);
+            worker.join().unwrap();
+        });
+    }
+
+    pub(crate) fn check<C: CurrentWorld + Sync>(
+        fixture: ProbeFixture<'_, C>,
+        upload: SignedUpload<'_>,
+        upload_wire: impl FnOnce(&UploadTicket) -> Vec<u8>,
+        close_before_reply: bool,
+    ) {
+        let current = Observed {
+            current: fixture.current,
+            budget: fixture.budget,
+            reads: Mutex::new(Vec::new()),
+            close_before_reply: Mutex::new(None),
+        };
+        let signer = SigningKey::from_bytes(&[31; 32]);
+        let service_key = hex::encode(signer.verifying_key().to_bytes());
+        let before_http = fixture.budget.used();
+        let http = BlobDataHttp::new(
+            fixture.provider,
+            &current,
+            &signer,
+            service_key.clone(),
+            vec!["https://viewer.example".into()],
+            Duration::from_secs(3),
+        )
+        .unwrap();
+        let expect = |ticket| {
+            ExpectedStorageReply::new(
+                fixture.provider.identity().clone(),
+                service_key.clone(),
+                upload.raw,
+                upload.request.clone(),
+                ticket,
+            )
+            .unwrap()
+        };
+        // Only the upload starts the paid publication; presign and its retry
+        // run through the same unmodified native socket path.
+        let presign = expect(None);
+        let first = current.exchange(&http, upload.presign_wire, false);
+        let StorageResult::Upload(ticket) = presign
+            .verify(response_body(&first))
+            .unwrap()
+            .payload()
+            .result
+            .clone()
+        else {
+            panic!("new upload ticket");
+        };
+        current.reads.lock().unwrap().clear();
+        let idle = fixture.budget.used();
+        let limit = fixture
+            .budget
+            .reserve_ordinary(usize::MAX)
+            .unwrap_err()
+            .admission_limit;
+        let pressure = fixture
+            .budget
+            .reserve_ordinary(limit - idle - UPLOAD_PHASE)
+            .unwrap();
+        let response = current.exchange(&http, &upload_wire(&ticket), close_before_reply);
+        assert_eq!(
+            current.reads.lock().unwrap().as_slice(),
+            [
+                limit - UPLOAD_PHASE,
+                limit - UPLOAD_PHASE,
+                limit,
+                limit,
+                limit,
+                limit,
+                limit,
+                limit
+            ]
+        );
+        assert!(current.close_before_reply.lock().unwrap().is_none());
+        assert_eq!(fixture.budget.used(), limit - UPLOAD_PHASE);
+        drop(pressure);
+        assert_eq!(fixture.budget.used(), idle);
+        assert_eq!(
+            fixture.store.get(&hex::encode(upload.request.cid)).unwrap(),
+            upload.data
+        );
+
+        if close_before_reply {
+            assert!(response.is_empty());
+        } else {
+            let expected = expect(Some(ticket.clone()));
+            let body = response_body(&response);
+            assert_eq!(
+                expected.verify(body).unwrap().payload().result,
+                StorageResult::Stored(ticket.clone())
+            );
+            let secret = zeroize::Zeroizing::new(hex::encode(signer.to_bytes()));
+            let signed = expected
+                .sign(2, StorageResult::Stored(ticket), &secret)
+                .unwrap();
+            assert_eq!(body, serde_json::to_vec(&signed).unwrap());
+        }
+        if close_before_reply {
+            // Drop all HTTP generation/history state, leaving the real CAS and
+            // current session authority in the same owner.
+            drop(http);
+            assert_eq!(fixture.budget.used(), before_http);
+            let reopened = BlobDataHttp::new(
+                fixture.provider,
+                &current,
+                &signer,
+                service_key.clone(),
+                vec!["https://viewer.example".into()],
+                Duration::from_secs(3),
+            )
+            .unwrap();
+            resume_with_native_client(
+                &reopened,
+                &upload,
+                fixture.provider.identity().clone(),
+                &service_key,
+            );
+            assert_eq!(fixture.budget.used(), idle);
+            drop(reopened);
+            assert_eq!(fixture.budget.used(), before_http);
+            assert_eq!(
+                fixture.store.get(&hex::encode(upload.request.cid)).unwrap(),
+                upload.data
+            );
+        } else {
+            let retry = current.exchange(&http, upload.presign_wire, false);
+            assert_eq!(
+                presign
+                    .verify(response_body(&retry))
+                    .unwrap()
+                    .payload()
+                    .result,
+                StorageResult::AlreadyPresent
+            );
+            assert_eq!(fixture.budget.used(), idle);
+        }
     }
 }

@@ -187,11 +187,15 @@ fn pending_proposal_handoff_keeps_aggregate_reservation_until_payload_drop() {
             .expect("action");
     merge_pending_consensus_actions_with_budget(
         &mut engine.pending_consensus_actions,
-        vec![action.clone()],
+        crate::consensus_support::QueuedMergeInput {
+            actions: vec![action.clone()],
+            index_fee: None,
+        },
         engine.max_pending_consensus_actions,
         engine.pending_consensus_action_queue_bytes.as_ref(),
         engine.max_pending_consensus_action_queue_bytes,
         false,
+        &engine.action_merge_memory,
     )
     .expect("initial action reservation");
 
@@ -219,11 +223,15 @@ fn pending_proposal_handoff_keeps_aggregate_reservation_until_payload_drop() {
             .expect("next action");
     let err = merge_pending_consensus_actions_with_budget(
         &mut engine.pending_consensus_actions,
-        vec![next],
+        crate::consensus_support::QueuedMergeInput {
+            actions: vec![next],
+            index_fee: None,
+        },
         engine.max_pending_consensus_actions,
         engine.pending_consensus_action_queue_bytes.as_ref(),
         engine.max_pending_consensus_action_queue_bytes,
         false,
+        &engine.action_merge_memory,
     )
     .expect_err("pending proposal payload must remain charged until dropped");
     assert!(
@@ -251,11 +259,15 @@ fn pending_merge_keeps_first_original_allocation_and_refunds_duplicate() {
     let queue_bytes = AtomicUsize::new(32);
     merge_pending_consensus_actions_with_budget(
         &mut pending,
-        vec![first, duplicate],
+        crate::consensus_support::QueuedMergeInput {
+            actions: vec![first, duplicate],
+            index_fee: None,
+        },
         8,
         &queue_bytes,
         32,
         true,
+        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
     )
     .expect("deduplicated merge");
     let retained = &pending[&1];
@@ -294,11 +306,15 @@ fn pending_merge_conflict_rolls_back_map_and_reservation_atomically() {
 
     let err = merge_pending_consensus_actions_with_budget(
         &mut pending,
-        vec![new_action, conflicting],
+        crate::consensus_support::QueuedMergeInput {
+            actions: vec![new_action, conflicting],
+            index_fee: None,
+        },
         8,
         &queue_bytes,
         ACTION_BYTES * 3,
         false,
+        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
     )
     .expect_err("conflicting merge must fail");
     assert!(
@@ -335,11 +351,15 @@ fn incoming_reserved_validation_failure_releases_reserved_bytes() {
 
     let err = merge_pending_consensus_actions_with_budget(
         &mut pending,
-        vec![malformed],
+        crate::consensus_support::QueuedMergeInput {
+            actions: vec![malformed],
+            index_fee: None,
+        },
         8,
         &queue_bytes,
         ACTION_BYTES * 2,
         true,
+        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
     )
     .expect_err("malformed pre-reserved action must fail validation");
     assert!(
@@ -373,11 +393,15 @@ fn incoming_reserved_byte_budget_failure_releases_reserved_bytes() {
 
     let err = merge_pending_consensus_actions_with_budget(
         &mut pending,
-        vec![action],
+        crate::consensus_support::QueuedMergeInput {
+            actions: vec![action],
+            index_fee: None,
+        },
         8,
         &queue_bytes,
         ACTION_BYTES / 2,
         true,
+        &oasis7_proto::memory_budget::MemoryBudget::new(1 << 20, 0).unwrap(),
     )
     .expect_err("invalid pre-reserved byte budget must fail closed");
     assert!(
@@ -834,4 +858,114 @@ fn rejected_proposal_requeue_keeps_owned_reservation_on_conflict() {
             .load(Ordering::Acquire),
         32
     );
+}
+
+#[test]
+fn pos_merge_index_uses_shared_pool_and_preserves_reservation_contract() {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, requested_btree_bytes};
+
+    let action = NodeConsensusAction::from_payload(1, "player", vec![1; 16]).unwrap();
+    let index_bytes = requested_btree_bytes::<u64, &NodeConsensusAction>(1).unwrap();
+    let pool = MemoryBudget::new(index_bytes, 0).unwrap();
+    let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let mut pending = BTreeMap::new();
+    let counter = AtomicUsize::new(32);
+
+    // The unrelated reservation (16 bytes) survives a refused ordinary merge.
+    assert!(
+        merge_pending_consensus_actions_with_budget(
+            &mut pending,
+            crate::consensus_support::QueuedMergeInput {
+                actions: vec![action.clone()],
+                index_fee: None,
+            },
+            8,
+            &counter,
+            64,
+            true,
+            &pool,
+        )
+        .is_err()
+    );
+    assert!(pending.is_empty());
+    assert_eq!(counter.load(Ordering::Acquire), 16);
+    assert_eq!(pool.used(), 1);
+
+    // A rejected proposal still owns its original reservation and bytes.
+    counter.store(32, Ordering::Release);
+    let mut rejected = vec![action];
+    let pointer = rejected[0].payload_cbor.as_ptr();
+    assert!(
+        crate::consensus_support::merge_rejected_consensus_actions_with_budget(
+            &mut pending,
+            &mut rejected,
+            8,
+            &counter,
+            64,
+            true,
+            &pool,
+        )
+        .is_err()
+    );
+    assert!(pending.is_empty());
+    assert_eq!(counter.load(Ordering::Acquire), 32);
+    assert_eq!(rejected[0].payload_cbor.as_ptr(), pointer);
+    assert_eq!(pool.used(), 1);
+
+    drop(occupied);
+    crate::consensus_support::merge_rejected_consensus_actions_with_budget(
+        &mut pending,
+        &mut rejected,
+        8,
+        &counter,
+        64,
+        true,
+        &pool,
+    )
+    .unwrap();
+    assert!(rejected.is_empty());
+    assert_eq!(pending[&1].payload_cbor.as_ptr(), pointer);
+    assert_eq!(counter.load(Ordering::Acquire), 32);
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn pos_merge_scratch_shortage_keeps_public_queue_until_admitted() {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, requested_btree_bytes};
+
+    let original = NodeConsensusAction::from_payload(1, "player", vec![1; 16]).unwrap();
+    let pointer = original.payload_cbor.as_ptr();
+    let mut public = vec![original];
+    let mut pending = BTreeMap::new();
+    let counter = AtomicUsize::new(16);
+    let bytes = requested_btree_bytes::<u64, &NodeConsensusAction>(1).unwrap();
+    let pool = MemoryBudget::new(bytes, 0).unwrap();
+    let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let refused =
+        crate::consensus_support::dequeue_pending_consensus_actions(&mut public, 1, &pool);
+    assert!(refused.actions.is_empty());
+    assert!(refused.index_fee.is_none());
+    assert_eq!(public[0].payload_cbor.as_ptr(), pointer);
+    assert_eq!(counter.load(Ordering::Acquire), 16);
+    assert_eq!(pool.used(), 1);
+    drop(occupied);
+
+    let admitted =
+        crate::consensus_support::dequeue_pending_consensus_actions(&mut public, 1, &pool);
+    assert!(public.is_empty());
+    assert_eq!(pool.used(), bytes);
+    assert_eq!(admitted.actions[0].payload_cbor.as_ptr(), pointer);
+    merge_pending_consensus_actions_with_budget(
+        &mut pending,
+        admitted,
+        8,
+        &counter,
+        64,
+        true,
+        &pool,
+    )
+    .unwrap();
+    assert_eq!(pending[&1].payload_cbor.as_ptr(), pointer);
+    assert_eq!(counter.load(Ordering::Acquire), 16);
+    assert_eq!(pool.used(), 0);
 }

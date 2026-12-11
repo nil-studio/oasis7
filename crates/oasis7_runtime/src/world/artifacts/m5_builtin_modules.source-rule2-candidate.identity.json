@@ -20,7 +20,7 @@
     "builder_recipe": {
       "recipe_schema_version": 1,
       "kind": "producer-content",
-      "producer_recipe_hash": "c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "producer_recipe_hash": "37076fc1af9e9eab1482b620209f80f73d740f353c5bad63b544c4cce860c667",
       "arguments": [
         {
           "name": "GUEST_CARGO_BUILD_JOBS",
@@ -57,7 +57,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_build/Cargo.toml",
-          "sha256": "d873b5a3e0ebcb9b6ad724659fd2cb04f78de03b90627eb8586032c65a0bafe7"
+          "sha256": "8559a751274f92deb025fce584c6b225a3a72146e96e8bf33392cec93c29945e"
         },
         {
           "kind": "source-file",
@@ -132,7 +132,7 @@
         {
           "kind": "source-file",
           "path": "tools/wasm_build_suite/Cargo.toml",
-          "sha256": "b0493548255d8de8cefed21d419d49e730a8874058272e971f59f03b144db540"
+          "sha256": "0e905f847be92b7303d02434a679f4bc0067d4bed73ed2dc0fbf6ff40cce8b47"
         },
         {
           "kind": "source-file",
@@ -203,7 +203,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -211,9 +211,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "2d3067bc6601fe78b4846f3df1c6ae5a539da3a4ddf10076bc939b3a79979027",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "1cbad39aac5d1d222b3e4df9babc627bfe8e5946ab9cdcb9343425e78b9de961"
+      "source_hash": "ef8f179bd09530e88e1c790d639e90a3278ac88a90167b0f564c3554d47ccac0",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "87d7abf3961758f1b45c457c61363a513494c87f1ba3c44194c757e4d948bfd9"
     },
     {
       "module_id": "m5.gameplay.economic.overlay",
@@ -240,7 +240,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -248,9 +248,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "7d0b9bd9ec79d33f570b338bfe882105416d9fad9a741c901ff94249eceffa6e",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "ca772a640443b1b7e1049b13422319e6f631aa6f99cd6a686fb7609d416cc1c6"
+      "source_hash": "812cbacaff5e450d1c6ed5a5183e43827a6abe675e74ef5ec91a8c3e862f45a0",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "9f1c27983d9abfa0a0a26c8c1684d903852509e65f7ac722eaccf6ade659a811"
     },
     {
       "module_id": "m5.gameplay.governance.council",
@@ -277,7 +277,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -285,9 +285,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "2ffc5e3e6b0d83499893cbc708b655d31f07afd12fc5ca859e34fca73a21658b",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "96e79f7b5d0d4fb7970118f06dcb386753ad6c76545e562edcb481c5716613d6"
+      "source_hash": "2581f4e7786d3f66663e0374dbb75b2778f4d27c87d9e83924b0679a8918a705",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "39990743b54ffce234f21008a3d9ac5e217c17c33e99d5598a6f8d93d4e1f510"
     },
     {
       "module_id": "m5.gameplay.meta.progression",
@@ -314,7 +314,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -322,9 +322,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "7170524e7fb110fac69e2114a48544002d1ff6146f721a4f1055c3dea4370672",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "2340d105dac9303b138321fe0e318595059b0b2c24656627de3fa18e0bef9823"
+      "source_hash": "6965e496e14caadd5fc04d9f76bc6b897c594f36cdfebad6bb78ae0d15f50798",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "1a6b23c82a660bd86f5acad1a5ec4da6809e2bb0c08f7ebdb3c59d3f350e59b0"
     },
     {
       "module_id": "m5.gameplay.war.core",
@@ -351,7 +351,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -359,9 +359,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "4c37d035463c9ac473aa3c37b12114dcee4c8bf26514cfe611c9ac3e843b0b39",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "4be396da5deafe82af28ed2d3544b524dff9c0c0a026269b188754af50c2d847"
+      "source_hash": "d4d530a161b73c9e916af51bcbeb40f27fff96703d89c32b0afd24647b6d9594",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "0702f993011c71114b5c90e54589cf2d9aa5153ed3447994d693bd215518a82e"
     }
   ]
 }

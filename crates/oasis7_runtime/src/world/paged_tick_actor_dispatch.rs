@@ -110,7 +110,9 @@ fn preflight_actor<C: FnMut() -> bool>(
             }
             return Ok(None);
         }
-        DomainEvent::AgentMoved { .. } | DomainEvent::ActionRejected { .. } => return Ok(None),
+        DomainEvent::AgentMoved { .. }
+        | DomainEvent::Observation { .. }
+        | DomainEvent::ActionRejected { .. } => return Ok(None),
         DomainEvent::BodyInterfaceExpanded { agent_id, .. } => (agent_id, true),
         DomainEvent::BodyAttributesUpdated { agent_id, .. }
         | DomainEvent::BodyAttributesRejected { agent_id, .. }
@@ -160,6 +162,8 @@ fn apply_actor<C: FnMut() -> bool>(
             let state = expansion.ok_or(PagedActionError::Invalid("actor expansion preflight"))?;
             agents.contribute_body_state(agent_id, state, now, ctx)?;
         }
+        // Observation changes no actor fields, but still reaches its mailbox.
+        DomainEvent::Observation { .. } => {}
         DomainEvent::ActionRejected { .. } => return Ok(()),
         _ => return Err(PagedActionError::Invalid("actor event family")),
     }
