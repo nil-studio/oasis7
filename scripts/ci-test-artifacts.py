@@ -2585,6 +2585,13 @@ def build_environment(scope):
     return env
 
 
+def is_featureless_ordinary_libtest(args, features, variant, packages):
+    return (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '') is not None
+            and len(args) == 6 and args[0] == 'test'
+            and args[1] in ('-p', '--package') and args[2] in packages
+            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run'))
+
+
 def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
     if (scope != 'ordinary' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
             or env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'true'
@@ -2600,16 +2607,82 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
     # Targeted fast plans also emit the standalone Runtime harness without
     # features. Match the exact generated invocation, not Full's ordinary
     # variants or an arbitrary featureless Cargo command.
-    if (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '')
-            and len(args) == 6 and args[0] == 'test'
-            and args[1] in ('-p', '--package') and args[2] in limited
-            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run')):
+    if is_featureless_ordinary_libtest(args, features, variant, limited):
         return True
     return any(
         flag in ('-p', '--package') and package in limited
         and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
         for flag, package in zip(args, args[1:])
     )
+
+
+_STANDARD_CONTAINER_EVENT_PATH = Path('/github/workflow/event.json')
+_RUNTIME_OBSERVER_POLICY_FILE = 'scripts/ci-test-artifacts.py'
+_RUNTIME_OBSERVER_SCOPE_FILE = 'scripts/ci-required-scope.json'
+
+
+def ordinary_runtime_observation_policy(scope, args, features, env, plan, variant):
+    """Opt in on the exact already-selected standard PR candidate. This is diagnostic only."""
+    limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    if (sys.platform != 'linux' or env.get('GITHUB_EVENT_NAME') != 'pull_request'
+            or not isinstance(plan, dict) or plan.get('execution_profile') != 'pr-fast'
+            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
+            or not isinstance(limited, list) or len(limited) != 1
+            or not is_featureless_ordinary_libtest(args, features, variant, limited)
+            or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)):
+        return None
+    policy = env.get('UNIT_PROFILE_POLICY_SHA', '')
+    source = env.get('SOURCE_SHA', '')
+    repo = env.get('GITHUB_REPOSITORY', '')
+    if (not repo or plan.get('policy_sha') != policy or plan.get('source_sha') != source
+            or any(not isinstance(sha, str) or re.fullmatch(r'[0-9a-f]{40}', sha) is None
+                   for sha in (policy, source, plan.get('tested_sha')))
+            or env.get('GITHUB_EVENT_PATH') != str(_STANDARD_CONTAINER_EVENT_PATH)):
+        return None
+    try:
+        # Only the fixed job-container mount, never a candidate-chosen path.
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(_STANDARD_CONTAINER_EVENT_PATH, flags), 'rb') as event:
+            info = os.fstat(event.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 1024 * 1024:
+                return None
+            raw = event.read(1024 * 1024 + 1)
+        if len(raw) != info.st_size:
+            return None
+        change = json.loads(raw)['pull_request']
+        base, head = change['base'], change['head']
+        if (base['ref'] != 'main' or base['sha'] != policy or head['sha'] != source
+                or base['repo']['full_name'] != repo or head['repo']['full_name'] != repo):
+            return None
+        if Path(__file__).resolve() != ROOT.resolve() / _RUNTIME_OBSERVER_POLICY_FILE:
+            return None
+        # A pre-observer policy or candidate edit to the executor/selection
+        # config may build normally, but must not opt into this observer.
+        subprocess.run(['git', '--no-replace-objects', 'diff', '--quiet',
+                        '--no-ext-diff', '--no-textconv', policy, '--',
+                        _RUNTIME_OBSERVER_POLICY_FILE, _RUNTIME_OBSERVER_SCOPE_FILE],
+                       cwd=ROOT, timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except (OSError, ValueError, KeyError, RuntimeError, TypeError, subprocess.SubprocessError):
+        return None
+    return policy
+
+
+def optional_runtime_observation_dir(resources):
+    try:
+        private_temp = Path(tempfile.mkdtemp(prefix='o7-runtime-observer-'))
+    except OSError:
+        print('::warning::Optional Runtime memory diagnostics unavailable', flush=True)
+        return None
+
+    def discard():
+        try:
+            shutil.rmtree(private_temp)
+        except OSError:
+            # Optional report disposal cannot replace the real build result.
+            pass
+
+    resources.callback(discard)
+    return private_temp / 'metrics'
 
 
 def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
@@ -3115,13 +3188,44 @@ class UnitProfile:
                 print('::warning::Unit profile close failed', flush=True)
 
 
+def committed_runtime_monitor(policy_sha, root):
+    """Read the fixed monitor blob from the validated PR policy, never from the checkout."""
+    if not isinstance(policy_sha, str) or re.fullmatch(r'[0-9a-f]{40}', policy_sha) is None:
+        return None
+
+    def git(*args):
+        return subprocess.check_output(['git', '--no-replace-objects', *args], cwd=root,
+                                       timeout=2, stderr=subprocess.DEVNULL)
+
+    try:
+        path = b'scripts/package-ecs-resource-monitor.py'
+        entry = git('ls-tree', '-z', policy_sha + '^{tree}', '--', path.decode('ascii'))
+        match = re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40})\t' + re.escape(path) + rb'\x00', entry)
+        if match is None:
+            return None
+        object_sha = match[1]
+        size = int(git('cat-file', '-s', object_sha.decode('ascii')))
+        if size <= 0 or size > 64 * 1024:
+            return None
+        body = git('cat-file', 'blob', object_sha.decode('ascii'))
+        prefix = f'blob {size}\x00'.encode('ascii')
+        if (len(body) != size or hashlib.sha1(prefix + body).hexdigest().encode('ascii') != object_sha
+                or b'--aggregate-process-tree' not in body or b'\x00' in body):
+            return None
+        return body.decode('utf-8')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 class BuildObservation:
     """Optional diagnostics; never take over Cargo output or its exit result."""
 
-    def __init__(self, variant, directory=None, timing_directory=None):
+    def __init__(self, variant, directory=None, timing_directory=None, *, runtime_policy_sha=None):
         self.variant = variant
-        self.directory = directory / variant if directory else None
-        self.timing_directory = timing_directory
+        self.runtime_policy_sha = runtime_policy_sha
+        self.policy_monitor = None
+        self.directory = directory if runtime_policy_sha else directory / variant if directory else None
+        self.timing_directory = None if runtime_policy_sha is not None else timing_directory
         self.process = self.observer = None
         self.before = {}
         self.started = time.monotonic()
@@ -3152,6 +3256,11 @@ class BuildObservation:
                 self.warn(error)
 
     def __enter__(self):
+        if self.directory is not None and self.runtime_policy_sha is not None:
+            self.policy_monitor = committed_runtime_monitor(self.runtime_policy_sha, ROOT)
+            if self.policy_monitor is None:
+                print(f'::warning::Pinned Runtime monitor unavailable for {self.variant}', flush=True)
+                self.directory = None
         if self.directory is not None:
             try:
                 self.directory.mkdir(parents=True, exist_ok=False)
@@ -3168,12 +3277,13 @@ class BuildObservation:
         if self.directory is None or artifact.get('reason') != 'compiler-artifact':
             return
         self.report['completed_units'] += 1
-        target = artifact.get('target', {})
-        self.report['latest_completed_unit'] = dict(
-            observed_at=datetime.now(timezone.utc).isoformat(),
-            target_name=str(target.get('name', ''))[:256],
-            target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
-            fresh=artifact.get('fresh') is True)
+        if self.runtime_policy_sha is None:
+            target = artifact.get('target', {})
+            self.report['latest_completed_unit'] = dict(
+                observed_at=datetime.now(timezone.utc).isoformat(),
+                target_name=str(target.get('name', ''))[:256],
+                target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
+                fresh=artifact.get('fresh') is True)
         now = time.monotonic()
         if now - self.last_unit_write >= 20:
             self.write()
@@ -3183,11 +3293,15 @@ class BuildObservation:
         self.process = process
         if self.directory is not None:
             try:
-                self.observer = subprocess.Popen([
-                    sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py')),
-                    '--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
-                    '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20'], cwd=ROOT)
-            except OSError as error:
+                if self.runtime_policy_sha is not None:
+                    # Exec the verified policy bytes without an intervening mutable file.
+                    command = [sys.executable, '-I', '-c', self.policy_monitor, '--aggregate-process-tree']
+                else:
+                    command = [sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py'))]
+                command += ['--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
+                            '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20']
+                self.observer = subprocess.Popen(command, cwd=ROOT)
+            except (OSError, ValueError) as error:
                 self.warn(error)
 
     def __exit__(self, kind, value, traceback):
@@ -3298,6 +3412,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     worker_scheduled = False
+    runtime_observed = False
     for variant, args, features in variants:
         if variant == 'viewer-snapshot-tests' and features:
             support_declared_features(args[args.index('-p') + 1], features, [])
@@ -3332,7 +3447,18 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
                 unit_profile.begin(variant, command, env=variant_env)
-            observation = resources.enter_context(BuildObservation(variant, diagnostics_dir, timing_directory))
+            runtime_directory = None
+            runtime_policy = (ordinary_runtime_observation_policy(scope, args, features, env, plan, variant)
+                              if not runtime_observed and diagnostics_dir is None else None)
+            if runtime_policy is not None:
+                runtime_observed = True
+                # Registered before the observer so it is reaped before disposal.
+                runtime_directory = optional_runtime_observation_dir(resources)
+            # Scoped resource reporting does not opt Cargo into timings or metadata.
+            observation = resources.enter_context(BuildObservation(
+                variant, diagnostics_dir or runtime_directory,
+                None if runtime_directory is not None else timing_directory,
+                runtime_policy_sha=runtime_policy if runtime_directory is not None else None))
             process = resources.enter_context(
                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT))
             observation.attach(process)
