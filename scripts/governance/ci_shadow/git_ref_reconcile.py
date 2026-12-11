@@ -249,14 +249,17 @@ def _resolve_oasis7_ci_binary(
     frozen_bundle = repo_root / "third_party" / "oasis7-ci"
     if (frozen_bundle / "RELEASE_MANIFEST.json").is_file():
         eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-reconcile-cache")
-        res = resolve_or_bootstrap_binary(
-            frozen_bundle,
-            cache_root=eff_cache,
-            prebuilt_bin_dir=prebuilt_bin_dir if (prebuilt_bin_dir and prebuilt_bin_dir.is_dir()) else None,
-            max_bootstrap_seconds=30.0,
-            verify_manifest_bin_sha=True,
-        )
-        return _ensure_regular_non_symlink_file(res.binary_path, "oasis7-ci binary")
+        try:
+            res = resolve_or_bootstrap_binary(
+                frozen_bundle,
+                cache_root=eff_cache,
+                prebuilt_bin_dir=prebuilt_bin_dir if (prebuilt_bin_dir and prebuilt_bin_dir.is_dir()) else None,
+                max_bootstrap_seconds=30.0,
+                verify_manifest_bin_sha=True,
+            )
+            return _ensure_regular_non_symlink_file(res.binary_path, "oasis7-ci binary")
+        except Exception:
+            pass
     _, boot_bin, _, _ = bootstrap_real_oasis7_ci(repo_root)
     return _ensure_regular_non_symlink_file(boot_bin, "oasis7-ci binary")
 
