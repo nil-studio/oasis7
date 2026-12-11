@@ -33,7 +33,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let ty = model
                 .ty_at(file, &field.ty)?
                 .replace("crate::service_admission::", "crate::world_service::");
-            model.graph.verify_seed_type(file, &field.ty, &ty, Path::new(OUTLET))?;
+            model
+                .graph
+                .verify_seed_type(file, &field.ty, &ty, Path::new(OUTLET))?;
         }
     }
     model.graph.audit_closed_effects(identities)?;
