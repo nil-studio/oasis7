@@ -1,0 +1,578 @@
+#!/usr/bin/env python3
+"""Phase 3/4 readiness evaluator, GitHub Actions telemetry normalizer, and 5-surface lock history auditor.
+
+Strictly uses Python 3.11+ stdlib only and contains zero hardcoded workspace business crate literals.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Mapping, Sequence
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tomllib
+from typing import Any
+
+if __package__ in (None, ""):
+    _GOV_DIR = Path(__file__).resolve().parents[1]
+    if str(_GOV_DIR) not in sys.path:
+        sys.path.insert(0, str(_GOV_DIR))
+    from ci_baseline.cost_telemetry import (  # type: ignore[import-not-found]
+        COST_POOLS,
+        DEFAULT_MIN_SAMPLES,
+        NON_SUCCESS_OUTCOMES,
+        collect_baseline_report,
+    )
+else:
+    from .cost_telemetry import (
+        COST_POOLS,
+        DEFAULT_MIN_SAMPLES,
+        NON_SUCCESS_OUTCOMES,
+        collect_baseline_report,
+    )
+
+PHASE3_P50_MAX_SECONDS = 480.0
+PHASE3_P90_MAX_SECONDS = 720.0
+PHASE4_P95_MAX_SECONDS = 600.0
+
+ORDINARY_BUSINESS_SLICES = frozenset({"Dark", "Adapter", "Cutover", "Bugfix", "Docs", "Unlabeled"})
+CONTROLLED_GOVERNANCE_SLICES = frozenset({"Chore", "CI-Release"})
+
+_SLICE_SUBJECT_RE = re.compile(
+    r"\[Slice:\s*(Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release)\]",
+    re.IGNORECASE,
+)
+_CANONICAL_SLICE_NAMES = {
+    "dark": "Dark",
+    "adapter": "Adapter",
+    "cutover": "Cutover",
+    "bugfix": "Bugfix",
+    "docs": "Docs",
+    "chore": "Chore",
+    "ci-release": "CI-Release",
+}
+
+_SURFACE_4_FROZEN_ENTRYPOINTS = frozenset(
+    {
+        "scripts/plan-rust-required-scope.py",
+        "scripts/ci-required-scope.json",
+        "scripts/cargo-dev-architecture.py",
+        "scripts/cargo-dev-architecture.json",
+        "scripts/ci-workspace-cache.py",
+        "scripts/ci-test-artifacts.py",
+        "scripts/ci-required-result.py",
+        "scripts/ci-full-result.py",
+        "scripts/ci-tests.sh",
+        "scripts/ci-python-control-contracts.py",
+        "scripts/check-ci-scope-paths.py",
+        "scripts/check-local.py",
+        "scripts/run-ci-authority-python.py",
+        "scripts/governance/ci_baseline/v0_manifest.py",
+    }
+)
+_SURFACE_4_FROZEN_PREFIXES = (
+    "scripts/ci_engine/",
+    "scripts/governance/ci_admission/",
+    "scripts/governance/ci_launcher/",
+)
+_SURFACE_5_BOUNDARY_SELF = frozenset(
+    {
+        "scripts/check-pr-boundaries.sh",
+        "scripts/governance/pr-boundary-limits.sh",
+        ".github/workflows/pr-boundary-gate.yml",
+    }
+)
+_DYNAMIC_POLICY_KEYS = frozenset(
+    {"routing", "feature_flags", "transition_flags", "package_overrides"}
+)
+
+
+def parse_slice_from_subject(subject: str) -> str:
+    """Extract canonical Slice-Type from a commit subject, or 'Unlabeled' when absent."""
+    match = _SLICE_SUBJECT_RE.search(subject or "")
+    if not match:
+        return "Unlabeled"
+    return _CANONICAL_SLICE_NAMES[match.group(1).lower()]
+
+
+def _toml_exact_equal(lhs: Any, rhs: Any) -> bool:
+    if type(lhs) is not type(rhs):
+        return False
+    if isinstance(lhs, dict):
+        return set(lhs.keys()) == set(rhs.keys()) and all(
+            _toml_exact_equal(lhs[k], rhs[k]) for k in lhs
+        )
+    if isinstance(lhs, list):
+        return len(lhs) == len(rhs) and all(_toml_exact_equal(a, b) for a, b in zip(lhs, rhs))
+    return lhs == rhs
+
+
+def is_dynamic_only_policy_toml_change(base_toml_text: str | None, head_toml_text: str | None) -> bool:
+    """Return True iff ci/policy.toml exists in both revisions and only dynamic sections changed."""
+    if not base_toml_text or not head_toml_text:
+        return False
+    try:
+        base_doc = tomllib.loads(base_toml_text)
+        head_doc = tomllib.loads(head_toml_text)
+    except Exception:
+        return False
+    all_keys = set(base_doc.keys()) | set(head_doc.keys())
+    dynamic_changed = False
+    for key in all_keys:
+        if key in _DYNAMIC_POLICY_KEYS:
+            for doc in (base_doc, head_doc):
+                if key not in doc:
+                    continue
+                val = doc[key]
+                if key == "transition_flags":
+                    if not isinstance(val, list) or not all(type(item) is dict for item in val):
+                        return False
+                elif type(val) is not dict:
+                    return False
+                elif key == "package_overrides" and not all(type(v) is dict for v in val.values()):
+                    return False
+            if not _toml_exact_equal(base_doc.get(key), head_doc.get(key)):
+                dynamic_changed = True
+        else:
+            if key not in base_doc or key not in head_doc:
+                return False
+            if not _toml_exact_equal(base_doc[key], head_doc[key]):
+                return False
+    return dynamic_changed
+
+
+def classify_ci_control_plane_surface(
+    path: str,
+    slice_type: str = "",
+    *,
+    dynamic_only_policy_change: bool = False,
+) -> str:
+    """Classify a repo-relative path into one of the 5 CI control-plane lock surfaces (or '' if unlocked)."""
+    norm = path.strip("/")
+    if not norm:
+        return ""
+    if slice_type == "CI-Release":
+        return ""
+    if norm in (".github/workflows/rust.yml", ".github/workflows/rust-full.yml"):
+        return "surface-1:generated-workflows"
+    if (
+        norm in ("third_party/oasis7-ci", "docker/ci-base")
+        or norm.startswith("third_party/oasis7-ci/")
+        or norm.startswith("docker/ci-base/")
+    ):
+        return "surface-2:frozen-ci-bundle"
+    if norm == "ci/policy.toml":
+        return "" if dynamic_only_policy_change else "surface-3:policy-static-lock"
+    if norm == "ci" or norm.startswith("ci/"):
+        return "surface-3:policy-static-lock"
+    if (
+        norm in _SURFACE_4_FROZEN_ENTRYPOINTS
+        or norm in ("scripts/ci_engine", "scripts/governance/ci_admission", "scripts/governance/ci_launcher")
+        or norm.startswith(_SURFACE_4_FROZEN_PREFIXES)
+    ):
+        return "surface-4:frozen-ci-engine-entrypoints"
+    if norm in _SURFACE_5_BOUNDARY_SELF:
+        return "surface-5:boundary-gate-self"
+    if (
+        norm in ("tools/oasis7-ci", ".github/workflows", ".github/actions")
+        or norm.startswith(("tools/oasis7-ci/", ".github/workflows/", ".github/actions/"))
+    ):
+        return "" if slice_type == "Chore" else "surface-4:ci-engineering-assets"
+    return ""
+
+
+def _run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        check=False,
+    )
+
+
+def _git_blob_text(repo_root: Path, rev: str, path: str) -> str | None:
+    proc = _run_git(repo_root, "show", f"{rev}:{path}")
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+def _changed_paths_between(repo_root: Path, base_sha: str, head_sha: str) -> list[str]:
+    proc = _run_git(
+        repo_root,
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        base_sha,
+        head_sha,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.decode("utf-8", errors="replace").strip() or "git diff failed")
+    return [
+        raw.decode("utf-8", errors="surrogateescape")
+        for raw in proc.stdout.split(b"\0")
+        if raw
+    ]
+
+
+def audit_control_plane_lock_history(
+    repo_root: Path | str,
+    count: int = 100,
+) -> dict[str, Any]:
+    """Audit recent first-parent merged commits for 5-surface CI control-plane lock hits and 0 false positives."""
+    if type(count) is not int or count < 1:
+        raise ValueError(f"count must be a positive integer, got {count!r}")
+    root = Path(repo_root)
+    if root.is_symlink():
+        raise ValueError(f"repo_root must not be a symlink: {root}")
+    root = root.resolve()
+
+    log_proc = _run_git(
+        root,
+        "log",
+        "--first-parent",
+        f"-n{count}",
+        "--format=%H%x00%P%x00%s%x1e",
+    )
+    if log_proc.returncode != 0:
+        raise RuntimeError(log_proc.stderr.decode("utf-8", errors="replace").strip() or "git log failed")
+
+    raw_entries = [item for item in log_proc.stdout.split(b"\x1e") if item.strip(b"\n\r")]
+    ordinary_commits = 0
+    chore_commits = 0
+    ci_release_commits = 0
+    surface_hit_counts: dict[str, int] = {}
+    ordinary_false_positives: list[dict[str, Any]] = []
+    chore_advisory_hits: list[dict[str, Any]] = []
+    unlabeled_ci_maintenance_commits: list[dict[str, Any]] = []
+
+    for entry in raw_entries:
+        parts = entry.lstrip(b"\n\r").split(b"\x00", 2)
+        if len(parts) < 2:
+            continue
+        commit_sha = parts[0].decode("ascii", errors="replace").strip()
+        parents = [p for p in parts[1].decode("ascii", errors="replace").split() if p]
+        subject = parts[2].decode("utf-8", errors="replace").strip() if len(parts) > 2 else ""
+        if not parents:
+            continue
+        base_sha = parents[0]
+        slice_type = parse_slice_from_subject(subject)
+        paths = _changed_paths_between(root, base_sha, commit_sha)
+
+        dyn_only = False
+        if "ci/policy.toml" in paths:
+            dyn_only = is_dynamic_only_policy_toml_change(
+                _git_blob_text(root, base_sha, "ci/policy.toml"),
+                _git_blob_text(root, commit_sha, "ci/policy.toml"),
+            )
+
+        hits: list[dict[str, str]] = []
+        for rel_path in paths:
+            surface = classify_ci_control_plane_surface(
+                rel_path,
+                slice_type=slice_type,
+                dynamic_only_policy_change=dyn_only,
+            )
+            if surface:
+                hits.append({"path": rel_path, "surface": surface})
+                surface_hit_counts[surface] = surface_hit_counts.get(surface, 0) + 1
+
+        if slice_type == "CI-Release":
+            ci_release_commits += 1
+        elif slice_type == "Chore":
+            chore_commits += 1
+            if hits:
+                chore_advisory_hits.append(
+                    {
+                        "commit_sha": commit_sha,
+                        "hits": hits,
+                        "slice_type": slice_type,
+                        "subject": subject,
+                    }
+                )
+        else:
+            ordinary_commits += 1
+            if hits:
+                record = {
+                    "commit_sha": commit_sha,
+                    "hits": hits,
+                    "slice_type": slice_type,
+                    "subject": subject,
+                }
+                if slice_type == "Unlabeled":
+                    unlabeled_ci_maintenance_commits.append(record)
+                else:
+                    ordinary_false_positives.append(record)
+
+    return {
+        "schema_version": 1,
+        "audited_commit_count": ordinary_commits + chore_commits + ci_release_commits,
+        "ordinary_business_commits": ordinary_commits,
+        "controlled_chore_commits": chore_commits,
+        "ci_release_commits": ci_release_commits,
+        "explicit_slice_ordinary_false_positive_count": len(ordinary_false_positives),
+        "explicit_slice_ordinary_false_positives": ordinary_false_positives,
+        "unlabeled_control_plane_commit_count": len(unlabeled_ci_maintenance_commits),
+        "unlabeled_control_plane_commits": unlabeled_ci_maintenance_commits,
+        "controlled_chore_advisory_commits": chore_advisory_hits,
+        "surface_hit_counts": dict(sorted(surface_hit_counts.items())),
+        "advisory_zero_false_positives": len(ordinary_false_positives) == 0,
+    }
+
+
+def normalize_github_actions_runs(
+    raw_runs: Sequence[Mapping[str, Any]],
+    *,
+    merged_ordinary_code_prs: int,
+    window_label: str | None = None,
+    min_samples: int = DEFAULT_MIN_SAMPLES,
+) -> dict[str, Any]:
+    """Normalize raw GitHub Actions workflow run records into collect_baseline_report() schema."""
+    if not isinstance(raw_runs, Sequence) or isinstance(raw_runs, (str, bytes)):
+        raise ValueError("raw_runs must be a sequence of workflow run objects")
+
+    latency_runs: list[dict[str, Any]] = []
+    cost_entries: list[dict[str, Any]] = []
+
+    for idx, item in enumerate(raw_runs):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"raw_runs[{idx}] must be a mapping")
+
+        pool = str(item.get("pool") or "ordinary_pr")
+        if pool not in COST_POOLS:
+            raise ValueError(f"raw_runs[{idx}].pool must be one of {COST_POOLS}, got {pool!r}")
+
+        raw_outcome = str(item.get("conclusion") or item.get("outcome") or "").strip()
+        if not raw_outcome:
+            raise ValueError(f"raw_runs[{idx}] missing terminal conclusion/outcome")
+        if raw_outcome != "success" and raw_outcome not in NON_SUCCESS_OUTCOMES:
+            raise ValueError(f"raw_runs[{idx}] has unsupported outcome {raw_outcome!r}")
+
+        attempt = item.get("run_attempt", item.get("attempt", 1))
+        billed = item.get("billed_minutes")
+        if billed is None:
+            raise ValueError(f"raw_runs[{idx}] missing billed_minutes")
+
+        cost_entries.append(
+            {
+                "attempt": attempt,
+                "billed_minutes": billed,
+                "outcome": raw_outcome,
+                "pool": pool,
+            }
+        )
+
+        if item.get("include_in_pr_latency", pool == "ordinary_pr"):
+            runner_label = str(item.get("runner_label") or item.get("runner_class") or "ubuntu-24.04")
+            if runner_label in ("ubuntu-24.04", "standard_ubuntu_24_04"):
+                runner_class = "standard_ubuntu_24_04"
+            else:
+                runner_class = "priority_larger"
+
+            change_class = str(item.get("change_class") or "ordinary_code_pr")
+            raw_cache = item.get("cache_state")
+            if raw_cache in ("warm_hit", "cold_miss"):
+                cache_state = str(raw_cache)
+            elif item.get("cache_hit") is True:
+                cache_state = "warm_hit"
+            elif item.get("cache_hit") is False:
+                cache_state = "cold_miss"
+            else:
+                raise ValueError(f"raw_runs[{idx}] missing cache_state or boolean cache_hit")
+
+            run_record: dict[str, Any] = {
+                "attempt": attempt,
+                "cache_state": cache_state,
+                "change_class": change_class,
+                "outcome": raw_outcome,
+                "run_started_at": item.get("run_started_at"),
+                "runner_class": runner_class,
+                "workflow_created_at": item.get("created_at", item.get("workflow_created_at")),
+            }
+            gate_completed = item.get("required_gate_completed_at")
+            if gate_completed is not None:
+                run_record["required_gate_completed_at"] = gate_completed
+            elif raw_outcome != "success" and item.get("updated_at", item.get("completed_at")) is not None:
+                run_record["completed_at"] = item.get("completed_at", item.get("updated_at"))
+
+            latency_runs.append(run_record)
+
+    return collect_baseline_report(
+        {
+            "cost_entries": cost_entries,
+            "merged_ordinary_code_prs": merged_ordinary_code_prs,
+            "min_samples": min_samples,
+            "runs": latency_runs,
+            "window_label": window_label,
+        }
+    )
+
+
+def evaluate_phase_exit_gates(
+    telemetry_report: Mapping[str, Any],
+    *,
+    baseline_report: Mapping[str, Any] | None = None,
+    advisory_audit: Mapping[str, Any] | None = None,
+    extra_governance_prereq_prs: int = 0,
+) -> dict[str, Any]:
+    """Evaluate Phase 3 (P50<=8m, P90<=12m) and Phase 4 (N>=30, P95<=10m, R6 cost & 0 false blocks) gates."""
+    if type(extra_governance_prereq_prs) is not int or extra_governance_prereq_prs < 0:
+        raise ValueError("extra_governance_prereq_prs must be a non-negative integer")
+
+    latency = telemetry_report.get("latency")
+    cost = telemetry_report.get("whole_repo_cost")
+    if not isinstance(latency, Mapping) or not isinstance(cost, Mapping):
+        raise ValueError("telemetry_report must be a valid collect_baseline_report() output")
+
+    headline = latency.get("headline_ordinary_success")
+    if not isinstance(headline, Mapping):
+        raise ValueError("telemetry_report.latency missing headline_ordinary_success")
+
+    sample_count = int(headline.get("sample_count") or 0)
+    warm_samples = int(headline.get("warm_hit_samples") or 0)
+    cold_samples = int(headline.get("cold_miss_samples") or 0)
+    p50_s = headline.get("p50_seconds")
+    p90_s = headline.get("p90_seconds")
+    p95_s = headline.get("p95_seconds")
+    qualified = latency.get("qualification_status") == "qualified"
+    includes_warm_and_cold = warm_samples >= 1 and cold_samples >= 1
+
+    phase3_reasons: list[str] = []
+    if sample_count < 1 or p50_s is None or p90_s is None:
+        phase3_reasons.append("missing_ordinary_success_samples")
+    else:
+        if float(p50_s) > PHASE3_P50_MAX_SECONDS:
+            phase3_reasons.append(f"p50_exceeds_480s ({p50_s}s)")
+        if float(p90_s) > PHASE3_P90_MAX_SECONDS:
+            phase3_reasons.append(f"p90_exceeds_720s ({p90_s}s)")
+    if not includes_warm_and_cold:
+        phase3_reasons.append("must_include_both_warm_hit_and_cold_miss_samples")
+
+    phase4_reasons: list[str] = []
+    if not qualified:
+        phase4_reasons.append(f"insufficient_samples ({sample_count} < {latency.get('min_samples', 30)})")
+    if not includes_warm_and_cold:
+        phase4_reasons.append("must_include_both_warm_hit_and_cold_miss_samples")
+    if p95_s is None or float(p95_s) > PHASE4_P95_MAX_SECONDS:
+        phase4_reasons.append(f"p95_exceeds_600s ({p95_s}s)")
+    if extra_governance_prereq_prs != 0:
+        phase4_reasons.append(f"nonzero_extra_governance_prereq_prs ({extra_governance_prereq_prs})")
+
+    advisory_ok = True
+    if advisory_audit is None:
+        advisory_ok = False
+        phase4_reasons.append("missing_advisory_control_plane_audit")
+    elif advisory_audit.get("advisory_zero_false_positives") is not True:
+        advisory_ok = False
+        phase4_reasons.append("advisory_false_positive_detected")
+
+    cost_net_reduced: bool | None = None
+    if baseline_report is None:
+        phase4_reasons.append("missing_phase1_cost_baseline_comparison")
+    else:
+        base_cost = baseline_report.get("whole_repo_cost")
+        if not isinstance(base_cost, Mapping):
+            raise ValueError("baseline_report missing whole_repo_cost")
+        cand_total = float(cost.get("window_total_minutes") or 0.0)
+        base_total = float(base_cost.get("window_total_minutes") or 0.0)
+        cand_amort = cost.get("amortized_minutes_per_merged_ordinary_code_pr")
+        base_amort = base_cost.get("amortized_minutes_per_merged_ordinary_code_pr")
+        total_reduced = cand_total < base_total
+        amort_reduced = (
+            cand_amort is not None
+            and base_amort is not None
+            and float(cand_amort) < float(base_amort)
+        )
+        cost_net_reduced = bool(total_reduced and amort_reduced)
+        if not cost_net_reduced:
+            phase4_reasons.append(
+                f"cost_not_net_reduced (total {cand_total} vs {base_total}, "
+                f"amortized {cand_amort} vs {base_amort})"
+            )
+
+    return {
+        "schema_version": 1,
+        "sample_count": sample_count,
+        "warm_hit_samples": warm_samples,
+        "cold_miss_samples": cold_samples,
+        "includes_warm_and_cold": includes_warm_and_cold,
+        "qualification_status": latency.get("qualification_status"),
+        "p50_seconds": p50_s,
+        "p90_seconds": p90_s,
+        "p95_seconds": p95_s,
+        "advisory_zero_false_positives": advisory_ok,
+        "extra_governance_prereq_prs": extra_governance_prereq_prs,
+        "cost_net_reduced_vs_baseline": cost_net_reduced,
+        "phase3_exit_passed": len(phase3_reasons) == 0,
+        "phase3_blocking_reasons": phase3_reasons,
+        "phase4_exit_passed": len(phase4_reasons) == 0,
+        "phase4_blocking_reasons": phase4_reasons,
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_adv = sub.add_parser(
+        "audit-advisory-history",
+        help="Audit recent first-parent merged PR commits for 5-surface lock hits and 0 false positives.",
+    )
+    p_adv.add_argument("--repo-root", type=Path, default=Path.cwd())
+    p_adv.add_argument("--count", type=int, default=100)
+    p_adv.add_argument("--output", type=Path, default=None)
+
+    p_eval = sub.add_parser(
+        "evaluate-readiness",
+        help="Evaluate Phase 3 and Phase 4 exit gates from telemetry, baseline, and advisory reports.",
+    )
+    p_eval.add_argument("--telemetry", type=Path, required=True)
+    p_eval.add_argument("--baseline", type=Path, default=None)
+    p_eval.add_argument("--advisory-audit", type=Path, default=None)
+    p_eval.add_argument("--extra-governance-prereq-prs", type=int, default=0)
+    p_eval.add_argument("--output", type=Path, default=None)
+
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.command == "audit-advisory-history":
+        report = audit_control_plane_lock_history(args.repo_root, count=args.count)
+        encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"
+        if args.output is not None:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(encoded, encoding="utf-8")
+        else:
+            sys.stdout.write(encoded)
+        return 0 if report["advisory_zero_false_positives"] else 1
+
+    if args.command == "evaluate-readiness":
+        tel_doc = json.loads(args.telemetry.read_text(encoding="utf-8"))
+        base_doc = json.loads(args.baseline.read_text(encoding="utf-8")) if args.baseline else None
+        adv_doc = (
+            json.loads(args.advisory_audit.read_text(encoding="utf-8"))
+            if args.advisory_audit
+            else None
+        )
+        result = evaluate_phase_exit_gates(
+            tel_doc,
+            baseline_report=base_doc,
+            advisory_audit=adv_doc,
+            extra_governance_prereq_prs=args.extra_governance_prereq_prs,
+        )
+        encoded = json.dumps(result, sort_keys=True, indent=2) + "\n"
+        if args.output is not None:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(encoded, encoding="utf-8")
+        else:
+            sys.stdout.write(encoded)
+        return 0 if result["phase4_exit_passed"] else 1
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
