@@ -220,14 +220,15 @@ fn merge_pending_consensus_actions(
 
     // Admit the temporary index before allocating. The original retained
     // engine map and its child owners remain a separate migration.
-    let index_fee = oasis7_proto::memory_budget::requested_btree_bytes::<u64, &NodeConsensusAction>(
-        incoming.len(),
-    )
-    .and_then(|bytes| {
-        memory
-            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
-            .ok()
-    });
+    let index_fee =
+        oasis7_proto::memory_budget::requested_btree_bytes::<u64, &NodeConsensusAction>(
+            incoming.len(),
+        )
+        .and_then(|bytes| {
+            memory
+                .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+                .ok()
+        });
     let Some(index_fee) = index_fee else {
         if release_on_error {
             release_action_payload_bytes(queue_bytes, incoming_bytes);
