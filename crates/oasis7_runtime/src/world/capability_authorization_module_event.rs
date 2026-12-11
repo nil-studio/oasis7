@@ -149,6 +149,7 @@ impl Domain {
                 WorldEventBody::Domain(
                     crate::DomainEvent::AgentRegistered { .. }
                         | crate::DomainEvent::AgentMoved { .. }
+                        | crate::DomainEvent::Observation { .. }
                         | crate::DomainEvent::BodyAttributesUpdated { .. }
                         | crate::DomainEvent::BodyAttributesRejected { .. }
                         | crate::DomainEvent::BodyInterfaceExpanded { .. }

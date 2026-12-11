@@ -138,6 +138,36 @@ fn data_http_signed_ticket_upload_stored_and_existing_share_actual_storage() {
     assert_eq!(output, data);
     assert_eq!(f.budget.used(), baseline);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_stored_ack_uses_the_original_phase_through_the_socket_write() {
+    use crate::orthogonal_blob_data_http::stored_ack_probe::{ProbeFixture, SignedUpload, check};
+
+    let data = b"funded storage acknowledgement over native TCP";
+    for close_before_reply in [false, true] {
+        let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+        let (request, raw, cert) = self::request(&f, data, 1);
+        check(
+            ProbeFixture {
+                provider: &f.provider,
+                current: &f.current,
+                budget: &f.budget,
+                store: &f.store,
+            },
+            SignedUpload {
+                request,
+                raw: &raw,
+                presign_wire: &presign(&raw, &cert),
+                data,
+                certificate: &cert,
+            },
+            |ticket| upload(&raw, &cert, ticket, data),
+            close_before_reply,
+        );
+    }
+}
+
 #[test]
 fn data_http_nonce_history_expiry_does_not_extend_original_ticket_or_replay_collected_ack() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);

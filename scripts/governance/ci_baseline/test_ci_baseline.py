@@ -684,5 +684,242 @@ class CostTelemetryTests(unittest.TestCase):
             )
 
 
+
+class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
+    def test_five_surface_classification_and_dynamic_policy_exemption(self) -> None:
+        from ci_baseline import (
+            classify_ci_control_plane_surface,
+            is_dynamic_only_policy_toml_change,
+            parse_slice_from_subject,
+        )
+
+        self.assertEqual(parse_slice_from_subject("[Slice: Dark] feat: add logic"), "Dark")
+        self.assertEqual(parse_slice_from_subject("[slice: ci-release] release 0.1.1"), "CI-Release")
+        self.assertEqual(parse_slice_from_subject("ordinary unlabeled commit"), "Unlabeled")
+
+        self.assertEqual(
+            classify_ci_control_plane_surface(".github/workflows/rust.yml", "Dark"),
+            "surface-1:generated-workflows",
+        )
+        self.assertEqual(
+            classify_ci_control_plane_surface(".github/workflows/rust.yml", "CI-Release"),
+            "",
+        )
+        self.assertEqual(
+            classify_ci_control_plane_surface("third_party/oasis7-ci/Cargo.toml", "Chore"),
+            "surface-2:frozen-ci-bundle",
+        )
+        self.assertEqual(
+            classify_ci_control_plane_surface("tools/oasis7-ci/src/lib.rs", "Chore"),
+            "",
+        )
+        self.assertEqual(
+            classify_ci_control_plane_surface("tools/oasis7-ci/src/lib.rs", "Dark"),
+            "surface-4:ci-engineering-assets",
+        )
+        self.assertEqual(
+            classify_ci_control_plane_surface("scripts/check-pr-boundaries.sh", "Chore"),
+            "surface-5:boundary-gate-self",
+        )
+
+        base_pol = 'ci_version = "0.1.1"\n[routing]\nmax_shard_slots = 4\n[package_overrides.alpha]\ncost_weight = 1\n'
+        dyn_pol = 'ci_version = "0.1.1"\n[routing]\nmax_shard_slots = 8\n[package_overrides.alpha]\ncost_weight = 3\n'
+        stat_pol = 'ci_version = "0.1.2"\n[routing]\nmax_shard_slots = 4\n[package_overrides.alpha]\ncost_weight = 1\n'
+        ff_base = 'ci_version = "0.1.1"\n[feature_flags]\nshadow_reconcile = false\n[[transition_flags]]\nflag = "f1"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 1\n'
+        ff_mut = 'ci_version = "0.1.1"\n[feature_flags]\nshadow_reconcile = true\n[[transition_flags]]\nflag = "f1"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 1\n'
+        tf_mut = 'ci_version = "0.1.1"\n[feature_flags]\nshadow_reconcile = false\n[[transition_flags]]\nflag = "f2"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 2\n'
+        self.assertTrue(is_dynamic_only_policy_toml_change(base_pol, dyn_pol))
+        self.assertFalse(is_dynamic_only_policy_toml_change(base_pol, stat_pol))
+        # Parity with scripts/check-pr-boundaries.sh: feature_flags and transition_flags are NOT dynamic-exempt.
+        self.assertFalse(is_dynamic_only_policy_toml_change(ff_base, ff_mut))
+        self.assertFalse(is_dynamic_only_policy_toml_change(ff_base, tf_mut))
+        self.assertEqual(
+            classify_ci_control_plane_surface("ci/policy.toml", "Dark", dynamic_only_policy_change=True),
+            "",
+        )
+        self.assertEqual(
+            classify_ci_control_plane_surface("ci/policy.toml", "Dark", dynamic_only_policy_change=False),
+            "surface-3:policy-static-lock",
+        )
+
+    def test_advisory_history_audit_synthetic_and_live_surfaces(self) -> None:
+        from ci_baseline import audit_control_plane_lock_history
+
+        with tempfile.TemporaryDirectory(prefix="ci-phase4-adv-hist-") as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@e.invalid"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+
+            (repo / "ci").mkdir(parents=True)
+            (repo / "ci" / "policy.toml").write_text(
+                'ci_version = "0.1.1"\n[routing]\nmax_shard_slots = 4\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "seed"], check=True)
+
+            # 1) [Slice: Dark] business crate + dynamic-only policy edit -> 0 hits
+            (repo / "crates" / "sample_pkg").mkdir(parents=True)
+            (repo / "crates" / "sample_pkg" / "lib.rs").write_text("pub fn x() {}\n", encoding="utf-8")
+            (repo / "ci" / "policy.toml").write_text(
+                'ci_version = "0.1.1"\n[routing]\nmax_shard_slots = 8\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "[Slice: Dark] update routing (#1)"], check=True)
+
+            # 2) [Slice: Chore] tools/oasis7-ci edit -> allowed without false positive
+            (repo / "tools" / "oasis7-ci").mkdir(parents=True)
+            (repo / "tools" / "oasis7-ci" / "lib.rs").write_text("pub fn y() {}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "[Slice: Chore] engine dark (#2)"], check=True)
+
+            # 3) [Slice: CI-Release] workflow + bundle release -> allowed
+            (repo / ".github" / "workflows").mkdir(parents=True)
+            (repo / ".github" / "workflows" / "rust.yml").write_text("name: Rust\n", encoding="utf-8")
+            (repo / "third_party" / "oasis7-ci").mkdir(parents=True)
+            (repo / "third_party" / "oasis7-ci" / "RELEASE_MANIFEST.json").write_text("{}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "[Slice: CI-Release] release (#3)"], check=True)
+
+            clean_audit = audit_control_plane_lock_history(repo, count=10)
+            self.assertEqual(clean_audit["audited_commit_count"], 3)
+            self.assertEqual(clean_audit["explicit_slice_ordinary_false_positive_count"], 0)
+            self.assertTrue(clean_audit["advisory_zero_false_positives"])
+
+            # 4) Negative: [Slice: Bugfix] modifying surface-4 frozen entrypoint is flagged
+            (repo / "scripts").mkdir(parents=True)
+            (repo / "scripts" / "ci-required-scope.json").write_text("{}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "[Slice: Bugfix] touch scope (#4)"], check=True)
+
+            flagged_audit = audit_control_plane_lock_history(repo, count=10)
+            self.assertFalse(flagged_audit["advisory_zero_false_positives"])
+            self.assertEqual(flagged_audit["explicit_slice_ordinary_false_positive_count"], 1)
+
+        # Live repository check: zero explicit ordinary slices touch surfaces 1, 2, 3, or 5.
+        repo_root = Path(__file__).resolve().parents[3]
+        live_audit = audit_control_plane_lock_history(repo_root, count=50)
+        self.assertEqual(live_audit["audited_commit_count"], 50)
+        non_s4_hits = [
+            rec
+            for rec in live_audit["explicit_slice_ordinary_false_positives"]
+            if any(not h["surface"].startswith("surface-4:") for h in rec["hits"])
+        ]
+        self.assertEqual(non_s4_hits, [])
+
+    def test_github_actions_normalizer_and_phase3_phase4_exit_gates(self) -> None:
+        from ci_baseline import evaluate_phase_exit_gates, normalize_github_actions_runs
+        from ci_baseline.phase4_readiness import main as p4_main
+
+        raw_runs = []
+        for i in range(32):
+            is_cold = i % 8 == 0
+            dur = 510 if is_cold else 320
+            raw_runs.append(
+                {
+                    "pool": "ordinary_pr",
+                    "conclusion": "success",
+                    "run_attempt": 1,
+                    "billed_minutes": 11.0 if is_cold else 7.0,
+                    "runner_label": "ubuntu-24.04",
+                    "change_class": "ordinary_code_pr",
+                    "cache_hit": not is_cold,
+                    "created_at": 1_760_000_000 + i * 600,
+                    "run_started_at": 1_760_000_000 + i * 600 + 15,
+                    "required_gate_completed_at": 1_760_000_000 + i * 600 + 15 + dur,
+                }
+            )
+        raw_runs.append(
+            {
+                "pool": "periodic_and_candidate_full",
+                "conclusion": "success",
+                "run_attempt": 1,
+                "billed_minutes": 35.0,
+            }
+        )
+        cand_report = normalize_github_actions_runs(
+            raw_runs,
+            merged_ordinary_code_prs=25,
+            window_label="phase4-window",
+        )
+        base_report = normalize_github_actions_runs(
+            [
+                {**r, "billed_minutes": float(r["billed_minutes"]) * 1.5}
+                for r in raw_runs
+            ],
+            merged_ordinary_code_prs=25,
+            window_label="phase1-baseline",
+        )
+        adv_ok = {"advisory_zero_false_positives": True}
+
+        gate = evaluate_phase_exit_gates(
+            cand_report,
+            baseline_report=base_report,
+            advisory_audit=adv_ok,
+            extra_governance_prereq_prs=0,
+        )
+        self.assertTrue(gate["phase3_exit_passed"], gate["phase3_blocking_reasons"])
+        self.assertTrue(gate["phase4_exit_passed"], gate["phase4_blocking_reasons"])
+        self.assertTrue(gate["cost_net_reduced_vs_baseline"])
+
+        # Negative check (Section 9.2 30-sample floor): <30 samples (even with min_samples=2 override) blocks BOTH Phase 3 & Phase 4
+        tiny_report = normalize_github_actions_runs(
+            raw_runs[:2],
+            merged_ordinary_code_prs=2,
+            window_label="tiny-window",
+            min_samples=2,
+        )
+        self.assertEqual(tiny_report["latency"]["qualification_status"], "qualified")
+        tiny_gate = evaluate_phase_exit_gates(
+            tiny_report,
+            baseline_report=base_report,
+            advisory_audit=adv_ok,
+        )
+        self.assertFalse(tiny_gate["phase3_exit_passed"])
+        self.assertFalse(tiny_gate["phase4_exit_passed"])
+        self.assertTrue(any("insufficient_samples" in r for r in tiny_gate["phase3_blocking_reasons"]))
+        self.assertTrue(any("insufficient_samples" in r for r in tiny_gate["phase4_blocking_reasons"]))
+
+        # Negative checks: advisory false positive or cost regression blocks Phase 4
+        bad_adv = evaluate_phase_exit_gates(
+            cand_report,
+            baseline_report=base_report,
+            advisory_audit={"advisory_zero_false_positives": False},
+        )
+        self.assertFalse(bad_adv["phase4_exit_passed"])
+        self.assertIn("advisory_false_positive_detected", bad_adv["phase4_blocking_reasons"])
+
+        bad_cost = evaluate_phase_exit_gates(
+            base_report,
+            baseline_report=cand_report,
+            advisory_audit=adv_ok,
+        )
+        self.assertFalse(bad_cost["phase4_exit_passed"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t_p = Path(tmp)
+            (t_p / "cand.json").write_text(json.dumps(cand_report), encoding="utf-8")
+            (t_p / "base.json").write_text(json.dumps(base_report), encoding="utf-8")
+            (t_p / "adv.json").write_text(json.dumps(adv_ok), encoding="utf-8")
+            out_p = t_p / "gate.json"
+            rc = p4_main(
+                [
+                    "evaluate-readiness",
+                    "--telemetry",
+                    str(t_p / "cand.json"),
+                    "--baseline",
+                    str(t_p / "base.json"),
+                    "--advisory-audit",
+                    str(t_p / "adv.json"),
+                    "--output",
+                    str(out_p),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertTrue(json.loads(out_p.read_text(encoding="utf-8"))["phase4_exit_passed"])
+
+
 if __name__ == "__main__":
     unittest.main()

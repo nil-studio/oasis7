@@ -242,6 +242,227 @@ mod tests {
     use std::{path::Path, sync::atomic::AtomicBool};
 
     #[test]
+    fn paid_alliance_rows_replay_native_fifo_and_reopen_same_key() {
+        use crate::world::alliance_war_publication::PreparedAllianceWarEvent;
+        use oasis7_world_state::state::WorldStateProjection;
+
+        const MAXIMUM: usize = 1 << 20;
+        let mut source = World::new();
+        for id in ["a", "b", "c", "d", "e", "f"] {
+            source.state.agents.insert(
+                id.into(),
+                AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0),
+            );
+        }
+        for (key, members) in [("red", ["b", "a"]), ("other", ["e", "f"])] {
+            source.state.alliances.insert(
+                key.into(),
+                AllianceState {
+                    alliance_id: format!("retained-{key}"),
+                    formed_by_agent_id: members[1].into(),
+                    members: members.into_iter().map(str::to_owned).collect(),
+                    charter: "previous".into(),
+                    formed_at: 0,
+                },
+            );
+        }
+        let reopen = Action::FormAlliance {
+            proposer_agent_id: "a".into(),
+            alliance_id: "red".into(),
+            members: vec!["d".into()],
+            charter: "reopened".into(),
+        };
+        let mut hot = source.clone();
+        for action in [
+            Action::JoinAlliance {
+                operator_agent_id: "a".into(),
+                alliance_id: " red ".into(),
+                member_agent_id: "c".into(),
+            },
+            Action::LeaveAlliance {
+                operator_agent_id: "a".into(),
+                alliance_id: "red".into(),
+                member_agent_id: "b".into(),
+            },
+            Action::DissolveAlliance {
+                operator_agent_id: "c".into(),
+                alliance_id: "red".into(),
+                reason: "done".into(),
+            },
+            reopen.clone(),
+        ] {
+            hot.submit_action(action);
+        }
+        hot.step().unwrap();
+        let originals: Vec<_> = hot
+            .journal
+            .events
+            .iter()
+            .filter_map(|entry| match &entry.body {
+                WorldEventBody::Domain(
+                    event @ (DomainEvent::AllianceJoined { .. }
+                    | DomainEvent::AllianceLeft { .. }
+                    | DomainEvent::AllianceDissolved { .. }
+                    | DomainEvent::AllianceFormed { .. }),
+                ) => Some(event),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(originals.len(), 4);
+        assert!(
+            matches!(originals[0], DomainEvent::AllianceJoined { alliance_id, .. } if alliance_id == "red")
+        );
+        assert!(matches!(originals[1], DomainEvent::AllianceLeft { .. }));
+        assert!(
+            matches!(originals[2], DomainEvent::AllianceDissolved { former_members, .. } if former_members == &["a", "c"])
+        );
+        assert!(
+            matches!(originals[3], DomainEvent::AllianceFormed { members, charter, .. } if members == &["a", "d"] && charter == "reopened")
+        );
+
+        let treasury = source.state.resources.clone();
+        source.submit_action(reopen);
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                let base = &frame.base.state;
+                let mut replay = base.clone();
+                for (index, event) in originals.iter().copied().enumerate() {
+                    let delta =
+                        PreparedAllianceWarEvent::prepare(&replay, event, frame.clock.time())
+                            .unwrap();
+                    delta.install_infallible(&mut replay);
+                    if index == 3 {
+                        // Consume the edited view with the real private Form path.
+                        let front = frame
+                            .next_governance_front(MAXIMUM, MAXIMUM)
+                            .unwrap()
+                            .unwrap();
+                        let paid = frame
+                            .prepare_form_alliance(&front.original, MAXIMUM)
+                            .unwrap()
+                            .unwrap();
+                        assert_eq!(paid.value(), event);
+                        drop(paid);
+                        let cancelled = AtomicBool::new(false);
+                        let mut worker = RawCommandWorker {
+                            executable: WorkerExecutableV1::FixturePath(Path::new(
+                                "no-alliance-rule-module",
+                            )),
+                            limits: WorkerLimitsV1 {
+                                address_space_bytes: MAXIMUM as u64,
+                                max_request_bytes: MAXIMUM as u64,
+                                max_output_bytes: MAXIMUM as u64,
+                                wall_time_ms: 1000,
+                            },
+                            cancelled: &cancelled,
+                            maximum_owned: MAXIMUM,
+                        };
+                        let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+                        let settled = frame
+                            .run_and_settle_front_rule(
+                                &front,
+                                TickRulePrefix {
+                                    treasury: &treasury,
+                                    read_reducer_state: &no_reducer,
+                                },
+                                &mut worker,
+                                &[],
+                                MAXIMUM,
+                            )
+                            .unwrap_or_else(|_| panic!("same-key Form Rule admission"));
+                        let mut pending = Some(settled);
+                        assert!(
+                            frame
+                                .dispatch_settled_action(&front, &mut pending, MAXIMUM)
+                                .unwrap()
+                                .is_some()
+                        );
+                        assert!(pending.is_none());
+                    } else {
+                        let rows = &mut frame.alliances;
+                        let prepared = frame
+                            .control
+                            .with_io(|tx, _, _, ctx| {
+                                tx.contribute(|_| {
+                                    ctx.contribute(|ctx| {
+                                        rows.prepare_membership(event, MAXIMUM, ctx)
+                                    })
+                                })
+                            })
+                            .unwrap();
+                        prepared.apply();
+                    }
+
+                    let mut expected = base.clone();
+                    expected.alliances = replay.alliances.clone();
+                    frame
+                        .contribute(|ctx| {
+                            for key in ["red", "other"] {
+                                assert_eq!(
+                                    frame.alliances.get(key, ctx)?,
+                                    expected.alliances.get(key)
+                                );
+                            }
+                            for actor in ["a", "b", "c", "d", "e", "f"] {
+                                let membership =
+                                    expected.alliances.iter().find_map(|(key, row)| {
+                                        row.members
+                                            .iter()
+                                            .any(|member| member == actor)
+                                            .then_some(key.as_str())
+                                    });
+                                assert_eq!(
+                                    frame.alliances.current_alliance(actor, ctx)?,
+                                    membership
+                                );
+                            }
+                            let rows = frame.alliances.project(base, MAXIMUM, ctx)?.unwrap();
+                            let projected = WorldStateProjection::borrowed(base)
+                                .with_tick_alliances(rows.fields());
+                            assert_eq!(
+                                serde_cbor::to_vec(&projected).unwrap(),
+                                serde_cbor::to_vec(&expected).unwrap()
+                            );
+                            Ok(())
+                        })
+                        .unwrap();
+                    if index == 2 {
+                        assert!(!replay.alliances.contains_key("red"));
+                    }
+                }
+                assert_eq!(replay.alliances, hot.state.alliances);
+                // Zero allowance must not allocate or replace the last accepted row.
+                let before = memory.used();
+                assert!(
+                    frame
+                        .control
+                        .with_io(|tx, _, _, ctx| {
+                            tx.contribute(|_| {
+                                ctx.contribute(|ctx| {
+                                    frame.alliances.prepare_membership(originals[0], 0, ctx)
+                                })
+                            })
+                        })
+                        .is_err()
+                );
+                assert_eq!(memory.used(), before);
+                // Inspect the private row without reusing the poisoned execution context.
+                use crate::world::paged_actions::tests::{quota, work};
+                let mut io = quota();
+                let mut inspection =
+                    ControlPageContext::new(memory, &mut io, work(), 1_000_000, || false).unwrap();
+                assert_eq!(
+                    frame.alliances.get("red", &mut inspection).unwrap(),
+                    replay.alliances.get("red")
+                );
+                assert_eq!(base.alliances["red"].members, ["b", "a"]);
+            },
+        );
+    }
+
+    #[test]
     fn founding_uses_sorted_original_members_and_native_first_refusal() {
         const MAXIMUM: usize = 1 << 20;
         let mut source = World::new();

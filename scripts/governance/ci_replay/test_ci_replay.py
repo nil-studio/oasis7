@@ -461,6 +461,45 @@ class RollingAndCompareRunnerTests(unittest.TestCase):
             self.assertTrue(sample["base_sha"])
             self.assertTrue(sample["head_sha"])
 
+        rolling_100 = extract_rolling_corpus(REPO_ROOT, count=100, first_parent_all=True)
+        self.assertEqual(rolling_100["history_mode"], "first_parent_all")
+        self.assertEqual(rolling_100["extracted_count"], 100)
+        self.assertEqual(rolling_100["incomplete_coverage_count"], 0)
+        with self.assertRaisesRegex(ValueError, "mutually exclusive"):
+            extract_rolling_corpus(REPO_ROOT, count=5, merges_only=True, first_parent_all=True)
+
+    def test_first_parent_all_captures_squash_commits_ahead_of_older_merges(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ci-replay-mixed-") as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@e.invalid"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+            (repo / "base.txt").write_text("0\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "base.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "root"], check=True)
+
+            subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "legacy-merge"], check=True)
+            (repo / "legacy.txt").write_text("legacy\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "legacy.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "legacy branch"], check=True)
+            subprocess.run(["git", "-C", str(repo), "checkout", "-q", "main"], check=True)
+            subprocess.run(["git", "-C", str(repo), "merge", "--no-ff", "-qm", "old merge #10", "legacy-merge"], check=True)
+
+            (repo / "sq1.txt").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "sq1.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "squash pr (#11)"], check=True)
+            (repo / "sq2.txt").write_text("2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "sq2.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "squash pr (#12)"], check=True)
+
+            fp_all = extract_rolling_corpus(repo, count=2, first_parent_all=True)
+            self.assertEqual(fp_all["history_mode"], "first_parent_all")
+            self.assertEqual(fp_all["extracted_count"], 2)
+            self.assertEqual(
+                [s["commit_subject"] for s in fp_all["samples"]],
+                ["squash pr (#12)", "squash pr (#11)"],
+            )
+
     def test_extract_rolling_marks_unresolvable_commits_incomplete_coverage(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ci-replay-rolling-") as tmp:
             repo = Path(tmp)

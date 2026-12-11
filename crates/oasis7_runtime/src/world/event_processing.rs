@@ -41,7 +41,7 @@ pub(super) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
 pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
 pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
 const WAR_MAX_INTENSITY: u32 = 10;
-const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
+pub(super) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
 pub(super) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
 const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
 const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
@@ -49,6 +49,21 @@ const WAR_DECLARE_BASE_DATA_COST: i64 = 8;
 const WAR_DECLARE_DATA_COST_PER_INTENSITY: i64 = 3;
 const CRISIS_BASE_IMPACT_PER_SEVERITY: i64 = 10;
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
+
+pub(super) fn canonical_alliance_id(id: &str) -> &str {
+    id.trim()
+}
+
+#[cfg(test)]
+#[test]
+fn canonical_alliance_id_preserves_key_and_empty_semantics() {
+    assert_eq!(
+        canonical_alliance_id("  sample-alliance  "),
+        "sample-alliance"
+    );
+    assert_eq!(canonical_alliance_id("sample-alliance"), "sample-alliance");
+    assert_eq!(canonical_alliance_id(" "), "");
+}
 
 mod action_to_event_core;
 pub(super) use action_to_event_core::{RegistrationPlan, registration_plan};
@@ -90,7 +105,7 @@ impl World {
             .map(|(alliance_id, _)| alliance_id.as_str())
     }
 
-    fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
+    pub(super) fn alliance_has_active_war(&self, alliance_id: &str) -> bool {
         self.state.wars.values().any(|war| {
             war.active
                 && (war.aggressor_alliance_id == alliance_id
@@ -198,8 +213,12 @@ impl World {
             defender_alliance_id,
             ..
         } = &envelope.action
-            && (self.state.organization_risk_frozen(aggressor_alliance_id)
-                || self.state.organization_risk_frozen(defender_alliance_id))
+            && (self
+                .state
+                .organization_risk_frozen(canonical_alliance_id(aggressor_alliance_id))
+                || self
+                    .state
+                    .organization_risk_frozen(canonical_alliance_id(defender_alliance_id)))
         {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,
@@ -211,7 +230,7 @@ impl World {
         let organization = match &envelope.action {
             Action::DissolveAlliance { alliance_id, .. }
             | Action::JoinAlliance { alliance_id, .. }
-            | Action::LeaveAlliance { alliance_id, .. } => Some(alliance_id),
+            | Action::LeaveAlliance { alliance_id, .. } => Some(canonical_alliance_id(alliance_id)),
             _ => None,
         };
         if organization.is_some_and(|id| {
@@ -220,14 +239,14 @@ impl World {
                     && r.organization_continuity.registrations.contains_key(id))
                     || self.state.organization_risk_frozen(id)
                     || r.organization_cases.values().any(|c| {
-                        &c.organization_id == id
+                        c.organization_id == id
                             && c.phase
                                 != crate::world_rules::OrganizationProtectionPhaseV1::Resolved
                     })
                     || matches!(&envelope.action, Action::DissolveAlliance { .. })
                         && r.organization_estate
                             .values()
-                            .any(|d| &d.organization_id == id && !d.disposed)
+                            .any(|d| d.organization_id == id && !d.disposed)
             })
         }) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
