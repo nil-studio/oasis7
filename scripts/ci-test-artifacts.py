@@ -2593,10 +2593,20 @@ def is_featureless_ordinary_libtest(args, features, variant, packages):
 
 
 def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
-    if (scope != 'ordinary' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
-            or env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'true'
-            or not env.get('ORDINARY_BUILD_IMAGE')
-            or env.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') != '1'):
+    job = env.get('GITHUB_JOB')
+    standard_candidate = (
+        job == 'oasis7-test-build-candidate'
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') == 'true'
+        and env.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1'
+    )
+    standard_trusted = (
+        job == 'oasis7-test-build-trusted'
+        and env.get('GITHUB_REF') == 'refs/heads/main'
+        and env.get('ImageOS') == 'ubuntu24'
+        and env.get('ORDINARY_ARTIFACT_CHECKOUT') == str(ORDINARY_HOST_CHECKOUT)
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'false'
+    )
+    if scope != 'ordinary' or not env.get('ORDINARY_BUILD_IMAGE') or not (standard_candidate or standard_trusted):
         return False
     if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
         return False
@@ -2624,7 +2634,8 @@ _RUNTIME_OBSERVER_SCOPE_FILE = 'scripts/ci-required-scope.json'
 def ordinary_runtime_observation_policy(scope, args, features, env, plan, variant):
     """Opt in on the exact already-selected standard PR candidate. This is diagnostic only."""
     limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
-    if (sys.platform != 'linux' or env.get('GITHUB_EVENT_NAME') != 'pull_request'
+    if (sys.platform != 'linux' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
+            or env.get('GITHUB_EVENT_NAME') != 'pull_request'
             or not isinstance(plan, dict) or plan.get('execution_profile') != 'pr-fast'
             or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
             or not isinstance(limited, list) or len(limited) != 1
@@ -2755,6 +2766,10 @@ exec "$compiler" "$@"
 def ordinary_runtime_compiler_environment(env, resources):
     """Bound one Cargo graph without changing its features or artifact selection."""
     serial = {**env, 'CARGO_BUILD_JOBS': '1'}
+    # Trusted cache writers must not inject a random temporary RUSTC_WRAPPER
+    # path into build-script fingerprints (e.g. oasis7_chain_runtime/build.rs).
+    if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
+        return serial, 'serial_trusted_cache_writer'
     # Never replace a configured workspace wrapper or increase an explicit
     # serial setting. Without local locking, retain #9001's serial behavior.
     if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
