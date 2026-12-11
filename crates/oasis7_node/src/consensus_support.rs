@@ -1,5 +1,7 @@
 use super::*;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, requested_btree_bytes};
+use oasis7_proto::memory_budget::{
+    MemoryBudget, MemoryClass, MemoryReservation, requested_btree_bytes,
+};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Physical requested clone capacity, excluding the source allocations and

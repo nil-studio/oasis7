@@ -941,9 +941,8 @@ fn pos_merge_scratch_shortage_keeps_public_queue_until_admitted() {
     let bytes = requested_btree_bytes::<u64, &NodeConsensusAction>(1).unwrap();
     let pool = MemoryBudget::new(bytes, 0).unwrap();
     let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
-    let refused = crate::consensus_support::dequeue_pending_consensus_actions(
-        &mut public, 1, &pool,
-    );
+    let refused =
+        crate::consensus_support::dequeue_pending_consensus_actions(&mut public, 1, &pool);
     assert!(refused.actions.is_empty());
     assert!(refused.index_fee.is_none());
     assert_eq!(public[0].payload_cbor.as_ptr(), pointer);
@@ -951,14 +950,19 @@ fn pos_merge_scratch_shortage_keeps_public_queue_until_admitted() {
     assert_eq!(pool.used(), 1);
     drop(occupied);
 
-    let admitted = crate::consensus_support::dequeue_pending_consensus_actions(
-        &mut public, 1, &pool,
-    );
+    let admitted =
+        crate::consensus_support::dequeue_pending_consensus_actions(&mut public, 1, &pool);
     assert!(public.is_empty());
     assert_eq!(pool.used(), bytes);
     assert_eq!(admitted.actions[0].payload_cbor.as_ptr(), pointer);
     merge_pending_consensus_actions_with_budget(
-        &mut pending, admitted, 8, &counter, 64, true, &pool,
+        &mut pending,
+        admitted,
+        8,
+        &counter,
+        64,
+        true,
+        &pool,
     )
     .unwrap();
     assert_eq!(pending[&1].payload_cbor.as_ptr(), pointer);
