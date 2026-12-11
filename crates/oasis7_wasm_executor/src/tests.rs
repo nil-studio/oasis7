@@ -1164,8 +1164,8 @@ mod raw_output;
 #[test]
 #[cfg(feature = "wasmtime")]
 fn opt_in_usage_measures_actual_store_and_raw_output() {
-    let executor = WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default())
-        .unwrap();
+    let executor =
+        WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
     let wasm = trivial_success_wasm();
     let request = ModuleCallRequest {
         module_id: "usage-fixture".into(),
@@ -1223,10 +1223,12 @@ fn opt_in_usage_rejects_failed_invocations() {
     });
     assert!(matches!(
         failed,
-        Err(bounded_worker::WorkerExecutionErrorV1::Vm(ModuleCallFailure {
-            code: ModuleCallErrorCode::OutOfFuel,
-            ..
-        }))
+        Err(bounded_worker::WorkerExecutionErrorV1::Vm(
+            ModuleCallFailure {
+                code: ModuleCallErrorCode::OutOfFuel,
+                ..
+            }
+        ))
     ));
 
     let wasm = trivial_success_wasm();

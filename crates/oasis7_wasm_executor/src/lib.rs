@@ -6,9 +6,9 @@ mod incremental_output;
 mod worker_execution_context;
 mod worker_execution_entry;
 #[cfg(feature = "wasmtime")]
-pub use worker_execution_entry::{WasmExecutionUsageV1, worker_usage_frame};
-#[cfg(feature = "wasmtime")]
 use worker_execution_context::WorkerExecutionContextV1;
+#[cfg(feature = "wasmtime")]
+pub use worker_execution_entry::{WasmExecutionUsageV1, worker_usage_frame};
 mod metrics;
 #[cfg(feature = "wasmtime")]
 mod preparation;
@@ -998,10 +998,18 @@ impl WasmExecutor {
                 let measured = if usage.is_some() {
                     let fuel_limit = self.requested_fuel(request);
                     let remaining = store.get_fuel().map_err(|err| {
-                        self.failure(request, ModuleCallErrorCode::SandboxUnavailable, err.to_string())
+                        self.failure(
+                            request,
+                            ModuleCallErrorCode::SandboxUnavailable,
+                            err.to_string(),
+                        )
                     })?;
                     let fuel_used = fuel_limit.checked_sub(remaining).ok_or_else(|| {
-                        self.failure(request, ModuleCallErrorCode::SandboxUnavailable, "invalid fuel accounting")
+                        self.failure(
+                            request,
+                            ModuleCallErrorCode::SandboxUnavailable,
+                            "invalid fuel accounting",
+                        )
                     })?;
                     Some(WasmExecutionUsageV1 {
                         fuel_limit,
