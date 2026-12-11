@@ -431,9 +431,13 @@ def _resolve_frozen_binary(
             pass
     staged_bundle = eff_cache / "staged_bundle"
     if not (staged_bundle / "RELEASE_MANIFEST.json").is_file():
+        ci_ver = str(
+            tomllib.loads((repo_root / "tools" / "oasis7-ci" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+        )
         package_frozen_rust_bundle(
             repo_root / "tools" / "oasis7-ci",
             staged_bundle,
+            ci_version=ci_ver,
             measure_host_binary=True,
             overwrite=True,
         )
