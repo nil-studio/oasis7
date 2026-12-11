@@ -6,7 +6,7 @@ mod incremental_output;
 mod worker_execution_context;
 mod worker_execution_entry;
 #[cfg(feature = "wasmtime")]
-pub use worker_execution_entry::WasmExecutionUsageV1;
+pub use worker_execution_entry::{WasmExecutionUsageV1, worker_usage_frame};
 #[cfg(feature = "wasmtime")]
 use worker_execution_context::WorkerExecutionContextV1;
 mod metrics;

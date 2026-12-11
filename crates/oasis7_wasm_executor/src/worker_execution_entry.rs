@@ -1,6 +1,10 @@
 //! Private shared wrappers; legacy passes no worker classification context.
 use super::*;
 
+#[cfg(feature = "wasmtime")]
+#[path = "worker_usage_frame.rs"]
+pub mod worker_usage_frame;
+
 /// Measurements from a single successful Store invocation, not a durable receipt.
 #[cfg(feature = "wasmtime")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
