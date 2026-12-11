@@ -1191,7 +1191,6 @@ struct PosNodeEngine {
     pending_consensus_action_reservation_owned: bool,
 }
 
-
 #[cfg(test)]
 include!("tests_modules.rs");
 
