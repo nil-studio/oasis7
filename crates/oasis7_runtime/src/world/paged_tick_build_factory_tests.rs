@@ -126,18 +126,24 @@ fn world(factories: &[&str]) -> World {
     world
 }
 
-pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> T {
     with_frame_owner(world, cancelled, run).1
 }
 
-pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_frame_owner<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> (PagedActionWorld<Pages>, T) {
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
@@ -170,15 +176,20 @@ pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
     with_live_owner_frame(owner, cancelled, run)
 }
 
-pub(in super::super) fn with_live_owner_frame<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_live_owner_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     owner: PagedActionWorld<Pages>,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> (PagedActionWorld<Pages>, T) {
     let memory = owner.state().memory.clone();
     let pages = owner.state().source.clone();
     let mut sink = (*pages).clone();
     let mut io = quota();
+    // One cancellation type for every shared test driver invocation.
+    let cancelled: Box<dyn FnMut() -> bool + 'cancel> = Box::new(cancelled);
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
