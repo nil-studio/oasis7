@@ -606,3 +606,98 @@ fn typed_work_rejection_does_not_construct_unadmitted_diagnostics() {
     assert_eq!(sink.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+mod baseline {
+    use super::*;
+    use std::time::Instant;
+
+    fn nearest_rank(sorted: &[u128], percentile: usize) -> u128 {
+        assert!(!sorted.is_empty());
+        assert!((1..=100).contains(&percentile));
+        sorted[(sorted.len() * percentile).div_ceil(100) - 1]
+    }
+
+    fn measure(input_bytes: usize, repeat: usize) {
+        let pool = Pool {
+            used: AtomicUsize::new(0),
+            limit: 600 << 20,
+        };
+        let allocator = Allocator(&pool);
+        let stop = AtomicBool::new(false);
+        // This is the existing actual-process fixture, not a formal sealed-FD
+        // authority receipt or a production Tick performance result.
+        let mut worker = BoundedWorkerSandboxV1 {
+            executable: WorkerExecutableV1::FixturePath(executable()),
+            allocator: &allocator,
+            limits: limits(512 << 20),
+            cancelled: &stop,
+        };
+        let mut request = request(false);
+        request.input = vec![0; input_bytes];
+        request.limits.max_gas = 1024;
+        let request_bytes = serde_cbor::to_vec(&request).unwrap().len();
+        let mut call_once = || {
+            let mut sink = Sink {
+                bytes: Vec::new(),
+                calls: 0,
+            };
+            let started = Instant::now();
+            worker.call_to(&request, &mut sink).unwrap();
+            let elapsed_ns = started.elapsed().as_nanos();
+            assert_eq!(sink.calls, 1);
+            assert_eq!(sink.bytes, [0xa0]);
+            assert_eq!(pool.used.load(Ordering::Acquire), 0);
+            elapsed_ns
+        };
+        let first_ns = call_once();
+        let mut samples: Vec<_> = (0..repeat).map(|_| call_once()).collect();
+        // Preserve the original sequence for independent aggregation.
+        eprintln!(
+            "bounded_worker_baseline_v1 input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
+            input_bytes,
+            request_bytes,
+            request.wasm_bytes.len(),
+            first_ns,
+            samples,
+        );
+        samples.sort_unstable();
+        eprintln!(
+            "bounded_worker_summary_v1 fixture_path=true completed_calls={} p50_ns={} p95_ns={} p99_ns={}",
+            repeat + 1,
+            nearest_rank(&samples, 50),
+            nearest_rank(&samples, 95),
+            nearest_rank(&samples, 99),
+        );
+    }
+
+    #[test]
+    fn bounded_worker_baseline_smoke() {
+        // No timing threshold: CI machines differ. Real calls must complete,
+        // return the same bytes and release their resource reservations.
+        measure(1, 2);
+    }
+
+    #[test]
+    #[ignore = "explicit Linux release performance measurement, not a timing gate"]
+    fn bounded_worker_baseline_release() {
+        // Sizes are raw input bytes, not production rows. Each invocation
+        // creates a fresh worker; repeated runs are not cache-hit evidence.
+        for bytes in [1, 256, 4096] {
+            measure(bytes, 32);
+        }
+    }
+
+    #[test]
+    fn nearest_rank_preserves_tail() {
+        let sorted: Vec<_> = (1..=100).collect();
+        assert_eq!(nearest_rank(&sorted, 50), 50);
+        assert_eq!(nearest_rank(&sorted, 95), 95);
+        assert_eq!(nearest_rank(&sorted, 99), 99);
+        assert_eq!(nearest_rank(&[12], 99), 12);
+    }
+}
