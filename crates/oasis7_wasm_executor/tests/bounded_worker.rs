@@ -662,7 +662,9 @@ mod baseline {
         let allocator = Allocator(&pool);
         let stop = AtomicBool::new(false);
         let _executable_charge = allocator.reserve(executable_fee).unwrap();
+        let setup_started = Instant::now();
         let sealed_file = sealed.then(|| sealed_fixture(&source));
+        let sealed_setup_ns = setup_started.elapsed().as_nanos();
         let mut worker = BoundedWorkerSandboxV1 {
             executable: match &sealed_file {
                 Some(file) => WorkerExecutableV1::SealedFd(file),
@@ -675,7 +677,11 @@ mod baseline {
         let mut request = request(false);
         request.input = vec![0; input_bytes];
         request.limits.max_gas = 1024;
+        // Separate a diagnostic serialization probe from the actual Worker
+        // call. It is not the measured IPC or the worker's internal encoding.
+        let encode_started = Instant::now();
         let request_bytes = serde_cbor::to_vec(&request).unwrap().len();
+        let encode_probe_ns = encode_started.elapsed().as_nanos();
         // The handshake is a separate setup cost, not a guest-call sample.
         let handshake_ns = if sealed {
             let started = Instant::now();
@@ -705,9 +711,11 @@ mod baseline {
         let mut samples: Vec<_> = (0..repeat).map(|_| call_once()).collect();
         // Preserve the original sequence for independent aggregation.
         eprintln!(
-            "bounded_worker_baseline_v1 sealed_fixture={} handshake_ns={:?} input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
+            "bounded_worker_baseline_v1 sealed_fixture={} sealed_setup_ns={} handshake_ns={:?} encode_probe_ns={} input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
             sealed,
+            sealed_setup_ns,
             handshake_ns,
+            encode_probe_ns,
             input_bytes,
             request_bytes,
             request.wasm_bytes.len(),
@@ -736,11 +744,12 @@ mod baseline {
     #[test]
     #[ignore = "explicit Linux release performance measurement, not a timing gate"]
     fn sealed_worker_baseline_release() {
+        assert!(!cfg!(debug_assertions), "use cargo test --release for this benchmark");
         // Sizes are raw input bytes, not production rows. Each invocation
         // creates a fresh worker; repeated runs are not cache-hit evidence.
         for bytes in [1, 256, 4096] {
-            measure(bytes, 32, false);
-            measure(bytes, 32, true);
+            measure(bytes, 128, false);
+            measure(bytes, 128, true);
         }
     }
 
