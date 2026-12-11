@@ -60,6 +60,50 @@ finally:
 '''
 
 
+GAME_HELP = 'Usage: oasis7_game_launcher [options]\nfixture help\n'
+GAME_HELP_BYTES = GAME_HELP.encode()
+GAME_FIXTURE = (
+    '#!' + sys.executable + '\n'
+    'import os, sys\n'
+    'from pathlib import Path\n'
+    'bundle = Path(sys.argv[0]).resolve().parents[1]\n'
+    'if sys.argv[1:] == ["--help"]:\n'
+    '    assert "OASIS7_CHAIN_RUNTIME_BIN" not in os.environ\n'
+    'else:\n'
+    '    assert sys.argv[1:] == ["--viewer-static-dir", str(bundle / "web"), "--help"]\n'
+    '    assert os.environ["OASIS7_CHAIN_RUNTIME_BIN"] == str(bundle / "bin/oasis7_chain_runtime")\n'
+    '    assert (bundle / "web").is_dir()\n'
+    'assert Path.cwd() == Path(os.environ["HOME"]).parent\n'
+    'assert os.environ["HOME"] == os.environ["TMPDIR"]\n'
+    'assert "UNTRUSTED_LAUNCHER_ENV" not in os.environ\n'
+    f'sys.stdout.write({GAME_HELP!r})\n'
+)
+
+
+def emitted_launcher_scripts():
+    """Use the exact Debian public commands and nested bundle wrapper templates."""
+    package = (REPO / 'scripts/package-native-installer.sh').read_text()
+    public, tail = package.split("cat <<'DEB_COMMAND'\n", 1)[1].split('\nDEB_COMMAND\n', 1)
+    printf_line = tail.splitlines()[0].strip()
+    prefix, suffix = "printf '", "' \"$entrypoint\""
+    assert printf_line.startswith(prefix) and printf_line.endswith(suffix)
+    public_exec = printf_line.removeprefix(prefix).removesuffix(suffix)
+    bundle = (REPO / 'scripts/build-game-launcher-bundle.sh').read_text()
+
+    def bundle_script(name):
+        start = f"cat > '$OUT_DIR/run-{name}.sh' <<'LAUNCH'\n"
+        script = bundle.split(start, 1)[1].split('\nLAUNCH"', 1)[0]
+        return (script.replace(r'\"', '"').replace(r'\$', '$')
+                .replace('$CHAIN_BIN_NAME', 'oasis7_chain_runtime')
+                .replace('$LAUNCHER_BIN_NAME', 'oasis7_game_launcher') + '\n')
+
+    names = ('game', 'client')
+    return (
+        {'oasis7-' + name: public + '\n' + (public_exec % name).replace(r'\n', '\n') for name in names},
+        {'run-' + name + '.sh': bundle_script(name) for name in names},
+    )
+
+
 def install_fixtures(bundle):
     bin_dir = bundle / 'bin'
     bin_dir.mkdir(parents=True)
@@ -130,6 +174,7 @@ def workflow_probe():
     assert "CHECKER_SHA256: ${{ needs.plan.outputs.probeCheckerSha256 }}" in step
     for start, end in list(zip(positions[4:], positions[5:])) + [(positions[-1], len(yaml))]:
         assert 'linux-x64-local-server-probe.json' in yaml[start:end]
+        assert 'linux-x64-launcher-alias-probe.json' in yaml[start:end]
     return textwrap.dedent(step.split('        run: |\n', 1)[1])
 
 
@@ -161,7 +206,9 @@ def run_deb_cases(temporary, step):
     checker.write_bytes(PROBE.read_bytes())
     trusted_checker = hashlib.sha256(PROBE.read_bytes()).hexdigest()
 
-    def build(embedded_info):
+    alias_scripts, bundle_scripts = emitted_launcher_scripts()
+
+    def build(embedded_info, alias_overrides=None, wrapper_overrides=None):
         pkg = temporary / 'deb'
         control = pkg / 'DEBIAN/control'
         control.parent.mkdir(parents=True)
@@ -169,6 +216,22 @@ def run_deb_cases(temporary, step):
                            'Maintainer: Tests <tests@example.invalid>\nDescription: Synthetic test\n')
         bundle = pkg / 'opt/oasis7'
         digest = install_fixtures(bundle)
+        launcher = bundle / 'bin/oasis7_game_launcher'
+        launcher.write_text(GAME_FIXTURE)
+        launcher.chmod(0o755)
+        (bundle / 'web').mkdir()
+        for name, script in {**bundle_scripts, **(wrapper_overrides or {})}.items():
+            wrapper = bundle / name
+            wrapper.write_text(script)
+            wrapper.chmod(0o755)
+        commands = pkg / 'usr/bin'
+        commands.mkdir(parents=True)
+        for name, expected in alias_scripts.items():
+            script = (alias_overrides or {}).get(name, expected)
+            if script is not None:
+                command = commands / name
+                command.write_text(script)
+                command.chmod(0o755)
         shutil.copyfile(assembly, bundle / '.oasis7-bundle-manifest.json')
         if embedded_info is not None:
             (bundle / 'BUILDINFO').write_text(embedded_info)
@@ -182,7 +245,10 @@ def run_deb_cases(temporary, step):
     stage = {'schema': 1, 'source': source, 'profile': 'packaging', 'target': 'native',
              'platform': 'linux-x64', 'files': {f'bin/{p}': {'sha256': digest} for p in (
                  'oasis7_local_server', 'oasis7_chain_runtime')}}
+    launcher_sha = hashlib.sha256(GAME_FIXTURE.encode()).hexdigest()
+    stage['files']['bin/oasis7_game_launcher'] = {'sha256': launcher_sha}
     receipt_path = assets / 'linux-x64-local-server-probe.json'
+    launcher_receipt_path = assets / 'linux-x64-launcher-alias-probe.json'
     runner_tmp = temporary / 'runner'
     runner_tmp.mkdir()
 
@@ -196,12 +262,14 @@ def run_deb_cases(temporary, step):
                                   'GITHUB_WORKFLOW_SHA': workflow_sha, 'GITHUB_SHA': workflow_sha,
                                   'GITHUB_REPOSITORY': plan['repository'], 'GITHUB_RUN_NUMBER': '7',
                                   'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2',
+                                  'UNTRUSTED_LAUNCHER_ENV': 'should not reach the child',
                               })
 
     def reject(message, checker_digest=trusted_checker):
         rejected = run(checker_digest)
         assert rejected.returncode != 0 and message in rejected.stderr, rejected
-        assert not receipt_path.exists() and not list(runner_tmp.iterdir())
+        assert not receipt_path.exists() and not launcher_receipt_path.exists()
+        assert not list(runner_tmp.iterdir())
         return rejected
 
     passed = run()
@@ -216,7 +284,38 @@ def run_deb_cases(temporary, step):
     assert receipt['buildinfo_sha256'] == hashlib.sha256(info.read_bytes()).hexdigest()
     assert receipt['probe']['duplicate_writer_exit'] == 75
     assert receipt['probe']['reopened_same_world_and_service'] is True
+    assert receipt.keys() == {
+        'schema', 'source', 'workflow_sha', 'run_id', 'run_attempt', 'package_sha256',
+        'assembly_manifest_sha256', 'native_build_manifest_sha256', 'outer_source_plan_sha256',
+        'buildinfo_sha256', 'checker_sha256', 'probe',
+    }
+    launcher_receipt = json.loads(launcher_receipt_path.read_text())
+    assert launcher_receipt == {
+        **{key: receipt[key] for key in ('schema', 'source', 'workflow_sha', 'run_id',
+                                        'run_attempt', 'package_sha256', 'native_build_manifest_sha256')},
+        'probe': {
+            'scope': 'extracted-linux-launcher-help-only', 'launcher_sha256': launcher_sha,
+            'help_sha256': hashlib.sha256(GAME_HELP_BYTES).hexdigest(),
+            'alias_sha256': {name: hashlib.sha256(script.encode()).hexdigest()
+                             for name, script in alias_scripts.items()},
+        },
+    }
     receipt_path.unlink()
+    launcher_receipt_path.unlink()
+    del stage['files']['bin/oasis7_game_launcher']
+    reject('invalid native stage member digest')
+    stage['files']['bin/oasis7_game_launcher'] = {'sha256': '0' * 64}
+    reject('extracted game launcher SHA-256 does not match native stage')
+    stage['files']['bin/oasis7_game_launcher']['sha256'] = launcher_sha
+    build(info_text, {'oasis7-game': None})
+    reject('missing, empty or linked probe input: oasis7-game')
+    build(info_text, wrapper_overrides={'run-client.sh': '#!/bin/sh\nexit 0\n'})
+    reject('Linux launcher help failed: oasis7-client')
+    build(info_text, {'oasis7-game': '#!/bin/sh\nprintf "Usage: oasis7_game_launcher [options]\\nwrong\\n"\n'})
+    reject('Linux launcher alias help differs from bundled launcher: oasis7-game')
+    build(info_text, {'oasis7-client': '#!' + sys.executable + '\nprint("x" * 65537)\n'})
+    reject('Linux launcher help exceeded output limit: oasis7-client')
+    build(info_text)
     stage['source'] = 'b' * 40
     reject('native stage identity')
     stage['source'] = source
