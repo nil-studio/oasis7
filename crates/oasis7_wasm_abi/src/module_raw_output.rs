@@ -29,14 +29,23 @@ pub fn validate_module_output_limits_v1(
     request: &ModuleCallRequest,
     output: &crate::ModuleOutput,
 ) -> Result<(), (crate::ModuleCallErrorCode, &'static str)> {
+    validate_module_output_counts_v1(request, output.effects.len(), output.emits.len(), output.output_bytes)
+}
+
+pub(crate) fn validate_module_output_counts_v1(
+    request: &ModuleCallRequest,
+    effects: usize,
+    emits: usize,
+    actual_output_bytes: u64,
+) -> Result<(), (crate::ModuleCallErrorCode, &'static str)> {
     use crate::ModuleCallErrorCode;
-    if count_exceeds_limit(output.effects.len(), request.limits.max_effects) {
+    if count_exceeds_limit(effects, request.limits.max_effects) {
         return Err((ModuleCallErrorCode::EffectLimitExceeded, "effects exceeded"));
     }
-    if count_exceeds_limit(output.emits.len(), request.limits.max_emits) {
+    if count_exceeds_limit(emits, request.limits.max_emits) {
         return Err((ModuleCallErrorCode::EmitLimitExceeded, "emits exceeded"));
     }
-    if output.output_bytes > request.limits.max_output_bytes {
+    if actual_output_bytes > request.limits.max_output_bytes {
         return Err((ModuleCallErrorCode::OutputTooLarge, "output bytes exceeded"));
     }
     Ok(())

@@ -3,6 +3,11 @@
 
 use std::fmt;
 
+mod rule_plan_encode;
+mod rule_plan_result;
+pub use rule_plan_encode::*;
+pub use rule_plan_result::*;
+
 pub type RuleHashV1 = [u8; 32];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +159,15 @@ impl<'a> Reader<'a> {
             return Err(RuleWireErrorV1::NonCanonical);
         }
         Ok(value)
+    }
+
+    fn null(&mut self) -> Result<()> {
+        self.items = self.items.checked_sub(1).ok_or(RuleWireErrorV1::Bounds)?;
+        if self.take(1)? == [0xf6] {
+            Ok(())
+        } else {
+            Err(RuleWireErrorV1::Shape)
+        }
     }
 
     fn uint(&mut self) -> Result<u64> {
@@ -379,6 +393,7 @@ mod tests {
         let input = decode_rule_batch_input_v1(&bytes, BOUNDS).unwrap();
         assert_eq!(input.rows, vec![vec![23], vec![24]]);
         assert_eq!(input.first, 0);
+        assert_eq!(encode_rule_batch_input_v1(&input, BOUNDS).unwrap(), bytes);
         for end in 0..bytes.len() {
             assert!(decode_rule_batch_input_v1(&bytes[..end], BOUNDS).is_err());
         }
