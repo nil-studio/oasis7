@@ -22,11 +22,13 @@ import time
 import tomllib
 from typing import Any
 
+_GOV_DIR = Path(__file__).resolve().parents[1]
+if str(_GOV_DIR) not in sys.path:
+    sys.path.insert(0, str(_GOV_DIR))
+
+from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
+
 if __package__ in (None, ""):
-    _GOV_DIR = Path(__file__).resolve().parents[1]
-    if str(_GOV_DIR) not in sys.path:
-        sys.path.insert(0, str(_GOV_DIR))
-    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
     from ci_replay.normalizer import (  # type: ignore[import-not-found]
         normalize_replay_output,
         normalize_v0_planner_output,
@@ -38,7 +40,6 @@ if __package__ in (None, ""):
         extract_rolling_corpus,
     )
 else:
-    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
     from .normalizer import normalize_replay_output, normalize_v0_planner_output
     from .obligation_auditor import audit_corpus, audit_sample
     from .replay_runner import _changed_paths_from_git, _invoke_v0_planner, extract_rolling_corpus
