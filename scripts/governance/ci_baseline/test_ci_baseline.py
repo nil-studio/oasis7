@@ -725,8 +725,14 @@ class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
         base_pol = 'ci_version = "0.1.1"\n[routing]\nmax_shard_slots = 4\n[package_overrides.alpha]\ncost_weight = 1\n'
         dyn_pol = 'ci_version = "0.1.1"\n[routing]\nmax_shard_slots = 8\n[package_overrides.alpha]\ncost_weight = 3\n'
         stat_pol = 'ci_version = "0.1.2"\n[routing]\nmax_shard_slots = 4\n[package_overrides.alpha]\ncost_weight = 1\n'
+        ff_base = 'ci_version = "0.1.1"\n[feature_flags]\nshadow_reconcile = false\n[[transition_flags]]\nflag = "f1"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 1\n'
+        ff_mut = 'ci_version = "0.1.1"\n[feature_flags]\nshadow_reconcile = true\n[[transition_flags]]\nflag = "f1"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 1\n'
+        tf_mut = 'ci_version = "0.1.1"\n[feature_flags]\nshadow_reconcile = false\n[[transition_flags]]\nflag = "f2"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 2\n'
         self.assertTrue(is_dynamic_only_policy_toml_change(base_pol, dyn_pol))
         self.assertFalse(is_dynamic_only_policy_toml_change(base_pol, stat_pol))
+        # Parity with scripts/check-pr-boundaries.sh: feature_flags and transition_flags are NOT dynamic-exempt.
+        self.assertFalse(is_dynamic_only_policy_toml_change(ff_base, ff_mut))
+        self.assertFalse(is_dynamic_only_policy_toml_change(ff_base, tf_mut))
         self.assertEqual(
             classify_ci_control_plane_surface("ci/policy.toml", "Dark", dynamic_only_policy_change=True),
             "",
@@ -857,6 +863,24 @@ class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
         self.assertTrue(gate["phase3_exit_passed"], gate["phase3_blocking_reasons"])
         self.assertTrue(gate["phase4_exit_passed"], gate["phase4_blocking_reasons"])
         self.assertTrue(gate["cost_net_reduced_vs_baseline"])
+
+        # Negative check (Section 9.2 30-sample floor): <30 samples (even with min_samples=2 override) blocks BOTH Phase 3 & Phase 4
+        tiny_report = normalize_github_actions_runs(
+            raw_runs[:2],
+            merged_ordinary_code_prs=2,
+            window_label="tiny-window",
+            min_samples=2,
+        )
+        self.assertEqual(tiny_report["latency"]["qualification_status"], "qualified")
+        tiny_gate = evaluate_phase_exit_gates(
+            tiny_report,
+            baseline_report=base_report,
+            advisory_audit=adv_ok,
+        )
+        self.assertFalse(tiny_gate["phase3_exit_passed"])
+        self.assertFalse(tiny_gate["phase4_exit_passed"])
+        self.assertTrue(any("insufficient_samples" in r for r in tiny_gate["phase3_blocking_reasons"]))
+        self.assertTrue(any("insufficient_samples" in r for r in tiny_gate["phase4_blocking_reasons"]))
 
         # Negative checks: advisory false positive or cost regression blocks Phase 4
         bad_adv = evaluate_phase_exit_gates(
