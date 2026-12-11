@@ -401,3 +401,154 @@ fn success_routes_only_domain_actor_and_replays_roots() {
         );
     }
 }
+
+fn declare_war(initiator: &str, war_id: &str) -> Action {
+    Action::DeclareWar {
+        initiator_agent_id: initiator.into(),
+        war_id: war_id.into(),
+        aggressor_alliance_id: " red ".into(),
+        defender_alliance_id: " blue ".into(),
+        objective: " hold ".into(),
+        intensity: 2,
+    }
+}
+
+#[test]
+fn war_declaration_preserves_native_first_refusal_and_exact_stock() {
+    fn refusal(world: &World, action: Action) -> RejectReason {
+        let DomainEvent::ActionRejected { reason, .. } = capture(world, action, |event| {
+            matches!(event, DomainEvent::ActionRejected { .. })
+        }) else {
+            panic!("expected a native war action refusal");
+        };
+        reason
+    }
+
+    let mut cases = fixtures();
+    let (_, mut settled, conclusion) = cases.remove(5);
+    let (_, mut base, _) = cases.remove(4);
+    assert!(matches!(
+        refusal(&base, declare_war("absent", " ")),
+        RejectReason::AgentNotFound { agent_id } if agent_id == "absent"
+    ));
+    assert!(matches!(
+        refusal(&base, declare_war("a", " ")),
+        RejectReason::RuleDenied { notes } if notes == ["war_id cannot be empty"]
+    ));
+
+    settled
+        .append_event_for_test(WorldEventBody::Domain(conclusion), None)
+        .unwrap();
+    assert!(!settled.state().wars["war"].active);
+    assert!(matches!(
+        refusal(&settled, declare_war("a", " war ")),
+        RejectReason::RuleDenied { notes } if notes == ["war already exists: war"]
+    ));
+
+    base.set_agent_resource_balance("a", ResourceKind::Electricity, 19)
+        .unwrap();
+    base.set_agent_resource_balance("a", ResourceKind::Data, 13)
+        .unwrap();
+    assert!(matches!(
+        refusal(&base, declare_war("a", " war ")),
+        RejectReason::InsufficientResource {
+            agent_id,
+            kind: ResourceKind::Electricity,
+            requested: 20,
+            available: 19,
+        } if agent_id == "a"
+    ));
+    base.set_agent_resource_balance("a", ResourceKind::Electricity, 20)
+        .unwrap();
+    assert!(matches!(
+        refusal(&base, declare_war("a", " war ")),
+        RejectReason::InsufficientResource {
+            agent_id,
+            kind: ResourceKind::Data,
+            requested: 14,
+            available: 13,
+        } if agent_id == "a"
+    ));
+    base.set_agent_resource_balance("a", ResourceKind::Data, 14)
+        .unwrap();
+    let first = base.journal().events.len();
+    let id = base.submit_action(declare_war("a", " war "));
+    base.step().unwrap();
+    assert!(base.journal().events[first..].iter().any(|entry| {
+        entry.caused_by == Some(CausedBy::Action(id))
+            && entry.body
+                == WorldEventBody::Domain(DomainEvent::WarDeclared {
+                    initiator_agent_id: "a".into(),
+                    war_id: "war".into(),
+                    aggressor_alliance_id: "red".into(),
+                    defender_alliance_id: "blue".into(),
+                    objective: "hold".into(),
+                    intensity: 2,
+                    mobilization_electricity_cost: 20,
+                    mobilization_data_cost: 14,
+                })
+    }));
+    let resources = &base.state().agents["a"].state.resources;
+    assert_eq!(resources.get(ResourceKind::Electricity), 0);
+    assert_eq!(resources.get(ResourceKind::Data), 0);
+}
+
+#[test]
+fn war_declaration_blocks_later_same_tick_dissolution_and_declaration() {
+    let (_, mut fifo, _) = fixtures().remove(4);
+    fifo.set_agent_resource_balance("a", ResourceKind::Electricity, 20)
+        .unwrap();
+    fifo.set_agent_resource_balance("a", ResourceKind::Data, 14)
+        .unwrap();
+    assert!(fifo.state().wars.is_empty());
+
+    let first = fifo.journal().events.len();
+    let declared = fifo.submit_action(declare_war("a", " war "));
+    let dissolved = fifo.submit_action(Action::DissolveAlliance {
+        operator_agent_id: "a".into(),
+        alliance_id: " red ".into(),
+        reason: " done ".into(),
+    });
+    let other_war = fifo.submit_action(declare_war("a", " another "));
+    fifo.step().unwrap();
+
+    let events: Vec<_> = fifo.journal().events[first..]
+        .iter()
+        .filter_map(|entry| match &entry.body {
+            WorldEventBody::Domain(
+                event @ (DomainEvent::WarDeclared { .. } | DomainEvent::ActionRejected { .. }),
+            ) => Some((entry.caused_by.clone(), event)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(events.len(), 3);
+    assert!(matches!(
+        &events[0],
+        (Some(CausedBy::Action(id)), DomainEvent::WarDeclared { war_id, .. })
+            if *id == declared && war_id == "war"
+    ));
+    for (event, expected_id, note) in [
+        (
+            &events[1],
+            dissolved,
+            "alliance red has active war and cannot dissolve",
+        ),
+        (
+            &events[2],
+            other_war,
+            "aggressor or defender alliance already has an active war",
+        ),
+    ] {
+        assert!(matches!(
+            event,
+            (Some(CausedBy::Action(cause)), DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied { notes },
+            }) if *cause == expected_id && *action_id == expected_id
+                && notes.len() == 1 && notes[0] == note
+        ));
+    }
+    assert_eq!(fifo.state().wars.len(), 1);
+    assert!(fifo.state().wars["war"].active);
+    assert_eq!(fifo.state().alliances["red"].members, ["a", "b"]);
+}
