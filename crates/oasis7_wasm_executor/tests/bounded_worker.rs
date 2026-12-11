@@ -742,7 +742,7 @@ mod baseline {
             measure(1, 2, false);
             measure(1, 2, true);
         } else {
-            for bytes in [1, 256, 4096] {
+            for bytes in [0, 1, 256, 4096] {
                 measure(bytes, 128, false);
                 measure(bytes, 128, true);
             }
@@ -761,7 +761,10 @@ mod baseline {
 
     #[derive(Debug, Default)]
     struct ProcessSamples {
+        polls: u64,
         samples: u64,
+        missing_status: u64,
+        child_pid: Option<u32>,
         first_child_ns: Option<u128>,
         last_child_ns: Option<u128>,
         max_parent_rss_kib: Option<u64>,
@@ -776,6 +779,7 @@ mod baseline {
 
     impl ProcessSamples {
         fn observe(&mut self, started: Instant) {
+            self.polls += 1;
             // Only observe children of this exact test thread. This polling
             // probe is deliberately separate from the latency benchmark.
             let Ok(children) = std::fs::read_to_string("/proc/thread-self/children") else {
@@ -788,20 +792,28 @@ mod baseline {
             if pids.next().is_some() {
                 return;
             }
+            if self.child_pid.is_some_and(|previous| previous != pid) {
+                self.missing_status += 1;
+                return;
+            }
+            self.child_pid = Some(pid);
             let elapsed = started.elapsed().as_nanos();
             self.first_child_ns.get_or_insert(elapsed);
             self.last_child_ns = Some(elapsed);
             // An exited child can disappear between these reads; do not
             // fabricate a zero sample or claim a lifetime peak.
             let Ok(child) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
+                self.missing_status += 1;
                 return;
             };
             let Ok(parent) = std::fs::read_to_string("/proc/self/status") else {
+                self.missing_status += 1;
                 return;
             };
             let (Some(child_rss), Some(parent_rss)) =
                 (status_kib(&child, "VmRSS:"), status_kib(&parent, "VmRSS:"))
             else {
+                self.missing_status += 1;
                 return;
             };
             self.samples += 1;
@@ -849,26 +861,65 @@ mod baseline {
         request.input = vec![0; 4096];
         worker.verify_native_protocol_v1(&request).unwrap();
         let iterations = if cfg!(debug_assertions) { 2 } else { 16 };
+        use sha2::{Digest, Sha256};
+        let mut executable_bytes = File::open(executable()).unwrap();
+        let mut digest = Sha256::new();
+        use std::io::Read;
+        let mut buffer = [0_u8; 64 << 10];
+        loop {
+            let count = executable_bytes.read(&mut buffer).unwrap();
+            if count == 0 {
+                break;
+            }
+            digest.update(&buffer[..count]);
+        }
+        let executable_digest: String = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        eprintln!(
+            "bounded_worker_observation_environment_v1 os={} arch={} debug_assertions={} executable_sha256={} wasm_hash={} input_bytes={} fixture=true",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            cfg!(debug_assertions),
+            executable_digest,
+            request.wasm_hash,
+            request.input.len(),
+        );
         for index in 0..iterations {
             let mut sink = Sink {
                 bytes: Vec::new(),
                 calls: 0,
             };
             let mut samples = ProcessSamples::default();
+            let mut diagnostic_work_visits = 0_u64;
+            let mut diagnostic_work_bytes = 0_u64;
             let started = Instant::now();
             worker
-                .call_to_typed_with_cancel_v1(&request, &mut sink, &mut || {
-                    samples.observe(started);
-                    false
-                })
+                .call_to_typed_with_work_v1(
+                    &request,
+                    &mut sink,
+                    &mut || {
+                        samples.observe(started);
+                        false
+                    },
+                    &mut |visits, bytes| {
+                        diagnostic_work_visits = diagnostic_work_visits.checked_add(visits).unwrap();
+                        diagnostic_work_bytes = diagnostic_work_bytes.checked_add(bytes).unwrap();
+                        true
+                    },
+                )
                 .unwrap();
             assert_eq!(sink.calls, 1);
             assert_eq!(sink.bytes, [0xa0]);
             assert_eq!(pool.used.load(Ordering::Acquire), fee);
             eprintln!(
-                "bounded_worker_observation_v1 index={} diagnostic_total_ns={} samples={:?}",
+                "bounded_worker_observation_v1 index={} diagnostic_total_ns={} diagnostic_work_visits={} diagnostic_work_bytes={} samples={:?}",
                 index,
                 started.elapsed().as_nanos(),
+                diagnostic_work_visits,
+                diagnostic_work_bytes,
                 samples,
             );
         }
