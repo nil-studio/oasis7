@@ -735,21 +735,17 @@ mod baseline {
 
     #[test]
     fn bounded_worker_baseline_smoke() {
-        // No timing threshold: CI machines differ. Real calls must complete,
-        // return the same bytes and release their resource reservations.
-        measure(1, 2, false);
-        measure(1, 2, true);
-    }
-
-    #[test]
-    #[ignore = "explicit Linux release performance measurement, not a timing gate"]
-    fn sealed_worker_baseline_release() {
-        assert!(!cfg!(debug_assertions), "use cargo test --release for this benchmark");
-        // Sizes are raw input bytes, not production rows. Each invocation
-        // creates a fresh worker; repeated runs are not cache-hit evidence.
-        for bytes in [1, 256, 4096] {
-            measure(bytes, 128, false);
-            measure(bytes, 128, true);
+        // Every test build executes real workers. The explicit Release run
+        // expands the same test to the full measurement matrix; no ignored
+        // test or wall-clock pass threshold is needed.
+        if cfg!(debug_assertions) {
+            measure(1, 2, false);
+            measure(1, 2, true);
+        } else {
+            for bytes in [1, 256, 4096] {
+                measure(bytes, 128, false);
+                measure(bytes, 128, true);
+            }
         }
     }
 
