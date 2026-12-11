@@ -25,7 +25,11 @@ fn mark(seen: &mut u8, bit: u8) -> Result<()> {
     Ok(())
 }
 
-fn payload(r: &mut Reader<'_>, trace: &str, expected: RuleResultExpectationV1<'_>) -> Result<Vec<Vec<u64>>> {
+fn payload(
+    r: &mut Reader<'_>,
+    trace: &str,
+    expected: RuleResultExpectationV1<'_>,
+) -> Result<Vec<Vec<u64>>> {
     r.array(3)?;
     if r.uint()? != 1 || r.id()? != trace {
         return Err(RuleWireErrorV1::Shape);
@@ -34,10 +38,14 @@ fn payload(r: &mut Reader<'_>, trace: &str, expected: RuleResultExpectationV1<'_
         return Err(RuleWireErrorV1::Bounds);
     }
     let mut rows = Vec::new();
-    rows.try_reserve_exact(expected.rows).map_err(|_| RuleWireErrorV1::Bounds)?;
+    rows.try_reserve_exact(expected.rows)
+        .map_err(|_| RuleWireErrorV1::Bounds)?;
     for index in 0..expected.rows {
         r.array(2)?;
-        let ordinal = expected.first.checked_add(index as u64).ok_or(RuleWireErrorV1::Bounds)?;
+        let ordinal = expected
+            .first
+            .checked_add(index as u64)
+            .ok_or(RuleWireErrorV1::Bounds)?;
         if r.uint()? != ordinal {
             return Err(RuleWireErrorV1::Shape);
         }
@@ -46,7 +54,8 @@ fn payload(r: &mut Reader<'_>, trace: &str, expected: RuleResultExpectationV1<'_
             return Err(RuleWireErrorV1::Bounds);
         }
         let mut row = Vec::new();
-        row.try_reserve_exact(expected.columns.len()).map_err(|_| RuleWireErrorV1::Bounds)?;
+        row.try_reserve_exact(expected.columns.len())
+            .map_err(|_| RuleWireErrorV1::Bounds)?;
         for &(min, max) in expected.columns {
             let value = r.uint()?;
             if value < min || value > max {
@@ -59,7 +68,11 @@ fn payload(r: &mut Reader<'_>, trace: &str, expected: RuleResultExpectationV1<'_
     Ok(rows)
 }
 
-fn emit(r: &mut Reader<'_>, trace: &str, expected: RuleResultExpectationV1<'_>) -> Result<Vec<Vec<u64>>> {
+fn emit(
+    r: &mut Reader<'_>,
+    trace: &str,
+    expected: RuleResultExpectationV1<'_>,
+) -> Result<Vec<Vec<u64>>> {
     r.array(1)?;
     if r.length(5)? != 2 {
         return Err(RuleWireErrorV1::Shape);
@@ -97,8 +110,12 @@ pub fn decode_rule_result_v1(
 ) -> Result<RuleBatchResultV1> {
     let actual = u64::try_from(bytes.len()).map_err(|_| RuleWireErrorV1::Bounds)?;
     validate_module_output_counts_v1(request, 0, 1, actual).map_err(|_| RuleWireErrorV1::Bounds)?;
-    if expected.rows == 0 || request.trace_id.len() != 64
-        || !request.trace_id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    if expected.rows == 0
+        || request.trace_id.len() != 64
+        || !request
+            .trace_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     {
         return Err(RuleWireErrorV1::Shape);
     }

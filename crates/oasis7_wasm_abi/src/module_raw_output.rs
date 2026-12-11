@@ -29,7 +29,12 @@ pub fn validate_module_output_limits_v1(
     request: &ModuleCallRequest,
     output: &crate::ModuleOutput,
 ) -> Result<(), (crate::ModuleCallErrorCode, &'static str)> {
-    validate_module_output_counts_v1(request, output.effects.len(), output.emits.len(), output.output_bytes)
+    validate_module_output_counts_v1(
+        request,
+        output.effects.len(),
+        output.emits.len(),
+        output.output_bytes,
+    )
 }
 
 pub(crate) fn validate_module_output_counts_v1(

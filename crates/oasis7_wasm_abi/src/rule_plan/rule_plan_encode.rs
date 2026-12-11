@@ -18,11 +18,17 @@ impl Writer {
     }
 
     fn append(&mut self, bytes: &[u8]) -> Result<()> {
-        let end = self.bytes.len().checked_add(bytes.len()).ok_or(RuleWireErrorV1::Bounds)?;
+        let end = self
+            .bytes
+            .len()
+            .checked_add(bytes.len())
+            .ok_or(RuleWireErrorV1::Bounds)?;
         if end > self.bounds.max_bytes {
             return Err(RuleWireErrorV1::Bounds);
         }
-        self.bytes.try_reserve(bytes.len()).map_err(|_| RuleWireErrorV1::Bounds)?;
+        self.bytes
+            .try_reserve(bytes.len())
+            .map_err(|_| RuleWireErrorV1::Bounds)?;
         self.bytes.extend_from_slice(bytes);
         Ok(())
     }
@@ -67,7 +73,10 @@ impl Writer {
     }
 
     fn array(&mut self, count: usize) -> Result<()> {
-        self.head(4, u64::try_from(count).map_err(|_| RuleWireErrorV1::Bounds)?)
+        self.head(
+            4,
+            u64::try_from(count).map_err(|_| RuleWireErrorV1::Bounds)?,
+        )
     }
 
     fn id(&mut self, value: &str) -> Result<()> {
@@ -79,11 +88,18 @@ impl Writer {
     }
 
     fn bytes(&mut self, value: &[u8]) -> Result<()> {
-        self.head(2, u64::try_from(value.len()).map_err(|_| RuleWireErrorV1::Bounds)?)?;
+        self.head(
+            2,
+            u64::try_from(value.len()).map_err(|_| RuleWireErrorV1::Bounds)?,
+        )?;
         self.append(value)
     }
 
-    fn list<T>(&mut self, values: &[T], encode: impl Fn(&mut Self, &T) -> Result<()>) -> Result<()> {
+    fn list<T>(
+        &mut self,
+        values: &[T],
+        encode: impl Fn(&mut Self, &T) -> Result<()>,
+    ) -> Result<()> {
         self.array(values.len())?;
         for value in values {
             encode(self, value)?;
@@ -117,7 +133,13 @@ fn input_ref(w: &mut Writer, value: &RuleInputRefV1) -> Result<()> {
 
 fn node(w: &mut Writer, value: &RuleNodeV1) -> Result<()> {
     w.array(12)?;
-    for id in [&value.node_id, &value.system_id, &value.instance_id, &value.module_id, &value.module_version] {
+    for id in [
+        &value.node_id,
+        &value.system_id,
+        &value.instance_id,
+        &value.module_id,
+        &value.module_version,
+    ] {
         w.id(id)?;
     }
     w.bytes(&value.module_manifest_hash)?;
@@ -128,7 +150,13 @@ fn node(w: &mut Writer, value: &RuleNodeV1) -> Result<()> {
     w.list(&value.inputs, input_ref)?;
     let b = &value.batch_limits;
     w.array(5)?;
-    for n in [b.rows, b.input_bytes, b.request_bytes, b.output_bytes, b.batches] {
+    for n in [
+        b.rows,
+        b.input_bytes,
+        b.request_bytes,
+        b.output_bytes,
+        b.batches,
+    ] {
         w.positive(n)?;
     }
     Ok(())
@@ -161,8 +189,22 @@ fn plan(w: &mut Writer, value: &RulePlanV1) -> Result<()> {
     w.id("pre_fifo")?;
     let l = &value.limits;
     w.array(14)?;
-    for n in [l.groups, l.nodes, l.edges, l.chain, l.fanout, l.rows, l.calls, l.input_bytes,
-        l.request_bytes, l.output_bytes, l.fuel, l.work, l.live_bytes, l.original_events] {
+    for n in [
+        l.groups,
+        l.nodes,
+        l.edges,
+        l.chain,
+        l.fanout,
+        l.rows,
+        l.calls,
+        l.input_bytes,
+        l.request_bytes,
+        l.output_bytes,
+        l.fuel,
+        l.work,
+        l.live_bytes,
+        l.original_events,
+    ] {
         w.positive(n)?;
     }
     w.list(&value.groups, group)
@@ -174,14 +216,20 @@ pub fn encode_rule_plan_v1(value: &RulePlanV1, bounds: RuleWireBoundsV1) -> Resu
     Ok(w.bytes)
 }
 
-pub fn encode_rule_batch_input_v1(value: &RuleBatchInputV1, bounds: RuleWireBoundsV1) -> Result<Vec<u8>> {
+pub fn encode_rule_batch_input_v1(
+    value: &RuleBatchInputV1,
+    bounds: RuleWireBoundsV1,
+) -> Result<Vec<u8>> {
     let Some(row) = value.rows.first() else {
         return Err(RuleWireErrorV1::Shape);
     };
     if value.rows.iter().any(|other| other.len() != row.len()) {
         return Err(RuleWireErrorV1::Shape);
     }
-    value.first.checked_add((value.rows.len() - 1) as u64).ok_or(RuleWireErrorV1::Bounds)?;
+    value
+        .first
+        .checked_add((value.rows.len() - 1) as u64)
+        .ok_or(RuleWireErrorV1::Bounds)?;
     let mut w = Writer::new(bounds);
     w.array(5)?;
     w.uint(1)?;
@@ -210,7 +258,10 @@ pub struct RuleExecutionBindingV1<'a> {
     pub ordered_input_hash: RuleHashV1,
 }
 
-pub fn rule_execution_hash_v1(value: &RuleExecutionBindingV1<'_>, bounds: RuleWireBoundsV1) -> Result<RuleHashV1> {
+pub fn rule_execution_hash_v1(
+    value: &RuleExecutionBindingV1<'_>,
+    bounds: RuleWireBoundsV1,
+) -> Result<RuleHashV1> {
     let mut w = Writer::new(bounds);
     w.array(6)?;
     w.id(value.world_id)?;

@@ -131,7 +131,10 @@ impl<'a> Reader<'a> {
     }
 
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        let (value, rest) = self.rest.split_at_checked(count).ok_or(RuleWireErrorV1::Shape)?;
+        let (value, rest) = self
+            .rest
+            .split_at_checked(count)
+            .ok_or(RuleWireErrorV1::Shape)?;
         self.rest = rest;
         Ok(value)
     }
@@ -200,7 +203,9 @@ impl<'a> Reader<'a> {
             return Err(RuleWireErrorV1::Bounds);
         }
         let mut values = Vec::new();
-        values.try_reserve_exact(count).map_err(|_| RuleWireErrorV1::Bounds)?;
+        values
+            .try_reserve_exact(count)
+            .map_err(|_| RuleWireErrorV1::Bounds)?;
         for _ in 0..count {
             values.push(decode(self)?);
         }
@@ -220,7 +225,9 @@ impl<'a> Reader<'a> {
         if self.length(2)? != 32 {
             return Err(RuleWireErrorV1::Shape);
         }
-        self.take(32)?.try_into().map_err(|_| RuleWireErrorV1::Shape)
+        self.take(32)?
+            .try_into()
+            .map_err(|_| RuleWireErrorV1::Shape)
     }
 
     fn finish(self) -> Result<()> {
@@ -373,7 +380,10 @@ pub fn decode_rule_batch_input_v1(
     if value.rows.iter().any(|row| row.len() != first_row.len()) {
         return Err(RuleWireErrorV1::Shape);
     }
-    value.first.checked_add((value.rows.len() - 1) as u64).ok_or(RuleWireErrorV1::Bounds)?;
+    value
+        .first
+        .checked_add((value.rows.len() - 1) as u64)
+        .ok_or(RuleWireErrorV1::Bounds)?;
     r.finish()?;
     Ok(value)
 }
@@ -389,7 +399,9 @@ mod tests {
 
     #[test]
     fn batch_fixed_vector_and_strict_bounds() {
-        let bytes = [0x85, 1, 0x61, b'g', 0x61, b'n', 0, 0x82, 0x81, 23, 0x81, 0x18, 24];
+        let bytes = [
+            0x85, 1, 0x61, b'g', 0x61, b'n', 0, 0x82, 0x81, 23, 0x81, 0x18, 24,
+        ];
         let input = decode_rule_batch_input_v1(&bytes, BOUNDS).unwrap();
         assert_eq!(input.rows, vec![vec![23], vec![24]]);
         assert_eq!(input.first, 0);
@@ -398,22 +410,40 @@ mod tests {
             assert!(decode_rule_batch_input_v1(&bytes[..end], BOUNDS).is_err());
         }
         assert_eq!(
-            decode_rule_batch_input_v1(&bytes, RuleWireBoundsV1 { max_bytes: 12, ..BOUNDS }),
+            decode_rule_batch_input_v1(
+                &bytes,
+                RuleWireBoundsV1 {
+                    max_bytes: 12,
+                    ..BOUNDS
+                }
+            ),
             Err(RuleWireErrorV1::Bounds)
         );
         assert_eq!(
-            decode_rule_batch_input_v1(&bytes, RuleWireBoundsV1 { max_items: 2, ..BOUNDS }),
+            decode_rule_batch_input_v1(
+                &bytes,
+                RuleWireBoundsV1 {
+                    max_items: 2,
+                    ..BOUNDS
+                }
+            ),
             Err(RuleWireErrorV1::Bounds)
         );
         let mut overlong = bytes.to_vec();
         overlong.splice(9..10, [0x18, 23]);
-        assert_eq!(decode_rule_batch_input_v1(&overlong, BOUNDS), Err(RuleWireErrorV1::NonCanonical));
+        assert_eq!(
+            decode_rule_batch_input_v1(&overlong, BOUNDS),
+            Err(RuleWireErrorV1::NonCanonical)
+        );
         let mut negative = bytes;
         negative[9] = 0x20;
         assert!(decode_rule_batch_input_v1(&negative, BOUNDS).is_err());
         let mut trailing = bytes.to_vec();
         trailing.push(0);
-        assert_eq!(decode_rule_batch_input_v1(&trailing, BOUNDS), Err(RuleWireErrorV1::Trailing));
+        assert_eq!(
+            decode_rule_batch_input_v1(&trailing, BOUNDS),
+            Err(RuleWireErrorV1::Trailing)
+        );
     }
 
     fn fixture_descriptor(id: &str) -> RuleDescriptorRefV1 {
@@ -556,7 +586,11 @@ mod tests {
             })
             .unwrap()
         };
-        let good = encode(serde_json::json!([1, request.trace_id, [[7, [23]], [8, [24]]]]));
+        let good = encode(serde_json::json!([
+            1,
+            request.trace_id,
+            [[7, [23]], [8, [24]]]
+        ]));
         let result = decode_rule_result_v1(&good, &request, expected, BOUNDS).unwrap();
         assert_eq!(result.rows, vec![vec![23], vec![24]]);
         assert_eq!(result.actual_output_bytes, good.len() as u64);
