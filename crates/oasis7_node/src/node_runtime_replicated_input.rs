@@ -124,6 +124,15 @@ pub(super) fn bind_pending_replicated_execution_inputs(
         if bind_replicated_execution_input_action(&mut bound, target_height)
             .map_err(|reason| NodeError::Consensus { reason })?
         {
+            if bound.payload_cbor.len() > runtime.config.max_consensus_action_payload_bytes {
+                return Err(NodeError::Consensus {
+                    reason: format!(
+                        "replicated execution input payload too large after binding: bytes={} limit={}",
+                        bound.payload_cbor.len(),
+                        runtime.config.max_consensus_action_payload_bytes,
+                    ),
+                });
+            }
             replacement = Some((index, bound, fee));
         }
     }
@@ -207,6 +216,53 @@ mod tests {
                 .load(Ordering::Acquire),
             before
         );
+        assert_eq!(runtime.memory_budget.used(), used);
+    }
+
+    #[test]
+    fn binding_enforces_per_action_limit_before_publishing_replacement() {
+        let input = NodeReplicatedExecutionInputV1::new("test", 0, vec![1, 2, 3]);
+        let original = input.encode().unwrap();
+        let config = NodeConfig::new("node", "world", NodeRole::Observer)
+            .unwrap()
+            .with_max_consensus_action_payload_bytes(original.len())
+            .unwrap();
+        let runtime = NodeRuntime::new(config);
+        runtime.submit_replicated_execution_input(input).unwrap();
+        let pointer = runtime.pending_consensus_actions.lock().unwrap()[0]
+            .payload_cbor
+            .as_ptr();
+        let used = runtime.memory_budget.used();
+        let before = runtime
+            .pending_consensus_action_queue_bytes
+            .load(Ordering::Acquire);
+
+        let error = bind_pending_replicated_execution_inputs(&runtime, 256, 0).unwrap_err();
+        assert!(matches!(
+            error,
+            NodeError::Consensus { reason }
+                if reason.starts_with("replicated execution input payload too large after binding")
+        ));
+        {
+            let pending = runtime.pending_consensus_actions.lock().unwrap();
+            assert_eq!(pending[0].payload_cbor, original);
+            assert_eq!(pending[0].payload_cbor.as_ptr(), pointer);
+        }
+        assert_eq!(
+            runtime
+                .pending_consensus_action_queue_bytes
+                .load(Ordering::Acquire),
+            before
+        );
+        assert_eq!(runtime.memory_budget.used(), used);
+
+        bind_pending_replicated_execution_inputs(&runtime, 1, 0).unwrap();
+        let pending = runtime.pending_consensus_actions.lock().unwrap();
+        assert_eq!(pending[0].payload_cbor.len(), original.len());
+        let bound = crate::decode_replicated_execution_input_action(&pending[0])
+            .unwrap()
+            .unwrap();
+        assert_eq!(bound.target_height, 1);
         assert_eq!(runtime.memory_budget.used(), used);
     }
 
