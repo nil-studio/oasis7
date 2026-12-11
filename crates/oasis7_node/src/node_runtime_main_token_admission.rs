@@ -842,6 +842,98 @@ mod tests {
     }
 
     #[test]
+    fn paid_reserved_input_replacement_preserves_both_owners() {
+        use crate::{
+            NodeReplicatedExecutionInputV1, REPLICATED_EXECUTION_INPUT_ACTION_ID,
+            REPLICATED_EXECUTION_INPUT_SUBMITTER,
+        };
+
+        let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+        let make = |height, budget: &MemoryBudget| {
+            // Independent test fixture, not the production paid binder.
+            let input = NodeReplicatedExecutionInputV1::new("test", height, vec![1, 2, 3]);
+            let action = crate::NodeConsensusAction::from_payload(
+                REPLICATED_EXECUTION_INPUT_ACTION_ID,
+                REPLICATED_EXECUTION_INPUT_SUBMITTER,
+                input.encode().unwrap(),
+            )
+            .unwrap();
+            let bytes = std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>()
+                + action.payload_cbor.capacity()
+                + action.payload_hash.capacity()
+                + action.submitter_player_id.capacity();
+            budget
+                .reserve(bytes, MemoryClass::Ordinary)
+                .unwrap()
+                .retain(action)
+        };
+        let original = make(0, &pool);
+        let mut replacement = Some(make(1, &pool));
+        let original_pointer = original.payload_cbor.as_ptr();
+        let replacement_pointer = replacement.as_ref().unwrap().payload_cbor.as_ptr();
+        let original_bytes = original.payload_cbor.len();
+        let replacement_bytes = replacement.as_ref().unwrap().payload_cbor.len();
+        let original_fee = original.reserved_bytes();
+        let mut queue =
+            PaidPendingOwnerV1::new(&pool, 1, original_bytes.max(replacement_bytes)).unwrap();
+        assert!(queue.try_push(original).is_ok());
+        let before = pool.used();
+
+        let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut foreign_input = Some(make(1, &foreign));
+        assert!(matches!(
+            queue.replace_reserved_input(&mut foreign_input, &mut allowance(), &mut || false),
+            Err(WorkError::Invalid(_))
+        ));
+        assert!(foreign_input.is_some());
+        drop(foreign_input);
+        assert_eq!(foreign.used(), 0);
+
+        assert!(matches!(
+            queue.replace_reserved_input(&mut replacement, &mut allowance(), &mut || true),
+            Err(WorkError::Cancelled)
+        ));
+        assert_eq!(queue.payload_bytes(), original_bytes);
+        assert_eq!(
+            queue.originals().next().unwrap().payload_cbor.as_ptr(),
+            original_pointer
+        );
+        assert_eq!(
+            replacement.as_ref().unwrap().payload_cbor.as_ptr(),
+            replacement_pointer
+        );
+        assert_eq!(pool.used(), before);
+
+        let old = queue
+            .replace_reserved_input(&mut replacement, &mut allowance(), &mut || false)
+            .unwrap();
+        assert!(replacement.is_none());
+        assert_eq!(old.payload_cbor.as_ptr(), original_pointer);
+        assert_eq!(queue.payload_bytes(), replacement_bytes);
+        assert_eq!(
+            queue.originals().next().unwrap().payload_cbor.as_ptr(),
+            replacement_pointer
+        );
+        assert_eq!(pool.used(), before);
+        drop(old);
+        assert_eq!(pool.used(), before - original_fee);
+
+        let mut larger = Some(make(256, &pool));
+        assert!(larger.as_ref().unwrap().payload_cbor.len() > replacement_bytes);
+        let before = pool.used();
+        assert!(matches!(
+            queue.replace_reserved_input(&mut larger, &mut allowance(), &mut || false),
+            Err(WorkError::ResourceLimited(_))
+        ));
+        assert!(larger.is_some());
+        assert_eq!(queue.payload_bytes(), replacement_bytes);
+        assert_eq!(pool.used(), before);
+        drop(larger);
+        drop(queue);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
     fn prepared_original_keeps_both_owners_and_existing_wire_identity() {
         let (bytes, config) = fixture();
         let expected =

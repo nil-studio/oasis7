@@ -105,6 +105,14 @@ function packet(scope, core, index, row) {
 }
 export function isBrowserDurablePacket(value) { return packets.has(value); }
 
+function pendingPackets(scope, core, epoch) {
+  const result = [];
+  JSON.parse(core.pending_json()).forEach((row, index) => {
+    if (epoch === undefined || String(row.epoch) === epoch) result.push(packet(scope, core, index, row));
+  });
+  return result;
+}
+
 async function provider(partitionJson, initial) {
   if (typeof partitionJson !== "string" || !globalThis.isSecureContext || !globalThis.crypto?.subtle
     || !globalThis.indexedDB) fail("outbox_storage_unavailable");
@@ -157,8 +165,13 @@ async function provider(partitionJson, initial) {
   return Object.freeze({
     nextSequence: (epoch) => run(core => core.next_sequence(epoch)),
     metadata: () => run(core => ({ certificate: core.certificate(), cursor: core.cursor(), lastServiceTick: core.last_service_tick() })),
-    pending: () => run(core => JSON.parse(core.pending_json()).map((row, index) =>
-      packet(scope, core, index, row))),
+    pending: () => run(core => pendingPackets(scope, core)),
+    // run authenticates and validates all rows before either selective read.
+    pendingEpochs: () => run(core => [...new Set(JSON.parse(core.pending_json()).map(row => String(row.epoch)))]),
+    pendingForEpoch: (epoch) => {
+      if (typeof epoch !== "string" || !/^(0|[1-9][0-9]{0,9})$/.test(epoch) || Number(epoch) > 0xffffffff) fail("outbox_epoch_invalid");
+      return run(core => pendingPackets(scope, core, epoch));
+    },
     // Report one authenticated persisted version, not current service authority.
     continuationStatus: (epoch) => run(core => {
       const nextSequence = core.next_sequence(epoch), pending = JSON.parse(core.pending_json());
