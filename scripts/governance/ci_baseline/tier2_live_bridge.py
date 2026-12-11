@@ -21,13 +21,11 @@ import tempfile
 import tomllib
 from typing import Any
 
-if __package__ in (None, ""):
-    _GOV_DIR = Path(__file__).resolve().parents[1]
-    if str(_GOV_DIR) not in sys.path:
-        sys.path.insert(0, str(_GOV_DIR))
-    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
-else:
-    from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
+_GOV_DIR = Path(__file__).resolve().parents[1]
+if str(_GOV_DIR) not in sys.path:
+    sys.path.insert(0, str(_GOV_DIR))
+
+from ci_launcher.oasis7_ci_launcher import resolve_or_bootstrap_binary  # type: ignore[import-not-found]
 
 DEFAULT_PARALLEL_SHARDS = 4
 DEFAULT_MAX_WALL_CLOCK_MINUTES = 90
@@ -116,13 +114,16 @@ def extract_live_tier2_suites(
 
     # 2) Registered ordinary/full scale contract targets -> classify timing vs parallel CPU-bound
     scale_contract = cfg.get("ordinary_scale_contract")
-    target_rows: Sequence[Any] = ()
+    target_rows: list[Any] = []
     if isinstance(scale_contract, Mapping):
-        for list_key in ("targets", "entries", "units", "cases"):
-            cand_rows = scale_contract.get(list_key)
-            if isinstance(cand_rows, Sequence) and not isinstance(cand_rows, (str, bytes)):
-                target_rows = cand_rows
-                break
+        for cand_rows in scale_contract.values():
+            if (
+                isinstance(cand_rows, Sequence)
+                and not isinstance(cand_rows, (str, bytes))
+                and cand_rows
+                and isinstance(cand_rows[0], Mapping)
+            ):
+                target_rows.extend(cand_rows)
     if not target_rows:
         cand_hd = cfg.get("ordinary_host_docker_targets")
         if isinstance(cand_hd, Sequence) and not isinstance(cand_hd, (str, bytes)):
