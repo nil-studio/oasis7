@@ -1,0 +1,200 @@
+//! Opt-in metered transport. Reuses the existing process admission and
+//! response path; the legacy Worker protocol remains unchanged.
+use super::*;
+use crate::{
+    WasmExecutionUsageV1,
+    worker_usage_frame::{
+        USAGE_PREFIX_BYTES_V1, UsageBodyErrorV1, read_usage_body_v1, usage_body_len_v1,
+        write_usage_body_v1,
+    },
+};
+use sha2::{Digest, Sha256};
+
+pub(super) struct UsageReceiver<'a> {
+    request: &'a ModuleCallRequest,
+    sink: &'a mut dyn ModuleRawOutputSinkV1,
+    usage: Option<WasmExecutionUsageV1>,
+}
+
+pub(super) trait ReceiveUsage {
+    fn receive(
+        &mut self,
+        input: &mut std::fs::File,
+        length: u64,
+        hash: [u8; 32],
+        cancelled: &mut dyn FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<(), ModuleCallFailure>;
+}
+
+impl ReceiveUsage for UsageReceiver<'_> {
+    fn receive(
+        &mut self,
+        input: &mut std::fs::File,
+        length: u64,
+        hash: [u8; 32],
+        cancelled: &mut dyn FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<(), ModuleCallFailure> {
+        let request = self.request;
+        let count = length
+            .checked_sub(USAGE_PREFIX_BYTES_V1 as u64)
+            .filter(|count| *count <= request.limits.max_output_bytes)
+            .and_then(|count| usize::try_from(count).ok())
+            .ok_or_else(|| failure(request, ModuleCallErrorCode::InvalidOutput, "usage length"))?;
+        if cancelled() || !work(1, count as u64) {
+            return Err(failure(request, ModuleCallErrorCode::Interrupted, "usage buffer work"));
+        }
+        let mut output = Vec::new();
+        output.try_reserve_exact(count).map_err(|_| {
+            failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage buffer allocation")
+        })?;
+        output.resize(count, 0);
+        let usage = read_usage_body_v1(
+            input,
+            length,
+            hash,
+            request.limits.max_gas,
+            request.limits.max_output_bytes,
+            &mut output,
+            |bytes| !cancelled() && work(1, bytes),
+        )
+        .map_err(|error| {
+            let code = if matches!(error, UsageBodyErrorV1::Interrupted) {
+                ModuleCallErrorCode::Interrupted
+            } else {
+                ModuleCallErrorCode::InvalidOutput
+            };
+            failure(request, code, "invalid or interrupted usage body")
+        })?;
+        self.sink.consume_output(&output)?;
+        self.usage = Some(usage);
+        Ok(())
+    }
+}
+
+impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
+    /// Explicit opt-in. No fixture-path or in-process fallback.
+    pub fn call_to_typed_with_usage_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<WasmExecutionUsageV1, WorkerExecutionErrorV1> {
+        if !work(4, (4096 + request.module_id.len().min(256) + request.trace_id.len().min(256)) as u64) {
+            return Err(host_failure(failure(request, ModuleCallErrorCode::Interrupted, "usage admission")));
+        }
+        if request.limits.max_gas == 0 {
+            return Err(host_failure(failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage requires explicit fuel")));
+        }
+        if !matches!(self.executable, WorkerExecutableV1::SealedFd(_) | WorkerExecutableV1::NativeBoundSealedFd { .. }) {
+            return Err(host_failure(failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage requires sealed executable")));
+        }
+        let _charge = self
+            .admit_component(request, USAGE_PREFIX_BYTES_V1 as u64, cancelled, work)
+            .map_err(host_failure)?;
+        let mut receiver = UsageReceiver {
+            request,
+            sink,
+            usage: None,
+        };
+        let protocol = |mode| WorkerProtocolV1 {
+            mode: Some(mode),
+            request_max: self.limits.max_request_bytes,
+            output_max: self.limits.max_output_bytes,
+        };
+        let outcome = match &self.executable {
+            WorkerExecutableV1::NativeBoundSealedFd { descriptor, .. } => {
+                if descriptor.is_empty() || descriptor.len() > 1 << 20 {
+                    return Err(host_failure(failure(request, ModuleCallErrorCode::SandboxUnavailable, "native-bound descriptor limit")));
+                }
+                run_shared_response(
+                    self, request,
+                    &native_bound::NativeBoundRequestV1 { request, descriptor },
+                    WorkerResponseTarget::Usage(&mut receiver),
+                    protocol("--oasis7-native-bound-usage-worker-v1"),
+                    cancelled, work,
+                )
+            }
+            WorkerExecutableV1::SealedFd(_) => run_shared_response(
+                self, request, request,
+                WorkerResponseTarget::Usage(&mut receiver),
+                protocol("usage-v1"), cancelled, work,
+            ),
+            WorkerExecutableV1::FixturePath(_) => unreachable!("sealed executable checked above"),
+        };
+        match outcome {
+            Ok(None) => receiver.usage.ok_or_else(|| host_failure(failure(request, ModuleCallErrorCode::InvalidOutput, "missing usage"))),
+            Ok(Some(vm)) => Err(WorkerExecutionErrorV1::Vm(vm)),
+            Err(error) => Err(host_failure(error)),
+        }
+    }
+}
+
+pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &'static str> {
+    let request: ModuleCallRequest = serde_cbor::from_slice(bytes).map_err(|_| "usage request decode")?;
+    if request.module_id.len() > 256
+        || request.trace_id.len() > 256
+        || request.entrypoint.len() > 256
+        || request.wasm_hash.len() != 64
+        || request.limits.max_output_bytes > output_max
+    {
+        return Err("usage request limits");
+    }
+    let executor = crate::WasmExecutor::new_for_bounded_worker_v1(crate::WasmExecutorConfig {
+        max_fuel: request.limits.max_gas,
+        max_mem_bytes: request.limits.max_mem_bytes,
+        max_output_bytes: output_max,
+        max_call_ms: 60_000,
+        max_cache_entries: 1,
+        compiled_cache_dir: None,
+        ..crate::WasmExecutorConfig::default()
+    }).map_err(|_| "usage worker engine init")?;
+    child_measured_call(&executor, &request, bytes, output_max, || Ok(()))
+}
+
+/// Native-bound callers provide their mandatory post-execution verifier.
+/// No result frame is written before that verifier succeeds.
+pub(super) fn child_measured_call(
+    executor: &crate::WasmExecutor,
+    request: &ModuleCallRequest,
+    request_bytes: &[u8],
+    output_max: u64,
+    after: impl FnOnce() -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    let mut output = Vec::new();
+    let result = executor.call_with_trusted_usage_v1(request, |bytes| {
+        if bytes.len() as u64 > output_max {
+            return Err(failure(request, ModuleCallErrorCode::OutputTooLarge, "usage output bound"));
+        }
+        output.try_reserve_exact(bytes.len()).map_err(|_| {
+            failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage child output allocation")
+        })?;
+        output.extend_from_slice(bytes);
+        Ok(())
+    });
+    after()?;
+    match result {
+        Ok(((), usage)) => {
+            let hash = Sha256::digest(request_bytes).into();
+            let length = usage_body_len_v1(usage.output_bytes).map_err(|_| "usage length")?;
+            let mut writer = std::io::stdout().lock();
+            writer.write_all(&[0]).map_err(|_| "usage output header")?;
+            writer.write_all(&length.to_be_bytes()).map_err(|_| "usage output length")?;
+            write_usage_body_v1(&mut writer, hash, &output, usage).map_err(|_| "usage output")?;
+            writer.flush().map_err(|_| "usage output flush")
+        }
+        Err(WorkerExecutionErrorV1::Host(_)) => Err("usage worker host failure"),
+        Err(WorkerExecutionErrorV1::Vm(error)) => {
+            if !output.is_empty() {
+                return Err("usage worker partial output failure");
+            }
+            let mut length = error.detail.len().min(4096);
+            while !error.detail.is_char_boundary(length) {
+                length -= 1;
+            }
+            native_bound::write_native_response(encode_failure(&error.code), &error.detail.as_bytes()[..length])
+        }
+    }
+}

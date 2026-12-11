@@ -51,12 +51,14 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
     let mut args = std::env::args().skip(1);
     let flag = args.next();
     let bound = flag.as_deref() == Some("--oasis7-native-bound-worker-v1");
+    let bound_usage = flag.as_deref() == Some("--oasis7-native-bound-usage-worker-v1");
     let bound_regex = flag.as_deref() == Some("--oasis7-native-bound-regex-worker-v1");
     let bound_regex_v2 = flag.as_deref() == Some("--oasis7-native-bound-regex-worker-v2");
     let handshake = flag.as_deref() == Some("--oasis7-wasm-worker-handshake-v1");
     if !bound_regex_v2
         && !bound_regex
         && !bound
+        && !bound_usage
         && !handshake
         && flag.as_deref() != Some("--oasis7-wasm-worker-v1")
     {
@@ -75,6 +77,8 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
         Some("native-bound-regex-v2".to_owned())
     } else if bound_regex {
         Some("native-bound-regex-v1".to_owned())
+    } else if bound_usage {
+        Some("native-bound-usage-v1".to_owned())
     } else if bound {
         Some("native-bound-v1".to_owned())
     } else if handshake {
@@ -89,6 +93,8 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
                 && mode != "regex-batch-v1"
                 && mode != "handshake-v1"
                 && mode != "native-bound-v1"
+                && mode != "usage-v1"
+                && mode != "native-bound-usage-v1"
                 && mode != "native-bound-regex-v1"
         })
         || request_max == 0
@@ -176,8 +182,18 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
             return Err("native-bound regex worker feature unavailable");
         }
     }
-    if mode.as_deref() == Some("native-bound-v1") {
-        return super::native_bound::child_call(&bytes, output_max, verifier);
+    if matches!(mode.as_deref(), Some("native-bound-v1" | "native-bound-usage-v1")) {
+        return super::native_bound::child_call(&bytes, output_max, verifier, mode.as_deref() == Some("native-bound-usage-v1"));
+    }
+    if mode.as_deref() == Some("usage-v1") {
+        #[cfg(feature = "wasmtime")]
+        {
+            return super::usage_transport::child_unbound_usage(&bytes, output_max);
+        }
+        #[cfg(not(feature = "wasmtime"))]
+        {
+            return Err("usage worker feature unavailable");
+        }
     }
     if mode.as_deref() == Some("regex-batch-v1") {
         #[cfg(feature = "wasmtime")]
