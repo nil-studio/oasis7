@@ -226,6 +226,38 @@ jobs:
           OASIS7_CAPACITY_PURPOSE: ordinary-native-candidate-v1
         run: |
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,GITHUB_JOB,GITHUB_WORKFLOW_REF,GITHUB_WORKSPACE,RUNNER_TEMP,OASIS7_CAPACITY_PURPOSE python3 scripts/ci-candidate-capacity.py --wait "$RUNNER_TEMP/sdk-reclaim.json"
+      - name: Admit optional Runtime libtest diagnostics
+        id: runtime-libtest-admission
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.base.repo.full_name == github.repository &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main' &&
+          inputs.candidate_runs_on == 'ubuntu-24.04' &&
+          fromJSON(inputs.plan).execution_profile == 'pr-fast'
+        timeout-minutes: 1
+        continue-on-error: true
+        env:
+          PR_EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          UNIT_PROFILE_POLICY_SHA: ${{ fromJSON(inputs.plan).policy_sha }}
+        run: |
+          set -euo pipefail
+          # Opt in only when the verified main policy already supports the
+          # diagnostic protocol and the tested executor is the same blob.
+          # A legacy checkout, other profile or missing object runs unchanged.
+          executor=scripts/ci-test-artifacts.py
+          if [[ "$UNIT_PROFILE_POLICY_SHA" =~ ^[0-9a-f]{40}$ &&
+                "$PR_EVENT_BASE_SHA" == "$UNIT_PROFILE_POLICY_SHA" &&
+                "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ &&
+                -n "${ORDINARY_BUILD_IMAGE:-}" && "${OASIS7_FORBID_ORDINARY_DOCKER_WASM:-}" == 1 ]] &&
+             git --no-replace-objects diff --quiet --no-ext-diff --no-textconv "$UNIT_PROFILE_POLICY_SHA" HEAD -- "$executor" &&
+             git --no-replace-objects diff --quiet --no-ext-diff --no-textconv HEAD -- "$executor" &&
+             git --no-replace-objects grep -Fq -e '--observe-runtime-policy-sha' "$UNIT_PROFILE_POLICY_SHA" -- "$executor" &&
+             git --no-replace-objects grep -Fq -e '--aggregate-process-tree' "$UNIT_PROFILE_POLICY_SHA" -- scripts/package-ecs-resource-monitor.py; then
+            # This isolated workflow step does not execute candidate code.
+            printf 'diagnostics_admitted=true\n' >> "${GITHUB_OUTPUT:-/dev/null}" || true
+          fi
       - name: Build ordinary test artifacts
         id: ordinary-build
         env:
@@ -233,6 +265,7 @@ jobs:
           ORDINARY_DELIVERY_VERSION: ${{ fromJSON(inputs.plan).ordinary_artifact_delivery_version || 0 }}
           DEFER_WASM_FIXTURES: ${{ inputs.defer_host_docker_wasm_fixtures }}
           UNIT_PROFILE_POLICY_SHA: ${{ fromJSON(inputs.plan).policy_sha }}
+          RUNTIME_DIAGNOSTICS_ADMITTED: ${{ steps.runtime-libtest-admission.outputs.diagnostics_admitted }}
         run: |
           set -euo pipefail
           phase=build
@@ -253,6 +286,9 @@ jobs:
           if [[ "${GITHUB_JOB:-}" == oasis7-test-build-trusted || "${GITHUB_EVENT_NAME:-}" == workflow_dispatch || "$((GITHUB_RUN_ID % 8))" == 0 ]] ||
              { [[ "${UNIT_PROFILE_POLICY_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && ! git diff --quiet "$UNIT_PROFILE_POLICY_SHA" HEAD -- scripts/ci-test-artifacts.py; }; then
             extra_build_args+=(--unit-profile-timings)
+          fi
+          if [[ "${RUNTIME_DIAGNOSTICS_ADMITTED:-false}" == true ]]; then
+            extra_build_args+=(--observe-runtime-policy-sha "$UNIT_PROFILE_POLICY_SHA")
           fi
           python3 scripts/ci-test-artifacts.py build --scope ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json" --unit-profile-dir "$RUNNER_TEMP/ordinary-cache-unit-profile" "${extra_build_args[@]}"
           for profile in "$RUNNER_TEMP/ordinary-cache-unit-profile/"*.jsonl; do
@@ -277,6 +313,123 @@ jobs:
             ${{ runner.temp }}/ordinary-cache-restore.json
             ${{ runner.temp }}/ordinary-cache-unit-profile/units.jsonl
             ${{ runner.temp }}/ordinary-cache-unit-profile/timings.jsonl
+          if-no-files-found: ignore
+          retention-days: 2
+      - name: Stage bounded Runtime libtest diagnostics
+        id: runtime-libtest-diagnostics
+        if: >-
+          failure() && steps.ordinary-build.outcome == 'failure' &&
+          steps.runtime-libtest-admission.outputs.diagnostics_admitted == 'true' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.base.repo.full_name == github.repository &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main' &&
+          inputs.candidate_runs_on == 'ubuntu-24.04' &&
+          fromJSON(inputs.plan).execution_profile == 'pr-fast'
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          python3 -I - <<'PY'
+          import json, math, os, re, stat
+
+          limit = 16384
+          directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+          reader = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+          groups = ('cargo', 'rustc', 'linker', 'other')
+          host_keys = ('mem_total_bytes', 'mem_available_bytes', 'swap_free_bytes')
+          phase_keys = ('start', 'end', 'delta')
+          event_keys = ('low', 'high', 'max', 'oom', 'oom_kill', 'oom_group_kill')
+          bounds = ('start', 'end', 'min', 'max')
+
+          def read(source, name):
+              with os.fdopen(os.open(name, reader, dir_fd=source), 'rb') as stream:
+                  metadata = os.fstat(stream.fileno())
+                  if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 or not 0 < metadata.st_size <= limit:
+                      raise ValueError('Runtime diagnostic is not a bounded regular file')
+                  raw = stream.read(limit + 1)
+              if not 0 < len(raw) <= limit:
+                  raise ValueError('Runtime diagnostic size changed')
+              return json.loads(raw)
+
+          def fields(obj, keys, *, allow_unlimited=False):
+              if not isinstance(obj, dict):
+                  return {}
+              return {k: obj[k] for k in keys if k in obj and
+                      (obj[k] is None or type(obj[k]) is bool or
+                       (type(obj[k]) is int and abs(obj[k]) < 1 << 64) or
+                       (type(obj[k]) is float and math.isfinite(obj[k]) and abs(obj[k]) < 1 << 64) or
+                       (allow_unlimited and obj[k] == 'max'))}
+
+          def group_fields(obj, keys, inner):
+              if not isinstance(obj, dict):
+                  return {}
+              return {key: fields(obj[key], inner, allow_unlimited=key == 'memory_max_bytes')
+                           if isinstance(obj.get(key), dict) else None for key in keys}
+
+          def stage():
+              temp = os.open(os.environ['RUNNER_TEMP'], directory)
+              source = os.open('ordinary-runtime-libtest', directory, dir_fd=temp)
+              build, resources = read(source, 'build.json'), read(source, 'resources.json')
+              variant = build['variant']
+              if (not isinstance(variant, str) or re.fullmatch(r'required-fast-[0-9]{1,8}', variant) is None
+                      or build['status'] not in ('running','success','failure')
+                      or type(resources['schema']) is not int or resources['schema'] != 1
+                      or resources['label'] != variant):
+                  raise ValueError('invalid Runtime diagnostic identity')
+              tree = resources['process_tree']
+              latest = tree.get('latest')
+              cgroup = resources['cgroup']
+              # Archive only schema-known aggregates, never arbitrary candidate strings or files.
+              archived_build = fields(build, ('cargo_exit_code','completed_units','elapsed_seconds'))
+              archived_build.update(variant=variant, status=build['status'])
+              archived_resources = fields(resources, ('sample_count','elapsed_seconds','complete'))
+              archived_resources.update(schema=1, label=variant, host=group_fields(resources['host'], host_keys, bounds),
+                  disk=fields(resources.get('disk'), ('free_bytes','total_bytes')),
+                  swap_pages=group_fields(resources.get('swap_pages'), phase_keys, ('pswpin','pswpout')),
+                  cgroup=dict(events=group_fields(cgroup.get('events'), phase_keys, event_keys),
+                              sampled=group_fields(cgroup.get('sampled'), ('memory_current_bytes',), bounds),
+                              **group_fields(cgroup, ('memory_max_bytes','memory_peak_since_creation_bytes'), phase_keys[:2])),
+                  process_tree=dict(**fields(tree, ('available','target_exited','sample_count','sampled_peak_rss_bytes')),
+                                    latest=fields(latest, ('process_count','rss_bytes','cpu_seconds')),
+                                    latest_rss_by_group_bytes=fields(latest.get('rss_by_group_bytes') if isinstance(latest, dict) else None, groups),
+                                    sampled_peak_rss_by_group_bytes=fields(tree['sampled_peak_rss_by_group_bytes'], groups)))
+              name = 'ordinary-runtime-libtest-upload'
+              os.mkdir(name, 0o700, dir_fd=temp)
+              output = os.open(name, directory, dir_fd=temp)
+              for path, report in (('build.json', archived_build), ('resources.json', archived_resources)):
+                  payload = json.dumps(report, sort_keys=True).encode('ascii') + b'\n'
+                  if len(payload) > limit:
+                      raise ValueError('Runtime diagnostic upload exceeds cap')
+                  flags = os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY
+                  with os.fdopen(os.open(path, flags, 0o600, dir_fd=output), 'wb') as stream:
+                      stream.write(payload)
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='ascii') as control:
+                  control.write('upload=true\n')
+
+          try:
+              stage()
+          except (OSError, ValueError, AttributeError, KeyError, TypeError, RecursionError):
+              print('Optional Runtime diagnostic upload not available')
+          PY
+      - name: Upload failed Runtime libtest diagnostics
+        if: >-
+          failure() && steps.ordinary-build.outcome == 'failure' &&
+          steps.runtime-libtest-admission.outputs.diagnostics_admitted == 'true' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.base.repo.full_name == github.repository &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main' &&
+          inputs.candidate_runs_on == 'ubuntu-24.04' &&
+          fromJSON(inputs.plan).execution_profile == 'pr-fast' &&
+          steps.runtime-libtest-diagnostics.outputs.upload == 'true'
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordinary-runtime-libtest-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ordinary-runtime-libtest-upload/build.json
+            ${{ runner.temp }}/ordinary-runtime-libtest-upload/resources.json
           if-no-files-found: ignore
           retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

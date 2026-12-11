@@ -179,6 +179,35 @@ class ProcessMonitorTests(unittest.TestCase):
             self.assertEqual(observed["sampled_peak_rss_bytes"], 9 * 4096)
             self.assertFalse(observed["target_exited"])
 
+    def test_aggregate_rss_is_bounded_redacted_and_tracks_each_peak(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            self.process(proc, 100, pages=2)
+            self.process(proc, 101, parent=100, start=20, pages=3, name="rustc")
+            self.process(proc, 102, parent=101, start=30, pages=4, name="mold")
+            for pid in range(200, 456):
+                self.process(proc, pid, parent=100, start=20, pages=1, name="private name")
+            self.process(proc, 999, pages=1000, name="unrelated")
+            observer = monitor.ProcessTree(100, proc=proc, clock_ticks=100, page_size=4096, aggregate=True)
+            first = observer.sample()
+            self.assertEqual(first["latest"]["process_count"], 259)
+            self.assertEqual(first["latest"]["rss_by_group_bytes"],
+                             dict(cargo=8192, rustc=12288, linker=16384, other=1048576))
+            self.process(proc, 101, parent=100, start=20, pages=12, name="rustc")
+            self.process(proc, 102, parent=101, start=30, pages=1, name="mold")
+            current = observer.sample()
+            self.assertEqual(current["sampled_peak_rss_by_group_bytes"],
+                             dict(cargo=8192, rustc=49152, linker=16384, other=1048576))
+            output = proc / "resources.json"
+            monitor.write_report(output, current, aggregate=True)
+            data = output.read_bytes()
+            self.assertLess(len(data), monitor.AGGREGATE_REPORT_LIMIT)
+            for value in (b"private name", b"unrelated", b"root_pid", b"processes", b"cmdline"):
+                self.assertNotIn(value, data)
+            with self.assertRaisesRegex(OSError, "byte limit"):
+                monitor.write_report(output, {"oversize": "x" * monitor.AGGREGATE_REPORT_LIMIT}, aggregate=True)
+            self.assertEqual(output.read_bytes(), data)
+
     def test_reused_parent_cannot_adopt_older_descendants(self):
         with tempfile.TemporaryDirectory() as directory:
             proc = Path(directory)

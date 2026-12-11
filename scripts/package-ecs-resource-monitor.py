@@ -71,10 +71,27 @@ def sample(proc, cgroup):
     }
 
 
+PROCESS_RSS_GROUPS = ("cargo", "rustc", "linker", "other")
+LINKER_COMMS = frozenset(("mold", "ld", "ld.lld", "ld.gold", "ld.bfd", "collect2", "gcc", "cc", "clang"))
+CGROUP_EVENT_KEYS = ("low", "high", "max", "oom", "oom_kill", "oom_group_kill")
+AGGREGATE_REPORT_LIMIT = 16 * 1024
+
+
+def aggregate_process_rss(processes):
+    rss = dict.fromkeys(PROCESS_RSS_GROUPS, 0)
+    for process in processes:
+        name = process["comm"]
+        group = name if name in ("cargo", "rustc") else "linker" if name in LINKER_COMMS else "other"
+        rss[group] += process["rss_bytes"]
+    return rss
+
+
 class ProcessTree:
     """Observe one fixed process identity; never signal or inspect its arguments."""
-    def __init__(self, pid, proc=Path("/proc"), clock_ticks=None, page_size=None):
+    def __init__(self, pid, proc=Path("/proc"), clock_ticks=None, page_size=None, *, aggregate=False):
         self.pid, self.proc = pid, proc
+        self.aggregate = aggregate
+        self.peak_groups = None
         try:
             self.clock_ticks = clock_ticks or os.sysconf("SC_CLK_TCK")
             self.page_size = page_size or os.sysconf("SC_PAGE_SIZE")
@@ -140,11 +157,24 @@ class ProcessTree:
                     available = True
                     self.exited = False
                     self.latest = dict(observed_at=datetime.now(timezone.utc).isoformat(),
-                        processes=[selected[pid] for pid in sorted(selected)],
                         cpu_seconds=round(sum(process["cpu_seconds"] for process in selected.values()), 6),
                         rss_bytes=sum(process["rss_bytes"] for process in selected.values()))
+                    if self.aggregate:
+                        groups = aggregate_process_rss(selected.values())
+                        self.latest.update(process_count=len(selected), rss_by_group_bytes=groups)
+                        self.peak_groups = {key: max((self.peak_groups or {}).get(key, 0), size)
+                                            for key, size in groups.items()}
+                    else:
+                        self.latest["processes"] = [selected[pid] for pid in sorted(selected)]
                     self.peak = max(self.peak or 0, self.latest["rss_bytes"])
                     self.samples += 1
+        if self.aggregate:
+            return dict(available=available, target_exited=self.exited, latest=self.latest,
+                        sample_count=self.samples, sampled_peak_rss_bytes=self.peak,
+                        sampled_peak_rss_by_group_bytes=self.peak_groups,
+                        scope="Fixed Cargo subtree, aggregate comm classes only. Sampled RSS can count "
+                              "shared pages more than once and miss short peaks; each class peaks independently. "
+                              "Observer completion is not build success.")
         return dict(root_pid=self.pid, root_start_ticks=self.start_ticks, available=available,
                     target_exited=self.exited, latest=self.latest, sample_count=self.samples,
                     sampled_peak_rss_bytes=self.peak,
@@ -188,17 +218,19 @@ def cgroup_heartbeat(current, events):
     """Stream bounded existing observations, not paths or a build-success claim."""
     observed = {key: current["cgroup"][key] for key in
                 ("memory_current_bytes", "memory_max_bytes", "memory_peak_since_creation_bytes")}
-    observed["events"] = {phase: {key: events[phase].get(key) for key in
-                        ("low", "high", "max", "oom", "oom_kill", "oom_group_kill")}
+    observed["events"] = {phase: {key: events[phase].get(key) for key in CGROUP_EVENT_KEYS}
                         if events[phase] is not None else None for phase in ("start", "end", "delta")}
     return observed
 
 
-def write_report(path, report):
+def write_report(path, report, *, aggregate=False):
+    payload = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("ascii")
+    if aggregate and len(payload) > AGGREGATE_REPORT_LIMIT:
+        raise OSError("aggregate resource report exceeds byte limit")
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        temporary.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        temporary.write_bytes(payload)
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -212,7 +244,11 @@ def main():
     parser.add_argument("--disk-path", type=Path, help="observe available bytes on this build filesystem")
     parser.add_argument("--label", help="variant label for optional process heartbeats")
     parser.add_argument("--heartbeat-seconds", type=float, default=20)
+    parser.add_argument("--aggregate-process-tree", action="store_true",
+                        help="report fixed process RSS groups without process identities")
     args = parser.parse_args()
+    if args.aggregate_process_tree and (args.pid is None or len(args.label or "") > 64):
+        parser.error("aggregate process reporting requires a PID and bounded label")
     if args.pid is not None and args.pid < 1:
         parser.error("--pid must be positive")
     if not math.isfinite(args.heartbeat_seconds) or args.heartbeat_seconds <= 0:
@@ -226,12 +262,13 @@ def main():
     started = time.monotonic()
     cgroup = cgroup_path()
     initial = sample(Path("/proc"), cgroup)
-    process_tree = ProcessTree(args.pid) if args.pid is not None else None
+    process_tree = (ProcessTree(args.pid, aggregate=args.aggregate_process_tree)
+                    if args.pid is not None else None)
     report = {
         "schema": 1, "jobs": args.jobs,
         "started_at": datetime.now(timezone.utc).isoformat(), "sample_interval_seconds": 1,
         "sample_count": 0, "complete": False,
-        "cgroup": {"path": str(cgroup) if cgroup else None},
+        "cgroup": {} if args.aggregate_process_tree else {"path": str(cgroup) if cgroup else None},
         "scope": "Host and cgroup measurements include other runner processes. Min/max are sampled; "
                  "memory_peak_since_creation_bytes is the existing cgroup historical peak, not this build's peak. "
                  "Missing counters or counter resets produce null deltas. "
@@ -255,7 +292,9 @@ def main():
                 report['disk'] = None
         now = time.monotonic()
         report.update(complete=stopping or target_exited, elapsed_seconds=round(now - started, 3), ended_at=datetime.now(timezone.utc).isoformat())
-        write_report(args.out, report)
+        if args.aggregate_process_tree:
+            report["cgroup"]["events"] = cgroup_heartbeat(current, report["cgroup"]["events"])["events"]
+        write_report(args.out, report, aggregate=args.aggregate_process_tree)
         if process_tree is not None and (now >= next_heartbeat or report["complete"]):
             print("native_build_heartbeat=" + json.dumps(dict(label=args.label,
                 elapsed_seconds=report["elapsed_seconds"], complete=report["complete"],

@@ -2585,6 +2585,13 @@ def build_environment(scope):
     return env
 
 
+def is_featureless_ordinary_libtest(args, features, variant, packages):
+    return (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '') is not None
+            and len(args) == 6 and args[0] == 'test'
+            and args[1] in ('-p', '--package') and args[2] in packages
+            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run'))
+
+
 def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
     if (scope != 'ordinary' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
             or env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'true'
@@ -2600,16 +2607,30 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
     # Targeted fast plans also emit the standalone Runtime harness without
     # features. Match the exact generated invocation, not Full's ordinary
     # variants or an arbitrary featureless Cargo command.
-    if (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '')
-            and len(args) == 6 and args[0] == 'test'
-            and args[1] in ('-p', '--package') and args[2] in limited
-            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run')):
+    if is_featureless_ordinary_libtest(args, features, variant, limited):
         return True
     return any(
         flag in ('-p', '--package') and package in limited
         and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
         for flag, package in zip(args, args[1:])
     )
+
+
+def ordinary_runtime_observation_dir(scope, args, features, env, plan, variant):
+    """Use the same standard candidate route, with at most one fixed upload root."""
+    if (sys.platform != 'linux' or (plan or {}).get('execution_profile') != 'pr-fast'
+            or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)
+            or not is_featureless_ordinary_libtest(args, features, variant, ('oasis7_runtime',))):
+        return None
+    try:
+        temp = Path(env['RUNNER_TEMP'])
+        path = temp / 'ordinary-runtime-libtest'
+        if (temp.resolve(strict=True) != temp or path.resolve() != path
+                or path.is_relative_to(ROOT.resolve())):
+            return None
+        return path
+    except (OSError, ValueError, KeyError, RuntimeError, TypeError):
+        return None
 
 
 def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
@@ -3115,13 +3136,44 @@ class UnitProfile:
                 print('::warning::Unit profile close failed', flush=True)
 
 
+def committed_runtime_monitor(policy_sha, root):
+    """Read the fixed monitor blob from the validated PR policy, never from the checkout."""
+    if not isinstance(policy_sha, str) or re.fullmatch(r'[0-9a-f]{40}', policy_sha) is None:
+        return None
+
+    def git(*args):
+        return subprocess.check_output(['git', '--no-replace-objects', *args], cwd=root,
+                                       timeout=2, stderr=subprocess.DEVNULL)
+
+    try:
+        path = b'scripts/package-ecs-resource-monitor.py'
+        entry = git('ls-tree', '-z', policy_sha + '^{tree}', '--', path.decode('ascii'))
+        match = re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40})\t' + re.escape(path) + rb'\x00', entry)
+        if match is None:
+            return None
+        object_sha = match[1]
+        size = int(git('cat-file', '-s', object_sha.decode('ascii')))
+        if size <= 0 or size > 64 * 1024:
+            return None
+        body = git('cat-file', 'blob', object_sha.decode('ascii'))
+        prefix = f'blob {size}\x00'.encode('ascii')
+        if (len(body) != size or hashlib.sha1(prefix + body).hexdigest().encode('ascii') != object_sha
+                or b'--aggregate-process-tree' not in body or b'\x00' in body):
+            return None
+        return body.decode('utf-8')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 class BuildObservation:
     """Optional diagnostics; never take over Cargo output or its exit result."""
 
-    def __init__(self, variant, directory=None, timing_directory=None):
+    def __init__(self, variant, directory=None, timing_directory=None, *, runtime_policy_sha=None):
         self.variant = variant
-        self.directory = directory / variant if directory else None
-        self.timing_directory = timing_directory
+        self.runtime_policy_sha = runtime_policy_sha
+        self.policy_monitor = None
+        self.directory = directory if runtime_policy_sha else directory / variant if directory else None
+        self.timing_directory = None if runtime_policy_sha is not None else timing_directory
         self.process = self.observer = None
         self.before = {}
         self.started = time.monotonic()
@@ -3152,6 +3204,11 @@ class BuildObservation:
                 self.warn(error)
 
     def __enter__(self):
+        if self.directory is not None and self.runtime_policy_sha is not None:
+            self.policy_monitor = committed_runtime_monitor(self.runtime_policy_sha, ROOT)
+            if self.policy_monitor is None:
+                print(f'::warning::Pinned Runtime monitor unavailable for {self.variant}', flush=True)
+                self.directory = None
         if self.directory is not None:
             try:
                 self.directory.mkdir(parents=True, exist_ok=False)
@@ -3183,11 +3240,15 @@ class BuildObservation:
         self.process = process
         if self.directory is not None:
             try:
-                self.observer = subprocess.Popen([
-                    sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py')),
-                    '--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
-                    '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20'], cwd=ROOT)
-            except OSError as error:
+                if self.runtime_policy_sha is not None:
+                    # Exec the verified policy bytes without an intervening mutable file.
+                    command = [sys.executable, '-I', '-c', self.policy_monitor, '--aggregate-process-tree']
+                else:
+                    command = [sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py'))]
+                command += ['--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
+                            '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20']
+                self.observer = subprocess.Popen(command, cwd=ROOT)
+            except (OSError, ValueError) as error:
                 self.warn(error)
 
     def __exit__(self, kind, value, traceback):
@@ -3235,7 +3296,7 @@ def strip_staged_elf_unneeded(path):
 
 
 def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir=None, ordinary_partition=None,
-          *, defer_host_docker_wasm_fixtures=False, unit_profile=None):
+          *, defer_host_docker_wasm_fixtures=False, unit_profile=None, runtime_observer_policy_sha=None):
     validate_plan_identity(plan)
     image = storage_build_image() if scope in STORAGE_COMPONENTS else None
     if ordinary_partition is not None:
@@ -3298,6 +3359,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     worker_scheduled = False
+    runtime_observed = False
     for variant, args, features in variants:
         if variant == 'viewer-snapshot-tests' and features:
             support_declared_features(args[args.index('-p') + 1], features, [])
@@ -3332,7 +3394,17 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                     visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
                 unit_profile.begin(variant, command, env=variant_env)
-            observation = resources.enter_context(BuildObservation(variant, diagnostics_dir, timing_directory))
+            runtime_directory = (ordinary_runtime_observation_dir(scope, args, features, env, plan, variant)
+                                 if runtime_observer_policy_sha is not None and not runtime_observed
+                                 and (plan or {}).get('policy_sha') == runtime_observer_policy_sha
+                                 and diagnostics_dir is None
+                                 else None)
+            runtime_observed = runtime_observed or runtime_directory is not None
+            # Scoped resource reporting does not opt Cargo into timings or metadata.
+            observation = resources.enter_context(BuildObservation(
+                variant, diagnostics_dir or runtime_directory,
+                None if runtime_directory is not None else timing_directory,
+                runtime_policy_sha=runtime_observer_policy_sha if runtime_directory is not None else None))
             process = resources.enter_context(
                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT))
             observation.attach(process)
@@ -6616,6 +6688,8 @@ def main():
     parser.add_argument('--unit-profile-dir', type=Path, help='bounded ordinary Unit JSONL outside checkout')
     parser.add_argument('--unit-profile-timings', action='store_true', help='sample existing Cargo invocations via stable timing HTML')
     parser.add_argument('--build-diagnostics', type=Path, help='new directory for per-Cargo timing and resource reports')
+    parser.add_argument('--observe-runtime-policy-sha',
+                        help='trusted policy commit for bounded standard PR Runtime compiler diagnostics')
     parser.add_argument('--measure-only', action='store_true')
     parser.add_argument('--results', type=Path)
     parser.add_argument('--plan', type=Path, help='the same trusted selection used by producer and consumers')
@@ -6753,7 +6827,9 @@ def main():
         try:
             build(args.bundle.resolve(), args.scope, args.cache_state, plan, args.build_diagnostics,
                   args.ordinary_partition, defer_host_docker_wasm_fixtures=args.defer_host_docker_wasm_fixtures,
-                  **({'unit_profile': profile} if profile is not None else {}))
+                  **({'unit_profile': profile} if profile is not None else {}),
+                  **({'runtime_observer_policy_sha': args.observe_runtime_policy_sha}
+                     if args.observe_runtime_policy_sha is not None else {}))
             success = True
         finally:
             if profile is not None:
