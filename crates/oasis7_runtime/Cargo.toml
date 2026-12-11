@@ -105,3 +105,10 @@ oasis7_world_incremental = { path = "../oasis7_world_incremental", features = ["
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_distfs = { path = "../oasis7_distfs" }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L2"
+capabilities = ["world-runtime"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]
