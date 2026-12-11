@@ -749,6 +749,133 @@ mod baseline {
         }
     }
 
+    fn status_kib(status: &str, key: &str) -> Option<u64> {
+        let value = status.lines().find_map(|line| line.strip_prefix(key))?;
+        let mut fields = value.split_whitespace();
+        let kib = fields.next()?.parse().ok()?;
+        if fields.next()? != "kB" || fields.next().is_some() {
+            return None;
+        }
+        Some(kib)
+    }
+
+    #[derive(Debug, Default)]
+    struct ProcessSamples {
+        samples: u64,
+        first_child_ns: Option<u128>,
+        last_child_ns: Option<u128>,
+        max_parent_rss_kib: Option<u64>,
+        max_child_rss_kib: Option<u64>,
+        max_child_hwm_kib: Option<u64>,
+        max_pair_rss_kib: Option<u64>,
+    }
+
+    fn retain_max(slot: &mut Option<u64>, value: u64) {
+        *slot = Some(slot.map_or(value, |old| old.max(value)));
+    }
+
+    impl ProcessSamples {
+        fn observe(&mut self, started: Instant) {
+            // Only observe children of this exact test thread. This polling
+            // probe is deliberately separate from the latency benchmark.
+            let Ok(children) = std::fs::read_to_string("/proc/thread-self/children") else {
+                return;
+            };
+            let mut pids = children.split_whitespace();
+            let Some(pid) = pids.next().and_then(|pid| pid.parse::<u32>().ok()) else {
+                return;
+            };
+            if pids.next().is_some() {
+                return;
+            }
+            let elapsed = started.elapsed().as_nanos();
+            self.first_child_ns.get_or_insert(elapsed);
+            self.last_child_ns = Some(elapsed);
+            // An exited child can disappear between these reads; do not
+            // fabricate a zero sample or claim a lifetime peak.
+            let Ok(child) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
+                return;
+            };
+            let Ok(parent) = std::fs::read_to_string("/proc/self/status") else {
+                return;
+            };
+            let (Some(child_rss), Some(parent_rss)) =
+                (status_kib(&child, "VmRSS:"), status_kib(&parent, "VmRSS:"))
+            else {
+                return;
+            };
+            self.samples += 1;
+            retain_max(&mut self.max_child_rss_kib, child_rss);
+            retain_max(&mut self.max_parent_rss_kib, parent_rss);
+            if let Some(hwm) = status_kib(&child, "VmHWM:") {
+                retain_max(&mut self.max_child_hwm_kib, hwm);
+            }
+            if let Some(pair) = child_rss.checked_add(parent_rss) {
+                retain_max(&mut self.max_pair_rss_kib, pair);
+            }
+        }
+    }
+
+    #[test]
+    fn sampled_status_rejects_missing_or_wrong_units() {
+        assert_eq!(status_kib("VmRSS: 123 kB\nVmHWM: 456 kB", "VmRSS:"), Some(123));
+        assert_eq!(status_kib("VmRSS: 123 bytes", "VmRSS:"), None);
+        assert_eq!(status_kib("VmHWM: 456 kB", "VmRSS:"), None);
+    }
+
+    #[test]
+    fn sample_worker_process_costs() {
+        let source = File::open(executable()).unwrap();
+        let fee = usize::try_from(source.metadata().unwrap().len())
+            .unwrap()
+            .checked_add(4096)
+            .unwrap();
+        let pool = Pool {
+            used: AtomicUsize::new(0),
+            limit: fee.checked_add(600 << 20).unwrap(),
+        };
+        let allocator = Allocator(&pool);
+        let _charge = allocator.reserve(fee).unwrap();
+        let sealed = sealed_fixture(&source);
+        let stop = AtomicBool::new(false);
+        let mut worker = BoundedWorkerSandboxV1 {
+            executable: WorkerExecutableV1::SealedFd(&sealed),
+            allocator: &allocator,
+            limits: limits(512 << 20),
+            cancelled: &stop,
+        };
+        let mut request = request(false);
+        request.limits.max_gas = 1024;
+        request.input = vec![0; 4096];
+        worker.verify_native_protocol_v1(&request).unwrap();
+        let iterations = if cfg!(debug_assertions) { 2 } else { 16 };
+        for index in 0..iterations {
+            let mut sink = Sink {
+                bytes: Vec::new(),
+                calls: 0,
+            };
+            let mut samples = ProcessSamples::default();
+            let started = Instant::now();
+            worker
+                .call_to_typed_with_cancel_v1(&request, &mut sink, &mut || {
+                    samples.observe(started);
+                    false
+                })
+                .unwrap();
+            assert_eq!(sink.calls, 1);
+            assert_eq!(sink.bytes, [0xa0]);
+            assert_eq!(pool.used.load(Ordering::Acquire), fee);
+            eprintln!(
+                "bounded_worker_observation_v1 index={} diagnostic_total_ns={} samples={:?}",
+                index,
+                started.elapsed().as_nanos(),
+                samples,
+            );
+        }
+        // Sampling can miss a short-lived child. A missing observation stays
+        // None; this test proves execution, not a production RSS threshold.
+    }
+
     #[test]
     fn nearest_rank_preserves_tail() {
         let sorted: Vec<_> = (1..=100).collect();
