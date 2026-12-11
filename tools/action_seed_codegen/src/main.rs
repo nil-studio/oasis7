@@ -522,6 +522,7 @@ fn run() -> Result<(), String> {
                 "--inspect-graph",
                 "--inspect-wire-contracts",
                 "--inspect-wire-graph",
+                "--inspect-legacy-concrete-serde",
                 "--inspect-registration-contracts",
                 "--owned-graph",
                 "--industrial-profile",
@@ -536,6 +537,15 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if args.iter().any(|a| a == "--inspect-legacy-concrete-serde") {
+        if args
+            .iter()
+            .any(|a| a.starts_with("--") && a != "--inspect-legacy-concrete-serde")
+        {
+            return Err("legacy concrete inspection cannot combine generator modes".into());
+        }
+        return bindings::Graph::inspect_legacy_concrete_serde(&root);
+    }
     // dark: #8599. The storage generators are opt-in until their outputs land.
     if let Some(mode) = args
         .iter()
