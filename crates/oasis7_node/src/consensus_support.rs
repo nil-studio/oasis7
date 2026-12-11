@@ -454,7 +454,8 @@ pub(super) fn dequeue_pending_consensus_actions(
             Some(index)
         }
     });
-    let Some(index_fee) = scratch.and_then(|bytes| memory.reserve(bytes, MemoryClass::Ordinary).ok())
+    let Some(index_fee) =
+        scratch.and_then(|bytes| memory.reserve(bytes, MemoryClass::Ordinary).ok())
     else {
         return empty();
     };
