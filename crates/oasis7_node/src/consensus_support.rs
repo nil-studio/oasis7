@@ -157,7 +157,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
         queue_bytes,
         max_queue_bytes,
         reservation,
-        (memory, incoming.index_fee),
+        (memory, incoming.index_fee.as_ref()),
     )
 }
 
@@ -202,7 +202,7 @@ fn merge_pending_consensus_actions(
     queue_bytes: &AtomicUsize,
     max_queue_bytes: usize,
     reservation: IncomingReservation,
-    (memory, preadmitted): (&MemoryBudget, Option<MemoryReservation>),
+    (memory, preadmitted): (&MemoryBudget, Option<&MemoryReservation>),
 ) -> Result<(), NodeError> {
     let incoming_already_reserved = !matches!(reservation, IncomingReservation::Unreserved);
     let release_on_error = matches!(reservation, IncomingReservation::ReleaseOnError);
@@ -228,20 +228,25 @@ fn merge_pending_consensus_actions(
 
     // Admit the temporary index before allocating. The original retained
     // engine map and its child owners remain a separate migration.
-    let index_fee = match preadmitted {
-        Some(fee) => requested_btree_bytes::<u64, &NodeConsensusAction>(incoming.len())
-            .filter(|&bytes| fee.uses_budget(memory) && fee.bytes() >= bytes)
-            .map(|_| fee),
-        None => admit_merge_index(memory, incoming.len()),
+    // A transferred fee may also cover the partial batch Vec. Borrow it
+    // from the outer owner, so errors cannot refund before that Vec drops.
+    let local_fee = if preadmitted.is_none() {
+        admit_merge_index(memory, incoming.len())
+    } else {
+        None
     };
-    let Some(index_fee) = index_fee else {
+    let index_fee = preadmitted.or(local_fee.as_ref()).filter(|fee| {
+        requested_btree_bytes::<u64, &NodeConsensusAction>(incoming.len())
+            .is_some_and(|bytes| fee.uses_budget(memory) && fee.bytes() >= bytes)
+    });
+    if index_fee.is_none() {
         if release_on_error {
             release_action_payload_bytes(queue_bytes, incoming_bytes);
         }
         return Err(NodeError::Consensus {
             reason: "pending consensus action merge index memory budget exhausted".into(),
         });
-    };
+    }
     // Borrow the original actions instead of allocating duplicate identity
     // strings. The fee outlives this index on every return path.
     let mut unique_incoming = BTreeMap::<u64, &NodeConsensusAction>::new();
@@ -363,7 +368,7 @@ fn merge_pending_consensus_actions(
     }
 
     drop(unique_incoming);
-    drop(index_fee);
+    drop(local_fee);
     for action in std::mem::take(incoming) {
         pending.entry(action.action_id).or_insert(action);
     }
@@ -430,23 +435,42 @@ pub(super) fn dequeue_pending_consensus_actions(
     memory: &MemoryBudget,
 ) -> QueuedMergeInput {
     let count = capacity.min(pending.len());
-    // Backpressure before ownership moves. Do not drop or refund the
-    // public queue on a transient scratch shortage.
-    let index_fee = if count == 0 {
-        None
-    } else {
-        admit_merge_index(memory, count)
+    let empty = || QueuedMergeInput {
+        actions: Vec::new(),
+        index_fee: None,
     };
-    let actions = if index_fee.is_some() {
-        if count == pending.len() {
-            std::mem::take(pending)
+    if count == 0 {
+        return empty();
+    }
+    // Full handoff reuses existing backing. A partial handoff needs a new
+    // Vec in addition to the merge index; admit both before any movement.
+    let partial = count < pending.len();
+    let scratch = requested_btree_bytes::<u64, &NodeConsensusAction>(count).and_then(|index| {
+        if partial {
+            count
+                .checked_mul(std::mem::size_of::<NodeConsensusAction>())
+                .and_then(|batch| index.checked_add(batch))
         } else {
-            pending.drain(..count).collect()
+            Some(index)
         }
-    } else {
-        Vec::new()
+    });
+    let Some(index_fee) = scratch.and_then(|bytes| memory.reserve(bytes, MemoryClass::Ordinary).ok())
+    else {
+        return empty();
     };
-    QueuedMergeInput { actions, index_fee }
+    let actions = if partial {
+        let Ok(mut batch) = selection_buffer(count) else {
+            return empty();
+        };
+        batch.extend(pending.drain(..count));
+        batch
+    } else {
+        std::mem::take(pending)
+    };
+    QueuedMergeInput {
+        actions,
+        index_fee: Some(index_fee),
+    }
 }
 
 pub(super) fn drain_ordered_consensus_actions(
