@@ -252,7 +252,7 @@ def _resolve_oasis7_ci_binary(
         res = resolve_or_bootstrap_binary(
             frozen_bundle,
             cache_root=eff_cache,
-            prebuilt_root=prebuilt_bin_dir if (prebuilt_bin_dir and prebuilt_bin_dir.is_dir()) else None,
+            prebuilt_bin_dir=prebuilt_bin_dir if (prebuilt_bin_dir and prebuilt_bin_dir.is_dir()) else None,
             max_bootstrap_seconds=30.0,
             verify_manifest_bin_sha=True,
         )
