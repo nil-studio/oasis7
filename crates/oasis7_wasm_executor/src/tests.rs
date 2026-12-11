@@ -1195,3 +1195,56 @@ fn opt_in_usage_measures_actual_store_and_raw_output() {
         .unwrap();
     assert_eq!(usage, repeated);
 }
+
+#[test]
+#[cfg(feature = "wasmtime")]
+fn opt_in_usage_rejects_failed_invocations() {
+    let executor =
+        WasmExecutor::new_for_deterministic_replay(WasmExecutorConfig::default()).unwrap();
+    let wasm = call_ref_fuel_exhaustion_wasm();
+    let request = ModuleCallRequest {
+        module_id: "usage-failure".into(),
+        wasm_hash: sha256_hex_for_test(&wasm),
+        trace_id: "usage-failure".into(),
+        entrypoint: "call".into(),
+        input: vec![],
+        limits: ModuleLimits {
+            max_mem_bytes: 64 * 1024,
+            max_gas: 1024,
+            max_call_rate: 1,
+            max_output_bytes: 4096,
+            max_effects: 0,
+            max_emits: 0,
+        },
+        wasm_bytes: Arc::from(wasm),
+    };
+    let failed = executor.call_with_trusted_usage_v1::<()>(&request, |_| {
+        panic!("fuel-exhausted invocation must not publish output")
+    });
+    assert!(matches!(
+        failed,
+        Err(bounded_worker::WorkerExecutionErrorV1::Vm(ModuleCallFailure {
+            code: ModuleCallErrorCode::OutOfFuel,
+            ..
+        }))
+    ));
+
+    let wasm = trivial_success_wasm();
+    let request = ModuleCallRequest {
+        wasm_hash: sha256_hex_for_test(&wasm),
+        wasm_bytes: Arc::from(wasm),
+        ..request
+    };
+    let refused = executor.call_with_trusted_usage_v1(&request, |_| {
+        Err::<(), _>(ModuleCallFailure {
+            module_id: request.module_id.clone(),
+            trace_id: request.trace_id.clone(),
+            code: ModuleCallErrorCode::Interrupted,
+            detail: "fixture sink refused output".into(),
+        })
+    });
+    assert!(matches!(
+        refused,
+        Err(bounded_worker::WorkerExecutionErrorV1::Host(_))
+    ));
+}
