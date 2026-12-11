@@ -113,17 +113,18 @@ def extract_live_tier2_suites(
                 )
 
     # 2) Registered ordinary/full scale contract targets -> classify timing vs parallel CPU-bound
-    scale_contract = cfg.get("ordinary_scale_contract")
     target_rows: list[Any] = []
-    if isinstance(scale_contract, Mapping):
-        for cand_rows in scale_contract.values():
-            if (
-                isinstance(cand_rows, Sequence)
-                and not isinstance(cand_rows, (str, bytes))
-                and cand_rows
-                and isinstance(cand_rows[0], Mapping)
-            ):
-                target_rows.extend(cand_rows)
+    for section_key in ("ordinary_harness_costs", "ordinary_scale_contract"):
+        sec_obj = cfg.get(section_key)
+        if isinstance(sec_obj, Mapping):
+            for cand_rows in sec_obj.values():
+                if (
+                    isinstance(cand_rows, Sequence)
+                    and not isinstance(cand_rows, (str, bytes))
+                    and cand_rows
+                    and isinstance(cand_rows[0], Mapping)
+                ):
+                    target_rows.extend(cand_rows)
     if not target_rows:
         cand_hd = cfg.get("ordinary_host_docker_targets")
         if isinstance(cand_hd, Sequence) and not isinstance(cand_hd, (str, bytes)):
@@ -239,7 +240,7 @@ def run_live_tier2_partition_bridge(
         res = resolve_or_bootstrap_binary(
             bundle_dir,
             cache_root=eff_cache,
-            prebuilt_root=prebuilt if prebuilt.is_dir() else None,
+            prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
             max_bootstrap_seconds=30.0,
             verify_manifest_bin_sha=True,
         )
