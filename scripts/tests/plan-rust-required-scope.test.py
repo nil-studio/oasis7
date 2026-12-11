@@ -1794,16 +1794,98 @@ class Selection(unittest.TestCase):
                 self.assertEqual(plan['test_policy_paths'], [path])
 
     def test_fast_test_tier_downgrade_requires_full_feature_execution(self):
-        config = self.fast_config()
+        legacy_config = self.fast_config()
+        locked_config = dict(self.fast_config(), ordinary_required_tier_lock_version=1)
         path = 'crates/core/src/lib.rs'
         self.write(path, '#[cfg(feature = "test_tier_required")]\n#[test]\nfn regression() {}\n')
         base = self.commit()
         self.write(path, '#[cfg(feature = "test_tier_full")]\n#[test]\nfn regression() {}\n')
-        plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        head = self.commit()
+        legacy_plan = selector.select(legacy_config, base, head, profile='pr-fast')
+        self.assertTrue(legacy_plan['test_policy_changed'])
+        self.assertEqual(legacy_plan['test_policy_paths'], [path])
+        self.assertIn('core', legacy_plan['oasis7_required_packages'])
+        self.assertTrue(any('full features' in reason for reason in legacy_plan['fast_plan_exceptions']))
+
+        plan = selector.select(locked_config, base, head, profile='pr-fast')
         self.assertTrue(plan['test_policy_changed'])
+        self.assertEqual(plan['ordinary_required_tier_lock_version'], 1)
         self.assertEqual(plan['test_policy_paths'], [path])
+        self.assertEqual(plan['test_tier_downgrade_paths'], [path])
         self.assertIn('core', plan['oasis7_required_packages'])
-        self.assertTrue(any('full features' in reason for reason in plan['fast_plan_exceptions']))
+        self.assertEqual(plan['fast_plan_exceptions'], [selector.REQUIRED_TIER_DOWNGRADE_EXCEPTION])
+        self.assertTrue(any('test tier downgraded from required to full: ' + path == r for r in plan['reasons']))
+
+    def test_ordinary_required_tier_lock_decouples_standalone_narrow_and_downgrade_inputs(self):
+        for bad_ver in (0, 2, True, '1', None):
+            bad_cfg = dict(self.fast_config(), ordinary_required_tier_lock_version=bad_ver)
+            with self.assertRaisesRegex(ValueError, 'invalid ordinary required tier lock capability'):
+                selector.validate_config(bad_cfg)
+
+        # (a) Standalone sub-workspace .rs edits do not trigger root-workspace test_policy_changed,
+        #     unless a root-workspace crate embeds the file via include_str!.
+        config = dict(self.fast_config(), ordinary_required_tier_lock_version=1)
+        config['rules'].append(
+            {'match': ['tools/oasis7-ci/**', 'third_party/oasis7-ci/**'],
+             'groups': ['baseline'], 'reason': 'standalone ci workspace'}
+        )
+        self.write('third_party/oasis7-ci/src/sha256.rs', 'pub fn hash() -> u8 { 1 }\n#[test] fn old_t() {}\n')
+        self.write('tools/oasis7-ci/src/lib.rs', 'pub fn cli() -> u8 { 1 }\n#[test] fn old_cli() {}\n')
+        self.write('tools/oasis7-command-center/src/main.rs', 'fn main() {}\n#[test] fn old_cc() {}\n')
+        base_a = self.commit()
+        self.write('third_party/oasis7-ci/src/sha256.rs', 'pub fn hash() -> u8 { 2 }\n#[test] fn renamed_t() {}\n')
+        self.write('tools/oasis7-ci/src/lib.rs', 'pub fn cli() -> u8 { 2 }\n#[test] fn renamed_cli() {}\n')
+        self.write('tools/oasis7-command-center/src/main.rs', 'fn main() {}\n#[test] fn renamed_cc() {}\n')
+        plan_a = selector.select(config, base_a, self.commit(), profile='pr-fast')
+        self.assertFalse(plan_a['test_policy_changed'])
+        self.assertEqual(plan_a['test_policy_paths'], [])
+        self.assertEqual(plan_a['fast_plan_exceptions'], [])
+
+        self.write('crates/core/src/lib.rs',
+                   'pub const EMBED: &str = include_str!("../../../third_party/oasis7-ci/src/sha256.rs");\n')
+        base_embed = self.commit()
+        self.write('third_party/oasis7-ci/src/sha256.rs',
+                   '#[cfg(target_os = "macos")] pub fn hash() -> u8 { 3 }\n')
+        plan_embed = selector.select(config, base_embed, self.commit(), profile='pr-fast')
+        self.assertEqual(plan_embed['scope'], 'full')
+
+        # (b) narrow_unavailable on a required-tier module expands ordinary_fast_targets -> None
+        #     without flipping test_policy_changed=True, whereas a test_tier_full module keeps test_policy_changed=True.
+        comp_cfg = dict(self.component_config(), ordinary_required_tier_lock_version=1,
+                        ordinary_case_prefix_contract_version=1)
+        self.write('crates/core/src/lib.rs', 'pub mod extra;\n#[cfg(feature="test_tier_full")] mod full_mod;\n')
+        self.write('crates/core/src/extra.rs', 'pub fn val() -> u8 { 1 }\n')
+        self.write('crates/core/src/full_mod.rs', '#[test] fn full_c() {}\n')
+        comp_cfg['ordinary_fast_targets']['core-lib'].update(
+            case_prefixes=['scoped::'], cases=['scoped::c1'],
+        )
+        base_b = self.commit()
+        self.write('crates/core/src/extra.rs', 'pub fn val() -> u8 { 2 }\n#[test] fn unscoped_req() {}\n')
+        plan_b = selector.select(comp_cfg, base_b, self.commit(), profile='pr-fast')
+        self.assertFalse(plan_b['test_policy_changed'])
+        self.assertNotIn('ordinary_fast_targets', plan_b)
+        self.assertTrue(any('expanded coverage: crates/core/src/extra.rs' in r for r in plan_b['reasons']))
+
+        self.git('reset', '--hard', base_b)
+        self.write('crates/core/src/full_mod.rs', '#[test] fn full_c() { assert!(true); }\n')
+        plan_b_full = selector.select(comp_cfg, base_b, self.commit(), profile='pr-fast')
+        self.assertTrue(plan_b_full['test_policy_changed'])
+        self.assertNotIn('test_tier_downgrade_paths', plan_b_full)
+        self.assertEqual(plan_b_full['fast_plan_exceptions'], [selector.REQUIRED_TIER_POLICY_EXCEPTION])
+
+        # (d) Cross-file required->full move + rename is caught as a test-tier downgrade.
+        self.git('reset', '--hard', base_b)
+        self.write('crates/core/src/lib.rs', 'pub mod a;\npub mod b;\n')
+        self.write('crates/core/src/a.rs', '#[test] fn must_run_in_pr() {}\n')
+        self.write('crates/core/src/b.rs', 'pub fn ok() {}\n')
+        base_d = self.commit()
+        self.write('crates/core/src/a.rs', 'pub fn emptied() {}\n')
+        self.write('crates/core/src/b.rs',
+                   'pub fn ok() {}\n#[cfg(feature = "test_tier_full")] #[test] fn moved_to_full() {}\n')
+        plan_d = selector.select(config, base_d, self.commit(), profile='pr-fast')
+        self.assertTrue(plan_d['test_policy_changed'])
+        self.assertEqual(plan_d['test_tier_downgrade_paths'], ['crates/core/src/a.rs', 'crates/core/src/b.rs'])
+        self.assertEqual(plan_d['fast_plan_exceptions'], [selector.REQUIRED_TIER_DOWNGRADE_EXCEPTION])
 
     def test_fast_unmapped_ignore_is_rejected_instead_of_silently_skipped(self):
         config = self.fast_config()

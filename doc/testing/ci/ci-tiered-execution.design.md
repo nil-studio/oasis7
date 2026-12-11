@@ -70,7 +70,7 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 
 custody Worker（`crates/oasis7_custody_worker/`）及其 CI 执行与 54 条跨 crate `workspace_support_profile_paths` 触发规则均已下线并物理删除：`hosted_identity` 等跨 crate 文件不再触发 custody 平台测试，其他 backend 功能也不因此增加该平台测试。
 
-`./scripts/ci-tests.sh required` 是普通必要测试的本地入口；`full` 保留广覆盖回归。周期与手动四小时完整回归（现由 `.github/workflows/rust-full.yml` 承载，日常 `push` / `pull_request` 由 `rust.yml` 承载）按[当前分层接口](#ci-fast-pr-periodic-full-design)与[同源熔断治理规范](ci-slimming-and-retirement-governance.md#principles)执行；真实产品测试、WASM 确定性、共识、持久化、安全、升级恢复和跨平台打包继续保留。
+`./scripts/ci-tests.sh required` 是普通必要测试的本地入口；`full` 保留广覆盖回归。启用 `ordinary_required_tier_lock_version=1` 后，日常 `pr-fast` / `main-fast`（即使命中 `test_policy_changed=true`、`required -> full` 层级下放或保守 `scope=full`）严格锁定在 `required` 测试层级（不向普通构建注入 `test_tier_full`，且产物生成与加载两端对非 `required-risk-*` 二进制的 `test_tier_full` 特性泄露执行 fail-closed 拦截），涉及 `test_tier_full` 门控变更时由 `rust-baseline` 执行轻量 `cargo check` 保证 Full 层代码零编译腐烂；周期与手动四小时完整回归（现由 `.github/workflows/rust-full.yml` 承载，日常 `push` / `pull_request` 由 `rust.yml` 承载）按[当前分层接口](#ci-fast-pr-periodic-full-design)与[同源熔断治理规范](ci-slimming-and-retirement-governance.md#principles)承接全部 `test_tier_full` 测试；真实产品测试、WASM 确定性、共识、持久化、安全、升级恢复和跨平台打包继续保留。
 
 Command Center 的独立目录由 `command_center` 组保留路径归属（已核实仅为使用说明的 `tools/oasis7-command-center/README.md` 从该目录规则中排除，保留 baseline 文档治理；排除只作用于这条显式规则，真实嵌入或测试消费者仍可选择相应组，删除和重命名仍检查两端）。因 Command Center 当前暂停推进，可信配置启用 `command_center_offline_version=1` 后将 `command_center` 组收口至 `baseline`，并解除共享 signer protocol、local signer、context、secure envelope crate 及通用开发脚本对该组的连带选择；独立 `tools/oasis7-command-center/**/Cargo.toml` 与 `Cargo.lock` 清单继续执行 `rust_baseline` 与 `cargo_tooling_contracts` 的锁文件审计及独立 `--locked` 元数据校验。
 

@@ -1482,11 +1482,16 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
         self.assertEqual(unrelated_rt_plan['ordinary_partitions'], ['native-0', 'native-1', 'native-2', 'native-3'])
         self.git('reset', '--hard', rt_head)
 
-        # 2. Mixed-version safety: when tested_sha scripts/ci-required-scope.json lacks capability (or BASE config lacks it),
-        #    ordinary_unconditional_test_policy_version is withheld and conservative host-Docker fixtures remain active.
-        legacy_cfg = {k: v for k, v in config.items() if k != 'ordinary_unconditional_test_policy_version'}
+        # 2. Mixed-version safety: when BOTH ordinary_unconditional_test_policy_version and
+        #    ordinary_required_tier_lock_version are absent from BASE/tested config, conservative
+        #    host-Docker fixtures remain active.
+        legacy_cfg = {
+            k: v for k, v in config.items()
+            if k not in ('ordinary_unconditional_test_policy_version', 'ordinary_required_tier_lock_version')
+        }
         legacy_base_plan = selector.select(legacy_cfg, base, rt_head, profile='pr-fast')
         self.assertNotIn('ordinary_unconditional_test_policy_version', legacy_base_plan)
+        self.assertNotIn('ordinary_required_tier_lock_version', legacy_base_plan)
         self.assertIs(legacy_base_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
         self.assertEqual(
             legacy_base_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
@@ -1497,8 +1502,11 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
         old_tested_head = self.commit()
         mixed_tested_plan = selector.select(config, base, old_tested_head, profile='pr-fast')
         self.assertNotIn('ordinary_unconditional_test_policy_version', mixed_tested_plan)
+        self.assertNotIn('ordinary_required_tier_lock_version', mixed_tested_plan)
 
-        # 3. Real #[cfg(feature = "test_tier_full")] test edit fails closed: withholds capability and keeps Docker fixtures.
+        # 3. Real #[cfg(feature = "test_tier_full")] test edit withholds ordinary_unconditional_test_policy_version
+        #    (retaining rust-baseline architecture test_tier_full compile check) while ordinary_required_tier_lock_version=1
+        #    keeps oasis7_required strictly in required tier (container-eligible, zero host-Docker WASM fixtures).
         self.git('reset', '--hard', base)
         self.write(
             'crates/oasis7_runtime/src/lib.rs',
@@ -1507,12 +1515,20 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
             '#[cfg(all(test, feature = "test_tier_full"))]\nmod full_tests {\n'
             '    #[test]\n    fn full_only() {}\n    #[test]\n    fn added_full_only() {}\n}\n',
         )
-        full_cfg_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        full_cfg_head = self.commit()
+        full_cfg_plan = selector.select(config, base, full_cfg_head, profile='pr-fast')
         self.assertIs(full_cfg_plan['test_policy_changed'], True)
         self.assertNotIn('ordinary_unconditional_test_policy_version', full_cfg_plan)
-        self.assertIs(full_cfg_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
+        self.assertEqual(full_cfg_plan['ordinary_required_tier_lock_version'], 1)
+        self.assertIs(full_cfg_plan['ordinary_execution_contract']['candidate_container_eligible'], True)
         self.assertEqual(
             full_cfg_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
+            [],
+        )
+        legacy_full_cfg_plan = selector.select(legacy_cfg, base, full_cfg_head, profile='pr-fast')
+        self.assertIs(legacy_full_cfg_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
+        self.assertEqual(
+            legacy_full_cfg_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
             ['builtin_test_modules'],
         )
 

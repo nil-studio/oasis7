@@ -577,17 +577,84 @@ class FastExecutionSelection(unittest.TestCase):
         self.assertEqual(artifacts.required_wasm_packages(plan), list(artifacts.PORTABLE_REQUIRED_PACKAGES))
 
     def test_changed_test_policy_includes_expanded_features_before_merge(self):
-        plan = self.selection(('oasis7_runtime', 'oasis7_viewer_codec'))
-        plan['test_policy_changed'] = True
+        legacy_plan = self.selection(('oasis7_runtime', 'oasis7_viewer_codec'))
+        legacy_plan['test_policy_changed'] = True
+        locked_plan = dict(legacy_plan, ordinary_required_tier_lock_version=1)
         for leaf in ({'test_tier_required': []}, {}):
             manifests = {'oasis7_runtime': {'features': {'test_tier_required': [], 'test_tier_full': ['test_tier_required']}},
                          'oasis7_viewer_codec': {'features': leaf}}
             with self.subTest(leaf=leaf), patch.object(artifacts, 'workspace_package_manifests', return_value=manifests):
-                features = artifacts.package_features(plan['oasis7_required_packages'], plan)
-                self.assertIn('oasis7_runtime/test_tier_full', features)
-                self.assertIn('oasis7_runtime/test_tier_required', features)
-                self.assertEqual('oasis7_viewer_codec/test_tier_required' in features, bool(leaf))
-                self.assertNotIn('oasis7_viewer_codec/test_tier_full', features)
+                legacy_features = artifacts.package_features(legacy_plan['oasis7_required_packages'], legacy_plan)
+                self.assertIn('oasis7_runtime/test_tier_full', legacy_features)
+                self.assertIn('oasis7_runtime/test_tier_required', legacy_features)
+
+                locked_features = artifacts.package_features(locked_plan['oasis7_required_packages'], locked_plan)
+                self.assertNotIn('oasis7_runtime/test_tier_full', locked_features)
+                self.assertIn('oasis7_runtime/test_tier_required', locked_features)
+                self.assertEqual('oasis7_viewer_codec/test_tier_required' in locked_features, bool(leaf))
+                self.assertNotIn('oasis7_viewer_codec/test_tier_full', locked_features)
+
+                explicit_full = artifacts.package_features(
+                    locked_plan['oasis7_required_packages'], locked_plan, include_full=True)
+                self.assertIn('oasis7_runtime/test_tier_full', explicit_full)
+
+    def test_ordinary_required_tier_lock_rejects_direct_and_transitive_test_tier_full_artifacts(self):
+        plan = dict(self.selection(('oasis7_runtime',)), ordinary_required_tier_lock_version=1,
+                    test_policy_changed=True, test_policy_paths=['crates/oasis7_runtime/src/lib.rs'],
+                    test_tier_downgrade_paths=['crates/oasis7_runtime/src/lib.rs'])
+        self.assertIsNotNone(artifacts.fast_plan(plan))
+        for bad_mut in (
+            {'ordinary_required_tier_lock_version': 2},
+            {'ordinary_required_tier_lock_version': True},
+            {'execution_profile': 'periodic-full', 'scope': 'explicit-full'},
+            {'test_tier_downgrade_paths': []},
+            {'test_tier_downgrade_paths': ['crates/other/src/lib.rs']},
+            {'test_policy_changed': False},
+        ):
+            with self.subTest(bad_mut=bad_mut), self.assertRaisesRegex(
+                ValueError, 'invalid ordinary required tier lock capability'
+            ):
+                artifacts.fast_plan(dict(plan, **bad_mut))
+
+        clean_manifest = {
+            'scope': 'ordinary',
+            'execution_plan': plan,
+            'binaries': {
+                'oasis7-runtime-lib': {
+                    'package': 'oasis7_runtime',
+                    'target': 'oasis7_runtime',
+                    'target_kind': ['lib'],
+                    'variant': 'required',
+                    'ordinary': True,
+                    'test': True,
+                    'features': ['default', 'test_tier_required'],
+                    'requested_features': ['oasis7_runtime/test_tier_required'],
+                },
+                'required-risk-0': {
+                    'package': 'oasis7_runtime',
+                    'target': 'incremental_full_scales',
+                    'target_kind': ['test'],
+                    'variant': 'required-risk-0',
+                    'ordinary': True,
+                    'test': True,
+                    'features': ['default', 'test_tier_required', 'test_tier_full'],
+                    'requested_features': ['test_tier_full'],
+                },
+            },
+        }
+        artifacts.validate_ordinary_required_tier_features(clean_manifest, plan)
+
+        # Transitive Cargo feature forwarding (resolved features contains test_tier_full even when requested_features does not)
+        leaked_resolved = copy.deepcopy(clean_manifest)
+        leaked_resolved['binaries']['oasis7-runtime-lib']['features'].append('test_tier_full')
+        with self.assertRaisesRegex(ValueError, 'leaked test_tier_full in features'):
+            artifacts.validate_ordinary_required_tier_features(leaked_resolved, plan)
+
+        # Direct requested feature leak (<pkg>/test_tier_full in requested_features)
+        leaked_requested = copy.deepcopy(clean_manifest)
+        leaked_requested['binaries']['oasis7-runtime-lib']['requested_features'].append('oasis7_runtime/test_tier_full')
+        with self.assertRaisesRegex(ValueError, 'leaked test_tier_full in requested_features'):
+            artifacts.validate_ordinary_required_tier_features(leaked_requested, plan)
 
     def test_invalid_or_missing_package_selections_fail_before_build(self):
         for key, bad in [('fast_plan_version', 2), ('fast_plan_version', True),
