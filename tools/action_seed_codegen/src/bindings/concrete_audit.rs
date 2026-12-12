@@ -67,6 +67,18 @@ impl Graph {
                 syn::parse_quote!(SignedReadRequest<FeedbackAckIntentV1>),
             ),
             (
+                "GameStarterClaim",
+                syn::parse_quote!(SignedReadRequest<oasis7_agent_api::game::GameStarterClaimV1>),
+            ),
+            (
+                "GameTaskCreate",
+                syn::parse_quote!(SignedReadRequest<oasis7_agent_api::game::GameTaskCreateV1>),
+            ),
+            (
+                "GameGoalPublish",
+                syn::parse_quote!(SignedReadRequest<oasis7_agent_api::game::GameGoalPublishV1>),
+            ),
+            (
                 "SafeAlternative",
                 syn::parse_quote!(
                     SignedReadRequest<crate::safe_alternative::SafeAlternativeCommandV1>
@@ -81,6 +93,37 @@ impl Graph {
             if !matches!(actual.fields.as_slice(), [field] if field.name.is_none() && field.ty == expected)
             {
                 return Err(format!("legacy signed branch changed: {variant}"));
+            }
+        }
+        let participant = variants
+            .iter()
+            .find(|item| item.name == "GameParticipantRegister")
+            .ok_or("missing legacy participant registration branch")?;
+        if participant.fields.len() != 2 {
+            return Err("legacy participant registration shape changed".into());
+        }
+        for (name, ty) in [
+            (
+                "owner",
+                syn::parse_quote!(
+                    SignedReadRequest<oasis7_agent_api::game::GameParticipantRegisterV1>
+                ),
+            ),
+            (
+                "admission",
+                syn::parse_quote!(
+                    SignedReadRequest<oasis7_agent_api::game::GameParticipantAdmissionV1>
+                ),
+            ),
+        ] {
+            let expected = session.resolve("oasis7_client_api::world_service_wire", &ty)?;
+            let actual = participant
+                .fields
+                .iter()
+                .find(|field| field.name.as_deref() == Some(name))
+                .ok_or_else(|| format!("missing legacy participant field {name}"))?;
+            if actual.ty != expected {
+                return Err(format!("legacy participant field changed: {name}"));
             }
         }
         Ok(())
