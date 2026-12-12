@@ -102,6 +102,138 @@ fn exchange<C: CurrentWorld + Sync>(service: &BlobReadHttp<'_, C>, request: &[u8
         response
     })
 }
+#[test]
+fn native_typed_read_preserves_legacy_authority_and_raw_metadata() {
+    use oasis7_client_api::orthogonal_control::MAX_CONTROL_BYTES;
+
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[11; 32]);
+    let data = b"typed read authority";
+    f.upload(data);
+    let service = http(&f, &f.current, &signer);
+    let cid = *blake3::hash(data).as_bytes();
+    let route = blob_read_path(&cid);
+    let (_, original) = carrier(&f, data);
+    let certificate = f.current.fixture.lock().unwrap().cert.encode();
+    let cert_header = hex::encode(&certificate);
+    let world = f
+        .current
+        .with_current(|a| Ok(a.identity().clone()))
+        .unwrap();
+    let service_key = hex::encode(signer.verifying_key().to_bytes());
+
+    let escaped = std::str::from_utf8(&original)
+        .unwrap()
+        .replace(r#""signature_hex""#, r#""signatu\u0072e_hex""#)
+        .into_bytes();
+    let envelope: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    let subject = envelope["subject_public_key"].as_str().unwrap();
+    let escaped_subject = std::str::from_utf8(&original)
+        .unwrap()
+        .replace(
+            &format!(r#""subject_public_key":"{subject}""#),
+            &format!(
+                r#""subject_public_key":"\u{:04x}{}""#,
+                subject.as_bytes()[0],
+                &subject[1..]
+            ),
+        )
+        .into_bytes();
+    let tuple = serde_json::to_vec(&[
+        &envelope["request"],
+        &envelope["subject_public_key"],
+        &envelope["signature_hex"],
+    ])
+    .unwrap();
+    let mut positional = envelope.clone();
+    positional["request"] = serde_json::Value::Array(
+        [
+            "world_wire_id",
+            "actor_pubkey",
+            "session_epoch",
+            "nonce",
+            "cid",
+            "byte_len",
+        ]
+        .into_iter()
+        .map(|field| envelope["request"][field].clone())
+        .collect(),
+    );
+    let positional = serde_json::to_vec(&positional).unwrap();
+    let mut wrong = envelope;
+    wrong["signature_hex"] = "f".repeat(128).into();
+    let mut zero_length = wrong.clone();
+    zero_length["request"]["byte_len"] = 0.into();
+    let zero_length = serde_json::to_vec(&zero_length).unwrap();
+    let wrong = serde_json::to_vec(&wrong).unwrap();
+    let duplicate = [
+        &original[..original.len() - 1],
+        br#","signatu\u0072e_hex":""}"#,
+    ]
+    .concat();
+    let unknown = [br#"{"unknown":0,"#.as_slice(), &original[1..]].concat();
+    let mut maximum = original.clone();
+    maximum.resize(MAX_CONTROL_BYTES, b' ');
+    let mut oversized = maximum.clone();
+    oversized.push(b' ');
+
+    let cases = [
+        ("object", original.clone(), 200),
+        ("escaped key", escaped, 200),
+        ("escaped subject", escaped_subject, 200),
+        ("envelope tuple", tuple, 200),
+        ("request tuple", positional, 200),
+        ("escaped duplicate", duplicate, 400),
+        ("unknown field", unknown, 400),
+        ("invalid signature", wrong, 403),
+        ("zero length before invalid signature", zero_length, 400),
+        ("exact raw limit", maximum, 200),
+        ("above raw limit", oversized, 413),
+    ];
+    let baseline = f.budget.used();
+    for (case, raw, status) in cases {
+        let legacy = f.current.with_current(|a| {
+            a.authorize_blob_read(&raw, &certificate)
+                .map_err(BlobError::Authority)
+        });
+        assert_eq!(legacy.is_ok(), status == 200, "{case}");
+        let wire = format!(
+            "GET {route} HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {cert_header}\r\n\r\n",
+            hex::encode(&raw)
+        );
+        let response = exchange(&service, wire.as_bytes());
+        let header = head(&mut response.as_slice());
+        let header = std::str::from_utf8(&header).unwrap();
+        assert!(
+            header.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{case}: {header}"
+        );
+        if status == 200 {
+            let metadata = hex::decode(field(header, "X-Oasis7-Blob-Metadata")).unwrap();
+            ExpectedReadMetadata::new(&world, &service_key, &raw, cid, data.len() as u32)
+                .unwrap()
+                .verify(&metadata)
+                .unwrap();
+            if raw != original {
+                assert!(
+                    ExpectedReadMetadata::new(
+                        &world,
+                        &service_key,
+                        &original,
+                        cid,
+                        data.len() as u32
+                    )
+                    .unwrap()
+                    .verify(&metadata)
+                    .is_err(),
+                    "{case}"
+                );
+            }
+        }
+        assert_eq!(f.budget.used(), baseline, "{case}");
+    }
+}
+
 fn field<'a>(header: &'a str, name: &str) -> &'a str {
     header
         .lines()
@@ -267,3 +399,7 @@ mod late;
 
 #[path = "orthogonal_blob_read_transport_tests.rs"]
 mod transport;
+
+#[cfg(target_os = "linux")]
+#[path = "orthogonal_blob_tls13_input_tests.rs"]
+mod tls13_input_tests;

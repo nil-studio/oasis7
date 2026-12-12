@@ -205,3 +205,22 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；依据[真实 DTO 增�
 4. **收益。** 在同一 runner 类型、工具链、`Cargo.lock`、flags 与缓存策略下，分别对“只改留下部分”和“只改迁出部分”采集迁移前后的 Unit Profiler 或 `--timings` 样本，记录重编 unit、相关 unit 耗时、产物字节与作业墙钟。冷缓存与暖缓存分开报告；样本数和缺失项如实记录。
 
 通过条件：边界与登记反例生效，真实消费者完成切换，原回归保持通过，收益或其未知范围有可复核记录。结构通过不证明运行时权限、恢复或世界结果。
+
+<a id="rg-f01"></a>
+## RG-F01：跨 Invocation 第三方 Feature 指纹分裂诊断与防回退核验
+
+适用于调整 root `[workspace.dependencies]`、L0/L1 crate（`oasis7_proto`、`oasis7_observability` 等）依赖或排查多 invocation 重复编译回退时，对应设计见[跨 Cargo Invocation 第三方依赖 Feature Unification 下界约束](rust-engineering-contracts.design.md#third-party-feature-unification-floor)。
+
+1. **本地指纹分裂定位（勿对全仓直接执行 `cargo tree --no-dedupe`）。**
+   - 在独立 worktree 中依次对两个目标根包执行 `CARGO_PROFILE_DEV_DEBUG=0 cargo check --locked --offline -p <A> --lib` 与 `-p <B> --lib`（必要时附 `--no-default-features`），用 `-v` 观察共享 L0–L1 crate 是否命中 `Fresh`。
+   - 若某期望 `Fresh` 的 crate 生成了两份 `target/debug/.fingerprint/<crate>-*/lib-<crate>.json`，直接对比两份 JSON 中 `deps` 条目的第四项哈希（`d[3]`），沿哈希不等的依赖逐层下钻，即可在秒级定位到触发分裂的叶子第三方 crate 或 `build_script_build`（如 `cc`/`syn`）。
+2. **变更前防回退四步校验。**
+   - `bash scripts/check-standalone-tool-lockfiles.sh`：确保根 `Cargo.lock` 与全部独立 workspace 锁文件（含 `tools/action_seed_codegen/tests/fixtures/json_features/Cargo.lock`）处于 locked 一致状态；
+   - `python3 scripts/cargo-dev-architecture.py --graphs-only`：确保全部 native 与 `wasm32-unknown-unknown` 架构图零违规，native-only 下界未渗入 `wasm32` 闭包；
+   - `python3 scripts/check-ci-scope-paths.py`：确保 `reviewed_member_build_scripts`（如 `crates/oasis7_proto/build.rs`）SHA256 锚点未被意外修改；
+   - 顺序 `cargo check` 收敛复核：验证 `oasis7_world_state --lib` 之后依次检查 `oasis7_client_api --no-default-features --lib`、`oasis7_launcher_backend`、`oasis7_world_projection --lib` 时，共享 L0–L1 crate 保持 `Fresh`。
+3. **CI 周期回退监控口径。**
+   - 解析 `Rust Full` 产物 `ordinary-workspace-cache-report-*` 内的 `ordinary-cache-unit-profile/timings.jsonl` 与 `units.jsonl`，统计所有非 warmup invocation 中本地非 test `lib` 且 `duration_ms > 0` 的实际编译次数。
+   - 若 7 大核心 L0–L1 crate（`oasis7_proto`、`oasis7_bft_protocol`、`oasis7_formal_protocol`、`oasis7_cas`、`oasis7_consensus`、`oasis7_client_api`、`oasis7_custody_core`）任一从 `1` 次退化至 `>= 2` 次，即视为跨 invocation 第三方特征下界回退，应按步骤 1 定位触发边并在不违反四条架构原则的前提下修复。
+
+通过条件：全部独立锁文件与 native/`wasm32` 架构图通过，7 大 L0–L1 核心 crate 跨根包保持 `Fresh` / `Rust Full` 单次编译，且无重型/安全隔离特征向 L0/L1 泄漏。

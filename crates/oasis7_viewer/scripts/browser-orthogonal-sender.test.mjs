@@ -18,9 +18,9 @@ function fixture(input) {
 }
 let server, context, page, profile, origin, data, mode, sent, records, requests;
 const { chromium } = loadPlaywright(import.meta.url);
-async function boot() {
-  await page.goto(origin);
-  await page.evaluate(async data => {
+async function boot(target = page) {
+  await target.goto(origin);
+  await target.evaluate(async data => {
     const { executeBrowserIntent } = await import("/src/orthogonal_browser_client.js");
     const provider = await import("/src/orthogonal_browser_outbox.js");
     const decode = hex => Uint8Array.from(hex.match(/../g), x => parseInt(x, 16));
@@ -92,6 +92,68 @@ test("ACK without per-original resume proof retains the immutable packet", { tim
   mode = "bare";
   const result = await page.evaluate(() => s.execute({ createNew: true, action: s.action, maxTickExpiry: "1000" }));
   assert.equal(result.acknowledgments, 1); assert.equal(result.retained, 1);
+});
+test("Continue reports one persisted version when another tab commits during the report", { timeout: 15000 }, async () => {
+  const { partition, request, authority_high, certificate, packets: [original] } = JSON.parse(
+    await readFile(resolve(root, "fixtures/orthogonal-outbox/browser-v1.json"), "utf8"));
+  const observer = await context.newPage(), other = await context.newPage();
+  let writerCommits = 0;
+  try {
+    await boot(observer);
+    await observer.evaluate(() => s.execute({ createNew: true }));
+    await other.goto(origin);
+    await observer.exposeFunction("commitDuringContinueReport", async () => {
+      const committed = await other.evaluate(async vector => {
+        const { openBrowserOrthogonalOutbox } = await import("/src/orthogonal_browser_outbox.js");
+        const b = hex => Uint8Array.from(hex.match(/../g), byte => parseInt(byte, 16));
+        const outbox = await openBrowserOrthogonalOutbox(JSON.stringify(vector.partition));
+        try {
+          const packet = await outbox.enqueue(b(vector.request), b(vector.authority_high), b(vector.certificate), b(vector.original));
+          return { sequence: packet.sequence(), tick: (await outbox.metadata()).lastServiceTick };
+        } finally { outbox.close(); }
+      }, { partition, request, authority_high, certificate, original });
+      assert.deepEqual(committed, { sequence: "40", tick: "300" });
+      writerCommits++;
+    });
+    const observed = await observer.evaluate(async () => {
+      const transaction = IDBDatabase.prototype.transaction, decrypt = SubtleCrypto.prototype.decrypt;
+      let writes = 0, reportReads = 0, interleaved = false;
+      IDBDatabase.prototype.transaction = function (...args) {
+        const tx = transaction.apply(this, args);
+        if (this.name === "oasis7-orthogonal-outbox-v1") {
+          if (args[1] === "readwrite") tx.addEventListener("complete", () => writes++);
+          else if (args[1] === "readonly" && writes === 3) reportReads++;
+        }
+        return tx;
+      };
+      SubtleCrypto.prototype.decrypt = async function (...args) {
+        const plaintext = await decrypt.apply(this, args);
+        // Reconcile, remember the certificate, then final Resume. After the
+        // first report read of that version, commit legally in the other tab.
+        if (writes === 3 && !interleaved) {
+          interleaved = true;
+          await globalThis.commitDuringContinueReport();
+        }
+        return plaintext;
+      };
+      try { return { result: await s.execute({}), writes, reportReads }; }
+      finally {
+        IDBDatabase.prototype.transaction = transaction;
+        SubtleCrypto.prototype.decrypt = decrypt;
+      }
+    });
+    assert.equal(writerCommits, 1);
+    // The former split observed the old tick (100) and the newer count and
+    // sequence (1/41). The report now stays on the version it first read.
+    assert.deepEqual(observed, { result: { acknowledgments: 0, oldEpochRequiresProof: [],
+      retained: 0, nextSequence: "40", serverTick: "100" }, writes: 3, reportReads: 1 });
+    assert.deepEqual(await observer.evaluate(async () => {
+      const outbox = await s.provider.openBrowserOrthogonalOutbox(s.config.partitionJson);
+      try { return await outbox.continuationStatus("0"); } finally { outbox.close(); }
+    }), { oldEpochRequiresProof: [], retained: 1, nextSequence: "41", serverTick: "300" });
+  } finally {
+    await Promise.all([other.close(), observer.close()]);
+  }
 });
 test("valid signed mismatching original proof retains the durable original", { timeout: 15000 }, async () => {
   mode = "badproof";

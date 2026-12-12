@@ -31,3 +31,10 @@ tokio = { version = "1", optional = true, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["p2p-transport"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["net", "clippy-strict", "unit-tests"]

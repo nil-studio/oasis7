@@ -1,5 +1,4 @@
-#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
-use super::*;
+use super::agent_authority_scale_fixture::*;
 use std::{cell::Cell, sync::Arc};
 struct CountState<'a, R> {
     source: &'a R,
@@ -60,14 +59,9 @@ fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> Valu
         E::UnsupportedPlatform => ValueTreeError::Invalid("agent authority physical platform"),
     }
 }
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn scalar_receiver_cost_excludes_unchanged_intent_text() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+pub(crate) fn exercise(compressions: &[PageCompression], text_sizes: [usize; 2]) {
+    assert_eq!(text_sizes[0], 8_000);
+    assert!(text_sizes[1] > 2 * VALUE_CHUNK_BYTES);
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
@@ -78,7 +72,7 @@ fn scalar_receiver_cost_excludes_unchanged_intent_text() {
         )
         .unwrap();
         let mut observed = Vec::new();
-        for text_bytes in [8_000, 420_000] {
+        for text_bytes in text_sizes {
             let mut original = source();
             original
                 .agent_intent_ledger

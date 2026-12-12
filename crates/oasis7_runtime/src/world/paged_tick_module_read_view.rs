@@ -521,6 +521,11 @@ impl<'a> ModuleRows<'a> {
     ) -> Result<projection::ModuleProjection<'_>, PagedActionError> {
         projection::ModuleProjection::prepare(self.view(), maximum, ctx)
     }
+    #[cfg(test)]
+    pub(super) fn cache_invalidated_for_test(&self, key: &str) -> bool {
+        self.cache_invalidations.get(key).is_some_and(|row| row.value.is_some())
+    }
+
     pub(super) fn view(&self) -> ModuleReadView<'_> {
         ModuleReadView::latest(self)
     }

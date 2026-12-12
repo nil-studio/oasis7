@@ -956,4 +956,27 @@ raise SystemExit(t.main(['collect-github','owner/repo','7','2',sys.argv[3],sys.a
                 finally:
                     if proc.poll() is None:proc.kill();proc.communicate()
 
+
+class CiFoundationBaselineTelemetryTests(unittest.TestCase):
+    def test_ci_baseline_contracts(self):
+        import io
+        baseline_test_path = ROOT / "scripts/governance/ci_baseline/test_ci_baseline.py"
+        baseline_spec = importlib.util.spec_from_file_location(
+            "ci_foundation_baseline_tests",
+            baseline_test_path,
+        )
+        self.assertIsNotNone(baseline_spec)
+        self.assertIsNotNone(baseline_spec.loader)
+        module = importlib.util.module_from_spec(baseline_spec)
+        baseline_spec.loader.exec_module(module)
+        suite = unittest.defaultTestLoader.loadTestsFromModule(module)
+        total = suite.countTestCases()
+        self.assertGreater(total, 0)
+        stream = io.StringIO()
+        result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+        self.assertEqual(result.testsRun, total, stream.getvalue())
+        self.assertEqual(result.skipped, [], stream.getvalue())
+        self.assertTrue(result.wasSuccessful(), stream.getvalue())
+
+
 if __name__ == "__main__": unittest.main()

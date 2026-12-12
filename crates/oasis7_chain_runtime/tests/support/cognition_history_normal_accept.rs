@@ -8,6 +8,7 @@ use oasis7_formal_protocol::{
     incremental_material::{CoreRequest, verify_commit_core, verify_fact_originals},
 };
 use oasis7_proto::memory_budget::ReservedValue;
+use oasis7_world_incremental::incremental_cognition_history_hash_outboard::CognitionHeadHashWorkV1;
 pub(super) struct NormalHistoryFrame<'a> {
     pub authority: &'a formal::VerifiedAuthorityV1,
     pub parent: &'a formal::VerifiedFormalCommitV1,
@@ -178,4 +179,37 @@ pub(super) fn accept_normal_history(
     )
     .unwrap();
     (accepted, selected, extension)
+}
+
+pub(super) fn hash_work() -> CognitionHeadHashWorkV1 {
+    CognitionHeadHashWorkV1 {
+        input_bytes_remaining: 16 << 20,
+        hash_nodes_remaining: 1000000,
+    }
+}
+
+pub(super) fn recover_parent_caches<
+    V: oasis7_formal_protocol::incremental_value::ValueNodeReader,
+>(
+    view: &oasis7_proto::memory_budget::ReservedValue<AcceptedCognitionHistoryViewV1>,
+    current: &oasis7_proto::memory_budget::ReservedValue<CognitionHistoryCurrentBindingV1>,
+    read: &mut ValueReadContext<'_, V>,
+) -> oasis7_proto::memory_budget::ReservedValue<BoundPersistedCognitionHeadCachesV2> {
+    let mut caches = std::array::from_fn(|_| None);
+    for (index, reference) in view.derived().unwrap().caches.into_iter().enumerate() {
+        if let Some(id) = reference {
+            caches[index] = Some(
+                recover_cognition_head_cache_v1(id, read, &mut hash_work(), || false).unwrap(),
+            );
+        }
+    }
+    bind_persisted_cognition_head_caches_v2(
+        caches,
+        view,
+        current,
+        read.memory,
+        &mut hash_work(),
+        || false,
+    )
+    .unwrap()
 }

@@ -1,6 +1,7 @@
 //! Runtime continuation lifecycle policy.
 pub use oasis7_world_state::cognition_wake::*;
 use serde::Serialize;
+pub(crate) const EXPIRY_DISPOSITION: &str = "expired";
 pub struct ContinuationTransition;
 
 impl ContinuationTransition {
@@ -74,7 +75,7 @@ impl ContinuationTransition {
                 match to {
                     ContinuationStatusV1::Cancelled => "cancelled",
                     ContinuationStatusV1::Invalidated => "reorg_invalidated",
-                    ContinuationStatusV1::Expired => "expired",
+                    ContinuationStatusV1::Expired => EXPIRY_DISPOSITION,
                     ContinuationStatusV1::Rejected => "rejected",
                     ContinuationStatusV1::Completed => "completed",
                     _ => "",
@@ -105,7 +106,7 @@ impl ContinuationTransition {
                 match to {
                     ContinuationStatusV1::Cancelled => "cancelled",
                     ContinuationStatusV1::Invalidated => "reorg_invalidated",
-                    ContinuationStatusV1::Expired => "expired",
+                    ContinuationStatusV1::Expired => EXPIRY_DISPOSITION,
                     ContinuationStatusV1::Rejected => "rejected",
                     ContinuationStatusV1::Completed => "completed",
                     _ => "",

@@ -116,14 +116,10 @@ for name, data in {
     (bundle / f"{name}.header").write_bytes(data)
 PY
 validator="$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh"
-cat "$bundle/arm64.header" >"$bundle/bin/oasis7_chain_runtime"
-"$validator" --platform macos-arm64 --bundle-dir "$bundle"
-cat "$bundle/x64.header" >"$bundle/bin/oasis7_chain_runtime"
-if "$validator" --platform macos-arm64 --bundle-dir "$bundle" >"$TMP_DIR/wrong-arch.log" 2>&1; then
-  echo "error: x86_64 runtime accepted in the macos-arm64 bundle" >&2
-  exit 1
-fi
-grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/wrong-arch.log"
+: > "$bundle/empty.header"
+for entrypoint in oasis7_chain_runtime oasis7_local_server; do
+  cat "$bundle/arm64.header" > "$bundle/bin/$entrypoint"
+done
 
 # Exercise the Python fallback without exposing file(1) in the child PATH.
 fallback_path="$TMP_DIR/fallback-bin"
@@ -134,18 +130,43 @@ done
 run_fallback() {
   PATH="$fallback_path" "$BASH" "$validator" --platform macos-arm64 --bundle-dir "$bundle" "$@"
 }
-for fixture in arm64 fat32 fat64; do
-  cat "$bundle/$fixture.header" >"$bundle/bin/oasis7_chain_runtime"
-  run_fallback
-done
-for fixture in x64 short-thin short-table short-slice wrong-slice; do
-  cat "$bundle/$fixture.header" >"$bundle/bin/oasis7_chain_runtime"
-  if run_fallback >"$TMP_DIR/fallback.log" 2>&1; then
-    echo "error: Python fallback accepted $fixture in the macos-arm64 bundle" >&2
-    exit 1
-  fi
-  grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/fallback.log"
-done
+check_entrypoint_architecture() {
+  local mode="$1"
+  shift
+  local entrypoint role fixture
+  "$validator" --platform macos-arm64 --bundle-dir "$bundle" "$@"
+  for entrypoint in oasis7_chain_runtime oasis7_local_server; do
+    case "$entrypoint" in
+      oasis7_chain_runtime) role="runtime" ;;
+      oasis7_local_server) role="local server" ;;
+    esac
+    # Change only this executable. Its companion remains valid ARM64 so
+    # a failure must come from the entrypoint under test.
+    for fixture in x64 empty; do
+      cat "$bundle/$fixture.header" > "$bundle/bin/$entrypoint"
+      if "$validator" --platform macos-arm64 --bundle-dir "$bundle" "$@" > "$TMP_DIR/wrong-arch.log" 2>&1; then
+        echo "error: $mode validator accepted $fixture $role in the macos-arm64 bundle" >&2
+        exit 1
+      fi
+      grep -Fq "macos-arm64 $role is not Mach-O arm64" "$TMP_DIR/wrong-arch.log"
+    done
+    for fixture in arm64 fat32 fat64; do
+      cat "$bundle/$fixture.header" > "$bundle/bin/$entrypoint"
+      run_fallback "$@"
+    done
+    for fixture in x64 empty short-thin short-table short-slice wrong-slice; do
+      cat "$bundle/$fixture.header" > "$bundle/bin/$entrypoint"
+      if run_fallback "$@" > "$TMP_DIR/fallback.log" 2>&1; then
+        echo "error: $mode Python fallback accepted $fixture $role in the macos-arm64 bundle" >&2
+        exit 1
+      fi
+      grep -Fq "macos-arm64 $role is not Mach-O arm64" "$TMP_DIR/fallback.log"
+    done
+    cat "$bundle/arm64.header" > "$bundle/bin/$entrypoint"
+  done
+}
+check_entrypoint_architecture compat
+
 # Exercise the actual Testnet opt-in mode on the same real Mach-O fixtures.
 # This is a validator contract, not an installed or published native package.
 rm "$bundle/web/software_safe.js"
@@ -158,27 +179,7 @@ for rel in viewer_first_agent_claim_evidence.html viewer_base.css viewer_base_to
   browser-game-client/oasis7_browser_game_client_bg.wasm; do
   printf 'canonical fixture\n' > "$bundle/web/$rel"
 done
-cat "$bundle/arm64.header" > "$bundle/bin/oasis7_chain_runtime"
-"$validator" --platform macos-arm64 --bundle-dir "$bundle" --canonical-only
-for fixture in arm64 fat32 fat64; do
-  cat "$bundle/$fixture.header" > "$bundle/bin/oasis7_chain_runtime"
-  run_fallback --canonical-only
-done
-for fixture in x64 short-thin short-table short-slice wrong-slice; do
-  cat "$bundle/$fixture.header" > "$bundle/bin/oasis7_chain_runtime"
-  if run_fallback --canonical-only >"$TMP_DIR/canonical-fallback.log" 2>&1; then
-    echo "error: canonical-only Python fallback accepted $fixture in the macos-arm64 bundle" >&2
-    exit 1
-  fi
-  grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/canonical-fallback.log"
-done
-cat "$bundle/x64.header" > "$bundle/bin/oasis7_chain_runtime"
-if "$validator" --platform macos-arm64 --bundle-dir "$bundle" --canonical-only >"$TMP_DIR/canonical-wrong-arch.log" 2>&1; then
-  echo "error: canonical-only validator accepted x86_64 runtime" >&2
-  exit 1
-fi
-grep -Fq 'macos-arm64 runtime is not Mach-O arm64' "$TMP_DIR/canonical-wrong-arch.log"
-cat "$bundle/arm64.header" > "$bundle/bin/oasis7_chain_runtime"
+check_entrypoint_architecture canonical-only --canonical-only
 printf 'stale compressed alias\n' > "$bundle/web/software_safe.js.br"
 if run_fallback --canonical-only >"$TMP_DIR/canonical-alias.log" 2>&1; then
   echo "error: canonical-only macos-arm64 validator accepted retired alias" >&2

@@ -1990,6 +1990,151 @@ fn note() { let _ = "trusted_runtime_envelope_seed_v1"; }
         self.assertEqual([r['status'] for r in self.inspect(sources)], ['pass'])
 
 
+class L0FeatureUnificationRuleTests(unittest.TestCase):
+    def test_parse_cargo_tree_features_strips_dedup_and_proc_macro_markers(self):
+        sample = '\n'.join([
+            'serde_derive v1.0.229 (proc-macro)|default (*)',
+            'serde_cbor_2 v0.13.0|default,std,unsealed_read_write',
+            'cc v1.4.2|parallel (*)',
+            'block-buffer v0.12.1|',
+        ])
+        parsed = checker._parse_cargo_tree_features(sample)
+        self.assertEqual(parsed['serde_derive v1.0.229'], {('default',)})
+        self.assertEqual(parsed['serde_cbor_2 v0.13.0'], {('default', 'std', 'unsealed_read_write')})
+        self.assertEqual(parsed['cc v1.4.2'], {('parallel',)})
+        self.assertEqual(parsed['block-buffer v0.12.1'], {()})
+
+    def test_hermetic_offline_workspace_l0_feature_floor_passes_and_catches_drift(self):
+        host = next(
+            line.split(': ', 1)[1].strip()
+            for line in checker.run(HERE.parent, ['rustc', '-vV']).splitlines()
+            if line.startswith('host: ')
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nresolver = "2"\nmembers = [\n'
+                '  "leaf", "bdep", "oasis7_proto", "oasis7_world_state", "oasis7_client_api", "oasis7_launcher_backend"\n'
+                ']\n',
+                encoding='utf-8',
+            )
+            for name, toml in [
+                ('leaf', '[package]\nname = "leaf"\nversion = "0.1.0"\nedition = "2024"\n[features]\nfloor = []\n'),
+                ('bdep', '[package]\nname = "bdep"\nversion = "0.1.0"\nedition = "2024"\n[features]\nparallel = []\n'),
+                ('oasis7_proto',
+                 '[package]\nname = "oasis7_proto"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\nleaf = { path = "../leaf", features = ["floor"] }\n'
+                 '[build-dependencies]\nbdep = { path = "../bdep", features = ["parallel"] }\n'),
+                ('oasis7_world_state',
+                 '[package]\nname = "oasis7_world_state"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\noasis7_proto = { path = "../oasis7_proto" }\n'
+                 'leaf = { path = "../leaf", features = ["floor"] }\n'),
+                ('oasis7_client_api',
+                 '[package]\nname = "oasis7_client_api"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\noasis7_proto = { path = "../oasis7_proto" }\n'),
+                ('oasis7_launcher_backend',
+                 '[package]\nname = "oasis7_launcher_backend"\nversion = "0.1.0"\nedition = "2024"\n'
+                 '[dependencies]\noasis7_proto = { path = "../oasis7_proto" }\n'),
+            ]:
+                (root / name / 'src').mkdir(parents=True)
+                (root / name / 'Cargo.toml').write_text(toml, encoding='utf-8')
+                (root / name / 'src' / 'lib.rs').write_text('', encoding='utf-8')
+            (root / 'oasis7_proto' / 'build.rs').write_text('fn main() {}\n', encoding='utf-8')
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            actual = checker.inspect_l0_feature_unification_rule(root, host)
+            self.assertEqual([r['status'] for r in actual], ['pass'], actual)
+            self.assertEqual(actual[0]['rule'], 'l0-third-party-feature-unification-floor')
+            self.assertEqual(actual[0]['checked_normal_crates'], 2)
+            self.assertEqual(actual[0]['checked_build_crates'], 1)
+            self.assertEqual(actual[0]['checked_roots'], 3)
+            # Now remove floor from oasis7_proto while oasis7_world_state still enables it -> violation!
+            (root / 'oasis7_proto' / 'Cargo.toml').write_text(
+                '[package]\nname = "oasis7_proto"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[dependencies]\nleaf = { path = "../leaf" }\n'
+                '[build-dependencies]\nbdep = { path = "../bdep", features = ["parallel"] }\n',
+                encoding='utf-8',
+            )
+            drift = checker.inspect_l0_feature_unification_rule(root, host)
+            self.assertTrue(any(r['status'] == 'violation' and 'leaf' in r['package'] for r in drift), drift)
+
+    def test_normal_and_build_drift_and_wasm_leak_fail_closed(self):
+        proto_closures = {
+            'normal': {'serde_cbor_2 v0.13.0'},
+            'build': {'cc v1.4.2'},
+        }
+        base_maps = {
+            'normal': {
+                'oasis7_world_state': {'serde_cbor_2 v0.13.0': {('default', 'std', 'unsealed_read_write')}},
+                'oasis7_client_api --no-default-features': {'serde_cbor_2 v0.13.0': {('default', 'std', 'unsealed_read_write')}},
+                'oasis7_launcher_backend': {'serde_cbor_2 v0.13.0': {('default', 'std', 'unsealed_read_write')}},
+            },
+            'build': {
+                'oasis7_world_state': {'cc v1.4.2': {('parallel',)}},
+                'oasis7_client_api --no-default-features': {'cc v1.4.2': {('parallel',)}},
+                'oasis7_launcher_backend': {'cc v1.4.2': {('parallel',)}},
+            },
+        }
+        self.assertEqual(
+            [r['status'] for r in checker.evaluate_l0_feature_unification(proto_closures, base_maps, {'serde v1.0.229'})],
+            ['pass'],
+        )
+        # Normal drift
+        normal_drift = {
+            'normal': dict(base_maps['normal'], **{
+                'oasis7_client_api --no-default-features': {'serde_cbor_2 v0.13.0': {('default', 'std')}},
+            }),
+            'build': base_maps['build'],
+        }
+        res_normal = checker.evaluate_l0_feature_unification(proto_closures, normal_drift, {'serde v1.0.229'})
+        self.assertEqual([r['status'] for r in res_normal], ['violation'])
+        self.assertEqual(res_normal[0]['edge_kind'], 'normal')
+        self.assertEqual(res_normal[0]['package'], 'serde_cbor_2 v0.13.0')
+
+        # Build drift
+        build_drift = {
+            'normal': base_maps['normal'],
+            'build': dict(base_maps['build'], **{
+                'oasis7_client_api --no-default-features': {'cc v1.4.2': {()}},
+            }),
+        }
+        res_build = checker.evaluate_l0_feature_unification(proto_closures, build_drift, {'serde v1.0.229'})
+        self.assertEqual([r['status'] for r in res_build], ['violation'])
+        self.assertEqual(res_build[0]['edge_kind'], 'build')
+        self.assertEqual(res_build[0]['package'], 'cc v1.4.2')
+
+        # WASM leak
+        res_wasm = checker.evaluate_l0_feature_unification(proto_closures, base_maps, {'getrandom v0.4.3'})
+        self.assertEqual([r['status'] for r in res_wasm], ['violation'])
+        self.assertEqual(res_wasm[0]['edge_kind'], 'wasm32-normal')
+
+        # Missing expected crate in observed root fails closed
+        missing_root = {
+            'normal': base_maps['normal'],
+            'build': dict(base_maps['build'], **{'oasis7_launcher_backend': {}}),
+        }
+        res_missing = checker.evaluate_l0_feature_unification(proto_closures, missing_root, {'serde v1.0.229'})
+        self.assertEqual([r['status'] for r in res_missing], ['inspection_error'])
+        self.assertEqual(res_missing[0]['edge_kind'], 'build')
+
+        # Empty closure fails closed
+        res_empty = checker.evaluate_l0_feature_unification(
+            {'normal': proto_closures['normal'], 'build': set()},
+            base_maps,
+            {'serde v1.0.229'},
+        )
+        self.assertEqual([r['status'] for r in res_empty], ['inspection_error'])
+
+    def test_synthetic_members_skips_and_cargo_error_fails_closed(self):
+        self.assertEqual(
+            checker.inspect_l0_feature_unification_rule(HERE.parent, 'x86_64-unknown-linux-gnu', [{'name': 'only_a'}]),
+            [],
+        )
+        with unittest.mock.patch.object(checker, 'run', side_effect=checker.InspectionError('cargo tree failed')):
+            res = checker.inspect_l0_feature_unification_rule(HERE.parent, 'x86_64-unknown-linux-gnu')
+        self.assertEqual([r['status'] for r in res], ['inspection_error'])
+        self.assertIn('cargo tree failed', res[0]['reason'])
+
+
 def load_tests(loader, standard_tests, pattern):
     sys.modules.setdefault('_cargo_dev_arch_base_tests', sys.modules[__name__])
     tiering_path = Path(__file__).resolve().with_name('cargo-dev-architecture-tiering.test.py')
