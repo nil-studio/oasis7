@@ -10,6 +10,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::ReservedValue;
+use oasis7_world_state::session_delegation::SessionAuthorityPrefix;
 
 pub(super) struct MixedCommands<'world> {
     pub(super) stage: Option<TrustedCommandStage<'world>>,
@@ -39,9 +40,12 @@ impl<'world> MixedCommands<'world> {
     {
         self.root = Some(control.with_io(|tx, source, _, ctx| {
             calculate_root(
-                world,
-                &self.updates,
-                self.receipts.as_ref(),
+                RootInput {
+                    world,
+                    updates: &self.updates,
+                    receipts: self.receipts.as_ref(),
+                    sessions: None,
+                },
                 tx,
                 source,
                 ctx,
@@ -50,6 +54,36 @@ impl<'world> MixedCommands<'world> {
         })?);
         Ok(())
     }
+
+    // dark: #8600
+    pub(super) fn stage_s1_root<'a, R, C>(
+        &'a self,
+        world: &'a World,
+        tx: &oasis7_formal_protocol::incremental_execution::ExecutionTransaction<'_, R>,
+        source: &R,
+        ctx: &mut ControlPageContext<'_, C>,
+        sessions: &SessionAuthorityPrefix<'a, 'a>,
+        maximum: usize,
+    ) -> Result<ReservedValue<String>, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        C: FnMut() -> bool,
+    {
+        let root = calculate_root(
+            RootInput {
+                world,
+                updates: &self.updates,
+                receipts: self.receipts.as_ref(),
+                sessions: Some(sessions),
+            },
+            tx,
+            source,
+            ctx,
+            maximum,
+        )?;
+        Ok(root.fee.retain(root.value))
+    }
+
     pub(super) fn contribute<R, W, C>(
         &mut self,
         world: &'world World,
@@ -110,9 +144,12 @@ impl<'world> MixedCommands<'world> {
                     }
                     updates.merge(values, ctx)?;
                     *root = Some(calculate_root(
-                        world,
-                        updates,
-                        receipts.as_ref(),
+                        RootInput {
+                            world,
+                            updates,
+                            receipts: receipts.as_ref(),
+                            sessions: None,
+                        },
                         tx,
                         source,
                         ctx,
@@ -159,23 +196,29 @@ fn borrowed_closures<'a, C: FnMut() -> bool>(
     }
     Ok(ClosureRefs { values, _fee: fee })
 }
+
+struct RootInput<'a> {
+    world: &'a World,
+    updates: &'a CommandAuthorizationUpdates,
+    receipts: Option<&'a crate::world::paged_actions::effects::ReceiptFrameState>,
+    sessions: Option<&'a SessionAuthorityPrefix<'a, 'a>>,
+}
+
 fn calculate_root<R: MerkleNodeReader + ValueNodeReader, C: FnMut() -> bool>(
-    world: &World,
-    updates: &CommandAuthorizationUpdates,
-    receipts: Option<&crate::world::paged_actions::effects::ReceiptFrameState>,
+    input: RootInput<'_>,
     tx: &oasis7_formal_protocol::incremental_execution::ExecutionTransaction<'_, R>,
     source: &R,
     ctx: &mut ControlPageContext<'_, C>,
     maximum: usize,
 ) -> Result<OwnedRoot, PagedActionError> {
-    let closures = borrowed_closures(receipts, ctx)?;
+    let closures = borrowed_closures(input.receipts, ctx)?;
     let prefix = CommandPrefix {
-        updates,
-        root: &world.capability_authorization_root,
+        updates: input.updates,
+        root: &input.world.capability_authorization_root,
         closures: &closures.values,
     };
-    let view = CommandReadView::staged(world, None, Some(prefix));
-    let hash = view.root(tx, source, ctx, maximum)?;
+    let view = CommandReadView::staged(input.world, None, Some(prefix));
+    let hash = view.root_with_session_prefix(tx, source, ctx, input.sessions, maximum)?;
     ctx.charge_work(2, 128)?;
     let fee = ctx
         .memory_budget()

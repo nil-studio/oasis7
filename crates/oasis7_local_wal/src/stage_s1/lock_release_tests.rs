@@ -191,3 +191,166 @@ fn anchored_release_uncertainty_preserves_the_synced_tick_and_requires_recovery(
     drop(child);
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[test]
+fn retired_original_release_uncertainty_requires_recovery_without_removing_bytes() {
+    use super::super::anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence, WalScope};
+    use oasis7_proto::memory_budget::MemoryBudget;
+
+    let path = root();
+    let directory = path.join("wal");
+    let scope = WalScope::new("world", "genesis").unwrap();
+    let epoch = EpochFencedSequencer::acquire(&path.join("LEASE"), scope.wire, 0, 100).unwrap();
+    let fence = || WalFence::Fenced(&epoch, 1);
+    let budget = || AnchorRecoveryWork {
+        metadata_ops: 1024,
+        frames: 8,
+        bytes: 1 << 20,
+    };
+    let mut writer = AnchoredWriter::create_genesis(&directory, scope, [0; 32], fence()).unwrap();
+    writer.commit(&frame(1), [1; 32], fence()).unwrap();
+    writer
+        .seal_at_checkpoint(1, [1; 32], &mut budget(), fence())
+        .unwrap();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let selected = writer
+        .open_sealed_segment(1, &memory, &mut budget(), fence(), |_, _| Ok([1; 32]))
+        .unwrap()
+        .prepare_archive_inventory([2; 32], [3; 32], &mut budget())
+        .unwrap();
+    writer
+        .publish_archive_with_checkpoint_heads(selected, &mut budget(), fence())
+        .unwrap();
+    let original = directory.join("wal_00000000000000000001.seg");
+    let preserved = std::fs::read(&original).unwrap();
+    let mut copied = None;
+    super::super::owned_lock::fail_next_release();
+    let error = writer
+        .read_retired_archive_original(selected, 1, &mut budget(), fence(), |length, input| {
+            let mut bytes = Vec::new();
+            input.read_to_end(&mut bytes)?;
+            assert_eq!(length, bytes.len() as u64);
+            copied = Some(bytes);
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(super::super::owned_lock::release_unknown(&error));
+    assert!(writer.is_poisoned());
+    assert_eq!(copied.as_ref(), Some(&preserved));
+    assert_eq!(std::fs::read(original).unwrap(), preserved);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn prepared_append_reports_recovery_required_for_a_real_synced_tick() {
+    use super::super::{
+        anchored_writer::{
+            AnchorRecoveryWork, AnchoredWriter, PreparedAppendError, WalFence, WalScope,
+        },
+        command_wal::PreparedWalFrame,
+    };
+    use oasis7_proto::memory_budget::MemoryBudget;
+
+    let path = root();
+    let directory = path.join("wal");
+    let scope = WalScope::new("world", "genesis").unwrap();
+    let epoch = EpochFencedSequencer::acquire(&path.join("LEASE"), scope.wire, 0, 100).unwrap();
+    let fence = || WalFence::Fenced(&epoch, 1);
+    let mut writer = AnchoredWriter::create_genesis(&directory, scope, [0; 32], fence()).unwrap();
+    let memory = MemoryBudget::new(1024, 0).unwrap();
+    let first = frame(1);
+    let prepare = || {
+        PreparedWalFrame::prepare_with_work(
+            first.tick,
+            first.epoch,
+            &first.payload,
+            &memory,
+            |_, _| Ok(()),
+        )
+        .unwrap()
+    };
+    let loan = writer
+        .qualify_intent_append(fence(), |_, _| Ok(()))
+        .unwrap();
+    assert!(matches!(
+        loan.commit_prepared_with_outcome(prepare(), [1; 32], fence(), |_, _| Err(
+            io::Error::other("work refused")
+        )),
+        Err(PreparedAppendError::Rejected(_))
+    ));
+    assert_eq!(writer.last_tick(), 0);
+    assert!(!writer.is_poisoned());
+
+    let loan = writer
+        .qualify_intent_append(fence(), |_, _| Ok(()))
+        .unwrap();
+    super::super::owned_lock::fail_next_release();
+    let error = loan.commit_prepared_confirmed(prepare(), [1; 32], fence(), |_, _| Ok(()));
+    assert!(
+        matches!(error, Err(PreparedAppendError::RecoveryRequired(error)) if super::super::owned_lock::release_unknown(&error))
+    );
+    assert!(writer.is_poisoned());
+    assert_eq!(writer.last_tick(), 1);
+    drop(writer);
+
+    let mut restored = 0;
+    let mut writer = AnchoredWriter::recover_genesis_paid(
+        &directory,
+        scope,
+        [0; 32],
+        &memory,
+        &mut AnchorRecoveryWork {
+            metadata_ops: 256,
+            frames: 4,
+            bytes: 1 << 20,
+        },
+        fence(),
+        |record| {
+            assert_eq!(record, &first);
+            restored += 1;
+            Ok([1; 32])
+        },
+    )
+    .unwrap();
+    assert_eq!(restored, 1);
+    assert_eq!(writer.last_tick(), 1);
+    let second = frame(2);
+    let prepared = PreparedWalFrame::prepare_with_work(
+        second.tick,
+        second.epoch,
+        &second.payload,
+        &memory,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let different = PreparedWalFrame::prepare_with_work(
+        second.tick,
+        second.epoch,
+        b"different original",
+        &memory,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let loan = writer
+        .qualify_intent_append(fence(), |_, _| Ok(()))
+        .unwrap();
+    let expected = loan
+        .prepared_identity(&prepared, [2; 32], |_, _| Ok(()))
+        .unwrap();
+    let wrong_original = loan
+        .prepared_identity(&different, [2; 32], |_, _| Ok(()))
+        .unwrap();
+    let wrong_ledger = loan
+        .prepared_identity(&prepared, [3; 32], |_, _| Ok(()))
+        .unwrap();
+    let confirmed = loan
+        .commit_prepared_confirmed(prepared, [2; 32], fence(), |_, _| Ok(()))
+        .unwrap();
+    assert!(confirmed.matches(&expected));
+    assert!(!confirmed.matches(&wrong_original));
+    assert!(!confirmed.matches(&wrong_ledger));
+    assert_eq!(writer.last_tick(), 2);
+    drop(writer);
+    drop(epoch);
+    std::fs::remove_dir_all(path).unwrap();
+}

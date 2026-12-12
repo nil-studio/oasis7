@@ -6,11 +6,10 @@ use crate::cognition_wake::{AgentContinuation, ContinuationStatusV1, EXPIRY_DISP
 use crate::world::paged_actions::PagedActionError;
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_world_state::control_page_cbor::ControlPageContext;
-use std::{fmt::Write as _, mem::size_of};
+use std::mem::size_of;
 
 const CAPACITY: &str = "tick cognition expiry capacity or source pool";
 const EXPIRED: ContinuationStatusV1 = ContinuationStatusV1::Expired;
-const DIGEST_LENGTH: usize = "blake3:".len() + 64;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 
@@ -27,6 +26,20 @@ pub(in crate::world) struct ContinuationExpiry<'a> {
     pub(in crate::world) removed_wake: Option<RemovedWake<'a>>,
 }
 
+#[derive(Debug)]
+pub(in crate::world) struct ContinuationExpiryBatch<'a> {
+    pub(in crate::world) scheduler: &'a CognitionScheduler,
+    edits: Vec<ContinuationExpiry<'a>>,
+}
+
+impl<'a> std::ops::Deref for ContinuationExpiryBatch<'a> {
+    type Target = [ContinuationExpiry<'a>];
+
+    fn deref(&self) -> &Self::Target {
+        &self.edits
+    }
+}
+
 /// Inputs are the already qualified and legacy-hydrated typed views. Keep
 /// both owners alive until the later journal writer consumes this entire batch.
 /// An absent scheduler is the native no-op even with a continuation store.
@@ -37,7 +50,7 @@ pub(in crate::world) fn prepare_continuation_expiry<'source, C: FnMut() -> bool>
     tick: u64,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<Option<ReservedValue<Vec<ContinuationExpiry<'source>>>>> {
+) -> Result<Option<ReservedValue<ContinuationExpiryBatch<'source>>>> {
     ctx.charge_work(1, 0)?;
     let Some(scheduler) = scheduler else {
         return Ok(None);
@@ -57,6 +70,7 @@ pub(in crate::world) fn prepare_continuation_expiry<'source, C: FnMut() -> bool>
     }
     let bytes = due
         .checked_mul(size_of::<ContinuationExpiry<'_>>())
+        .and_then(|bytes| bytes.checked_add(size_of::<ContinuationExpiryBatch<'_>>()))
         .ok_or(PagedActionError::Invalid(CAPACITY))?;
     let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
     let mut edits = Vec::new();
@@ -83,7 +97,9 @@ pub(in crate::world) fn prepare_continuation_expiry<'source, C: FnMut() -> bool>
         }
     }
     ctx.charge_work(1, 0)?;
-    Ok(Some(fee.retain(edits)))
+    Ok(Some(
+        fee.retain(ContinuationExpiryBatch { scheduler, edits }),
+    ))
 }
 
 fn read_pending_wake<'a, C: FnMut() -> bool>(
@@ -119,23 +135,9 @@ fn expiry_digest<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<String>> {
     let preimage = row.status_digest_preimage(EXPIRED, tick, Some(EXPIRY_DISPOSITION));
-    let canonical = ctx.canonical_bytes(&preimage, maximum)?;
-    let encoded = canonical.len() as u64;
-    // BLAKE3 hashes 64-byte blocks and combines 1024-byte chunks.
-    ctx.charge_work(encoded.div_ceil(64) + encoded.div_ceil(1024) + 1, encoded)?;
-    let digest = blake3::hash(&canonical);
-    ctx.charge_work(32, DIGEST_LENGTH as u64)?;
-    let fee = ctx
-        .memory_budget()
-        .reserve(size_of::<String>() + DIGEST_LENGTH, MemoryClass::Ordinary)?;
-    let mut text = String::with_capacity(DIGEST_LENGTH);
-    if text.capacity() != DIGEST_LENGTH {
-        return Err(PagedActionError::Invalid(CAPACITY));
-    }
-    write!(&mut text, "blake3:{digest}").expect("writing to String is infallible");
-    Ok(fee.retain(text))
+    Ok(ctx.canonical_blake3(&preimage, Some(maximum))?)
 }
 
 #[cfg(test)]
 #[path = "paid_cognition_expiry_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;

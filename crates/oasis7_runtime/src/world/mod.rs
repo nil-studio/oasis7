@@ -51,6 +51,8 @@ mod capability_authorization_state;
 pub mod capability_authz;
 mod provider_terminal_authority;
 pub(crate) mod session_delegation;
+// dark: #8600
+pub(crate) mod stage_s1_paid_gameplay;
 #[cfg(test)]
 mod session_delegation_tests;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;
@@ -67,6 +69,7 @@ mod cognition_economy_world;
 mod cognition_expiry;
 mod cognition_feedback;
 mod cognition_gpd;
+mod cognition_lifecycle_event;
 mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
@@ -76,6 +79,10 @@ mod economy;
 mod economy_product_validation;
 mod factory_build_admission;
 mod factory_service_admission;
+mod gameplay_alliance_admission;
+mod gameplay_meta_admission;
+mod gameplay_policy_admission;
+mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
 mod paid_diagnostic;
 // dark: #8600
@@ -83,6 +90,7 @@ mod paid_diagnostic;
 mod paid_rule_preparation;
 // dark: #8600
 mod effect_publication;
+// dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
 // dark: #8344 — the sole paged Effects owner consumes this private stage.
@@ -100,6 +108,7 @@ mod formal_retention_tick;
 mod formal_retention_tick_reads;
 mod rolling_sequence;
 mod runtime_support;
+mod threat_heatmap;
 pub use formal_retention::FormalWorldRetentionPlanV1;
 #[cfg(test)]
 use oasis7_wasm_router::PreparedSubscription;
@@ -123,6 +132,8 @@ pub(crate) mod governance_registry_publication;
 pub use governance_history_snapshot::{
     GovernanceHistoryVerificationError, VerifiedGovernanceHistorySnapshot,
 };
+#[cfg(test)]
+pub(crate) mod formal_parent_test_support;
 #[cfg(test)]
 pub(crate) mod governance_authorization_test_support;
 #[cfg(test)]
@@ -1122,6 +1133,8 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
+#[cfg(not(target_arch = "wasm32"))]
+pub use paged_actions::StageS1SessionAuthorityLoan;
 pub use paged_actions::{
     PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,
     PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedEffectFailure,

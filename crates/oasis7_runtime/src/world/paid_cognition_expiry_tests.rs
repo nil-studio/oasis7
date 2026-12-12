@@ -14,7 +14,7 @@ use std::cell::Cell;
 const MEMORY: usize = 1 << 20;
 const MAXIMUM: usize = 4096;
 
-fn policy() -> SchedulerPolicyV1 {
+pub(in crate::world) fn policy() -> SchedulerPolicyV1 {
     SchedulerPolicyV1 {
         schema_version: SchedulerPolicyV1::SCHEMA_VERSION.into(),
         max_total_wakes_per_tick: 1,
@@ -27,7 +27,7 @@ fn policy() -> SchedulerPolicyV1 {
     }
 }
 
-fn row(id: &str, wake: &str, until: Option<u64>) -> AgentContinuation {
+pub(in crate::world) fn row(id: &str, wake: &str, until: Option<u64>) -> AgentContinuation {
     let mut row: AgentContinuation = serde_json::from_value(json!({
         "schema_version": "agent-continuation.v1",
         "continuation_id": id,
@@ -59,7 +59,7 @@ fn row(id: &str, wake: &str, until: Option<u64>) -> AgentContinuation {
     row
 }
 
-fn wake(row: &AgentContinuation) -> SchedulerWakeV1 {
+pub(in crate::world) fn wake(row: &AgentContinuation) -> SchedulerWakeV1 {
     SchedulerWakeV1 {
         schema_version: SchedulerWakeV1::SCHEMA_VERSION.into(),
         wake_id: row.wake_id.clone(),
@@ -87,7 +87,7 @@ fn wake(row: &AgentContinuation) -> SchedulerWakeV1 {
     }
 }
 
-fn retain<T>(memory: &MemoryBudget, value: T) -> ReservedValue<T> {
+pub(in crate::world) fn retain<T>(memory: &MemoryBudget, value: T) -> ReservedValue<T> {
     memory
         .reserve(8192, MemoryClass::Ordinary)
         .unwrap()

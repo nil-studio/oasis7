@@ -4,6 +4,9 @@ use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::{memory_budget::MemoryBudget, orthogonal_intent::SCOPE_GAMEPLAY};
 use oasis7_wasm_abi::CanonicalCborWorkV1;
 
+#[path = "session_delegation_install_tests.rs"]
+mod install_tests;
+
 const WORLD: [u8; 16] = [6; 16];
 const TICK: u64 = 9;
 const LIMIT: usize = 1 << 20;
