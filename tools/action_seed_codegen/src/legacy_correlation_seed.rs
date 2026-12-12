@@ -44,17 +44,27 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         let relative = Path::new(path);
         let source = std::fs::read_to_string(root.join(relative)).map_err(|e| e.to_string())?;
         let mut extracted = extract_model_file(relative, &source)?;
-        extracted.types.retain(|(name, _)| names.contains(&name.as_str()));
+        extracted
+            .types
+            .retain(|(name, _)| names.contains(&name.as_str()));
         if extracted.types.len() != names.len() {
             return Err(format!("missing legacy Viewer declaration in {path}"));
         }
         extracted.aliases.clear();
         extracted.defaults.clear();
         extracted.item_semantics.clear();
-        extracted.manual_defaults.retain(|name| names.contains(&name.as_str()));
-        extracted.manual_order.retain(|name| names.contains(&name.as_str()));
-        extracted.manual_drop.retain(|name| names.contains(&name.as_str()));
-        extracted.manual_clone.retain(|name| names.contains(&name.as_str()));
+        extracted
+            .manual_defaults
+            .retain(|name| names.contains(&name.as_str()));
+        extracted
+            .manual_order
+            .retain(|name| names.contains(&name.as_str()));
+        extracted
+            .manual_drop
+            .retain(|name| names.contains(&name.as_str()));
+        extracted
+            .manual_clone
+            .retain(|name| names.contains(&name.as_str()));
         model.absorb_model_file(relative, extracted)?;
     }
     model.graph.verify_legacy_signed_leaf_instances()?;
@@ -144,7 +154,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         let viewer_owner = match name.as_str() {
             "AgentChatRequest" | "PlayerAuthProof" => Some("crates/oasis7_proto/src/viewer.rs"),
             "PlayerAuthScheme" => Some("crates/oasis7_proto/src/viewer/negotiation.rs"),
-            "CanonicalAgentChatAuthorityV1" => Some("crates/oasis7_proto/src/canonical_agent_chat.rs"),
+            "CanonicalAgentChatAuthorityV1" => {
+                Some("crates/oasis7_proto/src/canonical_agent_chat.rs")
+            }
             _ => None,
         };
         let owner = if let Some(owner) = viewer_owner {
@@ -232,7 +244,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         )?);
         for field in decl.fields() {
             let expected_field = if name == "AgentChatRequest"
-                && field.ident.as_ref().is_some_and(|id| id != "agent_id" && id != "message")
+                && field
+                    .ident
+                    .as_ref()
+                    .is_some_and(|id| id != "agent_id" && id != "message")
             {
                 Attrs {
                     default: Some(None),
