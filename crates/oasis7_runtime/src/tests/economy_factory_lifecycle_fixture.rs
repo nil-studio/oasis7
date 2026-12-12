@@ -155,4 +155,3 @@ fn build_factory_ready(
     world.step().expect("start build");
     world.step().expect("complete build");
 }
-
