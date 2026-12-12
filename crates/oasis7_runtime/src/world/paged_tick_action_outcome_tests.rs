@@ -376,3 +376,5 @@ fn real_paid_rule_denial_notes_publish_original_rejection_without_material_chang
     );
     control.with_io(|_, _, _, ctx| assert!(frame.materials.projection(ctx).unwrap().is_none()));
 }
+
+// #9193 E1d: paired direct TickFrame compile measurement.
