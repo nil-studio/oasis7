@@ -18,6 +18,8 @@ use std::{
 
 #[path = "orthogonal_blob_tls13_client_hello.rs"]
 pub(crate) mod client_hello;
+#[path = "orthogonal_blob_tls13_native_owner.rs"]
+pub(crate) mod native_owner;
 
 // RFC 8446 section 5.2: the TLSCiphertext length excludes the record header.
 pub(crate) const TLS13_MAX_WIRE_RECORD: usize = TLS_RECORD_HEADER_BYTES + (1 << 14) + 256;
