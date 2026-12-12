@@ -762,6 +762,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -769,18 +770,34 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::FactoryBuild(action_id),
-            |_, _| Ok(()),
+            |stage, event| match (&stocks, &event.body) {
+                (Some(stocks), _) => stocks.qualify(stage, io, action_id, event),
+                (
+                    None,
+                    WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted {
+                        construction_power_obligation: None,
+                        ..
+                    }),
+                ) => Ok(()),
+                _ => Err(PagedActionError::Invalid(
+                    "ordinary Factory build requires its stock predecessor",
+                )),
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Factory build body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
     }
 
     // dark: #8600
@@ -852,6 +869,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: PreparedNativeActorStocks,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -859,18 +877,20 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::RecipeStart(action_id),
-            |_, _| Ok(()),
+            |stage, event| stocks.qualify(stage, io, action_id, event),
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Recipe start body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        stocks.install(self);
+        Ok(id)
     }
 
     pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
