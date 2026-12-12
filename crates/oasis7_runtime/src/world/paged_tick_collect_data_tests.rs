@@ -8,6 +8,9 @@ use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 const MAX: usize = 1 << 20;
+const PRIVATE: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const PUBLIC: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
 fn collect(actor: &str, electricity_cost: i64, data_amount: i64) -> Action {
     Action::CollectData {
         collector_agent_id: actor.into(),
@@ -37,6 +40,14 @@ fn collection_debits_and_credits_latest_stock_and_preserves_native_rejections() 
     ] {
         source.submit_action(collect(id, cost, data));
     }
+    compare_paid_collection(source, 7, |hot| {
+        let stock = &hot.state.agents["collector"].state.resources;
+        assert!(!stock.amounts.contains_key(&ResourceKind::Electricity));
+        assert_eq!(stock.get(ResourceKind::Data), 7);
+    });
+}
+
+fn compare_paid_collection(source: World, count: usize, verify: impl FnOnce(&World)) {
     let treasury = source.state.resources.clone();
     let mut hot = source.clone();
     with_frame(
@@ -67,7 +78,7 @@ fn collection_debits_and_credits_latest_stock_and_preserves_native_rejections() 
                 cancelled: &cancelled,
                 maximum_owned: MAX,
             };
-            for index in 0..7 {
+            for index in 0..count {
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                 let settled = frame
                     .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], MAX)
@@ -134,11 +145,97 @@ fn collection_debits_and_credits_latest_stock_and_preserves_native_rejections() 
                     "front {index}"
                 );
             }
-            let stock = &hot.state.agents["collector"].state.resources;
-            assert!(!stock.amounts.contains_key(&ResourceKind::Electricity));
-            assert_eq!(stock.get(ResourceKind::Data), 7);
+            verify(&hot);
         },
     );
+}
+
+#[test]
+fn signed_collection_keeps_original_refusal_order_and_advances_only_accepted_nonces() {
+    use oasis7_proto::collect_data_auth::sign_authorization;
+    let mut source = World::new();
+    for (id, electricity) in [("collector", 7), ("other", 100)] {
+        let mut cell = AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0);
+        cell.state
+            .resources
+            .set(ResourceKind::Electricity, electricity)
+            .unwrap();
+        source.state.agents.insert(id.into(), cell);
+    }
+    source.state.starter_oc_claims.insert(
+        "retained-binding".into(),
+        oasis7_world_state::StarterOcClaimState {
+            agent_id: "collector".into(),
+            player_id: "player".into(),
+            public_key: Some(PUBLIC.into()),
+            ..Default::default()
+        },
+    );
+    source.state.authenticated_collect_data_last_nonces.insert(
+        "player".into(),
+        [("legacy-key".into(), 3), (PUBLIC.into(), 5)]
+            .into_iter()
+            .collect(),
+    );
+    for (actor, cost, nonce, corrupt) in [
+        ("collector", 2, 7, false),
+        ("collector", 2, 7, false),
+        ("other", 2, 8, true),
+        ("other", 2, 8, false),
+        ("collector", 10, 8, false),
+        ("collector", 2, 8, false),
+    ] {
+        let signature = if corrupt {
+            "bad-signature".into()
+        } else {
+            sign_authorization(
+                COLLECT_DATA_SUBMIT_OPERATION,
+                cost,
+                3,
+                "player",
+                PUBLIC,
+                nonce,
+                PRIVATE,
+            )
+            .unwrap()
+        };
+        source.submit_action(Action::CollectDataAuthenticated {
+            collector_agent_id: actor.into(),
+            electricity_cost: cost,
+            data_amount: 3,
+            player_id: "player".into(),
+            public_key: PUBLIC.into(),
+            nonce,
+            signature,
+        });
+    }
+    compare_paid_collection(source, 6, |hot| {
+        use crate::{RejectReason, WorldEventBody};
+        let results = hot
+            .journal
+            .events
+            .iter()
+            .filter_map(|event| match &event.body {
+                WorldEventBody::Domain(event) => Some(event),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(matches!(results.as_slice(), [
+            DomainEvent::DataCollectedAuthenticated { nonce: 7, .. },
+            DomainEvent::ActionRejected { reason: RejectReason::RuleDenied { notes: replay }, .. },
+            DomainEvent::ActionRejected { reason: RejectReason::RuleDenied { notes: sig }, .. },
+            DomainEvent::ActionRejected { reason: RejectReason::RuleDenied { notes: binding }, .. },
+            DomainEvent::ActionRejected { reason: RejectReason::InsufficientResource { .. }, .. },
+            DomainEvent::DataCollectedAuthenticated { nonce: 8, .. },
+        ] if replay[0].contains("nonce replay") && sig[0].contains("signature invalid")
+            && binding[0].contains("requires exactly one starter OC")));
+        let stock = &hot.state.agents["collector"].state.resources;
+        assert_eq!(stock.get(ResourceKind::Electricity), 3);
+        assert_eq!(stock.get(ResourceKind::Data), 6);
+        let nonces = &hot.state.authenticated_collect_data_last_nonces["player"];
+        assert_eq!(nonces[PUBLIC], 8);
+        assert_eq!(nonces["legacy-key"], 3);
+    });
 }
 
 #[test]
@@ -226,7 +323,9 @@ fn collection_overflow_refuses_before_either_balance_or_journal_is_installed() {
 }
 
 #[test]
-fn collection_late_cancellation_preserves_the_previous_paid_prefix() {
+fn signed_collection_late_cancellation_preserves_stock_nonce_and_journal() {
+    use crate::world::paged_actions::tests::{quota, work};
+    use oasis7_proto::collect_data_auth::sign_authorization;
     use std::cell::Cell;
 
     let mut source = World::new();
@@ -237,8 +336,36 @@ fn collection_late_cancellation_preserves_the_previous_paid_prefix() {
         .set(ResourceKind::Electricity, 7)
         .unwrap();
     source.state.agents.insert("collector".into(), actor);
-    source.submit_action(collect("collector", 3, 5));
-    source.submit_action(collect("collector", 4, 2));
+    source.state.starter_oc_claims.insert(
+        "retained-binding".into(),
+        oasis7_world_state::StarterOcClaimState {
+            agent_id: "collector".into(),
+            player_id: "player".into(),
+            public_key: Some(PUBLIC.into()),
+            ..Default::default()
+        },
+    );
+    for (electricity_cost, data_amount, nonce) in [(3, 5, 1), (4, 2, 2)] {
+        let signature = sign_authorization(
+            COLLECT_DATA_SUBMIT_OPERATION,
+            electricity_cost,
+            data_amount,
+            "player",
+            PUBLIC,
+            nonce,
+            PRIVATE,
+        )
+        .unwrap();
+        source.submit_action(Action::CollectDataAuthenticated {
+            collector_agent_id: "collector".into(),
+            electricity_cost,
+            data_amount,
+            player_id: "player".into(),
+            public_key: PUBLIC.into(),
+            nonce,
+            signature,
+        });
+    }
     let treasury = source.state.resources.clone();
     let retained = source.current_state_root_hash().unwrap();
 
@@ -256,7 +383,7 @@ fn collection_late_cancellation_preserves_the_previous_paid_prefix() {
         let (owner, ()) = super::super::build_factory::tests::with_frame_owner(
             source.clone(),
             cancelled,
-            |frame, _| {
+            |frame, memory| {
                 let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
                 let prefix = || TickRulePrefix {
                     treasury: &treasury,
@@ -297,11 +424,20 @@ fn collection_late_cancellation_preserves_the_previous_paid_prefix() {
                 let stage = frame.commands.stage.as_ref().unwrap();
                 let (stocks, _, journal) = stage.indexed_lifecycle_fields_for_test();
                 let row = &stocks["collector"];
+                let mut value_quota = quota();
+                let mut meter =
+                    ControlPageContext::new(memory, &mut value_quota, work(), 100_000, || false)
+                        .unwrap();
+                let nonce = frame
+                    .collect_data_nonces
+                    .last("player", PUBLIC, &mut meter)
+                    .unwrap();
                 if stop.is_some() {
                     assert!(result.is_err());
                     assert_eq!(row.resources.get(ResourceKind::Electricity), 4);
                     assert_eq!(row.resources.get(ResourceKind::Data), 5);
                     assert_eq!(journal.len(), 1);
+                    assert_eq!(nonce, 1);
                     assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
                     assert!(frame.prefix_state_root(MAX).is_err());
                 } else {
@@ -309,6 +445,7 @@ fn collection_late_cancellation_preserves_the_previous_paid_prefix() {
                     assert_eq!(row.resources.get(ResourceKind::Electricity), 0);
                     assert_eq!(row.resources.get(ResourceKind::Data), 7);
                     assert_eq!(journal.len(), 2);
+                    assert_eq!(nonce, 2);
                 }
             },
         );
@@ -317,6 +454,14 @@ fn collection_late_cancellation_preserves_the_previous_paid_prefix() {
             retained
         );
         assert!(owner.state().world.journal.events.is_empty());
+        assert!(
+            owner
+                .state()
+                .world
+                .state
+                .authenticated_collect_data_last_nonces
+                .is_empty()
+        );
         polls.get()
     };
     let last = run(None);
