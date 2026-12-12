@@ -1,10 +1,125 @@
-//! Prepare the native gameplay proposal result before its separate paid install.
-use super::{FrontData, TickFrame, agents::pay_lookup};
+//! Prepare and stage native gameplay proposals on the current paid Tick.
+use super::super::{Admitted, Update};
+use super::{
+    FrontData, TickFrame,
+    agents::{PreparedBuildActor, pay_lookup},
+    build_factory::MapGrowth,
+    claims::root::{Edit, pay_projection},
+    gameplay_votes::PreparedEmptyVote,
+};
 use crate::world::gameplay_proposal_admission::{ProposalRequest, prepare_paid};
 use crate::world::paged_actions::PagedActionError;
+use crate::{DomainEvent, GovernanceProposalState, GovernanceProposalStatus, WorldState};
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
-use oasis7_world_state::control_page_cbor::{OwnedTickDomainEvent, OwnedTickEnvelope};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope,
+};
+use std::{collections::BTreeMap, mem::size_of};
+
+type ProjectedProposals<'a> = ReservedValue<Vec<Edit<'a, GovernanceProposalState>>>;
+
+fn invalid() -> PagedActionError {
+    PagedActionError::Invalid("tick Gameplay proposal capacity or source")
+}
+
+pub(super) struct GameplayProposalRows<'a> {
+    base: &'a WorldState,
+    rows: BTreeMap<String, Update<GovernanceProposalState>>,
+    nodes: Option<MemoryReservation>,
+    pool: MemoryBudget,
+}
+
+impl<'a> GameplayProposalRows<'a> {
+    pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
+        Self {
+            base,
+            rows: BTreeMap::new(),
+            nodes: None,
+            pool: pool.clone(),
+        }
+    }
+
+    pub(super) fn latest<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&GovernanceProposalState>, PagedActionError> {
+        if let Some(row) = self.latest_candidate(key, ctx)? {
+            return Ok(Some(row));
+        }
+        pay_lookup(self.base.governance_proposals.len(), key, ctx)?;
+        Ok(self.base.governance_proposals.get(key))
+    }
+
+    pub(super) fn latest_candidate<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&GovernanceProposalState>, PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(2, 0)?;
+        if !self.pool.same_pool(ctx.memory_budget())
+            || self
+                .nodes
+                .as_ref()
+                .is_some_and(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        pay_lookup(self.rows.len(), key, ctx)?;
+        if let Some(row) = self.rows.get(key) {
+            if !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(invalid());
+            }
+            return Ok(Some(&row.value));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn project<C: FnMut() -> bool>(
+        &self,
+        base: &WorldState,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<ProjectedProposals<'_>>, PagedActionError> {
+        ctx.charge_work(1, 0)?;
+        if !std::ptr::eq(self.base, base) || !self.pool.same_pool(ctx.memory_budget()) {
+            return Err(invalid());
+        }
+        if self.rows.is_empty() {
+            return Ok(None);
+        }
+        let count = self.rows.len();
+        let bytes = count
+            .checked_mul(size_of::<Edit<'_, GovernanceProposalState>>())
+            .filter(|&bytes| bytes <= maximum)
+            .ok_or_else(invalid)?;
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, bytes as u64)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut rows = Vec::with_capacity(count);
+        if rows.capacity() != count {
+            return Err(invalid());
+        }
+        for key in self.rows.keys() {
+            let row = self.latest_candidate(key, ctx)?.ok_or_else(invalid)?;
+            rows.push((key.as_str(), Some(row)));
+        }
+        pay_projection(&base.governance_proposals, &rows, ctx)?;
+        Ok(Some(fee.retain(rows)))
+    }
+}
+
+struct PreparedProposal {
+    row: Update<GovernanceProposalState>,
+    growth: MapGrowth,
+    empty_vote: Option<PreparedEmptyVote>,
+    activity: PreparedBuildActor,
+}
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
@@ -12,8 +127,7 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600 wires the resulting event into the paid proposal and vote
-    // banks before another front is allowed to consume its admitted snapshot.
+    // dark: #8600
     pub(super) fn prepare_gameplay_open_proposal(
         &self,
         front: &FrontData,
@@ -44,14 +158,147 @@ where
                 self.clock.time(),
                 maximum,
                 |actor, ctx| self.agents.build_actor_exists(actor, ctx),
-                |key, ctx| {
-                    let proposals = &self.base.state.governance_proposals;
-                    pay_lookup(proposals.len(), key, ctx)?;
-                    Ok(proposals.contains_key(key))
-                },
+                |key, ctx| Ok(self.gameplay_proposals.latest(key, ctx)?.is_some()),
                 ctx,
             )
             .map(Some)
+        })
+    }
+
+    /// Carry one accepted native proposal and its opening electorate across
+    /// admission. A later vote sees the exact owned candidate row.
+    // dark: #8600
+    pub(super) fn contribute_gameplay_open_proposal(
+        &mut self,
+        front: &FrontData,
+        selected: Option<&OwnedTickEnvelope>,
+        maximum: usize,
+        admit: impl FnOnce(
+            &OwnedTickDomainEvent,
+            &mut ControlPageContext<'_, C>,
+        ) -> Result<bool, PagedActionError>,
+    ) -> Result<Option<OwnedTickDomainEvent>, PagedActionError> {
+        let Some(event) = self.prepare_gameplay_open_proposal(front, selected, maximum)? else {
+            return Ok(None);
+        };
+        let prepared = self.prepare_proposal_writes(&event, maximum)?;
+        if !self.contribute(|ctx| admit(&event, ctx))? {
+            return Ok(None);
+        }
+        if let Some(PreparedProposal {
+            mut row,
+            growth,
+            empty_vote,
+            activity,
+        }) = prepared
+        {
+            growth.apply(&mut self.gameplay_proposals.nodes);
+            let prior = self
+                .gameplay_proposals
+                .rows
+                .insert(std::mem::take(&mut row.key), row);
+            debug_assert!(prior.is_none());
+            if let Some(empty_vote) = empty_vote {
+                empty_vote.apply(&mut self.gameplay_votes);
+            }
+            activity.apply(&mut self.agents);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_proposal_writes(
+        &self,
+        event: &OwnedTickDomainEvent,
+        maximum: usize,
+    ) -> Result<Option<PreparedProposal>, PagedActionError> {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !event.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            Ok(())
+        })?;
+        let DomainEvent::GovernanceProposalOpened {
+            proposer_agent_id,
+            proposal_key,
+            title,
+            description,
+            options,
+            voting_window_ticks,
+            closes_at,
+            quorum_weight,
+            pass_threshold_bps,
+        } = event.value()
+        else {
+            return Ok(None);
+        };
+        let now = self.clock.time();
+        self.prepare_gameplay_electorate_using(maximum, |vote_weight_snapshot, mut fee, ctx| {
+            let fixed = options
+                .len()
+                .checked_mul(size_of::<String>())
+                .and_then(|bytes| bytes.checked_add(size_of::<GovernanceProposalState>()))
+                .ok_or_else(invalid)?;
+            let text_bytes = [proposer_agent_id, proposal_key, title, description]
+                .into_iter()
+                .chain(options.iter())
+                .try_fold(fixed, |bytes, text| {
+                    ctx.charge_work(1, text.len() as u64)?;
+                    bytes.checked_add(text.len()).ok_or_else(invalid)
+                })?;
+            if fee
+                .bytes()
+                .checked_add(text_bytes)
+                .is_none_or(|bytes| bytes > maximum)
+            {
+                return Err(invalid());
+            }
+            let mut fields = ctx
+                .memory_budget()
+                .reserve(text_bytes, MemoryClass::Ordinary)?;
+            fee.merge(&mut fields).map_err(|_| invalid())?;
+            let row = GovernanceProposalState {
+                proposal_key: proposal_key.clone(),
+                proposer_agent_id: proposer_agent_id.clone(),
+                title: title.clone(),
+                description: description.clone(),
+                options: options.clone(),
+                voting_window_ticks: *voting_window_ticks,
+                quorum_weight: *quorum_weight,
+                pass_threshold_bps: *pass_threshold_bps,
+                opened_at: now,
+                closes_at: *closes_at,
+                status: GovernanceProposalStatus::Open,
+                finalized_at: None,
+                winning_option: None,
+                winning_weight: 0,
+                total_weight_at_finalize: 0,
+                snapshot_at_tick: now,
+                vote_weight_snapshot,
+            };
+            let count = self
+                .gameplay_proposals
+                .rows
+                .len()
+                .checked_add(1)
+                .ok_or_else(invalid)?;
+            pay_lookup(count, proposal_key, ctx)?;
+            let growth = MapGrowth::prepare::<String, Update<GovernanceProposalState>, _>(
+                count,
+                self.gameplay_proposals.nodes.as_ref(),
+                ctx,
+            )?;
+            let row = Update::new(proposal_key, Admitted::new(row, fee), ctx)?;
+            let empty_vote = self.gameplay_votes.prepare_empty(proposal_key, now, ctx)?;
+            let activity = self
+                .agents
+                .prepare_build_actor(proposer_agent_id, None, now, ctx)?;
+            Ok(Some(PreparedProposal {
+                row,
+                growth,
+                empty_vote,
+                activity,
+            }))
         })
     }
 }
@@ -59,6 +306,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::build_factory::tests::with_frame;
+    use super::{GovernanceProposalStatus, MemoryClass};
     use crate::{Action, AgentCell, DomainEvent, World, WorldEventBody, agent_state::AgentState};
     use oasis7_agent_api::world_action::GeoPos;
 
@@ -114,6 +362,77 @@ mod tests {
                                     && *closes_at == frame.clock.time() + 20
                         ));
                     }
+                }
+            },
+        );
+    }
+
+    #[test]
+    fn staged_gameplay_proposal_initializes_its_native_vote_row_and_lends_the_electorate() {
+        let mut source = World::new();
+        source.chain_resource_manifest.world_id = "gameplay-proposal-world".into();
+        source.chain_resource_manifest.chain_id = "gameplay-proposal-chain".into();
+        source.chain_resource_manifest.genesis_ref = Some("d".repeat(64));
+        source.state.agents.insert(
+            "actor".into(),
+            AgentCell::new(AgentState::new("actor", GeoPos::new(0, 0, 0)), 0),
+        );
+        source.submit_action(request("actor", "title"));
+        source.submit_action(request("actor", "duplicate"));
+        source.submit_action(Action::CastGovernanceVote {
+            voter_agent_id: "actor".into(),
+            proposal_key: "governance".into(),
+            option: "first".into(),
+            weight: 3,
+        });
+        let mut hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                hot.state.time = frame.clock.time();
+                for index in 0..3 {
+                    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                    let expected = hot.action_to_event(&front.original).unwrap();
+                    let actual = if index < 2 {
+                        frame
+                            .contribute_gameplay_open_proposal(&front, None, MAX, |_, _| Ok(true))
+                            .unwrap()
+                            .unwrap()
+                    } else {
+                        use super::super::gameplay_votes::GameplayProposalEvidence;
+                        let mut stale = hot.state.governance_proposals["governance"].clone();
+                        stale.status = GovernanceProposalStatus::Passed;
+                        let hint = memory
+                            .reserve(
+                                size_of::<GameplayProposalEvidence<'_>>(),
+                                MemoryClass::Ordinary,
+                            )
+                            .unwrap()
+                            .retain(GameplayProposalEvidence {
+                                outer_key: "governance",
+                                proposal: &stale,
+                            });
+                        frame
+                            .contribute_gameplay_vote(&front, Some(hint), MAX, |_, _| Ok(true))
+                            .unwrap()
+                            .unwrap()
+                    };
+                    match (index, actual.value()) {
+                        (0, DomainEvent::GovernanceProposalOpened { .. })
+                        | (2, DomainEvent::GovernanceVoteCast { .. }) => {
+                            hot.state
+                                .apply_domain_event(actual.value(), hot.state.time)
+                                .unwrap();
+                        }
+                        (1, DomainEvent::ActionRejected { .. }) => {}
+                        _ => panic!("unexpected native proposal or vote result"),
+                    }
+                    assert_eq!(WorldEventBody::Domain(actual.value().clone()), expected);
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
                 }
             },
         );

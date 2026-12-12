@@ -97,6 +97,7 @@ pub(super) fn serialize_world_state<S>(
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     tick_votes: Option<&[TickVoteRow<'_>]>,
+    tick_gameplay_proposals: Option<&[GameplayProposalEdit<'_>]>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -819,12 +820,28 @@ where
     } else {
         output.serialize_field("wars", &state.wars)?;
     }
-    if let Some(votes) = tick_votes {
-        output.serialize_field(
-            "governance_votes",
-            &super::tick_governance_votes::TickVoteProjection(&state.governance_votes, votes),
-        )?;
-        output.serialize_field("governance_proposals", &state.governance_proposals)?;
+    if tick_votes.is_some() || tick_gameplay_proposals.is_some() {
+        if let Some(votes) = tick_votes {
+            output.serialize_field(
+                "governance_votes",
+                &super::tick_governance_votes::TickVoteProjection(&state.governance_votes, votes),
+            )?;
+        } else {
+            output.serialize_field("governance_votes", &state.governance_votes)?;
+        }
+        if let Some(proposals) = tick_gameplay_proposals {
+            if !proposals.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                return Err(serde::ser::Error::custom(
+                    "invalid Tick gameplay proposal order",
+                ));
+            }
+            output.serialize_field(
+                "governance_proposals",
+                &claims::Rows::new(&state.governance_proposals, proposals),
+            )?;
+        } else {
+            output.serialize_field("governance_proposals", &state.governance_proposals)?;
+        }
     } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_governance(state, &mut output)?;
     } else {
