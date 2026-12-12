@@ -1,0 +1,233 @@
+//! Batch-local read-only columns with one-use declared consumer positions.
+//! Runtime owns authoritative budget reservation, validation and transaction.
+//! No column is visible until its producer has supplied a verified result.
+
+use crate::{BatchRange, PortError};
+
+#[derive(Debug, Clone, Copy)]
+pub struct ColumnSpec<'a> {
+    /// Fixed serial consumer order from the compiled graph. Repeated
+    /// references must have distinct positions even for the same consumer.
+    pub consumers: &'a [u64],
+    pub min: u64,
+    pub max: u64,
+}
+
+struct ColumnSlot<'a> {
+    spec: ColumnSpec<'a>,
+    next: usize,
+    published: bool,
+    values: Option<Vec<u64>>,
+}
+
+/// One arena for one batch. No cross-batch lookup or unchecked getter.
+pub struct ColumnArena<'a> {
+    batch: BatchRange,
+    slots: Vec<ColumnSlot<'a>>,
+    live: u64,
+    peak: u64,
+    limit: u64,
+}
+
+// Stable logical charges, not actual Rust allocator layout or process RSS.
+const SLOT_BYTES: u64 = 32;
+const CONSUMER_BYTES: u64 = 8;
+const VALUE_BYTES: u64 = 8;
+
+fn add(a: u64, b: u64) -> Result<u64, PortError> {
+    a.checked_add(b).ok_or(PortError::Limit)
+}
+fn mul(a: u64, b: u64) -> Result<u64, PortError> {
+    a.checked_mul(b).ok_or(PortError::Limit)
+}
+
+impl<'a> ColumnArena<'a> {
+    /// The caller must reserve this component's upper bound together with
+    /// source columns, terminal staging, worker and all other live buffers.
+    pub fn new(
+        batch: BatchRange,
+        specs: &'a [ColumnSpec<'a>],
+        max_columns: usize,
+        max_consumers: u64,
+        live_limit: u64,
+    ) -> Result<Self, PortError> {
+        if batch.rows == 0 || batch.first.checked_add(batch.rows - 1).is_none() {
+            return Err(PortError::InvalidData);
+        }
+        if specs.len() > max_columns {
+            return Err(PortError::Limit);
+        }
+        let mut consumers = 0;
+        for spec in specs {
+            consumers = add(consumers, spec.consumers.len() as u64)?;
+            if consumers > max_consumers {
+                return Err(PortError::Limit);
+            }
+            if spec.min > spec.max
+                || spec.consumers.windows(2).any(|pair| pair[0] >= pair[1])
+            {
+                return Err(PortError::InvalidData);
+            }
+        }
+        let meta = add(
+            mul(specs.len() as u64, SLOT_BYTES)?,
+            mul(consumers, CONSUMER_BYTES)?,
+        )?;
+        if meta > live_limit {
+            return Err(PortError::Limit);
+        }
+        let mut slots = Vec::new();
+        slots.try_reserve_exact(specs.len()).map_err(|_| PortError::Limit)?;
+        for spec in specs {
+            slots.push(ColumnSlot {
+                spec: *spec,
+                next: 0,
+                published: false,
+                values: None,
+            });
+        }
+        Ok(Self { batch, slots, live: meta, peak: meta, limit: live_limit })
+    }
+
+    pub fn live_logical_bytes(&self) -> u64 {
+        self.live
+    }
+
+    pub fn peak_logical_bytes(&self) -> u64 {
+        self.peak
+    }
+
+    /// Only a complete, previously ABI-validated column may be submitted.
+    /// Check identity, shape, range and logical admission before copying.
+    /// Duplicate publication, even after last-use release, is invalid.
+    pub fn publish(
+        &mut self,
+        batch: BatchRange,
+        column: usize,
+        values: &[u64],
+    ) -> Result<(), PortError> {
+        if batch != self.batch || values.len() as u64 != self.batch.rows {
+            return Err(PortError::InvalidData);
+        }
+        let slot = self.slots.get_mut(column).ok_or(PortError::InvalidData)?;
+        if slot.published || values.iter().any(|&value| value < slot.spec.min || value > slot.spec.max) {
+            return Err(PortError::InvalidData);
+        }
+        if slot.spec.consumers.is_empty() {
+            slot.published = true;
+            return Ok(());
+        }
+        let bytes = mul(self.batch.rows, VALUE_BYTES)?;
+        let next = add(self.live, bytes)?;
+        if next > self.limit {
+            return Err(PortError::Limit);
+        }
+        let mut owned = Vec::new();
+        owned.try_reserve_exact(values.len()).map_err(|_| PortError::Limit)?;
+        owned.extend_from_slice(values);
+        slot.values = Some(owned);
+        slot.published = true;
+        self.live = next;
+        self.peak = self.peak.max(next);
+        Ok(())
+    }
+
+    /// Expose only the next declared read position for this column. The
+    /// slice cannot outlive the callback. A failed callback does not advance
+    /// the position or release the buffer; the enclosing attempt must abort.
+    pub fn consume<R>(
+        &mut self,
+        batch: BatchRange,
+        column: usize,
+        consumer: u64,
+        read: impl FnOnce(&[u64]) -> Result<R, PortError>,
+    ) -> Result<R, PortError> {
+        if batch != self.batch {
+            return Err(PortError::InvalidData);
+        }
+        let slot = self.slots.get_mut(column).ok_or(PortError::InvalidData)?;
+        if slot.spec.consumers.get(slot.next) != Some(&consumer) {
+            return Err(PortError::Refused);
+        }
+        let values = slot.values.as_deref().ok_or(PortError::InvalidData)?;
+        let result = read(values)?;
+        slot.next += 1;
+        if slot.next == slot.spec.consumers.len() {
+            let bytes = mul(self.batch.rows, VALUE_BYTES)?;
+            self.live = self.live.checked_sub(bytes).ok_or(PortError::InvalidData)?;
+            slot.values = None;
+        }
+        Ok(result)
+    }
+
+    /// All expected outputs must be published and all declared positions
+    /// consumed. A dropped or incomplete arena confers no success evidence.
+    pub fn finish(self) -> Result<(), PortError> {
+        if self.slots.iter().any(|slot| {
+            !slot.published || slot.next != slot.spec.consumers.len() || slot.values.is_some()
+        }) {
+            return Err(PortError::InvalidData);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BATCH: BatchRange = BatchRange { first: 4, rows: 2 };
+
+    #[test]
+    fn shared_reads_release_only_after_last_declared_position() {
+        let specs = [ColumnSpec { consumers: &[3, 5], min: 0, max: 10 }];
+        // 32 slot + 16 consumer metadata + 16 data.
+        let mut arena = ColumnArena::new(BATCH, &specs, 1, 2, 64).unwrap();
+        assert_eq!(arena.live_logical_bytes(), 48);
+        assert_eq!(arena.consume(BATCH, 0, 3, |_| Ok(())), Err(PortError::InvalidData));
+        arena.publish(BATCH, 0, &[7, 7]).unwrap();
+        assert_eq!(arena.live_logical_bytes(), 64);
+        assert_eq!(arena.consume(BATCH, 0, 5, |_| Ok(())), Err(PortError::Refused));
+        let first = arena.consume(BATCH, 0, 3, |values| Ok(values[0])).unwrap();
+        assert_eq!(first, 7);
+        assert_eq!(arena.live_logical_bytes(), 64);
+        assert_eq!(arena.consume(BATCH, 0, 3, |_| Ok(())), Err(PortError::Refused));
+        arena.consume(BATCH, 0, 5, |values| {
+            assert_eq!(values, &[7, 7]);
+            Ok(())
+        }).unwrap();
+        assert_eq!(arena.live_logical_bytes(), 48);
+        assert_eq!(arena.peak_logical_bytes(), 64);
+        assert_eq!(arena.publish(BATCH, 0, &[7, 7]), Err(PortError::InvalidData));
+        arena.finish().unwrap();
+    }
+
+    #[test]
+    fn rejects_wrong_batch_shape_range_and_insufficient_budget() {
+        let specs = [ColumnSpec { consumers: &[3], min: 1, max: 10 }];
+        let mut arena = ColumnArena::new(BATCH, &specs, 1, 1, 55).unwrap();
+        assert_eq!(arena.publish(BatchRange { first: 5, ..BATCH }, 0, &[7, 7]),
+            Err(PortError::InvalidData));
+        assert_eq!(arena.publish(BATCH, 0, &[7]), Err(PortError::InvalidData));
+        assert_eq!(arena.publish(BATCH, 0, &[0, 7]), Err(PortError::InvalidData));
+        assert_eq!(arena.publish(BATCH, 0, &[7, 7]), Err(PortError::Limit));
+        assert_eq!(arena.live_logical_bytes(), 40);
+        assert_eq!(arena.finish(), Err(PortError::InvalidData));
+    }
+
+    #[test]
+    fn failed_consumer_does_not_release_and_unused_output_is_not_retained() {
+        let specs = [
+            ColumnSpec { consumers: &[3], min: 0, max: 10 },
+            ColumnSpec { consumers: &[], min: 0, max: 10 },
+        ];
+        let mut arena = ColumnArena::new(BATCH, &specs, 2, 1, 88).unwrap();
+        arena.publish(BATCH, 1, &[1, 2]).unwrap();
+        assert_eq!(arena.live_logical_bytes(), 72);
+        arena.publish(BATCH, 0, &[1, 2]).unwrap();
+        assert_eq!(arena.consume(BATCH, 0, 3, |_| Err::<(), _>(PortError::Cancelled)),
+            Err(PortError::Cancelled));
+        assert_eq!(arena.live_logical_bytes(), 88);
+        assert_eq!(arena.finish(), Err(PortError::InvalidData));
+    }
+}
