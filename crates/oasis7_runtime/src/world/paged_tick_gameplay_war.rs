@@ -2,6 +2,8 @@
 use super::{
     TickFrame,
     agents::{AgentRows, pay_lookup},
+    economic_contracts::ContractRows,
+    gameplay_war_publication::WarRows,
 };
 use crate::world::{
     paged_actions::PagedActionError,
@@ -67,13 +69,14 @@ impl Stocks<'_> {
 
 fn next_due<'a, C: FnMut() -> bool>(
     wars: &'a BTreeMap<String, WarState>,
+    settled: &WarRows,
     now: u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<&'a WarState>> {
     let mut first: Option<&WarState> = None;
-    for war in wars.values() {
+    for (key, war) in wars {
         ctx.charge_work(2, 0)?;
-        if war_settlement::due(war, now) {
+        if war_settlement::due(war, now) && !settled.is_settled(key, ctx)? {
             if let Some(previous) = first {
                 ctx.charge_work(1, war.war_id.len().min(previous.war_id.len()) as u64)?;
                 if war.war_id >= previous.war_id {
@@ -88,7 +91,7 @@ fn next_due<'a, C: FnMut() -> bool>(
 
 fn reputation<C: FnMut() -> bool>(
     members: &[String],
-    contracts: &super::economic_contracts::ContractRows<'_>,
+    contracts: &ContractRows<'_>,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<i64> {
     let mut total = 0;
@@ -155,7 +158,6 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600 installs the previously prepared settlement in event order.
     pub(super) fn prepare_due_war(&self, maximum: usize) -> Result<Option<OwnedTickDomainEvent>> {
         let stage = self
             .commands
@@ -170,7 +172,7 @@ where
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             let state = &self.base.state;
-            let Some(war) = next_due(&state.wars, self.clock.time(), ctx)? else {
+            let Some(war) = next_due(&state.wars, &self.wars, self.clock.time(), ctx)? else {
                 return Ok(None);
             };
             let mut alliance = |id: &str| -> Result<&[String]> {
@@ -258,13 +260,11 @@ where
 mod tests {
     use super::super::build_factory::tests::with_frame;
     use super::ResourceKind;
-    use crate::{AgentCell, DomainEvent, World, agent_state::AgentState};
+    use crate::{AgentCell, DomainEvent, World, WorldEventBody, agent_state::AgentState};
     use oasis7_agent_api::world_action::GeoPos;
     use oasis7_world_state::gameplay_state::AllianceState;
 
-    #[test]
-    fn due_war_uses_native_embedded_order_and_latest_paid_stocks() {
-        const MAXIMUM: usize = 1 << 20;
+    fn prepared_world() -> World {
         let mut source = World::new();
         for id in ["a", "b", "y", "z"] {
             source.state.agents.insert(
@@ -313,6 +313,14 @@ mod tests {
                 0,
             )
             .unwrap();
+        source.state.time = 7;
+        source
+    }
+
+    #[test]
+    fn due_war_uses_native_embedded_order_and_latest_paid_stocks() {
+        const MAXIMUM: usize = 1 << 20;
+        let mut source = prepared_world();
         let later = source.state.wars.remove("war-b").unwrap();
         let mut first = later.clone();
         first.war_id = "war-a".into();
@@ -390,6 +398,104 @@ mod tests {
                         .map(|row| (row.agent_id.as_str(), row.electricity_delta, row.data_delta))
                         .collect::<Vec<_>>(),
                     [("a", 3, 1), ("b", 2, 1), ("y", -1, -2), ("z", -4, 0)],
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn settlement_only_releases_the_actual_map_entry() {
+        const MAXIMUM: usize = 8 << 20;
+        for alias in [false, true] {
+            let mut source = prepared_world();
+            if alias {
+                let mut other = source.state.wars["war-b"].clone();
+                other.declared_at = source.state.time;
+                other.max_duration_ticks = 100;
+                source.state.wars.insert("legacy".into(), other);
+            }
+            let mut hot = source.clone();
+            with_frame(
+                source,
+                || false,
+                |frame, _| {
+                    hot.state.time = frame.clock.time();
+                    let original = hot
+                        .prepared_next_due_war_event_for_test(hot.state.time)
+                        .unwrap();
+                    hot.append_event(WorldEventBody::Domain(original), None)
+                        .unwrap();
+                    frame.publish_due_wars(MAXIMUM).unwrap();
+                    let envelope = crate::ActionEnvelope {
+                        id: 7,
+                        action: crate::Action::DissolveAlliance {
+                            operator_agent_id: "a".into(),
+                            alliance_id: "aggressor".into(),
+                            reason: "done".into(),
+                        },
+                        governance_authorization: None,
+                        committed_recipe_origin: None,
+                    };
+                    let paid = frame
+                        .prepare_alliance_membership(&envelope, MAXIMUM)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(hot.alliance_has_active_war("aggressor"), alias);
+                    assert_eq!(
+                        WorldEventBody::Domain(paid.value().clone()),
+                        hot.action_to_event(&envelope).unwrap()
+                    );
+                    assert_eq!(
+                        &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn due_war_publication_matches_hot_originals_stocks_reputation_and_prefix() {
+        const MAXIMUM: usize = 8 << 20;
+        let mut source = prepared_world();
+        let mut earlier = source.state.wars["war-b"].clone();
+        earlier.war_id = "war-a".into();
+        source.state.wars.insert(earlier.war_id.clone(), earlier);
+        let mut hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                while let Some(event) = hot.prepared_next_due_war_event_for_test(hot.state.time) {
+                    hot.append_event(WorldEventBody::Domain(event), None)
+                        .unwrap();
+                }
+                frame.publish_due_wars(MAXIMUM).unwrap();
+                frame.publish_due_wars(MAXIMUM).unwrap();
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(
+                    stage.indexed_lifecycle_fields_for_test().2,
+                    hot.journal.events.as_slice()
+                );
+                assert_eq!(
+                    &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                    &hot.current_state_root_hash().unwrap(),
+                );
+                assert_eq!(hot.journal.events.len(), 2);
+                assert!(
+                    hot.journal
+                        .events
+                        .iter()
+                        .all(|event| event.caused_by.is_none())
+                );
+                assert_eq!(hot.state.reputation_scores.get("y"), Some(&4));
+                assert_eq!(
+                    hot.state.agents["z"]
+                        .state
+                        .resources
+                        .get(ResourceKind::Electricity),
+                    0,
                 );
             },
         );

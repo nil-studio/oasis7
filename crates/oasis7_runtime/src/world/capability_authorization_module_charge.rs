@@ -1027,7 +1027,7 @@ fn reject_module_action_fee<T, C: FnMut() -> bool>(
 #[path = "capability_authorization_native_actor_stocks.rs"]
 mod native_actor_stocks;
 pub(in crate::world) use native_actor_stocks::{
-    ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks,
+    ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks, PreparedWarStock,
 };
 
 #[cfg(test)]

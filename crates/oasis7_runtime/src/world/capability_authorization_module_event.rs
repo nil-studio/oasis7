@@ -79,6 +79,7 @@ enum Domain {
     GovernedRegistry,
     GovernedProposal,
     MetaProgress(u64),
+    WarConclusion,
     GovernedManifest,
     ProductValidation(u64),
     ActionOutcome(u64),
@@ -129,6 +130,7 @@ impl Domain {
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
             | Self::GovernedProposal
+            | Self::WarConclusion
             | Self::GovernedManifest => event.caused_by.is_none(),
             Self::AllianceFounding(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
@@ -153,6 +155,10 @@ impl Domain {
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
+            Self::WarConclusion => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::WarConcluded { .. })
+            ),
             Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
             Self::ActorAction(_) => matches!(
                 body,

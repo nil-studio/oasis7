@@ -181,6 +181,7 @@ fn pay_material_replay<C: FnMut() -> bool>(
 }
 
 pub(super) struct TickRootRows<'a, 'base> {
+    pub(super) wars: &'a super::gameplay_war_publication::WarRows,
     pub(super) contracts: &'a ContractRows<'base>,
     pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
@@ -211,6 +212,7 @@ where
     C: FnMut() -> bool,
 {
     let TickRootRows {
+        wars,
         contracts,
         collect_data_nonces,
         claims,
@@ -271,6 +273,7 @@ where
                 let treasury = treasury_overlay
                     .as_ref()
                     .map_or(fields.treasury, |(values, _)| values);
+                let wars = wars.project(&world.state, fields.events, ctx)?;
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
@@ -402,6 +405,9 @@ where
                 if let Some(nonces) = &nonces {
                     projection = projection.with_tick_collect_data_nonces(nonces);
                 }
+                if let Some(wars) = &wars {
+                    projection = projection.with_tick_wars(wars.fields());
+                }
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
                 }
@@ -454,6 +460,7 @@ where
             self.base,
             stage,
             TickRootRows {
+                wars: &self.wars,
                 contracts: &self.contracts,
                 collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
