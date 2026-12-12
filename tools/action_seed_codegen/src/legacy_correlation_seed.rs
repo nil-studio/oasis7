@@ -32,6 +32,11 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "AgentSignerDelegationChangeV1",
         "FeedbackAckIntentV1",
         "SafeAlternativeCommandV1",
+        "GameStarterClaimV1",
+        "GameTaskCreateV1",
+        "GameGoalPublishV1",
+        "GameParticipantRegisterV1",
+        "GameParticipantAdmissionV1",
     ])?;
     // GeoPos already has a generated sealed seed in the shared Action outlet.
     // Verify its original identity rather than generating a competing impl.
@@ -45,6 +50,18 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "oasis7_agent_api::world_action::GeoPos",
         Path::new(OUTLET),
     )?;
+    // DecimalU64 has the existing reviewed manual seed used by Cleanup.
+    // This new profile only composes it, preserving the decimal wire image.
+    if !closure.remove("DecimalU64") {
+        return Err("missing Game decimal dependency".into());
+    }
+    let (file, _) = &model.types["DecimalU64"];
+    model.graph.verify_seed_export(
+        file,
+        "DecimalU64",
+        "oasis7_agent_api::game::DecimalU64",
+        Path::new(OUTLET),
+    )?;
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
@@ -56,7 +73,17 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             "SafeAlternativeOperationV1",
         ]
         .contains(&name.as_str());
-        let owner = if safe {
+        let game_owner = match name.as_str() {
+            "GameStarterClaimV1" => Some("crates/oasis7_agent_api/src/game/starter.rs"),
+            "GameTaskCreateV1" => Some("crates/oasis7_agent_api/src/game/task.rs"),
+            "GameGoalPublishV1" => Some("crates/oasis7_agent_api/src/game/goal_publish.rs"),
+            "GameParticipantRegisterV1" | "GameParticipantAdmissionV1"
+            | "GameIdentityNamespaceV1" => Some("crates/oasis7_agent_api/src/game/participant.rs"),
+            _ => None,
+        };
+        let owner = if let Some(owner) = game_owner {
+            owner
+        } else if safe {
             SAFE_OWNER
         } else if signed_leaf {
             WIRE_OWNER
@@ -84,7 +111,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             (
                 Site::Struct,
                 Attrs {
-                    deny_unknown: safe || name == "FeedbackAckIntentV1",
+                    deny_unknown: safe || game_owner.is_some() || name == "FeedbackAckIntentV1",
                     ..Attrs::default()
                 },
             )
