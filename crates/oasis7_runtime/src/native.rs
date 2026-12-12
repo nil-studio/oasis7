@@ -613,6 +613,7 @@ pub use world::incremental_scheduler_recovery::{
 pub use oasis7_world_incremental::incremental_cognition_history;
 
 pub mod stage_s1;
+pub use world::StageS1SessionAuthorityLoan;
 
 pub use world::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
 pub use world::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};

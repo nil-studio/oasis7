@@ -1794,16 +1794,16 @@ class Selection(unittest.TestCase):
                 self.assertEqual(plan['test_policy_paths'], [path])
 
     def test_fast_test_tier_downgrade_requires_full_feature_execution(self):
-        config = self.fast_config()
+        config = dict(self.fast_config(), ordinary_required_tier_lock_version=1)
         path = 'crates/core/src/lib.rs'
         self.write(path, '#[cfg(feature = "test_tier_required")]\n#[test]\nfn regression() {}\n')
         base = self.commit()
         self.write(path, '#[cfg(feature = "test_tier_full")]\n#[test]\nfn regression() {}\n')
         plan = selector.select(config, base, self.commit(), profile='pr-fast')
         self.assertTrue(plan['test_policy_changed'])
-        self.assertEqual(plan['test_policy_paths'], [path])
+        self.assertEqual((plan['test_policy_paths'], plan['test_tier_downgrade_paths']), ([path], [path]))
         self.assertIn('core', plan['oasis7_required_packages'])
-        self.assertTrue(any('full features' in reason for reason in plan['fast_plan_exceptions']))
+        self.assertEqual(plan['fast_plan_exceptions'], [selector.REQUIRED_TIER_DOWNGRADE_EXCEPTION])
 
     def test_fast_unmapped_ignore_is_rejected_instead_of_silently_skipped(self):
         config = self.fast_config()

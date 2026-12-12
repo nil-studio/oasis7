@@ -15,6 +15,8 @@ mod estate;
 mod facts;
 #[path = "organization_continuity_handoff_commands.rs"]
 mod handoff;
+#[path = "organization_lifecycle_census.rs"]
+pub(super) mod lifecycle;
 #[path = "organization_continuity_case_commands.rs"]
 mod reducer;
 #[path = "organization_remedy_replay.rs"]

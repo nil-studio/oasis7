@@ -23,9 +23,25 @@ mod incremental_module_state_step;
 mod incremental_runtime_effect_fixture;
 #[path = "support/incremental_runtime_effect_scaling.rs"]
 mod incremental_runtime_effect_scaling;
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_runtime_scheduler_fixture.rs"]
+mod scheduler_fixture;
+#[path = "support/incremental_runtime_scheduler_scaling.rs"]
+mod scheduler_scaling;
 #[allow(dead_code)]
 #[path = "support/incremental_agent_event.rs"]
 mod support;
+
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_agent_authority_scale_fixture.rs"]
+mod agent_authority_scale_fixture;
+#[path = "support/incremental_agent_authority_scaling.rs"]
+mod agent_authority_scaling;
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_governance_scale_fixture.rs"]
+mod governance_scale_fixture;
+#[path = "support/incremental_governance_scaling.rs"]
+mod governance_scaling;
 
 #[test]
 fn module_state_event_genesis_step_original_and_recovery_are_raw_zstd_stable() {
@@ -57,4 +73,35 @@ fn cognition_fixed_delta_receiver_does_not_visit_unchanged_large_json() {
     let small = incremental_cognition_scaling::run(64);
     let large = incremental_cognition_scaling::run(32 << 20);
     small.assert_fixed(&large);
+}
+
+#[test]
+fn actual_public_agent_event_streams_large_originals_then_reopens_in_small_recovery_pool() {
+    support::exercise_large_originals(&[32 << 20, 64 << 20]);
+}
+
+#[test]
+fn unchanged_32m_cursor_is_not_read_by_scalar_sender_or_complete_receiver() {
+    scheduler_scaling::exercise_unchanged_cursor(&[64, 1 << 20, 32 << 20]);
+}
+
+#[test]
+fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
+    use oasis7_distfs::incremental_page_store::PageCompression;
+
+    governance_scaling::exercise(
+        &[PageCompression::Raw, PageCompression::Zstd],
+        [8_000, 420_000],
+        32,
+    );
+}
+
+#[test]
+fn scalar_receiver_cost_excludes_unchanged_intent_text() {
+    use oasis7_distfs::incremental_page_store::PageCompression;
+
+    agent_authority_scaling::exercise(
+        &[PageCompression::Raw, PageCompression::Zstd],
+        [8_000, 420_000],
+    );
 }

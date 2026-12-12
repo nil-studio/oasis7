@@ -4,7 +4,7 @@ use oasis7_client_api::world_service::{
     task_cleanup_v2::verify_cleanup_observation_v2,
 };
 #[path = "task_cleanup_v2_fixture.rs"]
-mod fixture;
+pub(crate) mod fixture;
 #[test]
 fn cleanup_observation_actual_closed_world_and_full_delivery_drift() {
     let (mut world, request, _) = fixture::fixture();

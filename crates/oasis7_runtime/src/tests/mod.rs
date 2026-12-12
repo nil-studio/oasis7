@@ -85,6 +85,7 @@ mod agent_claims;
 mod agent_claims_auto_funding;
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_commit_interleavings;
+mod agent_cognition_commit_marker_work;
 #[cfg(feature = "test_tier_full")]
 mod agent_cognition_live_command;
 #[cfg(feature = "test_tier_full")]

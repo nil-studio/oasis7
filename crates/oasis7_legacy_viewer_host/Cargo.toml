@@ -45,7 +45,6 @@ test_tier_required = [
     "oasis7_runtime/test-support",
     "oasis7_runtime_host/test_tier_required",
     "oasis7_simulator/test_tier_required",
-    "oasis7_world_service/test_tier_required",
 ]
 test_tier_full = [
     "test_tier_required",
@@ -62,6 +61,13 @@ toml = "0.9.12"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }
-oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["test_tier_required"] }
+oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["legacy-viewer-host"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

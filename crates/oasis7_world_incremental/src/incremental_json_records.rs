@@ -26,7 +26,9 @@ pub struct JsonRecordProfileV1 {
 impl JsonRecordProfileV1 {
     fn namespace(self) -> Result<StateNamespaceV1, ValueTreeError> {
         match self.field.destination {
-            FieldDestination::State(namespace) if self.field.shape == FieldShape::Map => {
+            FieldDestination::State(namespace)
+                if matches!(self.field.shape, FieldShape::Map | FieldShape::Value) =>
+            {
                 Ok(namespace)
             }
             _ => Err(ValueTreeError::Invalid("JSON node profile")),
@@ -186,7 +188,10 @@ pub(crate) use point::{prepare_json_subtree_change_records_v1, qualify_json_path
 pub(crate) use point::check_json_scalar_path_expected_records_v1;
 pub use point::{JsonScalarPathReadWorkV1, check_json_scalar_path_expected_v1};
 
-pub(crate) use change::{require_empty_object_records_v1, require_json_container_records_v1};
+pub(crate) use change::{
+    json_container_length_records_v1, require_empty_object_records_v1,
+    require_json_container_records_v1,
+};
 
 pub(crate) use change::{
     JsonImmediateShapeV1, advance_json_scalar_subtree_records_constrained_v1,

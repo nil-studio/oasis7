@@ -40,6 +40,43 @@ def _commit_all(root: Path, msg: str) -> str:
 
 
 class SemanticImpactAndDocPathsTests(unittest.TestCase):
+    def test_non_utf8_patch_preserves_active_docs_and_full_trace_attribution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            trace = "O7-REQ-4e9e8863-8c74-427d-9490-a21cce3596f7"
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = []\n', encoding="utf-8")
+            (root / "README.md").write_text(f"Trace: {trace}\n", encoding="utf-8")
+            (root / "doc").mkdir()
+            (root / "scripts").mkdir()
+            (root / "scripts/removed.sh").touch()
+            (root / "doc/existing.md").write_text("Run `scripts/removed.sh`.\n", encoding="utf-8")
+            base = _commit_all(root, "base")
+
+            (root / "vendor/archive").mkdir(parents=True)
+            (root / "vendor/archive/README.md").write_bytes(b"unrelated \xfc bytes\n")
+            (root / "vendor/archive/fixture.txt").write_bytes(f"Trace: {trace} ".encode() + b"\xfc\n")
+            (root / "doc/archive").mkdir()
+            (root / "doc/archive/retired.md").write_bytes(b"old \xfc `scripts/irrelevant.sh`\n")
+            (root / "doc/new.md").write_text("Run `scripts/missing.sh`.\n", encoding="utf-8")
+            (root / "scripts/removed.sh").unlink()
+            head = _commit_all(root, "immutable fixtures and doc change")
+            for local in (False, True):
+                findings = impact.check_diff_added_doc_paths(
+                    root, base, head, include_local_worktree=local, check_deleted_references=True,
+                )
+                self.assertEqual(
+                    {(finding["path"], finding["target"]) for finding in findings},
+                    {("doc/new.md", "scripts/missing.sh"), ("doc/existing.md", "scripts/removed.sh")},
+                )
+            report = impact.analyze_semantic_impact(root, base, head)
+            self.assertEqual(report["changed_summary"]["touched_trace_ids"], [trace])
+
+            (root / "doc/new.md").write_bytes(b"invalid \xfc `scripts/missing.sh`\n")
+            invalid_doc = _commit_all(root, "invalid active Markdown")
+            with self.assertRaises(UnicodeDecodeError):
+                impact.check_diff_added_doc_paths(root, base, invalid_doc)
+
     def test_explicit_doc_paths_detects_missing_and_ignores_placeholders_and_archives(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

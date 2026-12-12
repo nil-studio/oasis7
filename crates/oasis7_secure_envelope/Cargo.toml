@@ -13,3 +13,10 @@ getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zeroize = "1"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["crypto-envelope"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

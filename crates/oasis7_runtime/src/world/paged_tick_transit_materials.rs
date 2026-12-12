@@ -17,6 +17,10 @@ pub(super) struct SparseMaterials {
 }
 
 impl SparseMaterials {
+    pub(super) fn has_edits(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
     pub(super) fn normalized(&self) -> bool {
         self.normalized
     }
@@ -324,7 +328,8 @@ impl MaterialRows<'_> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(Option<&Balances>, &TickMaterialLedgerEdits)> {
         self.qualify(ctx)?;
-        let raw_only = !self.sparse.rows.is_empty() && !self.sparse.normalized() && self.latest.is_none();
+        // A route-only change must preserve the raw World ledger, including absence.
+        let raw_only = !self.sparse.normalized() && self.latest.is_none();
         let normalized_world = (!raw_only).then(|| self.normalized_world_base(ctx)).transpose()?;
         Ok((normalized_world, &self.sparse.rows))
     }

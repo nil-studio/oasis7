@@ -4,7 +4,7 @@ use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
 use crate::world::paged_actions::{
     PagedActionWorld,
-    tests::{Pages, bootstrap, limits, pages, parent, quota, work},
+    tests::{Pages, bootstrap, limits, owner_world, pages, parent, quota, work},
 };
 use crate::{Action, ActionEnvelope, WorldError};
 use oasis7_agent_api::world_action::{
@@ -366,11 +366,51 @@ fn gated_fifo_uses_original_then_frame_proposal_reads_latest_candidate() {
             manifest_hash: "shadow".into(),
         },
     ];
+    frame.ensure_tick_journal_stage().unwrap();
+    let missing = GovernanceEvent::ShadowReport {
+        proposal_id: 9,
+        manifest_hash: "missing".into(),
+    };
+    assert!(matches!(
+        frame.prepare_governed_proposal(&missing, 1 << 20).unwrap(),
+        Err(
+            crate::world::governance_proposal_transition::ProposalTransitionFailure::NotFound {
+                proposal_id: 9,
+            }
+        )
+    ));
+    assert!(!control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+
+    let mut hot = owner_world(&owner).clone();
+    hot.state.time = frame.clock.time();
     for event in &events {
-        let prepared = frame.prepare_proposal(event, 1 << 20).unwrap().unwrap();
-        assert_eq!(prepared.proposal_id(), 11);
-        frame.contribute_proposal(prepared).unwrap();
+        let expected = hot
+            .append_event(crate::WorldEventBody::Governance(event.clone()), None)
+            .unwrap();
+        let prepared = frame
+            .prepare_governed_proposal(event, 1 << 20)
+            .unwrap()
+            .unwrap();
+        assert_eq!(frame.publish_governed_proposal(prepared).unwrap(), expected);
     }
+    let stage = frame.commands.stage.as_ref().unwrap();
+    assert_eq!(
+        stage.indexed_lifecycle_fields_for_test().2,
+        hot.journal.events.as_slice()
+    );
+    frame
+        .contribute(|ctx| {
+            assert_eq!(
+                frame.governance.proposal_allocator(ctx)?,
+                (hot.next_proposal_id, hot.next_proposal_id_era)
+            );
+            assert_eq!(
+                frame.governance.proposal(11, ctx)?,
+                hot.proposals().get(&11)
+            );
+            Ok(())
+        })
+        .unwrap();
     frame.contribute(|ctx| {
         let latest = frame.governance.proposal(11, ctx)?.unwrap();
         assert_eq!(latest.author, "proposal-author");
@@ -385,4 +425,71 @@ fn gated_fifo_uses_original_then_frame_proposal_reads_latest_candidate() {
     assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
     assert_eq!(owner.metadata(), metadata);
     assert!(owner.state().world.proposals().is_empty());
+}
+
+#[test]
+fn governed_proposal_with_stale_event_metadata_keeps_journal_prefix_private() {
+    use crate::GovernanceEvent;
+    use oasis7_world_state::manifest::Manifest;
+
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let owner = owner(World::new(), &p);
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &p,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = p.clone();
+    let control =
+        IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+    let mut frame = TickFrame::begin(&owner, &control).unwrap();
+    frame.ensure_tick_journal_stage().unwrap();
+    let proposal = |id| GovernanceEvent::Proposed {
+        proposal_id: id,
+        author: "operator".into(),
+        base_manifest_hash: "base".into(),
+        manifest: Manifest {
+            version: 2,
+            content: serde_json::json!({"proposal": id}),
+        },
+        patch: None,
+    };
+    let first = frame
+        .prepare_governed_proposal(&proposal(1), 1 << 20)
+        .unwrap()
+        .unwrap();
+    let stale = frame
+        .prepare_governed_proposal(&proposal(2), 1 << 20)
+        .unwrap()
+        .unwrap();
+    let id = frame.publish_governed_proposal(first).unwrap();
+    assert!(frame.publish_governed_proposal(stale).is_err());
+    let stage = frame.commands.stage.as_ref().unwrap();
+    let journal = stage.indexed_lifecycle_fields_for_test().2;
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal[0].id, id);
+    assert_eq!(
+        journal[0].body,
+        crate::WorldEventBody::Governance(proposal(1))
+    );
+    assert!(owner_world(&owner).proposals().is_empty());
+    control.with_io(|tx, _, _, ctx| {
+        assert!(ctx.is_poisoned());
+        assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+    });
+    drop(frame);
+    drop(control);
+    drop(tx);
+    drop(ctx);
+    drop(owner);
+    drop(sink);
+    drop(p);
+    assert_eq!(memory.used(), 0);
 }

@@ -1,12 +1,12 @@
 use oasis7_agent_api::world_action::{BodyKernelView, GeoPos};
 use oasis7_distfs::incremental_page_store::{
-    IncrementalPageStore, PageIoBudget, PageStoreError,
+    IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
     objects::{IncrementalObjectStore, ObjectIo, ObjectStreamWriteError},
 };
 use oasis7_formal_protocol::{
     incremental_execution::{
         AuthorityBinding, ExecutionParent, ExecutionTransaction, PreparedTransition, RootSetV1,
-        TransactionLimits,
+        TransactionLimits, TransitionVerifier,
     },
     incremental_state::{StateDeltaV1, StateNamespaceV1 as Ns, StatePageWriter, StateWriteV1},
     incremental_value::{ValueIoBudget, ValueStreamWriter},
@@ -20,7 +20,7 @@ use oasis7_runtime::{
     incremental_event_fields::{EVENT_SEQUENCE_KEY_V1, EventSequenceV1},
 };
 use oasis7_world_state::AgentState;
-use std::{collections::BTreeMap, io::Write, sync::atomic::AtomicBool};
+use std::{cell::Cell, collections::BTreeMap, io::Write, sync::atomic::AtomicBool};
 
 pub fn physical() -> PageIoBudget {
     PageIoBudget {
@@ -375,4 +375,192 @@ pub fn contribute(
         source.remaining_io()
     );
     sealed.unwrap()
+}
+
+pub fn whole_physical() -> PageIoBudget {
+    PageIoBudget {
+        reads_remaining: 4_000_000,
+        read_bytes_remaining: 512 << 20,
+        writes_remaining: 1_000_000,
+        write_bytes_remaining: 512 << 20,
+    }
+}
+pub fn whole_logical() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 1_000_000,
+        read_bytes_remaining: 512 << 20,
+        write_bytes_remaining: 512 << 20,
+    }
+}
+pub fn original_limits() -> TransactionLimits {
+    TransactionLimits {
+        max_reads: 16,
+        max_writes: 16,
+        max_facts: 4,
+        max_pending_node_bytes: 4 << 20,
+    }
+}
+struct HashOutput {
+    hash: blake3::Hasher,
+    length: u64,
+}
+impl Write for HashOutput {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.hash.update(b);
+        self.length += b.len() as u64;
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+#[allow(dead_code)]
+pub fn exercise_large_originals(sizes: &[usize]) {
+    for &length in sizes {
+        let directory = Directory::new();
+        let root = directory.0.join("original-large");
+        let (id, encoded) = {
+            let input = MemoryBudget::new(128 << 20, 4 << 20).unwrap();
+            let _input = input
+                .reserve(length + (2 << 20), MemoryClass::Ordinary)
+                .unwrap();
+            let (world, parent) = {
+                let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
+                let store =
+                    IncrementalPageStore::create(&root, memory.clone(), PageCompression::Raw)
+                        .unwrap();
+                fixture(&store, &memory)
+            };
+            let mut event = event(&world, 1, false);
+            let WorldEventBody::Domain(DomainEvent::BodyAttributesUpdated { reason, .. }) =
+                &mut event.body
+            else {
+                unreachable!()
+            };
+            *reason = "r".repeat(length);
+            let memory = MemoryBudget::new(16 << 20, 4 << 20).unwrap();
+            let store = IncrementalPageStore::open(
+                &root,
+                memory.clone(),
+                PageCompression::Raw,
+                MemoryClass::Ordinary,
+            )
+            .unwrap();
+            let source = store
+                .state_session(whole_physical(), MemoryClass::Ordinary)
+                .unwrap();
+            let values = store.value_session(whole_physical());
+            let mut sink = store.value_session(whole_physical());
+            let cancelled = AtomicBool::new(false);
+            let mut physical = whole_physical();
+            let mut logical = whole_logical();
+            let objects = IncrementalObjectStore::open(
+                &store,
+                MemoryClass::Ordinary,
+                &mut physical,
+                &cancelled,
+            )
+            .unwrap();
+            let live = parent.fence().unwrap();
+            let mut tx = ExecutionTransaction::begin(
+                parent.clone(),
+                [4; 32],
+                &source,
+                &memory,
+                original_limits(),
+            )
+            .unwrap();
+            let mut work = original_work();
+            work.bytes_remaining = length as u64 * 3 + (1 << 20);
+            let original_length = Cell::new(0);
+            let before = world.state().agents["alice"].state.body_view.clone();
+            world
+                .contribute_iws_agent_event(
+                    &event,
+                    &mut tx,
+                    &mut AgentEventContext {
+                        values: &values,
+                        mutation: BodyMutationContext {
+                            sink: &mut sink,
+                            memory: &memory,
+                            io: &mut self::logical(),
+                            cancelled: || false,
+                        },
+                        persist_original: |original: &mut dyn AgentEventOriginalV1| {
+                            original_length.set(original.original_bytes());
+                            persist_original(
+                                original,
+                                &objects,
+                                &mut ObjectIo {
+                                    physical: &mut physical,
+                                    logical: &mut logical,
+                                    class: MemoryClass::Ordinary,
+                                    cancelled: &cancelled,
+                                },
+                            )
+                        },
+                        max_event_bytes: length + 4096,
+                        original_work: work,
+                    },
+                )
+                .unwrap();
+            let guard = tx.guard();
+            let prepared = tx.seal(&guard, &live, 0).unwrap();
+            TransitionVerifier {
+                parent: &parent,
+                operation: [4; 32],
+                source: &source,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                max_pending_node_bytes: 4 << 20,
+            }
+            .verify(&prepared.record)
+            .unwrap();
+            assert_eq!(world.state().agents["alice"].state.body_view, before);
+            assert_eq!(prepared.record.facts.len(), 1);
+            let id = prepared.record.facts[0].id;
+            eprintln!(
+                "actual Agent original input={length} encoded={} C=16MiB physical={physical:?} logical={logical:?}",
+                original_length.get()
+            );
+            (id, original_length.get())
+        };
+        // No borrowed DTO, source World, previous page handle or operation pool
+        // survives into this original-ID-only cold read.
+        let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
+        let store = IncrementalPageStore::open(
+            &root,
+            memory.clone(),
+            PageCompression::Raw,
+            MemoryClass::Recovery,
+        )
+        .unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut physical = whole_physical();
+        let mut logical = whole_logical();
+        let objects =
+            IncrementalObjectStore::open(&store, MemoryClass::Recovery, &mut physical, &cancelled)
+                .unwrap();
+        let _output = memory.reserve(8 << 10, MemoryClass::Recovery).unwrap();
+        let mut output = HashOutput {
+            hash: blake3::Hasher::new(),
+            length: 0,
+        };
+        let read = objects
+            .read_object_into(
+                &id,
+                encoded,
+                &mut output,
+                &mut ObjectIo {
+                    physical: &mut physical,
+                    logical: &mut logical,
+                    class: MemoryClass::Recovery,
+                    cancelled: &cancelled,
+                },
+            )
+            .unwrap();
+        assert_eq!(read, encoded);
+        assert_eq!(output.length, encoded);
+        assert_eq!(*output.hash.finalize().as_bytes(), id);
+    }
 }
