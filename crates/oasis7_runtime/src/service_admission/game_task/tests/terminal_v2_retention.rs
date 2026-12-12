@@ -67,10 +67,7 @@ fn terminal_v2_actual_retention_prunes_stop_but_cold_restore_keeps_closed_and_fl
     );
     let snapshot = world.snapshot();
     let bytes = oasis7_world_state::codec::snapshot_cbor(&snapshot).unwrap();
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        snapshot.state.retained_history_root.clone().unwrap(),
-        &bytes,
-    );
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     let restored = World::from_verified_formal_snapshot(
         snapshot,
         world.journal().clone(),

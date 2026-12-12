@@ -73,6 +73,33 @@ fn invalid_or_cancelled_prefix_never_changes_table_and_refunds_candidate() {
     assert!(table.slots().is_empty());
     assert_eq!(memory.used(), baseline);
 }
+
+#[test]
+fn prepared_publication_requires_the_table_owning_memory_pool_before_work() {
+    let owner = memory();
+    let foreign = memory();
+    let mut table = DedupTable::new_paid(&owner).unwrap();
+    let slots = [slot(1, 1)];
+    let baseline = owner.used();
+    for input in [&slots[..0], &slots[..]] {
+        assert!(
+            table
+                .prepare_publish_batch(input, &foreign, &mut |_, _| {
+                    panic!("a foreign pool must be refused before probing the table")
+                })
+                .is_err()
+        );
+        assert!(table.slots().is_empty());
+        assert_eq!(foreign.used(), 0);
+        assert_eq!(owner.used(), baseline);
+    }
+    table
+        .prepare_publish_batch(&slots, &owner, &mut |_, _| Ok(()))
+        .unwrap()
+        .install();
+    assert_eq!(table.slots(), slots);
+    assert_eq!(owner.used(), baseline);
+}
 #[test]
 fn candidate_memory_n_minus_one_and_n_admission() {
     let base = MAX_SESSIONS * 64 + BUCKETS * 4;

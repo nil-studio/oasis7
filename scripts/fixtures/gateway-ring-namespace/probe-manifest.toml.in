@@ -1,0 +1,9 @@
+[package]
+name = "gateway-ring-dual-link-proof"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[target.'cfg(target_os = "linux")'.dependencies]
+registry_ring = { package = "ring", version = "=0.17.14" }
+workspace_ring = { package = "oasis7_ring_rsa", version = "=0.17.14", path = "../vendor/ring-0.17.14" }

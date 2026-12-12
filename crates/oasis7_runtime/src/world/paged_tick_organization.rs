@@ -16,14 +16,16 @@ use oasis7_world_state::{
     world_rules::{
         OrganizationActivityCloseDelta, OrganizationActivityStage, OrganizationAvailabilityDelta,
         OrganizationAvailabilityError, OrganizationAvailabilityRead, OrganizationCaseDelta,
-        OrganizationDepositDelta,
-        OrganizationRegistrationDelta, WorldRuleReceiptV1,
+        OrganizationDepositDelta, OrganizationRegistrationDelta, WorldRuleReceiptV1,
     },
 };
 use std::{mem::size_of, sync::Arc};
 
 #[path = "paged_tick_organization_authority.rs"]
 mod authority;
+// dark: #8600
+#[path = "paged_tick_organization_activity_close.rs"]
+mod activity_close;
 // dark: #8600
 #[path = "paged_tick_direct_estate_deposit.rs"]
 mod direct_deposit;
@@ -227,6 +229,40 @@ impl<'a> OrganizationRows<'a> {
         self.entries.len()
     }
 
+    pub(super) fn require_canonical_prefix(
+        &self,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<()> {
+        self.qualify(ctx)?;
+        ctx.charge_work(1, 0)?;
+        if !self.entries.is_empty() {
+            return Err(PagedActionError::Invalid(
+                "unprojected Tick organization candidate",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn contract_views<'r>(
+        &'r self,
+        base: &WorldState,
+        actors: &'r AgentRows<'_>,
+        contract_stages: usize,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<OrganizationViews<'r>> {
+        ctx.charge_work(2, 0)?;
+        if !std::ptr::eq(&self.base.state, base) {
+            return Err(invalid());
+        }
+        if !self.entries.is_empty() && contract_stages != 0 {
+            return Err(PagedActionError::Invalid(
+                "unordered Tick organization observations",
+            ));
+        }
+        self.views_with_tail(Some(actors), &[], contract_stages, maximum, ctx)
+    }
+
     fn views<'r>(
         &'r self,
         actors: Option<&'r AgentRows<'_>>,
@@ -234,8 +270,19 @@ impl<'a> OrganizationRows<'a> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<OrganizationViews<'r>> {
+        self.views_with_tail(actors, loans, 0, maximum, ctx)
+    }
+
+    fn views_with_tail<'r>(
+        &'r self,
+        actors: Option<&'r AgentRows<'_>>,
+        loans: &'r [OrganizationInputLoan<'r>],
+        activity_tail: usize,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<OrganizationViews<'r>> {
         self.qualify(ctx)?;
-        let mut counts = [0usize; 4];
+        let mut counts = [0, activity_tail, 0, 0];
         if let Some(actors) = actors {
             actors.visit_organization_actors(ctx, |_, _| {
                 counts[1] = counts[1].checked_add(1).ok_or_else(invalid)?;
@@ -352,6 +399,24 @@ impl<'a> OrganizationRows<'a> {
             })?;
         }
         Ok(views)
+    }
+
+    pub(super) fn war_risk_frozen<C: FnMut() -> bool>(
+        &self,
+        alliances: [&str; 2],
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        let views = self.views(None, &[], maximum, ctx)?;
+        let read = OrganizationAvailabilityRead::from_world(&self.base.state)
+            .with_staged(&views.availability)
+            .with_staged_activity(&views.activity);
+        for id in alliances {
+            if ctx.paid_organization_risk_frozen(read, id)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub(super) fn prepare(
@@ -476,7 +541,14 @@ impl<'a> OrganizationRows<'a> {
             match delta {
                 Ok(Some(delta)) => {
                     let target = if material_edits.is_none() {
-                        MailboxTarget::read(event, &self.base.state, &views.activity, actors, maximum, ctx)?
+                        MailboxTarget::read(
+                            event,
+                            &self.base.state,
+                            &views.activity,
+                            actors,
+                            maximum,
+                            ctx,
+                        )?
                     } else {
                         None
                     };
@@ -519,10 +591,13 @@ impl<'a> OrganizationRows<'a> {
             {
                 return Err(invalid());
             }
-            let mut structural =
-                prepared
-                    .delta
-                    .install_backing(&self.base.state, &self.entries, false, maximum, ctx)?;
+            let mut structural = prepared.delta.install_backing(
+                &self.base.state,
+                &self.entries,
+                false,
+                maximum,
+                ctx,
+            )?;
             let mut strings = prepared.delta.install_strings(maximum, ctx)?;
             let body = prepared.body.take().expect("prepared organization event");
             let mut mailbox = Publication::prepare(
@@ -667,7 +742,8 @@ impl OrganizationInstall {
                 .expect("same-pool prepaid organization state");
         }
         for row in self.writes {
-            row.delta.write(&mut world.state, row.strings, row.shared_custody);
+            row.delta
+                .write(&mut world.state, row.strings, row.shared_custody);
             row.mailbox.write(&mut world.state);
         }
         Ok(())
@@ -690,7 +766,7 @@ fn count_evidence(evidence: &OrganizationEvidence<'_>, counts: &mut [usize; 4]) 
     Ok(())
 }
 
-struct OrganizationViews<'a> {
+pub(super) struct OrganizationViews<'a> {
     availability: Vec<&'a OrganizationAvailabilityDelta>,
     activity: Vec<OrganizationActivityStage<'a>>,
     governance: Vec<(&'a str, &'a GovernanceProposalState)>,
@@ -699,6 +775,30 @@ struct OrganizationViews<'a> {
 }
 
 impl<'a> OrganizationViews<'a> {
+    pub(super) fn append_contract_observations(
+        &mut self,
+        stages: impl ExactSizeIterator<Item = OrganizationActivityStage<'a>>,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<()> {
+        let remaining = self.activity.capacity().saturating_sub(self.activity.len());
+        if stages.len() > remaining {
+            return Err(invalid());
+        }
+        ctx.charge_work(
+            stages.len() as u64,
+            bytes::<OrganizationActivityStage<'_>>(stages.len())? as u64,
+        )?;
+        self.activity.extend(stages);
+        Ok(())
+    }
+
+    pub(super) fn contract_read(&self, base: &'a WorldState) -> OrganizationAvailabilityRead<'_> {
+        OrganizationAvailabilityRead::from_world(base)
+            .with_staged(&self.availability)
+            .with_staged_activity(&self.activity)
+            .with_staged_governance(&self.governance)
+    }
+
     fn push_evidence(&mut self, evidence: &OrganizationEvidence<'a>) {
         match evidence {
             OrganizationEvidence::Activity(stage) => {

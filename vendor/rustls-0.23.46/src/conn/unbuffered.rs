@@ -146,7 +146,7 @@ impl<Data> UnbufferedConnectionCommon<Data> {
 
                 match self
                     .core
-                    .process_msg(msg, state, None, plaintext.as_mut())
+                    .process_unbuffered_message(msg, state, plaintext.as_mut())
                 {
                     Ok(new) => state = new,
 
@@ -515,6 +515,16 @@ impl<Data> WriteTraffic<'_, Data> {
             .core
             .common_state
             .eager_send_close_notify(outgoing_tls)
+    }
+
+    /// Write an encrypted close notification to the caller's buffer.
+    ///
+    /// If the destination is too short, the reported capacity permits retrying.
+    /// The destination and pending records are unchanged on that error.
+    /// Record allocation depends on the negotiated provider. Ring TLS 1.3
+    /// seals the alert directly in this destination.
+    pub fn write_close_notify(&mut self, outgoing_tls: &mut [u8]) -> Result<usize, EncryptError> {
+        self.conn.core.common_state.write_close_notify(outgoing_tls)
     }
 
     /// Arranges for a TLS1.3 `key_update` to be sent.

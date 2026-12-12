@@ -183,13 +183,11 @@ impl Worker {
             let committed_actions: Vec<NodeConsensusAction> =
                 serde_cbor::from_slice(&token.block().actions_cbor)
                     .map_err(|err| error(format!("decode committed BFT V2 actions: {err}")))?;
-            pending.retain(|action| !committed_actions.iter().any(|item| item == action));
-            let bytes = pending.iter().try_fold(0usize, |total, action| {
-                total
-                    .checked_add(action.payload_cbor.len())
-                    .ok_or_else(|| error("BFT V2 action queue byte count overflow"))
-            })?;
-            self.setup.pending_bytes.store(bytes, Ordering::Release);
+            crate::node_runtime_batch_retention::retire_completed_pending_actions(
+                &mut pending,
+                &self.setup.pending_bytes,
+                &committed_actions,
+            );
         }
         self.publish_status(Some(&token));
         lock_state(&self.setup.state).consensus.last_committed_at_ms = Some(now_unix_ms());

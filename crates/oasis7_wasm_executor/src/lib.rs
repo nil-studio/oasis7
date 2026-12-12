@@ -7,6 +7,8 @@ mod worker_execution_context;
 mod worker_execution_entry;
 #[cfg(feature = "wasmtime")]
 use worker_execution_context::WorkerExecutionContextV1;
+#[cfg(feature = "wasmtime")]
+pub use worker_execution_entry::{WasmExecutionUsageV1, worker_usage_frame};
 mod metrics;
 #[cfg(feature = "wasmtime")]
 mod preparation;
@@ -693,6 +695,7 @@ impl WasmExecutor {
         request: &ModuleCallRequest,
         consume: impl FnOnce(&[u8]) -> Result<T, ModuleCallFailure>,
         #[cfg(feature = "wasmtime")] context: Option<&Arc<WorkerExecutionContextV1>>,
+        #[cfg(feature = "wasmtime")] usage: Option<&mut Option<WasmExecutionUsageV1>>,
     ) -> Result<T, ModuleCallFailure> {
         #[cfg(not(feature = "wasmtime"))]
         let _ = &consume;
@@ -991,7 +994,7 @@ impl WasmExecutor {
                     }
                     context.consuming();
                 }
-                consume(&output_buf)
+                self.consume_with_usage(request, &store, &output_buf, usage, consume)
             })();
             metrics::observe_wasm_executor_call_result(
                 &self.metrics,

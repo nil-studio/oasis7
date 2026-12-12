@@ -1,12 +1,82 @@
 //! O7 chunk-proof v1 (not standard Bao wire), with independent BLAKE3 CID.
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
+
 pub const BAO_CHUNK_BYTES: usize = 262_144;
+// Qualified online decoder + bounded paths, CID, pin JSON and scratch.
+const PAID_PUBLISH_BYTES: usize = 512 * 1024;
+const PAID_PIN_PROBE_BYTES: u64 = 67 + 128 + 1;
+const PAID_PIN_JSON_BYTES: u64 =
+    (br#"{"pins":[""]}"#.len() + crate::COMPRESSED_BLOB_HASH_HEX_LEN) as u64;
+
+/// Caller-owned admission for one already-staged CAS publication.
+/// Physical bytes cover existing blob and pin input, not staging or OS
+/// writeback. Work polls cancellation; it must not re-enter this store.
+#[doc(hidden)]
+pub struct PaidPublishBudget<'a> {
+    pub memory: &'a MemoryBudget,
+    pub physical_bytes: &'a mut u64,
+    pub charge_work: &'a mut dyn FnMut(u64, u64) -> io::Result<()>,
+}
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid CAS stream")
+}
+
+fn paid_receipt_bytes(root: &Path, scope: &str) -> io::Result<usize> {
+    root.as_os_str()
+        .len()
+        .checked_add(scope.len())
+        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<ReservedValue<PublishedBlob>>()))
+        .ok_or_else(invalid)
+}
+
+/// Pre-admit the uninterruptible tail: durable singleton pin, namespace
+/// publication/barrier and (if needed) new-pin cleanup under the same lock.
+fn paid_durable_work(pin: &Path, stage: &Path, blob: &Path) -> io::Result<(u64, u64)> {
+    // unique_atomic_temp_path: extension includes u32 PID, u128 time, u64 sequence.
+    const TEMP_SUFFIX: usize = ".tmp---".len() + 10 + 39 + 20;
+    // Same accounting model as verified lease save: temp generation/open
+    // retries, path traversals and ordered durability. Include leaf-to-root
+    // mkdir/sync/rollback, a link, blob directory sync and JSON encode/write.
+    let checked = |v: Option<u64>| v.ok_or_else(invalid);
+    let attempts = crate::ATOMIC_TEMP_CREATE_ATTEMPTS as u64;
+    let width = pin
+        .as_os_str()
+        .len()
+        .checked_add(TEMP_SUFFIX)
+        .ok_or_else(invalid)?
+        .max(stage.as_os_str().len())
+        .max(blob.as_os_str().len()) as u64;
+    let depth = [pin, stage, blob]
+        .into_iter()
+        .map(|path| path.components().count() as u64)
+        .max()
+        .ok_or_else(invalid)?;
+    let ancestors = checked(depth.checked_mul(3))?;
+    // Windows qualifies paths for atomic pin replacement (5), pin barrier
+    // (2), link identity + blob barrier (3) and pin cleanup (5); reserve 16.
+    let native = if cfg!(windows) { 16 } else { 0 };
+    let prefixes = checked(depth.checked_mul(2 * native))?;
+    let visits = checked(
+        (24 + 8 * native + PAID_PIN_JSON_BYTES + 3 * attempts)
+            .checked_add(ancestors)
+            .and_then(|n| n.checked_add(prefixes)),
+    )?;
+    let path_units = checked(
+        (16 + 4 * attempts)
+            .checked_add(checked(ancestors.checked_mul(3))?)
+            .and_then(|n| n.checked_add(prefixes.checked_mul(4)?)),
+    )?;
+    let bytes = checked(
+        path_units
+            .checked_mul(width)
+            .and_then(|n| n.checked_add(4 * PAID_PIN_JSON_BYTES)),
+    )?;
+    Ok((visits, bytes))
 }
 pub fn leaf_hash(index: u64, bytes: &[u8]) -> [u8; 32] {
     let mut hash = blake3::Hasher::new_derive_key("oasis7.cas.chunk.v1");
@@ -87,9 +157,41 @@ impl BaoVerifiedStreamWriter {
         store: &crate::LocalCasStore,
         pin_scope: &str,
     ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
+        self.publish_namespace(store, pin_scope, None)
+    }
+
+    /// Dark: bounded publication of an already-verified private staging file.
+    /// Existing objects must be proved inside the retention transaction before
+    /// touching the pin. A durability or cleanup error after admission gives
+    /// no receipt, not proof that the object or pin update was undone.
+    #[doc(hidden)]
+    pub fn publish_paid(
+        &mut self,
+        store: &crate::LocalCasStore,
+        pin_scope: &str,
+        budget: PaidPublishBudget<'_>,
+    ) -> Result<ReservedValue<PublishedBlob>, crate::WorldError> {
+        crate::pin_store::check_public_pin_scope(pin_scope)?;
+        let receipt = budget
+            .memory
+            .reserve(
+                paid_receipt_bytes(store.root(), pin_scope)?,
+                MemoryClass::Ordinary,
+            )
+            .map_err(io::Error::other)?;
+        self.publish_namespace(store, pin_scope, Some(budget))
+            .map(|published| receipt.retain(published))
+    }
+
+    fn publish_namespace(
+        &mut self,
+        store: &crate::LocalCasStore,
+        pin_scope: &str,
+        budget: Option<PaidPublishBudget<'_>>,
+    ) -> Result<PublishedBlob, crate::WorldError> {
         #[cfg(windows)]
         let cid = self.cid;
-        self.publish_with_sync(store, pin_scope, |directory| {
+        self.publish_with_sync(store, pin_scope, budget, |directory| {
             #[cfg(unix)]
             File::open(directory)?.sync_all()?;
             #[cfg(windows)]
@@ -108,13 +210,38 @@ impl BaoVerifiedStreamWriter {
         &mut self,
         store: &crate::LocalCasStore,
         pin_scope: &str,
+        mut budget: Option<PaidPublishBudget<'_>>,
         mut sync_directory: impl FnMut(&std::path::Path) -> io::Result<()>,
     ) -> Result<PublishedBlob, oasis7_proto::world_error::WorldError> {
         if store.hash_algorithm() != crate::HashAlgorithm::Blake3 {
             return Err(invalid().into());
         }
+        let _memory = if let Some(budget) = budget.as_mut() {
+            let paths = [self.path.as_path(), store.root()];
+            if pin_scope.len() > 255
+                || paths
+                    .iter()
+                    .any(|path| path.as_os_str().len() > 4096 || path.components().count() > 32)
+            {
+                return Err(invalid().into());
+            }
+            let memory = budget
+                .memory
+                .reserve(PAID_PUBLISH_BYTES, MemoryClass::Ordinary)
+                .map_err(io::Error::other)?;
+            (budget.charge_work)(1 + self.length.div_ceil(64), self.length)?;
+            Some(memory)
+        } else {
+            None
+        };
         self.finish()?;
+        if let Some(budget) = budget.as_mut() {
+            (budget.charge_work)(1, 0)?;
+        }
         let _guard = store.acquire_retention_guard()?;
+        if let Some(budget) = budget.as_mut() {
+            (budget.charge_work)(8, 0)?;
+        }
         let cid = blake3::Hash::from(self.cid).to_hex().to_string();
         let destination = store.blob_path(&cid)?;
         let pin_path = store.pin_scope_shard_path(pin_scope, &cid)?;
@@ -123,10 +250,45 @@ impl BaoVerifiedStreamWriter {
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => return Err(error.into()),
         };
+        let mut verified_existing = false;
+        if let Some(budget) = budget.as_mut() {
+            if had_pin {
+                // Existing validator reads at most 67 * singleton + 128 + 1.
+                *budget.physical_bytes = budget
+                    .physical_bytes
+                    .checked_sub(PAID_PIN_PROBE_BYTES)
+                    .ok_or_else(invalid)?;
+                (budget.charge_work)(4, PAID_PIN_PROBE_BYTES)?;
+                store.verify_pin_scope_shard_unlocked(
+                    pin_scope,
+                    &cid,
+                    &std::collections::BTreeSet::from([cid.clone()]),
+                )?;
+            }
+            if let Some(file) = crate::store::open_existing_blob(&destination)? {
+                crate::local_blob_codec::verify_paid_online_file(
+                    &cid,
+                    file,
+                    self.length as usize,
+                    budget.physical_bytes,
+                    budget.charge_work,
+                )?;
+                verified_existing = true;
+            }
+            let (visits, bytes) = paid_durable_work(&pin_path, &self.path, &destination)?;
+            // Last cancellation point before the admitted durable transaction.
+            (budget.charge_work)(visits, bytes)?;
+        }
         let published: Result<(), oasis7_proto::world_error::WorldError> = (|| {
             durable_pin(store, &cid, pin_scope)?;
             // hard_link is create-if-absent: a concurrent publisher is never overwritten.
-            match std::fs::hard_link(&self.path, &destination) {
+            let linked = if verified_existing {
+                Ok(())
+            } else {
+                std::fs::hard_link(&self.path, &destination)
+            };
+            match linked {
+                Ok(()) if verified_existing => Ok(()),
                 Ok(()) => {
                     #[cfg(windows)]
                     if crate::windows_local::identity(&self.file)?
@@ -139,7 +301,7 @@ impl BaoVerifiedStreamWriter {
                     }
                     Ok(())
                 }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                Err(error) if budget.is_none() && error.kind() == io::ErrorKind::AlreadyExists => {
                     crate::local_blob_codec::decode_local_blob_with(
                         crate::HashAlgorithm::Blake3,
                         &cid,
@@ -150,6 +312,7 @@ impl BaoVerifiedStreamWriter {
                     )
                     .map(|_| ())
                 }
+                // A late collision on the paid path fails closed; no unmetered retry.
                 Err(error) => Err(error.into()),
             }?;
             // An existing entry may be left by an earlier failed directory sync.
@@ -474,7 +637,11 @@ mod durability_tests {
         .unwrap();
         writer.push_chunk(data, &[]).unwrap();
         let fail = |_: &std::path::Path| Err(std::io::Error::other("injected blob directory sync"));
-        assert!(writer.publish_with_sync(&store, "retry", fail).is_err());
+        assert!(
+            writer
+                .publish_with_sync(&store, "retry", None, fail)
+                .is_err()
+        );
         assert_eq!(
             std::fs::read(
                 store
@@ -485,10 +652,14 @@ mod durability_tests {
             data
         );
         // The second attempt takes AlreadyExists and must still fail closed.
-        assert!(writer.publish_with_sync(&store, "retry", fail).is_err());
+        assert!(
+            writer
+                .publish_with_sync(&store, "retry", None, fail)
+                .is_err()
+        );
         let mut synced = false;
         writer
-            .publish_with_sync(&store, "retry", |directory| {
+            .publish_with_sync(&store, "retry", None, |directory| {
                 assert_eq!(directory, store.blobs_dir);
                 synced = true;
                 std::fs::File::open(directory)?.sync_all()
@@ -497,6 +668,217 @@ mod durability_tests {
         assert!(synced);
         drop(writer);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn paid_publication_checks_existing_bytes_and_stops_before_pin() {
+        use super::*;
+        use std::{fs, os::unix::fs::MetadataExt};
+        let root = std::env::temp_dir().join(format!("o7-paid-publication-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let store = crate::LocalCasStore::new(&root);
+        fs::create_dir(&root).unwrap();
+        let bytes = vec![b'A'; 96 << 10];
+        let cid = *blake3::hash(&bytes).as_bytes();
+        let hash = hex::encode(cid);
+        let dest = store.blob_path(&hash).unwrap();
+        let pin = |scope| store.pin_scope_shard_path(scope, &hash).unwrap();
+        let mut writer = BaoVerifiedStreamWriter::new(
+            root.join("staged"),
+            cid,
+            leaf_hash(0, &bytes),
+            bytes.len() as u64,
+        )
+        .unwrap();
+        writer.push_chunk(&bytes, &[]).unwrap();
+        let receipt_cost = |scope| paid_receipt_bytes(store.root(), scope).unwrap();
+        let memory = MemoryBudget::new(PAID_PUBLISH_BYTES + receipt_cost("physical"), 0).unwrap();
+        let mut accept = |_, _| Ok(());
+        macro_rules! paid {
+            ($physical:expr) => {
+                PaidPublishBudget {
+                    memory: &memory,
+                    physical_bytes: &mut $physical,
+                    charge_work: &mut accept,
+                }
+            };
+        }
+        let fresh_fee = receipt_cost("fresh");
+        let fresh_pool = MemoryBudget::new(PAID_PUBLISH_BYTES + fresh_fee, 0).unwrap();
+        let tail = paid_durable_work(&pin("fresh"), &writer.path, &dest).unwrap();
+        let staged_bytes = bytes.len() as u64;
+        let full = (
+            tail.0 + 10 + staged_bytes.div_ceil(64),
+            tail.1 + staged_bytes,
+        );
+        for (less_visits, less_bytes) in [(1, 0), (0, 1), (0, 0)] {
+            let (mut visits, mut work_bytes) = (full.0 - less_visits, full.1 - less_bytes);
+            let mut observed_tail = false;
+            let outcome = writer.publish_paid(
+                &store,
+                "fresh",
+                PaidPublishBudget {
+                    memory: &fresh_pool,
+                    physical_bytes: &mut 0,
+                    charge_work: &mut |v, b| {
+                        observed_tail |= (v, b) == tail;
+                        if v > visits || b > work_bytes {
+                            return Err(io::Error::other("durable work exhausted"));
+                        }
+                        visits -= v;
+                        work_bytes -= b;
+                        Ok(())
+                    },
+                },
+            );
+            assert!(observed_tail);
+            if (less_visits, less_bytes) == (0, 0) {
+                let fresh = outcome.unwrap();
+                assert_eq!((visits, work_bytes), (0, 0));
+                assert!(fresh.belongs_to(&store, "fresh"));
+                assert_eq!(
+                    fs::metadata(pin("fresh")).unwrap().len(),
+                    PAID_PIN_JSON_BYTES
+                );
+                assert_eq!((fresh.cid(), fresh.byte_len()), (cid, bytes.len() as u32));
+                assert_eq!(fresh.reserved_bytes(), fresh_fee);
+                assert!(fresh.uses_budget(&fresh_pool));
+                assert_eq!(fresh_pool.used(), fresh_fee);
+                drop(fresh);
+            } else {
+                assert!(format!("{:?}", outcome.unwrap_err()).contains("durable work exhausted"));
+                assert!(!pin("fresh").exists() && !dest.exists());
+            }
+            assert_eq!(fresh_pool.used(), 0);
+        }
+        let mut exact = bytes.len() as u64 + 1;
+        writer.publish_paid(&store, "raw", paid!(exact)).unwrap();
+        assert_eq!(exact, 0);
+        fs::remove_file(&dest).unwrap();
+        let mut wrapped = b"O7CBLOB1".to_vec();
+        wrapped.extend((bytes.len() as u64).to_le_bytes());
+        wrapped.extend(hash.as_bytes());
+        let mut encoder = zstd::stream::Encoder::new(Vec::new(), 3).unwrap();
+        encoder
+            .window_log(crate::local_blob_codec::ONLINE_WINDOW_LOG)
+            .unwrap();
+        encoder.write_all(&bytes).unwrap();
+        wrapped.extend(encoder.finish().unwrap());
+        fs::write(&dest, &wrapped).unwrap();
+        let wire_len = wrapped.len() as u64;
+        let mut budget = wire_len + 1;
+        writer
+            .publish_paid(&store, "wrapped", paid!(budget))
+            .unwrap();
+        assert_eq!(budget, 0);
+        let original_pin = fs::read(pin("wrapped")).unwrap();
+
+        let short = MemoryBudget::new(PAID_PUBLISH_BYTES + receipt_cost("memory") - 1, 0).unwrap();
+        let native_work = 1 << crate::local_blob_codec::ONLINE_WINDOW_LOG;
+        for (scope, memory, mut io_bytes, reject) in [
+            ("memory", &short, wire_len + 1, 0),
+            ("physical", &memory, wire_len, 0),
+            ("native", &memory, wire_len + 1, 1),
+            ("late", &memory, wire_len + 1, 2),
+            ("wrapped", &memory, wire_len + 1 + PAID_PIN_PROBE_BYTES, 2),
+        ] {
+            let tail = paid_durable_work(&pin(scope), &writer.path, &dest).unwrap();
+            let err = writer
+                .publish_paid(
+                    &store,
+                    scope,
+                    PaidPublishBudget {
+                        memory,
+                        physical_bytes: &mut io_bytes,
+                        charge_work: &mut |visits, bytes| {
+                            if (reject == 1 && (native_work..(96 << 10)).contains(&bytes))
+                                || (reject == 2 && (visits, bytes) == tail)
+                            {
+                                return Err(io::Error::new(
+                                    io::ErrorKind::Interrupted,
+                                    "cancelled before pin",
+                                ));
+                            }
+                            Ok(())
+                        },
+                    },
+                )
+                .unwrap_err();
+            if reject != 0 {
+                assert!(format!("{err:?}").contains("cancelled before pin"));
+            }
+            assert!(scope == "wrapped" || !pin(scope).exists());
+            assert_eq!(fs::read(&dest).unwrap(), wrapped);
+            assert_eq!(fs::read(pin("wrapped")).unwrap(), original_pin);
+            assert_eq!(memory.used(), 0);
+        }
+        let fail = |_: &std::path::Path| Err(io::Error::other("blob namespace not durable"));
+        let sync_err = writer
+            .publish_with_sync(&store, "sync", Some(paid!(wire_len + 1)), fail)
+            .unwrap_err();
+        assert!(format!("{sync_err:?}").contains("blob namespace not durable"));
+        assert!(!pin("sync").exists());
+        assert_eq!(fs::read(&dest).unwrap(), wrapped);
+        // A fresh link remains visible when its namespace sync is refused.
+        // The paid retry must qualify that same inode and sync it, not replace it.
+        let original = b"fresh paid publication reconciliation";
+        let cid = *blake3::hash(original).as_bytes();
+        let hash = hex::encode(cid);
+        let linked = store.blob_path(&hash).unwrap();
+        let retry_pin = store.pin_scope_shard_path("retry", &hash).unwrap();
+        let mut retry = BaoVerifiedStreamWriter::new(
+            root.join("retry-staged"),
+            cid,
+            leaf_hash(0, original),
+            original.len() as u64,
+        )
+        .unwrap();
+        retry.push_chunk(original, &[]).unwrap();
+        assert!(!linked.exists() && !retry_pin.exists());
+        let fresh_error = retry
+            .publish_with_sync(&store, "retry", Some(paid!(0)), fail)
+            .unwrap_err();
+        assert!(format!("{fresh_error:?}").contains("blob namespace not durable"));
+        assert!(!retry_pin.exists());
+        assert_eq!(fs::read(&linked).unwrap(), original);
+        let previous = fs::metadata(&linked).unwrap();
+        let mut remaining = original.len() as u64 + 1;
+        let recovered = retry
+            .publish_paid(&store, "retry", paid!(remaining))
+            .unwrap();
+        assert!(recovered.belongs_to(&store, "retry"));
+        assert_eq!(
+            (recovered.cid(), recovered.byte_len()),
+            (cid, original.len() as u32)
+        );
+        assert_eq!(remaining, 0);
+        assert_eq!(fs::read(&linked).unwrap(), original);
+        let current = fs::metadata(&linked).unwrap();
+        assert_eq!(
+            (current.dev(), current.ino()),
+            (previous.dev(), previous.ino())
+        );
+        store
+            .verify_pin_scope_shard("retry", &hash, &[hash.clone()].into_iter().collect())
+            .unwrap();
+        assert_eq!(store.list_pin_scope_shards("retry").unwrap(), [hash]);
+        drop(recovered);
+        assert_eq!(memory.used(), 0);
+        drop(retry);
+
+        for wrong in [vec![b'B'; bytes.len()], vec![b'A'; bytes.len() + 1]] {
+            fs::write(&dest, &wrong).unwrap();
+            let mut remaining = u64::MAX;
+            assert!(
+                writer
+                    .publish_paid(&store, "invalid", paid!(remaining))
+                    .is_err()
+            );
+            assert!(!pin("invalid").exists());
+            assert_eq!(fs::read(&dest).unwrap(), wrong);
+        }
+        drop(writer);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

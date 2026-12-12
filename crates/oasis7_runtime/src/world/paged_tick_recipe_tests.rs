@@ -1,15 +1,21 @@
 use super::super::build_factory::tests::{POOL_SIZE, with_frame};
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
+use crate::world::capability_authorization_command_stage::RawCommandWorker;
 use crate::{Action, FactoryProductionStatus, MaterialStack, RejectReason, World, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_wasm_abi::{FactoryModuleSpec, RecipeExecutionPlan};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_cell::AgentCell,
     agent_state::AgentState,
-    state::{FactoryProductionState, FactoryState},
+    state::{
+        FactoryProductionSnapshot, FactoryProductionState, FactoryState, TickStateOverlay,
+        WorldStateProjection,
+    },
 };
-use std::{cell::Cell, collections::BTreeMap};
+use std::{cell::Cell, collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
 const BUILDER: &str = "recipe-builder";
 const FACTORY: &str = "recipe-factory";
@@ -97,6 +103,20 @@ fn schedule(path: bool, power: i64) -> Action {
 #[test]
 fn native_recipe_reads_latest_transfer_path_power_and_factory_status() {
     let mut source = fixture();
+    let production = &mut source.state.factories.get_mut(FACTORY).unwrap().production;
+    production.last_completed_at = Some(7);
+    production.last_blocked_at = Some(8);
+    production.last_resumed_at = Some(9);
+    production.current_blocker_kind = Some("power".into());
+    production.current_blocker_detail = Some("retained evidence".into());
+    production.current_blocker_action_id = Some(50);
+    production.completed_jobs = 5;
+    production.last_completed_recipe_id = Some("earlier-recipe".into());
+    production.same_recipe_repeat_count = 3;
+    production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
+        recipe_id: "earlier-recipe".into(),
+        ..Default::default()
+    });
     source.submit_action(Action::TransferMaterial {
         requester_agent_id: BUILDER.into(),
         from_ledger: MaterialLedgerId::site("source"),
@@ -217,6 +237,48 @@ fn native_recipe_reads_latest_transfer_path_power_and_factory_status() {
                     assert_eq!(
                         recipe.quote("ore", ctx)?,
                         hot.state.industry_progress.latest_market_quotes.get("ore")
+                    );
+                    let pending = recipe.project_pending(&frame.base.state, ctx)?.unwrap();
+                    let factories = frame.factories.projection(ctx)?;
+                    let projected = WorldStateProjection::borrowed(&frame.base.state)
+                        .with_tick_overlay(TickStateOverlay {
+                            time: frame.clock.time(),
+                            agents: &[],
+                            materials: None,
+                            factories: Some(&factories.rows),
+                        })
+                        .with_tick_pending_recipe_jobs(pending.fields());
+                    let projected = serde_json::to_string(&projected).unwrap();
+                    let hot_wire = serde_json::to_string(&hot.state).unwrap();
+                    let factory_wire = serde_json::to_string(&hot.state.factories).unwrap();
+                    let pending_wire =
+                        serde_json::to_string(&hot.state.pending_recipe_jobs).unwrap();
+                    for entry in [
+                        format!("\"factories\":{factory_wire}"),
+                        format!("\"pending_recipe_jobs\":{pending_wire}"),
+                    ] {
+                        assert!(hot_wire.contains(&entry));
+                        assert!(
+                            projected.contains(&entry),
+                            "missing canonical section {entry}"
+                        );
+                    }
+                    let mut retained = frame.base.state.clone();
+                    let mut expected = hot.state.pending_recipe_jobs.clone();
+                    for id in [0, 10] {
+                        let mut job = hot.state.pending_recipe_jobs[&job_id].clone();
+                        job.job_id = id;
+                        retained.pending_recipe_jobs.insert(id, job.clone());
+                        expected.insert(id, job);
+                    }
+                    assert!(0 < job_id && job_id < 10);
+                    let projected = WorldStateProjection::borrowed(&retained)
+                        .with_tick_pending_recipe_jobs(pending.fields());
+                    let pending_wire = serde_json::to_string(&expected).unwrap();
+                    assert!(
+                        serde_json::to_string(&projected)
+                            .unwrap()
+                            .contains(&format!("\"pending_recipe_jobs\":{pending_wire}"))
                     );
                     Ok(())
                 })
@@ -392,4 +454,210 @@ fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
             ));
         },
     );
+}
+
+#[test]
+fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
+    assert_recipe_prefix(3, 1);
+}
+
+#[test]
+fn repeated_recipe_replaces_activity_path_and_quote_in_the_same_tick() {
+    assert_recipe_prefix(4, 2);
+}
+
+fn assert_recipe_prefix(quantity: i64, accepted: usize) {
+    let mut source = fixture();
+    let path = source
+        .state
+        .completed_logistics_paths
+        .get_mut("path")
+        .unwrap();
+    path.settled_amount = quantity;
+    path.remaining_recipe_amount = quantity;
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::site("input"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    source.submit_action(Action::MoveAgent {
+        agent_id: BUILDER.into(),
+        to: GeoPos::new(2, 0, 0),
+    });
+    source.submit_action(schedule(true, 2));
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-recipe-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            for index in 0..2 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = if index == 0 {
+                    frame
+                        .settle_rule_override_for_test(&front, schedule(true, 2), &treasury, MAX)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native recipe Rule admission"))
+                };
+                let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
+                if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: schedule(true, 2),
+                        },
+                        Some(crate::CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                }
+                let expected = hot.action_to_event(envelope).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut pending = Some(settled);
+                let actual = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert!(pending.is_none());
+                assert!(actual.route_before_post_action());
+                assert_eq!(actual.has_replacement(), index == 0);
+                let events = frame
+                    .commands
+                    .stage
+                    .as_ref()
+                    .unwrap()
+                    .indexed_lifecycle_fields_for_test()
+                    .2;
+                assert_eq!(events[actual.result().index].id, id);
+                assert_eq!(actual.result().id, id);
+                assert_eq!(events, hot.journal.events.as_slice());
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(
+                            &front,
+                            actual,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer
+                            },
+                            &mut worker,
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native Recipe PostAction provenance")),
+                    0
+                );
+                assert_eq!(
+                    frame.factories.recipes.pending_len(),
+                    hot.state.pending_recipe_jobs.len()
+                );
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let stock = StagedIndustryStock {
+                    stage,
+                    rows: stage
+                        .indexed_state_root_fields(frame.control)
+                        .unwrap()
+                        .agent_resources,
+                };
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame
+                                .agents
+                                .industry_electricity(Some(stock), BUILDER, ctx)?,
+                            hot.state.agents[BUILDER]
+                                .state
+                                .resources
+                                .get(ResourceKind::Electricity)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+                let root = frame.prefix_state_root(8 << 20).unwrap();
+                assert_eq!(
+                    &*root,
+                    &hot.current_state_root_hash().unwrap(),
+                    "recipe front {index}"
+                );
+            }
+            assert_eq!(hot.state.pending_recipe_jobs.len(), accepted);
+            assert_eq!(
+                hot.state.completed_logistics_paths["path"].remaining_recipe_amount,
+                quantity - 2 * accepted as i64
+            );
+        },
+    );
+}
+
+#[test]
+fn recipe_projection_refunds_path_storage_when_quote_reservation_fails() {
+    let bytes = size_of::<(&str, &i64)>() + size_of::<(&str, &crate::MaterialMarketQuote)>();
+    for available in [bytes, bytes - 1] {
+        let mut source = fixture();
+        source.state.material_ledgers.insert(
+            MaterialLedgerId::site("input"),
+            BTreeMap::from([("ore".into(), 4)]),
+        );
+        source.submit_action(schedule(true, 2));
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let event = frame
+                    .contribute_schedule_recipe(&front, MAX, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert!(matches!(event.value(), DomainEvent::RecipeStarted { .. }));
+                let _filler = memory
+                    .reserve(POOL_SIZE - memory.used() - available, MemoryClass::Ordinary)
+                    .unwrap();
+                let before = memory.used();
+                let projected = frame.contribute(|ctx| {
+                    frame
+                        .factories
+                        .recipes
+                        .project_fields(&frame.base.state, ctx)
+                });
+                if available == bytes {
+                    let rows = projected.unwrap().unwrap();
+                    assert_eq!(rows.fields().remaining, &[("path", &1)]);
+                    assert_eq!(rows.fields().quotes[0].0, "ore");
+                    assert_eq!(memory.used() - before, bytes);
+                } else {
+                    assert!(projected.is_err());
+                }
+                assert_eq!(memory.used(), before);
+            },
+        );
+    }
 }

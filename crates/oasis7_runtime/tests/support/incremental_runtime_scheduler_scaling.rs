@@ -1,4 +1,4 @@
-use super::*;
+use super::scheduler_fixture::*;
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 use std::{cell::Cell, sync::Arc};
@@ -54,7 +54,7 @@ impl<R: ValueNodeReader> ValueNodeReader for Forbid<'_, R> {
         self.source.read_node(id, max, memory, class)
     }
 }
-fn exercise_unchanged_cursor(sizes: &[usize]) {
+pub(crate) fn exercise_unchanged_cursor(sizes: &[usize]) {
     let mut observed = None;
     for &length in sizes {
         let directory = Directory::new();
@@ -313,18 +313,4 @@ fn exercise_unchanged_cursor(sizes: &[usize]) {
             observed = Some(counts);
         }
     }
-}
-
-#[test]
-fn unchanged_cursor_is_not_read_by_scalar_sender_or_complete_receiver_across_value_chunks() {
-    exercise_unchanged_cursor(&[
-        64,
-        2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
-    ]);
-}
-
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn unchanged_32m_cursor_is_not_read_by_scalar_sender_or_complete_receiver() {
-    exercise_unchanged_cursor(&[64, 1 << 20, 32 << 20]);
 }

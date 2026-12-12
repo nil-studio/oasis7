@@ -520,6 +520,244 @@ class SelectionPart6(unittest.TestCase):
         self.assertIn('other', plan['groups'])
         self.assertEqual(plan['scope'], 'full')  # unverifiable merge topology
 
+    def test_pristine_ring_requires_exact_native_inputs_and_harness(self):
+        directory = selector._PRISTINE_RING
+        vendor_source = f'{directory}/src/lib.rs'
+        archived = {
+            'Cargo.toml': '[package]\nname="ring"\nversion="0.17.14"\n',
+            'Cargo.lock': 'version = 4\n',
+            'src/lib.rs': '#[cfg(test)] mod tests { #[test] fn original() {} }\n',
+            'crypto/native.c': 'unsigned int native(void) { return 1; }\n',
+            'pregenerated/native.S': '.text\n',
+            'pregenerated/windows.obj': 'archive binary fixture',
+        }
+        archive = 'a' * 64
+        rows = [f'{path}\0{hashlib.sha256(data.encode()).hexdigest()}\n'
+                for path, data in sorted(archived.items())]
+        raw_pin = json.dumps({
+            'crate_archive_sha256': archive,
+            'archive_file_count': len(rows),
+            'archive_tree_sha256': hashlib.sha256(''.join(rows).encode()).hexdigest(),
+        })
+        with patch.object(selector, '_PRISTINE_RING_PIN_SHA256', hashlib.sha256(raw_pin.encode()).hexdigest()):
+            self.write(selector._PRISTINE_RING_PIN, raw_pin)
+            self.write(selector._PRISTINE_RING_NAMESPACE_PIN,
+                       (HERE / 'ci-ring-0.17.14-linux-namespace.json').read_text())
+            self.write(selector._PRISTINE_RING_FIXTURES, (HERE / 'ci-prepare-linux-gateway-ring-fixtures.py').read_text())
+            driver = (HERE / 'ci-tests.sh').read_text()
+            self.write('scripts/ci-tests.sh', driver)
+            Path('scripts/ci-tests.sh').chmod(0o755)
+            registry = 'registry+https://github.com/rust-lang/crates.io-index'
+            lock = f'version = 4\n[[package]]\nname="ring"\nversion="0.17.14"\nsource="{registry}"\nchecksum="{archive}"\n'
+            self.write('Cargo.lock', lock)
+            policy = self.commit()
+
+            root_manifest = f'[workspace]\nmembers=["crates/*"]\nexclude=["{directory}"]\n'
+            root_manifest += '[workspace.dependencies]\ncore={path="crates/core"}\n'
+            self.write('Cargo.toml', root_manifest)
+            for path, data in archived.items():
+                self.write(f'{directory}/{path}', data)
+            good = self.commit()
+
+            def bootstrap(head):
+                return selector.patched_vendor_bootstrap_sources(
+                    policy, head, [vendor_source], policy_ref=policy)
+
+            self.assertEqual(bootstrap(good), {vendor_source})
+            graph = selector.cargo_graph(good, policy_ref=policy)
+            self.assertNotIn('ring', graph[0])
+            config = json.loads((HERE / 'ci-required-scope.json').read_text())
+            plan = selector.select(config, policy, good, profile='pr-fast')
+            self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
+
+            for path, changed, expected in (
+                (f'{directory}/crypto/native.c', '/* changed */', 'content differs'),
+                (f'{directory}/pregenerated/native.S', '.data\n', 'content differs'),
+                (f'{directory}/pregenerated/windows.obj', 'edited object', 'content differs'),
+                (f'{directory}/.cargo/config.toml', '[build]\n', 'file count differs'),
+                ('Cargo.lock', lock.replace(archive, 'b' * 64), 'Registry lock source'),
+                ('Cargo.toml', root_manifest + f'[patch.crates-io]\nring={{path="{directory}"}}\n',
+                 'cannot override the root registry package'),
+                ('.cargo/config.toml', f'paths=["{directory}"]\n', 'Cargo config overrides'),
+                ('crates/consumer/Cargo.toml', '[package]\nname="consumer"\nversion="0.1.0"\n'
+                 '[target.\'cfg(unix)\'.build-dependencies]\n'
+                 f'alias={{package="ring",path="../../{directory}"}}\n', 'path consumer'),
+                (selector._PRISTINE_RING_FIXTURES, '# replaced', 'trusted native test and release harness'),
+                ('scripts/ci-tests.sh', driver.replace(
+                    'cargo test --locked --manifest-path ./vendor/ring', 'echo ignored ./vendor/ring'),
+                 'trusted native test and release harness'),
+            ):
+                with self.subTest(path=path):
+                    self.git('checkout', '-q', good)
+                    self.write(path, changed)
+                    with self.assertRaisesRegex(selector.ScopedVendorTopologyError, expected):
+                        bootstrap(self.commit())
+
+            for config_path in ('.cargo/config', '.cargo/config.toml'):
+                with self.subTest(config_path=config_path):
+                    self.git('checkout', '-q', good)
+                    self.write(config_path, '[source.crates-io]\nreplace-with="local"\n'
+                               '[source.local]\ndirectory="./registry"\n')
+                    drifted = self.commit()
+                    with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'Cargo config overrides'):
+                        bootstrap(drifted)
+                    with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'Cargo config overrides'):
+                        selector.cargo_graph(drifted, policy_ref=drifted)
+
+            self.git('checkout', '-q', good)
+            self.write('.cargo/config.toml', 'include = "../registry-selection.toml"\n')
+            self.write('registry-selection.toml', '[source.crates-io]\nreplace-with="local"\n')
+            inherited = self.commit()
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'Cargo config overrides'):
+                selector.cargo_graph(inherited, policy_ref=inherited)
+
+            self.git('checkout', '-q', good)
+            self.write('config-proxy.toml', 'paths=["elsewhere"]\n')
+            Path('.cargo').mkdir()
+            Path('.cargo/config').symlink_to('../config-proxy.toml')
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'regular repository Cargo config files'):
+                bootstrap(self.commit())
+
+            self.git('checkout', '-q', good)
+            native = Path(directory) / 'crypto/native.c'
+            native.unlink()
+            native.symlink_to('not-committed.c')
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'unqualified pristine Ring tree entry'):
+                selector.cargo_graph(self.commit(), policy_ref=policy)
+
+
+    def test_ring_namespace_requires_an_exact_stock_to_namespace_transition(self):
+        directory = selector._PRISTINE_RING
+        variant_files = {
+            'Cargo.toml': ('[package]\nname="ring"\nversion="0.17.14"\n',
+                           '[package]\nname="oasis7_ring_rsa"\nversion="0.17.14"\n'),
+            'Cargo.lock': ('name="ring"\n', 'name="oasis7_ring_rsa"\n'),
+            'pregenerated/ring_core_generated/prefix_symbols.h': ('stock c', 'namespace c'),
+            'pregenerated/ring_core_generated/prefix_symbols_asm.h': ('stock asm', 'namespace asm'),
+        }
+        original_source = f'{directory}/src/lib.rs'
+        probe_input = 'scripts/fixtures/gateway-ring-namespace/probe-main.rs.in'
+        probe = 'fn main() {}\n'
+        archive = 'a' * 64
+
+        def digest(data):
+            return hashlib.sha256(data.encode()).hexdigest()
+
+        def fingerprint(index):
+            inputs = {path: variants[index] for path, variants in variant_files.items()}
+            inputs['src/lib.rs'] = 'fn exact() {}\n'
+            return digest(''.join(f'{path}\0{digest(data)}\n' for path, data in sorted(inputs.items())))
+
+        original = json.dumps({'crate_archive_sha256': archive, 'archive_file_count': 5,
+                               'archive_tree_sha256': fingerprint(0)})
+        namespace = json.dumps({
+            'namespaced_tree_sha256': fingerprint(1),
+            'package_overrides': {path: {'stock_sha256': digest(stock), 'namespaced_sha256': digest(namespaced)}
+                                  for path, (stock, namespaced) in variant_files.items()},
+            'probe_inputs': {probe_input: {'path': 'dual-link/src/main.rs', 'sha256': digest(probe)}},
+        })
+        with patch.object(selector, '_PRISTINE_RING_PIN_SHA256', digest(original)), patch.object(
+                selector, '_PRISTINE_RING_NAMESPACE_PIN_SHA256', digest(namespace)):
+            self.write(selector._PRISTINE_RING_PIN, original)
+            self.write(selector._PRISTINE_RING_NAMESPACE_PIN, namespace)
+            self.write(probe_input, probe)
+            self.write('rust-toolchain.toml', '[toolchain]\nchannel="stable"\n')
+            self.write(selector._PRISTINE_RING_FIXTURES, (HERE / 'ci-prepare-linux-gateway-ring-fixtures.py').read_text())
+            driver = (HERE / 'ci-tests.sh').read_text()
+            self.write('scripts/ci-tests.sh', driver)
+            Path('scripts/ci-tests.sh').chmod(0o755)
+            self.write('Cargo.lock', 'version = 4\n[[package]]\nname="ring"\nversion="0.17.14"\n'
+                       'source="registry+https://github.com/rust-lang/crates.io-index"\n'
+                       f'checksum="{archive}"\n')
+            trust = self.commit()
+            self.write('Cargo.toml', Path('Cargo.toml').read_text().replace(
+                '[workspace]\n', f'[workspace]\nexclude=["{directory}"]\n'))
+            self.write(original_source, 'fn exact() {}\n')
+            for path, (stock, _) in variant_files.items():
+                self.write(f'{directory}/{path}', stock)
+            stock = self.commit()
+            for path, (_, namespaced) in variant_files.items():
+                self.write(f'{directory}/{path}', namespaced)
+            namespaced = self.commit()
+
+            config = json.loads((HERE / 'ci-required-scope.json').read_text())
+            plan = selector.select(config, stock, namespaced, profile='pr-fast', policy_ref=trust)
+            self.assertIn('rust_baseline', plan['groups'])
+            for base, head in ((trust, namespaced), (namespaced, stock), (stock, trust)):
+                with self.subTest(base=base, head=head), self.assertRaisesRegex(
+                        selector.ScopedVendorTopologyError, 'must import stock'):
+                    selector.select(config, base, head, profile='pr-fast', policy_ref=trust)
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'must import stock'):
+                selector.patched_vendor_bootstrap_sources(trust, namespaced, [original_source], policy_ref=trust)
+
+            preparer_spec = importlib.util.spec_from_file_location(
+                'ring_preparer', HERE / 'ci-prepare-linux-gateway-ring-fixtures.py')
+            preparer = importlib.util.module_from_spec(preparer_spec)
+            preparer_spec.loader.exec_module(preparer)
+            root = Path.cwd()
+            for ref, namespace_mode in ((stock, False), (namespaced, True)):
+                self.git('checkout', '-q', ref)
+                with tempfile.TemporaryDirectory() as temporary:
+                    stage = Path(temporary)
+                    inputs, selected = preparer.stage_archive(root, stage, json.loads(original), json.loads(namespace))
+                    self.assertEqual(selected, namespace_mode)
+                    self.assertEqual(len(inputs), 6)
+                    self.assertFalse((stage / 'dual-link').exists())
+                    if selected:
+                        # Live checkout changes cannot replace committed staged input bytes.
+                        self.write(probe_input, 'dirty local copy')
+                        try:
+                            staged = preparer.stage_probe(root, stage, json.loads(namespace))
+                            self.assertEqual(staged, {Path('dual-link/src/main.rs'): digest(probe)})
+                            self.assertEqual((stage / 'dual-link/src/main.rs').read_text(), probe)
+                        finally:
+                            self.write(probe_input, probe)
+
+
+            for path, value, expected in (
+                (probe_input, 'fn main() { panic!(); }\n', 'probe input differs'),
+                ('scripts/ci-tests.sh', driver.replace('nm --defined-only', 'echo bypassed'), 'trusted native test'),
+                (original_source, 'fn forged() {}\n', 'archive content differs'),
+            ):
+                with self.subTest(path=path):
+                    self.git('checkout', '-q', namespaced)
+                    self.write(path, value)
+                    with self.assertRaisesRegex(selector.ScopedVendorTopologyError, expected):
+                        selector.select(config, stock, self.commit(), profile='pr-fast', policy_ref=trust)
+
+            # Replay across the pre-namespace stock harness and the separately
+            # trusted policy commit. Keep the untrusted end of the range atomic.
+            preparer = (HERE / 'ci-prepare-linux-gateway-ring-fixtures.py').read_text()
+            before_probe, after_probe = driver.split('      if [[ -f ./dual-link/Cargo.toml ]]; then\n', 1)
+            old_driver = before_probe + after_probe.split('      fi\n', 1)[1]
+            self.git('checkout', '-q', trust)
+            self.write('scripts/ci-tests.sh', old_driver)
+            self.write(selector._PRISTINE_RING_FIXTURES, '# historical stock preparer fixture\n')
+            old_policy = self.commit()
+            self.write('Cargo.toml', self.git('show', f'{stock}:Cargo.toml'))
+            self.write(original_source, 'fn exact() {}\n')
+            for path, (stock_bytes, _) in variant_files.items():
+                self.write(f'{directory}/{path}', stock_bytes)
+            historical_stock = self.commit()
+
+            self.write('scripts/ci-tests.sh', driver)
+            self.write(selector._PRISTINE_RING_FIXTURES, preparer)
+            phase3_trust = self.commit()
+            for path, (_, namespaced_bytes) in variant_files.items():
+                self.write(f'{directory}/{path}', namespaced_bytes)
+            phase3 = self.commit()
+            plan = selector.select(config, old_policy, phase3, profile='main-fast', policy_ref=phase3_trust)
+            self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'must import stock'):
+                selector.select(config, self.base, phase3, profile='main-fast', policy_ref=trust)
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'trusted native test'):
+                selector.select(config, historical_stock, phase3, profile='pr-fast', policy_ref=old_policy)
+
+            self.write(probe_input, 'fn main() { panic!(); }\n')
+            with self.assertRaisesRegex(selector.ScopedVendorTopologyError, 'probe input differs'):
+                selector.select(config, old_policy, self.commit(), profile='main-fast', policy_ref=phase3)
+
+
 class PostgresExecution(unittest.TestCase):
     tearDown = SelectionPart6.tearDown
     git = SelectionPart6.git

@@ -16,7 +16,7 @@ function fixture(input) {
   const child = spawnSync(binary, [], { input: JSON.stringify(input), encoding: "utf8", timeout: 10000, maxBuffer: 131072 });
   assert.equal(child.status, 0, child.stderr); return JSON.parse(child.stdout);
 }
-let context, page, server, profile, origin, partition, certificate, nextEpoch, active, mode, history, requests, originals, records;
+let context, page, server, profile, origin, partition, certificate, nextEpoch, active, mode, history, requests, originals, records, resumeEpochs;
 const { chromium } = loadPlaywright(import.meta.url);
 async function boot(createNew = true) {
   await page.goto(origin);
@@ -109,6 +109,7 @@ before(async () => {
       if (mode === "bare" && kind === "resume") rows = [];
       let result = fixture({ kind, request: raw, certificate: cert, records: rows, nextEpoch, active, tick: mode === "expired" ? "1101" : "100",
         repeated: history.has(raw), damage: ["epoch", "actor"].includes(mode) && ["delegate", "revoke"].includes(kind) ? mode : mode === "digest" ? mode : null });
+      if (kind === "resume") resumeEpochs.push(result.payload.result.value.session_epoch);
       if (kind === "delegate" && !history.has(raw)) { certificate = raw; active = true; nextEpoch++; }
       if (kind === "revoke" && !history.has(raw)) active = false;
       if (kind === "intent" && mode !== "lost-intent") records.add(raw);
@@ -127,7 +128,7 @@ before(async () => {
   context = await chromium.launchPersistentContext(profile, { ...fullBrowserLaunchOptions(executable), headless: true }); page = await context.newPage();
 });
 beforeEach(async () => {
-  certificate = null; nextEpoch = 0; active = false; mode = "normal"; history = new Map(); requests = []; originals = []; records = new Set();
+  certificate = null; nextEpoch = 0; active = false; mode = "normal"; history = new Map(); requests = []; originals = []; records = new Set(); resumeEpochs = [];
   await page.goto(origin);
   await page.evaluate(async () => {
     for (const name of ["oasis7-browser-game-v1", "oasis7-orthogonal-outbox-v1"]) await new Promise((ok, no) => {
@@ -273,15 +274,44 @@ test("typed bootstrap preserves MAX numeric CBOR and rejects weak keys, counters
   assert.ok(Buffer.from(result.bytes).includes(Buffer.from("1bffffffffffffffff", "hex")));
   assert.deepEqual(result.refused, Array(7).fill(true)); assert.deepEqual(requests, []);
 });
-test("rekey retains an unproven old epoch and refuses to skip it for a new action", { timeout: 15000 }, async () => {
+async function observePacketCopies(operation) {
+  return page.evaluate(async name => {
+    const { loadBrowserGameProtocol } = await import("/src/browser_game_protocol.js");
+    const prototype = (await loadBrowserGameProtocol()).OutboxState.prototype;
+    const original = prototype.original, certificate = prototype.packet_certificate;
+    let originals = 0, certificates = 0;
+    prototype.original = function (index) { originals++; return original.call(this, index); };
+    prototype.packet_certificate = function (index) { certificates++; return certificate.call(this, index); };
+    try {
+      const result = name === "recover" ? await s.session.recover() : await s.session.register(s.register);
+      return { result, originals, certificates };
+    } finally {
+      prototype.original = original;
+      prototype.packet_certificate = certificate;
+    }
+  }, operation);
+}
+
+test("rekey retains an unproven old epoch without copying it and refuses to skip it for a new action", { timeout: 15000 }, async () => {
   await page.evaluate(() => s.session.register(s.register)); mode = "bare";
   assert.equal((await page.evaluate(() => s.session.execute(s.action, "1000"))).retained, 1);
   const packet = await page.evaluate(async () => { const { openBrowserOrthogonalOutbox } = await import("/src/orthogonal_browser_outbox.js");
     const p = await openBrowserOrthogonalOutbox(s.config.partitionJson); try { const [v] = await p.pending();
       return { epoch: v.epoch(), original: Array.from(v.original()), certificate: Array.from(v.certificate()) }; } finally { p.close(); } });
-  const registered = await page.evaluate(() => s.session.register(s.register));
+  const intentCount = requests.filter(v => v === "intent").length;
+  const replayed = await observePacketCopies("recover");
+  assert.equal(replayed.result.recovery.retained, 1);
+  assert.deepEqual([replayed.originals, replayed.certificates], [1, 1]);
+  assert.equal(requests.filter(v => v === "intent").length, intentCount + 1);
+  assert.deepEqual([...records], [Buffer.from(packet.original).toString("hex")]);
+
+  const proofStart = resumeEpochs.length;
+  const { result: registered, originals: copiedOriginals, certificates: copiedCertificates } = await observePacketCopies("register");
   assert.equal(registered.epoch, "1"); assert.equal(registered.recovery.retained, 1);
   assert.deepEqual(registered.recovery.oldEpochRequiresProof, ["0"]);
+  assert.deepEqual(resumeEpochs.slice(proofStart), [1, 0, 1]);
+  assert.deepEqual([copiedOriginals, copiedCertificates], [0, 0]);
+  assert.equal(requests.filter(v => v === "intent").length, intentCount + 1);
   const before = requests.filter(v => v === "intent").length;
   await assert.rejects(page.evaluate(() => s.session.execute(s.action, "1000")));
   assert.equal(requests.filter(v => v === "intent").length, before);

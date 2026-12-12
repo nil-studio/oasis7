@@ -11,6 +11,10 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
+#[path = "incremental_cognition_journal_append_parent_v2.rs"]
+mod append_parent;
+pub use append_parent::*;
+
 pub struct CognitionLifecycleQualificationV2 {
     root: StateRootV1,
     keys: u64,
