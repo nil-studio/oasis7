@@ -163,12 +163,11 @@ mod tests {
             FrozenRows::try_new(2, vec![vec![9]], 2, 2),
             Err(PortError::InvalidData)
         );
+        assert_eq!(FrozenRows::try_new(3, vec![], 2, 2), Err(PortError::Limit));
         assert_eq!(
-            FrozenRows::try_new(3, vec![], 2, 2),
-            Err(PortError::Limit)
-        );
-        assert_eq!(
-            FrozenRows::try_new(0, vec![vec![]], 0, 1).unwrap().row_count(),
+            FrozenRows::try_new(0, vec![vec![]], 0, 1)
+                .unwrap()
+                .row_count(),
             0
         );
     }
@@ -180,8 +179,26 @@ mod tests {
             fuel: 10,
             ..Default::default()
         };
-        assert!(LogicalUsage { fuel: 10, ..Default::default() }.fits(limit));
-        assert!(!LogicalUsage { fuel: 11, ..Default::default() }.fits(limit));
-        assert!(!LogicalUsage { live_bytes: 1, ..Default::default() }.fits(limit));
+        assert!(
+            LogicalUsage {
+                fuel: 10,
+                ..Default::default()
+            }
+            .fits(limit)
+        );
+        assert!(
+            !LogicalUsage {
+                fuel: 11,
+                ..Default::default()
+            }
+            .fits(limit)
+        );
+        assert!(
+            !LogicalUsage {
+                live_bytes: 1,
+                ..Default::default()
+            }
+            .fits(limit)
+        );
     }
 }
