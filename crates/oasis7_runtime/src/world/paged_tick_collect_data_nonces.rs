@@ -120,13 +120,23 @@ impl<'a> NonceRows<'a> {
                 .into_iter()
                 .flat_map(BTreeMap::keys)
                 .try_fold(bytes, |bytes, text| {
-                    ctx.charge_work(1, text.len() as u64)?;
+                    let copied = text
+                        .len()
+                        .checked_add(size_of::<u64>())
+                        .and_then(|bytes| bytes.checked_mul(2))
+                        .ok_or_else(invalid)?;
+                    ctx.charge_work(2, copied as u64)?;
                     bytes.checked_add(text.len()).ok_or_else(invalid)
                 })?;
         if bytes > maximum {
             return Err(invalid());
         }
         pay_lookup(count, key, ctx)?;
+        let new_entry = key
+            .len()
+            .checked_add(size_of::<u64>())
+            .ok_or_else(invalid)?;
+        ctx.charge_work(1, new_entry as u64)?;
         let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
         let mut value = previous.cloned().unwrap_or_default();
         value.insert(key.to_owned(), nonce);
