@@ -119,7 +119,7 @@ pub fn compile_structure(
     compile_decoded(&plan, host)
 }
 
-fn compile_decoded(
+pub(crate) fn compile_decoded(
     plan: &RulePlanV1,
     host: &RulePlanLimitsV1,
 ) -> Result<StructuralPlan, GraphError> {
