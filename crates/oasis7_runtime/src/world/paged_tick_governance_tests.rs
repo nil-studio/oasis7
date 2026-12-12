@@ -102,8 +102,8 @@ fn actual_front_ordinary_governance_matches_hot_for_all_required_actions_and_met
         let owner = owner(world, &p);
         let metadata = owner.metadata();
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
         let mut tx = ExecutionTransaction::begin(
             parent(owner.roots().clone()),
             [8; 32],
@@ -186,8 +186,8 @@ fn governance_error_graph_is_prepaid_at_zero_n_minus_one_n_and_outlives_actual_c
         world.pending_actions.push_back(envelope.clone());
         let owner = owner(world, &p);
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
         let mut tx = ExecutionTransaction::begin(
             parent(owner.roots().clone()),
             [8; 32],
@@ -255,8 +255,9 @@ fn foreign_actual_queue_original_cannot_enter_another_frames_governance_gate() {
         });
         let owner = owner(world, &p);
         let mut io = quota();
+        let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
         let mut ctx =
-            ControlPageContext::new(&foreign_memory, &mut io, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&foreign_memory, &mut io, work(), 1_000_000, cancel).unwrap();
         let mut tx = ExecutionTransaction::begin(
             parent(owner.roots().clone()),
             [8; 32],
@@ -277,7 +278,8 @@ fn foreign_actual_queue_original_cannot_enter_another_frames_governance_gate() {
     let p = pages(&memory);
     let owner = owner(World::new(), &p);
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
@@ -335,7 +337,8 @@ fn gated_fifo_uses_original_then_frame_proposal_reads_latest_candidate() {
     let owner = owner(world, &p);
     let metadata = owner.metadata();
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
@@ -436,8 +439,8 @@ fn governed_proposal_with_stale_event_metadata_keeps_journal_prefix_private() {
     let p = pages(&memory);
     let owner = owner(World::new(), &p);
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
@@ -493,3 +496,5 @@ fn governed_proposal_with_stale_event_metadata_keeps_journal_prefix_private() {
     drop(p);
     assert_eq!(memory.used(), 0);
 }
+
+// #9193 E1d: paired direct TickFrame compile measurement.
