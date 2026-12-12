@@ -3,7 +3,6 @@ use super::{
     CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage,
     module_charge::PreparedNativeActorStocks,
 };
-use crate::world::paged_actions::commands::authorization::tick::resource_transfer::ResourceTransferPublication;
 use crate::world::{
     effect_event_stage::StageError,
     paged_actions::{
@@ -25,6 +24,9 @@ use oasis7_formal_protocol::{
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, OwnedTickEvent, TickEventMeta,
 };
+
+#[path = "capability_authorization_economic_events.rs"]
+mod economic_events;
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -952,94 +954,6 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("material transfer domain body"));
-                };
-                apply(body)
-            },
-        )?;
-        if let Some(stocks) = stocks {
-            stocks.install(self);
-        }
-        Ok(id)
-    }
-
-    pub(in crate::world) fn append_indexed_resource_transfer_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        original: ResourceTransferPublication,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let charge =
-            io.with_control(|_, _, _, ctx| ctx.charge_work(4, std::mem::size_of::<u64>() as u64));
-        if io.record(charge).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("resource transfer event work"),
-            ));
-        }
-        let (action_id, event, stocks) = original.into_stage_input();
-        let id = self.append_owned_module_event(
-            io,
-            event,
-            Domain::ResourceTransfer(action_id),
-            |stage, event| match (&stocks, &event.body) {
-                (
-                    Some(stocks),
-                    WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }),
-                ) => stocks.qualify(stage, io, action_id, event),
-                (None, WorldEventBody::Domain(crate::DomainEvent::ActionRejected { .. })) => Ok(()),
-                _ => Err(PagedActionError::Invalid("resource transfer stock outcome")),
-            },
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("resource transfer domain body"));
-                };
-                apply(body)
-            },
-        )?;
-        if let Some(stocks) = stocks {
-            stocks.install(self);
-        }
-        Ok(id)
-    }
-
-    pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        stocks: Option<PreparedNativeActorStocks>,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let charge = io.with_control(|_, _, _, ctx| ctx.charge_work(1, 0));
-        if io.record(charge).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("economic contract event work"),
-            ));
-        }
-        let id = self.append_owned_module_event(
-            io,
-            event,
-            Domain::EconomicContract(action_id),
-            |stage, event| {
-                if let Some(stocks) = &stocks {
-                    stocks.qualify(stage, io, action_id, event)?;
-                }
-                Ok(())
-            },
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("economic contract domain body"));
                 };
                 apply(body)
             },
