@@ -413,19 +413,7 @@ impl PreparedCrisis {
             } => {
                 crises.insert(
                     crisis_id.clone(),
-                    CrisisState {
-                        crisis_id: crisis_id.clone(),
-                        kind: kind.clone(),
-                        severity: *severity,
-                        status: CrisisStatus::Active,
-                        opened_at: now,
-                        expires_at: *expires_at,
-                        resolver_agent_id: None,
-                        strategy: None,
-                        success: None,
-                        impact: 0,
-                        resolved_at: None,
-                    },
+                    CrisisState::spawned(crisis_id, kind, *severity, *expires_at, now),
                 );
             }
             DomainEvent::CrisisResolved {
@@ -466,15 +454,11 @@ impl PreparedCrisis {
                 crisis_id,
                 penalty_impact,
             } => {
-                let mut crisis =
-                    state.crises.get(crisis_id).cloned().ok_or_else(|| {
-                        invalid(format!("crisis not found for timeout: {crisis_id}"))
-                    })?;
-                crisis.status = CrisisStatus::TimedOut;
-                crisis.success = Some(false);
-                crisis.impact = *penalty_impact;
-                crisis.resolved_at = Some(now);
-                crises.insert(crisis_id.clone(), crisis);
+                let crisis = state
+                    .crises
+                    .get(crisis_id)
+                    .ok_or_else(|| invalid(format!("crisis not found for timeout: {crisis_id}")))?;
+                crises.insert(crisis_id.clone(), crisis.timed_out(*penalty_impact, now));
             }
             _ => unreachable!(),
         }

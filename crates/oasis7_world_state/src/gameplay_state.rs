@@ -218,6 +218,39 @@ pub struct CrisisState {
 }
 
 impl CrisisState {
+    /// Construct the original active row for a crisis generated this Tick.
+    pub fn spawned(
+        crisis_id: &str,
+        kind: &str,
+        severity: u32,
+        expires_at: WorldTime,
+        now: WorldTime,
+    ) -> Self {
+        Self {
+            crisis_id: crisis_id.to_owned(),
+            kind: kind.to_owned(),
+            severity,
+            status: CrisisStatus::Active,
+            opened_at: now,
+            expires_at,
+            resolver_agent_id: None,
+            strategy: None,
+            success: None,
+            impact: 0,
+            resolved_at: None,
+        }
+    }
+
+    /// Keep legacy origin and resolver metadata when marking a crisis timed out.
+    pub fn timed_out(&self, impact: i64, now: WorldTime) -> Self {
+        let mut crisis = self.clone();
+        crisis.status = CrisisStatus::TimedOut;
+        crisis.success = Some(false);
+        crisis.impact = impact;
+        crisis.resolved_at = Some(now);
+        crisis
+    }
+
     /// Prepare the native resolved row without copying discarded history.
     pub fn resolved(
         &self,

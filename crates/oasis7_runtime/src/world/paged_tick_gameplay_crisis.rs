@@ -27,6 +27,9 @@ use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 
+#[path = "paged_tick_gameplay_crisis_tail.rs"]
+mod tail;
+
 pub(super) struct CrisisRows<'world> {
     base: &'world WorldState,
     rows: BTreeMap<String, Update<CrisisState>>,
@@ -101,11 +104,57 @@ impl<'world> CrisisRows<'world> {
         pay_lookup(self.base.crises.len(), id, ctx)?;
         Ok(self.base.crises.get(id))
     }
+
+    fn prepare_row<'text, C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        strings: impl IntoIterator<Item = &'text str>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+        build: impl FnOnce() -> CrisisState,
+    ) -> Result<PreparedCrisisRow> {
+        let bytes = strings
+            .into_iter()
+            .try_fold(size_of::<CrisisState>(), |bytes, text| {
+                ctx.charge_work(1, text.len() as u64)?;
+                bytes.checked_add(text.len()).ok_or_else(invalid)
+            })?;
+        if bytes
+            .checked_add(id.len())
+            .is_none_or(|total| total > maximum)
+        {
+            return Err(invalid());
+        }
+        pay_lookup(self.rows.len(), id, ctx)?;
+        let count = self
+            .rows
+            .len()
+            .checked_add(usize::from(!self.rows.contains_key(id)))
+            .ok_or_else(invalid)?;
+        pay_lookup(count, id, ctx)?;
+        let nodes =
+            MapGrowth::prepare::<String, Update<CrisisState>, _>(count, self.nodes.as_ref(), ctx)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let row = Update::new(id, Admitted::new(build(), fee), ctx)?;
+        Ok(PreparedCrisisRow { row, nodes })
+    }
+}
+
+struct PreparedCrisisRow {
+    row: Update<CrisisState>,
+    nodes: MapGrowth,
+}
+
+impl PreparedCrisisRow {
+    fn apply(mut self, rows: &mut CrisisRows<'_>) {
+        self.nodes.apply(&mut rows.nodes);
+        let key = std::mem::take(&mut self.row.key);
+        rows.rows.insert(key, self.row);
+    }
 }
 
 pub(super) struct PreparedCrisis {
-    row: Update<CrisisState>,
-    nodes: MapGrowth,
+    row: PreparedCrisisRow,
     actor: PreparedBuildActor,
 }
 
@@ -168,56 +217,35 @@ where
             )?;
             let id = decision.crisis_id;
             let base = self.crises.latest(id, ctx)?.ok_or_else(invalid)?;
-            let bytes = [
-                base.crisis_id.as_str(),
-                &base.kind,
-                input.resolver,
-                decision.strategy,
-            ]
-            .into_iter()
-            .try_fold(size_of::<CrisisState>(), |bytes, text| {
-                ctx.charge_work(1, text.len() as u64)?;
-                bytes.checked_add(text.len()).ok_or_else(invalid)
-            })?;
-            if bytes
-                .checked_add(id.len())
-                .is_none_or(|total| total > maximum)
-            {
-                return Err(invalid());
-            }
-            pay_lookup(self.crises.rows.len(), id, ctx)?;
-            let count = self
-                .crises
-                .rows
-                .len()
-                .checked_add(usize::from(!self.crises.rows.contains_key(id)))
-                .ok_or_else(invalid)?;
-            pay_lookup(count, id, ctx)?;
-            let nodes = MapGrowth::prepare::<String, Update<CrisisState>, _>(
-                count,
-                self.crises.nodes.as_ref(),
+            let row = self.crises.prepare_row(
+                id,
+                [
+                    base.crisis_id.as_str(),
+                    &base.kind,
+                    input.resolver,
+                    decision.strategy,
+                ],
+                maximum,
                 ctx,
+                || {
+                    base.resolved(
+                        input.resolver,
+                        decision.strategy,
+                        input.success,
+                        decision.impact,
+                        now,
+                    )
+                },
             )?;
-            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-            let row = base.resolved(
-                input.resolver,
-                decision.strategy,
-                input.success,
-                decision.impact,
-                now,
-            );
-            let row = Update::new(id, Admitted::new(row, fee), ctx)?;
             let actor = self
                 .agents
                 .prepare_build_actor(input.resolver, None, now, ctx)?;
-            Ok((event, Some(PreparedCrisis { row, nodes, actor })))
+            Ok((event, Some(PreparedCrisis { row, actor })))
         })
     }
 
-    pub(super) fn install_crisis(&mut self, mut prepared: PreparedCrisis) {
-        prepared.nodes.apply(&mut self.crises.nodes);
-        let key = std::mem::take(&mut prepared.row.key);
-        self.crises.rows.insert(key, prepared.row);
+    pub(super) fn install_crisis(&mut self, prepared: PreparedCrisis) {
+        prepared.row.apply(&mut self.crises);
         prepared.actor.apply(&mut self.agents);
     }
 }

@@ -85,6 +85,7 @@ enum Domain {
     WarConclusion,
     GameplayGovernanceAction(u64),
     GameplayFinalization,
+    CrisisTail,
     GovernedManifest,
     ProductValidation(u64),
     ActionOutcome(u64),
@@ -140,6 +141,7 @@ impl Domain {
             | Self::GovernedProposal
             | Self::WarConclusion
             | Self::GameplayFinalization
+            | Self::CrisisTail
             | Self::GovernedManifest => event.caused_by.is_none(),
             Self::AllianceAction(action_id) | Self::WarDeclaration(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
@@ -176,6 +178,13 @@ impl Domain {
             Self::WarConclusion => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::WarConcluded { .. })
+            ),
+            Self::CrisisTail => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::CrisisSpawned { .. }
+                        | crate::DomainEvent::CrisisTimedOut { .. }
+                )
             ),
             Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
             Self::ActorAction(_) => matches!(
