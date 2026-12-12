@@ -8,6 +8,14 @@ case "$target" in
   *) echo "usage: $0 runtime|build|browser|rust-build|rust-wasm-build|codeql-rust|api-runtime|rust-ordinary-builder|rust-viewer|rust-full-regression|rust-release-web" >&2; exit 2 ;;
 esac
 
+cleanup_dirs=()
+cleanup() {
+  if (( ${#cleanup_dirs[@]} )); then
+    rm -rf -- "${cleanup_dirs[@]}"
+  fi
+}
+trap cleanup EXIT
+
 base=ubuntu:24.04
 digest=$(docker buildx imagetools inspect "$base" --format "{{json .Manifest}}" | jq -er .digest)
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -18,14 +26,51 @@ node_digest=$(docker buildx imagetools inspect "$node_base" --format "{{json .Ma
   echo "Invalid Node base digest" >&2
   exit 1
 }
+
+oasis7_ci_version=$(sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' ../../tools/oasis7-ci/Cargo.toml)
+[[ "$oasis7_ci_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "Invalid oasis7-ci Cargo.toml version" >&2
+  exit 1
+}
+oasis7_ci_rust_toolchain=$(sed -n 's/^channel = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' ../../rust-toolchain.toml)
+[[ "$oasis7_ci_rust_toolchain" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "Invalid rust-toolchain.toml channel" >&2
+  exit 1
+}
+oasis7_ci_rust_base="rust:${oasis7_ci_rust_toolchain}-bookworm"
+oasis7_ci_rust_digest=$(docker buildx imagetools inspect "$oasis7_ci_rust_base" --format "{{json .Manifest}}" | jq -er .digest)
+[[ "$oasis7_ci_rust_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+  echo "Invalid oasis7-ci Rust base digest" >&2
+  exit 1
+}
+oasis7_ci_context=$(mktemp -d)
+cleanup_dirs+=("$oasis7_ci_context")
+mkdir -p "$oasis7_ci_context/governance/ci_launcher" "$oasis7_ci_context/governance/ci_admission" "$oasis7_ci_context/source"
+cp ../../scripts/governance/ci_launcher/oasis7_ci_launcher.py "$oasis7_ci_context/governance/ci_launcher/oasis7_ci_launcher.py"
+cp ../../scripts/governance/ci_admission/release_admission.py "$oasis7_ci_context/governance/ci_admission/release_admission.py"
+cp ../../tools/oasis7-ci/{Cargo.toml,Cargo.lock} "$oasis7_ci_context/source/"
+cp -R ../../tools/oasis7-ci/src "$oasis7_ci_context/source/src"
+for optional_file in build.rs README.md LICENSE LICENSE-MIT LICENSE-APACHE; do
+  if [[ -f "../../tools/oasis7-ci/$optional_file" ]]; then
+    cp "../../tools/oasis7-ci/$optional_file" "$oasis7_ci_context/source/$optional_file"
+  fi
+done
+chmod -R a+rX "$oasis7_ci_context"
+
 options=(--build-arg "NODE_BASE=${node_base}@${node_digest}"
-         --label "org.oasis7.ci.node-base.digest=$node_digest")
+         --label "org.oasis7.ci.node-base.digest=$node_digest"
+         --build-context "oasis7-ci-source=$oasis7_ci_context"
+         --build-arg "OASIS7_CI_VERSION=$oasis7_ci_version"
+         --build-arg "OASIS7_CI_RUST_TOOLCHAIN=$oasis7_ci_rust_toolchain"
+         --build-arg "OASIS7_CI_RUST_BASE=${oasis7_ci_rust_base}@${oasis7_ci_rust_digest}"
+         --label "org.oasis7.ci.oasis7-ci.version=$oasis7_ci_version"
+         --label "org.oasis7.ci.oasis7-ci-rust-base.digest=$oasis7_ci_rust_digest")
 if [[ "$target" == browser ]]; then
   options+=(--build-context browser-tools=../../scripts/ci-browser-tools)
 fi
 if [[ "$target" == rust-viewer || "$target" == rust-release-web ]]; then
   viewer_context=$(mktemp -d)
-  trap 'rm -rf -- "$viewer_context"' EXIT
+  cleanup_dirs+=("$viewer_context")
   mkdir -p "$viewer_context/scripts/ci-browser-tools"
   cp ../../scripts/{ci-browser-deps.py,ci_process_runner.py,ci-apt-install.py,ci-apt-dns.py} "$viewer_context/scripts/"
   cp ../../scripts/ci-browser-tools/{package.json,package-lock.json} "$viewer_context/scripts/ci-browser-tools/"
@@ -98,6 +143,84 @@ if (Number(process.versions.node.split(".")[0]) !== expectedMajor || process.get
 }
 EOF
     node "$smoke"
+  '
+
+# Verify read-only pre-baked oasis7-ci binary, manifest parity, and zero-cargo prebuilt resolution.
+docker run --rm --platform linux/amd64 --network none --user 1001:1001 \
+  --env HOME=/tmp --env "OASIS7_CI_EXPECTED_VERSION=$oasis7_ci_version" \
+  --mount "type=bind,src=$oasis7_ci_context,dst=/oasis7-ci-proof,readonly" \
+  "$image" bash -euo pipefail -c '
+    test "$(id -u):$(id -g)" = 1001:1001
+    root=/opt/oasis7-ci
+    ver_dir="$root/$OASIS7_CI_EXPECTED_VERSION"
+    bin="$ver_dir/bin/oasis7-ci"
+    manifest="$ver_dir/RELEASE_MANIFEST.json"
+    for p in "$root" "$ver_dir" "$ver_dir/bin" "$bin"; do
+      test -e "$p"
+      test ! -L "$p"
+      test ! -w "$p"
+      test "$(stat -c "%u:%g:%a" "$p")" = "0:0:755"
+    done
+    test -f "$bin"
+    test -x "$bin"
+    test -f "$manifest"
+    test ! -L "$manifest"
+    test ! -w "$manifest"
+    test "$(stat -c "%u:%g:%a" "$manifest")" = "0:0:444"
+    test "$("$bin" --version)" = "oasis7-ci $OASIS7_CI_EXPECTED_VERSION"
+    "$bin" --help >/dev/null
+    jq -e --arg v "$OASIS7_CI_EXPECTED_VERSION" \
+      ".carrier_kind == \"rust-cli-v1\" and .ci_version == \$v and (.source_tree_sha256 | test(\"^[0-9a-f]{64}$\")) and (.linux_x86_64_bin_sha256 | test(\"^[0-9a-f]{64}$\"))" \
+      "$manifest" >/dev/null
+    expected_bin_sha=$(jq -er .linux_x86_64_bin_sha256 "$manifest")
+    source_tree_sha=$(jq -er .source_tree_sha256 "$manifest")
+    actual_bin_sha=$(sha256sum "$bin" | cut -d" " -f1)
+    test "$actual_bin_sha" = "$expected_bin_sha"
+    scratch=$(mktemp -d)
+    trap "rm -rf -- \"$scratch\"" EXIT
+    python3 -I - "$scratch" "$expected_bin_sha" "$source_tree_sha" "$bin" "$manifest" <<\PY
+import importlib.util
+from pathlib import Path
+import shutil
+import sys
+
+scratch_dir, bin_sha, expected_tree_sha, expected_bin, manifest_path = sys.argv[1:]
+scratch = Path(scratch_dir)
+proof = Path("/oasis7-ci-proof")
+
+spec = importlib.util.spec_from_file_location("launcher", proof / "governance" / "ci_launcher" / "oasis7_ci_launcher.py")
+launcher = importlib.util.module_from_spec(spec)
+sys.modules["launcher"] = launcher
+spec.loader.exec_module(launcher)
+
+bundle_dir = scratch / "bundle"
+shutil.copytree(proof / "source", bundle_dir, symlinks=False)
+(bundle_dir / ".cargo").mkdir(parents=True, exist_ok=True)
+(bundle_dir / ".cargo/config.toml").write_text(launcher._OFFLINE_CARGO_CONFIG_TOML, encoding="utf-8")
+(bundle_dir / "vendor").mkdir(parents=True, exist_ok=True)
+launcher._materialize_offline_anchor_crate(bundle_dir / "vendor")
+shutil.copy2(manifest_path, bundle_dir / "RELEASE_MANIFEST.json")
+
+verified = launcher.verify_frozen_rust_bundle(bundle_dir)
+assert verified["source_tree_sha256"] == expected_tree_sha, (
+    verified["source_tree_sha256"],
+    expected_tree_sha,
+)
+
+res = launcher.resolve_or_bootstrap_binary(
+    bundle_dir,
+    cache_root=scratch / "unused_cache",
+    prebuilt_bin_dir=Path("/opt/oasis7-ci"),
+    rustc_bin="/nonexistent/rustc",
+    cargo_bin="/nonexistent/cargo",
+    verify_manifest_bin_sha=True,
+)
+assert res.cache_hit is True and res.resolution_source == "prebuilt", res
+assert str(res.binary_path) == expected_bin, res.binary_path
+assert res.binary_sha256 == bin_sha, res.binary_sha256
+PY
+    printf "Verified pre-baked oasis7-ci %s: source_tree_sha256=%s linux_x86_64_bin_sha256=%s\n" \
+      "$OASIS7_CI_EXPECTED_VERSION" "$source_tree_sha" "$actual_bin_sha"
   '
 
 if [[ "$target" == runtime ]]; then

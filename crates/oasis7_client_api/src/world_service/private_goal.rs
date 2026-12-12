@@ -366,5 +366,5 @@ fn verify_owner_signature_bytes_strict_v1(
 mod strict_work;
 pub use strict_work::{
     PaidPreparedOwnerSignatureV1, prepare_owner_signature_strict_with_work_v1,
-    verify_owner_signature_strict_with_work_v1,
+    verify_owner_signature_into_with_work_v1, verify_owner_signature_strict_with_work_v1,
 };

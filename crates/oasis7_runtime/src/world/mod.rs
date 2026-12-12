@@ -51,6 +51,8 @@ mod capability_authorization_state;
 pub mod capability_authz;
 mod provider_terminal_authority;
 pub(crate) mod session_delegation;
+// dark: #8600
+pub(crate) mod stage_s1_paid_gameplay;
 #[cfg(test)]
 mod session_delegation_tests;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;
@@ -77,6 +79,8 @@ mod economy;
 mod economy_product_validation;
 mod factory_build_admission;
 mod factory_service_admission;
+mod gameplay_alliance_admission;
+mod gameplay_meta_admission;
 mod gameplay_policy_admission;
 mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
@@ -128,6 +132,8 @@ pub(crate) mod governance_registry_publication;
 pub use governance_history_snapshot::{
     GovernanceHistoryVerificationError, VerifiedGovernanceHistorySnapshot,
 };
+#[cfg(test)]
+pub(crate) mod formal_parent_test_support;
 #[cfg(test)]
 pub(crate) mod governance_authorization_test_support;
 #[cfg(test)]
@@ -1127,6 +1133,8 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
+#[cfg(not(target_arch = "wasm32"))]
+pub use paged_actions::StageS1SessionAuthorityLoan;
 pub use paged_actions::{
     PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,
     PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedEffectFailure,

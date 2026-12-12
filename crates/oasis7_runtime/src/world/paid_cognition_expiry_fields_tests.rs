@@ -1,0 +1,345 @@
+use super::*;
+use crate::world::{
+    World,
+    cognition_expiry::{
+        continuation_writes::tests::{genesis, keys, read_work, record_limits, write_work},
+        originals::read_typed_originals,
+        paid::tests::{policy, row},
+        scheduler_writes::tests::world as mixed_world,
+    },
+    paged_actions::tests::{limits, pages, parent, quota, work},
+};
+use oasis7_formal_protocol::{
+    incremental_execution::{
+        ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionTransaction,
+        TransactionLimits,
+    },
+    incremental_state::StateScanBudget,
+};
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_world_incremental::{
+    incremental_cognition_family::qualify_cognition_current_state_v1,
+    incremental_cognition_json_overlay::{
+        CognitionJsonPointWorkV1, CognitionTickOriginalsRequestV1, read_cognition_tick_originals_v1,
+    },
+    incremental_field_read::WorldFieldReadContextV1,
+    incremental_json_records::{JsonChangeWorkV1, JsonScalarPathReadWorkV1},
+};
+use serde_json::json;
+
+fn image_work() -> CognitionJsonPointWorkV1 {
+    CognitionJsonPointWorkV1 {
+        point: write_work(),
+        changed: JsonChangeWorkV1 {
+            json: read_work(),
+            paths_remaining: 65_536,
+            max_pending_pairs: 64,
+        },
+    }
+}
+
+fn original_work() -> JsonScalarPathReadWorkV1 {
+    JsonScalarPathReadWorkV1 {
+        cells_remaining: 8192,
+        json_nodes_remaining: 256,
+        max_depth: 16,
+    }
+}
+
+fn unchanged_scheduler() -> World {
+    let mut world = World::new()
+        .try_with_cognition_scheduler(policy(), 1)
+        .unwrap();
+    world.cognition["continuations"] = json!([row("due", "already-deactivated", Some(1))]);
+    world
+}
+
+#[test]
+fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let mixed = mixed_world(false);
+    let unchanged = unchanged_scheduler();
+    let mixed_roots = genesis(&mixed.cognition, &pages);
+    let unchanged_roots = genesis(&unchanged.cognition, &pages);
+
+    // RootSets with different authentic prior clocks still need independent
+    // Current qualifications, even when their actual raw field trees match.
+    let qualify = |base: &World, mut roots: RootSetV1, tick: u64| {
+        roots.simulation_tick = if tick == u64::MAX { u64::MAX } else { tick - 1 };
+        let mut io = quota();
+        let mut read_keys = keys();
+        let family = qualify_cognition_current_state_v1(
+            &roots,
+            &mut WorldFieldReadContextV1 {
+                root: &roots.state[0],
+                state: &pages,
+                values: ValueReadContext {
+                    source: &pages,
+                    memory: &memory,
+                    class: MemoryClass::Ordinary,
+                    io: &mut io,
+                },
+                key_work: &mut read_keys,
+                semantic_bytes: 4096,
+                record_bytes: 128 << 10,
+                take_state_error: || None,
+                cancelled: || false,
+            },
+            &mut StateScanBudget {
+                nodes_remaining: 100_000,
+                read_bytes_remaining: 64 << 20,
+                leaves_remaining: 1000,
+            },
+            &mut read_work(),
+            &mut 1000,
+        )
+        .unwrap();
+        let mut expected = base.clone();
+        expected
+            .expire_cognition_continuations_at_tick(tick)
+            .unwrap();
+        (expected, roots, io, read_keys, family)
+    };
+    let mixed_due = qualify(&mixed, mixed_roots.clone(), 2);
+    let mixed_pending = qualify(&mixed, mixed_roots.clone(), 1);
+    let mixed_saturated = qualify(&mixed, mixed_roots, u64::MAX);
+    let unchanged_due = qualify(&unchanged, unchanged_roots, 2);
+
+    for (case, tick, capacity, wake_changes) in [
+        (60, 2, 2, true),
+        (61, 2, 1, true),
+        (62, 1, 0, true),
+        (63, 2, 1, false),
+        (64, 2, 2, true),
+        (65, 2, 2, true),
+        (66, 2, 2, true),
+        (67, u64::MAX, 2, true),
+    ] {
+        let (base, qualified) = match (wake_changes, tick) {
+            (true, 1) => (&mixed, &mixed_pending),
+            (true, u64::MAX) => (&mixed, &mixed_saturated),
+            (true, _) => (&mixed, &mixed_due),
+            (false, _) => (&unchanged, &unchanged_due),
+        };
+        let (expected, roots, io, read_keys, family) = qualified;
+        // Keep each independent overlay at the same remaining allowances as
+        // its paid Current qualification left the original execution fixture.
+        let mut io = io.clone();
+        let mut read_keys = read_keys.clone();
+        let parent = parent(roots.clone());
+        let live = parent.fence().unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent.clone(),
+            [case; 32],
+            &pages,
+            &memory,
+            TransactionLimits {
+                max_writes: capacity,
+                ..limits()
+            },
+        )
+        .unwrap();
+        let mut overlay = WorldFieldOverlayContextV1 {
+            transaction: &mut tx,
+            values: ValueReadContext {
+                source: &pages,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut io,
+            },
+            key_work: &mut read_keys,
+            semantic_bytes: 4096,
+            record_bytes: 128 << 10,
+            take_state_error: || None,
+            cancelled: || false,
+        };
+        let request = CognitionTickOriginalsRequestV1 {
+            current: family,
+            latest_scheduler: None,
+            latest_continuations: None,
+            scheduler_heap_bytes: 1 << 20,
+            continuations_heap_bytes: 1 << 20,
+        };
+        let guard = overlay.transaction.guard();
+        let raw = read_cognition_tick_originals_v1(
+            request,
+            &mut overlay,
+            &mut read_work(),
+            &guard,
+            &live,
+        )
+        .unwrap();
+        let mut control_io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut control_io, work(), 8192, || false).unwrap();
+        let original = read_typed_originals(&raw, &mut ctx).unwrap().unwrap();
+        let guard = overlay.transaction.guard();
+        if case == 64 {
+            let mut forged = roots.clone();
+            forged.simulation_tick = tick;
+            assert!(matches!(
+                prepare_expiry_fields(
+                    &original,
+                    &forged,
+                    overlay.transaction,
+                    &live,
+                    8 << 20,
+                    &mut ctx,
+                ),
+                Err(PagedActionError::Invalid(
+                    "tick cognition expiry clock parent"
+                ))
+            ));
+            assert!(ctx.is_poisoned());
+            assert!(matches!(
+                overlay.transaction.validate_guard(&guard, &live),
+                Err(ExecutionError::Aborted)
+            ));
+            continue;
+        }
+        let pair = prepare_expiry_fields(
+            &original,
+            roots,
+            overlay.transaction,
+            &live,
+            8 << 20,
+            &mut ctx,
+        )
+        .unwrap();
+        if tick == 1 {
+            assert!(pair.is_none());
+            overlay.transaction.validate_guard(&guard, &live).unwrap();
+            assert_eq!(expected.cognition, base.cognition);
+            continue;
+        }
+        let prepared = pair.unwrap();
+        assert_eq!(prepared.expiry.len(), if wake_changes { 4 } else { 1 });
+        let result = contribute_expiry_fields(
+            &prepared,
+            &mut overlay,
+            &mut MemberRecordWriteContext {
+                sink: &mut pages.clone(),
+                memory: &memory,
+                io: &mut quota(),
+                key_work: &mut keys(),
+                limits: record_limits(),
+                cancelled: || false,
+            },
+            &mut ExpiryFieldsWork {
+                continuations: ContinuationRewriteWork {
+                    original: original_work(),
+                    write: image_work(),
+                },
+                scheduler: SchedulerExpiryWork {
+                    original: original_work(),
+                    write: image_work(),
+                },
+            },
+            &guard,
+            &live,
+        );
+        if capacity == 1 && wake_changes {
+            assert!(matches!(
+                result,
+                Err(WorldFieldOverlayErrorV1::Execution(
+                    ExecutionError::ResourceLimited("write-set entries")
+                ))
+            ));
+            assert!(matches!(
+                tx.seal(&guard, &live, tick),
+                Err(ExecutionError::Aborted)
+            ));
+            continue;
+        }
+        let written = result.unwrap();
+        assert_eq!(written.scheduler().is_some(), wake_changes);
+        written
+            .with_journal_source(
+                overlay.transaction,
+                &live,
+                &mut ctx,
+                |applied_tick, batch, _, _| {
+                    assert_eq!(applied_tick, tick);
+                    assert!(std::ptr::eq(batch, &prepared.expiry));
+                    Ok(())
+                },
+            )
+            .unwrap();
+        let guard = overlay.transaction.guard();
+        let verified = read_cognition_tick_originals_v1(
+            CognitionTickOriginalsRequestV1 {
+                current: family,
+                latest_scheduler: written.scheduler(),
+                latest_continuations: Some(written.continuations()),
+                scheduler_heap_bytes: 1 << 20,
+                continuations_heap_bytes: 1 << 20,
+            },
+            &mut overlay,
+            &mut read_work(),
+            &guard,
+            &live,
+        )
+        .unwrap();
+        assert_eq!(
+            &**verified.scheduler().value(),
+            &expected.cognition["scheduler_state"]
+        );
+        assert_eq!(
+            &**verified.continuations().unwrap().value(),
+            &expected.cognition["continuations"]
+        );
+        if case == 65 {
+            let mut twin =
+                ExecutionTransaction::begin(parent, [case; 32], &pages, &memory, limits()).unwrap();
+            let twin_guard = twin.guard();
+            assert!(matches!(
+                written.with_journal_source(
+                    &mut twin,
+                    &live,
+                    &mut ctx,
+                    |_, _, _, _| -> Result<(), PagedActionError> {
+                        panic!("twin never reaches Journal evidence")
+                    }
+                ),
+                Err(PagedActionError::Execution(ExecutionError::StaleGuard))
+            ));
+            assert!(matches!(
+                twin.validate_guard(&twin_guard, &live),
+                Err(ExecutionError::Aborted)
+            ));
+            assert!(ctx.is_poisoned());
+            overlay
+                .transaction
+                .validate_guard(&overlay.transaction.guard(), &live)
+                .unwrap();
+        }
+        if case == 66 {
+            overlay
+                .transaction
+                .append_fact(ExecutionFactRefV1 {
+                    kind: ExecutionFactKindV1::Event,
+                    id: [99; 32],
+                })
+                .unwrap();
+            assert!(matches!(
+                written.with_journal_source(
+                    overlay.transaction,
+                    &live,
+                    &mut ctx,
+                    |_, _, _, _| -> Result<(), PagedActionError> {
+                        panic!("stale batch never reaches Journal evidence")
+                    }
+                ),
+                Err(PagedActionError::Execution(ExecutionError::StaleGuard))
+            ));
+            assert!(ctx.is_poisoned());
+            assert!(matches!(
+                overlay
+                    .transaction
+                    .validate_guard(&overlay.transaction.guard(), &live),
+                Err(ExecutionError::Aborted)
+            ));
+        }
+    }
+}

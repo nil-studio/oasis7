@@ -2,9 +2,11 @@ use super::*;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
 
+pub mod factory_build_completion;
 pub mod factory_build_start;
 mod factory_lifecycle;
 pub mod factory_service;
+pub(super) use factory_service::paused_factory_production;
 mod logistics_topology;
 pub mod material_replay;
 mod material_transfer;

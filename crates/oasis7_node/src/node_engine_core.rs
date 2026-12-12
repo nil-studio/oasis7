@@ -8,6 +8,9 @@ use crate::node_engine_transfer_filter::should_drop_transfer_action_before_propo
 #[path = "tests_action_payload_byte_budget.rs"]
 mod tests_action_payload_byte_budget;
 
+pub(super) type PendingProposal = NodePosPendingProposal<NodeConsensusAction, PosConsensusStatus>;
+pub(super) type PosDecision = NodePosDecision<NodeConsensusAction, PosConsensusStatus>;
+
 const GOSSIP_REVERSE_PATH_SEED_INTERVAL_MS: i64 = 5_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,12 +29,17 @@ struct ObservedPosTick {
 impl PosNodeEngine {
     #[cfg(test)]
     pub(super) fn new(config: &NodeConfig) -> Result<Self, NodeError> {
-        Self::new_with_pending_consensus_action_queue_bytes(config, Arc::new(AtomicUsize::new(0)))
+        Self::new_with_pending_consensus_action_queue_bytes(
+            config,
+            Arc::new(AtomicUsize::new(0)),
+            config.consensus_memory_budget(),
+        )
     }
 
     pub(super) fn new_with_pending_consensus_action_queue_bytes(
         config: &NodeConfig,
         pending_consensus_action_queue_bytes: Arc<AtomicUsize>,
+        action_merge_memory: oasis7_proto::memory_budget::MemoryBudget,
     ) -> Result<Self, NodeError> {
         let (validators, validator_players, validator_signers, total_stake, required_stake) =
             validated_pos_state(&config.pos_config)?;
@@ -200,6 +208,7 @@ impl PosNodeEngine {
             recent_finality_latency_ms: VecDeque::new(),
             execution_bindings: BTreeMap::new(),
             pending_consensus_actions: BTreeMap::new(),
+            action_merge_memory,
             max_pending_consensus_actions: config.max_engine_pending_consensus_actions,
             max_consensus_action_payload_bytes: config.max_consensus_action_payload_bytes,
             pending_consensus_action_queue_bytes,
@@ -208,6 +217,17 @@ impl PosNodeEngine {
             pending_consensus_action_reservation_bytes: 0,
             pending_consensus_action_reservation_owned: false,
         })
+    }
+
+    pub(super) fn dequeue_paid_pending(
+        &self,
+        pending: &mut Vec<NodeConsensusAction>,
+    ) -> crate::consensus_support::QueuedMergeInput {
+        crate::consensus_support::dequeue_pending_consensus_actions(
+            pending,
+            self.pending_consensus_action_capacity(),
+            &self.action_merge_memory,
+        )
     }
 
     pub(super) fn restored_consensus_snapshot(&self) -> Result<NodeConsensusSnapshot, NodeError> {
@@ -595,38 +615,52 @@ impl PosNodeEngine {
                     "decision.height",
                     "applying rejected decision",
                 )?;
-                merge_pending_consensus_actions_with_budget(
+                if incoming_already_reserved
+                    && action_payload_bytes(decision.committed_actions.iter())
+                        != proposal_payload_bytes
+                {
+                    return Err(NodeError::Consensus {
+                        reason: "rejected decision differs from owned proposal byte reservation"
+                            .into(),
+                    });
+                }
+                // Prefer the authoritative pending proposal's original
+                // allocation. It must match the rejected decision exactly;
+                // the shared merge only takes its Vec after validation.
+                let mut unreserved = Vec::new();
+                let incoming = if let Some(proposal) = self.pending.as_mut() {
+                    if proposal.height != decision.height
+                        || proposal.block_hash != decision.block_hash
+                        || proposal.action_root != decision.action_root
+                        || proposal.committed_actions != decision.committed_actions
+                    {
+                        return Err(NodeError::Consensus {
+                            reason: "rejected decision differs from pending proposal".into(),
+                        });
+                    }
+                    &mut proposal.committed_actions
+                } else if incoming_already_reserved {
+                    return Err(NodeError::Consensus {
+                        reason: "owned rejected proposal is missing".into(),
+                    });
+                } else {
+                    unreserved.extend_from_slice(&decision.committed_actions);
+                    &mut unreserved
+                };
+                crate::consensus_support::merge_rejected_consensus_actions_with_budget(
                     &mut self.pending_consensus_actions,
-                    decision.committed_actions.clone(),
+                    incoming,
                     self.max_pending_consensus_actions,
                     &self.pending_consensus_action_queue_bytes,
                     self.max_pending_consensus_action_queue_bytes,
                     incoming_already_reserved,
+                    &self.action_merge_memory,
                 )
-                .map_err(|err| {
-                    if incoming_already_reserved
-                        && let Err(recovery_err) = reserve_action_payload_bytes(
-                            &self.pending_consensus_action_queue_bytes,
-                            self.max_pending_consensus_action_queue_bytes,
-                            proposal_payload_bytes,
-                        )
-                    {
-                        self.pending_consensus_action_reservation_bytes = 0;
-                        self.pending_consensus_action_reservation_owned = false;
-                        self.pending = None;
-                        return NodeError::Consensus {
-                            reason: format!(
-                                "requeue rejected consensus actions failed at height {} and proposal reservation could not be restored: {}; original error: {}",
-                                decision.height, recovery_err, err
-                            ),
-                        };
-                    }
-                    NodeError::Consensus {
-                        reason: format!(
-                            "requeue rejected consensus actions failed at height {}: {}",
-                            decision.height, err
-                        ),
-                    }
+                .map_err(|err| NodeError::Consensus {
+                    reason: format!(
+                        "requeue rejected consensus actions failed at height {}: {}",
+                        decision.height, err
+                    ),
                 })?;
                 self.next_height = next_height;
                 self.pending_consensus_action_reservation_bytes = 0;

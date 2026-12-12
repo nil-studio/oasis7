@@ -17,11 +17,12 @@ pub(in crate::world) struct Route<'a> {
     pub id: &'a str,
     pub row: &'a LogisticsRouteV1,
     pub reserved_capacity: i64,
+    pub available: bool,
 }
 
 impl Route<'_> {
     pub(super) fn is_available(self, amount: i64) -> bool {
-        self.row.available
+        self.available
             && self.row.capacity_units > 0
             && self.reserved_capacity.saturating_add(amount) <= self.row.capacity_units
     }
@@ -32,6 +33,19 @@ impl Route<'_> {
 pub(in crate::world) trait RouteSource {
     fn route_count(&self) -> usize;
     fn route(&self, key: &str) -> Option<Route<'_>>;
+    fn charge_route_lookup<E>(
+        &self,
+        key: &str,
+        meter: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), E> {
+        charge_lookup(self.route_count(), key, meter)
+    }
+    fn charge_route_scan<E>(
+        &self,
+        _meter: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), E> {
+        Ok(())
+    }
     fn routes(&self) -> impl Iterator<Item = Route<'_>>;
     fn profile_count(&self) -> usize;
     fn loss_bps(&self, kind: &str) -> i64;
@@ -67,6 +81,7 @@ fn base_route<'a>((id, row): (&'a String, &'a LogisticsRouteV1)) -> Route<'a> {
         id,
         row,
         reserved_capacity: row.reserved_capacity_units,
+        available: row.available,
     }
 }
 
@@ -199,7 +214,7 @@ pub(super) fn unmetered<T>(result: Result<T, Infallible>) -> T {
     }
 }
 
-fn charge_lookup<E>(
+pub(in crate::world) fn charge_lookup<E>(
     len: usize,
     key: &str,
     meter: &mut impl FnMut(u64, u64) -> Result<(), E>,
@@ -259,7 +274,7 @@ pub(super) fn requested_path<'a, E>(
     let mut current = input.from;
     let mut path = RoutePath::empty();
     for id in requested.ids() {
-        charge_lookup(source.route_count(), id, meter)?;
+        source.charge_route_lookup(id, meter)?;
         let Some(edge) = source.route(id) else {
             return Ok(None);
         };
@@ -395,6 +410,7 @@ impl<'a> Search<'a, '_> {
         if self.searches >= MAX_PATH_SEARCHES || path.len >= MAX_HOPS {
             return Ok(());
         }
+        source.charge_route_scan(meter)?;
         for edge in source.routes() {
             charge_edge(edge, current, self.kind, meter)?;
             if edge.row.from_ledger != *current
@@ -460,7 +476,7 @@ pub(in crate::world) fn resolve<'a, E>(
         return Ok(Err(PathRejection::Reason("material kind cannot be empty")));
     }
     if let Some(id) = input.legacy_id {
-        charge_lookup(source.route_count(), id, &mut meter)?;
+        source.charge_route_lookup(id, &mut meter)?;
         let Some(route) = source.route(id) else {
             return Ok(Err(PathRejection::MissingRoute(id)));
         };

@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::frame::{util, Error, Frame, FrameSize, Head, Kind, StreamId};
-use bytes::{BufMut, BytesMut};
+use bytes::BufMut;
 
 #[derive(Clone, Default, Eq, PartialEq)]
 pub struct Settings {
@@ -126,8 +126,6 @@ impl Settings {
     }
 
     pub fn load(head: Head, payload: &[u8]) -> Result<Settings, Error> {
-        use self::Setting::*;
-
         debug_assert_eq!(head.kind(), crate::frame::Kind::Settings);
 
         if !head.stream_id().is_zero() {
@@ -157,51 +155,58 @@ impl Settings {
         debug_assert!(!settings.flags.is_ack());
 
         for raw in payload.chunks(6) {
-            match Setting::load(raw) {
-                Some(HeaderTableSize(val)) => {
-                    settings.header_table_size = Some(val);
-                }
-                Some(EnablePush(val)) => match val {
-                    0 | 1 => {
-                        settings.enable_push = Some(val);
-                    }
-                    _ => {
-                        return Err(Error::InvalidSettingValue);
-                    }
-                },
-                Some(MaxConcurrentStreams(val)) => {
-                    settings.max_concurrent_streams = Some(val);
-                }
-                Some(InitialWindowSize(val)) => {
-                    if val as usize > MAX_INITIAL_WINDOW_SIZE {
-                        return Err(Error::InvalidSettingValue);
-                    } else {
-                        settings.initial_window_size = Some(val);
-                    }
-                }
-                Some(MaxFrameSize(val)) => {
-                    if DEFAULT_MAX_FRAME_SIZE <= val && val <= MAX_MAX_FRAME_SIZE {
-                        settings.max_frame_size = Some(val);
-                    } else {
-                        return Err(Error::InvalidSettingValue);
-                    }
-                }
-                Some(MaxHeaderListSize(val)) => {
-                    settings.max_header_list_size = Some(val);
-                }
-                Some(EnableConnectProtocol(val)) => match val {
-                    0 | 1 => {
-                        settings.enable_connect_protocol = Some(val);
-                    }
-                    _ => {
-                        return Err(Error::InvalidSettingValue);
-                    }
-                },
-                None => {}
-            }
+            settings.apply_entry(raw)?;
         }
 
         Ok(settings)
+    }
+
+    pub(crate) fn apply_entry(&mut self, raw: &[u8]) -> Result<(), Error> {
+        use self::Setting::*;
+
+        match Setting::load(raw) {
+            Some(HeaderTableSize(val)) => {
+                self.header_table_size = Some(val);
+            }
+            Some(EnablePush(val)) => match val {
+                0 | 1 => {
+                    self.enable_push = Some(val);
+                }
+                _ => {
+                    return Err(Error::InvalidSettingValue);
+                }
+            },
+            Some(MaxConcurrentStreams(val)) => {
+                self.max_concurrent_streams = Some(val);
+            }
+            Some(InitialWindowSize(val)) => {
+                if val as usize > MAX_INITIAL_WINDOW_SIZE {
+                    return Err(Error::InvalidSettingValue);
+                } else {
+                    self.initial_window_size = Some(val);
+                }
+            }
+            Some(MaxFrameSize(val)) => {
+                if DEFAULT_MAX_FRAME_SIZE <= val && val <= MAX_MAX_FRAME_SIZE {
+                    self.max_frame_size = Some(val);
+                } else {
+                    return Err(Error::InvalidSettingValue);
+                }
+            }
+            Some(MaxHeaderListSize(val)) => {
+                self.max_header_list_size = Some(val);
+            }
+            Some(EnableConnectProtocol(val)) => match val {
+                0 | 1 => {
+                    self.enable_connect_protocol = Some(val);
+                }
+                _ => {
+                    return Err(Error::InvalidSettingValue);
+                }
+            },
+            None => {}
+        }
+        Ok(())
     }
 
     fn payload_len(&self) -> usize {
@@ -210,7 +215,7 @@ impl Settings {
         len
     }
 
-    pub fn encode(&self, dst: &mut BytesMut) {
+    pub fn encode<B: BufMut>(&self, dst: &mut B) {
         // Create & encode an appropriate frame head
         let head = Head::new(Kind::Settings, self.flags.into(), StreamId::zero());
         let payload_len = self.payload_len();
@@ -336,7 +341,7 @@ impl Setting {
         Setting::from_id(id, val)
     }
 
-    fn encode(&self, dst: &mut BytesMut) {
+    fn encode<B: BufMut>(&self, dst: &mut B) {
         use self::Setting::*;
 
         let (kind, val) = match *self {

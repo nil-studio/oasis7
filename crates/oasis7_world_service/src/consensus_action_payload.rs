@@ -75,3 +75,7 @@ pub fn decode_consensus_action_payload(
 #[cfg(test)]
 #[path = "consensus_action_payload_origin_tests.rs"]
 mod origin_tests;
+
+#[cfg(test)]
+#[path = "consensus_action_payload_scheduler_tests.rs"]
+mod scheduler_tests;

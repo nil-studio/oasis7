@@ -26,6 +26,118 @@ pub(super) fn roundtrip<T: ActionSeedDecode + Serialize + PartialEq + std::fmt::
     assert_eq!(memory.used(), 0);
 }
 
+#[test]
+fn generic_world_service_wrappers_roundtrip_with_existing_cleanup_seed() {
+    use crate::world_service::{SignedReadRequest, SubmitIntentRequest};
+    use oasis7_agent_api::game::GameTaskRevokeAndCloseV2;
+    type Signed = SignedReadRequest<GameTaskRevokeAndCloseV2>;
+    let signed = <Signed as Fixture>::fixture();
+    roundtrip(signed.clone());
+    let mut request = <SubmitIntentRequest<Signed> as Fixture>::fixture();
+    request.signed_payload = signed;
+    roundtrip(request.clone());
+    request.deadline_unix_ms = Some(123);
+    roundtrip(request);
+}
+
+#[test]
+fn actual_legacy_signed_feedback_and_delegation_subtrees_roundtrip() {
+    use crate::{
+        legacy_world_service::WorldServicePayloadV1,
+        world_service::SignedReadRequest,
+        world_service_wire::{AgentSignerDelegationChangeV1, FeedbackAckIntentV1},
+    };
+    type Feedback = SignedReadRequest<FeedbackAckIntentV1>;
+    type Delegation = SignedReadRequest<AgentSignerDelegationChangeV1>;
+    let mut feedback = <Feedback as Fixture>::fixture();
+    let delegation = <Delegation as Fixture>::fixture();
+    roundtrip(feedback.clone());
+    feedback.request.runtime_receipt_id = Some("receipt".into());
+    roundtrip(feedback.clone());
+    roundtrip(delegation.clone());
+
+    // Test oracle only: use the actual Legacy enum producer, then compose
+    // the generated signed subtree. No partial production enum decoder.
+    for value in [
+        WorldServicePayloadV1::FeedbackAck(feedback),
+        WorldServicePayloadV1::Delegation(delegation),
+    ] {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(2, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "feedback_ack" => Feedback::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::FeedbackAck),
+                    "delegation" => Delegation::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::Delegation),
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn actual_safe_alternative_signed_branch_covers_all_operations() {
+    use crate::{
+        legacy_world_service::WorldServicePayloadV1,
+        safe_alternative::{SafeAlternativeCommandV1, SafeAlternativeOperationV1},
+        world_service::SignedReadRequest,
+    };
+    type Signed = SignedReadRequest<SafeAlternativeCommandV1>;
+    let mut cases = 0;
+    <SafeAlternativeOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Signed as Fixture>::fixture();
+        signed.request.operation = operation;
+        if let SafeAlternativeOperationV1::Propose { original, .. } = &mut signed.request.operation
+        {
+            original.waypoints = vec![GeoPos::new(1, 2, 3), GeoPos::new(4, 5, 6)];
+            original.arrival_tick = Some(12);
+        }
+        roundtrip(signed.clone());
+        let value = WorldServicePayloadV1::SafeAlternative(signed);
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(1, tag.0.len())?;
+                if tag.0 != "safe_alternative" {
+                    return Err(DecodeError::Invalid);
+                }
+                Signed::read_in_frame(frame, payload.ok_or(DecodeError::Invalid)?, depth)
+                    .map(WorldServicePayloadV1::SafeAlternative)
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+        cases += 1;
+    });
+    assert_eq!(cases, 6);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

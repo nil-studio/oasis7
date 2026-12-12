@@ -146,7 +146,7 @@ impl<Data> UnbufferedConnectionCommon<Data> {
 
                 match self
                     .core
-                    .process_msg(msg, state, None, plaintext.as_mut())
+                    .process_unbuffered_message(msg, state, plaintext.as_mut())
                 {
                     Ok(new) => state = new,
 
