@@ -1,4 +1,4 @@
-//! Original organization protection checks for native alliance membership events.
+//! Original organization checks at alliance action admission and event publication.
 use super::{
     OrganizationActivityStage, OrganizationAvailabilityRead, OrganizationCaseChange, WorldState,
     cases,
@@ -7,7 +7,7 @@ use crate::{
     DomainEvent,
     control_page_cbor::{ControlPageContext, ControlPageError},
     world_rules::{
-        OrganizationEstateDepositV1,
+        OrganizationCaseV1, OrganizationEstateDepositV1, OrganizationProtectionPhaseV1,
         availability_work::{Failure, Meter},
         legacy_organization_risk_frozen,
     },
@@ -26,7 +26,38 @@ fn pending_deposit(row: &OrganizationEstateDepositV1, id: &str) -> bool {
     row.organization_id == id && !row.disposed
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ProtectionPoint {
+    Action,
+    Event,
+}
+
+fn legacy_case_blocks(case: &OrganizationCaseV1, point: ProtectionPoint) -> bool {
+    match point {
+        ProtectionPoint::Action => case.phase != OrganizationProtectionPhaseV1::Resolved,
+        ProtectionPoint::Event => legacy_organization_risk_frozen(case),
+    }
+}
+
 impl WorldState {
+    /// Native early action rule for a canonical alliance key. The event
+    /// preflight is separate: a legacy notice can block admission before it
+    /// qualifies as frozen at event publication.
+    pub fn organization_alliance_action_protected(&self, id: &str, dissolving: bool) -> bool {
+        self.world_rules.as_ref().is_some_and(|rules| {
+            (dissolving && rules.organization_continuity.registrations.contains_key(id))
+                || self.organization_risk_frozen(id)
+                || rules.organization_cases.values().any(|case| {
+                    case.organization_id == id && legacy_case_blocks(case, ProtectionPoint::Action)
+                })
+                || dissolving
+                    && rules
+                        .organization_estate
+                        .values()
+                        .any(|row| pending_deposit(row, id))
+        })
+    }
+
     pub(crate) fn organization_alliance_event_protected(&self, event: &DomainEvent) -> bool {
         subject(event).is_some_and(|(id, dissolving)| {
             self.organization_risk_frozen(id)
@@ -60,36 +91,69 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 work: &mut work,
                 memory: None,
             };
-            let continuity = read.rules.map(|rules| &rules.organization_continuity);
-            let has_open =
-                cases::has_open_case(read, continuity, id, &mut meter).map_err(|failure| {
-                    match failure {
-                        Failure::Control(error) => error,
-                        Failure::Rule(_) => {
-                            ControlPageError::Invalid("paid alliance organization case")
-                        }
-                    }
-                })?;
-            if has_open {
-                return Ok(true);
-            }
-            if let Some(rules) = read.rules {
-                for case in rules.organization_cases.values() {
-                    meter.charge(1, case.organization_id.len().min(id.len()))?;
-                    if case.organization_id == id && legacy_organization_risk_frozen(case) {
-                        return Ok(true);
-                    }
-                }
-            }
-            if !dissolving {
-                return Ok(false);
-            }
-            if read.registration(id, &mut meter)?.is_some() {
-                return Ok(true);
-            }
-            unsettled_estate(read, id, &mut meter)
+            paid_protection(read, id, dissolving, ProtectionPoint::Event, &mut meter)
         })
     }
+
+    /// Evaluate only the original early business guard against a canonical
+    /// key and the admitted same-Tick organization prefix, before computing
+    /// the membership outcome. This is not authorization or event admission.
+    // dark: #8600
+    pub fn paid_alliance_action_protected(
+        &mut self,
+        read: OrganizationAvailabilityRead<'_>,
+        id: &str,
+        dissolving: bool,
+    ) -> Result<bool, ControlPageError> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)?;
+            let mut work = |visits, bytes| ctx.charge_work(visits, bytes);
+            let mut meter = Meter {
+                work: &mut work,
+                memory: None,
+            };
+            paid_protection(read, id, dissolving, ProtectionPoint::Action, &mut meter)
+        })
+    }
+}
+
+fn paid_protection(
+    read: OrganizationAvailabilityRead<'_>,
+    id: &str,
+    dissolving: bool,
+    point: ProtectionPoint,
+    meter: &mut Meter<'_>,
+) -> Result<bool, ControlPageError> {
+    // Keep registration-first in the action guard and the original #8851
+    // event-preflight work order. The event never reuses the broader policy.
+    if dissolving && point == ProtectionPoint::Action && read.registration(id, meter)?.is_some() {
+        return Ok(true);
+    }
+    let continuity = read.rules.map(|rules| &rules.organization_continuity);
+    let has_open =
+        cases::has_open_case(read, continuity, id, meter).map_err(|failure| match failure {
+            Failure::Control(error) => error,
+            Failure::Rule(_) => ControlPageError::Invalid("paid alliance organization case"),
+        })?;
+    if has_open {
+        return Ok(true);
+    }
+    if let Some(rules) = read.rules {
+        for case in rules.organization_cases.values() {
+            meter.charge(1, case.organization_id.len().min(id.len()))?;
+            if case.organization_id == id && legacy_case_blocks(case, point) {
+                return Ok(true);
+            }
+        }
+    }
+    if !dissolving {
+        return Ok(false);
+    }
+    if point == ProtectionPoint::Event && read.registration(id, meter)?.is_some() {
+        return Ok(true);
+    }
+    unsettled_estate(read, id, meter)
 }
 
 fn unsettled_estate(
@@ -169,6 +233,130 @@ mod tests {
     };
     use super::*;
     use oasis7_proto::memory_budget::MemoryBudget;
+
+    #[test]
+    fn action_protection_preserves_native_legacy_phase_distinction() {
+        use crate::world_rules::OrganizationDispositionPhaseV1 as Disposition;
+        use OrganizationProtectionPhaseV1 as Phase;
+
+        let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&pool, &mut quota, work(), 1 << 19, || false).unwrap();
+        let event = DomainEvent::AllianceDissolved {
+            operator_agent_id: "owner".into(),
+            alliance_id: "org".into(),
+            reason: "end ordinary alliance".into(),
+            former_members: vec!["owner".into(), "member".into()],
+        };
+        for (phase, disposition, action_blocked, event_blocked) in [
+            (Phase::Active, Disposition::None, true, false),
+            (Phase::Notice, Disposition::None, true, false),
+            (Phase::Protected, Disposition::None, true, true),
+            (Phase::Resolved, Disposition::Complete, false, false),
+        ] {
+            let mut state = fixture();
+            let case = OrganizationCaseV1 {
+                id: "original".into(),
+                organization_id: "org".into(),
+                founder_id: "owner".into(),
+                members: state.alliances["org"].members.iter().cloned().collect(),
+                policy_version: 1,
+                revision: 2,
+                phase,
+                disposition,
+                notified_at: (phase != Phase::Active).then_some(1),
+                protected_at: matches!(phase, Phase::Protected | Phase::Resolved).then_some(2),
+                grants: Default::default(),
+                requests: Default::default(),
+                stage_receipts: Vec::new(),
+            };
+            state
+                .world_rules
+                .get_or_insert_with(Default::default)
+                .organization_cases
+                .insert(case.id.clone(), case);
+            let read = OrganizationAvailabilityRead::from_world(&state);
+            for dissolving in [false, true] {
+                assert_eq!(
+                    state.organization_alliance_action_protected("org", dissolving),
+                    action_blocked
+                );
+                assert_eq!(
+                    ctx.paid_alliance_action_protected(read, "org", dissolving)
+                        .unwrap(),
+                    action_blocked
+                );
+            }
+            assert!(
+                !ctx.paid_alliance_action_protected(read, "another", true)
+                    .unwrap()
+            );
+            assert_eq!(
+                state.organization_alliance_event_protected(&event),
+                event_blocked
+            );
+            assert_eq!(
+                ctx.paid_alliance_membership_protected(read, &event)
+                    .unwrap(),
+                event_blocked
+            );
+        }
+    }
+
+    #[test]
+    fn early_alliance_action_uses_authentic_paid_registration_before_install() {
+        const LIMIT: usize = 1 << 24;
+        let mut retained = fixture();
+        retained.world_rules.get_or_insert_with(Default::default);
+        let event = enable(&retained);
+        approve(&mut retained, &event);
+        let pool = MemoryBudget::new(LIMIT, 0).unwrap();
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&pool, &mut quota, work(), 1 << 20, || false).unwrap();
+        let read = OrganizationAvailabilityRead::from_world(&retained);
+        assert!(!retained.organization_alliance_action_protected("org", true));
+        assert!(
+            !ctx.paid_alliance_action_protected(read, "org", true)
+                .unwrap()
+        );
+        let installed = ctx
+            .prepare_organization_registration(read, &event, 4, LIMIT)
+            .unwrap()
+            .unwrap();
+        let observations = [OrganizationActivityStage::Registration(installed.change())];
+        let staged = read.with_staged_activity(&observations);
+        assert!(
+            ctx.paid_alliance_action_protected(staged, "org", true)
+                .unwrap()
+        );
+        assert!(
+            !ctx.paid_alliance_action_protected(staged, "org", false)
+                .unwrap()
+        );
+        assert!(
+            !ctx.paid_alliance_action_protected(staged, "another", true)
+                .unwrap()
+        );
+        assert!(!retained.organization_alliance_action_protected("org", true));
+        let mut hot = retained.clone();
+        hot_install(&mut hot, &event, 4);
+        assert!(hot.organization_alliance_action_protected("org", true));
+        assert!(!hot.organization_alliance_action_protected("org", false));
+
+        let mut quota = io();
+        let mut no_work = work();
+        no_work.visits_remaining = 0;
+        let mut refused =
+            ControlPageContext::new(&pool, &mut quota, no_work, 1 << 20, || false).unwrap();
+        assert!(
+            refused
+                .paid_alliance_action_protected(staged, "org", true)
+                .is_err()
+        );
+        assert!(!retained.organization_alliance_action_protected("org", true));
+    }
 
     #[test]
     fn authentic_staged_estate_and_registration_protect_only_native_alliance_events() {

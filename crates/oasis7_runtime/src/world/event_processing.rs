@@ -234,20 +234,10 @@ impl World {
             _ => None,
         };
         if organization.is_some_and(|id| {
-            self.state.world_rules.as_ref().is_some_and(|r| {
-                (matches!(&envelope.action, Action::DissolveAlliance { .. })
-                    && r.organization_continuity.registrations.contains_key(id))
-                    || self.state.organization_risk_frozen(id)
-                    || r.organization_cases.values().any(|c| {
-                        c.organization_id == id
-                            && c.phase
-                                != crate::world_rules::OrganizationProtectionPhaseV1::Resolved
-                    })
-                    || matches!(&envelope.action, Action::DissolveAlliance { .. })
-                        && r.organization_estate
-                            .values()
-                            .any(|d| d.organization_id == id && !d.disposed)
-            })
+            self.state.organization_alliance_action_protected(
+                id,
+                matches!(&envelope.action, Action::DissolveAlliance { .. }),
+            )
         }) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,
