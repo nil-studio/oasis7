@@ -415,9 +415,51 @@ jobs:
           import os
           from pathlib import Path
           import re
+          import selectors
+          import signal
           import subprocess
           import sys
           import tempfile
+          from time import monotonic
+
+          def launcher_help(path, cwd, env):
+              # The closed --help branch does not start the launcher or use a credential.
+              deadline = monotonic() + 5
+              try:
+                  process = subprocess.Popen([path, "--help"], cwd=cwd, env=env,
+                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                             stderr=subprocess.DEVNULL, start_new_session=True)
+              except OSError:
+                  raise SystemExit(f"Linux launcher help could not start: {path.name}") from None
+              with process as child:
+                  waited = False
+                  try:
+                      data = bytearray()
+                      with selectors.DefaultSelector() as selector:
+                          selector.register(child.stdout, selectors.EVENT_READ)
+                          while True:
+                              left = deadline - monotonic()
+                              if left <= 0 or not selector.select(left):
+                                  raise SystemExit(f"Linux launcher help timed out: {path.name}")
+                              chunk = os.read(child.stdout.fileno(), 65537 - len(data))
+                              if not chunk:
+                                  break
+                              data.extend(chunk)
+                              if len(data) > 65536:
+                                  raise SystemExit(f"Linux launcher help exceeded output limit: {path.name}")
+                      status = child.wait(timeout=max(0, deadline - monotonic()))
+                      waited = True
+                  except subprocess.TimeoutExpired:
+                      raise SystemExit(f"Linux launcher help timed out: {path.name}") from None
+                  finally:
+                      if not waited:
+                          try:
+                              os.killpg(child.pid, signal.SIGKILL)
+                          except ProcessLookupError:
+                              pass
+                  if status != 0 or not data.startswith(b"Usage: oasis7_game_launcher [options]\n"):
+                      raise SystemExit(f"Linux launcher help failed: {path.name}")
+                  return bytes(data)
 
           def regular(path):
               if path.is_symlink() or not path.is_file() or not path.stat().st_size:
@@ -491,8 +533,10 @@ jobs:
               raise SystemExit("native stage identity does not match the Linux installer source")
           local_sha = stage["files"]["bin/oasis7_local_server"]["sha256"]
           chain_sha = stage["files"]["bin/oasis7_chain_runtime"]["sha256"]
+          launcher_member = stage["files"].get("bin/oasis7_game_launcher")
+          launcher_sha = launcher_member.get("sha256") if isinstance(launcher_member, dict) else None
           if not all(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)
-                     for sha in (local_sha, chain_sha)):
+                     for sha in (local_sha, chain_sha, launcher_sha)):
               raise SystemExit("invalid native stage member digest")
           payload = sha256(deb)
           with tempfile.TemporaryDirectory(prefix="testnet-deb-probe-", dir=os.environ["RUNNER_TEMP"]) as tmp:
@@ -510,11 +554,31 @@ jobs:
               checker.write_bytes(originals["checker_sha256"])
               home = root / "home"
               home.mkdir(mode=0o700)
+              env = {"HOME": str(home), "TMPDIR": str(home), "PATH": os.defpath, "LC_ALL": "C"}
+              commands = unpacked / "usr/bin"
+              if any(p.is_symlink() or not p.is_dir() for p in (commands.parent, commands, bundle / "bin")):
+                  raise SystemExit("invalid extracted Linux launcher command directory")
+              launcher = bundle / "bin/oasis7_game_launcher"
+              if sha256(launcher) != launcher_sha:
+                  raise SystemExit("extracted game launcher SHA-256 does not match native stage")
+              help_output = launcher_help(launcher, root, env)
+              aliases = {}
+              for name in ("oasis7-game", "oasis7-client"):
+                  command = commands / name
+                  aliases[name] = sha256(command)
+                  if launcher_help(command, root, env) != help_output:
+                      raise SystemExit(f"Linux launcher alias help differs from bundled launcher: {name}")
+              launcher_probe = {
+                  "scope": "extracted-linux-launcher-help-only",
+                  "launcher_sha256": launcher_sha,
+                  "help_sha256": hashlib.sha256(help_output).hexdigest(),
+                  "alias_sha256": aliases,
+              }
               proof = json_object(subprocess.check_output([
                   sys.executable, "-I", checker,
                   "--bundle-dir", bundle,
                   "--local-server-sha256", local_sha, "--chain-runtime-sha256", chain_sha,
-              ], cwd=root, env={"HOME": str(home), "TMPDIR": str(home), "PATH": os.defpath, "LC_ALL": "C"}))
+              ], cwd=root, env=env))
           expected_proof = {
               "scope": "bundle-local-server-lifecycle-only", "platform": "linux",
               "local_server_sha256": local_sha, "chain_runtime_sha256": chain_sha,
@@ -541,6 +605,15 @@ jobs:
               raise SystemExit("installer metadata changed during lifecycle probe")
           (assets / "linux-x64-local-server-probe.json").write_text(
               json.dumps(receipt, sort_keys=True) + "\n", encoding="utf-8"
+          )
+          (assets / "linux-x64-launcher-alias-probe.json").write_text(
+              json.dumps({
+                  "schema": 1, "source": source, "workflow_sha": workflow_sha,
+                  "run_id": run_id, "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                  "package_sha256": payload,
+                  "native_build_manifest_sha256": digests["native_build_manifest_sha256"],
+                  "probe": launcher_probe,
+              }, sort_keys=True) + "\n", encoding="utf-8"
           )
           PY
       - name: Stage Windows governed deployment closure
@@ -608,7 +681,7 @@ jobs:
               "oasis7-${{ matrix.platform }}-ops-tools.tar.gz"
             )
             if [[ "${PROBE_LINUX_DEB:-false}" == true ]]; then
-              files+=("linux-x64-local-server-probe.json")
+              files+=("linux-x64-local-server-probe.json" "linux-x64-launcher-alias-probe.json")
             fi
             for file in "${files[@]}"; do
               [[ -f "${file}" ]] || { echo "error: missing package artifact ${file}" >&2; exit 1; }
@@ -653,7 +726,7 @@ jobs:
             "oasis7-$platform-ops-tools.tar.gz"
           )
           if [[ "${PROBE_LINUX_DEB:-false}" == true ]]; then
-            required+=("linux-x64-local-server-probe.json")
+            required+=("linux-x64-local-server-probe.json" "linux-x64-launcher-alias-probe.json")
           fi
           for item in "${required[@]}"; do
             [[ -f "$payload/$item" && -s "$payload/$item" && ! -L "$payload/$item" ]] || {
@@ -689,7 +762,7 @@ jobs:
             files=("$asset" "$platform-BUILDINFO" "$platform-SOURCEPLAN.json"
                    "$platform-bundle-manifest.json" "$platform-entrypoint-validation.log" "$archive")
             if [[ "${PROBE_LINUX_DEB:-false}" == true ]]; then
-              files+=("linux-x64-local-server-probe.json")
+              files+=("linux-x64-local-server-probe.json" "linux-x64-launcher-alias-probe.json")
             fi
             if [[ "$platform" == windows-x64 ]]; then
               symlinks="$(find . -type l -print -quit)"
@@ -719,6 +792,7 @@ jobs:
             output/testnet-packages/assets/${{ matrix.platform }}-bundle-manifest.json
             output/testnet-packages/assets/${{ matrix.platform }}-entrypoint-validation.log
             output/testnet-packages/assets/linux-x64-local-server-probe.json
+            output/testnet-packages/assets/linux-x64-launcher-alias-probe.json
             output/testnet-packages/assets/oasis7-${{ matrix.platform }}-ops-tools.tar.gz
             output/testnet-packages/assets/${{ matrix.platform }}-ops-tools-SHA256SUMS
             output/testnet-packages/assets/windows-governed-closure/**

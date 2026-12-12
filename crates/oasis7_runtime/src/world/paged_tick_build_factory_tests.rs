@@ -568,6 +568,14 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                     assert_eq!(events[actual.index].id, id);
                     assert_eq!(events, hot.journal.events.as_slice());
                 }
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let stock = StagedIndustryStock {
+                    stage,
+                    rows: stage
+                        .indexed_state_root_fields(frame.control)
+                        .unwrap()
+                        .agent_resources,
+                };
                 frame
                     .contribute(|ctx| {
                         assert_eq!(
@@ -579,7 +587,9 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                             hot.ledger_material_balance(&actor_ledger(), "ore")
                         );
                         assert_eq!(
-                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            frame
+                                .agents
+                                .industry_electricity(Some(stock), BUILDER, ctx)?,
                             hot.state.agents[BUILDER]
                                 .state
                                 .resources
@@ -1100,3 +1110,6 @@ fn factory_completion_late_cancel_does_not_change_candidate_rows() {
 
 #[path = "paged_tick_factory_build_root_tests.rs"]
 mod factory_roots;
+
+#[path = "paged_tick_industry_stock_tests.rs"]
+mod industry_stock;

@@ -38,3 +38,10 @@ oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
 
 [lints]
 workspace = true
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["wire-proto"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

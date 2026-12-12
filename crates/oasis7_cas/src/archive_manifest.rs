@@ -5,6 +5,14 @@ use crate::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::{collections::BTreeSet, fs, io, mem::size_of};
+// dark: #8601
+#[path = "archive_manifest_append.rs"]
+mod append;
+pub use append::{ArchiveManifestPrefixSelection, RetainedArchivePrefix};
+// dark: #8601
+#[path = "archive_manifest_publication.rs"]
+mod publication;
+pub use publication::{RawArchivePublishBudget, RawArchivePublishError};
 
 pub const MAX_RAW_WAL_BYTES: u32 = 64 * 1024 * 1024;
 pub const MAX_COLD_BUNDLE_BYTES: u32 = 65 * 1024 * 1024;
@@ -315,10 +323,18 @@ impl ArchiveManifestV1 {
     }
 
     pub fn validate_continuity(&self) -> Result<(), WorldError> {
+        self.validate_continuity_with_work(&mut |_, _| Ok(()))
+    }
+
+    fn validate_continuity_with_work(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> io::Result<()>,
+    ) -> Result<(), WorldError> {
         u32::try_from(self.segments.len()).map_err(|_| invalid())?;
         let mut previous_tick = 0u64;
         let mut previous_root = self.genesis_root;
         for (ordinal, segment) in self.segments.iter().enumerate() {
+            work(8, ENTRY_BYTES as u64)?;
             segment.bundle.validate()?;
             if previous_tick.checked_add(1) != Some(segment.first_tick)
                 || segment.last_tick < segment.first_tick
@@ -355,10 +371,22 @@ impl ArchiveManifestV1 {
 
     /// Fixed-width O7AM v1; no platform-dependent padding or trailing data.
     pub fn encode(&self) -> Result<Vec<u8>, WorldError> {
+        self.encode_with_work(false, &mut |_, _| Ok(()))
+    }
+
+    fn encode_with_work(
+        &self,
+        require_exact_capacity: bool,
+        work: &mut dyn FnMut(u64, u64) -> io::Result<()>,
+    ) -> Result<Vec<u8>, WorldError> {
         let count = u32::try_from(self.segments.len()).map_err(|_| invalid())?;
         let length = wire_len(self.segments.len())?;
+        work(8, HEADER_BYTES as u64)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(length).map_err(|_| invalid())?;
+        if require_exact_capacity && bytes.capacity() != length {
+            return Err(invalid());
+        }
         bytes.extend_from_slice(b"O7AM");
         bytes.extend_from_slice(&1u32.to_le_bytes());
         bytes.extend_from_slice(&count.to_le_bytes());
@@ -367,6 +395,7 @@ impl ArchiveManifestV1 {
         bytes.push(u8::from(self.previous_manifest_cid.is_some()));
         bytes.extend_from_slice(&self.previous_manifest_cid.unwrap_or([0; 32]));
         for segment in &self.segments {
+            work(11, ENTRY_BYTES as u64)?;
             bytes.extend_from_slice(&segment.first_tick.to_le_bytes());
             bytes.extend_from_slice(&segment.last_tick.to_le_bytes());
             bytes.extend_from_slice(&segment.start_root);
@@ -511,6 +540,145 @@ mod tests {
         }
         let empty = ArchiveManifestV1::new([9; 32], [0; 32], None, Vec::new()).unwrap();
         assert!(empty.locate_tick_range(1, 1).is_err());
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn bounded_raw_archive_publish_requires_exact_paid_retry_and_preserves_refusals() {
+        use crate::BlobStore;
+
+        const PIN_READ: u64 = 196;
+        let root = crate::tests::temp_dir("bounded-raw-archive");
+        fs::create_dir(&root).unwrap();
+        let store = LocalCasStore::new(&root);
+        let count = 40;
+        let segments: Vec<_> = (1..=count)
+            .map(|tick| segment(tick as u64, tick as u64, (tick - 1) as u8, tick as u8))
+            .collect();
+        let archive = ArchiveManifestV1::new([9; 32], [0; 32], None, segments.clone()).unwrap();
+        let other = ArchiveManifestV1::new([9; 32], [0; 32], Some([7; 32]), segments).unwrap();
+        let expected = archive.encode().unwrap();
+        let cid = *blake3::hash(&expected).as_bytes();
+        let other_cid = blake3::hash(&other.encode().unwrap()).to_hex();
+        let hash = blake3::Hash::from_bytes(cid).to_hex();
+        let blob = store.blob_path(hash.as_str()).unwrap();
+        let pin = store.pin_scope_shard_path("wal", hash.as_str()).unwrap();
+        let memory_size = PIN_AND_PATH_SCRATCH_BYTES + expected.len();
+        let full = MemoryBudget::new(memory_size, 0).unwrap();
+        let short = MemoryBudget::new(memory_size - 1, 0).unwrap();
+        let raw_bytes = expected.len() as u64 + 1;
+        let publish = |manifest: &ArchiveManifestV1,
+                       memory: &MemoryBudget,
+                       physical: &mut u64,
+                       work: &mut dyn FnMut(u64, u64) -> io::Result<()>| {
+            store.persist_raw_archive_manifest_bounded(
+                "wal",
+                manifest,
+                count,
+                RawArchivePublishBudget {
+                    memory,
+                    physical_read_bytes: physical,
+                    charge_work: work,
+                },
+            )
+        };
+        let mut no_read = 0;
+        assert!(matches!(
+            publish(&archive, &short, &mut no_read, &mut |_, _| Ok(())),
+            Err(RawArchivePublishError::Refused(_))
+        ));
+        assert!(!blob.exists() && !pin.exists());
+        assert_eq!(short.used(), 0);
+        let held = store.acquire_retention_guard().unwrap();
+        assert!(matches!(
+            publish(&archive, &full, &mut no_read, &mut |_, _| Ok(())),
+            Err(RawArchivePublishError::RetentionBusy)
+        ));
+        assert!(!blob.exists() && !pin.exists());
+        drop(held);
+
+        let mut fresh_checkpoints = 0;
+        assert_eq!(
+            publish(&archive, &full, &mut no_read, &mut |_, _| {
+                fresh_checkpoints += 1;
+                Ok(())
+            })
+            .unwrap(),
+            cid,
+        );
+        assert_eq!(no_read, 0);
+        assert_eq!(fs::read(&blob).unwrap(), expected);
+        let original_pin = fs::read(&pin).unwrap();
+        let mut points = 0;
+        assert!(matches!(
+            publish(&other, &full, &mut no_read, &mut |_, _| {
+                points += 1;
+                if points == fresh_checkpoints {
+                    Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "cancel before durable O7AM publication",
+                    ))
+                } else {
+                    Ok(())
+                }
+            }),
+            Err(RawArchivePublishError::Refused(_))
+        ));
+        assert_eq!(points, fresh_checkpoints);
+        assert!(!store.blob_path(other_cid.as_str()).unwrap().exists());
+        assert!(
+            !store
+                .pin_scope_shard_path("wal", other_cid.as_str())
+                .unwrap()
+                .exists()
+        );
+
+        for (mut allowance, left) in [
+            (PIN_READ - 1, PIN_READ - 1),
+            (PIN_READ + raw_bytes - 1, raw_bytes - 1),
+        ] {
+            assert!(matches!(
+                publish(&archive, &full, &mut allowance, &mut |_, _| Ok(())),
+                Err(RawArchivePublishError::Refused(_))
+            ));
+            assert_eq!(allowance, left);
+            assert_eq!(fs::read(&pin).unwrap(), original_pin);
+            assert_eq!(fs::read(&blob).unwrap(), expected);
+        }
+        let reopened = LocalCasStore::new(&root);
+        let mut exact = PIN_READ + raw_bytes;
+        assert_eq!(
+            reopened
+                .persist_raw_archive_manifest_bounded(
+                    "wal",
+                    &archive,
+                    count,
+                    RawArchivePublishBudget {
+                        memory: &full,
+                        physical_read_bytes: &mut exact,
+                        charge_work: &mut |_, _| Ok(()),
+                    },
+                )
+                .unwrap(),
+            cid
+        );
+        assert_eq!(exact, 0);
+        assert_eq!(full.used(), 0);
+        let garbage = reopened.put_bytes(b"unretained test payload").unwrap();
+        assert!(reopened.prune_unpinned(0).unwrap() > 0);
+        assert!(!reopened.has(&garbage).unwrap());
+        let reader_memory = MemoryBudget::new(
+            memory_size + count * size_of::<ArchiveSegmentV1>() + size_of::<ArchiveManifestV1>(),
+            0,
+        )
+        .unwrap();
+        let loaded = reopened
+            .read_retained_archive_manifest("wal", [9; 32], cid, count, &reader_memory)
+            .unwrap();
+        assert_eq!(*loaded, archive);
+        drop(loaded);
+        assert_eq!(reader_memory.used(), 0);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(any(unix, windows))]
@@ -685,6 +853,23 @@ mod tests {
         let small = MemoryBudget::new(ordinary, 0).unwrap();
         let full =
             MemoryBudget::new(ordinary + crate::verified_retention::PREPARATION_BYTES, 0).unwrap();
+        let mut wrapped_read = compressed.len() as u64 + 1;
+        assert!(matches!(
+            store.persist_raw_archive_manifest_bounded(
+                "wal",
+                &archive,
+                count,
+                RawArchivePublishBudget {
+                    memory: &small,
+                    physical_read_bytes: &mut wrapped_read,
+                    charge_work: &mut |_, _| Ok(()),
+                },
+            ),
+            Err(RawArchivePublishError::CompatibilityRequired)
+        ));
+        assert_eq!(wrapped_read, 0);
+        assert_eq!(fs::read(&path).unwrap(), compressed);
+        assert_eq!(small.used(), 0);
         assert!(
             store
                 .persist_archive_manifest("wal", &archive, count, &small)

@@ -152,7 +152,7 @@ fn graph(
     l: CborDataLayoutV1,
     root: usize,
 ) -> Result<usize, BoundedCborDataErrorV1> {
-    let content = std::mem::size_of::<serde::__private229::de::Content<'static>>();
+    let content = std::mem::size_of::<serde::__private230::de::Content<'static>>();
     let seq = l
         .sequence_element
         .max(content)

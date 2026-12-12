@@ -39,7 +39,7 @@ export async function executeBrowserIntent(config, master, session, lifecycle) {
     const [request, response] = await control("resume");
     if (outbox) await storage("reconcile", epoch, request, response);
     else outbox = await bounded(() => createBrowserOrthogonalOutbox(partition, epoch, request, response), p => p.close());
-    for (const old of new Set((await storage("pending")).map(p => String(p.epoch())))) if (old !== epoch) await resume(old);
+    for (const old of await storage("pendingEpochs")) if (old !== epoch) await resume(old);
     const [authorityRequest, authorityResponse] = await control("authority");
     await storage("rememberCertificate", authorityRequest, authorityResponse, certificate);
     if (config.action !== undefined) {
@@ -51,7 +51,7 @@ export async function executeBrowserIntent(config, master, session, lifecycle) {
       // This awaited publication, not a plain pending DTO, is the only route to sending.
       await storage("enqueue", authorityRequest, authorityResponse, certificate, original);
     }
-    const pending = await storage("pending");
+    const pending = await storage("pendingForEpoch", epoch);
     pending.sort((a, b) => BigInt(a.sequence()) < BigInt(b.sequence()) ? -1 : BigInt(a.sequence()) > BigInt(b.sequence()) ? 1 : 0);
     let acknowledgments = 0;
     for (const packet of pending) {

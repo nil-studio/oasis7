@@ -20,7 +20,84 @@ fn verify_zero_revision_shape(function: &syn::ItemFn) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct ConcreteSerdeReport {
+    instances: Vec<String>,
+    serde_sites: Vec<String>,
+    failures: Vec<String>,
+}
+
+impl ConcreteSerdeReport {
+    fn render(&self) -> String {
+        let mut lines = vec![
+            "# Legacy SubmitIntentRequest concrete Serde inventory".to_owned(),
+            "# Diagnostic only: parsed attributes do not qualify callbacks or a decoder."
+                .to_owned(),
+        ];
+        for (label, entries) in [
+            ("instance", &self.instances),
+            ("serde-site", &self.serde_sites),
+            ("unresolved", &self.failures),
+        ] {
+            lines.extend(entries.iter().map(|entry| format!("{label}\t{entry}")));
+        }
+        lines.join("\n") + "\n"
+    }
+}
+
+impl Graph {
+    // Qualify only the concrete signed branches emitted by the owner-local
+    // seed profile. Alias/default resolution comes from the same Graph.
+    pub(crate) fn verify_legacy_signed_leaf_instances(&self) -> Result<(), String> {
+        let session = self.concrete_session();
+        let payload = session.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(WorldServicePayloadV1),
+        )?;
+        let ConcreteFields::Enum(variants) = session.fields(&payload)? else {
+            return Err("legacy payload is not an enum".into());
+        };
+        for (variant, ty) in [
+            (
+                "Delegation",
+                syn::parse_quote!(SignedReadRequest<AgentSignerDelegationChangeV1>),
+            ),
+            (
+                "FeedbackAck",
+                syn::parse_quote!(SignedReadRequest<FeedbackAckIntentV1>),
+            ),
+        ] {
+            let expected = session.resolve("oasis7_client_api::world_service_wire", &ty)?;
+            let actual = variants
+                .iter()
+                .find(|item| item.name == variant)
+                .ok_or_else(|| format!("missing legacy signed branch {variant}"))?;
+            if !matches!(actual.fields.as_slice(), [field] if field.name.is_none() && field.ty == expected)
+            {
+                return Err(format!("legacy signed branch changed: {variant}"));
+            }
+        }
+        Ok(())
+    }
+
+    // A fixed diagnostic root, not a new admission or generation mode.
+    pub(crate) fn inspect_legacy_concrete_serde(root: &Path) -> Result<(), String> {
+        let graph = Self::load(root)?;
+        let session = graph.concrete_session();
+        let ty = session.legacy_submit_root()?;
+        print!("{}", session.audit_serde(&ty)?.render());
+        Ok(())
+    }
+}
+
 impl ConcreteSession {
+    fn legacy_submit_root(&self) -> Result<ConcreteType, String> {
+        self.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(SubmitIntentRequest<WorldServicePayloadV1>),
+        )
+    }
+
     fn verify_zero_revision(&self, owner: &Identity) -> Result<(), String> {
         let scope = module_key(&owner.package, &owner.module);
         let module = self
@@ -63,9 +140,11 @@ impl ConcreteSession {
         self.graph.verify_function(&owner.file, "is_zero_revision")
     }
 
-    pub(super) fn audit_serde(&self, root: &ConcreteType) -> Result<Vec<String>, String> {
+    fn audit_serde(&self, root: &ConcreteType) -> Result<ConcreteSerdeReport, String> {
         let closure = self.closure(root)?;
+        let instances = closure.keys().map(|ty| format!("{ty:?}")).collect();
         let mut audited = BTreeSet::new();
+        let mut serde_sites = Vec::new();
         let mut failures = Vec::new();
         for ty in closure.keys() {
             let ConcreteType::Definition(id, _) = ty else {
@@ -90,6 +169,14 @@ impl ConcreteSession {
                 })
                 .ok_or("missing audited declaration")?;
             let mut check = |site: Site<'_>, path: &str, attributes: &[syn::Attribute]| {
+                // Inventory the actual source even if the existing parser
+                // refuses it. Accepted syntax is not an emitter contract.
+                for attr in attributes
+                    .iter()
+                    .filter(|attr| attr.path().is_ident("serde"))
+                {
+                    serde_sites.push(format!("{id:?}{path}: {}", attr.to_token_stream()));
+                }
                 let owner_field = is_scheduler_revision_field(id, path);
                 let result = site_attrs_with_predicate(attributes, site, |predicate| {
                     owner_field && predicate == "is_zero_revision"
@@ -144,8 +231,13 @@ impl ConcreteSession {
                 failures.push(format!("{id:?}: {error}"));
             }
         }
+        serde_sites.sort();
         failures.sort();
-        Ok(failures)
+        Ok(ConcreteSerdeReport {
+            instances,
+            serde_sites,
+            failures,
+        })
     }
 }
 
@@ -162,13 +254,22 @@ mod tests {
             .unwrap();
         let graph = Graph::load(root).unwrap();
         let session = graph.concrete_session();
-        let ty = session
-            .resolve(
-                "oasis7_client_api::legacy_world_service",
-                &syn::parse_quote!(SubmitIntentRequest<WorldServicePayloadV1>),
-            )
-            .unwrap();
-        let failures = session.audit_serde(&ty).unwrap();
+        let ty = session.legacy_submit_root().unwrap();
+        let report = session.audit_serde(&ty).unwrap();
+        let failures = &report.failures;
+        assert!(report.instances.iter().any(|instance| {
+            instance.contains("SubmitIntentRequest") && instance.contains("WorldServicePayloadV1")
+        }));
+        assert!(report.serde_sites.iter().any(|site| {
+            site.contains("SchedulerIntentV1")
+                && site.contains("task_prefix_binding_revision")
+                && site.contains("is_zero_revision")
+        }));
+        let rendered = report.render();
+        assert!(rendered.contains("Diagnostic only"));
+        assert!(rendered.contains("serde-site\t"));
+        assert_eq!(report, session.audit_serde(&ty).unwrap());
+        assert_eq!(rendered, session.audit_serde(&ty).unwrap().render());
         assert!(
             !failures.iter().any(|error| {
                 error.contains("SchedulerIntentV1")

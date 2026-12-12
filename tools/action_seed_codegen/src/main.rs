@@ -13,6 +13,7 @@ mod emitter;
 mod fixtures;
 mod industrial_profile;
 mod key_backend;
+mod legacy_correlation_seed;
 mod model_fields;
 mod owned_graph;
 mod prepare_profile;
@@ -425,8 +426,9 @@ impl Model {
         if st.generics.params.is_empty() && st.generics.where_clause.is_none() {
             return Ok(false);
         }
-        if name != "SignedReadRequest"
+        if !["SignedReadRequest", "SubmitIntentRequest"].contains(&name)
             || file != Path::new("crates/oasis7_client_api/src/world_service.rs")
+            || st.generics.where_clause.is_some()
             || st.generics.to_token_stream().to_string() != "< T >"
         {
             return Err(format!("unreviewed generic declaration {name}"));
@@ -522,6 +524,7 @@ fn run() -> Result<(), String> {
                 "--inspect-graph",
                 "--inspect-wire-contracts",
                 "--inspect-wire-graph",
+                "--inspect-legacy-concrete-serde",
                 "--inspect-registration-contracts",
                 "--owned-graph",
                 "--industrial-profile",
@@ -536,6 +539,15 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if args.iter().any(|a| a == "--inspect-legacy-concrete-serde") {
+        if args
+            .iter()
+            .any(|a| a.starts_with("--") && a != "--inspect-legacy-concrete-serde")
+        {
+            return Err("legacy concrete inspection cannot combine generator modes".into());
+        }
+        return bindings::Graph::inspect_legacy_concrete_serde(&root);
+    }
     // dark: #8599. The storage generators are opt-in until their outputs land.
     if let Some(mode) = args
         .iter()
@@ -575,6 +587,7 @@ fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
         prepare_profile::produce(root, check)?;
         action_json_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
+        legacy_correlation_seed::produce(root, check)?;
     }
     Ok(())
 }
