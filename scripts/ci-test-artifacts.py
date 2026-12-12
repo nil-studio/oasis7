@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 import errno
 import gzip
 import hashlib
@@ -382,7 +383,7 @@ def preview_provider_required(manifest):
     if isinstance(plan, dict) and 'ordinary_execution_contract' in plan:
         expanded = 'provider_preview_wasm' in resolve_ordinary_execution_contract(plan)['required_host_docker_wasm_fixtures']
     else:
-        expanded = ((plan.get('test_policy_changed', False) and not _unconditional_test_policy_fast_plan(plan))
+        expanded = ((plan.get('test_policy_changed', False) and not _required_tier_only_policy_plan(plan))
                     or plan.get('scope') in ('full', 'explicit-full')
                     or plan.get('execution_profile') in ('periodic-full', 'candidate-full'))
     selection = manifest.get('selection')
@@ -425,6 +426,63 @@ COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'native-0', 'native
 COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS = 60000
 ORDINARY_FULL_TIER_COST_VARIANT = 'required-full'
 _TEST_POLICY_ONLY_EXCEPTION = 'test execution policy changed; full features and independent retirement review required'
+_REQUIRED_TIER_POLICY_EXCEPTION = (
+    'test execution policy changed; required tier locked and architecture profile compile retained'
+)
+_ALLOWED_UNCONDITIONAL_POLICY_EXCEPTIONS = frozenset((
+    _TEST_POLICY_ONLY_EXCEPTION,
+    _REQUIRED_TIER_POLICY_EXCEPTION,
+))
+
+
+def _valid_relative_rs_paths(paths):
+    return (
+        isinstance(paths, list)
+        and bool(paths)
+        and len(paths) == len(set(paths))
+        and all(
+            isinstance(p, str)
+            and p.endswith('.rs')
+            and p != 'build.rs'
+            and not p.endswith('/build.rs')
+            and not p.startswith('/')
+            and '\\' not in p
+            and not any(part in ('', '.', '..') for part in p.split('/'))
+            for p in paths
+        )
+    )
+
+
+def validate_ordinary_required_tier_lock_capability(plan):
+    if not isinstance(plan, dict):
+        return False
+    if 'ordinary_required_tier_lock_version' not in plan:
+        if 'test_tier_downgrade_paths' in plan:
+            raise ValueError('invalid ordinary required tier lock capability')
+        return False
+    if (type(plan['ordinary_required_tier_lock_version']) is not int
+            or plan['ordinary_required_tier_lock_version'] != 1
+            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or plan.get('scope') not in ('targeted', 'full')):
+        raise ValueError('invalid ordinary required tier lock capability')
+    if 'test_tier_downgrade_paths' in plan:
+        downgrades = plan.get('test_tier_downgrade_paths')
+        policy_paths = plan.get('test_policy_paths')
+        if (plan.get('test_policy_changed') is not True
+                or not _valid_relative_rs_paths(downgrades)
+                or downgrades != sorted(downgrades)
+                or not isinstance(policy_paths, list)
+                or not set(downgrades) <= set(policy_paths)):
+            raise ValueError('invalid ordinary required tier lock capability')
+    return True
+
+
+def _locked_required_tier_plan(plan):
+    try:
+        return validate_ordinary_required_tier_lock_capability(plan)
+    except ValueError:
+        return False
 
 
 def validate_unconditional_test_policy_capability(plan):
@@ -432,6 +490,7 @@ def validate_unconditional_test_policy_capability(plan):
         return False
     policy_paths = plan.get('test_policy_paths')
     groups = plan.get('groups')
+    exceptions = plan.get('fast_plan_exceptions')
     if (type(plan['ordinary_unconditional_test_policy_version']) is not int
             or plan['ordinary_unconditional_test_policy_version'] != 1
             or _load_scope_config().get('ordinary_unconditional_test_policy_version') != 1
@@ -439,17 +498,14 @@ def validate_unconditional_test_policy_capability(plan):
             or plan.get('scope') != 'targeted'
             or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
             or plan.get('test_policy_changed') is not True
-            or plan.get('fast_plan_exceptions') != [_TEST_POLICY_ONLY_EXCEPTION]
+            or 'test_tier_downgrade_paths' in plan
+            or not isinstance(exceptions, list) or len(exceptions) != 1
+            or exceptions[0] not in _ALLOWED_UNCONDITIONAL_POLICY_EXCEPTIONS
             or not isinstance(groups, (list, tuple)) or 'oasis7_required' not in groups
             or plan.get('ordinary_execution') == 'inline'
             or bool({'fast_execution_version', 'ordinary_partition_version',
                      'ordinary_fast_targets', 'ordinary_full_fast_targets'}.intersection(plan))
-            or not isinstance(policy_paths, list) or not policy_paths
-            or any(not isinstance(p, str) or not p.endswith('.rs')
-                   or p == 'build.rs' or p.endswith('/build.rs')
-                   or p.startswith('/') or '\\' in p
-                   or any(part in ('', '.', '..') for part in p.split('/'))
-                   for p in policy_paths)):
+            or not _valid_relative_rs_paths(policy_paths)):
         raise ValueError('invalid ordinary unconditional test policy capability')
     return True
 
@@ -461,6 +517,10 @@ def _unconditional_test_policy_fast_plan(plan):
         return False
 
 
+def _required_tier_only_policy_plan(plan):
+    return _locked_required_tier_plan(plan) or _unconditional_test_policy_fast_plan(plan)
+
+
 def _is_full_tier_ordinary_binary(binary, effective_plan=None):
     features = binary.get('features') if isinstance(binary, dict) else None
     if isinstance(features, (list, tuple, set, frozenset)):
@@ -468,7 +528,7 @@ def _is_full_tier_ordinary_binary(binary, effective_plan=None):
     return bool(
         isinstance(effective_plan, dict)
         and effective_plan.get('test_policy_changed')
-        and not _unconditional_test_policy_fast_plan(effective_plan)
+        and not _required_tier_only_policy_plan(effective_plan)
     )
 
 
@@ -494,7 +554,7 @@ def ordinary_harness_timeout_seconds(plan, ordinary_partition, binary=None):
     contract = plan.get('ordinary_execution_contract')
     if (isinstance(ordinary_partition, str)
             and ordinary_partition in ('native-0', 'native-1', 'native-2', 'native-3')
-            and (plan.get('test_policy_changed') is False or _unconditional_test_policy_fast_plan(plan))
+            and (plan.get('test_policy_changed') is False or _required_tier_only_policy_plan(plan))
             and isinstance(contract, dict)
             and contract.get('deferred_host_docker_wasm_fixtures') == []
             and 'native-1' not in (contract.get('host_docker_partitions') or ())
@@ -509,7 +569,7 @@ def targeted_ordinary_artifact_partitions(plan):
     if (isinstance(plan, dict)
             and plan.get('ordinary_dynamic_partition_version') == 1
             and plan.get('scope') == 'targeted'
-            and (plan.get('test_policy_changed') is False or _unconditional_test_policy_fast_plan(plan))
+            and (plan.get('test_policy_changed') is False or _required_tier_only_policy_plan(plan))
             and isinstance(plan.get('ordinary_harness_costs'), dict)
             and isinstance(plan.get('oasis7_required_packages'), list)):
         selected = set(plan['oasis7_required_packages'])
@@ -540,6 +600,7 @@ def fast_plan(plan):
                 type(plan[capability]) is not int or plan[capability] != 1
                 or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1):
             raise ValueError('invalid ordinary execution capability: ' + capability)
+    validate_ordinary_required_tier_lock_capability(plan)
     validate_unconditional_test_policy_capability(plan)
     formal_full_only = isinstance(plan, dict) and 'formal_full_profiles_only_version' in plan
     if formal_full_only and (type(plan['formal_full_profiles_only_version']) is not int
@@ -827,7 +888,7 @@ def _ordinary_packages_support_universal_v2(plan):
 
 def _ordinary_runtime_full_requires_host_docker(plan):
     if (plan.get('test_policy_changed') is True
-            and not _unconditional_test_policy_fast_plan(plan)
+            and not _required_tier_only_policy_plan(plan)
             and isinstance(plan.get('oasis7_required_packages'), list)
             and bool(_BUILTIN_TEST_FIXTURE_OWNERS.intersection(plan['oasis7_required_packages']))):
         return True
@@ -919,7 +980,7 @@ def validate_ordinary_partitions(plan):
                               else TARGETED_ORDINARY_ARTIFACT_PARTITIONS)]
             if (version == 2 and plan.get('ordinary_dynamic_partition_version') == 1
                     and plan.get('scope') == 'targeted'
-                    and (plan.get('test_policy_changed') is False or _unconditional_test_policy_fast_plan(plan))):
+                    and (plan.get('test_policy_changed') is False or _required_tier_only_policy_plan(plan))):
                 allowed.append(layout(COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
             expected = contract['artifact_partitions']
             if expected not in allowed:
@@ -1198,7 +1259,7 @@ def _policy_expanded_packages(plan, pkg_dirs=None):
     selected = fast_plan(plan)
     if (selected is None
             or not selected.get('test_policy_changed', False)
-            or _unconditional_test_policy_fast_plan(selected)):
+            or _required_tier_only_policy_plan(selected)):
         return frozenset()
     policy_paths = selected.get('test_policy_paths')
     if not isinstance(policy_paths, list) or not policy_paths:
@@ -1664,7 +1725,7 @@ def reuse_ordinary_viewer_snapshot(plan):
     return (plan is not None
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('scope') in ('targeted', 'full')
-            and (not plan.get('test_policy_changed', False) or _unconditional_test_policy_fast_plan(plan))
+            and (not plan.get('test_policy_changed', False) or _required_tier_only_policy_plan(plan))
             and ordinary_fast_targets(plan) is None)
 
 def load_ordinary_viewer_snapshot_minimum_cases():
@@ -1993,11 +2054,32 @@ def validate_runtime_worker(manifest):
         raise ValueError('invalid Runtime test worker executable')
 
 
+def validate_ordinary_required_tier_features(manifest, plan=None):
+    if manifest.get('scope') != 'ordinary':
+        return
+    effective_plan = fast_plan(plan if plan is not None else manifest.get('execution_plan'))
+    if not _locked_required_tier_plan(effective_plan):
+        return
+    for logical, binary in manifest.get('binaries', {}).items():
+        if not isinstance(binary, dict):
+            raise ValueError(f'invalid ordinary artifact binary entry: {logical}')
+        variant = binary.get('variant')
+        if isinstance(variant, str) and variant.startswith('required-risk-'):
+            continue
+        for field in ('features', 'requested_features'):
+            values = binary.get(field)
+            if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
+                raise ValueError(f'ordinary required-tier artifact missing {field}: {logical}')
+            if any(item == 'test_tier_full' or item.endswith('/test_tier_full') for item in values):
+                raise ValueError(f'ordinary required-tier artifact leaked test_tier_full in {field}: {logical}')
+
+
 def validate_ordinary_selection(manifest):
     validate_runtime_worker(manifest)
     plan = fast_plan(manifest.get('execution_plan'))
     validate_production_binary(manifest)
     validate_default_production_binary(manifest)
+    validate_ordinary_required_tier_features(manifest, plan)
     partition = manifest.get('ordinary_partition')
     if partition is not None and manifest.get('scope') != 'ordinary':
         raise ValueError('ordinary partition requires an ordinary bundle')
@@ -2412,7 +2494,7 @@ def policy_isolation_contract(plan):
             or plan.get('ordinary_artifact_delivery_version') != 2
             or plan.get('ordinary_execution') == 'inline'
             or 'ordinary_fast_targets' in plan or 'ordinary_full_fast_targets' in plan
-            or _unconditional_test_policy_fast_plan(plan)):
+            or _required_tier_only_policy_plan(plan)):
         raise ValueError('invalid ordinary policy isolation contract')
     roots = plan.get('oasis7_required_packages')
     owners = raw['owners']
@@ -2582,6 +2664,244 @@ def build_environment(scope):
             env[f'CARGO_PROFILE_{profile}_DEBUG_ASSERTIONS'] = 'true'
             env[f'CARGO_PROFILE_{profile}_OVERFLOW_CHECKS'] = 'true'
     return env
+
+
+def is_featureless_ordinary_libtest(args, features, variant, packages):
+    return (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '') is not None
+            and len(args) == 6 and args[0] == 'test'
+            and args[1] in ('-p', '--package') and args[2] in packages
+            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run'))
+
+
+def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
+    job = env.get('GITHUB_JOB')
+    standard_candidate = (
+        job == 'oasis7-test-build-candidate'
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') == 'true'
+        and env.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1'
+    )
+    standard_trusted = (
+        job == 'oasis7-test-build-trusted'
+        and env.get('GITHUB_REF') == 'refs/heads/main'
+        and env.get('ImageOS') == 'ubuntu24'
+        and env.get('ORDINARY_ARTIFACT_CHECKOUT') == str(ORDINARY_HOST_CHECKOUT)
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'false'
+    )
+    if scope != 'ordinary' or not env.get('ORDINARY_BUILD_IMAGE') or not (standard_candidate or standard_trusted):
+        return False
+    if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
+        return False
+    if not args or not ('--tests' in args or '--all-targets' in args
+                        or (args[0] == 'test' and '--lib' in args)):
+        return False
+    limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    # Targeted fast plans also emit the standalone Runtime harness without
+    # features. Match the exact generated invocation, not Full's ordinary
+    # variants or an arbitrary featureless Cargo command.
+    if is_featureless_ordinary_libtest(args, features, variant, limited):
+        return True
+    return any(
+        flag in ('-p', '--package') and package in limited
+        and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
+        for flag, package in zip(args, args[1:])
+    )
+
+
+_STANDARD_CONTAINER_EVENT_PATH = Path('/github/workflow/event.json')
+_RUNTIME_OBSERVER_POLICY_FILE = 'scripts/ci-test-artifacts.py'
+_RUNTIME_OBSERVER_SCOPE_FILE = 'scripts/ci-required-scope.json'
+
+
+def ordinary_runtime_observation_policy(scope, args, features, env, plan, variant):
+    """Opt in on the exact already-selected standard PR candidate. This is diagnostic only."""
+    limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    if (sys.platform != 'linux' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
+            or env.get('GITHUB_EVENT_NAME') != 'pull_request'
+            or not isinstance(plan, dict) or plan.get('execution_profile') != 'pr-fast'
+            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
+            or not isinstance(limited, list) or len(limited) != 1
+            or not is_featureless_ordinary_libtest(args, features, variant, limited)
+            or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)):
+        return None
+    policy = env.get('UNIT_PROFILE_POLICY_SHA', '')
+    source = env.get('SOURCE_SHA', '')
+    repo = env.get('GITHUB_REPOSITORY', '')
+    if (not repo or plan.get('policy_sha') != policy or plan.get('source_sha') != source
+            or any(not isinstance(sha, str) or re.fullmatch(r'[0-9a-f]{40}', sha) is None
+                   for sha in (policy, source, plan.get('tested_sha')))
+            or env.get('GITHUB_EVENT_PATH') != str(_STANDARD_CONTAINER_EVENT_PATH)):
+        return None
+    try:
+        # Only the fixed job-container mount, never a candidate-chosen path.
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(_STANDARD_CONTAINER_EVENT_PATH, flags), 'rb') as event:
+            info = os.fstat(event.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 1024 * 1024:
+                return None
+            raw = event.read(1024 * 1024 + 1)
+        if len(raw) != info.st_size:
+            return None
+        change = json.loads(raw)['pull_request']
+        base, head = change['base'], change['head']
+        if (base['ref'] != 'main' or base['sha'] != policy or head['sha'] != source
+                or base['repo']['full_name'] != repo or head['repo']['full_name'] != repo):
+            return None
+        if Path(__file__).resolve() != ROOT.resolve() / _RUNTIME_OBSERVER_POLICY_FILE:
+            return None
+        # A pre-observer policy or candidate edit to the executor/selection
+        # config may build normally, but must not opt into this observer.
+        subprocess.run(['git', '--no-replace-objects', 'diff', '--quiet',
+                        '--no-ext-diff', '--no-textconv', policy, '--',
+                        _RUNTIME_OBSERVER_POLICY_FILE, _RUNTIME_OBSERVER_SCOPE_FILE],
+                       cwd=ROOT, timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except (OSError, ValueError, KeyError, RuntimeError, TypeError, subprocess.SubprocessError):
+        return None
+    return policy
+
+
+def optional_runtime_observation_dir(resources):
+    try:
+        private_temp = Path(tempfile.mkdtemp(prefix='o7-runtime-observer-'))
+    except OSError:
+        print('::warning::Optional Runtime memory diagnostics unavailable', flush=True)
+        return None
+
+    def discard():
+        try:
+            shutil.rmtree(private_temp)
+        except OSError:
+            # Optional report disposal cannot replace the real build result.
+            pass
+
+    resources.callback(discard)
+    return private_temp / 'metrics'
+
+
+def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
+    """Report readable cgroup v2 counters without making diagnostics a build input."""
+    result = {}
+    for name in ('memory.current', 'memory.peak', 'memory.max'):
+        try:
+            value = (cgroup / name).read_text(encoding='ascii').strip()
+            if name == 'memory.max' and value == 'max':
+                result[name] = value
+            else:
+                counter = int(value)
+                if counter >= 0:
+                    result[name] = counter
+        except (OSError, ValueError):
+            continue
+    try:
+        events = (cgroup / 'memory.events').read_text(encoding='ascii').splitlines()
+    except (OSError, ValueError):
+        return result
+    for event in events:
+        fields = event.split()
+        if len(fields) == 2 and fields[0] in ('max', 'oom', 'oom_kill', 'oom_group_kill'):
+            try:
+                counter = int(fields[1])
+            except ValueError:
+                continue
+            if counter >= 0:
+                result['memory.events.' + fields[0]] = counter
+    return result
+
+
+_ORDINARY_RUNTIME_RUSTC_GATE = r"""#!/bin/bash
+set -euo pipefail
+compiler=${1:?missing Rust compiler}
+shift
+crate_name=
+test_harness=false
+for arg in "$@"; do
+    case "$arg" in
+        --crate-name) crate_name=pending ;;
+        --crate-name=*) crate_name=${arg#*=} ;;
+        --test) test_harness=true ;;
+        *) if [[ "$crate_name" == pending ]]; then crate_name=$arg; fi ;;
+    esac
+done
+lock_mode=-s
+if [[ "$test_harness" == true && -n "${CARGO_PKG_NAME:-}" &&
+      "$crate_name" == "${CARGO_PKG_NAME//-/_}" ]]; then
+    case " ${OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES:?} " in
+        *" $CARGO_PKG_NAME "*) lock_mode=-x ;;
+    esac
+fi
+# Keep the turnstile while waiting for the compiler gate, so a waiting
+# exclusive test cannot be starved by newly arriving shared compilers.
+exec 8>>"${OASIS7_ORDINARY_RUSTC_GATE_DIR:?}/admit"
+exec 9>>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/compile"
+flock -x 8
+flock "$lock_mode" 9
+flock -u 8
+exec 8>&-
+if [[ "$lock_mode" == -x ]]; then
+    printf '.\n' >>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/libtest-starts" || true
+fi
+# Keep the compiler lock across exec, including the link it drives.
+exec "$compiler" "$@"
+"""
+
+
+def trusted_non_runtime_prewarm_args(args):
+    """Strip single-job Runtime packages so multi-package trusted builds warm non-Runtime graphs in parallel."""
+    limited = set(_DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', ()))
+    if not limited or not args or '--tests' not in args:
+        return None
+    kept, removed, remaining = [], False, 0
+    idx = 0
+    while idx < len(args):
+        token = args[idx]
+        if token in ('-p', '--package') and idx + 1 < len(args):
+            pkg = args[idx + 1]
+            if pkg in limited:
+                removed = True
+                idx += 2
+                continue
+            remaining += 1
+            kept.extend((token, pkg))
+            idx += 2
+            continue
+        kept.append(token)
+        idx += 1
+    return kept if removed and remaining > 0 else None
+
+
+def ordinary_runtime_compiler_environment(env, resources):
+    """Bound one Cargo graph without changing its features or artifact selection."""
+    serial = {**env, 'CARGO_BUILD_JOBS': '1'}
+    # Trusted cache writers must not inject a random temporary RUSTC_WRAPPER
+    # path into build-script fingerprints (e.g. oasis7_chain_runtime/build.rs).
+    if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
+        return serial, 'serial_trusted_cache_writer'
+    # Never replace a configured workspace wrapper or increase an explicit
+    # serial setting. Without local locking, retain #9001's serial behavior.
+    if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
+            or env.get('RUSTC_WORKSPACE_WRAPPER') or shutil.which('flock') is None):
+        return serial, 'serial_fallback'
+    try:
+        root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix='o7-rustc-gate-')))
+        wrapper = root / 'rustc-gate'
+        wrapper.write_text(_ORDINARY_RUNTIME_RUSTC_GATE, encoding='utf-8')
+        wrapper.chmod(0o700)
+    except OSError:
+        return serial, 'serial_fallback'
+    return {**env, 'CARGO_BUILD_JOBS': '2', 'RUSTC_WRAPPER': str(wrapper),
+            'OASIS7_ORDINARY_RUSTC_GATE_DIR': str(root),
+            'OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES': ' '.join(
+                _DEFAULT_SCOPE_CONFIG['ordinary_standard_candidate_single_job_libtest_packages'])}, 'exclusive_runtime_libtest'
+
+
+def ordinary_runtime_exclusive_starts(env, scheduling):
+    if scheduling != 'exclusive_runtime_libtest':
+        return None
+    try:
+        return (Path(env['OASIS7_ORDINARY_RUSTC_GATE_DIR']) / 'libtest-starts').stat().st_size // 2
+    except FileNotFoundError:
+        return 0  # A cache hit does not start rustc.
+    except OSError:
+        return None
 
 
 def compiler_environment(env):
@@ -2988,13 +3308,44 @@ class UnitProfile:
                 print('::warning::Unit profile close failed', flush=True)
 
 
+def committed_runtime_monitor(policy_sha, root):
+    """Read the fixed monitor blob from the validated PR policy, never from the checkout."""
+    if not isinstance(policy_sha, str) or re.fullmatch(r'[0-9a-f]{40}', policy_sha) is None:
+        return None
+
+    def git(*args):
+        return subprocess.check_output(['git', '--no-replace-objects', *args], cwd=root,
+                                       timeout=2, stderr=subprocess.DEVNULL)
+
+    try:
+        path = b'scripts/package-ecs-resource-monitor.py'
+        entry = git('ls-tree', '-z', policy_sha + '^{tree}', '--', path.decode('ascii'))
+        match = re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40})\t' + re.escape(path) + rb'\x00', entry)
+        if match is None:
+            return None
+        object_sha = match[1]
+        size = int(git('cat-file', '-s', object_sha.decode('ascii')))
+        if size <= 0 or size > 64 * 1024:
+            return None
+        body = git('cat-file', 'blob', object_sha.decode('ascii'))
+        prefix = f'blob {size}\x00'.encode('ascii')
+        if (len(body) != size or hashlib.sha1(prefix + body).hexdigest().encode('ascii') != object_sha
+                or b'--aggregate-process-tree' not in body or b'\x00' in body):
+            return None
+        return body.decode('utf-8')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 class BuildObservation:
     """Optional diagnostics; never take over Cargo output or its exit result."""
 
-    def __init__(self, variant, directory=None, timing_directory=None):
+    def __init__(self, variant, directory=None, timing_directory=None, *, runtime_policy_sha=None):
         self.variant = variant
-        self.directory = directory / variant if directory else None
-        self.timing_directory = timing_directory
+        self.runtime_policy_sha = runtime_policy_sha
+        self.policy_monitor = None
+        self.directory = directory if runtime_policy_sha else directory / variant if directory else None
+        self.timing_directory = None if runtime_policy_sha is not None else timing_directory
         self.process = self.observer = None
         self.before = {}
         self.started = time.monotonic()
@@ -3025,6 +3376,11 @@ class BuildObservation:
                 self.warn(error)
 
     def __enter__(self):
+        if self.directory is not None and self.runtime_policy_sha is not None:
+            self.policy_monitor = committed_runtime_monitor(self.runtime_policy_sha, ROOT)
+            if self.policy_monitor is None:
+                print(f'::warning::Pinned Runtime monitor unavailable for {self.variant}', flush=True)
+                self.directory = None
         if self.directory is not None:
             try:
                 self.directory.mkdir(parents=True, exist_ok=False)
@@ -3041,12 +3397,13 @@ class BuildObservation:
         if self.directory is None or artifact.get('reason') != 'compiler-artifact':
             return
         self.report['completed_units'] += 1
-        target = artifact.get('target', {})
-        self.report['latest_completed_unit'] = dict(
-            observed_at=datetime.now(timezone.utc).isoformat(),
-            target_name=str(target.get('name', ''))[:256],
-            target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
-            fresh=artifact.get('fresh') is True)
+        if self.runtime_policy_sha is None:
+            target = artifact.get('target', {})
+            self.report['latest_completed_unit'] = dict(
+                observed_at=datetime.now(timezone.utc).isoformat(),
+                target_name=str(target.get('name', ''))[:256],
+                target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
+                fresh=artifact.get('fresh') is True)
         now = time.monotonic()
         if now - self.last_unit_write >= 20:
             self.write()
@@ -3056,11 +3413,15 @@ class BuildObservation:
         self.process = process
         if self.directory is not None:
             try:
-                self.observer = subprocess.Popen([
-                    sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py')),
-                    '--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
-                    '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20'], cwd=ROOT)
-            except OSError as error:
+                if self.runtime_policy_sha is not None:
+                    # Exec the verified policy bytes without an intervening mutable file.
+                    command = [sys.executable, '-I', '-c', self.policy_monitor, '--aggregate-process-tree']
+                else:
+                    command = [sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py'))]
+                command += ['--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
+                            '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20']
+                self.observer = subprocess.Popen(command, cwd=ROOT)
+            except (OSError, ValueError) as error:
                 self.warn(error)
 
     def __exit__(self, kind, value, traceback):
@@ -3171,6 +3532,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     worker_scheduled = False
+    runtime_observed = False
     for variant, args, features in variants:
         if variant == 'viewer-snapshot-tests' and features:
             support_declared_features(args[args.index('-p') + 1], features, [])
@@ -3187,6 +3549,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                       or (variant == 'default-production-viewer'
                           and default_production_binary_contract(plan) is not None))
         variant_env = production_build_environment(env) if controlled else env
+        limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(
+            scope, args, features, env, variant=variant)
         build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
@@ -3194,10 +3558,38 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         if diagnostics_dir is not None or (unit_profile is not None and unit_profile.timing is not None):
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
-        if unit_profile is not None:
-            unit_profile.begin(variant, command, env=variant_env)
-        with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
-                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
+        with ExitStack() as resources:
+            base_variant_env = variant_env
+            if limit_runtime_jobs:
+                variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
+                prewarm_args = (trusted_non_runtime_prewarm_args(args)
+                                if policy == 'serial_trusted_cache_writer' else None)
+                if prewarm_args is not None:
+                    prewarm_env = {key: value for key, value in base_variant_env.items()
+                                   if key != 'CARGO_BUILD_JOBS'}
+                    prewarm_cmd = ['cargo', *prewarm_args, '--locked']
+                    print('+ ' + ' '.join(prewarm_cmd), flush=True)
+                    subprocess.run(prewarm_cmd, env=prewarm_env, cwd=ROOT, check=True)
+                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                    variant=variant, phase='before', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    visible_cgroup=visible_build_memory())), flush=True)
+            if unit_profile is not None:
+                unit_profile.begin(variant, command, env=variant_env)
+            runtime_directory = None
+            runtime_policy = (ordinary_runtime_observation_policy(scope, args, features, env, plan, variant)
+                              if not runtime_observed and diagnostics_dir is None else None)
+            if runtime_policy is not None:
+                runtime_observed = True
+                # Registered before the observer so it is reaped before disposal.
+                runtime_directory = optional_runtime_observation_dir(resources)
+            # Scoped resource reporting does not opt Cargo into timings or metadata.
+            observation = resources.enter_context(BuildObservation(
+                variant, diagnostics_dir or runtime_directory,
+                None if runtime_directory is not None else timing_directory,
+                runtime_policy_sha=runtime_policy if runtime_directory is not None else None))
+            process = resources.enter_context(
+                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT))
             observation.attach(process)
             for line in process.stdout:
                 try:
@@ -3278,6 +3670,13 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             shutil.copy2(library, bundle / 'lib' / library.name)
                             binaries[logical]['libraries'].append('lib/' + library.name)
             exit_code = process.wait()
+            if limit_runtime_jobs:
+                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                    variant=variant, phase='after', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy),
+                    elapsed_seconds=round(time.monotonic() - started, 3), exit_code=exit_code,
+                    visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
                 unit_profile.end(exit_code)
             if exit_code != 0:
@@ -3450,7 +3849,7 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
     replace_expanded_baseline = bool(
         selected is not None
         and selected.get('test_policy_changed', False)
-        and not _unconditional_test_policy_fast_plan(selected)
+        and not _required_tier_only_policy_plan(selected)
     )
     prior_baseline = list(cache_state.get('ordinary_baseline_units', ()))
     if replace_expanded_baseline:
@@ -3645,7 +4044,7 @@ def ordinary_candidate_image_eligible(plan):
         return bool(resolve_ordinary_execution_contract(plan)['candidate_container_eligible'])
     if (type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
             or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
-            or (plan.get('test_policy_changed') is not False and not _unconditional_test_policy_fast_plan(plan))
+            or (plan.get('test_policy_changed') is not False and not _required_tier_only_policy_plan(plan))
             or 'ordinary_full_fast_targets' in plan):
         return False
     risk_targets = plan.get('ordinary_risk_targets')
@@ -4308,6 +4707,10 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
             expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
             split_entries = targeted_ordinary_split_entries(manifest, plan, expanded, owners)
             environment = ordinary_environment_requirements(manifest, plan, expanded, owners)
+            if environment is not None and any(
+                    not assigned <= set(ordinary_environment_lanes(plan, owners, environment, name))
+                    for name, assigned in ownership.items()):
+                raise ValueError('ordinary delivery violates authorized environment lanes')
             split_owners = {entry['binary']: set(ordinary_environment_lanes(
                 plan, owners, environment, entry['binary'])) for entry in split_entries}
             expected_shared = {name for name, eligible in split_owners.items() if len(eligible) > 1}
@@ -5607,15 +6010,27 @@ def ordinary_entries(manifest):
         excluded = ordinary.intersection(deferred_cases)
         if excluded and not runtime_library:
             raise ValueError('deferred Formal case has a different target identity')
+        # Policy changes deliberately compile Full features for coverage. Feature
+        # presence is not permission to run this end-to-end package transaction
+        # in fast profiles. Filter before partitioning/export so every consumer
+        # shares the same inventory; Full and legacy local runs retain it.
+        full_only = set()
+        runtime_package = _DEFAULT_SCOPE_CONFIG.get('artifact_build_contracts', {}).get('runtime_binary', {}).get('package')
+        if (plan and plan['execution_profile'] in ('pr-fast', 'main-fast')
+                and runtime_package is not None
+                and binary.get('package') == binary.get('target') == runtime_package
+                and binary.get('target_kind') == ['lib']):
+            full_only = ordinary.intersection({FULL_ONLY_PACKAGE_ROLLBACK_CASE})
+        excluded.update(full_only)
         kinds = binary.get('target_kind', [])
         target = prefix_targets.get((binary.get('package'), kinds[0], binary.get('target'),
                                      binary.get('variant'))) if len(kinds) == 1 else None
         selected = target_case_inventory(target, ordinary - excluded) if target is not None else ordinary - excluded
         if ordinary - excluded:
             entry = dict(binary=name, batch=True)
-            if excluded:
-                entry['skip'] = sorted(excluded)
-            remainder = ordinary - excluded - selected
+            if excluded - full_only:
+                entry['skip'] = sorted(excluded - full_only)
+            remainder = (ordinary - excluded - selected) | full_only
             if remainder:
                 entry['skip_exact'] = sorted(remainder)
             entries.append(entry)
@@ -5671,14 +6086,22 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 )
 
 
-def expand_ordinary_batches(entries, binaries):
-    """Isolate four-Node cases without changing coverage or partition ownership."""
+FULL_ONLY_PACKAGE_ROLLBACK_CASE = (
+    'node_lifecycle::process::package_failed_start_tests::'
+    'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image'
+)
+
+
+def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
+    """Isolate exact cases without changing coverage or partition ownership."""
+    if exclusive_cases is None:
+        exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
     expanded = []
     for entry in entries:
         binary = binaries[entry['binary']]
         skipped = set(entry.get('skip', ())) | set(entry.get('skip_exact', ()))
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        exclusive = sorted(tests & ORDINARY_EXCLUSIVE_RUNTIME_CASES) if (
+        exclusive = sorted(tests & exclusive_cases) if (
             entry.get('batch') and binary.get('target_kind') == ['lib']
             and binary.get('package') == binary.get('target') == _PRIMARY_RUNTIME_PACKAGE) else []
         if not exclusive:

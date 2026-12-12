@@ -603,8 +603,30 @@ pub(in super::super) fn counterparty_external(
     counterparty: ResolvedAgentOwnerView<'_>,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    meter.lookup(read.world.alliances.len(), organization_id.len())?;
-    let Some(alliance) = read.world.alliances.get(organization_id) else {
+    let edits = read.settlement_alliances;
+    let mut current = None;
+    if !edits.is_empty() {
+        meter.scan(edits.len())?;
+        let mut previous = None;
+        for &(key, row) in edits {
+            meter.charge(2, key.len().saturating_mul(2))?;
+            if previous.is_some_and(|prior: &str| prior >= key) {
+                return Err(allocation_limit().into());
+            }
+            previous = Some(key);
+            if key == organization_id {
+                current = Some(row);
+            }
+        }
+    }
+    let alliance = match current {
+        Some(row) => row,
+        None => {
+            meter.lookup(read.world.alliances.len(), organization_id.len())?;
+            read.world.alliances.get(organization_id)
+        }
+    };
+    let Some(alliance) = alliance else {
         return Ok(false);
     };
     meter.scan(alliance.members.len())?;

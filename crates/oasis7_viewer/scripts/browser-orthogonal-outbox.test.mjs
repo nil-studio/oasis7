@@ -105,13 +105,46 @@ test("64 exact 4096-byte originals, bounded ciphertext and full u64 strings", { 
     await w.create();
     for (let i = 0; i < 64; i++) await w.send(i);
     await w.refused(() => w.send(64), "outbox_backpressure");
-    const pending = await p.pending(), stored = await w.db();
-    return { count: pending.length, sizes: [...new Set(pending.map(v => v.original().length))], size: stored.sealed.length, next: await p.nextSequence("0") };
+    const before = await w.db();
+    const { loadBrowserGameProtocol } = await import("/src/browser_game_protocol.js");
+    const prototype = (await loadBrowserGameProtocol()).OutboxState.prototype;
+    const pendingJson = prototype.pending_json;
+    let metadataReads = 0, pending;
+    // Count WASM calls, not timing on a particular browser runner.
+    prototype.pending_json = function () { metadataReads++; return pendingJson.call(this); };
+    try { pending = await p.pending(); }
+    finally { prototype.pending_json = pendingJson; }
+
+    const equalBytes = (actual, expected) => actual.length === expected.length
+      && actual.every((byte, index) => byte === expected[index]);
+    const intact = pending.every((packet, index) => {
+      const original = packet.original();
+      return w.m.isBrowserDurablePacket(packet) && packet.epoch() === 0
+        && packet.sequence() === String(40 + index) && original.length === 4096
+        && equalBytes(original, w.b(w.f.packets[index]))
+        && equalBytes(packet.certificate(), w.cert);
+    });
+    const stored = await w.db();
+    return { count: pending.length, intact, metadataReads, size: stored.sealed.length,
+      unchanged: equalBytes(before.sealed, stored.sealed), next: await p.nextSequence("0") };
   });
-  assert.equal(result.count, 64); assert.deepEqual(result.sizes, [4096]); assert(result.size < 1048576); assert.equal(result.next, "104");
+  assert.equal(result.count, 64);
+  assert.equal(result.intact, true);
+  assert.equal(result.metadataReads, 1);
+  assert.equal(result.unchanged, true);
+  assert(result.size < 1048576); assert.equal(result.next, "104");
   await reset();
-  assert.deepEqual(await page.evaluate(async () => { await w.create("resume_max"); return { next: await p.nextSequence("0"), tick: (await p.metadata()).lastServiceTick }; }),
-    { next: undefined, tick: "18446744073709551615" });
+  assert.deepEqual(await page.evaluate(async () => {
+    await w.create("resume_max");
+    const before = await w.db();
+    const status = await p.continuationStatus("0");
+    await p.continuationStatus("0");
+    await w.refused(() => p.continuationStatus("1"), "outbox_recovery_required");
+    const after = await w.db();
+    return { status, unchanged: before.sealed.toString() === after.sealed.toString(),
+      next: await p.nextSequence("0"), tick: (await p.metadata()).lastServiceTick };
+  }), { status: { oldEpochRequiresProof: [], retained: 0, nextSequence: undefined, serverTick: "18446744073709551615" },
+    unchanged: true, next: undefined, tick: "18446744073709551615" });
 });
 test("two independent tabs cannot commit different originals at the same sequence", { timeout: 120000 }, async () => {
   await reset(); await page.evaluate(() => w.create());
