@@ -42,6 +42,10 @@ pub(in crate::world) struct ContractActorStockSource<'a> {
 
 enum NativeStockEvent<T> {
     Contract(T),
+    ResourceTransfer {
+        kind: ResourceKind,
+        amount: i64,
+    },
     Transit {
         tariff: i64,
     },
@@ -56,7 +60,46 @@ enum NativeStockEvent<T> {
     CollectData {
         electricity_cost: i64,
         data_amount: i64,
+        nonce: Option<u64>,
     },
+}
+
+struct CollectionStockFields<'a> {
+    collector: &'a str,
+    electricity_cost: i64,
+    data_amount: i64,
+    nonce: Option<u64>,
+}
+
+impl CollectionStockFields<'_> {
+    fn from_event(event: &DomainEvent) -> Option<CollectionStockFields<'_>> {
+        let (collector, electricity_cost, data_amount, nonce) = match event {
+            DomainEvent::DataCollected {
+                collector_agent_id,
+                electricity_cost,
+                data_amount,
+            } => (collector_agent_id, *electricity_cost, *data_amount, None),
+            DomainEvent::DataCollectedAuthenticated {
+                collector_agent_id,
+                electricity_cost,
+                data_amount,
+                nonce,
+                ..
+            } => (
+                collector_agent_id,
+                *electricity_cost,
+                *data_amount,
+                Some(*nonce),
+            ),
+            _ => return None,
+        };
+        Some(CollectionStockFields {
+            collector,
+            electricity_cost,
+            data_amount,
+            nonce,
+        })
+    }
 }
 
 pub(in crate::world) struct PreparedNativeActorStocks {
@@ -93,6 +136,7 @@ impl PreparedNativeActorStocks {
                     let first_actor = || self.updates[0].as_ref().map_or("", |(key, _)| key);
                     let (event_key, visits, bytes) = match &self.event {
                         NativeStockEvent::Contract(id) => (id.as_str(), 9, id.len()),
+                        NativeStockEvent::ResourceTransfer { .. } => ("", 13, 0),
                         NativeStockEvent::Transit { .. } => {
                             (first_actor(), 11, first_actor().len())
                         }
@@ -129,6 +173,24 @@ impl PreparedNativeActorStocks {
                             *job_id == action_id
                                 && tariff_electricity_total == tariff
                                 && requester_agent_id == event_key
+                        }
+                        (
+                            NativeStockEvent::ResourceTransfer { kind, amount },
+                            WorldEventBody::Domain(DomainEvent::ResourceTransferred {
+                                from_agent_id,
+                                to_agent_id,
+                                kind: actual_kind,
+                                amount: actual_amount,
+                            }),
+                        ) => {
+                            let from = self.updates[0].as_ref().map_or("", |(key, _)| key);
+                            let to = self.updates[1].as_ref().map_or(from, |(key, _)| key);
+                            let bytes = add(from.len(), to.len())?;
+                            ctx.charge_work(2, mul_action(bytes, 2)? as u64)?;
+                            from_agent_id == from
+                                && to_agent_id == to
+                                && actual_kind == kind
+                                && actual_amount == amount
                         }
                         (
                             NativeStockEvent::FactoryBuild {
@@ -170,17 +232,15 @@ impl PreparedNativeActorStocks {
                             NativeStockEvent::CollectData {
                                 electricity_cost,
                                 data_amount,
+                                nonce,
                             },
-                            WorldEventBody::Domain(DomainEvent::DataCollected {
-                                collector_agent_id,
-                                electricity_cost: cost,
-                                data_amount: amount,
-                            }),
-                        ) => {
-                            collector_agent_id == event_key
-                                && cost == electricity_cost
-                                && amount == data_amount
-                        }
+                            WorldEventBody::Domain(body),
+                        ) => CollectionStockFields::from_event(body).is_some_and(|value| {
+                            value.collector == event_key
+                                && value.electricity_cost == *electricity_cost
+                                && value.data_amount == *data_amount
+                                && value.nonce == *nonce
+                        }),
                         _ => false,
                     };
                     if self.action_id != action_id || !correct_event {
@@ -298,6 +358,58 @@ impl TrustedCommandStage<'_> {
     }
 
     // dark: #8600
+    pub(in crate::world) fn prepare_native_resource_transfer_stocks<C: FnMut() -> bool>(
+        &self,
+        input: crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        let (action_id, guard, body, stocks) = input.into_stage_input();
+        ctx.charge_work(4, 0)?;
+        let DomainEvent::ResourceTransferred {
+            from_agent_id,
+            to_agent_id,
+            kind,
+            amount,
+        } = body
+        else {
+            return Err(PagedActionError::Invalid(
+                "native resource transfer stock body",
+            ));
+        };
+        let bytes = add(from_agent_id.len(), to_agent_id.len())?;
+        ctx.charge_work(3, mul_action(bytes, 2)? as u64)?;
+        let Some(from) = stocks[0].as_ref() else {
+            return Err(PagedActionError::Invalid(
+                "native resource transfer sender stock",
+            ));
+        };
+        let target = stocks[1].as_ref();
+        if *amount <= 0
+            || from.id != from_agent_id
+            || from.kind != *kind
+            || target.map_or(from.id != to_agent_id, |to| {
+                to.id != to_agent_id || to.kind != *kind
+            })
+        {
+            return Err(PagedActionError::Invalid(
+                "native resource transfer stock source",
+            ));
+        }
+        self.prepare_stock_event(
+            action_id,
+            guard,
+            NativeStockEvent::ResourceTransfer {
+                kind: *kind,
+                amount: *amount,
+            },
+            stocks,
+            maximum,
+            ctx,
+        )
+    }
+
+    // dark: #8600
     pub(in crate::world) fn prepare_native_industry_stock<C: FnMut() -> bool>(
         &self,
         guard: PreparedGuard,
@@ -384,29 +496,23 @@ impl TrustedCommandStage<'_> {
             12,
             add(mul_action(stock.id.len(), 2)?, 6 * size_of::<i64>())? as u64,
         )?;
-        let DomainEvent::DataCollected {
-            collector_agent_id,
-            electricity_cost,
-            data_amount,
-        } = event
-        else {
-            return Err(wrong());
-        };
+        let fields = CollectionStockFields::from_event(event).ok_or_else(wrong)?;
         let Some((ResourceKind::Data, data_after)) = stock.other_edit else {
             return Err(wrong());
         };
-        if collector_agent_id != stock.id
+        if fields.collector != stock.id
             || stock.kind != ResourceKind::Electricity
-            || *electricity_cost <= 0
-            || *data_amount <= 0
+            || fields.electricity_cost <= 0
+            || fields.data_amount <= 0
+            || fields.nonce == Some(0)
             || checked_resource_remove_v1(
                 ResourceKind::Electricity,
                 electricity_before,
-                *electricity_cost,
+                fields.electricity_cost,
             )
             .ok()
                 != Some(stock.amount)
-            || checked_resource_add_v1(ResourceKind::Data, data_before, *data_amount).ok()
+            || checked_resource_add_v1(ResourceKind::Data, data_before, fields.data_amount).ok()
                 != Some(data_after)
         {
             return Err(wrong());
@@ -424,8 +530,9 @@ impl TrustedCommandStage<'_> {
             action_id,
             guard,
             NativeStockEvent::CollectData {
-                electricity_cost: *electricity_cost,
-                data_amount: *data_amount,
+                electricity_cost: fields.electricity_cost,
+                data_amount: fields.data_amount,
+                nonce: fields.nonce,
             },
             [Some(stock), None],
             maximum,
@@ -500,7 +607,8 @@ impl TrustedCommandStage<'_> {
         )?;
         let event_bytes = match &event {
             NativeStockEvent::Contract(id) => id.len(),
-            NativeStockEvent::Transit { .. }
+            NativeStockEvent::ResourceTransfer { .. }
+            | NativeStockEvent::Transit { .. }
             | NativeStockEvent::FactoryBuild { .. }
             | NativeStockEvent::RecipeStart { .. }
             | NativeStockEvent::CollectData { .. } => 0,
@@ -541,6 +649,9 @@ impl TrustedCommandStage<'_> {
             event: match event {
                 NativeStockEvent::Contract(id) => NativeStockEvent::Contract(id.to_owned()),
                 NativeStockEvent::Transit { tariff } => NativeStockEvent::Transit { tariff },
+                NativeStockEvent::ResourceTransfer { kind, amount } => {
+                    NativeStockEvent::ResourceTransfer { kind, amount }
+                }
                 NativeStockEvent::FactoryBuild {
                     debit,
                     before,
@@ -554,9 +665,11 @@ impl TrustedCommandStage<'_> {
                 NativeStockEvent::CollectData {
                     electricity_cost,
                     data_amount,
+                    nonce,
                 } => NativeStockEvent::CollectData {
                     electricity_cost,
                     data_amount,
+                    nonce,
                 },
             },
             guard,
@@ -567,6 +680,108 @@ impl TrustedCommandStage<'_> {
             replacement,
             patch_bytes,
             temporary,
+        })
+    }
+}
+
+/// One participant is prepared and installed inside the typed journal callback.
+/// Zero deltas must preserve missing resource keys, including on a second settlement.
+pub(in crate::world) struct PreparedWarStock {
+    key: String,
+    update: crate::state::CommandAgentResourceUpdate,
+    replacement: MemoryReservation,
+    patch_bytes: usize,
+    _temporary: MemoryReservation,
+}
+
+impl PreparedWarStock {
+    pub(in crate::world::capability_authorization_command_stage) fn install(
+        self,
+        stage: &mut TrustedCommandStage<'_>,
+    ) {
+        let old = std::mem::replace(
+            &mut stage
+                .indexed_seed_fees
+                .as_mut()
+                .expect("paid war participant")
+                .resources,
+            self.replacement,
+        );
+        stage.agent_resource_updates.insert(self.key, self.update);
+        stage.indexed_resource_patch_bytes = self.patch_bytes;
+        drop(old);
+    }
+}
+
+impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn prepare_war_stock<C: FnMut() -> bool>(
+        &self,
+        outcome: &crate::WarParticipantOutcome,
+        stock: &ResourceStock,
+        edits: [Option<(ResourceKind, i64)>; 2],
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedWarStock, PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        if !matches!(self.control, CommandControl::Indexed(_))
+            || !self
+                .indexed_seed_fees
+                .as_ref()
+                .is_some_and(|fees| fees.resources.uses_budget(ctx.memory_budget()))
+            || !self
+                .indexed_allocations
+                .as_ref()
+                .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(PagedActionError::Invalid("war participant stock pool"));
+        }
+        let id = &outcome.agent_id;
+        pay_native_actor_stock_lookup(self.agent_resource_updates.len(), id, ctx)?;
+        let current = self.agent_resource_updates.get(id);
+        if current.is_some_and(|row| !std::ptr::eq(&row.resources, stock)) {
+            return Err(PagedActionError::Invalid("war participant stock source"));
+        }
+        let count = add(
+            self.agent_resource_updates.len(),
+            usize::from(current.is_none()),
+        )?;
+        let patch_bytes =
+            next_resource_patch_bytes(self.indexed_resource_patch_bytes, current.is_some(), id)
+                .map_err(PagedActionError::World)?;
+        let bytes = add(
+            tree::<String, crate::state::CommandAgentResourceUpdate>(count)?,
+            add(patch_bytes, tree::<ResourceKind, i64>(2)?)?,
+        )?;
+        let temporary = size_of::<PreparedWarStock>();
+        if add(bytes, temporary)? > maximum {
+            return Err(PagedActionError::Invalid("war participant stock bound"));
+        }
+        ctx.charge_work(
+            128,
+            add(
+                id.len(),
+                mul_action(stock.amounts.len(), size_of::<(ResourceKind, i64)>())?,
+            )? as u64,
+        )?;
+        let replacement = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let fee = ctx
+            .memory_budget()
+            .reserve(temporary, MemoryClass::Ordinary)?;
+        let mut resources = stock.clone();
+        for (kind, amount) in edits.into_iter().flatten() {
+            resources
+                .set(kind, amount)
+                .map_err(|_| PagedActionError::Invalid("war participant balance"))?;
+        }
+        Ok(PreparedWarStock {
+            key: id.clone(),
+            update: crate::state::CommandAgentResourceUpdate {
+                resources,
+                last_active: self.now,
+            },
+            replacement,
+            patch_bytes,
+            _temporary: fee,
         })
     }
 }

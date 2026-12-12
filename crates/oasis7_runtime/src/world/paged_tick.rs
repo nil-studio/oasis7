@@ -81,6 +81,10 @@ mod materials;
 pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_instance_prepare.rs"]
 mod module_instance_prepare;
+#[path = "paged_tick_gameplay_war.rs"]
+mod gameplay_war;
+#[path = "paged_tick_gameplay_war_publication.rs"]
+mod gameplay_war_publication;
 #[path = "paged_tick_module_instance_publication.rs"]
 mod module_instance_publication;
 #[path = "paged_tick_module_read_view.rs"]
@@ -91,6 +95,12 @@ mod module_registry;
 pub(in crate::world) mod module_selection;
 #[path = "paged_tick_consensus.rs"]
 mod tick_consensus;
+// dark: #8600
+#[path = "paged_tick_data_permissions.rs"]
+pub(in crate::world) mod data_permissions;
+// dark: #8600
+#[path = "paged_tick_resource_transfer.rs"]
+pub(in crate::world) mod resource_transfer;
 // dark: #8600
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;
@@ -139,6 +149,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     factories: factories::FactoryRows<'frame>,
     pending_builds: build_factory::PendingBuildRows<'frame>,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
+    wars: gameplay_war_publication::WarRows,
     alliances: alliance_rows::AllianceRows<'frame>,
     materials: materials::MaterialRows<'frame>,
     transit: material_transit::TransitRows<'frame>,
@@ -146,6 +157,8 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     meta_progress: gameplay_meta::MetaProgressRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
+    data_permissions: data_permissions::PermissionRows<'frame>,
+    collect_data_nonces: collect_data::NonceRows<'frame>,
     modules: module_read_view::ModuleRows<'frame>,
     organization: organization::OrganizationRows<'frame>,
     claims: claims::ClaimRows<'frame>,
@@ -234,6 +247,7 @@ where
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
             pending_builds: build_factory::PendingBuildRows::new(&state.world.state),
+            wars: gameplay_war_publication::WarRows::default(),
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
                 &state.world.state,
@@ -245,6 +259,11 @@ where
             meta_progress: gameplay_meta::MetaProgressRows::new(&state.world.state),
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
+            data_permissions: data_permissions::PermissionRows::new(
+                &state.world.state,
+                &state.memory,
+            ),
+            collect_data_nonces: collect_data::NonceRows::new(&state.world.state, &state.memory),
             modules,
             organization,
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),

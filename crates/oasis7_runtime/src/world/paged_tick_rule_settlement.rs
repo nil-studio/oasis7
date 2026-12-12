@@ -191,7 +191,9 @@ where
             Action::ValidateProduct { .. } => {
                 self.publish_product_validation(front, settled, maximum)?
             }
-            Action::CollectData { .. } => self.publish_collect_data(front, settled, maximum)?,
+            Action::CollectData { .. } | Action::CollectDataAuthenticated { .. } => {
+                self.publish_collect_data(front, settled, maximum)?
+            }
             Action::ReleaseAgentClaim { .. } => {
                 self.publish_claim_release(front, settled, maximum)?
             }
@@ -200,6 +202,15 @@ where
                 self.publish_meta_progress(front, settled, maximum)?
             }
             Action::FormAlliance { .. } => self.publish_form_alliance(front, settled, maximum)?,
+            Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
+                self.publish_data_permission(front, settled, maximum)?
+            }
+            Action::SetLogisticsRouteAvailability { .. } => {
+                self.publish_logistics_route_availability(front, settled, maximum)?
+            }
+            Action::TransferResource { .. } | Action::EmitResourceTransfer { .. } => {
+                self.publish_resource_transfer(front, settled, maximum)?
+            }
             Action::TransferMaterial { .. } => self
                 .publish_material_transfer(front, settled, maximum)?
                 .map(|published| {

@@ -25,6 +25,9 @@ use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, OwnedTickEvent, TickEventMeta,
 };
 
+#[path = "capability_authorization_economic_events.rs"]
+mod economic_events;
+
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     fallback: PagedActionError,
@@ -60,6 +63,7 @@ where
 pub(in crate::world) enum MaterialTransferEventKind {
     Result,
     Reroute,
+    Availability,
 }
 
 #[derive(Clone, Copy)]
@@ -75,6 +79,7 @@ enum Domain {
     GovernedRegistry,
     GovernedProposal,
     MetaProgress(u64),
+    WarConclusion,
     GovernedManifest,
     ProductValidation(u64),
     ActionOutcome(u64),
@@ -85,8 +90,11 @@ enum Domain {
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
+    ResourceTransfer(u64),
+    DataPermission(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
+    RouteAvailability(u64),
     RecipeStart(u64),
     ClaimRelease(u64),
     StarterClaim(u64),
@@ -107,7 +115,10 @@ impl Domain {
             | Self::CollectData(action_id)
             | Self::FactoryService(action_id)
             | Self::EconomicContract(action_id)
+            | Self::ResourceTransfer(action_id)
+            | Self::DataPermission(action_id)
             | Self::MaterialTransferResult(action_id)
+            | Self::RouteAvailability(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
             | Self::RecipeStart(action_id)
@@ -121,6 +132,7 @@ impl Domain {
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
             | Self::GovernedProposal
+            | Self::WarConclusion
             | Self::GovernedManifest => event.caused_by.is_none(),
             Self::AllianceFounding(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
@@ -145,6 +157,10 @@ impl Domain {
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
+            Self::WarConclusion => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::WarConcluded { .. })
+            ),
             Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
             Self::ActorAction(_) => matches!(
                 body,
@@ -180,7 +196,10 @@ impl Domain {
                 WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
             ),
             Self::CollectData(id) => match body {
-                WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }) => true,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::DataCollected { .. }
+                    | crate::DomainEvent::DataCollectedAuthenticated { .. },
+                ) => true,
                 WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
                     action_id, ..
                 }) => *action_id == id,
@@ -191,6 +210,23 @@ impl Domain {
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
             ),
+            Self::DataPermission(original) => match body {
+                WorldEventBody::Domain(
+                    crate::DomainEvent::DataAccessGranted { .. }
+                    | crate::DomainEvent::DataAccessRevoked { .. },
+                ) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
+            Self::ResourceTransfer(original) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::EconomicContract(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -218,6 +254,12 @@ impl Domain {
                 }) => *job_id == id,
                 _ => false,
             },
+            Self::RouteAvailability(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::LogisticsRouteAvailabilityChanged { .. }
+                )
+            ),
             Self::MaterialTransferReroute(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::LogisticsPathRerouted {
@@ -927,6 +969,7 @@ impl TrustedCommandStage<'_> {
         }
         let domain = match kind {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
+            MaterialTransferEventKind::Availability => Domain::RouteAvailability(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
         };
         let id = self.append_owned_module_event(
@@ -942,49 +985,6 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("material transfer domain body"));
-                };
-                apply(body)
-            },
-        )?;
-        if let Some(stocks) = stocks {
-            stocks.install(self);
-        }
-        Ok(id)
-    }
-
-    pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        stocks: Option<PreparedNativeActorStocks>,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let charge = io.with_control(|_, _, _, ctx| ctx.charge_work(1, 0));
-        if io.record(charge).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("economic contract event work"),
-            ));
-        }
-        let id = self.append_owned_module_event(
-            io,
-            event,
-            Domain::EconomicContract(action_id),
-            |stage, event| {
-                if let Some(stocks) = &stocks {
-                    stocks.qualify(stage, io, action_id, event)?;
-                }
-                Ok(())
-            },
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("economic contract domain body"));
                 };
                 apply(body)
             },
@@ -1022,7 +1022,10 @@ impl TrustedCommandStage<'_> {
             |stage, event| match (&stocks, &event.body) {
                 (
                     Some(stocks),
-                    WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }),
+                    WorldEventBody::Domain(
+                        crate::DomainEvent::DataCollected { .. }
+                        | crate::DomainEvent::DataCollectedAuthenticated { .. },
+                    ),
                 ) => stocks.qualify(stage, io, action_id, event),
                 (None, WorldEventBody::Domain(crate::DomainEvent::ActionRejected { .. })) => Ok(()),
                 _ => Err(PagedActionError::Invalid("Data collection stock outcome")),

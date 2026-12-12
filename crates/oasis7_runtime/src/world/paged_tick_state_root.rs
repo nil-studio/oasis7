@@ -144,6 +144,9 @@ fn pay_material_replay<C: FnMut() -> bool>(
         pay_ledger(id, replay.material_balances.len(), ctx)?;
     }
     pay_string_map(&base.logistics_routes, replay.route_reservations, ctx)?;
+    if !replay.route_availability.is_empty() {
+        pay_string_map(&base.logistics_routes, replay.route_availability, ctx)?;
+    }
     for id in &base.completed_logistics_route_ids {
         pay_lookup(replay.completed_routes.len(), id, 4, ctx)?;
     }
@@ -178,7 +181,10 @@ fn pay_material_replay<C: FnMut() -> bool>(
 }
 
 pub(super) struct TickRootRows<'a, 'base> {
+    pub(super) wars: &'a super::gameplay_war_publication::WarRows,
     pub(super) contracts: &'a ContractRows<'base>,
+    pub(super) data_permissions: &'a super::data_permissions::PermissionRows<'base>,
+    pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
@@ -207,7 +213,10 @@ where
     C: FnMut() -> bool,
 {
     let TickRootRows {
+        wars,
         contracts,
+        data_permissions,
+        collect_data_nonces,
         claims,
         claim_tokens,
         agents,
@@ -240,10 +249,10 @@ where
                     return Err(PagedActionError::Invalid("tick root source fields differ"));
                 }
                 let agents = agents.projection(fields.agent_resources, ctx)?;
-                let replay = materials
-                    .uses_sparse_projection(ctx)?
-                    .then(|| transit.projection(materials, ctx))
-                    .transpose()?;
+                let replay = (materials.uses_sparse_projection(ctx)?
+                    || transit.has_route_availability())
+                .then(|| transit.projection(materials, ctx))
+                .transpose()?;
                 let material_view = materials.projection(ctx)?;
                 ctx.charge_work(2, 2 * std::mem::size_of::<i64>() as u64)?;
                 let contract_treasury = contracts.treasury_updates();
@@ -266,9 +275,14 @@ where
                 let treasury = treasury_overlay
                     .as_ref()
                     .map_or(fields.treasury, |(values, _)| values);
+                let wars = wars.project(&world.state, fields.events, ctx)?;
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
+                let permissions =
+                    data_permissions.project(&world.state, maximum_projection, ctx)?;
+                let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
+                let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let pending_builds = pending_builds.project(&world.state, ctx)?;
                 ctx.charge_work(1, 0)?;
@@ -389,9 +403,21 @@ where
                         stage: factories.progress,
                     });
                 }
+                if let Some(recipes) = &pending_recipes {
+                    projection = projection.with_tick_pending_recipe_jobs(recipes.fields());
+                }
                 if let Some(replay) = replay {
                     pay_material_replay(&world.state, &replay, ctx)?;
                     projection = projection.with_tick_material_replay(replay);
+                }
+                if let Some(permissions) = &permissions {
+                    projection = projection.with_tick_data_permissions(permissions);
+                }
+                if let Some(nonces) = &nonces {
+                    projection = projection.with_tick_collect_data_nonces(nonces);
+                }
+                if let Some(wars) = &wars {
+                    projection = projection.with_tick_wars(wars.fields());
                 }
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
@@ -445,7 +471,10 @@ where
             self.base,
             stage,
             TickRootRows {
+                wars: &self.wars,
                 contracts: &self.contracts,
+                data_permissions: &self.data_permissions,
+                collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
                 agents: &self.agents,

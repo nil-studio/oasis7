@@ -97,7 +97,13 @@ impl TickClaimFields<'_> {
     }
 }
 
-struct Rows<'a, V>(&'a BTreeMap<String, V>, &'a [Edit<'a, V>]);
+pub(super) struct Rows<'a, V>(&'a BTreeMap<String, V>, &'a [Edit<'a, V>]);
+
+impl<'a, V> Rows<'a, V> {
+    pub(super) fn new(base: &'a BTreeMap<String, V>, edits: &'a [Edit<'a, V>]) -> Self {
+        Self(base, edits)
+    }
+}
 
 impl<V> Rows<'_, V> {
     fn count(&self) -> usize {

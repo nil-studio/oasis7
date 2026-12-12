@@ -23,6 +23,7 @@ pub use claims::{TickClaimFields, TickClaimTokenFields};
 pub use tick_alliances::TickAllianceRows;
 pub use tick_contracts::TickContractFields;
 pub use tick_factory_builds::TickFactoryBuildFields;
+pub type TickPendingRecipeJobs<'a> = BTreeMap<ActionId, &'a RecipeJobState>;
 pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
 };
@@ -32,6 +33,17 @@ pub use tick_organization_membership::{
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
 pub use tick_war::TickWarFields;
+type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
+
+type TickCollectDataNonceEdit<'a> = (&'a str, Option<&'a BTreeMap<String, u64>>);
+
+/// Independent edits to the two maps shared with the economy data overlay.
+#[derive(Clone, Copy)]
+pub(super) struct TickDataFields<'a> {
+    nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
+    permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
+}
+
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -42,10 +54,13 @@ pub struct WorldStateProjection<'a> {
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
     tick_contract_fields: Option<TickContractFields<'a>>,
+    tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
+    tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
+    tick_pending_recipe_jobs: Option<&'a TickPendingRecipeJobs<'a>>,
     tick_wars: Option<TickWarFields<'a>>,
     tick_alliances: Option<TickAllianceRows<'a>>,
     tick_product_validation: Option<&'a LastProductValidationState>,
@@ -118,10 +133,13 @@ impl<'a> WorldStateProjection<'a> {
             tick_overlay: None,
             tick_module_fields: None,
             tick_contract_fields: None,
+            tick_data_permissions: None,
+            tick_collect_data_nonces: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
             tick_material_replay: None,
             tick_factory_builds: None,
+            tick_pending_recipe_jobs: None,
             tick_wars: None,
             tick_alliances: None,
             tick_product_validation: None,
@@ -300,6 +318,30 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 
+    fn tick_data_fields(&self) -> Option<TickDataFields<'a>> {
+        if self.tick_collect_data_nonces.is_none() && self.tick_data_permissions.is_none() {
+            return None;
+        }
+        Some(TickDataFields {
+            nonces: self.tick_collect_data_nonces,
+            permissions: self.tick_data_permissions,
+        })
+    }
+
+    pub fn with_tick_data_permissions(mut self, rows: &'a [TickDataPermissionEdit<'a>]) -> Self {
+        self.tick_data_permissions = Some(rows);
+        self
+    }
+
+    /// Borrow paid signed collection nonce updates in canonical player order.
+    pub fn with_tick_collect_data_nonces(
+        mut self,
+        rows: &'a [TickCollectDataNonceEdit<'a>],
+    ) -> Self {
+        self.tick_collect_data_nonces = Some(rows);
+        self
+    }
+
     pub fn with_tick_contract_fields(mut self, fields: TickContractFields<'a>) -> Self {
         self.tick_contract_fields = Some(fields);
         self
@@ -328,6 +370,11 @@ impl<'a> WorldStateProjection<'a> {
     }
 
     /// Merge the original Tick build fields in native key order.
+    pub fn with_tick_pending_recipe_jobs(mut self, jobs: &'a TickPendingRecipeJobs<'a>) -> Self {
+        self.tick_pending_recipe_jobs = Some(jobs);
+        self
+    }
+
     pub fn with_tick_factory_builds(mut self, fields: TickFactoryBuildFields<'a>) -> Self {
         self.tick_factory_builds = Some(fields);
         self

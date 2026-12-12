@@ -122,6 +122,19 @@ impl<'a> ContractRows<'a> {
         Ok(scores.get(id).copied().unwrap_or_default())
     }
 
+    pub(super) fn contribute_reputation_delta<C: FnMut() -> bool>(
+        &mut self,
+        actor: &str,
+        delta: i64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        if delta != 0 {
+            let score = self.current_reputation(actor, ctx)?.saturating_add(delta);
+            self.economy.contribute_score(actor, score, ctx)?;
+        }
+        Ok(())
+    }
+
     fn patch<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -263,6 +276,7 @@ struct ContractStage<'a, 'base> {
 
 struct ContractSource<'a, 'base, 'c, 'tx, C> {
     contracts: &'a ContractRows<'base>,
+    permissions: &'a super::data_permissions::PermissionRows<'base>,
     actors: &'a AgentRows<'base>,
     stage: Option<ContractStage<'a, 'base>>,
     ctx: &'c mut ControlPageContext<'tx, C>,
@@ -352,13 +366,7 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
         if owner == accessor {
             return Ok(true);
         }
-        let permissions = &self.contracts.base.data_access_permissions;
-        pay_lookup(permissions.len(), owner, self.ctx)?;
-        let Some(grantees) = permissions.get(owner) else {
-            return Ok(false);
-        };
-        pay_lookup(grantees.len(), accessor, self.ctx)?;
-        Ok(grantees.contains(accessor))
+        self.permissions.granted(owner, accessor, self.ctx)
     }
     fn tax_bps(&self, kind: ResourceKind) -> u16 {
         admission::tax_bps(self.contracts.base, kind)
@@ -643,6 +651,7 @@ where
             }
             let mut read = ContractSource {
                 contracts: &self.contracts,
+                permissions: &self.data_permissions,
                 actors: &self.agents,
                 stage: None,
                 ctx,
@@ -762,6 +771,7 @@ where
         self.contribute(|ctx| {
             let mut read = ContractSource {
                 contracts: &self.contracts,
+                permissions: &self.data_permissions,
                 actors: &self.agents,
                 stage,
                 ctx,
@@ -843,7 +853,7 @@ where
         };
         let Some((event, mut writes)) = self.prepare_contract_result(
             envelope,
-            ContractOrganizationSource::Current(&self.organization),
+            ContractOrganizationSource::Current(&self.organization, &self.alliances),
             Some(source),
             maximum,
             |_, _| Ok(true),
@@ -946,6 +956,7 @@ where
         self.contribute(|ctx| {
             let mut read = ContractSource {
                 contracts: &self.contracts,
+                permissions: &self.data_permissions,
                 actors: &self.agents,
                 stage: None,
                 ctx,
