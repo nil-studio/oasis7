@@ -70,6 +70,7 @@ pub struct WorldStateProjection<'a> {
     tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
     tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
     tick_organization_membership: Option<&'a TickOrganizationMembership<'a>>,
+    tick_gameplay_policy: Option<TickGameplayPolicy<'a>>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_votes: Option<&'a [TickVoteRow<'a>]>,
@@ -153,6 +154,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_data_permissions: None,
             tick_collect_data_nonces: None,
             tick_organization_membership: None,
+            tick_gameplay_policy: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
             tick_votes: None,
@@ -368,6 +370,15 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 
+    pub fn with_tick_gameplay_policy(
+        mut self,
+        policy: &'a GameplayPolicyState,
+        stage: Option<(IndustryStage, WorldTime)>,
+    ) -> Self {
+        self.tick_gameplay_policy = Some(TickGameplayPolicy { policy, stage });
+        self
+    }
+
     pub fn with_tick_contract_fields(mut self, fields: TickContractFields<'a>) -> Self {
         self.tick_contract_fields = Some(fields);
         self
@@ -506,3 +517,9 @@ mod serialization;
 
 mod serialize;
 use serialize::serialize_world_state;
+
+#[derive(Clone, Copy, Debug)]
+struct TickGameplayPolicy<'a> {
+    policy: &'a GameplayPolicyState,
+    stage: Option<(IndustryStage, WorldTime)>,
+}

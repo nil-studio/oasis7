@@ -195,11 +195,11 @@ fn tick_recipe_paths_and_market_quotes_match_retained_and_replaced_rows() {
             .latest_market_quotes
             .insert(key.into(), value.clone());
     }
-    let projected =
-        WorldStateProjection::borrowed(&base).with_tick_recipe_fields(TickRecipeFields {
-            remaining: &[("m", &0)],
-            quotes: &quotes,
-        });
+    let recipe_fields = TickRecipeFields {
+        remaining: &[("m", &0)],
+        quotes: &quotes,
+    };
+    let projected = WorldStateProjection::borrowed(&base).with_tick_recipe_fields(recipe_fields);
     assert_eq!(
         serde_cbor::to_vec(&projected).unwrap(),
         serde_cbor::to_vec(&expected).unwrap()
@@ -208,6 +208,38 @@ fn tick_recipe_paths_and_market_quotes_match_retained_and_replaced_rows() {
         serde_json::to_vec(&projected).unwrap(),
         serde_json::to_vec(&expected).unwrap()
     );
+    // Policy progression and recipe quotes share the industry_progress field.
+    let mut policy = base.gameplay_policy.clone();
+    policy.data_tax_bps = 450;
+    policy.updated_at = 17;
+    let stage = (crate::IndustryStage::ScaleOut, 17);
+    expected.gameplay_policy = policy.clone();
+    expected.industry_progress.stage = stage.0;
+    expected.industry_progress.stage_updated_at = stage.1;
+    let combined = projected.with_tick_gameplay_policy(&policy, Some(stage));
+    assert_eq!(
+        serde_cbor::to_vec(&combined).unwrap(),
+        serde_cbor::to_vec(&expected).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_vec(&combined).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+    let started = std::collections::BTreeMap::new();
+    let settled = std::collections::BTreeSet::new();
+    let conflict = combined.with_tick_factory_builds(TickFactoryBuildFields {
+        started: &started,
+        settled: &settled,
+        receipts: &[],
+        stage: Some((crate::IndustryStage::Governance, 18)),
+    });
+    let error = serde_cbor::to_vec(&conflict).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("conflicting Tick gameplay policy projections")
+    );
+
     for fields in [
         TickRecipeFields {
             remaining: &[("absent", &1)],
