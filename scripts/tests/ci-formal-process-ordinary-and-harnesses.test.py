@@ -575,6 +575,9 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
         self.assertIsNone(
             artifacts.trusted_non_runtime_prewarm_args(['test', '-p', 'oasis7_runtime', '--tests', '--no-run'])
         )
+        self.assertNotIn('--features', artifacts.trusted_non_runtime_prewarm_args(
+            [*batch, '--features', ','.join(required)]))
+        required = [*required, 'oasis7_chain_runtime/test_tier_required', 'oasis7_node/keep', 'shared']
         with tempfile.TemporaryDirectory() as work, \
              patch.dict(os.environ, self.standard_trusted | {'CARGO_BUILD_JOBS': '4'}), \
              patch.object(artifacts, 'build_variants', return_value=[('required', [*batch, '--features', ','.join(required)], required)]), \
@@ -590,8 +593,9 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             run_prewarm.assert_called_once()
             self.assertEqual(
                 run_prewarm.call_args.args[0],
-                ['cargo', 'build', '-p', 'oasis7_node', '--tests', '--bin', 'oasis7_viewer_live', '--features', ','.join(required), '--locked'],
+                ['cargo', 'build', '-p', 'oasis7_node', '--tests', '--bin', 'oasis7_viewer_live', '--features', 'oasis7_node/keep,shared', '--locked'],
             )
+            self.assertIn(','.join(required), popen.call_args.args[0])
             self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '2')
             self.assertNotIn('RUSTC_WRAPPER', run_prewarm.call_args.kwargs['env'])
             self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')

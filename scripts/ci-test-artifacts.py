@@ -2726,23 +2726,34 @@ def trusted_non_runtime_prewarm_args(args):
     limited = set(_DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', ()))
     if not limited or not args or '--tests' not in args:
         return None
-    kept, removed, remaining = [], False, 0
+    excluded = {pkg for flag, pkg in zip(args, args[1:])
+                if flag in ('-p', '--package') and pkg in limited}
+    if not excluded:
+        return None
+    kept, remaining = [], 0
     idx = 0
     while idx < len(args):
         token = args[idx]
         if token in ('-p', '--package') and idx + 1 < len(args):
             pkg = args[idx + 1]
-            if pkg in limited:
-                removed = True
+            if pkg in excluded:
                 idx += 2
                 continue
             remaining += 1
             kept.extend((token, pkg))
             idx += 2
             continue
+        if token == '--features' and idx + 1 < len(args):
+            # Cargo rejects package-qualified features after their owner is removed.
+            features = [f for f in args[idx + 1].split(',')
+                        if not ('/' in f and f.split('/', 1)[0] in excluded)]
+            if features:
+                kept.extend((token, ','.join(features)))
+            idx += 2
+            continue
         kept.append(token)
         idx += 1
-    return kept if removed and remaining > 0 else None
+    return kept if remaining else None
 
 
 def ordinary_runtime_compiler_environment(env, resources):
