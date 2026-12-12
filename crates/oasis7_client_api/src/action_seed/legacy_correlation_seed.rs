@@ -40,6 +40,157 @@ decode_struct!(crate::safe_alternative::FineGrainedMoveRequestV1, roundtrip_fine
     arrival_tick: ("arrival_tick", Option<u64>, default),
 });
 
+// Source: crates/oasis7_agent_api/src/game/goal_publish.rs :: GameGoalPublishV1
+decode_struct!(
+    oasis7_agent_api::game::GameGoalPublishV1,
+    roundtrip_game_goal_publish_v1 {
+        api_rev: ("api_rev", u32, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        task_id: ("task_id", String, required),
+        agent_id: ("agent_id", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        expected_task_revision: (
+            "expected_task_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        expected_latest_goal_revision: (
+            "expected_latest_goal_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        goal_revision: (
+            "goal_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        client_operation_id: ("client_operation_id", String, required),
+        prepare_operation_id: ("prepare_operation_id", String, required),
+        goal_ref: ("goal_ref", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameIdentityNamespaceV1
+decode_struct!(
+    oasis7_agent_api::game::GameIdentityNamespaceV1,
+    roundtrip_game_identity_namespace_v1 {
+        service_id: ("service_id", String, required),
+        environment_id: ("environment_id", String, required),
+        instance_epoch: (
+            "instance_epoch",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantAdmissionV1
+decode_struct!(
+    oasis7_agent_api::game::GameParticipantAdmissionV1,
+    roundtrip_game_participant_admission_v1 {
+        api_rev: ("api_rev", u32, required),
+        business_digest: ("business_digest", String, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        account_id: ("account_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        policy_generation: (
+            "policy_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        valid_from_tick: (
+            "valid_from_tick",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        valid_until_tick: (
+            "valid_until_tick",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantRegisterV1
+decode_struct!(
+    oasis7_agent_api::game::GameParticipantRegisterV1,
+    roundtrip_game_participant_register_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        account_id: ("account_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        owner_key_version: (
+            "owner_key_version",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/starter.rs :: GameStarterClaimV1
+decode_struct!(
+    oasis7_agent_api::game::GameStarterClaimV1,
+    roundtrip_game_starter_claim_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task.rs :: GameTaskCreateV1
+decode_struct!(
+    oasis7_agent_api::game::GameTaskCreateV1,
+    roundtrip_game_task_create_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
     crate::world_service::RequestCorrelation,

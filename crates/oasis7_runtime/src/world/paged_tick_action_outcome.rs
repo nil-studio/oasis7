@@ -211,10 +211,10 @@ where
         )
     }
 
-    pub(super) fn prepare_alliance_founding_rejected<'front>(
+    pub(super) fn prepare_alliance_action_rejected<'front>(
         &mut self,
         front: &'front FrontData,
-        rejection: &super::gameplay_alliance::AllianceFoundingRejection<'_>,
+        rejection: &super::gameplay_alliance::AllianceActionRejection<'_>,
         maximum: usize,
     ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
         let reason = self.contribute(|ctx| {

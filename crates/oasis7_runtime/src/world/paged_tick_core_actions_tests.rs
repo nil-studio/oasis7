@@ -89,8 +89,9 @@ fn paid_clock_requires_the_world_time_in_the_fenced_parent_and_saturates() {
         let memory = MemoryBudget::new(128 << 20, 0).unwrap();
         let pages = pages(&memory);
         let mut quota = quota();
+        let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
         let mut ctx =
-            ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, cancel).unwrap();
         let mut sink = pages.clone();
         let owner = PagedActionWorld::bootstrap(
             Box::new(world),
@@ -180,8 +181,8 @@ fn indexed_actor_bodies_share_latest_position_body_and_mailbox_without_install()
     let pages = pages(&memory);
     let owner = owner(world, &pages);
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
@@ -308,8 +309,8 @@ fn actual_latest_actor_body_data_matches_original_hot_without_publishing_or_clon
         let p = pages(&memory);
         let owner = owner(world, &p);
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
         let mut tx = ExecutionTransaction::begin(
             parent(owner.roots().clone()),
             [8; 32],
@@ -373,7 +374,8 @@ fn core_actor_domain_owner_moves_into_one_paid_world_event() {
     let p = pages(&memory);
     let owner = owner(World::new(), &p);
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
@@ -449,7 +451,8 @@ fn actor_body_reads_registration_movement_and_policy_from_real_latest_inputs() {
     let p = pages(&memory);
     let owner = owner(World::new(), &p);
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],

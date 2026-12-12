@@ -95,6 +95,7 @@ pub(super) fn serialize_world_state<S>(
     tick_alliances: Option<&TickAllianceRows<'_>>,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
+    tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -311,19 +312,25 @@ where
     };
     let mut output = serializer.serialize_struct("WorldState", field_count)?;
     serialize_prefix(&mut output, state, tick_overlay.map(|overlay| overlay.time))?;
+    let tick_settlements =
+        tick_contract_fields.map_or(&[][..], |rows| rows.organization_settlements);
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
-    } else if let Some(contract) =
-        tick_contract_fields.filter(|rows| !rows.organization_settlements.is_empty())
-    {
+    } else if tick_organization_membership.is_some() || !tick_settlements.is_empty() {
         let rules = state.world_rules.as_ref().ok_or_else(|| {
-            serde::ser::Error::custom("missing Tick organization settlement rules")
+            let reason = if tick_organization_membership.is_some() {
+                "missing Tick organization membership rules"
+            } else {
+                "missing Tick organization settlement rules"
+            };
+            serde::ser::Error::custom(reason)
         })?;
         output.serialize_field(
             "world_rules",
-            &super::tick_organization_membership::project_settlement_rules(
+            &super::tick_organization_membership::project_tick_rules(
                 rules,
-                contract.organization_settlements,
+                tick_organization_membership,
+                tick_settlements,
             ),
         )?;
     } else if let Some(continuity) =

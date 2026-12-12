@@ -57,6 +57,7 @@ pub(in crate::world) use factory_depreciation::NativeFactoryDepreciationEvent;
 mod factory_service;
 #[path = "paged_tick_gameplay_alliance.rs"]
 mod gameplay_alliance;
+pub(in crate::world) use gameplay_alliance::AlliancePublication;
 #[path = "paged_tick_gameplay_meta.rs"]
 mod gameplay_meta;
 #[path = "paged_tick_gameplay_policy.rs"]
@@ -83,6 +84,8 @@ pub(in crate::world) mod module_failure;
 mod module_instance_prepare;
 #[path = "paged_tick_gameplay_war.rs"]
 mod gameplay_war;
+#[path = "paged_tick_war_declaration.rs"]
+mod war_declaration;
 #[path = "paged_tick_gameplay_war_publication.rs"]
 mod gameplay_war_publication;
 #[path = "paged_tick_module_instance_publication.rs"]
@@ -151,6 +154,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     wars: gameplay_war_publication::WarRows,
     alliances: alliance_rows::AllianceRows<'frame>,
+    alliance_history: gameplay_alliance::MembershipHistory<'frame>,
     materials: materials::MaterialRows<'frame>,
     transit: material_transit::TransitRows<'frame>,
     products: product_validation::ProductRows<'frame>,
@@ -249,6 +253,7 @@ where
             pending_builds: build_factory::PendingBuildRows::new(&state.world.state),
             wars: gameplay_war_publication::WarRows::default(),
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
+            alliance_history: gameplay_alliance::MembershipHistory::new(&state.world.state),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
                 &state.world.state,
                 &state.memory,

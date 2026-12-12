@@ -471,7 +471,10 @@ where
         &mut self,
         maximum: usize,
     ) -> Result<ReservedValue<String>, PagedActionError> {
-        self.contribute(|ctx| self.organization.require_canonical_prefix(ctx))?;
+        self.contribute(|ctx| {
+            self.organization.require_canonical_prefix(ctx)?;
+            self.alliance_history.require_empty(ctx)
+        })?;
         self.ensure_tick_journal_stage()?;
         let stage = self
             .commands

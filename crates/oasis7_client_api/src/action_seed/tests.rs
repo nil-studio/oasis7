@@ -138,6 +138,76 @@ fn actual_safe_alternative_signed_branch_covers_all_operations() {
     assert_eq!(cases, 6);
 }
 
+#[test]
+fn actual_legacy_game_signed_branches_roundtrip() {
+    use crate::{legacy_world_service::WorldServicePayloadV1, world_service::SignedReadRequest};
+    use oasis7_agent_api::game::{
+        DecimalU64, GameGoalPublishV1, GameParticipantAdmissionV1, GameParticipantRegisterV1,
+        GameStarterClaimV1, GameTaskCreateV1,
+    };
+    type Claim = SignedReadRequest<GameStarterClaimV1>;
+    type Task = SignedReadRequest<GameTaskCreateV1>;
+    type Goal = SignedReadRequest<GameGoalPublishV1>;
+    type Owner = SignedReadRequest<GameParticipantRegisterV1>;
+    type Admission = SignedReadRequest<GameParticipantAdmissionV1>;
+
+    let mut claim = <Claim as Fixture>::fixture();
+    claim.request.owner_generation = DecimalU64(u64::MAX);
+    let task = <Task as Fixture>::fixture();
+    let goal = <Goal as Fixture>::fixture();
+    let owner = <Owner as Fixture>::fixture();
+    let admission = <Admission as Fixture>::fixture();
+    roundtrip(claim.clone());
+    roundtrip(task.clone());
+    roundtrip(goal.clone());
+    roundtrip(owner.clone());
+    roundtrip(admission.clone());
+
+    for value in [
+        WorldServicePayloadV1::GameStarterClaim(claim),
+        WorldServicePayloadV1::GameTaskCreate(task),
+        WorldServicePayloadV1::GameGoalPublish(goal),
+        WorldServicePayloadV1::GameParticipantRegister { owner, admission },
+    ] {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(4, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "game_starter_claim" => Claim::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameStarterClaim),
+                    "game_task_create" => Task::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameTaskCreate),
+                    "game_goal_publish" => Goal::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameGoalPublish),
+                    "game_participant_register" => {
+                        let [owner, admission] =
+                            frame.fields(payload, ["owner", "admission"], None, depth)?;
+                        Ok(WorldServicePayloadV1::GameParticipantRegister {
+                            owner: frame.required::<Owner>(owner, depth + 1)?,
+                            admission: frame.required::<Admission>(admission, depth + 1)?,
+                        })
+                    }
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,
