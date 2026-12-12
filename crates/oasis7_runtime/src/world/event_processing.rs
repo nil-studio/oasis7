@@ -11,7 +11,7 @@ pub(in crate::world) fn industrial_registration_rejection(
 
 use super::super::capability_authorization::CapabilityInvocationContext;
 use super::super::{
-    Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EpochSettlementReport,
+    Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, EpochSettlementReport,
     GovernanceEvent, GovernanceIdentityPenaltyRecord, GovernanceIdentityProfileState,
     MainTokenConfig, MainTokenFeeKind,
     MainTokenGenesisAllocationBucketState, MainTokenGenesisAllocationPlan,
@@ -47,7 +47,7 @@ const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
 const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
 const WAR_DECLARE_BASE_DATA_COST: i64 = 8;
 const WAR_DECLARE_DATA_COST_PER_INTENSITY: i64 = 3;
-const CRISIS_BASE_IMPACT_PER_SEVERITY: i64 = 10;
+
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 
 pub(super) fn canonical_alliance_id(id: &str) -> &str {

@@ -385,7 +385,7 @@ where
         Ok(Some(event))
     }
 
-    /// Publish native Open and Vote from the original settled FIFO, retaining the
+    /// Publish native Open, Vote and ResolveCrisis from the original settled FIFO, retaining the
     /// paid proposal, electorate, vote and mailbox rows only after append.
     // dark: #8600
     pub(super) fn publish_gameplay_governance_action<'front>(
@@ -399,7 +399,13 @@ where
             ctx.charge_work(2, size_of::<ActionEnvelope>() as u64)?;
             Ok(())
         })?;
+        let mut crisis = None;
         let event = match &selected.action {
+            Action::ResolveCrisis { .. } => {
+                let (event, writes) = self.prepare_crisis(selected, maximum)?;
+                crisis = writes;
+                Some(event)
+            }
             Action::OpenGovernanceProposal { .. } => {
                 self.prepare_gameplay_proposal_event(selected, maximum)?
             }
@@ -418,6 +424,7 @@ where
             Ok(())
         })?;
         let (proposal, votes) = match event.value() {
+            DomainEvent::CrisisResolved { .. } if crisis.is_some() => (None, None),
             DomainEvent::GovernanceProposalOpened { .. } => {
                 (self.prepare_proposal_writes(&event, maximum)?, None)
             }
@@ -464,6 +471,9 @@ where
             event,
         };
         let id = stage.append_indexed_gameplay_governance_action(control, original)?;
+        if let Some(writes) = crisis {
+            self.install_crisis(writes);
+        }
         if let Some(proposal) = proposal {
             self.apply_gameplay_proposal(proposal);
         }

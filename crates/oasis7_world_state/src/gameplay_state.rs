@@ -217,6 +217,32 @@ pub struct CrisisState {
     pub resolved_at: Option<WorldTime>,
 }
 
+impl CrisisState {
+    /// Prepare the native resolved row without copying discarded history.
+    pub fn resolved(
+        &self,
+        resolver: &str,
+        strategy: &str,
+        success: bool,
+        impact: i64,
+        now: WorldTime,
+    ) -> Self {
+        Self {
+            crisis_id: self.crisis_id.clone(),
+            kind: self.kind.clone(),
+            severity: self.severity,
+            status: CrisisStatus::Resolved,
+            opened_at: self.opened_at,
+            expires_at: self.expires_at,
+            resolver_agent_id: Some(resolver.to_owned()),
+            strategy: Some(strategy.to_owned()),
+            success: Some(success),
+            impact,
+            resolved_at: Some(now),
+        }
+    }
+}
+
 /// Persisted meta progression state for one agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetaProgressState {

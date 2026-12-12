@@ -58,6 +58,8 @@ mod factory_service;
 #[path = "paged_tick_gameplay_alliance.rs"]
 mod gameplay_alliance;
 pub(in crate::world) use gameplay_alliance::AlliancePublication;
+#[path = "paged_tick_gameplay_crisis.rs"]
+mod gameplay_crisis;
 #[path = "paged_tick_gameplay_meta.rs"]
 mod gameplay_meta;
 #[path = "paged_tick_gameplay_policy.rs"]
@@ -153,6 +155,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
     pending_builds: build_factory::PendingBuildRows<'frame>,
+    crises: gameplay_crisis::CrisisRows<'frame>,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     war_declarations: war_declarations::WarDeclarations,
     wars: gameplay_war_publication::WarRows,
@@ -259,6 +262,7 @@ where
             wars: gameplay_war_publication::WarRows::default(),
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
             alliance_history: gameplay_alliance::MembershipHistory::new(&state.world.state),
+            crises: gameplay_crisis::CrisisRows::new(&state.world.state, &state.memory),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
                 &state.world.state,
                 &state.memory,

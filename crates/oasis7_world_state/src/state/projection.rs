@@ -56,6 +56,7 @@ pub(super) struct TickRecipes<'a> {
 
 mod tick_gameplay_proposals;
 pub use tick_gameplay_proposals::{TickGameplayFinalization, TickGameplayProposals};
+type CrisisEdit<'a> = (&'a str, Option<&'a crate::gameplay_state::CrisisState>);
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -72,6 +73,7 @@ pub struct WorldStateProjection<'a> {
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_votes: Option<&'a [TickVoteRow<'a>]>,
+    tick_crises: Option<&'a [CrisisEdit<'a>]>,
     tick_gameplay_proposals: Option<TickGameplayProposals<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
@@ -154,6 +156,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_claim_fields: None,
             tick_claim_tokens: None,
             tick_votes: None,
+            tick_crises: None,
             tick_gameplay_proposals: None,
             tick_material_replay: None,
             tick_factory_builds: None,
@@ -397,6 +400,11 @@ impl<'a> WorldStateProjection<'a> {
 
     pub fn with_tick_gameplay_proposals(mut self, rows: TickGameplayProposals<'a>) -> Self {
         self.tick_gameplay_proposals = Some(rows);
+        self
+    }
+
+    pub fn with_tick_crises(mut self, rows: &'a [CrisisEdit<'a>]) -> Self {
+        self.tick_crises = Some(rows);
         self
     }
 

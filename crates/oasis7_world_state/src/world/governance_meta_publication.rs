@@ -435,26 +435,29 @@ impl PreparedCrisis {
                 success,
                 impact,
             } => {
-                let mut crisis = state.crises.get(crisis_id).cloned().unwrap_or(CrisisState {
-                    crisis_id: crisis_id.clone(),
-                    kind: "legacy".into(),
-                    severity: 1,
-                    status: CrisisStatus::Resolved,
-                    opened_at: now,
-                    expires_at: now,
-                    resolver_agent_id: None,
-                    strategy: None,
-                    success: None,
-                    impact: 0,
-                    resolved_at: None,
-                });
-                crisis.status = CrisisStatus::Resolved;
-                crisis.resolver_agent_id = Some(resolver_agent_id.clone());
-                crisis.strategy = Some(strategy.clone());
-                crisis.success = Some(*success);
-                crisis.impact = *impact;
-                crisis.resolved_at = Some(now);
-                crises.insert(crisis_id.clone(), crisis);
+                let legacy;
+                let retained = if let Some(row) = state.crises.get(crisis_id) {
+                    row
+                } else {
+                    legacy = CrisisState {
+                        crisis_id: crisis_id.clone(),
+                        kind: "legacy".into(),
+                        severity: 1,
+                        status: CrisisStatus::Resolved,
+                        opened_at: now,
+                        expires_at: now,
+                        resolver_agent_id: None,
+                        strategy: None,
+                        success: None,
+                        impact: 0,
+                        resolved_at: None,
+                    };
+                    &legacy
+                };
+                crises.insert(
+                    crisis_id.clone(),
+                    retained.resolved(resolver_agent_id, strategy, *success, *impact, now),
+                );
                 let mut resolver = agent(state, resolver_agent_id)?.clone();
                 resolver.last_active = now;
                 agents.insert(resolver_agent_id.clone(), resolver);

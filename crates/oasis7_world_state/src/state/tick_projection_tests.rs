@@ -226,3 +226,53 @@ fn tick_recipe_paths_and_market_quotes_match_retained_and_replaced_rows() {
         assert!(serde_cbor::to_vec(&invalid).is_err());
     }
 }
+
+#[test]
+fn tick_crises_conflict_only_with_another_crisis_projection() {
+    use crate::world::governance_meta_publication::PreparedGovernanceMetaEvent;
+    use crate::{DomainEvent, WorldStateProjection};
+    let mut base = WorldState::default();
+    base.agents.insert(
+        "actor".into(),
+        AgentCell::new(AgentState::new("actor", GeoPos::new(0, 0, 0)), 0),
+    );
+    let spawn = DomainEvent::CrisisSpawned {
+        crisis_id: "storm".into(),
+        kind: "solar_storm".into(),
+        severity: 2,
+        expires_at: 9,
+    };
+    let open = DomainEvent::GovernanceProposalOpened {
+        proposer_agent_id: "actor".into(),
+        proposal_key: "vote".into(),
+        title: "T".into(),
+        description: "D".into(),
+        options: vec!["yes".into(), "no".into()],
+        voting_window_ticks: 3,
+        closes_at: 4,
+        quorum_weight: 1,
+        pass_threshold_bps: 5001,
+    };
+    let mut expected = base.clone();
+    expected
+        .apply_domain_event_governance_meta(&spawn, 1)
+        .unwrap();
+    expected
+        .apply_domain_event_governance_meta(&open, 1)
+        .unwrap();
+    expected.route_domain_event(&open);
+    let edits = [("storm", Some(&expected.crises["storm"]))];
+    let crisis = PreparedGovernanceMetaEvent::prepare(&base, &spawn, 1).unwrap();
+    let proposal = PreparedGovernanceMetaEvent::prepare(&base, &open, 1).unwrap();
+    let projected = WorldStateProjection::borrowed(&base)
+        .with_tick_crises(&edits)
+        .with_governance_meta_overlay(&proposal);
+    assert_eq!(
+        serde_json::to_vec(&projected).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+    let duplicate = WorldStateProjection::borrowed(&base)
+        .with_tick_crises(&edits)
+        .with_governance_meta_overlay(&crisis);
+    assert!(serde_json::to_vec(&duplicate).is_err());
+}
