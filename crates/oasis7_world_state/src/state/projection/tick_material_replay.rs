@@ -1,6 +1,7 @@
 //! Borrowed Tick logistics and material rows in canonical native field order.
 use super::*;
 use serde::ser::{SerializeMap, SerializeSeq};
+use std::borrow::Borrow;
 
 type Amounts = BTreeMap<String, i64>;
 type Ledgers = BTreeMap<MaterialLedgerId, Amounts>;
@@ -42,6 +43,7 @@ pub struct TickMaterialReplayFields<'a> {
     pub normalized_world: Option<&'a Amounts>,
     pub material_balances: &'a TickMaterialLedgerEdits,
     pub route_reservations: &'a BTreeMap<String, i64>,
+    pub route_availability: &'a BTreeMap<String, bool>,
     pub completed_routes: &'a BTreeSet<String>,
     pub direct_receipts: &'a BTreeMap<ActionId, MaterialTransferReceiptV1>,
     pub pending_transits: &'a BTreeMap<ActionId, MaterialTransitJobState>,
@@ -51,6 +53,7 @@ impl TickMaterialReplayFields<'_> {
     pub(super) fn matches_routes(&self, state: &WorldState) -> bool {
         self.route_reservations
             .keys()
+            .chain(self.route_availability.keys())
             .all(|key| state.logistics_routes.contains_key(key))
     }
 
@@ -91,6 +94,7 @@ impl TickMaterialReplayFields<'_> {
             &PatchedRoutes {
                 base: &state.logistics_routes,
                 reservations: self.route_reservations,
+                availability: self.route_availability,
             },
         )?;
         out.serialize_field(
@@ -140,9 +144,17 @@ impl TickMaterialReplayFields<'_> {
 fn visit<K: Ord, V, T, E>(
     base: &BTreeMap<K, V>,
     changes: &BTreeMap<K, T>,
-    mut emit: impl FnMut(&K, Option<&V>, Option<&T>) -> Result<(), E>,
+    emit: impl FnMut(&K, Option<&V>, Option<&T>) -> Result<(), E>,
 ) -> Result<(), E> {
-    let mut changes = changes.iter().peekable();
+    visit_sorted(base.iter(), changes.iter(), emit)
+}
+
+pub(super) fn visit_sorted<K: Copy + Ord, V, T, E>(
+    base: impl Iterator<Item = (K, V)>,
+    changes: impl Iterator<Item = (K, T)>,
+    mut emit: impl FnMut(K, Option<V>, Option<T>) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut changes = changes.peekable();
     for (key, value) in base {
         while let Some((before, update)) = changes.next_if(|(before, _)| *before < key) {
             emit(before, None, Some(update))?;
@@ -158,11 +170,11 @@ fn visit<K: Ord, V, T, E>(
     Ok(())
 }
 
-struct PatchedRows<'a, K, V> {
-    base: &'a BTreeMap<K, V>,
-    changes: &'a BTreeMap<K, V>,
+pub(super) struct PatchedRows<'a, K, V, U = V> {
+    pub(super) base: &'a BTreeMap<K, V>,
+    pub(super) changes: &'a BTreeMap<K, U>,
 }
-impl<K: Ord + Serialize, V: Serialize> Serialize for PatchedRows<'_, K, V> {
+impl<K: Ord + Serialize, V: Serialize, U: Borrow<V>> Serialize for PatchedRows<'_, K, V, U> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let new_count = self
             .changes
@@ -171,7 +183,13 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for PatchedRows<'_, K, V> {
             .count();
         let mut output = serializer.serialize_map(Some(self.base.len() + new_count))?;
         visit(self.base, self.changes, |key, base, update| {
-            output.serialize_entry(key, update.or(base).expect("union map entry"))
+            output.serialize_entry(
+                key,
+                update
+                    .map(Borrow::borrow)
+                    .or(base)
+                    .expect("union map entry"),
+            )
         })?;
         output.end()
     }
@@ -251,12 +269,15 @@ impl Serialize for PatchedLedgers<'_> {
 struct PatchedRoutes<'a> {
     base: &'a BTreeMap<String, LogisticsRouteV1>,
     reservations: &'a BTreeMap<String, i64>,
+    availability: &'a BTreeMap<String, bool>,
 }
 impl Serialize for PatchedRoutes<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_map(Some(self.base.len()))?;
         for (key, route) in self.base {
-            if let Some(&reserved_capacity_units) = self.reservations.get(key) {
+            let reserved = self.reservations.get(key).copied();
+            let available = self.availability.get(key).copied();
+            if reserved.is_some() || available.is_some() {
                 output.serialize_entry(
                     key,
                     &RouteReservation {
@@ -267,9 +288,9 @@ impl Serialize for PatchedRoutes<'_> {
                         distance_km: route.distance_km,
                         priority: route.priority,
                         owner_agent_id: &route.owner_agent_id,
-                        available: route.available,
+                        available: available.unwrap_or(route.available),
                         capacity_units: route.capacity_units,
-                        reserved_capacity_units,
+                        reserved_capacity_units: reserved.unwrap_or(route.reserved_capacity_units),
                         tariff_electricity_per_unit: route.tariff_electricity_per_unit,
                     },
                 )?;

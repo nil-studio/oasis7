@@ -29,7 +29,7 @@ pub struct OrganizationAtomicSettlementDelta {
 
 impl OrganizationAtomicSettlementDelta {
     /// Borrow accepted effects at their application position in the Tick.
-    pub fn stages(&self) -> impl Iterator<Item = OrganizationActivityStage<'_>> + '_ {
+    pub fn stages(&self) -> impl ExactSizeIterator<Item = OrganizationActivityStage<'_>> + '_ {
         self.effects
             .iter()
             .map(|(organization_id, effect)| match effect {
@@ -86,6 +86,10 @@ impl OwnedOrganizationAtomicSettlementDelta {
 
     pub fn reserved_owned_bytes(&self) -> usize {
         self.fee.bytes()
+    }
+
+    pub fn uses_budget(&self, budget: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self.fee.uses_budget(budget)
     }
 
     pub fn transfer_into(

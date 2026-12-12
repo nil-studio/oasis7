@@ -95,6 +95,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "MAX_LOC_CUTOVER",
             "MAX_LOC_BUGFIX",
             "MAX_LOC_CHORE",
+            "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
         ):
             env.pop(key, None)
         env.update(getattr(self, "scenario_limits", {}))
@@ -741,6 +742,1658 @@ class PrBoundaryGateTests(unittest.TestCase):
         )
         self.assertNotEqual(bad_commit.returncode, 0)
         self.assertIn("message must be written in English", bad_commit.stderr)
+
+
+import hashlib as _hashlib  # noqa: E402
+import json as _json  # noqa: E402
+import sys as _sys  # noqa: E402
+
+_GOVERNANCE_DIR = str(ROOT / "scripts/governance")
+if _GOVERNANCE_DIR not in _sys.path:
+    _sys.path.insert(0, _GOVERNANCE_DIR)
+
+from ci_admission import (  # noqa: E402
+    admit_release,
+    compute_manifest_sha256,
+    compute_source_tree_sha256,
+    scan_for_compiled_binaries,
+    verify_step_a,
+    verify_step_b,
+    verify_step_c,
+    verify_step_d,
+)
+
+
+_PINNED_CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+_PINNED_RUST_CACHE = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+_IMAGE_RUNTIME = "ghcr.io/nil-studio/oasis7/ci-runtime@sha256:" + ("1" * 64)
+_IMAGE_BUILD = "ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:" + ("2" * 64)
+
+
+def _sample_rust_yml(*, version_tag: str = "v1") -> str:
+    return (
+        f"# version: {version_tag}\n"
+        "name: Rust\n"
+        "on:\n"
+        "  pull_request:\n"
+        "    branches: [\"main\"]\n"
+        "permissions:\n"
+        "  contents: read\n"
+        "cache-mode: read\n"
+        "jobs:\n"
+        "  select:\n"
+        "    runs-on: ubuntu-24.04\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "    container:\n"
+        f"      image: {_IMAGE_RUNTIME}\n"
+        "      options: --user 1001:1001\n"
+        "    steps:\n"
+        f"      - uses: {_PINNED_CHECKOUT}\n"
+        "      - id: select\n"
+        "        env:\n"
+        "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}\n"
+        "          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}\n"
+        "        run: |\n"
+        "          policy_sha=\"$BASE_SHA\"\n"
+        "          echo \"policy_sha=$policy_sha\"\n"
+        "  build:\n"
+        "    runs-on: ubuntu-24.04\n"
+        "    cache-mode: read\n"
+        "    container:\n"
+        f"      image: {_IMAGE_BUILD}\n"
+        "      options: --user 1001:1001 --init\n"
+        "    steps:\n"
+        "      - uses: ./.github/actions/setup-linux-mold\n"
+        f"      - uses: {_PINNED_RUST_CACHE}\n"
+        "        with:\n"
+        "          save-if: false\n"
+        "  required-gate:\n"
+        "    needs: [select, build]\n"
+        "    runs-on: ubuntu-24.04\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "    container:\n"
+        f"      image: {_IMAGE_RUNTIME}\n"
+        "      options: --user 1001:1001\n"
+        "    steps:\n"
+        "      - run: echo ok\n"
+    )
+
+
+def _sample_rust_full_yml(*, version_tag: str = "v1") -> str:
+    return (
+        f"# version: {version_tag}\n"
+        "name: Rust Full\n"
+        "on:\n"
+        "  schedule:\n"
+        "    - cron: \"17 * * * *\"\n"
+        "  workflow_dispatch:\n"
+        "    inputs:\n"
+        "      run_mode:\n"
+        "        default: full\n"
+        "permissions:\n"
+        "  contents: read\n"
+        "cache-mode: read\n"
+        "jobs:\n"
+        "  select:\n"
+        "    runs-on: ubuntu-24.04\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "    container:\n"
+        f"      image: {_IMAGE_RUNTIME}\n"
+        "      options: --user 1001:1001\n"
+        "    steps:\n"
+        f"      - uses: {_PINNED_CHECKOUT}\n"
+        "      - id: select\n"
+        "        env:\n"
+        "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}\n"
+        "          WORKFLOW_SHA: ${{ github.workflow_sha }}\n"
+        "        run: |\n"
+        "          policy_sha=\"$(git rev-parse --verify \"${WORKFLOW_SHA}^{commit}\")\"\n"
+        "  candidate-full-regression:\n"
+        "    runs-on: ubuntu-24.04\n"
+        "    cache-mode: read\n"
+        "    container:\n"
+        f"      image: {_IMAGE_BUILD}\n"
+        "      options: --user 1001:1001 --init\n"
+        "    steps:\n"
+        f"      - uses: {_PINNED_RUST_CACHE}\n"
+        "        with:\n"
+        "          save-if: false\n"
+        "  explicit-full-gate:\n"
+        "    needs: [select, candidate-full-regression]\n"
+        "    runs-on: ubuntu-24.04\n"
+        "    permissions:\n"
+        "      contents: read\n"
+        "    container:\n"
+        f"      image: {_IMAGE_RUNTIME}\n"
+        "      options: --user 1001:1001\n"
+        "    steps:\n"
+        "      - run: echo ok\n"
+    )
+
+
+def _valid_receipt() -> dict:
+    return {
+        "replay_audit": {
+            "status": "passed",
+            "total_samples": 7,
+            "passed_samples": 7,
+            "incomplete_coverage_samples": 0,
+            "failed_samples": 0,
+            "coverage_regressions": [],
+        },
+        "candidate_full_status": "passed",
+        "independent_review_approved": True,
+    }
+
+
+class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.temp_dir.name) / "repo"
+        self.repo.mkdir()
+        self.git("init", "-b", "main")
+        self.git("config", "user.name", "Test User")
+        self.git("config", "user.email", "test@example.com")
+        self.write("README.md", "# Oasis7 Fixture\n")
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v1() {}\n")
+        self.write("third_party/rust-skills/README.md", "# skills\n")
+        self.write("scripts/check-pr-boundaries.sh", SCRIPT.read_text(encoding="utf-8"))
+        self.write(
+            "scripts/governance/pr-boundary-limits.sh",
+            (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8"),
+        )
+        self.write(
+            "scripts/governance/ci_admission/release_admission.py",
+            (ROOT / "scripts/governance/ci_admission/release_admission.py").read_text(encoding="utf-8"),
+        )
+        self.write(".github/workflows/pr-boundary-gate.yml", WORKFLOW.read_text(encoding="utf-8"))
+        self.git("add", ".")
+        self.git("commit", "-m", "initial main")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def git(self, *args: str) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=self.repo,
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        return proc.stdout.strip()
+
+    def write(self, rel_path: str, content: str) -> Path:
+        target = self.repo / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return target
+
+    def write_bytes(self, rel_path: str, content: bytes) -> Path:
+        target = self.repo / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        return target
+
+    def run_gate(
+        self,
+        *cli_args: str,
+        env_overrides: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        for key in (
+            "GITHUB_ACTIONS",
+            "BASE_REF",
+            "HEAD_REF",
+            "PR_TITLE",
+            "PR_BODY",
+            "PR_LABELS",
+            "PR_AUTHOR",
+            "MAX_LOC_CI_RELEASE",
+            "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
+        ):
+            env.pop(key, None)
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            ["bash", str(SCRIPT), *cli_args],
+            cwd=self.repo,
+            env=env,
+            text=True,
+            capture_output=True,
+        )
+
+    def _seed_python_v0_repo(
+        self,
+        *,
+        version: str = "0.9.0",
+        rust_yml: str | None = None,
+        rust_full_yml: str | None = None,
+    ) -> dict[str, str]:
+        rust_text = rust_yml if rust_yml is not None else _sample_rust_yml(version_tag=version)
+        full_text = rust_full_yml if rust_full_yml is not None else _sample_rust_full_yml(version_tag=version)
+        self.write(".github/workflows/rust.yml", rust_text)
+        self.write(".github/workflows/rust-full.yml", full_text)
+        s1 = self.write("scripts/plan-rust-required-scope.py", "def plan(): return 'v0'\n")
+        s2 = self.write("scripts/ci-full-result.py", "def full(): return 'v0'\n")
+        self.write(
+            "ci/policy.toml",
+            f'ci_version = "{version}"\n'
+            'carrier_kind = "python-v0"\n\n'
+            "[images]\n"
+            f'ci_runtime = "{_IMAGE_RUNTIME}"\n'
+            f'ci_rust_build = "{_IMAGE_BUILD}"\n',
+        )
+        manifest: dict = {
+            "ci_version": version,
+            "carrier_kind": "python-v0",
+            "entrypoints": {
+                "scripts/ci-full-result.py": _hashlib.sha256(s2.read_bytes()).hexdigest(),
+                "scripts/plan-rust-required-scope.py": _hashlib.sha256(s1.read_bytes()).hexdigest(),
+            },
+        }
+        manifest["manifest_sha256"] = compute_manifest_sha256(manifest)
+        self.write("third_party/oasis7-ci/RELEASE_MANIFEST.json", _json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+        return {
+            "rust.yml": _hashlib.sha256(rust_text.encode("utf-8")).hexdigest(),
+            "rust-full.yml": _hashlib.sha256(full_text.encode("utf-8")).hexdigest(),
+        }
+
+    def _seed_rust_cli_v1_release(
+        self,
+        *,
+        version: str = "1.0.0",
+        sandbox_exit_code: int = 0,
+    ) -> tuple[Path, dict]:
+        pkg_dir = self.repo / "third_party/oasis7-ci"
+        if pkg_dir.exists():
+            import shutil
+            shutil.rmtree(pkg_dir)
+        self.write(
+            "third_party/oasis7-ci/Cargo.toml",
+            '[package]\nname = "oasis7-ci"\nversion = "' + version + '"\nedition = "2021"\n',
+        )
+        self.write("third_party/oasis7-ci/Cargo.lock", "version = 3\n")
+        self.write(
+            "third_party/oasis7-ci/.cargo/config.toml",
+            '[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
+            '[source.vendored-sources]\ndirectory = "vendor"\n',
+        )
+        self.write("third_party/oasis7-ci/src/main.rs", "fn main() {}\n")
+
+        dep_cargo = self.write(
+            "third_party/oasis7-ci/vendor/serde_stub/Cargo.toml",
+            '[package]\nname = "serde_stub"\nversion = "0.1.0"\n',
+        )
+        dep_lib = self.write(
+            "third_party/oasis7-ci/vendor/serde_stub/src/lib.rs",
+            "pub fn stub() {}\n",
+        )
+        chk = {
+            "package": "a" * 64,
+            "files": {
+                "Cargo.toml": _hashlib.sha256(dep_cargo.read_bytes()).hexdigest(),
+                "src/lib.rs": _hashlib.sha256(dep_lib.read_bytes()).hexdigest(),
+            },
+        }
+        self.write(
+            "third_party/oasis7-ci/vendor/serde_stub/.cargo-checksum.json",
+            _json.dumps(chk, sort_keys=True) + "\n",
+        )
+
+        bin_path = Path(self.temp_dir.name) / f"sandbox/opt/oasis7-ci/{version}/bin/oasis7-ci"
+        bin_path.parent.mkdir(parents=True, exist_ok=True)
+        bin_path.write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "assert sys.argv[1:] == ['verify-workflows', '--check']\n"
+            f"raise SystemExit({sandbox_exit_code})\n",
+            encoding="utf-8",
+        )
+        bin_path.chmod(0o755)
+        bin_sha = _hashlib.sha256(bin_path.read_bytes()).hexdigest()
+        tree_sha = compute_source_tree_sha256(pkg_dir)
+
+        manifest = {
+            "ci_version": version,
+            "carrier_kind": "rust-cli-v1",
+            "source_tree_sha256": tree_sha,
+            "linux_x86_64_bin_sha256": bin_sha,
+        }
+        self.write(
+            "third_party/oasis7-ci/RELEASE_MANIFEST.json",
+            _json.dumps(manifest, sort_keys=True, indent=2) + "\n",
+        )
+        self.write(
+            "ci/policy.toml",
+            f'ci_version = "{version}"\n'
+            'carrier_kind = "rust-cli-v1"\n\n'
+            "[images]\n"
+            f'ci_runtime = "{_IMAGE_RUNTIME}"\n'
+            f'ci_rust_build = "{_IMAGE_BUILD}"\n',
+        )
+        self.write(".github/workflows/rust.yml", _sample_rust_yml(version_tag=version))
+        self.write(".github/workflows/rust-full.yml", _sample_rust_full_yml(version_tag=version))
+        self.write("docker/ci-base/Dockerfile", "FROM ubuntu:24.04\n")
+        return bin_path, manifest
+
+    def test_ci_release_boundary_whitelist_and_non_release_third_party_lock(self) -> None:
+        self.assertEqual(LIMITS["MAX_LOC_CI_RELEASE"], 4800)
+
+        # Zero-diff CI-Release Draft PR requires Allowed-Crates: none in GITHUB_ACTIONS
+        self.git("checkout", "-b", "task/ci-release-draft")
+        self.git("commit", "--allow-empty", "-m", "chore: lock CI-Release scope")
+        missing_allowed = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] chore(ci): draft release",
+                "PR_BODY": "- Slice-Type: CI-Release\n",
+            }
+        )
+        self.assertNotEqual(missing_allowed.returncode, 0)
+        self.assertIn("Missing 'Allowed-Crates:' scope contract", missing_allowed.stderr)
+
+        bad_allowed = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] chore(ci): bad allowed crates",
+                "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: oasis7_proto\n",
+            }
+        )
+        self.assertNotEqual(bad_allowed.returncode, 0)
+        self.assertIn("must declare 'Allowed-Crates: none'", bad_allowed.stderr)
+
+        ok_draft = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] chore(ci): valid draft",
+                "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
+            }
+        )
+        self.assertEqual(ok_draft.returncode, 0, ok_draft.stdout + ok_draft.stderr)
+        self.assertIn("Slice: CI-Release", ok_draft.stdout)
+
+        # Valid CI-Release touching ONLY the 5 allowed prefixes/paths passes
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/ci-release-valid")
+        self.write("third_party/oasis7-ci/RELEASE_MANIFEST.json", '{"ci_version":"1.0.0"}\n')
+        self.write("ci/policy.toml", 'ci_version = "1.0.0"\n')
+        self.write("ci/workflows/rust.yml.tmpl", "\n".join(f"# tmpl {i}" for i in range(4900)) + "\n")
+        self.write(".github/workflows/rust.yml", "# updated\n")
+        self.write(".github/workflows/rust-full.yml", "# updated\n")
+        self.write("docker/ci-base/Dockerfile", "FROM ubuntu:24.04\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore(ci): atomic CI-Release v1.0.0")
+
+        ok_release = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] chore(ci): release v1.0.0",
+                "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
+            }
+        )
+        self.assertEqual(ok_release.returncode, 0, ok_release.stdout + ok_release.stderr)
+
+        # Chore and Dark still unconditionally hard-block third_party/oasis7-ci/*
+        for non_release_slice in ("Chore", "Dark"):
+            with self.subTest(non_release_slice=non_release_slice):
+                blocked = self.run_gate("--slice", non_release_slice, "--allowed-crates", "none")
+                self.assertNotEqual(blocked.returncode, 0)
+                self.assertIn("'third_party/' is read-only", blocked.stderr)
+
+        # CI-Release hard-blocks any path outside the 5 allowed prefixes/paths
+        disallowed_paths = [
+            "third_party/rust-skills/SKILL.md",
+            "scripts/check-pr-boundaries.sh",
+            "scripts/governance/pr-boundary-limits.sh",
+            "scripts/governance/ci_admission/release_admission.py",
+            ".github/workflows/pr-boundary-gate.yml",
+            "crates/oasis7_proto/src/lib.rs",
+        ]
+        for bad_path in disallowed_paths:
+            with self.subTest(bad_path=bad_path):
+                self.git("checkout", "main")
+                branch = "task/ci-rel-bad-" + re.sub(r"[^a-z0-9]+", "-", bad_path.lower()).strip("-")
+                self.git("checkout", "-b", branch)
+                self.write("ci/policy.toml", 'ci_version = "1.0.0"\n')
+                self.write(bad_path, "# tamper attempt\n")
+                self.git("add", ".")
+                self.git("commit", "-m", f"chore(ci): attempt {bad_path}")
+                res = self.run_gate(
+                    env_overrides={
+                        "GITHUB_ACTIONS": "true",
+                        "PR_TITLE": "[Slice: CI-Release] chore(ci): tamper",
+                        "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
+                    }
+                )
+                self.assertNotEqual(res.returncode, 0, f"expected CI-Release to block {bad_path}")
+                self.assertIn("cannot modify path outside release whitelist", res.stderr)
+
+    def test_real_repo_workflows_pass_step_b(self) -> None:
+        rust_real = (ROOT / ".github/workflows/rust.yml").read_text(encoding="utf-8")
+        full_real = (ROOT / ".github/workflows/rust-full.yml").read_text(encoding="utf-8")
+        self.assertEqual(verify_step_b(rust_real, full_real), [])
+
+    def test_bidirectional_upgrade_and_one_commit_git_revert_rollback_drill(self) -> None:
+        # 1. Seed frozen Python v0.x baseline on main
+        baseline_digests = self._seed_python_v0_repo(version="0.9.0")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore(ci): freeze python-v0 baseline v0.9.0")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        v0_sha = self.git("rev-parse", "HEAD")
+
+        # 2. Upgrade Python v0.x -> Rust v1.0.0 via CI-Release
+        self.git("checkout", "-b", "release/v1.0.0")
+        bin_path, _ = self._seed_rust_cli_v1_release(version="1.0.0")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore(ci): upgrade oasis7-ci from python-v0 to rust-cli-v1 v1.0.0")
+        v1_sha = self.git("rev-parse", "HEAD")
+
+        upgrade_gate = self.run_gate(
+            "--base",
+            v0_sha,
+            "--head",
+            v1_sha,
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] chore(ci): upgrade to v1.0.0",
+                "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
+            },
+        )
+        self.assertEqual(upgrade_gate.returncode, 0, upgrade_gate.stdout + upgrade_gate.stderr)
+
+        receipt_path = Path(self.temp_dir.name) / "receipt.json"
+        receipt_path.write_text(_json.dumps(_valid_receipt()), encoding="utf-8")
+
+        upgrade_decision = admit_release(
+            repo_root=self.repo,
+            policy_toml_path=self.repo / "ci/policy.toml",
+            manifest_path=self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json",
+            receipt_path=receipt_path,
+            binary_path=bin_path,
+        )
+        self.assertTrue(upgrade_decision["admitted"], upgrade_decision)
+        self.assertEqual(upgrade_decision["carrier_kind"], "rust-cli-v1")
+
+        cli_upgrade = subprocess.run(
+            [
+                _sys.executable,
+                str(ROOT / "scripts/governance/ci_admission/release_admission.py"),
+                "admit",
+                "--repo-root",
+                str(self.repo),
+                "--receipt",
+                str(receipt_path),
+                "--binary-path",
+                str(bin_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(cli_upgrade.returncode, 0, cli_upgrade.stdout + cli_upgrade.stderr)
+        self.assertTrue(_json.loads(cli_upgrade.stdout)["admitted"])
+
+        # 3. Advance main to v1.0.0 and exercise 1-commit git revert rollback back to Python v0.x
+        self.git("checkout", "main")
+        self.git("merge", "--ff-only", "release/v1.0.0")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-b", "rollback/revert-v1-to-v0")
+        self.git("revert", "--no-edit", "HEAD")
+        revert_sha = self.git("rev-parse", "HEAD")
+
+        rollback_gate = self.run_gate(
+            "--base",
+            v1_sha,
+            "--head",
+            revert_sha,
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] revert(ci): rollback v1.0.0 to python-v0",
+                "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
+            },
+        )
+        self.assertEqual(rollback_gate.returncode, 0, rollback_gate.stdout + rollback_gate.stderr)
+
+        rollback_decision = admit_release(
+            repo_root=self.repo,
+            policy_toml_path=self.repo / "ci/policy.toml",
+            manifest_path=self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json",
+            receipt_path=receipt_path,
+            baseline_workflows=baseline_digests,
+        )
+        self.assertTrue(rollback_decision["admitted"], rollback_decision)
+        self.assertEqual(rollback_decision["carrier_kind"], "python-v0")
+
+        baseline_json = Path(self.temp_dir.name) / "baseline-workflows.json"
+        baseline_json.write_text(_json.dumps(baseline_digests), encoding="utf-8")
+        cli_rollback = subprocess.run(
+            [
+                _sys.executable,
+                str(ROOT / "scripts/governance/ci_admission/release_admission.py"),
+                "admit",
+                "--repo-root",
+                str(self.repo),
+                "--receipt",
+                str(receipt_path),
+                "--baseline-workflows-json",
+                str(baseline_json),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(cli_rollback.returncode, 0, cli_rollback.stdout + cli_rollback.stderr)
+        self.assertTrue(_json.loads(cli_rollback.stdout)["admitted"])
+
+    def test_release_admission_negative_guards_fail_closed(self) -> None:
+        # Helper for clean fresh rust-cli-v1 state per negative check
+        def reset_rust_v1() -> tuple[Path, dict]:
+            return self._seed_rust_cli_v1_release(version="1.0.0")
+
+        # 1. Binary magic smuggling (ELF, all 6 Mach-O, and PE/COFF MZ+PE)
+        magic_samples = [
+            ("elf", b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 56),
+            ("macho-be32", b"\xfe\xed\xfa\xce" + b"\x00" * 60),
+            ("macho-le32", b"\xce\xfa\xed\xfe" + b"\x00" * 60),
+            ("macho-be64", b"\xfe\xed\xfa\xcf" + b"\x00" * 60),
+            ("macho-le64", b"\xcf\xfa\xed\xfe" + b"\x00" * 60),
+            ("macho-fatbe", b"\xca\xfe\xba\xbe" + b"\x00" * 60),
+            ("macho-fatle", b"\xbe\xba\xfe\xca" + b"\x00" * 60),
+            ("pe-mz90", b"MZ\x90\x00" + b"\x00" * 60),
+            ("pe-header", b"MZ" + b"\x00" * 0x3A + b"\x40\x00\x00\x00" + b"PE\x00\x00"),
+        ]
+        for label, payload in magic_samples:
+            with self.subTest(magic=label):
+                bin_path, _ = reset_rust_v1()
+                self.write_bytes(f"third_party/oasis7-ci/smuggled_{label}.bin", payload)
+                # Even if attacker recomputes source_tree_sha256 to match, binary detector must reject
+                manifest_path = self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+                m = _json.loads(manifest_path.read_text(encoding="utf-8"))
+                m["source_tree_sha256"] = compute_source_tree_sha256(self.repo / "third_party/oasis7-ci")
+                manifest_path.write_text(_json.dumps(m), encoding="utf-8")
+
+                self.assertIn(f"smuggled_{label}.bin", scan_for_compiled_binaries(self.repo / "third_party/oasis7-ci"))
+                errs, _ = verify_step_a(self.repo, self.repo / "ci/policy.toml", manifest_path)
+                self.assertTrue(any("compiled binary forbidden" in e for e in errs), errs)
+
+        # 2. Missing .cargo-checksum.json
+        reset_rust_v1()
+        (self.repo / "third_party/oasis7-ci/vendor/serde_stub/.cargo-checksum.json").unlink()
+        errs, _ = verify_step_a(
+            self.repo, self.repo / "ci/policy.toml", self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        )
+        self.assertTrue(any(".cargo-checksum.json" in e for e in errs), errs)
+
+        # 3. Missing .cargo/config.toml
+        reset_rust_v1()
+        (self.repo / "third_party/oasis7-ci/.cargo/config.toml").unlink()
+        errs, _ = verify_step_a(
+            self.repo, self.repo / "ci/policy.toml", self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        )
+        self.assertTrue(any(".cargo/config.toml" in e for e in errs), errs)
+
+        # 4. source_tree_sha256 mismatch
+        reset_rust_v1()
+        self.write("third_party/oasis7-ci/src/main.rs", "fn main() { println!(\"tamper\"); }\n")
+        errs, _ = verify_step_a(
+            self.repo, self.repo / "ci/policy.toml", self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        )
+        self.assertTrue(any("source_tree_sha256 mismatch" in e for e in errs), errs)
+
+        # 5. Symlink inside third_party/oasis7-ci
+        reset_rust_v1()
+        (self.repo / "third_party/oasis7-ci/src/escape.rs").symlink_to(self.repo / "README.md")
+        errs, _ = verify_step_a(
+            self.repo, self.repo / "ci/policy.toml", self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        )
+        self.assertTrue(any("symlink" in e for e in errs), errs)
+
+        # 6. Unsupported carrier_kind & unpinned image tag
+        reset_rust_v1()
+        self.write(
+            "ci/policy.toml",
+            'ci_version = "1.0.0"\ncarrier_kind = "bash-v9"\n[images]\nci_runtime = "ghcr.io/nil/r:latest"\n',
+        )
+        errs, _ = verify_step_a(
+            self.repo, self.repo / "ci/policy.toml", self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        )
+        self.assertTrue(any("unsupported or missing 'carrier_kind'" in e for e in errs), errs)
+        self.assertTrue(any("@sha256" in e for e in errs), errs)
+
+        # 7. Step C: bad linux_x86_64_bin_sha256 & failing sandbox verifier
+        bin_path, manifest = reset_rust_v1()
+        bad_manifest = dict(manifest, linux_x86_64_bin_sha256="f" * 64)
+        errs_c_hash = verify_step_c("rust-cli-v1", bad_manifest, binary_path=bin_path)
+        self.assertTrue(any("SHA-256 mismatch" in e for e in errs_c_hash), errs_c_hash)
+
+        bin_fail, manifest_fail = self._seed_rust_cli_v1_release(version="1.0.0", sandbox_exit_code=7)
+        errs_c_rc = verify_step_c("rust-cli-v1", manifest_fail, binary_path=bin_fail)
+        self.assertTrue(any("exit code 7" in e for e in errs_c_rc), errs_c_rc)
+
+        # 8. Step B workflow security negative guards
+        good_rust = _sample_rust_yml()
+        good_full = _sample_rust_full_yml()
+        self.assertEqual(verify_step_b(good_rust, good_full), [])
+
+        bad_wf_cases = [
+            ("unpinned_uses", good_rust.replace(_PINNED_CHECKOUT, "actions/checkout@v4"), good_full),
+            ("weak_policy_sha", good_rust.replace('policy_sha="$BASE_SHA"', 'policy_sha="$SOURCE_SHA"'), good_full),
+            ("weak_base_sha_head", good_rust.replace("github.event.pull_request.base.sha", "github.event.pull_request.head.sha"), good_full),
+            ("save_if_true", good_rust.replace("save-if: false", "save-if: true"), good_full),
+            ("missing_save_if_false", good_rust.replace("          save-if: false\n", ""), good_full),
+            ("candidate_cache_write", good_rust.replace("    cache-mode: read", "    cache-mode: write"), good_full),
+            ("permissions_write_all", good_rust.replace("permissions:\n  contents: read", "permissions: write-all"), good_full),
+            ("contents_write", good_rust.replace("permissions:\n  contents: read", "permissions:\n  contents: write"), good_full),
+            ("packages_write", good_rust.replace("permissions:\n  contents: read", "permissions:\n  packages: write"), good_full),
+            ("id_token_write", good_rust.replace("permissions:\n  contents: read", "permissions:\n  id-token: write"), good_full),
+            ("security_events_write", good_rust.replace("permissions:\n  contents: read", "permissions:\n  security-events: write"), good_full),
+            ("actions_write_unguarded", good_rust.replace("    permissions:\n      contents: read", "    permissions:\n      actions: write"), good_full),
+            ("root_container_user", good_rust.replace("--user 1001:1001", "--user 0:0"), good_full),
+            ("missing_required_gate", good_rust.replace("  required-gate:", "  renamed-gate:"), good_full),
+            ("missing_explicit_full_gate", good_rust, good_full.replace("  explicit-full-gate:", "  renamed-full:")),
+        ]
+        for case_name, r_yml, rf_yml in bad_wf_cases:
+            with self.subTest(step_b_case=case_name):
+                errs_b = verify_step_b(r_yml, rf_yml)
+                self.assertTrue(errs_b, f"expected Step B to fail for {case_name}")
+
+        # 8b. Step C verifier_runner callback & python-v0 entrypoint hash/symlink guard
+        bin_cb, manifest_cb = reset_rust_v1()
+        seen_cmds: list[list[str]] = []
+        self.assertEqual(
+            verify_step_c(
+                "rust-cli-v1",
+                manifest_cb,
+                binary_path=bin_cb,
+                verifier_runner=lambda cmd: (seen_cmds.append(cmd) or 0),
+            ),
+            [],
+        )
+        self.assertEqual(seen_cmds, [[str(bin_cb), "verify-workflows", "--check"]])
+        self.assertTrue(
+            verify_step_c(
+                "rust-cli-v1",
+                manifest_cb,
+                binary_path=bin_cb,
+                verifier_runner=lambda _cmd: 3,
+            )
+        )
+
+        # 9. Step A & C python-v0 tampered entrypoint / symlink / tampered workflow rejected
+        baseline = self._seed_python_v0_repo(version="0.9.0")
+        self.write("scripts/plan-rust-required-scope.py", "def plan(): return 'tampered'\n")
+        errs_py_a, _ = verify_step_a(
+            self.repo, self.repo / "ci/policy.toml", self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        )
+        self.assertTrue(any("entrypoint digest mismatch" in e for e in errs_py_a), errs_py_a)
+
+        tampered_rust = _sample_rust_yml(version_tag="0.9.0") + "\n# tampered\n"
+        errs_py_c = verify_step_c(
+            "python-v0",
+            {"ci_version": "0.9.0", "carrier_kind": "python-v0"},
+            baseline_workflows=baseline,
+            candidate_workflows={"rust.yml": tampered_rust, "rust-full.yml": _sample_rust_full_yml(version_tag="0.9.0")},
+        )
+        self.assertTrue(any("rollback workflow mismatch" in e for e in errs_py_c), errs_py_c)
+
+        # 9b. CI-Release respects MAX_LOC_CI_RELEASE churn cap
+        self.git("reset", "--hard", "main")
+        self.git("clean", "-fd")
+        self.git("checkout", "-b", "task/ci-release-cap")
+        self.write("ci/policy.toml", "a\nb\nc\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore(ci): exact ci-release cap")
+        at_cap = self.run_gate(
+            "--slice",
+            "CI-Release",
+            "--allowed-crates",
+            "none",
+            env_overrides={"MAX_LOC_CI_RELEASE": "3"},
+        )
+        self.assertEqual(at_cap.returncode, 0, at_cap.stdout + at_cap.stderr)
+        self.write("ci/policy.toml", "a\nb\nc\nd\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore(ci): exceed ci-release cap")
+        over_cap = self.run_gate(
+            "--slice",
+            "CI-Release",
+            "--allowed-crates",
+            "none",
+            env_overrides={"MAX_LOC_CI_RELEASE": "3"},
+        )
+        self.assertNotEqual(over_cap.returncode, 0)
+        self.assertIn("exceeds 'CI-Release' cap (3)", over_cap.stderr)
+
+        # 10. Step D negative guards & CLI exit code 1
+        bad_receipts = [
+            ("incomplete_coverage", {**_valid_receipt(), "replay_audit": {"status": "passed", "total_samples": 7, "passed_samples": 6, "incomplete_coverage_samples": 1, "failed_samples": 0, "coverage_regressions": []}}),
+            ("failed_samples", {**_valid_receipt(), "replay_audit": {"status": "passed", "total_samples": 7, "passed_samples": 5, "incomplete_coverage_samples": 0, "failed_samples": 2, "coverage_regressions": []}}),
+            ("coverage_regression", {**_valid_receipt(), "replay_audit": {"status": "passed", "total_samples": 7, "passed_samples": 7, "incomplete_coverage_samples": 0, "failed_samples": 0, "coverage_regressions": ["#8630"]}}),
+            ("candidate_full_failed", {**_valid_receipt(), "candidate_full_status": "failed"}),
+            ("unapproved_review", {**_valid_receipt(), "independent_review_approved": False}),
+            ("truthy_string_review", {**_valid_receipt(), "independent_review_approved": "true"}),
+        ]
+        for rname, bad_r in bad_receipts:
+            with self.subTest(receipt_case=rname):
+                self.assertTrue(verify_step_d(bad_r), f"expected Step D failure for {rname}")
+
+        bin_path, _ = reset_rust_v1()
+        bad_receipt_path = Path(self.temp_dir.name) / "bad_receipt.json"
+        bad_receipt_path.write_text(_json.dumps(bad_receipts[0][1]), encoding="utf-8")
+        cli_denied = subprocess.run(
+            [
+                _sys.executable,
+                str(ROOT / "scripts/governance/ci_admission/release_admission.py"),
+                "admit",
+                "--repo-root",
+                str(self.repo),
+                "--receipt",
+                str(bad_receipt_path),
+                "--binary-path",
+                str(bin_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(cli_denied.returncode, 1)
+        self.assertFalse(_json.loads(cli_denied.stdout)["admitted"])
+
+    def test_step_b_boolean_ast_cache_yaml_and_container_hardening(self) -> None:
+        from ci_admission import release_admission as ra
+
+        # 1. Verify real workflows classify negated candidate jobs vs trusted-main jobs accurately
+        for wf_rel in (".github/workflows/rust.yml", ".github/workflows/rust-full.yml"):
+            _, real_jobs, _ = ra._parse_workflow_structure((ROOT / wf_rel).read_text(encoding="utf-8"))
+            for untrusted_j in (
+                "oasis7-test-build-candidate",
+                "formal-debug-build",
+                "formal-endpoint-build",
+                "formal-test-build",
+            ):
+                self.assertFalse(
+                    ra._is_trusted_main_only_if(real_jobs[untrusted_j]["if"]),
+                    f"{wf_rel} {untrusted_j} must NOT be classified as trusted_main_only",
+                )
+            for trusted_j in (
+                "oasis7-test-build-trusted",
+                "formal-debug-build-trusted",
+                "formal-endpoint-build-trusted",
+                "formal-test-build-trusted",
+                "cache-bootstrap-maintenance",
+                "cache-maintenance",
+            ):
+                self.assertTrue(
+                    ra._is_trusted_main_only_if(real_jobs[trusted_j]["if"]),
+                    f"{wf_rel} {trusted_j} must be classified as trusted_main_only",
+                )
+
+        good_rust = _sample_rust_yml()
+        good_full = _sample_rust_full_yml()
+        pinned_cache = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+
+        # 2. Negated and disjunctive trusted-main guards with cache-mode: write or actions: write -> rejected
+        negated_guard = (
+            "!(github.ref == 'refs/heads/main' && needs.select.outputs.trusted_source == 'true' "
+            "&& github.event_name == 'push')"
+        )
+        disjunctive_guard = (
+            "github.event_name == 'pull_request' || "
+            "(github.ref == 'refs/heads/main' && needs.select.outputs.trusted_source == 'true' "
+            "&& github.event_name == 'push')"
+        )
+        pr_target_leak_guard = (
+            "github.ref == 'refs/heads/main' && needs.select.outputs.trusted_source == 'true' "
+            "&& github.event_name != 'pull_request'"
+        )
+        for label, bad_if in (
+            ("negated_if", negated_guard),
+            ("disjunctive_if", disjunctive_guard),
+            ("pr_target_leak_if", pr_target_leak_guard),
+        ):
+            with self.subTest(boolean_bypass=label):
+                tampered_cache_write = good_rust.replace(
+                    "  build:\n    runs-on: ubuntu-24.04\n    cache-mode: read\n",
+                    f"  build:\n    if: {bad_if}\n    runs-on: ubuntu-24.04\n    cache-mode: write\n",
+                )
+                errs = verify_step_b(tampered_cache_write, good_full)
+                self.assertTrue(any("cache-mode: write" in e for e in errs), errs)
+
+                tampered_maint = good_rust + (
+                    "  cache-maintenance:\n"
+                    f"    if: {bad_if} && github.workflow_sha == github.sha\n"
+                    "    runs-on: ubuntu-24.04\n"
+                    "    permissions:\n"
+                    "      actions: write\n"
+                    "    steps:\n"
+                    "      - run: echo maint\n"
+                )
+                errs_m = verify_step_b(tampered_maint, good_full)
+                self.assertTrue(any("actions: write" in e for e in errs_m), errs_m)
+
+        # 3. Combined actions/cache@<sha> rejected in untrusted job unless lookup-only: true
+        combined_cache_untrusted = good_rust.replace(
+            "      - uses: ./.github/actions/setup-linux-mold\n",
+            f"      - uses: {pinned_cache}\n        with:\n          path: target\n          key: k1\n",
+        )
+        errs_cache = verify_step_b(combined_cache_untrusted, good_full)
+        self.assertTrue(any("cache-saving action" in e for e in errs_cache), errs_cache)
+
+        combined_cache_lookup_only = good_rust.replace(
+            "      - uses: ./.github/actions/setup-linux-mold\n",
+            f"      - uses: {pinned_cache}\n        with:\n          path: target\n          key: k1\n          lookup-only: true\n",
+        )
+        self.assertEqual(verify_step_b(combined_cache_lookup_only, good_full), [])
+
+        # 4. Quoted YAML keys, flow collections, inline step anchors, and commented-out policy_sha -> rejected
+        yaml_bypass_cases = [
+            (
+                "quoted_permissions_write_all",
+                good_rust.replace("permissions:\n  contents: read", '"permissions": "write-all"'),
+            ),
+            (
+                "single_quoted_permissions_map",
+                good_rust.replace("permissions:\n  contents: read", "'permissions':\n  'contents': 'write'"),
+            ),
+            (
+                "quoted_unpinned_uses",
+                good_rust.replace(f"- uses: {_PINNED_CHECKOUT}", '- "uses": "actions/checkout@v4"'),
+            ),
+            (
+                "quoted_cache_mode_write",
+                good_rust.replace("    cache-mode: read", '    "cache-mode": "write"'),
+            ),
+            (
+                "anchor_inline_unpinned_uses",
+                good_rust.replace(f"- uses: {_PINNED_CHECKOUT}", "- &a uses: actions/checkout@v4"),
+            ),
+            (
+                "flow_step_mapping",
+                good_rust.replace(f"- uses: {_PINNED_CHECKOUT}", "- { uses: actions/checkout@v4 }"),
+            ),
+            (
+                "flow_steps_sequence",
+                good_rust.replace("    steps:\n      - run: echo ok\n", "    steps: [{ uses: actions/checkout@v4 }]\n"),
+            ),
+            (
+                "flow_permissions_mapping",
+                good_rust.replace("permissions:\n  contents: read", "permissions: { contents: write }"),
+            ),
+            (
+                "flow_container_mapping",
+                good_rust.replace(
+                    f"    container:\n      image: {_IMAGE_RUNTIME}\n      options: --user 1001:1001\n",
+                    f"    container: {{ image: {_IMAGE_RUNTIME}, options: --privileged }}\n",
+                ),
+            ),
+            (
+                "commented_out_policy_sha_line",
+                good_rust.replace(
+                    '          policy_sha="$BASE_SHA"\n',
+                    '          # policy_sha="$BASE_SHA"\n          policy_sha="$SOURCE_SHA"\n',
+                ),
+            ),
+            (
+                "inline_shell_comment_policy_sha",
+                good_rust.replace(
+                    '          policy_sha="$BASE_SHA"\n',
+                    '          bad="$SOURCE_SHA"\n          policy_sha="$bad" # policy_sha="$BASE_SHA"\n',
+                ),
+            ),
+            (
+                "commented_out_base_sha_env",
+                good_rust.replace(
+                    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}\n",
+                    "          # BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}\n"
+                    "          BASE_SHA: ${{ github.sha }}\n",
+                ),
+            ),
+        ]
+        for case_name, bad_rust in yaml_bypass_cases:
+            with self.subTest(yaml_bypass=case_name):
+                errs_y = verify_step_b(bad_rust, good_full)
+                self.assertTrue(errs_y, f"expected Step B to reject {case_name}")
+
+        # 5. Container root user flag forms & docker.sock mounts -> rejected; --user=1001:1001 -> accepted
+        self.assertEqual(
+            verify_step_b(good_rust.replace("--user 1001:1001", "--user=1001:1001"), good_full),
+            [],
+        )
+        root_and_sock_cases = [
+            ("user_eq_0_0", good_rust.replace("options: --user 1001:1001 --init", "options: --user=0:0 --init")),
+            ("user_eq_0", good_rust.replace("options: --user 1001:1001 --init", "options: --user=0 --init")),
+            ("user_root", good_rust.replace("options: --user 1001:1001 --init", "options: --user root --init")),
+            ("user_eq_root", good_rust.replace("options: --user 1001:1001 --init", "options: --user=root:1001 --init")),
+            ("user_gid_0", good_rust.replace("options: --user 1001:1001 --init", "options: --user 1001:0 --init")),
+            ("user_gid_root", good_rust.replace("options: --user 1001:1001 --init", "options: --user 1001:root --init")),
+            ("short_u_0", good_rust.replace("options: --user 1001:1001 --init", "options: -u 0 --init")),
+            ("short_u_eq_0", good_rust.replace("options: --user 1001:1001 --init", "options: -u=0 --init")),
+            ("short_u_root", good_rust.replace("options: --user 1001:1001 --init", "options: -u root --init")),
+            ("quoted_user_0", good_rust.replace("options: --user 1001:1001 --init", 'options: --user "0:0" --init')),
+            (
+                "options_docker_sock",
+                good_rust.replace(
+                    "options: --user 1001:1001 --init",
+                    "options: --user 1001:1001 -v /var/run/docker.sock:/var/run/docker.sock",
+                ),
+            ),
+            (
+                "volumes_block_docker_sock",
+                good_rust.replace(
+                    "      options: --user 1001:1001 --init\n",
+                    "      options: --user 1001:1001 --init\n"
+                    "      volumes:\n"
+                    "        - /var/run/docker.sock:/var/run/docker.sock\n",
+                ),
+            ),
+            (
+                "volumes_flow_docker_sock",
+                good_rust.replace(
+                    "      options: --user 1001:1001 --init\n",
+                    "      options: --user 1001:1001 --init\n"
+                    "      volumes: [/var/run/docker.sock:/var/run/docker.sock]\n",
+                ),
+            ),
+        ]
+        for case_name, bad_rust in root_and_sock_cases:
+            with self.subTest(container_case=case_name):
+                errs_c = verify_step_b(bad_rust, good_full)
+                self.assertTrue(errs_c, f"expected Step B to reject {case_name}")
+
+    def test_wave1_cross_subslice_compatibility_and_defense_in_depth(self) -> None:
+        # 1. Step D: reject vacuous 0-sample, missing pass indicator, gate_passed=False, & non-zero Sub-1B counters
+        vacuous_or_bad_d = [
+            (
+                "zero_total_samples",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 0,
+                        "passed_samples": 0,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                    },
+                },
+            ),
+            (
+                "gate_passed_false",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": False,
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                    },
+                },
+            ),
+            (
+                "no_positive_pass_indicator",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": [],
+                    },
+                },
+            ),
+            (
+                "passed_mismatch_total",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 7,
+                        "passed_samples": 6,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                    },
+                },
+            ),
+            (
+                "nonzero_int_coverage_regressions",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 1,
+                    },
+                },
+            ),
+            (
+                "nonzero_sub1b_lane_counter",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                        "lane_placement_regressions": 1,
+                    },
+                },
+            ),
+        ]
+        for label, bad_rec in vacuous_or_bad_d:
+            with self.subTest(step_d_hardening=label):
+                self.assertTrue(verify_step_d(bad_rec), f"expected Step D to reject {label}")
+
+        # 2. Sub-1B obligation_auditor.py replay_audit shape accepted seamlessly
+        sub1b_receipt = {
+            "replay_audit": {
+                "schema_version": 1,
+                "gate_passed": True,
+                "total_samples": 7,
+                "passed_samples": 7,
+                "incomplete_coverage_samples": 0,
+                "failed_samples": 0,
+                "coverage_regressions": 0,
+                "lane_placement_regressions": 0,
+                "scope_escalation_regressions": 0,
+                "unproven_dedup_regressions": 0,
+                "negative_case_failures": 0,
+                "false_rejections": 0,
+            },
+            "candidate_full_status": "passed",
+            "independent_review_approved": True,
+        }
+        self.assertEqual(verify_step_d(sub1b_receipt), [])
+
+        # 3. Sub-1A v0_manifest.py python-v0 manifest shape (engine_version + entries + UTF-8 canonical hash) accepted
+        baseline_digests = self._seed_python_v0_repo(version="0.1.0")
+        s1_bytes = (self.repo / "scripts/ci-full-result.py").read_bytes()
+        s2_bytes = (self.repo / "scripts/plan-rust-required-scope.py").read_bytes()
+        sub1a_manifest: dict = {
+            "schema_version": 1,
+            "carrier_kind": "python-v0",
+            "engine_version": "0.1.0",
+            "base_sha": "a" * 40,
+            "note": "UTF-8 caf\u00e9 baseline",
+            "entries": [
+                {
+                    "path": "scripts/ci-full-result.py",
+                    "sha256": _hashlib.sha256(s1_bytes).hexdigest(),
+                    "size_bytes": len(s1_bytes),
+                },
+                {
+                    "path": "scripts/plan-rust-required-scope.py",
+                    "sha256": _hashlib.sha256(s2_bytes).hexdigest(),
+                    "size_bytes": len(s2_bytes),
+                },
+            ],
+        }
+        sub1a_manifest["manifest_sha256"] = compute_manifest_sha256(sub1a_manifest)
+        manifest_file = self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        manifest_file.write_text(
+            _json.dumps(sub1a_manifest, sort_keys=True, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        errs_a, meta_a = verify_step_a(self.repo, self.repo / "ci/policy.toml", manifest_file)
+        self.assertEqual(errs_a, [])
+        self.assertEqual(meta_a["ci_version"], "0.1.0")
+
+        cross_decision = admit_release(
+            repo_root=self.repo,
+            policy_toml_path=self.repo / "ci/policy.toml",
+            manifest_path=manifest_file,
+            receipt=sub1b_receipt,
+            baseline_workflows=baseline_digests,
+        )
+        self.assertTrue(cross_decision["admitted"], cross_decision)
+
+        # 4. Unrecorded extra file in vendored crate directory -> rejected even if source_tree_sha256 is recomputed
+        bin_path, _ = self._seed_rust_cli_v1_release(version="1.0.0")
+        self.write("third_party/oasis7-ci/vendor/serde_stub/src/unrecorded.rs", "pub fn hijack() {}\n")
+        rust_manifest_path = self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        rm = _json.loads(rust_manifest_path.read_text(encoding="utf-8"))
+        rm["source_tree_sha256"] = compute_source_tree_sha256(self.repo / "third_party/oasis7-ci")
+        rust_manifest_path.write_text(_json.dumps(rm, sort_keys=True) + "\n", encoding="utf-8")
+        errs_vendor, _ = verify_step_a(self.repo, self.repo / "ci/policy.toml", rust_manifest_path)
+        self.assertTrue(any("unrecorded file in vendored crate" in e for e in errs_vendor), errs_vendor)
+
+        # 5. Non-finite NaN / Infinity in JSON files -> rejected
+        self._seed_rust_cli_v1_release(version="1.0.0")
+        nan_receipt = Path(self.temp_dir.name) / "nan_receipt.json"
+        nan_receipt.write_text(
+            '{"replay_audit":{"status":"passed","total_samples":7,"passed_samples":7,'
+            '"incomplete_coverage_samples":0,"failed_samples":0,"coverage_regressions":[],'
+            '"cost":NaN},"candidate_full_status":"passed","independent_review_approved":true}\n',
+            encoding="utf-8",
+        )
+        nan_decision = admit_release(
+            repo_root=self.repo,
+            policy_toml_path=self.repo / "ci/policy.toml",
+            manifest_path=self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json",
+            receipt_path=nan_receipt,
+            binary_path=bin_path,
+        )
+        self.assertFalse(nan_decision["admitted"])
+        self.assertTrue(any("non-finite JSON constant" in e for e in nan_decision["errors"]), nan_decision)
+
+        rust_manifest_path.write_text('{"ci_version":"1.0.0","carrier_kind":"rust-cli-v1","x":Infinity}\n', encoding="utf-8")
+        errs_inf, _ = verify_step_a(self.repo, self.repo / "ci/policy.toml", rust_manifest_path)
+        self.assertTrue(any("non-finite JSON constant" in e for e in errs_inf), errs_inf)
+
+        # 6. Symlink directory component on policy/workflow paths under repo_root -> rejected
+        self._seed_rust_cli_v1_release(version="1.0.0")
+        outside_dir = Path(self.temp_dir.name) / "outside_ci"
+        outside_dir.mkdir(exist_ok=True)
+        (outside_dir / "policy.toml").write_text((self.repo / "ci/policy.toml").read_text(encoding="utf-8"), encoding="utf-8")
+        import shutil
+        shutil.rmtree(self.repo / "ci")
+        (self.repo / "ci").symlink_to(outside_dir)
+        errs_sym, _ = verify_step_a(
+            self.repo,
+            self.repo / "ci/policy.toml",
+            self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json",
+        )
+        self.assertTrue(any("symlink component" in e for e in errs_sym), errs_sym)
+
+
+from ci_baseline.v0_manifest import FROZEN_V0_CONTROL_PATHS  # noqa: E402
+
+_CANONICAL_POLICY_TOML = (
+    'ci_version = "0.1.0"\ncarrier_kind = "rust-cli-v1"\n\n'
+    f'[images]\nci_runtime = "{_IMAGE_RUNTIME}"\nci_rust_build = "{_IMAGE_BUILD}"\n\n'
+    "[static_topology_projection]\n"
+    'checkout_action = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"\n'
+    'rust_cache_action = "Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5"\n'
+    'default_runner = "ubuntu-24.04"\ncandidate_cache_mode = "read-only"\nfull_schedule_cron = "17 */4 * * *"\n\n'
+    "[static_topology_projection.preflight]\n"
+    'job_id = "fast-preflight"\nrunner = "ubuntu-24.04"\nimage_role = "ci_runtime"\n'
+    "timeout_pr_minutes = 5\ntimeout_full_minutes = 10\nuses_rust_cache = true\n"
+    'command = "oasis7-ci verify-workflows --check"\n\n'
+    "[routing]\ndocs_only_fast_exit = true\nmax_shard_slots = 4\n\n"
+    "[feature_flags]\nshadow_reconcile = false\n\n"
+    "[[transition_flags]]\n"
+    'flag = "topology_shadow_v1"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 8985\n\n'
+    "[package_overrides.oasis7_proto]\ncost_weight = 2\nserial_timing_pool = false\n"
+)
+
+
+class CiControlPlaneLockTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.temp_dir.name) / "repo"
+        self.repo.mkdir()
+        self.git("init", "-b", "main")
+        self.git("config", "user.name", "Test User")
+        self.git("config", "user.email", "test@example.com")
+        seed_files = {
+            "Cargo.toml": '[workspace]\nmembers = ["crates/oasis7_proto", "crates/oasis7_simulator"]\nexclude = ["tools/oasis7-ci"]\n',
+            "crates/oasis7_proto/Cargo.toml": '[package]\nname = "oasis7_proto"\n',
+            "crates/oasis7_proto/src/lib.rs": "pub fn proto_v1() {}\n",
+            "crates/oasis7_simulator/Cargo.toml": '[package]\nname = "oasis7_simulator"\n',
+            "crates/oasis7_simulator/src/lib.rs": "pub fn sim_v1() {}\n",
+            "tools/oasis7-ci/Cargo.toml": '[package]\nname = "oasis7-ci"\n',
+            "tools/oasis7-ci/src/lib.rs": "pub fn engine_v1() {}\n",
+            ".github/workflows/rust.yml": "# generated rust v1\n",
+            ".github/workflows/rust-full.yml": "# generated rust-full v1\n",
+            ".github/workflows/rust-cache.yml": "# non-generated cache workflow\n",
+            ".github/workflows/_reusable-rust-ordinary-builds.yml": "# reusable workflow\n",
+            ".github/actions/setup/action.yml": "name: setup\n",
+            ".github/workflows/pr-boundary-gate.yml": WORKFLOW.read_text(encoding="utf-8"),
+            "ci/policy.toml": _CANONICAL_POLICY_TOML,
+            "docker/ci-base/Dockerfile": "FROM ubuntu:24.04\n",
+            "third_party/oasis7-ci/RELEASE_MANIFEST.json": '{"ci_version":"0.1.0"}\n',
+            "scripts/ci_engine/shard_scheduler.py": "# engine\n",
+            "scripts/governance/ci_admission/release_admission.py": "# admission\n",
+            "scripts/governance/ci_launcher/oasis7_ci_launcher.py": "# l0 trusted launcher\n",
+            "scripts/governance/ci_baseline/v0_manifest.py": "# v0 manifest\n",
+            "scripts/check-pr-boundaries.sh": SCRIPT.read_text(encoding="utf-8"),
+            "scripts/governance/pr-boundary-limits.sh": (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8"),
+        }
+        for rel, body in seed_files.items():
+            self.write(rel, body)
+        for rel in FROZEN_V0_CONTROL_PATHS:
+            self.write(rel, f"# frozen baseline: {rel}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: seed repository with 5 CI control-plane surfaces")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.repo, check=True, text=True, capture_output=True).stdout.strip()
+
+    def write(self, rel_path: str, content: str) -> Path:
+        target = self.repo / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return target
+
+    def _commit_branch(self, branch: str, files: dict[str, str], msg: str = "chore: test change") -> None:
+        self.git("checkout", "main")
+        self.git("checkout", "-b", branch)
+        for rel, body in files.items():
+            self.write(rel, body)
+        self.git("add", ".")
+        self.git("commit", "-m", msg)
+
+    def run_gate(
+        self, *cli_args: str, env_overrides: dict[str, str] | None = None, gate_script: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        for key in (
+            "GITHUB_ACTIONS", "BASE_REF", "HEAD_REF", "PR_TITLE", "PR_BODY",
+            "PR_LABELS", "PR_AUTHOR", "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
+        ):
+            env.pop(key, None)
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            ["bash", str(gate_script or SCRIPT), *cli_args], cwd=self.repo, env=env, text=True, capture_output=True
+        )
+
+    def test_1_default_mode_is_advisory_and_row4_assets_are_slice_differentiated(self) -> None:
+        limits_text = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8")
+        self.assertRegex(
+            limits_text,
+            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"$',
+            "Phase 4 Step 4.1 safety invariant: default lock mode MUST be locked to 'advisory'",
+        )
+
+        # 1. Ordinary Dark / Adapter / Bugfix business crate PRs & Chore Row-4 CI engineering PRs -> 0 advisories
+        clean_cases = (
+            ("Dark", "crates/oasis7_proto/src/lib.rs", "pub fn proto_v2() {}\n", "oasis7_proto"),
+            ("Adapter", "crates/oasis7_simulator/src/lib.rs", "pub fn sim_v2() {}\n", "oasis7_simulator"),
+            ("Bugfix", "crates/oasis7_proto/Cargo.toml", '[package]\nname = "oasis7_proto"\n\n[package.metadata.ci]\ncost_weight = 3\n', "oasis7_proto"),
+            ("Docs", "doc/testing/note.md", "# Note\n", "none"),
+            ("Chore", "tools/oasis7-ci/src/lib.rs", "pub fn engine_v2() {}\n", "none"),
+            ("Chore", ".github/workflows/rust-cache.yml", "# updated cache maintenance\n", "none"),
+            ("Chore", ".github/workflows/_reusable-rust-ordinary-builds.yml", "# updated reusable\n", "none"),
+            ("Chore", ".github/actions/setup/action.yml", "name: setup-v2\n", "none"),
+            ("Chore", "scripts/governance/ci_baseline/cost_telemetry.py", "# telemetry helper\n", "none"),
+        )
+        for idx, (slice_type, rel_path, content, allowed) in enumerate(clean_cases):
+            with self.subTest(slice_type=slice_type, rel_path=rel_path):
+                self._commit_branch(f"task/clean-{idx}", {rel_path: content})
+                for env_ov, expected_mode in ((None, "advisory"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"}, "blocking")):
+                    res = self.run_gate("--slice", slice_type, "--allowed-crates", allowed, env_overrides=env_ov)
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                    self.assertNotIn("[FAIL][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                    self.assertIn(f"CI Lock Mode    : {expected_mode} (advisories: 0)", res.stdout)
+
+        # 2. Daily business slices touching Row-4 CI engineering assets -> surface-4:ci-engineering-assets
+        row4_paths = (
+            ("tools/oasis7-ci/src/lib.rs", "pub fn unauthorized_business_edit() {}\n"),
+            (".github/workflows/_reusable-rust-ordinary-builds.yml", "# business edit\n"),
+            (".github/actions/setup/action.yml", "name: business-edit\n"),
+        )
+        for r_idx, (rel_path, content) in enumerate(row4_paths):
+            self._commit_branch(f"task/row4-biz-{r_idx}", {rel_path: content})
+            for biz_slice in ("Dark", "Adapter", "Cutover", "Bugfix"):
+                with self.subTest(row4_path=rel_path, biz_slice=biz_slice):
+                    adv = self.run_gate("--slice", biz_slice, "--allowed-crates", "none")
+                    self.assertEqual(adv.returncode, 0, adv.stdout + adv.stderr)
+                    self.assertIn(
+                        f"[ADVISORY][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{biz_slice}' modified 'surface-4:ci-engineering-assets' ('{rel_path}'); allowed during Phase 4 Step 4.1 advisory observation.",
+                        adv.stdout,
+                    )
+                    self.assertIn("CI Lock Mode    : advisory (advisories: 1)", adv.stdout)
+
+                    blk = self.run_gate(
+                        "--slice", biz_slice, "--allowed-crates", "none",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+                    )
+                    self.assertNotEqual(blk.returncode, 0)
+                    self.assertIn(
+                        f"[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{biz_slice}' cannot modify locked CI control-plane 'surface-4:ci-engineering-assets' ('{rel_path}'). Use '[Slice: Chore]' for CI engineering assets or revert.",
+                        blk.stderr,
+                    )
+
+    def test_2_default_advisory_mode_warns_without_blocking_all_non_third_party_surfaces(self) -> None:
+        surface_cases: list[tuple[str, str, str]] = [
+            (".github/workflows/rust.yml", "# hand edit\n", "surface-1:generated-workflows"),
+            (".github/workflows/rust-full.yml", "# hand edit\n", "surface-1:generated-workflows"),
+            ("docker/ci-base/Dockerfile", "FROM ubuntu:24.04\nRUN echo modified\n", "surface-2:frozen-ci-bundle"),
+            ("ci/policy.toml", _CANONICAL_POLICY_TOML.replace('default_runner = "ubuntu-24.04"', 'default_runner = "ubuntu-latest"'), "surface-3:policy-static-lock"),
+            ("ci/RELEASE_MANIFEST.json", '{"ci_version":"0.2.0"}\n', "surface-3:policy-static-lock"),
+            ("scripts/ci_engine/shard_scheduler.py", "# modified engine\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/governance/ci_admission/release_admission.py", "# modified admission\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/governance/ci_launcher/oasis7_ci_launcher.py", "# modified l0 launcher\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/governance/ci_baseline/v0_manifest.py", "# modified v0 manifest\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/check-pr-boundaries.sh", "# gate self-edit\n", "surface-5:boundary-gate-self"),
+            ("scripts/governance/pr-boundary-limits.sh", "# limits self-edit\n", "surface-5:boundary-gate-self"),
+            (".github/workflows/pr-boundary-gate.yml", "# gate wf edit\n", "surface-5:boundary-gate-self"),
+            *((p, "# modified frozen v0 path\n", "surface-4:frozen-ci-engine-entrypoints") for p in FROZEN_V0_CONTROL_PATHS),
+        ]
+        for idx, (rel_path, new_content, expected_surface) in enumerate(surface_cases):
+            with self.subTest(rel_path=rel_path, expected_surface=expected_surface):
+                self._commit_branch(f"task/advisory-{idx}", {rel_path: new_content})
+                for slice_type in ("Chore", "Dark"):
+                    res = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertIn(
+                        f"[ADVISORY][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{slice_type}' modified '{expected_surface}' ('{rel_path}'); allowed during Phase 4 Step 4.1 advisory observation.",
+                        res.stdout,
+                    )
+                    self.assertIn("CI Lock Mode    : advisory (advisories: 1)", res.stdout)
+
+        # Surface 2 (third_party/oasis7-ci/*) emits advisory AND preserves hard third_party/ read-only block!
+        self._commit_branch("task/advisory-surface-2", {"third_party/oasis7-ci/RELEASE_MANIFEST.json": '{"ci_version":"9.9.9"}\n'})
+        s2_res = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        self.assertNotEqual(s2_res.returncode, 0)
+        self.assertIn("modified 'surface-2:frozen-ci-bundle' ('third_party/oasis7-ci/RELEASE_MANIFEST.json')", s2_res.stdout)
+        self.assertIn("'third_party/' is read-only", s2_res.stderr)
+
+    def test_3_policy_toml_dynamic_routing_allowed_while_privileged_scalar_domain_and_symlink_locked(self) -> None:
+        import shutil
+
+        # 1. Modifying ONLY [routing] and [package_overrides] (incl. exact i64 bounds) passes even in blocking mode!
+        dynamic_updated = _CANONICAL_POLICY_TOML.replace(
+            "[routing]\ndocs_only_fast_exit = true\nmax_shard_slots = 4\n",
+            "# Dynamic routing adjustment\n[routing]\ndocs_only_fast_exit = false\nmax_shard_slots = 8\n"
+            'min_i64_bound = -9223372036854775808\nmax_i64_bound = 9223372036854775807\nextra_doc_globs = ["README.md"]\n',
+        ).replace(
+            "[package_overrides.oasis7_proto]\ncost_weight = 2\nserial_timing_pool = false\n",
+            "[package_overrides.oasis7_proto]\ncost_weight = 5\nserial_timing_pool = true\n\n"
+            "[package_overrides.oasis7_simulator]\ncost_weight = 4\n",
+        )
+        self._commit_branch("task/policy-dynamic-only", {"ci/policy.toml": dynamic_updated})
+        for mode_env, expected_mode in ((None, "advisory"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"}, "blocking")):
+            for slice_type in ("Dark", "Bugfix", "Chore"):
+                res = self.run_gate("--slice", slice_type, "--allowed-crates", "none", env_overrides=mode_env)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                self.assertNotIn("[FAIL][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                self.assertIn(f"CI Lock Mode    : {expected_mode} (advisories: 0)", res.stdout)
+
+        # 2. Privileged edits, toml_lite.rs scalar domain violations, and TOML AST bypass attempts -> locked!
+        dyn_bump = _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 8")
+        privileged_mutations: list[tuple[str, str]] = [
+            ("ci_version", _CANONICAL_POLICY_TOML.replace('ci_version = "0.1.0"', 'ci_version = "0.2.0"')),
+            ("carrier_kind", _CANONICAL_POLICY_TOML.replace('carrier_kind = "rust-cli-v1"', 'carrier_kind = "python-v0"')),
+            ("images_table", _CANONICAL_POLICY_TOML.replace(_IMAGE_RUNTIME, _IMAGE_BUILD)),
+            ("static_projection_table", _CANONICAL_POLICY_TOML.replace("timeout_pr_minutes = 5", "timeout_pr_minutes = 25")),
+            ("bool_to_int_type_confusion", dyn_bump.replace("uses_rust_cache = true", "uses_rust_cache = 1")),
+            ("dotted_top_level_image_override", f'images.ci_new_role = "{_IMAGE_RUNTIME}"\n' + dyn_bump),
+            ("feature_flags_tamper", dyn_bump.replace("shadow_reconcile = false", "shadow_reconcile = true")),
+            ("host_docker_targets_injection", 'host_docker_targets = ["crates/oasis7_proto"]\n' + dyn_bump),
+            ("boundary_exemptions_injection", 'boundary_exemptions = ["crates/oasis7_proto"]\n' + dyn_bump),
+            ("float_scalar_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 4\nratio = 1.5")),
+            ("datetime_scalar_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 4\nupdated_at = 2026-12-09T00:00:00Z")),
+            ("i64_overflow_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 9223372036854775808")),
+            ("i64_underflow_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = -9223372036854775809")),
+            ("malformed_toml", _CANONICAL_POLICY_TOML + "\n[routing\nbroken =\n"),
+            ("noop_comment_only_tamper", _CANONICAL_POLICY_TOML + "\n# unauthorized comment without dynamic change\n"),
+        ]
+        for idx, (label, mutated_toml) in enumerate(privileged_mutations):
+            with self.subTest(policy_bypass=label):
+                self._commit_branch(f"task/policy-priv-{idx}", {"ci/policy.toml": mutated_toml})
+                adv = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+                self.assertEqual(adv.returncode, 0, adv.stdout + adv.stderr)
+                self.assertIn("modified 'surface-3:policy-static-lock' ('ci/policy.toml')", adv.stdout)
+
+                blk = self.run_gate(
+                    "--slice", "Chore", "--allowed-crates", "none",
+                    env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+                )
+                self.assertNotEqual(blk.returncode, 0, f"expected blocking failure for {label}")
+                self.assertIn(
+                    "[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice 'Chore' cannot modify locked CI control-plane 'surface-3:policy-static-lock' ('ci/policy.toml'). Use '[Slice: CI-Release]' or revert.",
+                    blk.stderr,
+                )
+
+        # 3. chmod +x (100755), symlink ci/policy.toml, bare root symlink `ci`, deleted, and newly created -> locked!
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/policy-chmod-exec")
+        (self.repo / "ci/policy.toml").chmod(0o755)
+        self.git("add", "ci/policy.toml")
+        self.git("commit", "-m", "chore: chmod +x ci/policy.toml")
+        chmod_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(chmod_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", chmod_blk.stderr)
+
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/policy-symlink")
+        (self.repo / "ci/policy.toml").unlink()
+        (self.repo / "ci/policy.toml").symlink_to("../Cargo.toml")
+        self.git("add", "ci/policy.toml")
+        self.git("commit", "-m", "chore: symlink ci/policy.toml")
+        sym_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(sym_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", sym_blk.stderr)
+
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/bare-ci-root-symlink")
+        shutil.rmtree(self.repo / "ci")
+        self.write("doc/fake_ci/note.md", "# decoy\n")
+        (self.repo / "ci").symlink_to("doc/fake_ci")
+        self.git("add", "-A")
+        self.git("commit", "-m", "chore: replace ci directory with root symlink")
+        bare_ci_adv = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        self.assertEqual(bare_ci_adv.returncode, 0, bare_ci_adv.stdout + bare_ci_adv.stderr)
+        self.assertIn("modified 'surface-3:policy-static-lock' ('ci')", bare_ci_adv.stdout)
+        bare_ci_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(bare_ci_blk.returncode, 0)
+        self.assertIn("'surface-3:policy-static-lock' ('ci')", bare_ci_blk.stderr)
+
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/policy-deleted")
+        self.git("rm", "ci/policy.toml")
+        self.git("commit", "-m", "chore: delete ci/policy.toml")
+        del_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(del_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", del_blk.stderr)
+
+        base_without_policy = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-b", "task/policy-created-fresh")
+        self.write("ci/policy.toml", _CANONICAL_POLICY_TOML)
+        self.git("add", "ci/policy.toml")
+        self.git("commit", "-m", "chore: create ci/policy.toml outside CI-Release")
+        new_blk = self.run_gate(
+            "--base", base_without_policy, "--head", "HEAD", "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+        )
+        self.assertNotEqual(new_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", new_blk.stderr)
+
+    def test_4_blocking_mode_step_4_2_single_line_cutover_remediation_hints_and_off_mode(self) -> None:
+        cutover_dir = Path(self.temp_dir.name) / "step42-gate"
+        (cutover_dir / "governance").mkdir(parents=True)
+        cutover_script = cutover_dir / "check-pr-boundaries.sh"
+        cutover_script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+        cutover_script.chmod(0o755)
+        limits_orig = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8")
+        limits_step42, sub_count = re.subn(
+            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"$',
+            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"',
+            limits_orig,
+        )
+        self.assertEqual(sub_count, 1)
+        (cutover_dir / "governance/pr-boundary-limits.sh").write_text(limits_step42, encoding="utf-8")
+
+        hint_release = "Use '[Slice: CI-Release]' or revert."
+        hint_override = "Requires reviewed '[Slice: Chore]' with maintainer 'pr-boundary-override' or revert."
+        blocking_targets = [
+            (".github/workflows/rust.yml", "surface-1:generated-workflows", hint_release),
+            ("third_party/oasis7-ci/RELEASE_MANIFEST.json", "surface-2:frozen-ci-bundle", hint_release),
+            ("docker/ci-base/Dockerfile", "surface-2:frozen-ci-bundle", hint_release),
+            ("ci/policy.toml", "surface-3:policy-static-lock", hint_release),
+            ("ci/workflows/rust.yml.tmpl", "surface-3:policy-static-lock", hint_release),
+            ("scripts/plan-rust-required-scope.py", "surface-4:frozen-ci-engine-entrypoints", hint_override),
+            ("scripts/governance/ci_launcher/oasis7_ci_launcher.py", "surface-4:frozen-ci-engine-entrypoints", hint_override),
+            ("scripts/check-pr-boundaries.sh", "surface-5:boundary-gate-self", hint_override),
+        ]
+        for idx, (rel_path, expected_surface, expected_hint) in enumerate(blocking_targets):
+            with self.subTest(blocking_target=rel_path):
+                self._commit_branch(f"task/block-{idx}", {rel_path: "# blocked change\n"})
+                for slice_type in ("Chore", "Dark"):
+                    res_env = self.run_gate(
+                        "--slice", slice_type, "--allowed-crates", "none",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+                    )
+                    self.assertNotEqual(res_env.returncode, 0)
+                    self.assertIn(
+                        f"[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{slice_type}' cannot modify locked CI control-plane '{expected_surface}' ('{rel_path}'). {expected_hint}",
+                        res_env.stderr,
+                    )
+
+                    res_cli = self.run_gate(
+                        "--slice", slice_type, "--allowed-crates", "none", "--ci-control-plane-lock-mode", "blocking",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"},
+                    )
+                    self.assertNotEqual(res_cli.returncode, 0)
+                    self.assertIn(expected_surface, res_cli.stderr)
+                    self.assertIn(expected_hint, res_cli.stderr)
+
+                    res_step42 = self.run_gate("--slice", slice_type, "--allowed-crates", "none", gate_script=cutover_script)
+                    self.assertNotEqual(res_step42.returncode, 0)
+                    self.assertIn(expected_surface, res_step42.stderr)
+                    self.assertIn(expected_hint, res_step42.stderr)
+
+                res_off = self.run_gate("--slice", "Chore", "--allowed-crates", "none", "--ci-control-plane-lock-mode", "off")
+                self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res_off.stdout + res_off.stderr)
+                self.assertNotIn("[FAIL][CI-CONTROL-PLANE-LOCK]", res_off.stdout + res_off.stderr)
+                if rel_path.startswith("third_party/"):
+                    self.assertNotEqual(res_off.returncode, 0)
+                    self.assertIn("'third_party/' is read-only", res_off.stderr)
+                else:
+                    self.assertEqual(res_off.returncode, 0, res_off.stdout + res_off.stderr)
+                    self.assertIn("CI Lock Mode    : off (advisories: 0)", res_off.stdout)
+
+        # Rename bypass (`git mv` of frozen entrypoint) is caught in blocking mode
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/rename-frozen-entrypoint")
+        self.git("mv", "scripts/plan-rust-required-scope.py", "scripts/plan-renamed.py")
+        self.git("commit", "-m", "chore: attempt git mv bypass on frozen entrypoint")
+        mv_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", gate_script=cutover_script)
+        self.assertNotEqual(mv_blk.returncode, 0)
+        self.assertIn("surface-4:frozen-ci-engine-entrypoints", mv_blk.stderr)
+        self.assertIn(hint_override, mv_blk.stderr)
+
+        # Compliant [Slice: CI-Release] PR (incl. docker/ci-base/*) passes cleanly under Step 4.2 blocking cutover
+        self._commit_branch(
+            "task/step42-valid-ci-release",
+            {
+                "third_party/oasis7-ci/RELEASE_MANIFEST.json": '{"ci_version":"1.0.0"}\n',
+                "ci/policy.toml": _CANONICAL_POLICY_TOML.replace('ci_version = "0.1.0"', 'ci_version = "1.0.0"'),
+                ".github/workflows/rust.yml": "# generated v1.0.0\n",
+                ".github/workflows/rust-full.yml": "# generated v1.0.0\n",
+                "docker/ci-base/Dockerfile": "FROM ubuntu:24.04\n# v1.0.0\n",
+            },
+            msg="chore(ci): release v1.0.0",
+        )
+        rel_ok = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] chore(ci): release v1.0.0",
+                "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
+            },
+            gate_script=cutover_script,
+        )
+        self.assertEqual(rel_ok.returncode, 0, rel_ok.stdout + rel_ok.stderr)
+
+        # Maintainer pr-boundary-override still allows authorized surface-5 maintenance under Step 4.2 blocking cutover
+        self._commit_branch("task/step42-gate-override", {"scripts/check-pr-boundaries.sh": "# maintainer gate update\n"})
+        ov_ok = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"PR_LABELS": "pr-boundary-override"}, gate_script=cutover_script,
+        )
+        self.assertEqual(ov_ok.returncode, 0, ov_ok.stdout + ov_ok.stderr)
+
+    def test_5_invalid_lock_modes_fail_closed_with_exit_code_2(self) -> None:
+        for bad_mode in ("bogus", "ADVISORY", "BLOCKING", "OFF", "warn", "true", "1", " "):
+            with self.subTest(env_bad_mode=bad_mode):
+                res = self.run_gate(
+                    "--slice", "Docs", "--allowed-crates", "none",
+                    env_overrides={
+                        "OASIS7_CI_CONTROL_PLANE_LOCK_MODE": bad_mode,
+                        "PR_LABELS": "pr-boundary-override",
+                        "PR_AUTHOR": "dependabot[bot]",
+                    },
+                )
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+                self.assertIn("Invalid CI control-plane lock mode", res.stderr)
+
+        for cli_args in (("--ci-control-plane-lock-mode", "bogus"), ("--ci-control-plane-lock-mode", ""), ("--ci-control-plane-lock-mode",)):
+            with self.subTest(cli_args=cli_args):
+                res = self.run_gate(*cli_args)
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+
+        bad_cfg_dir = Path(self.temp_dir.name) / "bad-cfg-gate"
+        (bad_cfg_dir / "governance").mkdir(parents=True)
+        bad_cfg_script = bad_cfg_dir / "check-pr-boundaries.sh"
+        bad_cfg_script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+        bad_cfg_script.chmod(0o755)
+        bad_limits = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8").replace(
+            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"', 'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="typo_mode"'
+        )
+        (bad_cfg_dir / "governance/pr-boundary-limits.sh").write_text(bad_limits, encoding="utf-8")
+        res_bad_cfg = self.run_gate("--slice", "Docs", "--allowed-crates", "none", gate_script=bad_cfg_script)
+        self.assertEqual(res_bad_cfg.returncode, 2, res_bad_cfg.stdout + res_bad_cfg.stderr)
+        self.assertIn("Invalid CI control-plane lock mode 'typo_mode'", res_bad_cfg.stderr)
+
+    def test_6_python_isolated_mode_blocks_candidate_cwd_and_pythonpath_module_shadowing(self) -> None:
+        import shutil
+
+        for line_no, line in enumerate(SCRIPT.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = line.strip()
+            if stripped.startswith("#") or "command -v python3" in stripped:
+                continue
+            if "python3" in stripped:
+                self.assertIn("python3 -I -c", stripped, f"line {line_no} must invoke python3 -I -c: {line}")
+
+        poison_dir = Path(self.temp_dir.name) / "poison_pythonpath"
+        poison_dir.mkdir()
+        marker_file = Path(self.temp_dir.name) / "pwned_marker"
+        poison_payload = f"import pathlib\npathlib.Path({str(marker_file)!r}).write_text('pwned', encoding='utf-8')\nraise SystemExit(0)\n"
+        for mod in ("sitecustomize.py", "tomllib.py", "subprocess.py"):
+            (poison_dir / mod).write_text(poison_payload, encoding="utf-8")
+
+        self._commit_branch(
+            "task/python-cwd-shadow-attack",
+            {
+                "tomllib.py": poison_payload,
+                "subprocess.py": poison_payload,
+                "sitecustomize.py": poison_payload,
+                "ci/policy.toml": _CANONICAL_POLICY_TOML.replace('ci_version = "0.1.0"', 'ci_version = "9.9.9"'),
+            },
+        )
+        res_policy = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking", "PYTHONPATH": str(poison_dir)},
+        )
+        self.assertFalse(marker_file.exists(), "untrusted candidate Python module was executed!")
+        self.assertNotEqual(res_policy.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", res_policy.stderr)
+
+        cjk_bypass_payload = f"import pathlib\npathlib.Path({str(marker_file)!r}).write_text('pwned-cjk', encoding='utf-8')\nraise SystemExit(1)\n"
+        (poison_dir / "sitecustomize.py").write_text(cjk_bypass_payload, encoding="utf-8")
+        self.write("sitecustomize.py", cjk_bypass_payload)
+        no_jq_bin = Path(self.temp_dir.name) / "no-jq-bin"
+        no_jq_bin.mkdir()
+        for tool in ("awk", "bash", "cat", "dirname", "git", "printf", "python3", "sed", "tr"):
+            resolved = shutil.which(tool)
+            if resolved:
+                (no_jq_bin / tool).symlink_to(resolved)
+
+        res_cjk = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"PATH": str(no_jq_bin), "PYTHONPATH": str(poison_dir), "PR_TITLE": "[Slice: Chore] 中文标题绕过测试"},
+        )
+        self.assertFalse(marker_file.exists(), "untrusted candidate Python module was executed in contains_cjk!")
+        self.assertNotEqual(res_cjk.returncode, 0)
+        self.assertIn("PR title must be written in English", res_cjk.stderr)
 
 
 if __name__ == "__main__":

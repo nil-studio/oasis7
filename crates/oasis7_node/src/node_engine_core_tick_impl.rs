@@ -24,7 +24,10 @@ impl PosNodeEngine {
             replication,
             replication_network,
             consensus_network,
-            queued_actions,
+            crate::consensus_support::QueuedMergeInput {
+                actions: queued_actions,
+                index_fee: None,
+            },
             false,
             execution_hook,
             None,
@@ -44,7 +47,7 @@ impl PosNodeEngine {
         mut replication: Option<&mut ReplicationRuntime>,
         replication_network: Option<&mut ReplicationNetworkEndpoint>,
         consensus_network: Option<&mut ConsensusNetworkEndpoint>,
-        queued_actions: Vec<NodeConsensusAction>,
+        queued_actions: crate::consensus_support::QueuedMergeInput,
         incoming_actions_already_reserved: bool,
         mut execution_hook: Option<&mut dyn NodeExecutionHook>,
         mut progress_callback: Option<
@@ -58,6 +61,7 @@ impl PosNodeEngine {
             &self.pending_consensus_action_queue_bytes,
             self.max_pending_consensus_action_queue_bytes,
             incoming_actions_already_reserved,
+            &self.action_merge_memory,
         )?;
 
         let mut continuation = with_execution_hook(&mut execution_hook, |hook| match hook {
@@ -487,6 +491,8 @@ impl PosNodeEngine {
             }
             return Err(err);
         }
+        // Snapshot the complete decision before transferring its original actions.
+        let consensus_snapshot = self.snapshot_from_decision(&decision);
         let committed_action_batch = if matches!(decision.status, PosConsensusStatus::Committed)
             && !decision.committed_actions.is_empty()
             && decision.height > prev_committed_height
@@ -498,13 +504,12 @@ impl PosNodeEngine {
                 block_hash: decision.block_hash.clone(),
                 action_root: decision.action_root.clone(),
                 committed_at_unix_ms: decision_time,
-                actions: decision.committed_actions.clone(),
+                actions: decision.committed_actions,
             })
         } else {
             None
         };
 
-        let consensus_snapshot = self.snapshot_from_decision(&decision);
         if let Some(callback) = progress_callback {
             callback(consensus_snapshot.clone())?;
         }

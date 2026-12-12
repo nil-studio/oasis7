@@ -74,6 +74,23 @@ impl LocalCasStore {
     /// Hold through the complete pin/index read-modify-write or sweep. Internal
     /// helpers do not reacquire it: independent opens are not reentrant locks.
     pub(super) fn lock_retention(&self) -> Result<File, WorldError> {
+        self.lock_retention_using(|file| file.lock().map(|()| true))?
+            .ok_or_else(|| std::io::Error::other("blocking CAS lock was not acquired").into())
+    }
+
+    // dark: #8601
+    pub(super) fn try_lock_retention(&self) -> Result<Option<File>, WorldError> {
+        self.lock_retention_using(|file| match file.try_lock() {
+            Ok(()) => Ok(true),
+            Err(fs::TryLockError::WouldBlock) => Ok(false),
+            Err(fs::TryLockError::Error(error)) => Err(error),
+        })
+    }
+
+    fn lock_retention_using(
+        &self,
+        acquire: impl FnOnce(&File) -> std::io::Result<bool>,
+    ) -> Result<Option<File>, WorldError> {
         self.ensure_dirs()?;
         let path = self.root.join(RETENTION_LOCK);
         let invalid = || WorldError::DistributedValidationFailed {
@@ -100,7 +117,9 @@ impl LocalCasStore {
             crate::windows_local::options(&mut options);
         }
         let file = options.open(&path)?;
-        file.lock()?;
+        if !acquire(&file)? {
+            return Ok(None);
+        }
         let opened = file.metadata()?;
         let current = fs::symlink_metadata(&path)?;
         if !opened.is_file()
@@ -129,6 +148,6 @@ impl LocalCasStore {
                 return Err(invalid());
             }
         }
-        Ok(file)
+        Ok(Some(file))
     }
 }

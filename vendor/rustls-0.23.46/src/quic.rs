@@ -412,7 +412,7 @@ mod connection {
                 },
                 &Locator::new(self.deframer_buffer.filled()),
                 range.end,
-            );
+            )?;
 
             self.core
                 .hs_deframer
