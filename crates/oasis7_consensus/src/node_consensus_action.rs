@@ -54,8 +54,8 @@ impl NodeConsensusAction {
                 ),
             });
         }
-        let expected_hash = blake3_hex(self.payload_cbor.as_slice());
-        if expected_hash != self.payload_hash {
+        let expected_hash = blake3::hash(self.payload_cbor.as_slice()).to_hex();
+        if expected_hash.as_str() != self.payload_hash {
             return Err(NodeConsensusError {
                 reason: format!(
                     "consensus action payload hash mismatch action_id={} expected={} actual={}",
@@ -215,6 +215,12 @@ fn compute_consensus_action_root_v2(
     actions: &[NodeConsensusAction],
 ) -> Result<String, NodeConsensusError> {
     validate_ordered_actions(actions)?;
+    hash_validated_action_root_v2(actions)
+}
+
+fn hash_validated_action_root_v2(
+    actions: &[NodeConsensusAction],
+) -> Result<String, NodeConsensusError> {
     hash_root_payload(
         &ActionRootPayload {
             version: 2,
@@ -224,10 +230,9 @@ fn compute_consensus_action_root_v2(
     )
 }
 
-fn compute_consensus_action_root_v1_legacy(
+fn hash_validated_action_root_v1_legacy(
     actions: &[NodeConsensusAction],
 ) -> Result<String, NodeConsensusError> {
-    validate_ordered_actions(actions)?;
     hash_root_payload(
         &ActionRootLegacyPayload {
             version: 1,
@@ -246,11 +251,12 @@ pub fn validate_consensus_action_root(
             reason: "consensus action_root is empty".to_string(),
         });
     }
-    let computed_v2 = compute_consensus_action_root_v2(actions)?;
+    validate_ordered_actions(actions)?;
+    let computed_v2 = hash_validated_action_root_v2(actions)?;
     if computed_v2 == action_root {
         return Ok(());
     }
-    let computed_v1 = compute_consensus_action_root_v1_legacy(actions)?;
+    let computed_v1 = hash_validated_action_root_v1_legacy(actions)?;
     if computed_v1 == action_root {
         return Ok(());
     }
@@ -320,10 +326,11 @@ mod tests {
                 blake3_hex(&bytes_v2)
             );
             assert_eq!(
-                compute_consensus_action_root_v1_legacy(actions).unwrap(),
+                hash_validated_action_root_v1_legacy(actions).unwrap(),
                 blake3_hex(&bytes_v1)
             );
             validate_consensus_action_root(&blake3_hex(&bytes_v1), actions).unwrap();
+            validate_consensus_action_root(&blake3_hex(&bytes_v2), actions).unwrap();
         }
     }
 
@@ -336,5 +343,18 @@ mod tests {
         assert!(error.reason.contains("payload hash mismatch"));
         let error = compute_consensus_action_root(&[valid.clone(), valid]).unwrap_err();
         assert!(error.reason.contains("strictly ordered"));
+    }
+
+    #[test]
+    fn root_validation_preserves_rejection_and_diagnostic() {
+        let mut action = NodeConsensusAction::from_payload(1, "player", vec![1]).unwrap();
+        let original = action.payload_hash.clone();
+        let root = compute_consensus_action_root(std::slice::from_ref(&action)).unwrap();
+        action.payload_hash = "wrong".into();
+        let error = validate_consensus_action_root(&root, &[action]).unwrap_err();
+        assert_eq!(
+            error.reason,
+            format!("consensus action payload hash mismatch action_id=1 expected={original} actual=wrong")
+        );
     }
 }
