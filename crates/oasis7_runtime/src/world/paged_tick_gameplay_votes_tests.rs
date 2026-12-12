@@ -53,10 +53,13 @@ fn world(votes: &[(&str, u32)]) -> World {
     world
 }
 
-fn with_frame<C: FnMut() -> bool, T>(
+fn with_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> T {
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
@@ -72,6 +75,7 @@ fn with_frame<C: FnMut() -> bool, T>(
             .unwrap()
     };
     let mut io = quota();
+    let cancelled: Box<dyn FnMut() -> bool + 'cancel> = Box::new(cancelled);
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
@@ -308,3 +312,5 @@ fn gameplay_vote_uses_one_latest_new_proposal_for_admission_and_replay() {
         },
     );
 }
+
+// #9193 E1c: matched candidate path selection for compile measurement.
