@@ -11,6 +11,7 @@ mod gameplay_defaults;
 mod module_artifact_identity_payload;
 pub mod module_raw_output;
 mod recipe_substitution;
+pub mod rule_plan;
 pub use canonical_cbor::encode_canonical_cbor;
 pub use canonical_cbor_stream::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,

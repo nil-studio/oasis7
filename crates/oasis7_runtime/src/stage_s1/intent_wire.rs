@@ -1,0 +1,193 @@
+//! Shared exact Stage S1 signed-wire checks. The caller must supply current
+//! session data from its own authority and determine the admission outcome.
+use super::host_contract::{SessionAuthorityView, VerifiedIntent};
+use oasis7_proto::{
+    memory_budget::MemoryClass,
+    orthogonal_intent::{
+        BlobKind, BlobRef, BlobRefList, INTENT_SIGN_DOMAIN, MAX_BLOB_REFS_PER_INTENT,
+        MAX_INTENT_BYTES, SCOPE_GAMEPLAY,
+    },
+};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+
+const ACTION_OFFSET: usize = 76;
+const BLOB_REF_BYTES: usize = 37;
+const SIGNATURE_BYTES: usize = 64;
+
+#[derive(Debug)]
+pub enum SignedIntentWireError {
+    Invalid,
+    Unauthorized,
+    Control(ControlPageError),
+}
+
+impl From<ControlPageError> for SignedIntentWireError {
+    fn from(error: ControlPageError) -> Self {
+        Self::Control(error)
+    }
+}
+
+use SignedIntentWireError::{Invalid, Unauthorized};
+
+fn array<const N: usize>(bytes: &[u8], at: usize) -> Result<[u8; N], SignedIntentWireError> {
+    bytes
+        .get(at..at + N)
+        .ok_or(Invalid)?
+        .try_into()
+        .map_err(|_| Invalid)
+}
+
+fn has_intent_original_prefix(bytes: &[u8]) -> bool {
+    (ACTION_OFFSET + 1 + SIGNATURE_BYTES..=MAX_INTENT_BYTES).contains(&bytes.len())
+        && bytes.starts_with(b"O7I1")
+}
+
+struct IntentHeader {
+    world: [u8; 16],
+    actor: [u8; 32],
+    epoch: u32,
+    sequence: u64,
+    expiry: u64,
+}
+
+fn intent_header(bytes: &[u8]) -> Result<IntentHeader, SignedIntentWireError> {
+    Ok(IntentHeader {
+        world: array(bytes, 4)?,
+        actor: array(bytes, 20)?,
+        epoch: u32::from_le_bytes(array(bytes, 52)?),
+        sequence: u64::from_le_bytes(array(bytes, 56)?),
+        expiry: u64::from_le_bytes(array(bytes, 64)?),
+    })
+}
+
+fn intent_tail(bytes: &[u8]) -> Result<(usize, usize, usize), SignedIntentWireError> {
+    let action_len = u32::from_le_bytes(array(bytes, 72)?) as usize;
+    let refs_at = ACTION_OFFSET.checked_add(action_len).ok_or(Invalid)?;
+    let count = usize::from(*bytes.get(refs_at).ok_or(Invalid)?);
+    if count > MAX_BLOB_REFS_PER_INTENT {
+        return Err(Invalid);
+    }
+    let signature_at = refs_at
+        .checked_add(1)
+        .and_then(|n| n.checked_add(count * BLOB_REF_BYTES))
+        .ok_or(Invalid)?;
+    if signature_at.checked_add(SIGNATURE_BYTES) != Some(bytes.len()) {
+        return Err(Invalid);
+    }
+    Ok((refs_at, count, signature_at))
+}
+
+/// Match the fixed signed-original fields to a guarded receipt's own identity.
+/// Historical session and action semantics remain with Runtime replay.
+// dark: #8600
+pub fn retained_intent_has_identity<C: FnMut() -> bool>(
+    bytes: &[u8],
+    world: [u8; 16],
+    actor: [u8; 32],
+    epoch: u32,
+    sequence: u64,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool, ControlPageError> {
+    ctx.charge_work(3, ACTION_OFFSET as u64 + 1)?;
+    if !has_intent_original_prefix(bytes) || sequence == 0 {
+        return Ok(false);
+    }
+    Ok(intent_header(bytes).is_ok_and(|header| {
+        (header.world, header.actor, header.epoch, header.sequence)
+            == (world, actor, epoch, sequence)
+    }) && intent_tail(bytes).is_ok())
+}
+
+/// Verify the original fixed fields and strict signature against current data
+/// supplied by the caller. This neither establishes the authority source nor
+/// admits an action. Returned refs are signed request DATA, never a lease.
+// dark: #8600
+pub fn verify_current_intent<C: FnMut() -> bool>(
+    actual_world: [u8; 16],
+    intent: &VerifiedIntent<'_>,
+    authority: SessionAuthorityView,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<BlobRefList, SignedIntentWireError> {
+    let bytes = intent.signed_bytes;
+    if !has_intent_original_prefix(bytes) {
+        return Err(Invalid);
+    }
+    ctx.charge_work(1, bytes.len() as u64)?;
+    let IntentHeader {
+        world,
+        actor,
+        epoch,
+        sequence,
+        expiry,
+    } = intent_header(bytes)?;
+    if world != actual_world
+        || world != intent.world_wire_id
+        || actor != intent.actor_pubkey
+        || epoch != intent.session_epoch
+        || sequence == 0
+        || sequence != intent.client_seq
+        || expiry != intent.max_tick_expiry
+    {
+        return Err(Invalid);
+    }
+    let (refs_at, count, signature_at) = intent_tail(bytes)?;
+    if !authority.active
+        || authority.active_session_epoch != epoch
+        || authority.session_pubkey != intent.delegation.session_pubkey
+        || authority.certificate_digest != intent.delegation.certificate_digest
+        || authority.allowed_scope_mask != intent.delegation.allowed_scope_mask
+        || authority.max_quota_spend != intent.delegation.max_quota_spend
+        || authority.allowed_scope_mask & SCOPE_GAMEPLAY == 0
+        || authority.cumulative_quota_spend > authority.max_quota_spend
+    {
+        return Err(Unauthorized);
+    }
+    ctx.charge_work(count as u64, 0)?;
+    let mut refs = BlobRefList::default();
+    for i in 0..count {
+        let at = refs_at + 1 + i * BLOB_REF_BYTES;
+        let kind = match bytes[at + 36] {
+            1 => BlobKind::WasmModule,
+            2 => BlobKind::Blueprint,
+            3 => BlobKind::AgentArchive,
+            _ => return Err(Invalid),
+        };
+        refs.push(BlobRef {
+            cid: array(bytes, at)?,
+            byte_len: u32::from_le_bytes(array(bytes, at + 32)?),
+            kind,
+        })
+        .map_err(|_| Invalid)?;
+    }
+    let signature = ed25519_dalek::Signature::from_bytes(&array(bytes, signature_at)?);
+    let verified = ctx.contribute(|ctx| -> Result<bool, ControlPageError> {
+        let length = INTENT_SIGN_DOMAIN.len() + signature_at;
+        // Prepay construction of the domain-prefixed message and its hash.
+        ctx.charge_work(1, 2 * length as u64)?;
+        let Ok(key) = ed25519_dalek::VerifyingKey::from_bytes(&authority.session_pubkey) else {
+            return Ok(false);
+        };
+        if key.is_weak() {
+            return Ok(false);
+        }
+        let _fee = ctx.memory_budget().reserve(length, MemoryClass::Ordinary)?;
+        let mut message = Vec::new();
+        message
+            .try_reserve_exact(length)
+            .map_err(|_| ControlPageError::Invalid("Stage S1 intent signature allocation"))?;
+        if message.capacity() != length {
+            return Err(ControlPageError::Invalid(
+                "Stage S1 intent signature capacity",
+            ));
+        }
+        message.extend_from_slice(INTENT_SIGN_DOMAIN);
+        message.extend_from_slice(&bytes[..signature_at]);
+        Ok(key.verify_strict(&message, &signature).is_ok())
+    })?;
+    if !verified {
+        return Err(Unauthorized);
+    }
+    // Expired intent is intentionally left for Runtime's original expired-no-op
+    // outcome, so its sequence is durably consumed exactly once under the writer.
+    Ok(refs)
+}

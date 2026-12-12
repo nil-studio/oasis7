@@ -73,17 +73,20 @@ impl GenRuntimeResultV1 {
     }
 
     pub fn selected_ordinal(&self) -> Result<u64, ExecutionError> {
+        self.selected_ordinal_for(RuntimeHistoryPhase::GENESIS)
+    }
+
+    pub(super) fn selected_ordinal_for(
+        &self,
+        phase: RuntimeHistoryPhase,
+    ) -> Result<u64, ExecutionError> {
         if self.duplicate {
-            return Err(ExecutionError::Invalid(
-                "duplicate GEN Runtime History Result",
-            ));
+            return Err(ExecutionError::Invalid(phase.duplicate));
         }
         self.selected
             .as_ref()
-            .map(|v| v.0)
-            .ok_or(ExecutionError::Invalid(
-                "missing GEN Runtime History Result",
-            ))
+            .map(|source| source.0)
+            .ok_or(ExecutionError::Invalid(phase.missing))
     }
 
     pub fn verify_candidate(
@@ -92,25 +95,38 @@ impl GenRuntimeResultV1 {
         memory: &MemoryBudget,
         work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
     ) -> Result<(), ExecutionError> {
-        if !selected.uses_budget(memory) || !occurrence.uses_budget(memory) || selected.duplicate {
-            return Err(ExecutionError::Invalid("GEN Runtime History Result owner"));
+        if !selected.uses_budget(memory) {
+            return Err(ExecutionError::Invalid(RuntimeHistoryPhase::GENESIS.owner));
         }
-        let (ordinal, id, length, capsule) = selected.selected.as_ref().ok_or(
-            ExecutionError::Invalid("missing GEN Runtime History Result"),
-        )?;
+        selected.decode_candidate(occurrence, memory, RuntimeHistoryPhase::GENESIS, work, drop)
+    }
+
+    pub(super) fn decode_candidate<T, E: From<ExecutionError>>(
+        &self,
+        occurrence: &ReservedValue<CheckedCandidateFactOccurrenceV1>,
+        memory: &MemoryBudget,
+        phase: RuntimeHistoryPhase,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+        finish: fn(RuntimeHistoryManifestV1) -> T,
+    ) -> Result<T, E> {
+        if !occurrence.uses_budget(memory) || self.duplicate {
+            return Err(ExecutionError::Invalid(phase.owner).into());
+        }
+        let (ordinal, id, length, capsule) = self
+            .selected
+            .as_ref()
+            .ok_or(ExecutionError::Invalid(phase.missing))?;
         let location = occurrence.location();
-        work(2, (id.len() + selected.body.len()) as u64)?;
-        if occurrence.body_id() != selected.body
+        work(2, (id.len() + self.body.len()) as u64)?;
+        if occurrence.body_id() != self.body
             || occurrence.kind() != ExecutionFactKindV1::Result
-            || location.height != 0
+            || (location.height == 0) != phase.genesis
             || location.ordinal != *ordinal
             || location.original != *id
             || occurrence.original_bytes() != *length
             || *length != CAPSULE_BYTES as u64
         {
-            return Err(ExecutionError::Invalid(
-                "GEN Runtime History Result occurrence/length",
-            ));
+            return Err(ExecutionError::Invalid(phase.occurrence).into());
         }
         // Fixed-size canonical wire; four 32-byte node digests become hex
         // strings, each validated when decoded and again by the manifest.
@@ -122,13 +138,46 @@ impl GenRuntimeResultV1 {
             .map_err(ExecutionError::Memory)?;
         work(1 + 4 * 3, (CAPSULE_BYTES + 4 * (32 + 2 * 64)) as u64)?;
         let manifest = RuntimeHistoryManifestV1::from_canonical_bytes(capsule)
-            .map_err(|_| ExecutionError::Invalid("GEN Runtime History Result framing/window"))?;
+            .map_err(|_| ExecutionError::Invalid(phase.framing))?;
         work(1, manifest.roots.len() as u64)?;
-        if manifest.roots != occurrence.roots_id() || manifest.previous_view.is_some() {
-            return Err(ExecutionError::Invalid(
-                "GEN Runtime History Result roots/parent",
-            ));
+        if manifest.roots != occurrence.roots_id()
+            || manifest.previous_view.is_none() != phase.genesis
+        {
+            return Err(ExecutionError::Invalid(phase.roots).into());
         }
-        Ok(())
+        Ok(finish(manifest))
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RuntimeHistoryPhase {
+    genesis: bool,
+    duplicate: &'static str,
+    missing: &'static str,
+    owner: &'static str,
+    occurrence: &'static str,
+    framing: &'static str,
+    roots: &'static str,
+}
+
+impl RuntimeHistoryPhase {
+    const GENESIS: Self = Self {
+        genesis: true,
+        duplicate: "duplicate GEN Runtime History Result",
+        missing: "missing GEN Runtime History Result",
+        owner: "GEN Runtime History Result owner",
+        occurrence: "GEN Runtime History Result occurrence/length",
+        framing: "GEN Runtime History Result framing/window",
+        roots: "GEN Runtime History Result roots/parent",
+    };
+
+    pub(super) const ORDINARY: Self = Self {
+        genesis: false,
+        duplicate: "duplicate ordinary Runtime History Result",
+        missing: "missing ordinary Runtime History Result",
+        owner: "ordinary Runtime History Result owner",
+        occurrence: "ordinary Runtime History Result occurrence/length",
+        framing: "ordinary Runtime History Result framing/window",
+        roots: "ordinary Runtime History Result roots/parent",
+    };
 }

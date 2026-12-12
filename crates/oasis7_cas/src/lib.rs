@@ -26,6 +26,8 @@ mod local_blob_codec;
 pub use local_blob_codec::{BlobReadReceipt, decode_local_blob_into, decode_local_blob_with};
 mod challenge;
 mod challenge_scheduler;
+mod checkpoint_chunks;
+mod checkpoint_restore;
 mod compressed_range_cache;
 mod manifest;
 mod pin_store;
@@ -39,6 +41,8 @@ mod segmentation;
 
 pub use challenge::*;
 pub use challenge_scheduler::*;
+pub use checkpoint_chunks::{CHECKPOINT_CHUNK_BYTES, CheckpointExport};
+pub use checkpoint_restore::{CheckpointReadBudget, PinnedCheckpoint, RestoredCheckpoint};
 pub use manifest::*;
 pub use segmentation::{assemble_journal, assemble_snapshot, segment_journal, segment_snapshot};
 
@@ -516,6 +520,8 @@ fn write_file_atomic(
 ) -> Result<(), WorldError> {
     write_file_atomic_with_temp(path, || unique_atomic_temp_path(path), write)
 }
+const ATOMIC_TEMP_CREATE_ATTEMPTS: usize = 16;
+
 fn write_file_atomic_with_temp(
     path: &Path,
     mut temporary: impl FnMut() -> PathBuf,
@@ -529,7 +535,7 @@ fn write_file_atomic_with_temp(
             let _ = fs::remove_file(&self.0);
         }
     }
-    for _ in 0..16 {
+    for _ in 0..ATOMIC_TEMP_CREATE_ATTEMPTS {
         let tmp = temporary();
         let mut file = match fs::OpenOptions::new()
             .write(true)
@@ -568,6 +574,49 @@ fn write_file_atomic_with_temp(
         ),
     )
     .into())
+}
+
+// Persist newly created directory entries up to the first existing ancestor.
+fn create_directory_durable(path: &Path) -> std::io::Result<()> {
+    let absolute = std::env::current_dir()?.join(path);
+    let path = absolute.as_path();
+    #[cfg(windows)]
+    windows_local::validate_path(path)?;
+    let mut ancestor = path;
+    while !ancestor.try_exists()? {
+        ancestor = ancestor
+            .parent()
+            .ok_or_else(|| std::io::Error::other("CAS directory is missing an ancestor"))?;
+    }
+    fs::create_dir_all(path)?;
+    let mut directory = path;
+    while directory != ancestor {
+        sync_local_directory(directory)?;
+        directory = directory
+            .parent()
+            .ok_or_else(|| std::io::Error::other("CAS directory is missing a parent"))?;
+    }
+    sync_local_directory(ancestor)
+}
+
+#[cfg(unix)]
+fn sync_local_directory(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)?
+        .sync_all()
+}
+
+#[cfg(windows)]
+fn sync_local_directory(path: &Path) -> std::io::Result<()> {
+    windows_local::confirm_directory(path)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn sync_local_directory(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn write_json_atomic<T: Serialize>(value: &T, path: &Path) -> Result<(), WorldError> {

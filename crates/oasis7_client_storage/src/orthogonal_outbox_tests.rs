@@ -123,6 +123,80 @@ fn resume(epoch: u32, last: u64, originals: &[Vec<u8>]) -> VerifiedResume {
     .into_resume(part().actor, epoch)
     .unwrap()
 }
+fn bare_resume_at(epoch: u32, committed: u64, tick: u64) -> VerifiedResume {
+    verified(
+        ControlKind::Resume,
+        ControlResult::Resume(ResumeResult {
+            actor_pubkey: part().actor,
+            session_epoch: epoch,
+            last_committed_seq: Some(committed.into()),
+            records: Vec::new(),
+        }),
+        tick,
+    )
+    .into_resume(part().actor, epoch)
+    .unwrap()
+}
+
+#[test]
+fn new_epoch_enqueue_waits_for_exact_older_original_proof() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 39, &[])).unwrap();
+    let old = raw(0, 40, 0);
+    let old_cert = cert(0);
+    state.enqueue(&authority(0), &old_cert, &old).unwrap();
+    state.reconcile(&resume(1, 0, &[])).unwrap();
+    assert_eq!(state.reconcile(&bare_resume_at(0, 42, 100)).unwrap(), 0);
+
+    let current = raw(1, 1, 0);
+    let current_cert = cert(1);
+    let before = state.encode().unwrap();
+    assert_eq!(state.next_sequence(1).unwrap(), Some(1));
+    assert_eq!(
+        state.enqueue(&authority(1), &current_cert, &current),
+        Err(OutboxError::RecoveryRequired)
+    );
+    assert_eq!(*state.encode().unwrap(), *before);
+    assert_eq!(state.next_sequence(1).unwrap(), Some(1));
+    assert_eq!(state.pending()[0].original(), old);
+    assert_eq!(state.pending()[0].certificate(), old_cert);
+
+    // A legacy mixed-epoch record still decodes and permits an exact duplicate.
+    let mut legacy = state.0.clone();
+    legacy
+        .epochs
+        .iter_mut()
+        .find(|row| row.epoch == 1)
+        .unwrap()
+        .issued = 1;
+    legacy.pending.push(PendingIntent {
+        epoch: 1,
+        seq: 1,
+        certificate: current_cert.clone(),
+        original: current.clone(),
+    });
+    let mut legacy = OutboxState::decode(&part(), &serde_cbor::to_vec(&legacy).unwrap()).unwrap();
+    let legacy_before = legacy.encode().unwrap();
+    legacy
+        .enqueue(&authority(1), &current_cert, &current)
+        .unwrap();
+    assert_eq!(*legacy.encode().unwrap(), *legacy_before);
+    assert_eq!(
+        legacy.enqueue(&authority(1), &current_cert, &raw(1, 2, 0)),
+        Err(OutboxError::RecoveryRequired)
+    );
+    assert_eq!(legacy.next_sequence(1).unwrap(), Some(2));
+
+    assert_eq!(state.reconcile(&resume(0, 42, &[old])).unwrap(), 1);
+    state
+        .enqueue(&authority(1), &current_cert, &current)
+        .unwrap();
+    let next = raw(1, 2, 0);
+    state.enqueue(&authority(1), &current_cert, &next).unwrap();
+    assert_eq!(state.next_sequence(1).unwrap(), Some(3));
+    assert_eq!(state.pending()[0].original(), current);
+    assert_eq!(state.pending()[1].original(), next);
+}
+
 #[test]
 fn expiry_equal_to_the_observed_tick_is_not_locally_discarded() {
     let mut state = OutboxState::initialize(part(), &resume(0, 0, &[])).unwrap();
@@ -195,6 +269,59 @@ fn pending_bytes_and_missing_proofs_survive_rekey_and_codec_roundtrip() {
     assert_eq!(state.next_sequence(1).unwrap(), Some(1));
     assert!(state.next_sequence(0).is_err());
 }
+
+#[test]
+fn reconcile_keeps_unproven_buffers_and_refuses_a_signed_conflict_atomically() {
+    let mut state = OutboxState::initialize(part(), &resume(0, 39, &[])).unwrap();
+    let old_cert = cert(0);
+    let originals: Vec<_> = (40..=43).map(|seq| raw(0, seq, 0)).collect();
+    for original in &originals {
+        state.enqueue(&authority(0), &old_cert, original).unwrap();
+    }
+    let buffers = |state: &OutboxState| {
+        state
+            .pending()
+            .iter()
+            .map(|row| (row.original().as_ptr(), row.certificate().as_ptr()))
+            .collect::<Vec<_>>()
+    };
+    let addresses = buffers(&state);
+    let before = state.encode().unwrap();
+
+    // The first receipt matches, but the later signed receipt names a different original.
+    let other = raw(0, 42, 512);
+    assert_ne!(other, originals[2]);
+    let conflict = resume(0, 43, &[originals[0].clone(), other]);
+    assert!(conflict.proves(40, &originals[0]).is_some());
+    assert!(conflict.proves(42, &originals[2]).is_none());
+    assert_eq!(state.reconcile(&conflict), Err(OutboxError::Conflict));
+    assert_eq!(state.encode().unwrap().as_slice(), before.as_slice());
+    assert_eq!(buffers(&state), addresses);
+
+    assert_eq!(state.reconcile(&bare_resume_at(0, 43, 100)).unwrap(), 0);
+    assert_eq!(buffers(&state), addresses);
+    assert_eq!(state.reconcile(&resume(1, 0, &[])).unwrap(), 0);
+    assert_eq!(buffers(&state), addresses);
+
+    let proof = resume(0, 43, &[originals[0].clone(), originals[2].clone()]);
+    assert_eq!(state.reconcile(&proof).unwrap(), 2);
+    assert_eq!(buffers(&state), [addresses[1], addresses[3]]);
+    let encoded = state.encode().unwrap();
+    let restored = OutboxState::decode(&part(), &encoded).unwrap();
+    assert_eq!(restored.encode().unwrap().as_slice(), encoded.as_slice());
+    assert_eq!(restored.pending().len(), 2);
+    assert_eq!(restored.next_sequence(1).unwrap(), Some(1));
+    assert_eq!(restored.next_sequence(0).unwrap(), Some(44));
+    for (row, original) in restored
+        .pending()
+        .iter()
+        .zip([&originals[1], &originals[3]])
+    {
+        assert_eq!(row.original(), original.as_slice());
+        assert_eq!(row.certificate(), old_cert.as_slice());
+    }
+}
+
 #[test]
 fn full_partition_is_checked_before_accepting_any_watermark_or_deleting_raws() {
     let mut state = OutboxState::initialize(part(), &resume(0, 39, &[])).unwrap();

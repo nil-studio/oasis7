@@ -1,6 +1,54 @@
 use super::*;
 
 #[test]
+fn protected_alliance_policy_preserves_original_dissolve_refusal() {
+    use crate::{CausedBy, DomainEvent, RejectReason, WorldEventBody};
+    use oasis7_world_state::world_rules::{
+        OrganizationCaseV1, OrganizationDispositionPhaseV1, OrganizationProtectionPhaseV1,
+    };
+
+    let mut state = organization_fixture();
+    let original = state.alliances["org"].members.clone();
+    let case = OrganizationCaseV1 {
+        id: "org-protection".into(),
+        organization_id: "org".into(),
+        founder_id: "owner".into(),
+        members: original.iter().cloned().collect(),
+        policy_version: 1,
+        revision: 1,
+        phase: OrganizationProtectionPhaseV1::Protected,
+        disposition: OrganizationDispositionPhaseV1::None,
+        notified_at: Some(1),
+        protected_at: Some(2),
+        grants: Default::default(),
+        requests: Default::default(),
+        stage_receipts: Vec::new(),
+    };
+    let mut rules = WorldRulesStateV1::default();
+    rules.organization_cases.insert(case.id.clone(), case);
+    state.world_rules = Some(rules);
+    let mut world = World::new_with_state(state);
+    let action_id = world.submit_action(Action::DissolveAlliance {
+        operator_agent_id: "owner".into(),
+        alliance_id: "org".into(),
+        reason: "retire protected organization".into(),
+    });
+    world.step().unwrap();
+    assert!(world.journal().events.iter().any(|event| {
+        event.caused_by == Some(CausedBy::Action(action_id))
+            && matches!(
+                &event.body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected {
+                    action_id: rejected,
+                    reason: RejectReason::RuleDenied { notes },
+                }) if *rejected == action_id
+                    && notes == &["organization_estate_requires_case_disposition"]
+            )
+    }));
+    assert_eq!(world.state().alliances["org"].members, original);
+}
+
+#[test]
 fn legacy_organization_mutation_routes_require_continuity_upgrade() {
     use oasis7_agent_api::world_action::{
         OrganizationEstateRightV1 as Right, OrganizationEstateScopeV1 as Scope,
