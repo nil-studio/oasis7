@@ -12,6 +12,13 @@ use oasis7_wasm_abi::{
 ))]
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "bounded_worker_usage.rs"]
+mod usage_transport;
 #[path = "bounded_worker_child.rs"]
 mod child;
 pub use child::{worker_main_v1, worker_main_with_native_verifier_v1};
@@ -205,6 +212,30 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         }
     }
 }
+#[cfg(all(
+    feature = "wasmtime",
+    not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))
+))]
+impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
+    /// Unsupported platforms cannot produce bounded-process usage evidence.
+    pub fn call_to_typed_with_usage_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        _sink: &mut dyn ModuleRawOutputSinkV1,
+        _cancelled: &mut impl FnMut() -> bool,
+        _work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<crate::WasmExecutionUsageV1, WorkerExecutionErrorV1> {
+        Err(host_failure(failure(
+            request,
+            ModuleCallErrorCode::SandboxUnavailable,
+            "usage worker unsupported on this platform",
+        )))
+    }
+}
+
 impl<A: CanonicalCborAllocator> ModuleSandboxRawOutputV1 for BoundedWorkerSandboxV1<'_, A> {
     fn call_to(
         &mut self,
@@ -225,13 +256,13 @@ impl<A: CanonicalCborAllocator> ModuleSandbox for BoundedWorkerSandboxV1<'_, A> 
     }
 }
 impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
-    fn execute_component(
-        &mut self,
+    fn admit_component(
+        &self,
         r: &ModuleCallRequest,
-        sink: &mut dyn ModuleRawOutputSinkV1,
+        extra: u64,
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
-    ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
+    ) -> Result<A::Charge, ModuleCallFailure> {
         if !work(1, 0) {
             return Err(failure(
                 r,
@@ -244,6 +275,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             .address_space_bytes
             .checked_add(self.limits.max_output_bytes)
             .and_then(|n| n.checked_add(128 << 10))
+            .and_then(|n| n.checked_add(extra))
             .and_then(|n| usize::try_from(n).ok())
             .ok_or_else(|| {
                 failure(
@@ -252,7 +284,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                     "worker admission overflow",
                 )
             })?;
-        let _charge = self.allocator.reserve(fee).map_err(|_| {
+        let charge = self.allocator.reserve(fee).map_err(|_| {
             failure(
                 r,
                 ModuleCallErrorCode::SandboxUnavailable,
@@ -282,6 +314,17 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 "worker explicit limits",
             ));
         }
+        Ok(charge)
+    }
+
+    fn execute_component(
+        &mut self,
+        r: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
+        let _charge = self.admit_component(r, 0, cancelled, work)?;
         #[cfg(all(
             target_os = "linux",
             any(target_arch = "x86_64", target_arch = "aarch64")
@@ -423,6 +466,8 @@ enum WorkerResponseTarget<'a> {
     Raw(&'a mut dyn ModuleRawOutputSinkV1),
     #[cfg(feature = "wasmtime")]
     Framed(&'a mut dyn FramedWorkerResponse),
+    #[cfg(feature = "wasmtime")]
+    Usage(&'a mut dyn usage_transport::ReceiveUsage),
 }
 #[cfg(all(
     target_os = "linux",
@@ -442,6 +487,20 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         request_max,
         output_max,
     } = protocol;
+    #[cfg(feature = "wasmtime")]
+    use sha2::{Digest, Sha256};
+    #[cfg(feature = "wasmtime")]
+    let metered = matches!(&target, WorkerResponseTarget::Usage(_));
+    #[cfg(feature = "wasmtime")]
+    let response_max = if metered {
+        crate::worker_usage_frame::usage_body_len_v1(output_max).map_err(|_| {
+            failure(r, ModuleCallErrorCode::OutputTooLarge, "worker usage frame bound")
+        })?
+    } else {
+        output_max
+    };
+    #[cfg(not(feature = "wasmtime"))]
+    let response_max = output_max;
     use std::{
         fs::{DirBuilder, File, OpenOptions},
         os::unix::{
@@ -504,6 +563,8 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         cancelled: &'a AtomicBool,
         extra: &'a mut C,
         work: &'a mut F,
+        #[cfg(feature = "wasmtime")]
+        digest: Option<Sha256>,
     }
     impl<C: FnMut() -> bool, F: FnMut(u64, u64) -> bool> Write for Bounded<'_, C, F> {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
@@ -518,6 +579,13 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
                 .left
                 .checked_sub(b.len() as u64)
                 .ok_or_else(|| std::io::Error::other("request bound"))?;
+            #[cfg(feature = "wasmtime")]
+            if let Some(digest) = &mut self.digest {
+                if !(self.work)(1, b.len() as u64) {
+                    return Err(std::io::Error::other("worker request digest work"));
+                }
+                digest.update(b);
+            }
             self.file.write_all(b)?;
             Ok(b.len())
         }
@@ -531,6 +599,8 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         cancelled: host.cancelled,
         extra: cancelled,
         work: &mut *work,
+        #[cfg(feature = "wasmtime")]
+        digest: metered.then(Sha256::new),
     };
     serde_cbor::to_writer(&mut writer, payload).map_err(|_| {
         failure(
@@ -546,6 +616,8 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             "worker request flush",
         )
     })?;
+    #[cfg(feature = "wasmtime")]
+    let request_hash: Option<[u8; 32]> = writer.digest.take().map(|digest| digest.finalize().into());
     drop(writer);
     let program = executable::path(&host.executable).map_err(|_| {
         failure(
@@ -560,6 +632,8 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
             "--oasis7-wasm-worker-handshake-v1"
         } else if mode == Some("--oasis7-native-bound-worker-v1") {
             "--oasis7-native-bound-worker-v1"
+        } else if mode == Some("--oasis7-native-bound-usage-worker-v1") {
+            "--oasis7-native-bound-usage-worker-v1"
         } else if mode == Some("--oasis7-native-bound-regex-worker-v1") {
             "--oasis7-native-bound-regex-worker-v1"
         } else if mode == Some("--oasis7-native-bound-regex-worker-v2") {
@@ -573,6 +647,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     if let Some(mode) = mode.filter(|mode| {
         *mode != "--oasis7-wasm-worker-handshake-v1"
             && *mode != "--oasis7-native-bound-worker-v1"
+            && *mode != "--oasis7-native-bound-usage-worker-v1"
             && *mode != "--oasis7-native-bound-regex-worker-v1"
             && *mode != "--oasis7-native-bound-regex-worker-v2"
     }) {
@@ -697,7 +772,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     })?;
     if !metadata.is_file()
         || metadata.len() < 9
-        || metadata.len() > output_max.max(4096).saturating_add(9)
+        || metadata.len() > response_max.max(4096).saturating_add(9)
     {
         return Err(failure(
             r,
@@ -721,7 +796,7 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         )
     })?;
     let length = u64::from_be_bytes(header[1..].try_into().unwrap());
-    if length > if header[0] == 0 { output_max } else { 4096 }
+    if length > if header[0] == 0 { response_max } else { 4096 }
         || result
             .metadata()
             .map_err(|_| {
@@ -800,6 +875,16 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         WorkerResponseTarget::Framed(receiver) => {
             return receiver
                 .receive(&mut result, length, cancelled, work)
+                .map(|()| None);
+        }
+        WorkerResponseTarget::Usage(receiver) => {
+            let hash = request_hash.ok_or_else(|| {
+                failure(r, ModuleCallErrorCode::InvalidOutput, "missing request digest")
+            })?;
+            return receiver
+                .receive(&mut result, length, hash, &mut || {
+                    host.cancelled.load(Ordering::Acquire) || cancelled()
+                }, work)
                 .map(|()| None);
         }
         WorkerResponseTarget::Raw(sink) => sink,

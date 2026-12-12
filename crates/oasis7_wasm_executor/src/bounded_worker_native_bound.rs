@@ -38,6 +38,7 @@ pub(super) fn child_call<V: NativeEnvironmentVerifierV1>(
     bytes: &[u8],
     output_max: u64,
     verifier: &mut V,
+    metered: bool,
 ) -> Result<(), &'static str> {
     let DecodedNativeBoundRequestV1 {
         request,
@@ -66,6 +67,16 @@ pub(super) fn child_call<V: NativeEnvironmentVerifierV1>(
     };
     let executor = crate::WasmExecutor::new_for_bounded_worker_v1(config)
         .map_err(|_| "native-bound worker engine init")?;
+    if metered {
+        #[cfg(feature = "wasmtime")]
+        {
+            return super::usage_transport::child_measured_call(&executor, &request, bytes, output_max, || verifier.after(&descriptor, &guard));
+        }
+        #[cfg(not(feature = "wasmtime"))]
+        {
+            return Err("native-bound usage worker feature unavailable");
+        }
+    }
     let mut output = None;
     let result = executor.call_for_bounded_worker_v1(&request, |bytes| {
         if output.is_some() || bytes.len() as u64 > output_max {
@@ -104,7 +115,7 @@ pub(super) fn child_call<V: NativeEnvironmentVerifierV1>(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn write_native_response(tag: u8, bytes: &[u8]) -> Result<(), &'static str> {
+pub(super) fn write_native_response(tag: u8, bytes: &[u8]) -> Result<(), &'static str> {
     let mut stdout = std::io::stdout();
     stdout
         .write_all(&[tag])
