@@ -180,7 +180,13 @@ impl<K: Ord + Serialize, V: Serialize, U: Borrow<V>> Serialize for PatchedRows<'
             .count();
         let mut output = serializer.serialize_map(Some(self.base.len() + new_count))?;
         visit(self.base, self.changes, |key, base, update| {
-            output.serialize_entry(key, update.map(Borrow::borrow).or(base).expect("union map entry"))
+            output.serialize_entry(
+                key,
+                update
+                    .map(Borrow::borrow)
+                    .or(base)
+                    .expect("union map entry"),
+            )
         })?;
         output.end()
     }
