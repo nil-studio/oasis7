@@ -386,6 +386,7 @@ fn started_replay_uses_latest_route_capacity_escrow_and_job_rows() {
                     cell,
                     pos: cell.state.pos,
                     last_active: NOW,
+                    activity: cell.activity.as_ref(),
                     resources: &resources,
                     resource_edits: Default::default(),
                     body_view: &cell.state.body_view,

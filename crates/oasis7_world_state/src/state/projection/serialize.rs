@@ -88,7 +88,7 @@ pub(super) fn serialize_world_state<S>(
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_factory_builds: Option<&TickFactoryBuildFields<'_>>,
-    tick_pending_recipe_jobs: Option<&TickPendingRecipeJobs<'_>>,
+    tick_recipes: Option<TickRecipes<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
     tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
     tick_wars: Option<&TickWarFields<'_>>,
@@ -100,6 +100,8 @@ pub(super) fn serialize_world_state<S>(
 where
     S: serde::Serializer,
 {
+    let tick_pending_recipe_jobs = tick_recipes.and_then(|rows| rows.pending);
+    let tick_recipe_fields = tick_recipes.and_then(|rows| rows.fields);
     let tick_collect_data_nonces = tick_data_fields.and_then(|fields| fields.nonces);
     let tick_data_permissions = tick_data_fields.and_then(|fields| fields.permissions);
     if tick_factory_builds.is_some_and(|builds| {
@@ -478,7 +480,7 @@ where
         output.serialize_field("material_profiles", &state.material_profiles)?;
     }
     if let Some(overlay) = tick_material_replay {
-        overlay.serialize_logistics(state, &mut output)?;
+        overlay.serialize_logistics(state, tick_recipe_fields.as_ref(), &mut output)?;
     } else if let Some(overlay) = industry_overlay {
         overlay.serialize_logistics(state, &mut output)?;
     } else {
@@ -487,10 +489,7 @@ where
             "completed_logistics_route_ids",
             &state.completed_logistics_route_ids,
         )?;
-        output.serialize_field(
-            "completed_logistics_paths",
-            &state.completed_logistics_paths,
-        )?;
+        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, &mut output)?;
         output.serialize_field(
             "settled_logistics_transit_ids",
             &state.settled_logistics_transit_ids,
@@ -680,8 +679,14 @@ where
                 &state.pending_material_transits,
             )?;
         }
-        if let Some(builds) = tick_factory_builds.filter(|builds| builds.stage.is_some()) {
-            builds.serialize_progress(state, &mut output)?;
+        let stage = tick_factory_builds.and_then(|builds| builds.stage);
+        if stage.is_some() || tick_recipe_fields.is_some() {
+            tick_factory_builds::serialize_progress(
+                &state.industry_progress,
+                stage,
+                tick_recipe_fields.as_ref(),
+                &mut output,
+            )?;
         } else {
             output.serialize_field(
                 "industry_progress",

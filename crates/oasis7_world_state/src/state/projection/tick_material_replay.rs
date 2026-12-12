@@ -87,6 +87,7 @@ impl TickMaterialReplayFields<'_> {
     pub(super) fn serialize_logistics<S: SerializeStruct>(
         &self,
         state: &WorldState,
+        recipe: Option<&TickRecipeFields<'_>>,
         out: &mut S,
     ) -> Result<(), S::Error> {
         out.serialize_field(
@@ -104,10 +105,7 @@ impl TickMaterialReplayFields<'_> {
                 extra: self.completed_routes,
             },
         )?;
-        out.serialize_field(
-            "completed_logistics_paths",
-            &state.completed_logistics_paths,
-        )?;
+        super::tick_recipe::serialize_paths(recipe, state, out)?;
         out.serialize_field(
             "settled_logistics_transit_ids",
             &state.settled_logistics_transit_ids,

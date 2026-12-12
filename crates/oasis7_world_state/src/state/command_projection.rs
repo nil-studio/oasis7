@@ -128,6 +128,7 @@ impl Serialize for ResourceCell<'_> {
             cell: self.cell,
             pos: self.cell.state.pos,
             last_active: self.update.last_active,
+            activity: self.cell.activity.as_ref(),
             resources: &self.update.resources,
             resource_edits: Default::default(),
             body_view: &self.cell.state.body_view,

@@ -19,44 +19,6 @@ fn paid_build_first_creates_the_stage_stock_the_following_module_reads() {
 
 const RECIPE: &str = "already-active-recipe-factory";
 
-fn expected_industry_prefix<C: FnMut() -> bool>(
-    frame: &TickFrame<'_, '_, '_, '_, Pages, Pages, C>,
-    hot: &World,
-) -> String {
-    let recipes = &frame.factories.recipes;
-    assert_eq!(recipes.pending_len(), hot.state.pending_recipe_jobs.len());
-    if hot.state.pending_recipe_jobs.is_empty() {
-        hot.current_state_root_hash().unwrap()
-    } else {
-        // #8776 owns the remaining Recipe serialization. Check the exact current
-        // prefix, then complete it from paid rows for the full Hot root.
-        let base = &frame.base.state;
-        let mut state = hot.state.clone();
-        state.agents.get_mut(BUILDER).unwrap().activity = base.agents[BUILDER].activity.clone();
-        state.industry_progress.latest_market_quotes =
-            base.industry_progress.latest_market_quotes.clone();
-        let expected = hot.state_root_hash_for_state(&state).unwrap();
-
-        frame
-            .contribute(|ctx| {
-                state.agents.get_mut(BUILDER).unwrap().activity =
-                    recipes.activity(BUILDER, ctx)?.cloned();
-                let quote = recipes.quote("ore", ctx)?.unwrap();
-                state
-                    .industry_progress
-                    .latest_market_quotes
-                    .insert(quote.kind.clone(), quote.clone());
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(
-            &hot.state_root_hash_for_state(&state).unwrap(),
-            &hot.current_state_root_hash().unwrap()
-        );
-        expected
-    }
-}
-
 fn actual_industry_sequence(module_first: bool) {
     const INITIAL: i64 = 60;
     let mut source = world(&["build-normal", "build-too-costly"]);
@@ -234,7 +196,7 @@ fn actual_industry_sequence(module_first: bool) {
                 );
                 assert_eq!(
                     &*frame.prefix_state_root(MAXIMUM).unwrap(),
-                    &expected_industry_prefix(frame, hot)
+                    &hot.current_state_root_hash().unwrap()
                 );
                 expected.get(ResourceKind::Electricity)
             };
@@ -526,4 +488,81 @@ fn paid_industry_cancel_after_debit_preparation_keeps_the_previous_prefix() {
     let last = run(None);
     assert!(last > 1);
     assert_eq!(run(Some(last)), last);
+}
+
+#[test]
+fn completion_then_recipe_hashes_both_stage_transition_and_market_quote() {
+    let (mut source, job) = retained_due_build();
+    // Force the completion to refresh a stale retained stage.
+    source.state.industry_progress.stage = crate::IndustryStage::ScaleOut;
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::site(SITE),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    source.submit_action(Action::ScheduleRecipe {
+        requester_agent_id: BUILDER.into(),
+        factory_id: "install-completion".into(),
+        recipe_id: "refine".into(),
+        plan: RecipeExecutionPlan::accepted(
+            1,
+            vec![MaterialStack::new("ore", 2)],
+            vec![MaterialStack::new("refined", 1)],
+            Vec::new(),
+            2,
+            1,
+        ),
+        logistics_route_ids: Vec::new(),
+        logistics_path_ids: Vec::new(),
+    });
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let built = hot
+                .process_due_industrial_completions()
+                .unwrap()
+                .pop()
+                .unwrap();
+            assert_eq!(
+                frame.contribute_factory_built(job, MAXIMUM).unwrap(),
+                Some(built.id)
+            );
+            assert_eq!(
+                hot.state.industry_progress.stage,
+                crate::IndustryStage::Bootstrap
+            );
+            assert_eq!(hot.state.industry_progress.stage_updated_at, hot.state.time);
+            assert_eq!(
+                &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let expected = hot.action_to_event(&front.original).unwrap();
+            let started = frame
+                .contribute_schedule_recipe(&front, MAXIMUM, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(started.value(), DomainEvent::RecipeStarted { .. }));
+            assert_eq!(WorldEventBody::Domain(started.value().clone()), expected);
+            hot.state
+                .apply_domain_event(started.value(), hot.state.time)
+                .unwrap();
+            assert!(
+                hot.state
+                    .industry_progress
+                    .latest_market_quotes
+                    .contains_key("ore")
+            );
+            assert_eq!(
+                &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        },
+    );
 }

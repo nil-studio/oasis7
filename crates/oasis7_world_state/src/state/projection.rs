@@ -5,6 +5,7 @@ mod tick_factory_builds;
 mod tick_material_replay;
 mod tick_modules;
 mod tick_organization_membership;
+mod tick_recipe;
 mod tick_war;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
@@ -32,6 +33,7 @@ pub use tick_organization_membership::{
     TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
+pub use tick_recipe::TickRecipeFields;
 pub use tick_war::TickWarFields;
 type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
 
@@ -42,6 +44,12 @@ type TickCollectDataNonceEdit<'a> = (&'a str, Option<&'a BTreeMap<String, u64>>)
 pub(super) struct TickDataFields<'a> {
     nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
     permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct TickRecipes<'a> {
+    pending: Option<&'a TickPendingRecipeJobs<'a>>,
+    fields: Option<TickRecipeFields<'a>>,
 }
 
 /// Borrowed typed overlays preserving canonical serialization.
@@ -60,7 +68,7 @@ pub struct WorldStateProjection<'a> {
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
-    tick_pending_recipe_jobs: Option<&'a TickPendingRecipeJobs<'a>>,
+    tick_recipes: Option<TickRecipes<'a>>,
     tick_wars: Option<TickWarFields<'a>>,
     tick_alliances: Option<TickAllianceRows<'a>>,
     tick_product_validation: Option<&'a LastProductValidationState>,
@@ -139,7 +147,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_claim_tokens: None,
             tick_material_replay: None,
             tick_factory_builds: None,
-            tick_pending_recipe_jobs: None,
+            tick_recipes: None,
             tick_wars: None,
             tick_alliances: None,
             tick_product_validation: None,
@@ -342,6 +350,11 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 
+    pub fn with_tick_recipe_fields(mut self, fields: TickRecipeFields<'a>) -> Self {
+        self.tick_recipes.get_or_insert_default().fields = Some(fields);
+        self
+    }
+
     pub fn with_tick_contract_fields(mut self, fields: TickContractFields<'a>) -> Self {
         self.tick_contract_fields = Some(fields);
         self
@@ -371,7 +384,7 @@ impl<'a> WorldStateProjection<'a> {
 
     /// Merge the original Tick build fields in native key order.
     pub fn with_tick_pending_recipe_jobs(mut self, jobs: &'a TickPendingRecipeJobs<'a>) -> Self {
-        self.tick_pending_recipe_jobs = Some(jobs);
+        self.tick_recipes.get_or_insert_default().pending = Some(jobs);
         self
     }
 
