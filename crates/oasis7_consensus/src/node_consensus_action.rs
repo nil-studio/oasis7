@@ -74,7 +74,7 @@ fn default_submitter_player_id() -> String {
 #[derive(Debug, Serialize)]
 struct ActionRootPayload<'a> {
     version: u8,
-    actions: Vec<ActionRootEntry<'a>>,
+    actions: ActionRootEntries<'a>,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,16 +84,65 @@ struct ActionRootEntry<'a> {
     payload_hash: &'a str,
 }
 
+#[derive(Debug)]
+struct ActionRootEntries<'a>(&'a [NodeConsensusAction]);
+
+impl Serialize for ActionRootEntries<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|action| ActionRootEntry {
+            action_id: action.action_id,
+            submitter_player_id: action.submitter_player_id.as_str(),
+            payload_hash: action.payload_hash.as_str(),
+        }))
+    }
+}
+
 #[derive(Debug, Serialize)]
 struct ActionRootLegacyPayload<'a> {
     version: u8,
-    actions: Vec<ActionRootLegacyEntry<'a>>,
+    actions: ActionRootLegacyEntries<'a>,
 }
 
 #[derive(Debug, Serialize)]
 struct ActionRootLegacyEntry<'a> {
     action_id: u64,
     payload_hash: &'a str,
+}
+
+#[derive(Debug)]
+struct ActionRootLegacyEntries<'a>(&'a [NodeConsensusAction]);
+
+impl Serialize for ActionRootLegacyEntries<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|action| ActionRootLegacyEntry {
+            action_id: action.action_id,
+            payload_hash: action.payload_hash.as_str(),
+        }))
+    }
+}
+
+struct ActionRootHasher(blake3::Hasher);
+
+impl std::io::Write for ActionRootHasher {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn hash_root_payload(
+    payload: &impl Serialize,
+    context: &str,
+) -> Result<String, NodeConsensusError> {
+    let mut writer = ActionRootHasher(blake3::Hasher::new());
+    serde_cbor::to_writer(&mut writer, payload).map_err(|err| NodeConsensusError {
+        reason: format!("{context}: {err}"),
+    })?;
+    Ok(writer.0.finalize().to_hex().to_string())
 }
 
 pub fn merge_pending_consensus_actions(
@@ -145,11 +194,8 @@ pub fn compute_consensus_action_root(
     compute_consensus_action_root_v2(actions)
 }
 
-fn compute_consensus_action_root_v2(
-    actions: &[NodeConsensusAction],
-) -> Result<String, NodeConsensusError> {
+fn validate_ordered_actions(actions: &[NodeConsensusAction]) -> Result<(), NodeConsensusError> {
     let mut last_action_id = 0_u64;
-    let mut entries = Vec::with_capacity(actions.len());
     for action in actions {
         action.validate()?;
         if action.action_id <= last_action_id {
@@ -161,53 +207,34 @@ fn compute_consensus_action_root_v2(
             });
         }
         last_action_id = action.action_id;
-        entries.push(ActionRootEntry {
-            action_id: action.action_id,
-            submitter_player_id: action.submitter_player_id.as_str(),
-            payload_hash: action.payload_hash.as_str(),
-        });
     }
+    Ok(())
+}
 
-    let payload = ActionRootPayload {
-        version: 2,
-        actions: entries,
-    };
-    let bytes = serde_cbor::to_vec(&payload).map_err(|err| NodeConsensusError {
-        reason: format!("encode consensus action root payload failed: {err}"),
-    })?;
-    Ok(blake3_hex(bytes.as_slice()))
+fn compute_consensus_action_root_v2(
+    actions: &[NodeConsensusAction],
+) -> Result<String, NodeConsensusError> {
+    validate_ordered_actions(actions)?;
+    hash_root_payload(
+        &ActionRootPayload {
+            version: 2,
+            actions: ActionRootEntries(actions),
+        },
+        "encode consensus action root payload failed",
+    )
 }
 
 fn compute_consensus_action_root_v1_legacy(
     actions: &[NodeConsensusAction],
 ) -> Result<String, NodeConsensusError> {
-    let mut last_action_id = 0_u64;
-    let mut entries = Vec::with_capacity(actions.len());
-    for action in actions {
-        action.validate()?;
-        if action.action_id <= last_action_id {
-            return Err(NodeConsensusError {
-                reason: format!(
-                    "consensus actions must be strictly ordered action_id={} last_action_id={}",
-                    action.action_id, last_action_id
-                ),
-            });
-        }
-        last_action_id = action.action_id;
-        entries.push(ActionRootLegacyEntry {
-            action_id: action.action_id,
-            payload_hash: action.payload_hash.as_str(),
-        });
-    }
-
-    let payload = ActionRootLegacyPayload {
-        version: 1,
-        actions: entries,
-    };
-    let bytes = serde_cbor::to_vec(&payload).map_err(|err| NodeConsensusError {
-        reason: format!("encode legacy consensus action root payload failed: {err}"),
-    })?;
-    Ok(blake3_hex(bytes.as_slice()))
+    validate_ordered_actions(actions)?;
+    hash_root_payload(
+        &ActionRootLegacyPayload {
+            version: 1,
+            actions: ActionRootLegacyEntries(actions),
+        },
+        "encode legacy consensus action root payload failed",
+    )
 }
 
 pub fn validate_consensus_action_root(
@@ -237,4 +264,77 @@ pub fn validate_consensus_action_root(
 
 fn blake3_hex(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Independent materialized reference retains the previous serde-CBOR
+    // sequence and hash, including the legacy v1 identity.
+    #[derive(Serialize)]
+    struct MaterializedRoot<T> {
+        version: u8,
+        actions: Vec<T>,
+    }
+
+    #[test]
+    fn streamed_action_root_matches_materialized_v1_and_v2() {
+        let actions: Vec<_> = (1..=260)
+            .map(|id| {
+                NodeConsensusAction::from_payload(
+                    id,
+                    format!("player-{id}-世界"),
+                    vec![id as u8; 32],
+                )
+                .unwrap()
+            })
+            .collect();
+        for count in [0, 1, 23, 24, 255, 256, actions.len()] {
+            let actions = &actions[..count];
+            let old_v2 = MaterializedRoot {
+                version: 2,
+                actions: actions
+                    .iter()
+                    .map(|action| ActionRootEntry {
+                        action_id: action.action_id,
+                        submitter_player_id: &action.submitter_player_id,
+                        payload_hash: &action.payload_hash,
+                    })
+                    .collect(),
+            };
+            let old_v1 = MaterializedRoot {
+                version: 1,
+                actions: actions
+                    .iter()
+                    .map(|action| ActionRootLegacyEntry {
+                        action_id: action.action_id,
+                        payload_hash: &action.payload_hash,
+                    })
+                    .collect(),
+            };
+            let bytes_v2 = serde_cbor::to_vec(&old_v2).unwrap();
+            let bytes_v1 = serde_cbor::to_vec(&old_v1).unwrap();
+            assert_eq!(
+                compute_consensus_action_root(actions).unwrap(),
+                blake3_hex(&bytes_v2)
+            );
+            assert_eq!(
+                compute_consensus_action_root_v1_legacy(actions).unwrap(),
+                blake3_hex(&bytes_v1)
+            );
+            validate_consensus_action_root(&blake3_hex(&bytes_v1), actions).unwrap();
+        }
+    }
+
+    #[test]
+    fn streamed_action_root_preserves_validation_order() {
+        let valid = NodeConsensusAction::from_payload(2, "player", vec![1]).unwrap();
+        let mut invalid = NodeConsensusAction::from_payload(1, "player", vec![2]).unwrap();
+        invalid.payload_cbor.push(3);
+        let error = compute_consensus_action_root(&[valid.clone(), invalid]).unwrap_err();
+        assert!(error.reason.contains("payload hash mismatch"));
+        let error = compute_consensus_action_root(&[valid.clone(), valid]).unwrap_err();
+        assert!(error.reason.contains("strictly ordered"));
+    }
 }
