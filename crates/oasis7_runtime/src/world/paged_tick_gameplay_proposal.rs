@@ -553,12 +553,6 @@ mod tests {
             "actor".into(),
             AgentCell::new(AgentState::new("actor", GeoPos::new(0, 0, 0)), 0),
         );
-        use oasis7_agent_api::world_action::MaterialLedgerId;
-        source.state.materials.insert("old-ore".into(), 8);
-        source.state.material_ledgers.insert(
-            MaterialLedgerId::World,
-            [("current-ore".into(), 13)].into_iter().collect(),
-        );
         source.submit_action(Action::MoveAgent {
             agent_id: "actor".into(),
             to: GeoPos::new(2, 0, 0),
@@ -580,6 +574,14 @@ mod tests {
                 0,
             )
             .unwrap();
+        // Native proposal setup reconciles compatibility materials. Seed the
+        // mismatch afterwards so the first overridden action actually sees it.
+        use oasis7_agent_api::world_action::MaterialLedgerId;
+        source.state.materials.insert("old-ore".into(), 8);
+        source.state.material_ledgers.insert(
+            MaterialLedgerId::World,
+            [("current-ore".into(), 13)].into_iter().collect(),
+        );
         let selected_vote = Action::CastGovernanceVote {
             voter_agent_id: "actor".into(),
             proposal_key: "governance".into(),
