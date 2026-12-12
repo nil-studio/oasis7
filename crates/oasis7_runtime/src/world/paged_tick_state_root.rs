@@ -22,8 +22,8 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use oasis7_world_state::state::{
-    CommandStateOverlay, TickFactoryBuildFields, TickMaterialReplayFields, TickStateOverlay,
-    WorldStateProjection,
+    CommandStateOverlay, TickFactoryBuildFields, TickMaterialReplayFields,
+    TickOrganizationMembership, TickStateOverlay, WorldStateProjection,
 };
 
 fn pay_lookup<C: FnMut() -> bool>(
@@ -193,6 +193,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) products: &'a ProductRows<'base>,
     pub(super) meta_progress: &'a super::gameplay_meta::MetaProgressRows<'base>,
     pub(super) alliances: &'a super::alliance_rows::AllianceRows<'base>,
+    pub(super) alliance_history: &'a super::gameplay_alliance::MembershipHistory<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
     pub(super) pending_builds: &'a super::build_factory::PendingBuildRows<'base>,
     pub(super) modules: &'a ModuleRows<'base>,
@@ -225,6 +226,7 @@ where
         products,
         meta_progress,
         alliances,
+        alliance_history,
         factories,
         pending_builds,
         modules,
@@ -297,6 +299,23 @@ where
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
                 let alliances = alliances.project(&world.state, maximum_projection, ctx)?;
+                let organization_history =
+                    alliance_history.project(&world.state, maximum_projection, ctx)?;
+                let organization_members = organization_history
+                    .as_ref()
+                    .map(|history| history.lend_members(maximum_projection, ctx))
+                    .transpose()?;
+                let organization_rows = organization_history
+                    .as_ref()
+                    .zip(organization_members.as_ref())
+                    .map(|(history, members)| {
+                        history.pay_serialization(&world.state, ctx)?;
+                        history.lend_organizations(members, maximum_projection, ctx)
+                    })
+                    .transpose()?;
+                let organization_membership = organization_rows
+                    .as_ref()
+                    .map(|rows| TickOrganizationMembership::new(rows.rows()));
                 // Both canonical passes validate the retained outer keys and pointers.
                 // A completion can compare its key to the adjacent key, the next
                 // retained key, its embedded ID and the next receipt key in each pass.
@@ -437,6 +456,9 @@ where
                 if let Some(alliances) = &alliances {
                     projection = projection.with_tick_alliances(alliances.fields());
                 }
+                if let Some(membership) = &organization_membership {
+                    projection = projection.with_tick_organization_membership(membership);
+                }
                 let manifest = governance.manifest(ctx)?;
                 let result = super::super::super::fields::hash_projection_with_configuration(
                     manifest,
@@ -460,10 +482,7 @@ where
         &mut self,
         maximum: usize,
     ) -> Result<ReservedValue<String>, PagedActionError> {
-        self.contribute(|ctx| {
-            self.organization.require_canonical_prefix(ctx)?;
-            self.alliance_history.require_empty(ctx)
-        })?;
+        self.contribute(|ctx| self.organization.require_canonical_prefix(ctx))?;
         self.ensure_tick_journal_stage()?;
         let stage = self
             .commands
@@ -486,6 +505,7 @@ where
                 products: &self.products,
                 meta_progress: &self.meta_progress,
                 alliances: &self.alliances,
+                alliance_history: &self.alliance_history,
                 factories: &self.factories,
                 pending_builds: &self.pending_builds,
                 modules: &self.modules,
