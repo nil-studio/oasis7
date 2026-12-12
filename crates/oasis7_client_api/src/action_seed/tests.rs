@@ -208,6 +208,64 @@ fn actual_legacy_game_signed_branches_roundtrip() {
     }
 }
 
+#[test]
+fn actual_legacy_game_control_branches_cover_all_operations() {
+    use crate::{legacy_world_service::WorldServicePayloadV1, world_service::SignedReadRequest};
+    use oasis7_agent_api::game::{
+        GameExecutorControlV1, GameExecutorOperationV1, GameNativeDelegationControlV1,
+        GameNativeDelegationOperationV1,
+    };
+    type Executor = SignedReadRequest<GameExecutorControlV1>;
+    type Native = SignedReadRequest<GameNativeDelegationControlV1>;
+    let check = |value: WorldServicePayloadV1| {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(2, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "game_executor_control" => Executor::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameExecutorControl),
+                    "game_native_delegation" => Native::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameNativeDelegation),
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    };
+    let mut cases = 0;
+    <GameExecutorOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Executor as Fixture>::fixture();
+        signed.request.operation = operation;
+        check(WorldServicePayloadV1::GameExecutorControl(signed));
+        cases += 1;
+    });
+    <GameNativeDelegationOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Native as Fixture>::fixture();
+        signed.request.operation = operation;
+        if let GameNativeDelegationOperationV1::Install { action_kinds, .. } =
+            &mut signed.request.operation
+        {
+            *action_kinds = vec!["MoveAgent".into(), "TransferMaterial".into()];
+        }
+        check(WorldServicePayloadV1::GameNativeDelegation(signed));
+        cases += 1;
+    });
+    assert_eq!(cases, 4);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,
