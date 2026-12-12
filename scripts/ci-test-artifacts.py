@@ -2730,6 +2730,9 @@ def trusted_non_runtime_prewarm_args(args):
                 if flag in ('-p', '--package') and pkg in limited}
     if not excluded:
         return None
+    # Only the default viewer is batched into --tests. Keep its explicit
+    # binary target on the full build when prewarming excludes the owner.
+    viewer = _DEFAULT_SCOPE_CONFIG['artifact_build_contracts']['viewer_binary']
     kept, remaining = [], 0
     idx = 0
     while idx < len(args):
@@ -2741,6 +2744,10 @@ def trusted_non_runtime_prewarm_args(args):
                 continue
             remaining += 1
             kept.extend((token, pkg))
+            idx += 2
+            continue
+        if (token == '--bin' and viewer['package'] in excluded
+                and idx + 1 < len(args) and args[idx + 1] == viewer['bin']):
             idx += 2
             continue
         if token == '--features' and idx + 1 < len(args):
