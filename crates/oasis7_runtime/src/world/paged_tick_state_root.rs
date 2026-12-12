@@ -179,6 +179,7 @@ fn pay_material_replay<C: FnMut() -> bool>(
 
 pub(super) struct TickRootRows<'a, 'base> {
     pub(super) contracts: &'a ContractRows<'base>,
+    pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
@@ -208,6 +209,7 @@ where
 {
     let TickRootRows {
         contracts,
+        collect_data_nonces,
         claims,
         claim_tokens,
         agents,
@@ -267,6 +269,7 @@ where
                     .as_ref()
                     .map_or(fields.treasury, |(values, _)| values);
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
+                let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
                 let factories = factories.projection(ctx)?;
@@ -393,6 +396,9 @@ where
                     pay_material_replay(&world.state, &replay, ctx)?;
                     projection = projection.with_tick_material_replay(replay);
                 }
+                if let Some(nonces) = &nonces {
+                    projection = projection.with_tick_collect_data_nonces(nonces);
+                }
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
                 }
@@ -446,6 +452,7 @@ where
             stage,
             TickRootRows {
                 contracts: &self.contracts,
+                collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
                 agents: &self.agents,
