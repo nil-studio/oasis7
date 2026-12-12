@@ -367,6 +367,73 @@ fn metered_two_and_three_results_keep_exact_original_transition_and_binding() {
     }
 }
 #[test]
+fn metered_replay_seal_keeps_original_roots_and_refuses_the_last_work_call() {
+    let memory = MemoryBudget::new(32 << 20, 2 << 20).unwrap();
+    let baseline = memory.used();
+    let source = Empty;
+    let start = || {
+        let mut tx =
+            ExecutionTransaction::begin(parent(), [31; 32], &source, &memory, limits()).unwrap();
+        tx.write(StateNamespaceV1::Business, b"retained-write", Some([4; 32]))
+            .unwrap();
+        tx
+    };
+
+    let legacy = {
+        let tx = start();
+        let guard = tx.guard();
+        let fence = tx.parent_fence();
+        tx.seal_with_binding(&guard, &fence, 1).unwrap()
+    };
+    let mut count = 0;
+    let mut total = 0;
+    {
+        let tx = start();
+        let guard = tx.guard();
+        let fence = tx.parent_fence();
+        let sealed = tx
+            .seal_with_binding_with_work(&guard, &fence, 1, &mut |_, bytes| {
+                count += 1;
+                total += bytes;
+                Ok(())
+            })
+            .unwrap();
+        sealed
+            .binding()
+            .validate_source_guard(&guard, &memory)
+            .unwrap();
+        assert_eq!(**sealed.transition(), **legacy.transition());
+        assert_eq!(
+            sealed.binding().after_roots_digest(),
+            legacy.binding().after_roots_digest()
+        );
+        assert!(count > 1 && total > 0);
+    }
+    drop(legacy);
+    assert_eq!(memory.used(), baseline);
+
+    {
+        let tx = start();
+        let guard = tx.guard();
+        let fence = tx.parent_fence();
+        let mut calls = 0;
+        let result = tx.seal_with_binding_with_work(&guard, &fence, 1, &mut |_, _| {
+            calls += 1;
+            if calls == count {
+                return Err(ExecutionError::ResourceLimited("last replay seal work"));
+            }
+            Ok(())
+        });
+        assert!(matches!(
+            result,
+            Err(ExecutionError::ResourceLimited("last replay seal work"))
+        ));
+        assert_eq!(calls, count);
+    }
+    assert_eq!(memory.used(), baseline);
+}
+
+#[test]
 fn metered_seal_first_failure_never_calls_final_result_producer() {
     let memory = MemoryBudget::new(32 << 20, 2 << 20).unwrap();
     let source = Empty;

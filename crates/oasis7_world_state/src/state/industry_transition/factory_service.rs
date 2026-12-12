@@ -402,12 +402,39 @@ pub(super) fn hot_service_plan<'a>(
 /// Apply exactly the current pause fields, leaving completed totals and the
 /// historical last-resumed time in place.
 pub fn pause_factory_fields(production: &mut FactoryProductionState) {
-    production.status = FactoryProductionStatus::Paused;
-    production.current_job_id = None;
-    production.current_recipe_id = None;
-    production.current_blocker_kind = None;
-    production.current_blocker_detail = None;
-    production.last_completed_recipe_id = None;
-    production.same_recipe_repeat_count = 0;
-    production.last_completed_canonical_snapshot = None;
+    *production = paused_factory_production(production);
+}
+
+/// Derive the exact paused row without copying the discarded production history.
+pub(in crate::state) fn paused_factory_production(
+    production: &FactoryProductionState,
+) -> FactoryProductionState {
+    let FactoryProductionState {
+        status: _,
+        active_jobs,
+        current_job_id: _,
+        current_recipe_id: _,
+        last_started_at,
+        last_completed_at,
+        last_blocked_at,
+        last_resumed_at,
+        current_blocker_kind: _,
+        current_blocker_detail: _,
+        current_blocker_action_id,
+        completed_jobs,
+        last_completed_recipe_id: _,
+        same_recipe_repeat_count: _,
+        last_completed_canonical_snapshot: _,
+    } = production;
+    FactoryProductionState {
+        status: FactoryProductionStatus::Paused,
+        active_jobs: *active_jobs,
+        last_started_at: *last_started_at,
+        last_completed_at: *last_completed_at,
+        last_blocked_at: *last_blocked_at,
+        last_resumed_at: *last_resumed_at,
+        current_blocker_action_id: *current_blocker_action_id,
+        completed_jobs: *completed_jobs,
+        ..FactoryProductionState::default()
+    }
 }

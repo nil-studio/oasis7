@@ -13,3 +13,10 @@ blake3 = "1"
 hex = "0.4"
 ed25519-dalek = "3"
 serde_json = "1"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["formal-fixture-support"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

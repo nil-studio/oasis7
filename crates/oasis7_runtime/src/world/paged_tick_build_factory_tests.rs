@@ -1,7 +1,10 @@
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
-use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, RawCommandWorker,
+};
 use crate::world::paged_actions::PagedActionWorld;
 use crate::world::paged_actions::tests::{Pages, limits, pages, parent, quota, work};
 use crate::{RejectReason, WorldEventBody};
@@ -9,6 +12,7 @@ use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_formal_protocol::incremental_execution::{ExecutionTransaction, RootSetV1};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{FactoryModuleSpec, FactoryProfileV1, MaterialStack};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_state::AgentState,
     state::{
@@ -16,7 +20,11 @@ use oasis7_world_state::{
         FactorySiteAuthorityV1, LocationAnchorV1,
     },
 };
-use std::{cell::Cell, sync::Arc};
+use std::{
+    cell::Cell,
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 const BUILDER: &str = "build-actor";
 const SITE: &str = "build-site";
@@ -123,6 +131,14 @@ pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
     cancelled: C,
     run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
 ) -> T {
+    with_frame_owner(world, cancelled, run).1
+}
+
+pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
+    world: World,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> (PagedActionWorld<Pages>, T) {
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
     let mut sink = pages.clone();
@@ -151,20 +167,33 @@ pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
             .map_err(|(_, error)| error)
             .unwrap()
     };
+    with_live_owner_frame(owner, cancelled, run)
+}
+
+pub(in super::super) fn with_live_owner_frame<C: FnMut() -> bool, T>(
+    owner: PagedActionWorld<Pages>,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> (PagedActionWorld<Pages>, T) {
+    let memory = owner.state().memory.clone();
+    let pages = owner.state().source.clone();
+    let mut sink = (*pages).clone();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
-        &pages,
+        &*pages,
         &memory,
         limits(),
     )
     .unwrap();
     let control =
-        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+        IndexedCommandControl::new(&mut tx, &*pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
     let mut frame = TickFrame::begin(&owner, &control).unwrap();
-    run(&mut frame, &memory)
+    let result = run(&mut frame, &memory);
+    drop(frame);
+    (owner, result)
 }
 
 fn environment(
@@ -447,3 +476,640 @@ fn action_admission_can_succeed_before_exact_paid_replay_rejection() {
         },
     );
 }
+
+#[test]
+fn actual_selected_build_journal_and_latest_queue_match_hot() {
+    let mut source = world(&["first", "second"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 3)
+        .unwrap();
+    source.pending_actions[0].action = Action::MoveAgent {
+        agent_id: BUILDER.into(),
+        to: GeoPos::new(2, 0, 0),
+    };
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-build-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAXIMUM as u64,
+                    max_request_bytes: MAXIMUM as u64,
+                    max_output_bytes: MAXIMUM as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAXIMUM,
+            };
+            for index in 0..2 {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let settled = if index == 0 {
+                    frame
+                        .settle_rule_override_for_test(&front, action("first"), &treasury, MAXIMUM)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAXIMUM,
+                        )
+                        .unwrap_or_else(|_| panic!("native Factory build Rule admission"))
+                };
+                let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
+                if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: action("first"),
+                        },
+                        Some(crate::CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                }
+                let expected = hot.action_to_event(envelope).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut pending = Some(settled);
+                let published = frame
+                    .dispatch_settled_action(&front, &mut pending, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                assert!(pending.is_none());
+                let actual = published.result();
+                assert_eq!(actual.id, id);
+                {
+                    let stage = frame.commands.stage.as_ref().unwrap();
+                    let events = stage.indexed_lifecycle_fields_for_test().2;
+                    assert_eq!(events[actual.index].id, id);
+                    assert_eq!(events, hot.journal.events.as_slice());
+                }
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let stock = StagedIndustryStock {
+                    stage,
+                    rows: stage
+                        .indexed_state_root_fields(frame.control)
+                        .unwrap()
+                        .agent_resources,
+                };
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame.pending_builds.get(front.original.id, ctx)?,
+                            hot.state.pending_factory_builds.get(&front.original.id)
+                        );
+                        assert_eq!(
+                            frame.materials.raw_balance(&actor_ledger(), "ore", ctx)?,
+                            hot.ledger_material_balance(&actor_ledger(), "ore")
+                        );
+                        assert_eq!(
+                            frame
+                                .agents
+                                .industry_electricity(Some(stock), BUILDER, ctx)?,
+                            hot.state.agents[BUILDER]
+                                .state
+                                .resources
+                                .get(ResourceKind::Electricity)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(hot.state.pending_factory_builds.len(), 1);
+        },
+    );
+}
+
+#[test]
+fn paid_build_starts_hash_retained_and_selected_pending_jobs_in_native_order() {
+    let mut source = world(&["lower", "retained", "upper"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 30)
+        .unwrap();
+    source
+        .state
+        .material_ledgers
+        .get_mut(&actor_ledger())
+        .unwrap()
+        .insert("ore".into(), 30);
+
+    let mut retained = source.pending_actions.remove(1).unwrap();
+    retained.id = 6;
+    source.pending_actions[0].id = 2;
+    source.pending_actions[1].id = 10;
+    source.next_action_id = 11;
+    let retained_event = source.action_to_event(&retained).unwrap();
+    assert!(matches!(
+        retained_event,
+        WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { job_id: 6, .. })
+    ));
+    source
+        .append_event(retained_event, Some(crate::CausedBy::Action(6)))
+        .unwrap();
+
+    let mut hot = source.clone();
+    let treasury = source.state.resources.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-build-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAXIMUM as u64,
+                    max_request_bytes: MAXIMUM as u64,
+                    max_output_bytes: MAXIMUM as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAXIMUM,
+            };
+            for job_id in [2, 10] {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(front.original.id, job_id);
+                let settled = frame
+                    .run_and_settle_front_rule(
+                        &front,
+                        TickRulePrefix {
+                            treasury: &treasury,
+                            read_reducer_state: &no_reducer,
+                        },
+                        &mut worker,
+                        &[],
+                        MAXIMUM,
+                    )
+                    .unwrap_or_else(|_| panic!("native Factory rule selection"));
+                let expected = hot
+                    .action_to_event(frame.admitted_rule_action(&front, &settled).unwrap())
+                    .unwrap();
+                assert!(matches!(
+                    expected,
+                    WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { job_id: selected, .. })
+                        if selected == job_id
+                ));
+                let expected_id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(job_id)))
+                    .unwrap();
+                let mut settled = Some(settled);
+                let result = frame
+                    .dispatch_settled_action(&front, &mut settled, MAXIMUM)
+                    .unwrap()
+                    .expect("published native build start");
+                assert_eq!(result.result().id, expected_id);
+                assert!(settled.is_none());
+                assert_eq!(
+                    &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                    &hot.current_state_root_hash().unwrap(),
+                    "pending ID {job_id}, including simultaneous Actor activity, mailbox, power and material writes"
+                );
+            }
+            assert_eq!(
+                hot.state
+                    .pending_factory_builds
+                    .keys()
+                    .copied()
+                    .collect::<Vec<_>>(),
+                [2, 6, 10]
+            );
+            assert_eq!(
+                frame
+                    .base
+                    .state
+                    .pending_factory_builds
+                    .keys()
+                    .copied()
+                    .collect::<Vec<_>>(),
+                [6]
+            );
+            assert!(frame.base.state.factories.is_empty());
+        },
+    );
+}
+
+#[test]
+fn completed_factory_candidate_waits_for_the_saturating_ready_tick() {
+    let mut source = world(&["latest-completion"]);
+    source.state.time = u64::MAX - 2;
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 30)
+        .unwrap();
+    let mut hot = source.clone();
+    let treasury = source.state.resources.clone();
+    let job_id = with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            assert_eq!(now, u64::MAX - 1);
+            hot.state.time = now;
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let job_id = front.original.id;
+            assert!(
+                frame
+                    .prepare_factory_built(job_id, MAXIMUM)
+                    .unwrap()
+                    .is_none()
+            );
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-build-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAXIMUM as u64,
+                    max_request_bytes: MAXIMUM as u64,
+                    max_output_bytes: MAXIMUM as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAXIMUM,
+            };
+            let settled = frame
+                .run_and_settle_front_rule(
+                    &front,
+                    TickRulePrefix {
+                        treasury: &treasury,
+                        read_reducer_state: &no_reducer,
+                    },
+                    &mut worker,
+                    &[],
+                    MAXIMUM,
+                )
+                .unwrap_or_else(|_| panic!("native Factory rule selection"));
+            let started = hot
+                .action_to_event(frame.admitted_rule_action(&front, &settled).unwrap())
+                .unwrap();
+            assert!(matches!(
+                started,
+                WorldEventBody::Domain(DomainEvent::FactoryBuildStarted {
+                    ready_at: u64::MAX,
+                    ..
+                })
+            ));
+            assert_eq!(hot.pending_actions.pop_front().unwrap().id, job_id);
+            hot.append_event(started, Some(crate::CausedBy::Action(job_id)))
+                .unwrap();
+            let mut settled = Some(settled);
+            frame
+                .dispatch_settled_action(&front, &mut settled, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            assert!(
+                frame
+                    .prepare_factory_built(job_id, MAXIMUM)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                1
+            );
+            frame
+                .contribute(|ctx| {
+                    let pending = frame.pending_builds.get(job_id, ctx)?.unwrap();
+                    let original = &hot.state.pending_factory_builds[&job_id];
+                    assert_eq!(pending.ready_at, original.ready_at);
+                    assert_eq!(pending.spec, original.spec);
+                    Ok(())
+                })
+                .unwrap();
+            assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
+            assert!(frame.base.state.factories.is_empty());
+
+            job_id
+        },
+    );
+
+    // A start must be strictly before readiness. Retain the actual Hot start
+    // event at MAX-1, then compare both completion paths on the following tick.
+    let retained = hot.clone();
+    hot.state.time = u64::MAX;
+    let events = hot.process_due_industrial_completions().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].caused_by, None);
+    assert!(hot.state.settled_factory_build_ids.contains(&job_id));
+    assert!(hot.state.factories.contains_key("latest-completion"));
+    with_frame(
+        retained,
+        || false,
+        |frame, _| {
+            assert_eq!(frame.clock.time(), u64::MAX);
+            let staged = frame
+                .prepare_factory_built(job_id, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                &events[0].body,
+                &WorldEventBody::Domain(staged.value().clone())
+            );
+
+            // Funding failure must leave the retained job and the original
+            // event boundary untouched.
+            assert!(frame.prepare_factory_built(job_id, 1).is_err());
+            assert!(frame.commands.stage.is_none());
+            assert!(
+                frame
+                    .base
+                    .state
+                    .pending_factory_builds
+                    .contains_key(&job_id)
+            );
+            assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
+            assert!(frame.base.state.factories.is_empty());
+        },
+    );
+}
+
+#[test]
+fn completed_factory_candidate_replays_only_matching_native_terminal_receipt() {
+    let mut source = world(&["legacy-completion"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 30)
+        .unwrap();
+    let front = source.pending_actions.pop_front().unwrap();
+    let job_id = front.id;
+    let started = source.action_to_event(&front).unwrap();
+    source
+        .append_event(started, Some(crate::CausedBy::Action(job_id)))
+        .unwrap();
+    let job = source.state.pending_factory_builds[&job_id].clone();
+    source.state.time = job.ready_at;
+    let mut completions = source.process_due_industrial_completions().unwrap();
+    let expected = completions.pop().unwrap().body;
+    assert!(source.state.settled_factory_build_ids.contains(&job_id));
+    source.state.pending_factory_builds.insert(job_id, job);
+    assert!(source.state.factories.contains_key("legacy-completion"));
+
+    for mismatch in [false, true] {
+        let mut selected = source.clone();
+        if mismatch {
+            selected
+                .state
+                .pending_factory_builds
+                .get_mut(&job_id)
+                .unwrap()
+                .spec
+                .display_name
+                .push_str(" changed");
+        }
+        with_frame(
+            selected,
+            || false,
+            |frame, _| {
+                let result = frame.prepare_factory_built(job_id, MAXIMUM);
+                if mismatch {
+                    let Err(PagedActionError::Effects(error)) = result else {
+                        panic!("mismatched settled completion must fail");
+                    };
+                    assert!(matches!(error.world_error(),
+                        Some(crate::WorldError::ResourceBalanceInvalid { reason })
+                            if reason == &format!("settled factory build completion does not match receipt: job_id={job_id}")));
+                } else {
+                    let body = result.unwrap().unwrap();
+                    assert_eq!(expected, WorldEventBody::Domain(body.value().clone()));
+                }
+                assert!(frame.commands.stage.is_none());
+                assert!(frame.pending_builds.jobs.is_empty());
+                if !mismatch {
+                    assert!(
+                        frame
+                            .contribute_factory_built(job_id, MAXIMUM)
+                            .unwrap()
+                            .is_some()
+                    );
+                    assert_eq!(
+                        frame.commands.stage.as_ref().unwrap().private_event_count(),
+                        1
+                    );
+                    assert!(frame.pending_builds.settled.is_empty());
+                    frame
+                        .contribute(|ctx| {
+                            let builder = frame.agents.read(BUILDER, ctx)?.unwrap();
+                            assert_eq!(
+                                builder.last_active(),
+                                frame.base.state.agents[BUILDER].last_active
+                            );
+                            assert_eq!(
+                                frame.factories.built.receipt("legacy-completion", ctx)?,
+                                None
+                            );
+                            Ok(())
+                        })
+                        .unwrap();
+                }
+            },
+        );
+    }
+}
+
+fn retained_due_build() -> (World, ActionId) {
+    let mut source = world(&["install-completion"]);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 30)
+        .unwrap();
+    let front = source.pending_actions.pop_front().unwrap();
+    let started = source.action_to_event(&front).unwrap();
+    source
+        .append_event(started, Some(crate::CausedBy::Action(front.id)))
+        .unwrap();
+    source.state.time = source.state.pending_factory_builds[&front.id].ready_at - 1;
+    // Legacy compatibility must normalize from the retained nonempty World
+    // ledger, not from the stale compatibility copy.
+    source.state.materials.insert("ore".into(), 99);
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::World,
+        BTreeMap::from([("ore".into(), 12)]),
+    );
+    (source, front.id)
+}
+
+#[test]
+fn admitted_factory_completion_applies_exact_hot_owned_rows_and_journal() {
+    let (source, job_id) = retained_due_build();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let mut expected = hot.process_due_industrial_completions().unwrap();
+            let expected = expected.pop().unwrap();
+            assert_eq!(
+                frame.contribute_factory_built(job_id, MAXIMUM).unwrap(),
+                Some(expected.id)
+            );
+            assert_eq!(
+                frame.contribute_factory_built(job_id, MAXIMUM).unwrap(),
+                None
+            );
+            let stage = frame.commands.stage.as_ref().unwrap();
+            assert_eq!(stage.private_event_count(), 1);
+            assert_eq!(
+                stage
+                    .clone_private_tick_event(frame.control, 0, MAXIMUM)
+                    .unwrap()
+                    .value(),
+                &expected
+            );
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.pending_builds.completed(job_id, ctx)?);
+                    let id = "install-completion";
+                    assert_eq!(
+                        frame.factories.read(id, ctx)?.unwrap().factory(),
+                        &hot.state.factories[id]
+                    );
+                    assert_eq!(
+                        frame.factories.built.receipt(id, ctx)?,
+                        hot.state.factory_construction_receipts.get(id)
+                    );
+                    assert_eq!(
+                        frame.factories.industry_stage(),
+                        hot.state.industry_progress.stage
+                    );
+                    let actual = frame.agents.read(BUILDER, ctx)?.unwrap();
+                    let expected = &hot.state.agents[BUILDER];
+                    assert_eq!(actual.last_active(), expected.last_active);
+                    assert_eq!(actual.mailbox().len(ctx)?, expected.mailbox.len());
+                    for (index, entry) in expected.mailbox.iter().enumerate() {
+                        assert_eq!(actual.mailbox().get(index, ctx)?, Some(entry));
+                    }
+                    assert_eq!(
+                        frame
+                            .materials
+                            .raw_balance(&MaterialLedgerId::World, "ore", ctx)?,
+                        12
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            assert!(
+                frame
+                    .base
+                    .state
+                    .pending_factory_builds
+                    .contains_key(&job_id)
+            );
+            assert!(!frame.base.state.settled_factory_build_ids.contains(&job_id));
+            assert_eq!(
+                &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        },
+    );
+}
+
+#[test]
+fn factory_completion_late_cancel_does_not_change_candidate_rows() {
+    let (source, job_id) = retained_due_build();
+    let polls = Cell::new(0usize);
+    let total = with_frame(
+        source.clone(),
+        || {
+            polls.set(polls.get() + 1);
+            false
+        },
+        |frame, _| {
+            polls.set(0);
+            assert!(
+                frame
+                    .contribute_factory_built(job_id, MAXIMUM)
+                    .unwrap()
+                    .is_some()
+            );
+            polls.get()
+        },
+    );
+    let armed = Cell::new(false);
+    with_frame(
+        source,
+        || {
+            if !armed.get() {
+                return false;
+            }
+            polls.set(polls.get() + 1);
+            polls.get() == total
+        },
+        |frame, _| {
+            polls.set(0);
+            armed.set(true);
+            assert!(frame.contribute_factory_built(job_id, MAXIMUM).is_err());
+            assert_eq!(polls.get(), total);
+            assert!(frame.pending_builds.settled.is_empty());
+            assert!(
+                frame
+                    .base
+                    .state
+                    .pending_factory_builds
+                    .contains_key(&job_id)
+            );
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                0
+            );
+            assert!(frame.contribute(|_| Ok(())).is_err());
+        },
+    );
+}
+
+#[path = "paged_tick_factory_build_root_tests.rs"]
+mod factory_roots;
+
+#[path = "paged_tick_industry_stock_tests.rs"]
+mod industry_stock;

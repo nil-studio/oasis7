@@ -571,6 +571,469 @@ impl TrustedCommandStage<'_> {
     }
 }
 
+pub(in crate::world) struct ModuleInstanceFeeSources<'a> {
+    pub(in crate::world) treasury: &'a BTreeMap<ResourceKind, i64>,
+    pub(in crate::world) read_stock:
+        &'a dyn Fn(&str) -> Result<Option<&'a ResourceStock>, PagedActionError>,
+    pub(in crate::world) maximum: usize,
+}
+/// Private field preparation, not action admission. Stock loans last only
+/// through the owned fee preparation, before any mutable field preparation.
+pub(in crate::world) trait ModuleInstancePreparation<'world> {
+    fn stock(&self, id: &str) -> Result<Option<&ResourceStock>, PagedActionError>;
+    fn prepare_fields(
+        &mut self,
+        stage: &TrustedCommandStage<'world>,
+        event: &crate::WorldEvent,
+    ) -> Result<(), PagedActionError>;
+    fn apply_fields(
+        &mut self,
+        stage: &mut TrustedCommandStage<'world>,
+        body: &WorldEventBody,
+    ) -> Result<(), PagedActionError>;
+}
+struct ClosureInstancePreparation<'a, F, G> {
+    read_stock: &'a dyn Fn(&str) -> Result<Option<&'a ResourceStock>, PagedActionError>,
+    prepare: Option<F>,
+    apply: Option<G>,
+}
+impl<'world, F, G> ModuleInstancePreparation<'world> for ClosureInstancePreparation<'_, F, G>
+where
+    F: FnOnce(&TrustedCommandStage<'world>, &crate::WorldEvent) -> Result<(), PagedActionError>,
+    G: FnOnce(&mut TrustedCommandStage<'world>, &WorldEventBody) -> Result<(), PagedActionError>,
+{
+    fn stock(&self, id: &str) -> Result<Option<&ResourceStock>, PagedActionError> {
+        (self.read_stock)(id)
+    }
+    fn prepare_fields(
+        &mut self,
+        stage: &TrustedCommandStage<'world>,
+        event: &crate::WorldEvent,
+    ) -> Result<(), PagedActionError> {
+        self.prepare
+            .take()
+            .expect("instance preparation called once")(stage, event)
+    }
+    fn apply_fields(
+        &mut self,
+        stage: &mut TrustedCommandStage<'world>,
+        body: &WorldEventBody,
+    ) -> Result<(), PagedActionError> {
+        self.apply.take().expect("instance application called once")(stage, body)
+    }
+}
+// The module action uses its original single-kind fee policy. Only the
+// concrete private resource-patch transport is shared with runtime charging.
+impl<'world> TrustedCommandStage<'world> {
+    #[cfg(test)]
+    pub(in crate::world) fn indexed_lifecycle_fields_for_test(
+        &self,
+    ) -> (
+        &BTreeMap<String, crate::state::CommandAgentResourceUpdate>,
+        &BTreeMap<ResourceKind, i64>,
+        &[crate::WorldEvent],
+    ) {
+        (&self.agent_resource_updates, &self.resource_updates, &self.events)
+    }
+
+    /// Resolve the current payer stock without constructing the fee update.
+    /// This is the original install/upgrade pre-proposal affordability phase;
+    /// the actual debit and treasury patch still occur at the lifecycle tail.
+    pub(in crate::world) fn current_module_action_fee_stock<'a, R, W, C>(
+        &'a self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        agent_id: &str,
+        base: Option<&'a ResourceStock>,
+    ) -> Result<Option<&'a ResourceStock>, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let same = matches!(
+            self.control,
+            CommandControl::Indexed(actual) if std::ptr::addr_eq(actual, io as &dyn CommandEffectBackend)
+        );
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    if !same {
+                        return Err(PagedActionError::Invalid(
+                            "module action fee Stage control mismatch",
+                        ));
+                    }
+                    ctx.charge_work(
+                        2,
+                        (size_of::<ResourceStock>()
+                            + size_of::<BTreeMap<String, crate::state::CommandAgentResourceUpdate>>(
+                            )) as u64,
+                    )?;
+                    if !self
+                        .indexed_seed_fees
+                        .as_ref()
+                        .is_some_and(|fees| fees.resources.uses_budget(ctx.memory_budget()))
+                        || !self
+                            .indexed_allocations
+                            .as_ref()
+                            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+                    {
+                        return Err(PagedActionError::Invalid("module action fee resource pool"));
+                    }
+                    let count = self.agent_resource_updates.len();
+                    let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
+                    let probes = (height + 2)
+                        .checked_mul(12)
+                        .ok_or(PagedActionError::Invalid("module action fee stock lookup"))?;
+                    let bytes = probes
+                        .checked_mul(agent_id.len())
+                        .and_then(|n| n.checked_mul(2))
+                        .ok_or(PagedActionError::Invalid("module action fee stock lookup"))?;
+                    ctx.charge_work(probes as u64, bytes as u64)?;
+                    Ok(base.map(|stock| {
+                        self.agent_resource_updates
+                            .get(agent_id)
+                            .map_or(stock, |patch| &patch.resources)
+                    }))
+                })
+            })
+        })
+    }
+
+    pub(in crate::world) fn append_indexed_module_instance_with_fee<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: oasis7_world_state::control_page_cbor::OwnedTickEvent,
+        sources: ModuleInstanceFeeSources<'_>,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let mut preparation = ClosureInstancePreparation {
+            read_stock: sources.read_stock,
+            prepare: Some(precheck),
+            apply: Some(apply),
+        };
+        self.append_indexed_module_instance_preparing(
+            io,
+            action_id,
+            event,
+            sources.treasury,
+            sources.maximum,
+            &mut preparation,
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_module_instance_preparing<R, W, C, P>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: oasis7_world_state::control_page_cbor::OwnedTickEvent,
+        treasury: &BTreeMap<ResourceKind, i64>,
+        maximum: usize,
+        preparation: &mut P,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+        P: ModuleInstancePreparation<'world>,
+    {
+        let prepared = std::cell::RefCell::new(None);
+        let preparation = std::cell::RefCell::new(preparation);
+        self.append_indexed_module_instance_event_using(
+            io,
+            action_id,
+            event,
+            |stage, event| {
+                let WorldEventBody::Domain(body) = &event.body else {
+                    return Err(PagedActionError::Invalid("module action fee domain"));
+                };
+                let request = oasis7_world_state::state::module_instance_transition::ModuleInstanceRequest::try_from_event(body)
+                    .ok_or(PagedActionError::Invalid("module action fee request"))?;
+                let (agent_id, fee_kind, fee_amount) = request.actor_fee();
+                let ready = {
+                    let source = preparation.borrow();
+                    stage.prepare_indexed_module_action_fee_patch(
+                        io,
+                        oasis7_world_state::state::module_instance_transition::ModuleActionFeeRequest {
+                            agent_id, fee_kind, fee_amount, now: stage.now,
+                        },
+                        |payer| source.stock(payer),
+                        treasury,
+                        maximum,
+                    )?
+                };
+                // No stock borrow escapes the owned fee plan. The next loan
+                // can update activity/mailboxes in this same actual Frame.
+                preparation.borrow_mut().prepare_fields(stage, event)?;
+                *prepared.borrow_mut() = Some(ready);
+                Ok(())
+            },
+            |stage, body| {
+                prepared.borrow_mut().take().expect("module fee prechecked").install(stage);
+                preparation.borrow_mut().apply_fields(stage, body)
+            },
+        )
+    }
+
+    fn prepare_indexed_module_action_fee_patch<'source, R, W, C>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        request: oasis7_world_state::state::module_instance_transition::ModuleActionFeeRequest<'_>,
+        read_stock: impl FnOnce(&str) -> Result<Option<&'source ResourceStock>, PagedActionError>,
+        treasury: &BTreeMap<ResourceKind, i64>,
+        maximum: usize,
+    ) -> Result<ReadyCharge, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        use oasis7_world_state::state::module_instance_transition::{
+            ModuleActionFeeFailure, ModuleActionFeeWork, prepare_module_action_fee_plan,
+        };
+        let mut selected = None;
+        let planned = prepare_module_action_fee_plan(
+            request,
+            |phase| {
+                let (visits, bytes) = match phase {
+                    ModuleActionFeeWork::ValidateAmount => (1, size_of::<i64>()),
+                    ModuleActionFeeWork::ReadResourceStockMetadata => {
+                        (1, size_of::<ResourceStock>())
+                    }
+                    ModuleActionFeeWork::ReadResourceStock { entries } => {
+                        let height = (usize::BITS - entries.max(1).leading_zeros()) as usize;
+                        let visits = add(mul_action(height + 2, 12)?, 32)?;
+                        (visits, mul_action(visits, 2 * size_of::<ResourceKind>())?)
+                    }
+                    ModuleActionFeeWork::UpdateLastActive => (1, size_of::<u64>()),
+                };
+                io.charge_work_at_depth(visits as u64, bytes as u64, 1)
+                    .map_err(|error| restore(io, error))
+            },
+            |payer| {
+                let Some(base) = read_stock(payer)? else {
+                    return Ok(None);
+                };
+                io.charge_work_at_depth(
+                    1,
+                    size_of::<BTreeMap<String, crate::state::CommandAgentResourceUpdate>>() as u64,
+                    1,
+                )
+                .map_err(|error| restore(io, error))?;
+                lookup(io, self.agent_resource_updates.len(), payer).map_err(|failure| {
+                    match failure {
+                        ModuleCallFailureForTarget::Fatal(error) => error,
+                        ModuleCallFailureForTarget::Vm(_) => {
+                            PagedActionError::Invalid("module action fee lookup classification")
+                        }
+                    }
+                })?;
+                let stock = self
+                    .agent_resource_updates
+                    .get(payer)
+                    .map_or(base, |patch| &patch.resources);
+                selected = Some(stock);
+                Ok(Some(stock))
+            },
+            |kind| {
+                let _: fn(ResourceKind) = |kind| match kind {
+                    ResourceKind::Data | ResourceKind::Electricity => (),
+                };
+                io.charge_work_at_depth(
+                    64,
+                    (4 * size_of::<ResourceKind>() + 2 * size_of::<i64>()) as u64,
+                    1,
+                )
+                .map_err(|error| restore(io, error))?;
+                Ok(self
+                    .resource_updates
+                    .get(&kind)
+                    .copied()
+                    .or_else(|| treasury.get(&kind).copied())
+                    .unwrap_or(0))
+            },
+        )?;
+        let plan = match planned {
+            Ok(plan) => plan,
+            Err(failure) => {
+                return io.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| {
+                        ctx.contribute(|ctx| reject_module_action_fee(failure, maximum, ctx))
+                    })
+                });
+            }
+        };
+        let stock = selected.ok_or(PagedActionError::Invalid("module action fee stock missing"))?;
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    ctx.charge_work(4, size_of::<ResourceStock>() as u64)?;
+                    if !self
+                        .indexed_seed_fees
+                        .as_ref()
+                        .is_some_and(|fees| fees.resources.uses_budget(ctx.memory_budget()))
+                        || !self
+                            .indexed_allocations
+                            .as_ref()
+                            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+                    {
+                        return Err(PagedActionError::Invalid("module action fee resource pool"));
+                    }
+                    let count = self.agent_resource_updates.len();
+                    let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
+                    let probes = mul_action(height + 2, 24)?;
+                    ctx.charge_work(
+                        probes as u64,
+                        mul_action(mul_action(probes, plan.agent_id.len())?, 2)? as u64,
+                    )?;
+                    let patch_bytes = next_resource_patch_bytes(
+                        self.indexed_resource_patch_bytes,
+                        self.agent_resource_updates.contains_key(plan.agent_id),
+                        plan.agent_id,
+                    )
+                    .map_err(PagedActionError::World)?;
+                    let bytes = add(
+                        tree::<String, crate::state::CommandAgentResourceUpdate>(add(count, 1)?)?,
+                        add(patch_bytes, tree::<ResourceKind, i64>(2)?)?,
+                    )?;
+                    if bytes > maximum {
+                        return Err(PagedActionError::Invalid("module action fee field bound"));
+                    }
+                    ctx.charge_work(
+                        128,
+                        add(
+                            plan.agent_id.len(),
+                            mul_action(stock.amounts.len(), size_of::<(ResourceKind, i64)>())?,
+                        )? as u64,
+                    )?;
+                    let replacement = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                    let temporary = ctx
+                        .memory_budget()
+                        .reserve(tree::<ResourceKind, i64>(2)?, MemoryClass::Ordinary)?;
+                    let mut resources = stock.clone();
+                    let mut updates = BTreeMap::new();
+                    if let Some(balance) = plan.treasury_after {
+                        if let Err(error) = resources.remove(plan.fee_kind, plan.fee_amount) {
+                            return reject_module_action_fee(
+                                ModuleActionFeeFailure::Debit {
+                                    agent_id: plan.agent_id,
+                                    kind: plan.fee_kind,
+                                    amount: plan.fee_amount,
+                                    error,
+                                },
+                                maximum,
+                                ctx,
+                            );
+                        }
+                        updates.insert(plan.fee_kind, balance);
+                    }
+                    Ok(ReadyCharge {
+                        payer: plan.agent_id.to_owned(),
+                        update: crate::state::CommandAgentResourceUpdate {
+                            resources,
+                            last_active: plan.last_active,
+                        },
+                        treasury: updates,
+                        replacement,
+                        temporary,
+                        patch_bytes,
+                    })
+                })
+            })
+        })
+    }
+}
+fn mul_action(a: usize, b: usize) -> Result<usize, PagedActionError> {
+    a.checked_mul(b)
+        .ok_or(PagedActionError::Invalid("module action fee arithmetic"))
+}
+struct FeeText<'a> {
+    value: &'a mut String,
+    bound: usize,
+}
+impl std::fmt::Write for FeeText<'_> {
+    fn write_str(&mut self, value: &str) -> std::fmt::Result {
+        if self
+            .value
+            .len()
+            .checked_add(value.len())
+            .is_none_or(|n| n > self.bound)
+        {
+            return Err(std::fmt::Error);
+        }
+        self.value.push_str(value);
+        Ok(())
+    }
+}
+fn reject_module_action_fee<T, C: FnMut() -> bool>(
+    failure: oasis7_world_state::state::module_instance_transition::ModuleActionFeeFailure<'_>,
+    maximum: usize,
+    ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+) -> Result<T, PagedActionError> {
+    use oasis7_world_state::state::module_instance_transition::ModuleActionFeeFailure;
+    ctx.qualify_owned_control_allocations()?;
+    let bound = failure
+        .maximum_display_bytes()
+        .ok_or(PagedActionError::Invalid(
+            "module action fee diagnostic length",
+        ))?;
+    let bytes = add(size_of::<WorldError>(), bound)?;
+    if bytes > maximum {
+        return Err(PagedActionError::Invalid(
+            "module action fee diagnostic maximum",
+        ));
+    }
+    // Render reads the closed diagnostic source and writes the destination;
+    // separately admit the retained String's eventual destruction work.
+    ctx.charge_work(
+        add(bound, 32)? as u64,
+        add(size_of::<WorldError>(), mul_action(bound, 2)?)? as u64,
+    )?;
+    ctx.charge_work(1, bound as u64)?;
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    let mut value = String::with_capacity(bound);
+    if value.capacity() != bound {
+        return Err(PagedActionError::Invalid(
+            "module action fee diagnostic capacity",
+        ));
+    }
+    std::fmt::write(
+        &mut FeeText {
+            value: &mut value,
+            bound,
+        },
+        format_args!("{failure}"),
+    )
+    .map_err(|_| PagedActionError::Invalid("module action fee diagnostic format"))?;
+    let error = match failure {
+        ModuleActionFeeFailure::AgentNotFound { .. } => {
+            WorldError::AgentNotFound { agent_id: value }
+        }
+        ModuleActionFeeFailure::NegativeAmount { .. } | ModuleActionFeeFailure::Debit { .. } => {
+            WorldError::ResourceBalanceInvalid { reason: value }
+        }
+    };
+    Err(crate::world::effect_event_stage::StageError::PaidWorld { error, _fee: fee }.into())
+}
+
+#[path = "capability_authorization_native_actor_stocks.rs"]
+mod native_actor_stocks;
+pub(in crate::world) use native_actor_stocks::{
+    ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks,
+};
+
 #[cfg(test)]
 #[path = "capability_authorization_module_charge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "capability_authorization_module_action_fee_tests.rs"]
+mod action_fee_tests;

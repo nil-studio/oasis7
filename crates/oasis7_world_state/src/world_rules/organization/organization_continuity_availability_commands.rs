@@ -138,8 +138,8 @@ pub(in super::super) struct AvailabilityFacts<'a> {
 
 #[derive(Clone, Copy)]
 pub(in super::super) struct LastAvailability<'a> {
-    row: &'a OrganizationAvailabilityIntervalV1,
-    through: u64,
+    pub(in super::super) row: &'a OrganizationAvailabilityIntervalV1,
+    pub(in super::super) through: u64,
 }
 
 impl<'a> LastAvailability<'a> {

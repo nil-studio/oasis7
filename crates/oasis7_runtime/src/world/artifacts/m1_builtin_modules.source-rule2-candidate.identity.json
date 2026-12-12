@@ -20,7 +20,7 @@
     "builder_recipe": {
       "recipe_schema_version": 1,
       "kind": "producer-content",
-      "producer_recipe_hash": "c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+      "producer_recipe_hash": "37076fc1af9e9eab1482b620209f80f73d740f353c5bad63b544c4cce860c667",
       "arguments": [
         {
           "name": "GUEST_CARGO_BUILD_JOBS",
@@ -57,7 +57,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_build/Cargo.toml",
-          "sha256": "d873b5a3e0ebcb9b6ad724659fd2cb04f78de03b90627eb8586032c65a0bafe7"
+          "sha256": "8559a751274f92deb025fce584c6b225a3a72146e96e8bf33392cec93c29945e"
         },
         {
           "kind": "source-file",
@@ -132,7 +132,7 @@
         {
           "kind": "source-file",
           "path": "tools/wasm_build_suite/Cargo.toml",
-          "sha256": "b0493548255d8de8cefed21d419d49e730a8874058272e971f59f03b144db540"
+          "sha256": "0e905f847be92b7303d02434a679f4bc0067d4bed73ed2dc0fbf6ff40cce8b47"
         },
         {
           "kind": "source-file",
@@ -203,7 +203,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -211,9 +211,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "2ed8e6f7da869bca8110c05e951b8754de234733250e96e46a3a0dabea343200",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "a1e6d9c6e1c1aef6d56fdf78c3ce4600fb6a11f762f6e736f3066b793ff8e649"
+      "source_hash": "07fd59847660085191700c024fb97a269d562607adf224c0ffa1e6a19c979c83",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "2c2fc00a9bc60e1ff55e178f792e42f6a4059964ddf8fc722adc246c7ed069ec"
     },
     {
       "module_id": "m1.memory.core",
@@ -240,7 +240,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -248,9 +248,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "aee97c44f933acd87a774f85a3889dd65b3466d6b3775c83f882912b33d2c894",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "c90690b89ab422cbad5bf18b459527cc911288e372c9b2541e200077f73b9dd5"
+      "source_hash": "6060a827ee40c9de43917912fe63104d795532cf22a71468193c6e6fbde92631",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "584ff5743d4584e11fcae146a30e25d34874b91615cd7ed8f4abbd9d6c0e455f"
     },
     {
       "module_id": "m1.mobility.basic",
@@ -277,7 +277,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -285,9 +285,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "e2350cf57d3266d6c459a6a0460808538d0e721725373b9565f142a21d54283d",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "f36a4855e4bf5336973b216633c9182a2a12455006db58a865fc8cfac1015c34"
+      "source_hash": "e8fa2a49ec5bfd9cfa7fe34b96639625d86fd66bdec66c73acb213d79d107ded",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "13d75b13613cdec1bc07cbe0f2209466ca43e78df8df7a42e395e26e21b985bd"
     },
     {
       "module_id": "m1.power.radiation_harvest",
@@ -314,7 +314,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -322,9 +322,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "e3b94a902e846ea256a644e820eea7d838cca5d556a80ab544a14ad1da71e9c2",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "80f46a438dd547c7df7fd63c518e207d72808c5eaac8f81d4604ef6b6063c9f5"
+      "source_hash": "d012270e24b94fc26598c4d9b47de1bdadbd214825834d3f68cc80a418cf9001",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "5c8e6afddb4c4922749cd5014aa036303d64b6488a5460ce17aaa0f5cab841a3"
     },
     {
       "module_id": "m1.power.storage",
@@ -351,7 +351,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -359,9 +359,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "b767882c185830460c4d8693e67e5fdf8e27553c8723ee2e62c26082b76791fb",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "b39cba7b7ccf8b21038bf0c08de65888c54dd0f37913ae3ca64a12c8f449c7a9"
+      "source_hash": "620364384b2ceb87ca25df8a95ca8444c8e7e0b868d328f22af94f98376f1d38",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "dd1442761f11df540e96306af314b5d9003cd08d76e21b9a0db38a7d5f88436f"
     },
     {
       "module_id": "m1.rule.move",
@@ -388,7 +388,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -396,9 +396,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "a4a69990cc2c848d50eb4e00af7a68431f72ab0a73c74088ae295957188e021b",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "03de61c18762355482c3e61dcb8be1bbe35ea5a380f81b4f9a43da93f55e83de"
+      "source_hash": "966971752ccfcab544f7b3b45fffa4f13841a20ce6c8ae6cfa5380e4ec9832cb",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "87a5a75960aa9e05b5450644ee159601ae7f684f8582c34ee6b9b7a31b156523"
     },
     {
       "module_id": "m1.rule.transfer",
@@ -425,7 +425,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -433,9 +433,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "5051b20629bdee193fcf0c9c9e95716970fe83426f323e7828b9ef319554f97f",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "ed4739f6a1997a4d1d272d35f9f405cbdda21903485166fcf88d3a73a5a3e4f8"
+      "source_hash": "0f964ae1dc4b4017692e976505f335d11f0bb95c4bdafccdbce9d00273581ff6",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "19e44528bbf9b9a4ce5e960c3aa418241b99df8966bd2401ff34d9f5064421b8"
     },
     {
       "module_id": "m1.rule.visibility",
@@ -462,7 +462,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -470,9 +470,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "08e3e2700f4264e28d8d126e949a3d58afd18b7ca948eee05e808c15f46b59f2",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "b715106874a61477b42eac050d6d588b6074b8586648bed291b2b134ade63665"
+      "source_hash": "6837342742286d9b2d499206c90829318b9b64d376bccbe69f71e49885ddd8f8",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "a483a03353200a4d3593eb8d819b5d5a361cf7e967b0c6fb833d0f80aa994fe6"
     },
     {
       "module_id": "m1.sensor.basic",
@@ -499,7 +499,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -507,9 +507,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "b3ec7d06183140e4a62d9aa89626f3a5dbf51d9972922303746c4761eb42f3cf",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "d98081d6cf87c0b59bb851ed2a15e5f0982d3e96ca6412ba798466785eb2acd0"
+      "source_hash": "3dcfcbc5a0a9678146e3095213b297af32e676df6b26e829a8d4ce564b116e22",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "b614aa78bf5aadda1a16af435e697d240ae8177b207c36e654916c260e45a7c8"
     },
     {
       "module_id": "m1.storage.cargo",
@@ -536,7 +536,7 @@
         {
           "kind": "source-file",
           "path": "crates/oasis7_wasm_sdk/Cargo.toml",
-          "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+          "sha256": "9dfe63bbb90ec6b7db5c4c0458a648aea3f06dc5f89fba504e15dbbfb3f4d347"
         },
         {
           "kind": "source-file",
@@ -544,9 +544,9 @@
           "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
         }
       ],
-      "source_hash": "2213d68c3a7de3fff43df14588cd5f242e16a2684e718f51a90e3316f0b9ac74",
-      "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
-      "identity_hash": "35624ea144cfdb06e29874dcffac0a54976ae941d272222654f96c94672ead56"
+      "source_hash": "1177f5540694bb981a4179313773958d88751d29842acc165161386ac4fac6da",
+      "build_manifest_hash": "450290369e8989527905521cf172aae936f53d2735bf26d7d5f365bf257d43f9",
+      "identity_hash": "b1c47c86f361140d83648911030091c37efd7a5d36689acea8a1d3f96a5cb35c"
     }
   ]
 }

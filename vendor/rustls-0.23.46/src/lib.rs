@@ -540,6 +540,22 @@ pub mod unbuffered {
         WriteTraffic,
     };
     pub use crate::msgs::deframer::{TLS_RECORD_HEADER_BYTES, record_wire_len};
+    // dark: #8602, wire streamed ClientHello extension framing into the native Gateway.
+    pub use crate::msgs::handshake::{
+        CLIENT_HELLO_EXTENSION_BITMAP_BYTES, ClientHelloCertificateTypes, ClientHelloExtensionFlags,
+        ClientHelloExtensionStep, ClientHelloExtensionStream, ClientHelloFlagExtension,
+        ClientHelloOpaqueExtension, ClientHelloPskOfferShape,
+        check_client_hello_server_name_on_retry,
+    };
+    #[cfg(feature = "ring")]
+    // dark: #8602, wire streamed ClientHello input through the native Gateway.
+    pub use crate::msgs::handshake::{
+        ClientHelloAlpnDecoder, ClientHelloPskOfferDecoder, ClientHelloServerName,
+        ClientHelloServerNameDecoder, RingClientHello, RingClientHelloExtensions,
+        RingClientHelloGroups, RingClientHelloKeyShare, RingClientHelloKeyShares,
+        RingClientHelloPrefix, RingClientHelloPrefixFields, RingClientHelloSignatures,
+        RingClientHelloStream, RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
+    };
 }
 
 // The public interface is:
@@ -642,12 +658,24 @@ pub mod server {
     #[cfg(any(feature = "std", feature = "hashbrown"))]
     pub use handy::ServerSessionMemoryCache;
     pub use handy::{AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage};
+    #[cfg(feature = "ring")]
+    // dark: #8602, select native TLS 1.3 from streamed ClientHello fields.
+    pub use hs::RingTls13ServerSelection;
     pub use server_conn::{
         Accepted, ClientHello, ProducesTickets, ResolvesServerCert, ServerConfig,
         ServerConnectionData, StoresServerSessions, UnbufferedServerConnection,
     };
     #[cfg(feature = "std")]
     pub use server_conn::{AcceptedAlert, Acceptor, ReadEarlyData, ServerConnection};
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub use crate::record_layer::{RingBackingError, RingServerAllocation};
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub use server_conn::{
+        PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingClientHelloInput,
+        RingHandshakeAcceptError, RingTls13ServerConnection, RingTls13ServerProfile,
+    };
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) use server_conn::RingHandshakeOutput;
 
     pub use crate::enums::CertificateType;
     pub use crate::verify::NoClientAuth;

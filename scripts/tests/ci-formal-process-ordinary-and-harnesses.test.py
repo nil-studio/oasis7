@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Ordinary case prefixes and support handoff selection regressions split from ci-formal-process.test.py."""
 import copy
+from contextlib import ExitStack, redirect_stdout
+import io
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 import sys
@@ -442,6 +445,672 @@ class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
             artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result', plan=selected)
         self.assertEqual(called.count(case), 1)
         self.assertEqual(called.count('runtime-tests'), 1)
+
+
+    def test_full_only_rollback_selection_keeps_local_and_other_target_inventories(self):
+        fixtures = module('tests/ci-formal-process.test')
+        case = artifacts.FULL_ONLY_PACKAGE_ROLLBACK_CASE
+        plan = fixtures.FastExecutionSelection().selection(packages=('oasis7_chain_runtime',))
+        for selected, package, kind, expected in (
+            (plan, 'oasis7_chain_runtime', ['lib'], []),
+            (None, 'oasis7_chain_runtime', ['lib'], [case]),
+            (plan, 'oasis7_runtime', ['lib'], [case]),
+            (plan, 'oasis7_chain_runtime', ['test'], [case]),
+        ):
+            with self.subTest(plan=selected, package=package, kind=kind):
+                manifest = dict(execution_plan=selected, binaries={'fixture': dict(
+                    ordinary=True, package=package, target=package, target_kind=kind,
+                    variant='required', tests=[case], ignored_tests=[])})
+                with patch.object(artifacts, 'snapshot_regressions', return_value=[]):
+                    entries = artifacts.ordinary_entries(manifest)
+                actual = [name for entry in entries for name in [case]
+                          if name not in entry.get('skip_exact', [])]
+                self.assertEqual(actual, expected)
+
+    def test_fast_profiles_defer_package_rollback_but_full_profiles_execute_it(self):
+        case = ('node_lifecycle::process::package_failed_start_tests::'
+                'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image')
+        fixtures = module('tests/ci-formal-process.test')
+        plan = fixtures.FastExecutionSelection().selection(packages=('oasis7_chain_runtime',)) | {
+            'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+            'ordinary_universal_sharding_version': 1,
+            'ordinary_harness_costs': artifacts._DEFAULT_SCOPE_CONFIG['ordinary_harness_costs'],
+            'ordinary_partitions': ['controls', 'native-0', 'native-1', 'native-2', 'native-3'],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, binary = root / 'package_fixture.rs', root / 'runtime-tests'
+            source.write_text('''
+mod node_lifecycle { mod process { mod package_failed_start_tests {
+    use std::{fs::OpenOptions, path::PathBuf};
+    fn ran(name: &str) {
+        let root = PathBuf::from(std::env::var_os("ROLLBACK_FIXTURE_MARKERS").unwrap());
+        OpenOptions::new().write(true).create_new(true).open(root.join(name)).unwrap();
+    }
+    #[test] fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image() {
+        ran("rollback");
+        eprintln!("terminal_record_assertions_finished elapsed_ms=7");
+    }
+    #[test] fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image_neighbor() {
+        ran("neighbor");
+    }
+    #[test] fn other_owner() { ran("other-owner"); }
+    #[test] #[ignore] fn ignored() { panic!("previously ignored stays ignored"); }
+}}}
+''')
+            compile_rust_fixture(source, binary, test=True)
+            all_cases = artifacts.inventory(binary)
+            ignored = artifacts.inventory(binary, True)
+            other = case.rsplit('::', 1)[0] + '::other_owner'
+            for profile, changed, owns_rollback in (
+                ('pr-fast', True, True), ('pr-fast', True, False), ('pr-fast', False, True),
+                ('main-fast', True, True), ('candidate-full', False, True),
+                ('periodic-full', False, True),
+            ):
+                with self.subTest(profile=profile, policy_changed=changed, owner=owns_rollback):
+                    selected = plan | {'execution_profile': profile, 'test_policy_changed': changed}
+                    owner = 'native-3'
+                    if profile in ('candidate-full', 'periodic-full'):
+                        selected = fixtures.complete_partition_selection() | {
+                            'execution_profile': profile, 'scope': 'explicit-full'}
+                        owner = 'runtime'
+                    manifest = dict(scope='ordinary', execution_plan=selected, ordinary_partition=owner,
+                        binaries={'runtime-tests': dict(package='oasis7_chain_runtime',
+                            target='oasis7_chain_runtime', target_kind=['lib'], variant='required',
+                            features=['test_tier_required', 'test_tier_full'], ordinary=True, path=binary.name,
+                            cwd='.', tests=all_cases, ignored_tests=ignored)})
+                    # Use the real selection boundary before simulating shard ownership.
+                    with patch.object(artifacts, 'snapshot_regressions', return_value=[]):
+                        selected_entries = artifacts.ordinary_entries(manifest)
+                    self.assertEqual(len(selected_entries), 1)
+                    deferred = selected_entries[0].get('skip_exact', [])
+                    fast = profile in ('pr-fast', 'main-fast')
+                    self.assertEqual(case in deferred, fast)
+                    skipped = sorted(set(deferred) | ({other} if owns_rollback else {other, case}))
+                    batch = dict(binary='runtime-tests', batch=True, batch_label='runtime-tests[1/2]',
+                                 skip_exact=skipped, count=3 - len(skipped))
+                    pinned_manifest, pinned_batch = copy.deepcopy(manifest), copy.deepcopy(batch)
+                    markers = Path(tempfile.mkdtemp(dir=root))
+                    results, log_path = markers / 'results.jsonl', markers / 'phase.log'
+                    runs_rollback = owns_rollback and not fast
+                    with log_path.open('w') as log, redirect_stdout(log), \
+                         patch.object(artifacts, 'ROOT', root), \
+                         patch.object(artifacts, 'load', return_value=(manifest, {
+                             'ROLLBACK_FIXTURE_MARKERS': str(markers)})), \
+                         patch.object(artifacts, 'ordinary_artifact_entries', return_value=[batch]), \
+                         patch.object(artifacts, 'native_cpu_budget', return_value=4):
+                        artifacts.execute(root, 'ordinary', results, plan=selected, ordinary_partition=owner)
+                    records = [json.loads(line) for line in results.read_text().splitlines()]
+                    self.assertTrue(all(record['passed'] for record in records))
+                    expected = {'runtime-tests[1/2]': 2 if runs_rollback else 1}
+                    self.assertCountEqual([(r['test_name'], r['expected_count']) for r in records],
+                                          expected.items())
+                    self.assertNotIn(case, [r['test_name'] for r in records])
+                    self.assertTrue((markers / 'neighbor').is_file())
+                    self.assertEqual((markers / 'rollback').is_file(), runs_rollback)
+                    self.assertFalse((markers / 'other-owner').exists())
+                    self.assertEqual(manifest, pinned_manifest)
+                    self.assertEqual(batch, pinned_batch)
+
+
+class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
+    standard_candidate = {
+        'GITHUB_JOB': 'oasis7-test-build-candidate',
+        'ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER': 'true',
+        'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image',
+        'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '1',
+    }
+    standard_trusted = {
+        'GITHUB_JOB': 'oasis7-test-build-trusted',
+        'GITHUB_REF': 'refs/heads/main',
+        'ImageOS': 'ubuntu24',
+        'ORDINARY_ARTIFACT_CHECKOUT': '/home/runner/work/oasis7/oasis7',
+        'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image',
+    }
+
+    def test_exact_fast_runtime_bundle_keeps_live_harness_and_original_plan(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / 'src').mkdir()
+            (root / 'Cargo.toml').write_text('[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2021"\n')
+            (root / 'src/lib.rs').write_text('#[test] fn selected_case() {}\n#[test] fn additional_original_case() {}\n')
+            (root / '.gitignore').write_text('target/\nbundle/\nconsumer/\n*.tar.gz\n')
+            (root / 'scripts').mkdir()
+            config = root / 'scripts/ci-formal-process-suites.json'
+            config.write_text('{}')
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            for command in (['git', 'init', '-q'], ['git', 'add', '.'],
+                            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                             'commit', '-qm', 'fixture']):
+                subprocess.run(command, cwd=root, check=True)
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            target = fast_target(package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime',
+                                 features=[], cases=['selected_case'])
+            selected = inline_execution_selection() | dict(
+                ordinary_fast_targets=[target], ordinary_partitions=['all'], ordinary_partition_version=1,
+                ordinary_clippy_group='rust_baseline', groups=['baseline', 'rust_baseline', 'oasis7_required'],
+                oasis7_required_packages=['oasis7_runtime'], oasis7_required_wasm_packages=[],
+                source_sha=sha, tested_sha=sha, policy_sha=sha, architecture=dict(source=sha, tested=sha))
+            bundle, archive, consumer = root / 'bundle', root / 'native-tests.tar.gz', root / 'consumer'
+            with patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'CONFIG', config), \
+                 patch.dict(os.environ, SOURCE_SHA=sha, GITHUB_RUN_ID='12345'):
+                artifacts.build(bundle, 'ordinary', plan=selected)
+                artifacts.pack(bundle, archive, suite='ordinary', plan=selected)
+                consumer.mkdir()
+                with tarfile.open(archive) as compressed:
+                    compressed.extractall(consumer, filter='data')
+                artifacts.execute(bundle, 'ordinary', root / 'direct.jsonl', plan=selected)
+                blocked = root / 'no-compiler'
+                blocked.mkdir()
+                for name in ('cargo', 'rustc', 'rustup'):
+                    executable = blocked / name
+                    executable.write_text('#!/bin/sh\nexit 91\n')
+                    executable.chmod(0o755)
+                with patch.dict(os.environ, PATH=str(blocked) + os.pathsep + os.environ['PATH']):
+                    artifacts.execute(consumer, 'ordinary', root / 'downloaded.jsonl', plan=selected)
+                receipts = [json.loads((root / f'{kind}.jsonl').read_text())
+                            for kind in ('direct', 'downloaded')]
+                self.assertTrue(all(r['passed'] and r['count_ok'] and r['expected_count'] == 2 for r in receipts))
+                self.assertEqual(receipts[0]['test_name'], receipts[1]['test_name'])
+                for field in ('source_sha', 'tested_sha', 'policy_sha'):
+                    with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'identity|execution plan'):
+                        artifacts.load(consumer, 'ordinary', plan=selected | {field: 'f' * 40})
+                with self.assertRaisesRegex(ValueError, 'execution plan'):
+                    artifacts.load(consumer, 'ordinary', plan=selected | {
+                        'ordinary_fast_targets': [target | {'cases': ['additional_original_case']}]})
+                with patch.dict(os.environ, GITHUB_RUN_ID='54321'), \
+                     self.assertRaisesRegex(ValueError, 'artifact identity mismatch: producer_run_id'):
+                    artifacts.load(consumer, 'ordinary', plan=selected)
+                manifest = json.loads((consumer / 'manifest.json').read_text())
+                executable, = manifest['included_binaries']
+                with (consumer / manifest['binaries'][executable]['path']).open('ab') as file:
+                    file.write(b'corrupt-download')
+                with self.assertRaisesRegex(ValueError, 'sha256|corrupt|invalid|digest'):
+                    artifacts.load(consumer, 'ordinary', plan=selected)
+
+    def test_only_explicit_required_runtime_libtest_on_standard_candidate_is_limited(self):
+        required = ['oasis7_runtime/test_tier_required']
+        runtime = ['-p', 'oasis7_runtime']
+        batch = ['build', '-p', 'oasis7_node', *runtime, '--tests', '--bin', 'oasis7_viewer_live']
+        select = artifacts.limit_ordinary_runtime_libtest_jobs
+        for args, features in (
+            (batch, required),
+            (['test', *runtime, '--lib', '--no-run'], ['test_tier_required']),
+            (['test', *runtime, '--test', 'pr_fast_runtime', '--lib', '--no-run'], required),
+        ):
+            self.assertTrue(select('ordinary', args, features, self.standard_candidate))
+        for args, features in (
+            (['test', *runtime, '--test', 'incremental_full_scales', '--no-run'], required),
+            (['build', *runtime, '--lib'], required),
+            (['test', '-p', 'oasis7_node', '--tests'], required),
+            (batch, ['oasis7_node/test_tier_required']),
+            (batch, ['oasis7_runtime/test_tier_full']),
+            ([*batch, '-j', '4'], required),
+            ([*batch, '-j4'], required),
+            ([*batch, '--jobs', '4'], required),
+            ([*batch, '--jobs=4'], required),
+        ):
+            self.assertFalse(select('ordinary', args, features, self.standard_candidate))
+        for key, value in (
+            ('GITHUB_JOB', 'oasis7-test-build-trusted'),
+            ('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER', 'false'),
+            ('ORDINARY_BUILD_IMAGE', ''),
+            ('OASIS7_FORBID_ORDINARY_DOCKER_WASM', '0'),
+        ):
+            self.assertFalse(select('ordinary', batch, required, self.standard_candidate | {key: value}))
+        self.assertFalse(select('formal', batch, required, self.standard_candidate))
+        self.assertTrue(select('ordinary', batch, required, self.standard_trusted))
+        for key, value in (
+            ('GITHUB_REF', 'refs/pull/1/merge'),
+            ('ImageOS', 'ubuntu22'),
+            ('ORDINARY_ARTIFACT_CHECKOUT', '/tmp/other'),
+            ('ORDINARY_BUILD_IMAGE', ''),
+            ('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER', 'false'),
+        ):
+            self.assertFalse(select('ordinary', batch, required, self.standard_trusted | {key: value}))
+        with ExitStack() as resources:
+            trusted_env, trusted_policy = artifacts.ordinary_runtime_compiler_environment(
+                self.standard_trusted | {'CARGO_BUILD_JOBS': '4'}, resources)
+            self.assertEqual(trusted_policy, 'serial_trusted_cache_writer')
+            self.assertEqual(trusted_env['CARGO_BUILD_JOBS'], '1')
+            self.assertNotIn('RUSTC_WRAPPER', trusted_env)
+
+    def test_exact_featureless_fast_runtime_libtest_on_standard_candidate_is_limited(self):
+        select = artifacts.limit_ordinary_runtime_libtest_jobs
+        target = fast_target(package='oasis7_runtime', target_kind='lib',
+                             target_name='oasis7_runtime', features=[])
+        (variant, args, features), = artifacts.target_build_variants([target], 'required-fast-')
+        self.assertEqual(args, ['test', '-p', 'oasis7_runtime', '--lib',
+                                '--no-default-features', '--no-run'])
+        self.assertTrue(select('ordinary', args, features, self.standard_candidate,
+                               variant=variant))
+        for scope, name, candidate, requested, env in (
+            ('ordinary', 'required-full-fast-0', args, features, self.standard_candidate),
+            ('ordinary', 'required-risk-0', args, features, self.standard_candidate),
+            ('ordinary', 'required', args, features, self.standard_candidate),
+            ('all', variant, args, features, self.standard_candidate),
+            ('formal', variant, args, features, self.standard_candidate),
+            ('ordinary', variant, [*args[:2], 'oasis7_node', *args[3:]], features,
+             self.standard_candidate),
+            ('ordinary', variant, args, ['oasis7_runtime/test_tier_full'], self.standard_candidate),
+            ('ordinary', variant, [*args, '--features', 'extra'], features,
+             self.standard_candidate),
+            ('ordinary', variant, args, features,
+             self.standard_candidate | {'GITHUB_JOB': 'oasis7-test-build-trusted'}),
+            ('ordinary', variant, args, features,
+             self.standard_candidate | {'ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER': 'false'}),
+        ):
+            with self.subTest(scope=scope, variant=name, args=candidate, features=requested,
+                              job=env['GITHUB_JOB']):
+                self.assertFalse(select(scope, candidate, requested, env, variant=name))
+        for flag in ('--lib', '--no-default-features', '--no-run'):
+            with self.subTest(missing=flag):
+                self.assertFalse(select('ordinary', [arg for arg in args if arg != flag],
+                                        features, self.standard_candidate, variant=variant))
+        for jobs in (['-j', '4'], ['-j4'], ['--jobs', '4'], ['--jobs=4']):
+            with self.subTest(jobs=jobs):
+                self.assertFalse(select('ordinary', [*args, *jobs], features,
+                                        self.standard_candidate, variant=variant))
+
+    def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
+        required = ['oasis7_runtime/test_tier_required']
+        for variant, selector, features, expected_jobs in (
+            ('required', ['--tests'], required, '2'),
+            ('required', ['--tests', '-j2'], required, '4'),
+            ('required', ['--test', 'incremental_full_scales'], required, '4'),
+            ('required-fast-0', ['--lib', '--no-default-features'], [], '2'),
+        ):
+            args = ['test', '-p', 'oasis7_runtime', *selector]
+            if features:
+                args += ['--features', ','.join(features)]
+            args += ['--no-run']
+            environment = self.standard_candidate | {'CARGO_BUILD_JOBS': '4', 'RUSTC_WORKSPACE_WRAPPER': ''}
+            out = io.StringIO()
+            with self.subTest(variant=variant, selector=selector), tempfile.TemporaryDirectory() as work, \
+                 patch.dict(os.environ, environment), \
+                 patch.object(artifacts, 'build_variants', return_value=[(variant, args, features)]), \
+                 patch.object(artifacts, 'visible_build_memory', return_value={'memory.events.oom_kill': 2}), \
+                 patch.object(artifacts.sys, 'platform', 'linux'), \
+                 patch.object(artifacts.shutil, 'which', return_value='/usr/bin/flock'), \
+                 patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(out):
+                child = popen.return_value.__enter__.return_value
+                child.stdout = ()
+                child.wait.return_value = 73
+                child.returncode = 73
+                with self.assertRaisesRegex(RuntimeError, f'build failed: {variant}'):
+                    artifacts.build(Path(work) / 'bundle', 'ordinary')
+                self.assertEqual(popen.call_args.args[0], [
+                    'cargo', *args, '--locked', '--message-format=json-render-diagnostics'])
+                child_env = popen.call_args.kwargs['env']
+                self.assertEqual(child_env['CARGO_BUILD_JOBS'], expected_jobs)
+                self.assertEqual('RUSTC_WRAPPER' in child_env, expected_jobs == '2')
+                ordinary_env = {key: value for key, value in child_env.items() if key != 'RUSTC_WRAPPER'}
+                self.assertEqual(artifacts.compiler_environment(ordinary_env),
+                                 artifacts.compiler_environment(artifacts.build_environment('ordinary')))
+            receipts = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
+                        if line.startswith('ordinary_runtime_libtest_memory=')]
+            if expected_jobs == '2':
+                self.assertEqual([row['phase'] for row in receipts], ['before', 'after'])
+                self.assertTrue(all(row['compiler_scheduling'] == 'exclusive_runtime_libtest'
+                                    for row in receipts))
+                self.assertEqual(receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2})
+                self.assertEqual(receipts[1]['exit_code'], 73)
+                self.assertEqual(receipts[1]['exclusive_compiler_starts'], 0)
+                self.assertGreaterEqual(receipts[1]['elapsed_seconds'], 0)
+            else:
+                self.assertEqual(receipts, [])
+
+    def test_runtime_observer_requires_exact_standalone_command_same_repo_and_policy(self):
+        pick = artifacts.ordinary_runtime_observation_policy
+        args = ['test', '-p', 'oasis7_runtime', '--lib', '--no-default-features', '--no-run']
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            executor = root / 'scripts' / 'ci-test-artifacts.py'
+            scope = executor.with_name('ci-required-scope.json')
+            executor.parent.mkdir()
+            executor.write_text('# policy fixture')
+            scope.write_text('{}')
+            for command in (['git', 'init', '-q'], ['git', 'add', 'scripts'],
+                            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                             'commit', '-qm', 'policy fixture']):
+                subprocess.run(command, cwd=root, check=True)
+            policy = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            repo, source = 'fixture/observed-repo', 'b' * 40
+            plan = dict(execution_profile='pr-fast', fast_plan_version=1, source_sha=source,
+                        tested_sha='c' * 40, policy_sha=policy)
+            policy_event = root / 'event.json'
+            env = self.standard_candidate | dict(GITHUB_EVENT_NAME='pull_request',
+                        GITHUB_EVENT_PATH=str(policy_event), GITHUB_REPOSITORY=repo,
+                        UNIT_PROFILE_POLICY_SHA=policy, SOURCE_SHA=source)
+            change = dict(base=dict(ref='main', sha=policy, repo=dict(full_name=repo)),
+                          head=dict(sha=source, repo=dict(full_name=repo)))
+            def write_event(pr):
+                policy_event.write_text(json.dumps(dict(pull_request=pr)))
+            write_event(change)
+            with patch.object(artifacts.sys, 'platform', 'linux'), patch.object(artifacts, 'ROOT', root), \
+                 patch.object(artifacts, '__file__', str(executor)), \
+                 patch.object(artifacts, '_STANDARD_CONTAINER_EVENT_PATH', policy_event):
+                self.assertEqual(pick('ordinary', args, [], env, plan, 'required-fast-0'), policy)
+                for c, a, f, e, d, v in (
+                    ('formal', args, [], env, plan, 'required-fast-0'),
+                    ('ordinary', args, ['test_tier_full'], env, plan, 'required-fast-0'),
+                    ('ordinary', args + ['--jobs', '1'], [], env, plan, 'required-fast-0'),
+                    ('ordinary', args, [], env | {'GITHUB_JOB': 'oasis7-test-build-trusted'}, plan, 'required-fast-0'),
+                    ('ordinary', args, [], env | {'ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER': 'false'}, plan, 'required-fast-0'),
+                    ('ordinary', args, [], env | {'GITHUB_EVENT_NAME': 'workflow_dispatch'}, plan, 'required-fast-0'),
+                    ('ordinary', args, [], env, plan | {'execution_profile': 'candidate-full'}, 'required-fast-0'),
+                    ('ordinary', args, [], env, plan | {'execution_profile': 'main-fast'}, 'required-fast-0'),
+                    ('ordinary', args, [], env, plan | {'fast_plan_version': True}, 'required-fast-0'),
+                    ('ordinary', args, [], env, plan | {'tested_sha': None}, 'required-fast-0'),
+                    ('ordinary', args, [], env, plan, 'required-full-fast-0'),
+                    ('ordinary', args, [], env | {'GITHUB_EVENT_PATH': './event.json'}, plan, 'required-fast-0'),
+                    ('ordinary', args, [], env | {'SOURCE_SHA': 'd' * 40}, plan, 'required-fast-0'),
+                    ('ordinary', args, [], env, plan, '../required-fast-0'),
+                ):
+                    self.assertIsNone(pick(c, a, f, e, d, v))
+                for affected, key, value in (
+                        ('head', 'repo', {'full_name': 'fixture/fork'}),
+                        ('head', 'sha', 'd' * 40),
+                        ('base', 'repo', {'full_name': 'fixture/other-repo'}),
+                        ('base', 'ref', 'not-main'),
+                        ('base', 'sha', 'e' * 40)):
+                    write_event(change | {affected: change[affected] | {key: value}})
+                    self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
+                write_event(change)
+                for path in (executor, scope):
+                    original = path.read_bytes()
+                    path.write_text('candidate changes checked-out authority')
+                    self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
+                    path.write_bytes(original)
+                with patch.dict(artifacts._DEFAULT_SCOPE_CONFIG,
+                                ordinary_standard_candidate_single_job_libtest_packages=['oasis7_runtime','foreign']):
+                    self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
+                real_event = policy_event.rename(root / 'elsewhere.json')
+                policy_event.symlink_to(real_event)
+                self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
+                policy_event.unlink()
+                policy_event.write_bytes(b' ' * (1024 * 1024 + 1))
+                self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
+
+    def test_runtime_monitor_reads_trusted_git_blob_not_the_candidate_sibling(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source = root / 'scripts' / 'package-ecs-resource-monitor.py'
+            source.parent.mkdir()
+            subprocess.run(['git','init','-q'],cwd=root,check=True)
+            def commit(source_bytes):
+                source.write_bytes(source_bytes)
+                subprocess.run(['git','add','scripts'],cwd=root,check=True)
+                subprocess.run(['git','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                                'commit','-qm','fixture'],cwd=root,check=True)
+                return subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+            legacy = commit(b'# no protocol here\n')
+            trusted_body = b'# --aggregate-process-tree\nprint("trusted aggregate")\n'
+            policy = commit(trusted_body)
+            poisoned = commit(b'# --aggregate-process-tree\x00\n')
+            huge = commit(b'# --aggregate-process-tree\n' + b'x' * 65536)
+            source.unlink()
+            source.symlink_to('policy-from-candidate')
+            subprocess.run(['git','add','scripts'],cwd=root,check=True)
+            subprocess.run(['git','-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+                            'commit','-qm','symlink'],cwd=root,check=True)
+            symlink = subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+            self.assertEqual(artifacts.committed_runtime_monitor(policy, root), trusted_body.decode('ascii'))
+            for ref in (legacy, poisoned, huge, symlink, 'HEAD', 'b' * 40):
+                self.assertIsNone(artifacts.committed_runtime_monitor(ref, root))
+
+    def test_runtime_observer_does_not_scan_or_copy_sampled_unit_timing_html(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            sampled_html = root / 'cargo-timings'
+            sampled_html.mkdir()
+            generated_html = sampled_html / 'cargo-timing-current.html'
+            generated_html.write_text('initial profile')
+            with patch.object(artifacts, 'committed_runtime_monitor', return_value='trusted'), \
+                 patch.object(Path, 'glob', side_effect=AssertionError('Runtime observer scanned timing files')), \
+                 patch.object(artifacts.shutil, 'copy2', side_effect=AssertionError('Runtime observer copied timing HTML')), \
+                 artifacts.BuildObservation('required-fast-0', root / 'targeted', sampled_html, runtime_policy_sha='a' * 40) as observation:
+                generated_html.write_text('updated ordinary unit timing')
+                self.assertIsNone(observation.timing_directory)
+            evidence = json.loads((root / 'targeted' / 'build.json').read_text())
+            self.assertEqual(evidence['timings'], [])
+            self.assertFalse((root / 'targeted' / generated_html.name).exists())
+            with artifacts.BuildObservation('required', root / 'explicit', sampled_html):
+                generated_html.write_text('updated explicit diagnostic timing')
+            self.assertEqual((root / 'explicit' / 'required' / generated_html.name).read_bytes(),
+                             generated_html.read_bytes())
+
+    def test_runtime_observer_unavailable_preserves_build_command_failure_and_unit_timings(self):
+        variant = 'required-fast-0'
+        args = ['test', '-p', 'oasis7_runtime', '--lib', '--no-default-features', '--no-run']
+        chosen_policy = 'a' * 40
+        plan = dict(execution_profile='pr-fast', policy_sha=chosen_policy)
+        for policy, body in ((None, None), (chosen_policy, None), (chosen_policy, 'trusted')):
+            enabled = policy is not None and body is not None
+            with self.subTest(policy=policy, available=body is not None), tempfile.TemporaryDirectory() as work:
+                temp = Path(work).resolve()
+                env = self.standard_candidate | {'CARGO_BUILD_JOBS': '1'}
+                out = io.StringIO()
+                with patch.dict(os.environ, env), patch.object(artifacts.sys, 'platform', 'linux'), \
+                     patch.object(artifacts, 'build_variants', return_value=[(variant, args, [])]), \
+                     patch.object(artifacts, 'ordinary_runtime_observation_policy', return_value=policy), \
+                     patch.object(artifacts, 'committed_runtime_monitor', return_value=body) as load, \
+                     patch.object(artifacts.subprocess, 'Popen') as popen, \
+                     patch.object(artifacts, 'UnitProfile', autospec=True) as profiles, redirect_stdout(out):
+                    profile = profiles.return_value
+                    profile.timing = object()
+                    child = popen.return_value.__enter__.return_value
+                    child.stdout = ()
+                    child.wait.return_value = child.returncode = 73
+                    child.pid = 123
+                    popen.side_effect = [popen.return_value, FileNotFoundError('observer unavailable')]
+                    with self.assertRaisesRegex(RuntimeError, 'build failed: required-fast-0'):
+                        artifacts.build(temp / 'bundle', 'ordinary', plan=plan, unit_profile=profile)
+                    self.assertEqual(popen.call_args_list[0].args[0],
+                                     ['cargo', *args, '--locked', '--message-format=json-render-diagnostics', '--timings'])
+                    self.assertEqual(popen.call_args_list[0].kwargs['env']['CARGO_BUILD_JOBS'], '1')
+                    profile.end.assert_called_once_with(73)
+                    self.assertEqual(popen.call_count, 2 if enabled else 1)
+                    self.assertEqual(load.call_count, int(policy == chosen_policy))
+                    reports = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
+                               if line.startswith('native_build_end=')]
+                    if enabled:
+                        call = popen.call_args.args[0]
+                        self.assertEqual(call[:5], [sys.executable, '-I', '-c', 'trusted', '--aggregate-process-tree'])
+                        self.assertFalse(Path(call[call.index('--out') + 1]).parent.exists())
+                        evidence, = reports
+                        self.assertEqual((evidence['status'], evidence['cargo_exit_code']), ('failure', 73))
+                        self.assertEqual(evidence['timings'], [])
+                    else:
+                        self.assertFalse(reports)
+
+    def test_runtime_observer_cleanup_failure_preserves_success_and_failure(self):
+        args = ['test', '-p', 'oasis7_runtime', '--lib', '--no-default-features', '--no-run']
+        variant, policy = 'required-fast-0', 'a' * 40
+        for cargo_exit in (0, 73):
+            with self.subTest(cargo_exit=cargo_exit), tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                scratch = root / 'observer'
+                scratch.mkdir()
+                bundle = root / 'bundle'
+                env = self.standard_candidate | {'CARGO_BUILD_JOBS': '1',
+                    'ORDINARY_BUILD_IMAGE': 'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:' + 'a' * 64}
+                out = io.StringIO()
+                with patch.dict(os.environ, env), patch.object(artifacts.sys, 'platform', 'linux'), \
+                     patch.object(artifacts, 'build_variants', return_value=[(variant, args, [])]), \
+                     patch.object(artifacts, 'ordinary_runtime_observation_policy', return_value=policy), \
+                     patch.object(artifacts, 'committed_runtime_monitor', return_value='trusted'), \
+                     patch.object(artifacts.tempfile, 'mkdtemp', return_value=str(scratch)), \
+                     patch.object(artifacts.subprocess, 'Popen') as spawn, \
+                     patch.object(artifacts, 'output', side_effect=lambda args: 'host: fixture' if '-vV' in args else 'a' * 40), \
+                     patch.object(artifacts, 'formal_configuration', return_value={}), redirect_stdout(out):
+                    cargo_wrapper, observer = spawn.return_value, spawn.return_value.observer
+                    cargo = cargo_wrapper.__enter__.return_value
+                    cargo.stdout = ()
+                    cargo.wait.return_value = cargo.returncode = cargo_exit
+                    cargo.pid = 123
+                    observer.poll.return_value = None
+                    observer.returncode = 0
+                    spawn.side_effect = [cargo_wrapper, observer]
+                    def fail_cleanup(path, *_args, **_kwargs):
+                        self.assertEqual(Path(path), scratch)
+                        observer.terminate.assert_called_once()
+                        observer.wait.assert_called_once_with(timeout=3)
+                        self.assertTrue((scratch / 'metrics' / 'build.json').is_file())
+                        raise PermissionError('simulated cleanup failure')
+                    with patch.object(artifacts.shutil, 'rmtree', side_effect=fail_cleanup) as discard:
+                        if cargo_exit:
+                            with self.assertRaisesRegex(RuntimeError, 'build failed: required-fast-0'):
+                                artifacts.build(bundle, 'ordinary')
+                            self.assertFalse((bundle / 'manifest.json').exists())
+                        else:
+                            artifacts.build(bundle, 'ordinary')
+                            self.assertEqual(json.loads((bundle / 'manifest.json').read_text())['scope'], 'ordinary')
+                        discard.assert_called_once_with(scratch)
+                status = json.loads((scratch / 'metrics' / 'build.json').read_text())
+                self.assertEqual(status['cargo_exit_code'], cargo_exit)
+                self.assertEqual(status['status'], 'failure' if cargo_exit else 'success')
+
+    def test_runtime_compiler_keeps_serial_fallback(self):
+        with ExitStack() as resources, patch.object(artifacts.shutil, 'which', return_value=None):
+            env, scheduling = artifacts.ordinary_runtime_compiler_environment(
+                self.standard_candidate, resources)
+        self.assertEqual(scheduling, 'serial_fallback')
+        self.assertEqual(env, self.standard_candidate | {'CARGO_BUILD_JOBS': '1'})
+
+    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('flock'), 'requires Linux flock')
+    def test_runtime_library_tests_drain_compilers_without_serializing_normal_units(self):
+        import fcntl
+
+        with tempfile.TemporaryDirectory() as work, ExitStack() as resources:
+            root = Path(work)
+            fake_rustc = root / 'fake-rustc.py'
+            fake_rustc.write_text(
+                'import os, time\nfrom pathlib import Path\n'
+                'p = Path(os.environ["PROBE"])\n'
+                'p.with_suffix(".started").touch()\n'
+                'deadline = time.monotonic() + 15\n'
+                'while not p.with_suffix(".release").exists():\n'
+                '    if time.monotonic() >= deadline: raise SystemExit(98)\n'
+                '    time.sleep(0.01)\n'
+                'raise SystemExit(int(os.environ.get("PROBE_EXIT", "0")))\n',
+                encoding='utf-8')
+            env, scheduling = artifacts.ordinary_runtime_compiler_environment(
+                dict(os.environ, CARGO_BUILD_JOBS='2', RUSTC_WORKSPACE_WRAPPER=''), resources)
+            jobs = {}
+
+            def start(name, package, crate, *args, exit_code=0):
+                jobs[name] = subprocess.Popen(
+                    [env['RUSTC_WRAPPER'], sys.executable, str(fake_rustc), '--crate-name', crate, *args],
+                    env=env | {'CARGO_PKG_NAME': package, 'PROBE': str(root / name),
+                               'PROBE_EXIT': str(exit_code)})
+
+            def wait_for(predicate):
+                deadline = time.monotonic() + 8
+                while not predicate():
+                    self.assertLess(time.monotonic(), deadline, 'compiler gate did not advance')
+                    self.assertTrue(all(job.poll() is None or job.poll() in (0, 23)
+                                        for job in jobs.values()))
+                    time.sleep(0.01)
+
+            def started(name):
+                return (root / (name + '.started')).exists()
+
+            def release(name):
+                (root / (name + '.release')).touch()
+
+            def turnstile_closed():
+                with (Path(env['OASIS7_ORDINARY_RUSTC_GATE_DIR']) / 'admit').open('rb') as stream:
+                    try:
+                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        return True
+                    return False
+
+            try:
+                # The Runtime library itself and a different integration
+                # harness must still be able to compile together.
+                start('runtime', 'oasis7_runtime', 'oasis7_runtime')
+                start('integration', 'oasis7_runtime', 'pr_fast_runtime', '--test')
+                wait_for(lambda: started('runtime') and started('integration'))
+                start('heavy', 'oasis7_runtime', 'oasis7_runtime', '--test', exit_code=23)
+                wait_for(turnstile_closed)
+                start('later', 'oasis7_chain_runtime', 'oasis7_chain_runtime', '--test')
+                self.assertFalse(started('heavy'))
+                release('runtime')
+                self.assertEqual(jobs['runtime'].wait(timeout=5), 0)
+                self.assertFalse(started('heavy'))
+                release('integration')
+                wait_for(lambda: started('heavy'))
+                self.assertFalse(started('later'))
+                release('heavy')
+                self.assertEqual(jobs['heavy'].wait(timeout=5), 23)
+                wait_for(lambda: started('later'))
+                release('later')
+                self.assertEqual(jobs['later'].wait(timeout=5), 0)
+                self.assertEqual(artifacts.ordinary_runtime_exclusive_starts(env, scheduling), 1)
+            finally:
+                for name in jobs:
+                    release(name)
+                for job in jobs.values():
+                    if job.poll() is None:
+                        job.kill()
+                    job.wait(timeout=5)
+
+    @unittest.skipUnless(sys.platform == 'linux' and shutil.which('flock'), 'requires Linux flock')
+    def test_real_cargo_graph_preserves_artifact_targets_and_marks_only_runtime_libtest(self):
+        with tempfile.TemporaryDirectory() as work, ExitStack() as resources:
+            root = Path(work)
+            (root / 'src').mkdir()
+            (root / 'tests').mkdir()
+            (root / 'Cargo.toml').write_text(
+                '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2021"\n'
+                '[features]\ntest_tier_required=[]\n', encoding='utf-8')
+            (root / 'src/lib.rs').write_text(
+                '#[test] fn lib_case() { assert!(cfg!(feature = "test_tier_required")); }\n',
+                encoding='utf-8')
+            (root / 'tests/integration.rs').write_text('#[test] fn integration_case() {}\n', encoding='utf-8')
+            plain = dict(os.environ, CARGO_BUILD_JOBS='1', RUSTC_WORKSPACE_WRAPPER='')
+            plain.pop('RUSTC_WRAPPER', None)
+            env, scheduling = artifacts.ordinary_runtime_compiler_environment(
+                plain | {'CARGO_BUILD_JOBS': '2'}, resources)
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True, env=plain)
+            args = ['cargo', 'build', '--tests', '--features', 'test_tier_required', '--locked',
+                    '--offline', '--message-format=json']
+
+            def build(environment, target):
+                log = subprocess.check_output(args, cwd=root, text=True,
+                                              env=environment | {'CARGO_TARGET_DIR': str(root / target)})
+                return [json.loads(line) for line in log.splitlines()
+                        if json.loads(line).get('reason') == 'compiler-artifact']
+
+            baseline = build(plain, 'baseline')
+            isolated = build(env, 'isolated')
+            self.assertEqual(artifacts.ordinary_runtime_exclusive_starts(env, scheduling), 1)
+            identity = lambda rows: sorted(
+                (r['target']['name'], r['target']['kind'], r['features'], r['profile']['test'])
+                for r in rows)
+            self.assertEqual(identity(baseline), identity(isolated))
+            executables = [r['executable'] for r in isolated if r['executable'] and r['profile']['test']]
+            self.assertEqual(len(executables), 2)
+            for executable in executables:
+                subprocess.run([executable], cwd=root, check=True)
+            warm = build(plain, 'isolated')
+            self.assertTrue(all(r['fresh'] for r in warm))
+            self.assertEqual(identity(isolated), identity(warm))
+
+    def test_visible_build_memory_skips_missing_or_unreadable_fields(self):
+        with tempfile.TemporaryDirectory() as work:
+            cgroup = Path(work)
+            self.assertEqual(artifacts.visible_build_memory(cgroup), {})
+            (cgroup / 'memory.max').write_text('max\n')
+            (cgroup / 'memory.current').write_text('1024\n')
+            (cgroup / 'memory.peak').write_bytes(b'\xff')
+            (cgroup / 'memory.events').write_text('oom 3\noom_kill 2\noom_group_kill invalid\nunknown 15\n')
+            self.assertEqual(artifacts.visible_build_memory(cgroup), {
+                'memory.max': 'max', 'memory.current': 1024,
+                'memory.events.oom': 3, 'memory.events.oom_kill': 2,
+            })
 
 
 class OrdinaryUnitProfileTests(unittest.TestCase):
