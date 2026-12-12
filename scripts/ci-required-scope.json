@@ -281,6 +281,7 @@
   },
   "ordinary_artifact_delivery_version": 2,
   "ordinary_artifact_isolated_packages": ["oasis7_launcher_backend", "scenario_test_runner"],
+  "ordinary_runtime_observer_package": "oasis7_runtime",
   "ordinary_standard_candidate_single_job_libtest_packages": ["oasis7_runtime", "oasis7_chain_runtime"],
   "ordinary_viewer_snapshot_minimum_cases": [
     "accepted_intent_identity_requires_current_canonical_runtime_projection",

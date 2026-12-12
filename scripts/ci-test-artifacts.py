@@ -2560,12 +2560,13 @@ _RUNTIME_OBSERVER_SCOPE_FILE = 'scripts/ci-required-scope.json'
 def ordinary_runtime_observation_policy(scope, args, features, env, plan, variant):
     """Opt in on the exact already-selected standard PR candidate. This is diagnostic only."""
     limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    observer = _DEFAULT_SCOPE_CONFIG.get("ordinary_runtime_observer_package")
     if (sys.platform != 'linux' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
             or env.get('GITHUB_EVENT_NAME') != 'pull_request'
             or not isinstance(plan, dict) or plan.get('execution_profile') != 'pr-fast'
             or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-            or not isinstance(limited, list) or "oasis7_runtime" not in limited
-            or not is_featureless_ordinary_libtest(args, features, variant, ("oasis7_runtime",))
+            or not isinstance(limited, list) or not isinstance(observer, str) or observer not in limited
+            or not is_featureless_ordinary_libtest(args, features, variant, (observer,))
             or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)):
         return None
     policy = env.get('UNIT_PROFILE_POLICY_SHA', '')
