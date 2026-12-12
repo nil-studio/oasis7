@@ -1001,3 +1001,179 @@ fn paid_direct_preserves_exact_memory_and_foreign_pool_refusal() {
     assert_eq!(check(Some(capacity)).0, (true, retained));
     assert_eq!(check(Some(capacity - 1)).0, (false, 0));
 }
+
+#[test]
+fn paid_route_availability_is_visible_to_the_next_transfer_and_prefix() {
+    let mut source = fixture();
+    source
+        .state
+        .logistics_routes
+        .get_mut("a-route")
+        .unwrap()
+        .owner_agent_id = OPERATOR.into();
+    let toggle = |actor: &str, id: &str, available| Action::SetLogisticsRouteAvailability {
+        requester_agent_id: actor.into(),
+        route_id: id.into(),
+        available,
+    };
+    let shipment = || {
+        transfer(
+            MaterialLedgerId::site("target"),
+            100,
+            Some("a-route"),
+            false,
+        )
+    };
+    for action in [
+        toggle("absent", "missing", false),
+        toggle(OPERATOR, "missing", false),
+        toggle(OPERATOR, "b-route", false),
+        toggle(OPERATOR, "a-route", false),
+        shipment(),
+        toggle(OPERATOR, "a-route", true),
+        shipment(),
+        toggle(OPERATOR, "a-route", false),
+    ] {
+        source.submit_action(action);
+    }
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = worker(&cancelled);
+            let prefix = || TickRulePrefix {
+                treasury: &treasury,
+                read_reducer_state: &no_reducer,
+            };
+            for ordinal in 0..8 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let mut pending = Some(
+                    frame
+                        .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], MAX)
+                        .unwrap_or_else(|_| panic!("route Rule {ordinal}")),
+                );
+                let body = hot.action_to_event(&front.original).unwrap();
+                match (ordinal, &body) {
+                    (0..=2 | 4, WorldEventBody::Domain(DomainEvent::ActionRejected { .. }))
+                    | (
+                        3 | 5 | 7,
+                        WorldEventBody::Domain(DomainEvent::LogisticsRouteAvailabilityChanged {
+                            ..
+                        }),
+                    )
+                    | (6, WorldEventBody::Domain(DomainEvent::MaterialTransitStarted { .. })) => {}
+                    _ => panic!("unexpected route result {ordinal}: {body:?}"),
+                }
+                hot.preflight_domain_event(&body).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let index = hot.journal.events.len();
+                let id = hot
+                    .append_event(body, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut published = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert!(pending.is_none());
+                assert_eq!(
+                    (published.result().id, published.result().index),
+                    (id, index)
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(
+                            &front,
+                            &mut published,
+                            prefix(),
+                            &mut worker,
+                            MAX
+                        )
+                        .unwrap_or_else(|_| panic!("route PostEvent {ordinal}")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(&front, published, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("route PostAction {ordinal}")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .commands
+                        .stage
+                        .as_ref()
+                        .unwrap()
+                        .indexed_lifecycle_fields_for_test()
+                        .2,
+                    hot.journal.events.as_slice()
+                );
+                assert_eq!(
+                    &*frame.prefix_state_root(8 << 20).unwrap(),
+                    &hot.current_state_root_hash().unwrap(),
+                    "route front {ordinal}"
+                );
+                if ordinal == 3 {
+                    assert_metered_route_fallback(&frame.transit);
+                }
+            }
+            let edge = frame.transit.route("a-route").unwrap();
+            assert!(!edge.available);
+            assert_eq!(edge.reserved_capacity, 6);
+            assert_eq!(edge.row.route_id, "embedded-a-route");
+            assert!(frame.transit.route("b-route").unwrap().available);
+        },
+    );
+}
+
+fn assert_metered_route_fallback(rows: &TransitRows<'_>) {
+    use crate::world::logistics::route_source::{PathInput, resolve};
+    let input = PathInput {
+        from: &MaterialLedgerId::site("source"),
+        to: &MaterialLedgerId::site("target"),
+        kind: "ore",
+        amount: 6,
+        distance_km: 100,
+        priority: None,
+        legacy_id: None,
+        route_ids: &["a-route".into()],
+        auto_reroute: true,
+    };
+    let mut cost = 0;
+    rows.charge_route_scan(&mut |_, bytes| {
+        cost += bytes;
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert!(cost > 0);
+    let mut short = cost - 1;
+    assert!(
+        rows.charge_route_scan(&mut |_, bytes| {
+            short = short.checked_sub(bytes).ok_or(())?;
+            Ok(())
+        })
+        .is_err()
+    );
+    let mut total = 0;
+    let plan = resolve(rows, &input, |_, bytes| {
+        total += bytes;
+        Ok::<_, ()>(())
+    })
+    .unwrap()
+    .ok()
+    .unwrap();
+    assert_eq!(plan.reroute_count, 1);
+    assert_eq!(plan.route_ids().collect::<Vec<_>>(), ["b-route"]);
+    let mut remaining = total - 1;
+    assert!(
+        resolve(rows, &input, |_, bytes| {
+            remaining = remaining.checked_sub(bytes).ok_or(())?;
+            Ok(())
+        })
+        .is_err()
+    );
+}
