@@ -383,7 +383,7 @@ def preview_provider_required(manifest):
     if isinstance(plan, dict) and 'ordinary_execution_contract' in plan:
         expanded = 'provider_preview_wasm' in resolve_ordinary_execution_contract(plan)['required_host_docker_wasm_fixtures']
     else:
-        expanded = ((plan.get('test_policy_changed', False) and not _unconditional_test_policy_fast_plan(plan))
+        expanded = ((plan.get('test_policy_changed', False) and not _required_tier_only_policy_plan(plan))
                     or plan.get('scope') in ('full', 'explicit-full')
                     or plan.get('execution_profile') in ('periodic-full', 'candidate-full'))
     selection = manifest.get('selection')
@@ -426,6 +426,63 @@ COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'native-0', 'native
 COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS = 60000
 ORDINARY_FULL_TIER_COST_VARIANT = 'required-full'
 _TEST_POLICY_ONLY_EXCEPTION = 'test execution policy changed; full features and independent retirement review required'
+_REQUIRED_TIER_POLICY_EXCEPTION = (
+    'test execution policy changed; required tier locked and architecture profile compile retained'
+)
+_ALLOWED_UNCONDITIONAL_POLICY_EXCEPTIONS = frozenset((
+    _TEST_POLICY_ONLY_EXCEPTION,
+    _REQUIRED_TIER_POLICY_EXCEPTION,
+))
+
+
+def _valid_relative_rs_paths(paths):
+    return (
+        isinstance(paths, list)
+        and bool(paths)
+        and len(paths) == len(set(paths))
+        and all(
+            isinstance(p, str)
+            and p.endswith('.rs')
+            and p != 'build.rs'
+            and not p.endswith('/build.rs')
+            and not p.startswith('/')
+            and '\\' not in p
+            and not any(part in ('', '.', '..') for part in p.split('/'))
+            for p in paths
+        )
+    )
+
+
+def validate_ordinary_required_tier_lock_capability(plan):
+    if not isinstance(plan, dict):
+        return False
+    if 'ordinary_required_tier_lock_version' not in plan:
+        if 'test_tier_downgrade_paths' in plan:
+            raise ValueError('invalid ordinary required tier lock capability')
+        return False
+    if (type(plan['ordinary_required_tier_lock_version']) is not int
+            or plan['ordinary_required_tier_lock_version'] != 1
+            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or plan.get('scope') not in ('targeted', 'full')):
+        raise ValueError('invalid ordinary required tier lock capability')
+    if 'test_tier_downgrade_paths' in plan:
+        downgrades = plan.get('test_tier_downgrade_paths')
+        policy_paths = plan.get('test_policy_paths')
+        if (plan.get('test_policy_changed') is not True
+                or not _valid_relative_rs_paths(downgrades)
+                or downgrades != sorted(downgrades)
+                or not isinstance(policy_paths, list)
+                or not set(downgrades) <= set(policy_paths)):
+            raise ValueError('invalid ordinary required tier lock capability')
+    return True
+
+
+def _locked_required_tier_plan(plan):
+    try:
+        return validate_ordinary_required_tier_lock_capability(plan)
+    except ValueError:
+        return False
 
 
 def validate_unconditional_test_policy_capability(plan):
@@ -433,6 +490,7 @@ def validate_unconditional_test_policy_capability(plan):
         return False
     policy_paths = plan.get('test_policy_paths')
     groups = plan.get('groups')
+    exceptions = plan.get('fast_plan_exceptions')
     if (type(plan['ordinary_unconditional_test_policy_version']) is not int
             or plan['ordinary_unconditional_test_policy_version'] != 1
             or _load_scope_config().get('ordinary_unconditional_test_policy_version') != 1
@@ -440,17 +498,14 @@ def validate_unconditional_test_policy_capability(plan):
             or plan.get('scope') != 'targeted'
             or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
             or plan.get('test_policy_changed') is not True
-            or plan.get('fast_plan_exceptions') != [_TEST_POLICY_ONLY_EXCEPTION]
+            or 'test_tier_downgrade_paths' in plan
+            or not isinstance(exceptions, list) or len(exceptions) != 1
+            or exceptions[0] not in _ALLOWED_UNCONDITIONAL_POLICY_EXCEPTIONS
             or not isinstance(groups, (list, tuple)) or 'oasis7_required' not in groups
             or plan.get('ordinary_execution') == 'inline'
             or bool({'fast_execution_version', 'ordinary_partition_version',
                      'ordinary_fast_targets', 'ordinary_full_fast_targets'}.intersection(plan))
-            or not isinstance(policy_paths, list) or not policy_paths
-            or any(not isinstance(p, str) or not p.endswith('.rs')
-                   or p == 'build.rs' or p.endswith('/build.rs')
-                   or p.startswith('/') or '\\' in p
-                   or any(part in ('', '.', '..') for part in p.split('/'))
-                   for p in policy_paths)):
+            or not _valid_relative_rs_paths(policy_paths)):
         raise ValueError('invalid ordinary unconditional test policy capability')
     return True
 
@@ -462,6 +517,10 @@ def _unconditional_test_policy_fast_plan(plan):
         return False
 
 
+def _required_tier_only_policy_plan(plan):
+    return _locked_required_tier_plan(plan) or _unconditional_test_policy_fast_plan(plan)
+
+
 def _is_full_tier_ordinary_binary(binary, effective_plan=None):
     features = binary.get('features') if isinstance(binary, dict) else None
     if isinstance(features, (list, tuple, set, frozenset)):
@@ -469,7 +528,7 @@ def _is_full_tier_ordinary_binary(binary, effective_plan=None):
     return bool(
         isinstance(effective_plan, dict)
         and effective_plan.get('test_policy_changed')
-        and not _unconditional_test_policy_fast_plan(effective_plan)
+        and not _required_tier_only_policy_plan(effective_plan)
     )
 
 
@@ -495,7 +554,7 @@ def ordinary_harness_timeout_seconds(plan, ordinary_partition, binary=None):
     contract = plan.get('ordinary_execution_contract')
     if (isinstance(ordinary_partition, str)
             and ordinary_partition in ('native-0', 'native-1', 'native-2', 'native-3')
-            and (plan.get('test_policy_changed') is False or _unconditional_test_policy_fast_plan(plan))
+            and (plan.get('test_policy_changed') is False or _required_tier_only_policy_plan(plan))
             and isinstance(contract, dict)
             and contract.get('deferred_host_docker_wasm_fixtures') == []
             and 'native-1' not in (contract.get('host_docker_partitions') or ())
@@ -510,7 +569,7 @@ def targeted_ordinary_artifact_partitions(plan):
     if (isinstance(plan, dict)
             and plan.get('ordinary_dynamic_partition_version') == 1
             and plan.get('scope') == 'targeted'
-            and (plan.get('test_policy_changed') is False or _unconditional_test_policy_fast_plan(plan))
+            and (plan.get('test_policy_changed') is False or _required_tier_only_policy_plan(plan))
             and isinstance(plan.get('ordinary_harness_costs'), dict)
             and isinstance(plan.get('oasis7_required_packages'), list)):
         selected = set(plan['oasis7_required_packages'])
@@ -541,6 +600,7 @@ def fast_plan(plan):
                 type(plan[capability]) is not int or plan[capability] != 1
                 or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1):
             raise ValueError('invalid ordinary execution capability: ' + capability)
+    validate_ordinary_required_tier_lock_capability(plan)
     validate_unconditional_test_policy_capability(plan)
     formal_full_only = isinstance(plan, dict) and 'formal_full_profiles_only_version' in plan
     if formal_full_only and (type(plan['formal_full_profiles_only_version']) is not int
@@ -828,7 +888,7 @@ def _ordinary_packages_support_universal_v2(plan):
 
 def _ordinary_runtime_full_requires_host_docker(plan):
     if (plan.get('test_policy_changed') is True
-            and not _unconditional_test_policy_fast_plan(plan)
+            and not _required_tier_only_policy_plan(plan)
             and isinstance(plan.get('oasis7_required_packages'), list)
             and bool(_BUILTIN_TEST_FIXTURE_OWNERS.intersection(plan['oasis7_required_packages']))):
         return True
@@ -920,7 +980,7 @@ def validate_ordinary_partitions(plan):
                               else TARGETED_ORDINARY_ARTIFACT_PARTITIONS)]
             if (version == 2 and plan.get('ordinary_dynamic_partition_version') == 1
                     and plan.get('scope') == 'targeted'
-                    and (plan.get('test_policy_changed') is False or _unconditional_test_policy_fast_plan(plan))):
+                    and (plan.get('test_policy_changed') is False or _required_tier_only_policy_plan(plan))):
                 allowed.append(layout(COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS))
             expected = contract['artifact_partitions']
             if expected not in allowed:
@@ -1199,7 +1259,7 @@ def _policy_expanded_packages(plan, pkg_dirs=None):
     selected = fast_plan(plan)
     if (selected is None
             or not selected.get('test_policy_changed', False)
-            or _unconditional_test_policy_fast_plan(selected)):
+            or _required_tier_only_policy_plan(selected)):
         return frozenset()
     policy_paths = selected.get('test_policy_paths')
     if not isinstance(policy_paths, list) or not policy_paths:
@@ -1665,7 +1725,7 @@ def reuse_ordinary_viewer_snapshot(plan):
     return (plan is not None
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
             and plan.get('scope') in ('targeted', 'full')
-            and (not plan.get('test_policy_changed', False) or _unconditional_test_policy_fast_plan(plan))
+            and (not plan.get('test_policy_changed', False) or _required_tier_only_policy_plan(plan))
             and ordinary_fast_targets(plan) is None)
 
 def load_ordinary_viewer_snapshot_minimum_cases():
@@ -1994,11 +2054,32 @@ def validate_runtime_worker(manifest):
         raise ValueError('invalid Runtime test worker executable')
 
 
+def validate_ordinary_required_tier_features(manifest, plan=None):
+    if manifest.get('scope') != 'ordinary':
+        return
+    effective_plan = fast_plan(plan if plan is not None else manifest.get('execution_plan'))
+    if not _locked_required_tier_plan(effective_plan):
+        return
+    for logical, binary in manifest.get('binaries', {}).items():
+        if not isinstance(binary, dict):
+            raise ValueError(f'invalid ordinary artifact binary entry: {logical}')
+        variant = binary.get('variant')
+        if isinstance(variant, str) and variant.startswith('required-risk-'):
+            continue
+        for field in ('features', 'requested_features'):
+            values = binary.get(field)
+            if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
+                raise ValueError(f'ordinary required-tier artifact missing {field}: {logical}')
+            if any(item == 'test_tier_full' or item.endswith('/test_tier_full') for item in values):
+                raise ValueError(f'ordinary required-tier artifact leaked test_tier_full in {field}: {logical}')
+
+
 def validate_ordinary_selection(manifest):
     validate_runtime_worker(manifest)
     plan = fast_plan(manifest.get('execution_plan'))
     validate_production_binary(manifest)
     validate_default_production_binary(manifest)
+    validate_ordinary_required_tier_features(manifest, plan)
     partition = manifest.get('ordinary_partition')
     if partition is not None and manifest.get('scope') != 'ordinary':
         raise ValueError('ordinary partition requires an ordinary bundle')
@@ -2413,7 +2494,7 @@ def policy_isolation_contract(plan):
             or plan.get('ordinary_artifact_delivery_version') != 2
             or plan.get('ordinary_execution') == 'inline'
             or 'ordinary_fast_targets' in plan or 'ordinary_full_fast_targets' in plan
-            or _unconditional_test_policy_fast_plan(plan)):
+            or _required_tier_only_policy_plan(plan)):
         raise ValueError('invalid ordinary policy isolation contract')
     roots = plan.get('oasis7_required_packages')
     owners = raw['owners']
@@ -2761,6 +2842,30 @@ fi
 # Keep the compiler lock across exec, including the link it drives.
 exec "$compiler" "$@"
 """
+
+
+def trusted_non_runtime_prewarm_args(args):
+    """Strip single-job Runtime packages so multi-package trusted builds warm non-Runtime graphs in parallel."""
+    limited = set(_DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', ()))
+    if not limited or not args or '--tests' not in args:
+        return None
+    kept, removed, remaining = [], False, 0
+    idx = 0
+    while idx < len(args):
+        token = args[idx]
+        if token in ('-p', '--package') and idx + 1 < len(args):
+            pkg = args[idx + 1]
+            if pkg in limited:
+                removed = True
+                idx += 2
+                continue
+            remaining += 1
+            kept.extend((token, pkg))
+            idx += 2
+            continue
+        kept.append(token)
+        idx += 1
+    return kept if removed and remaining > 0 else None
 
 
 def ordinary_runtime_compiler_environment(env, resources):
@@ -3454,8 +3559,17 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
         with ExitStack() as resources:
+            base_variant_env = variant_env
             if limit_runtime_jobs:
                 variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
+                prewarm_args = (trusted_non_runtime_prewarm_args(args)
+                                if policy == 'serial_trusted_cache_writer' else None)
+                if prewarm_args is not None:
+                    prewarm_env = {key: value for key, value in base_variant_env.items()
+                                   if key != 'CARGO_BUILD_JOBS'}
+                    prewarm_cmd = ['cargo', *prewarm_args, '--locked']
+                    print('+ ' + ' '.join(prewarm_cmd), flush=True)
+                    subprocess.run(prewarm_cmd, env=prewarm_env, cwd=ROOT, check=True)
                 print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
                     variant=variant, phase='before', compiler_scheduling=policy,
                     cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
@@ -3735,7 +3849,7 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
     replace_expanded_baseline = bool(
         selected is not None
         and selected.get('test_policy_changed', False)
-        and not _unconditional_test_policy_fast_plan(selected)
+        and not _required_tier_only_policy_plan(selected)
     )
     prior_baseline = list(cache_state.get('ordinary_baseline_units', ()))
     if replace_expanded_baseline:
@@ -3930,7 +4044,7 @@ def ordinary_candidate_image_eligible(plan):
         return bool(resolve_ordinary_execution_contract(plan)['candidate_container_eligible'])
     if (type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
             or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
-            or (plan.get('test_policy_changed') is not False and not _unconditional_test_policy_fast_plan(plan))
+            or (plan.get('test_policy_changed') is not False and not _required_tier_only_policy_plan(plan))
             or 'ordinary_full_fast_targets' in plan):
         return False
     risk_targets = plan.get('ordinary_risk_targets')
