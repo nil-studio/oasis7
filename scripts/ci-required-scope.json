@@ -2425,6 +2425,7 @@
     "oasis7_wasm_build": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_build", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_executor": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_executor", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_materializer": {"ordinary_package": true},
+    "oasis7_wasm_orchestrator": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_orchestrator", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_router": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_router", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_sdk": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_sdk", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_store": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_store", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2523,6 +2524,9 @@
       "workspace_support"
     ],
     "oasis7_wasm_build": [
+      "workspace_support"
+    ],
+    "oasis7_wasm_orchestrator": [
       "workspace_support"
     ],
     "oasis7_wasm_router": [

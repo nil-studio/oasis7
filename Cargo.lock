@@ -6573,6 +6573,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_wasm_orchestrator"
+version = "0.1.0"
+dependencies = [
+ "oasis7_wasm_abi",
+]
+
+[[package]]
 name = "oasis7_wasm_router"
 version = "0.1.0"
 dependencies = [

@@ -777,6 +777,7 @@ run_oasis7_workspace_support_crate_tests() {
     -p oasis7_formal_fixture_support \
     -p oasis7_wasm_abi \
     -p oasis7_wasm_build \
+    -p oasis7_wasm_orchestrator \
     -p oasis7_wasm_router \
     -p oasis7_wasm_sdk \
     -p oasis7_wasm_store \
