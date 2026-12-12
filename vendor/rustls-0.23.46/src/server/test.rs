@@ -992,34 +992,75 @@ mod tests {
             ::core::assert_eq!(*ordinary.used.lock().unwrap(), [0; 7]);
         }
 
-        let fractured = backing(capacity);
-        let mut server = profile.start_funded(fractured.clone()).unwrap();
-        let mut client = ClientConnection::new(config.clone(), "localhost".try_into().unwrap()).unwrap();
-        let hello = prepare_streamed_client_hello(&mut server, &mut client);
-        send_flight_with_backing(hello, &mut client, None).unwrap();
-        let mut finished = Vec::new();
-        client.write_tls(&mut finished).unwrap();
-        *finished.last_mut().unwrap() ^= 1;
-        let first_error = server.native().process_tls_records_borrowed(&mut finished);
-        ::core::assert_eq!(first_error.state.err(), Some(Error::DecryptError));
-        let alert = server.native().process_tls_records_borrowed(&mut finished);
-        ::core::assert_eq!(alert.discard, 0);
-        let mut output = [0; 64];
-        let alert_bytes = match alert.state {
-            Ok(ConnectionState::EncodeTlsData(mut alert)) => Some(alert.encode(&mut output).unwrap()),
-            _ => None,
+        let mut fragmented_config = (*config).clone();
+        fragmented_config.max_fragment_size = Some(32);
+        let fragmented_config = Arc::new(fragmented_config);
+        for corrupt in [false, true] {
+            let funded = backing(capacity);
+            let mut server = profile.start_funded(funded.clone()).unwrap();
+            let mut client =
+                ClientConnection::new(fragmented_config.clone(), "localhost".try_into().unwrap())
+                    .unwrap();
+            let hello = prepare_streamed_client_hello(&mut server, &mut client);
+            send_flight_with_backing(hello, &mut client, None).unwrap();
+            let mut inbound = Vec::new();
+            client.write_tls(&mut inbound).unwrap();
+            let mut wire = inbound.as_slice();
+            let mut finished = server.client_finished().unwrap();
+            let mut saw_prefix = false;
+            let mut authenticated = false;
+            while !wire.is_empty() {
+                let len = crate::unbuffered::record_wire_len(wire).unwrap().unwrap();
+                let (record, next) = wire.split_at(len);
+                wire = next;
+                let mut backing = Vec::new();
+                backing.resize(finished.prefix_len(), 0);
+                backing.extend_from_slice(record);
+                if corrupt && saw_prefix {
+                    *backing.last_mut().unwrap() ^= 1;
+                    ::core::assert_eq!(finished.process_record(&mut backing), Err(Error::DecryptError));
+                    ::core::assert_eq!(
+                        finished.process_record(&mut backing),
+                        Err(Error::HandshakeNotComplete),
+                    );
+                    break;
+                }
+                authenticated = finished.process_record(&mut backing).unwrap();
+                ::core::assert_eq!(authenticated, wire.is_empty());
+                saw_prefix |= finished.prefix_len() > 0;
+            }
+            ::core::assert!(saw_prefix);
+            ::core::assert_eq!(authenticated, !corrupt);
+            drop(finished);
+
+            if corrupt {
+                let active = *funded.used.lock().unwrap();
+                ::core::assert_eq!(active.iter().sum::<usize>(), deframer_bytes + record_capacity);
+                let alert = server.native().process_tls_records_borrowed(&mut []);
+                ::core::assert_eq!(alert.discard, 0);
+                let mut output = [0; 64];
+                let alert_bytes = match alert.state {
+                    Ok(ConnectionState::EncodeTlsData(mut alert)) => Some(alert.encode(&mut output).unwrap()),
+                    _ => None,
+                }
+                .unwrap();
+                client.read_tls(&mut &output[..alert_bytes]).unwrap();
+                ::core::assert_eq!(
+                    client.process_new_packets().err(),
+                    Some(Error::AlertReceived(crate::AlertDescription::BadRecordMac)),
+                );
+                let repeated = server.native().process_tls_records_borrowed(&mut inbound);
+                ::core::assert_eq!(repeated.discard, 0);
+                ::core::assert_eq!(repeated.state.err(), Some(Error::DecryptError));
+            } else {
+                ::core::assert!(!server.native().is_handshaking());
+                native_encrypted_request_reply(&mut client, server.native());
+            }
+            drop(server);
+            ::core::assert_eq!(*funded.used.lock().unwrap(), [0; 7]);
+            let (granted, returned) = *funded.activity.lock().unwrap();
+            ::core::assert_eq!(granted, returned);
         }
-        .unwrap();
-        client.read_tls(&mut &output[..alert_bytes]).unwrap();
-        ::core::assert_eq!(
-            client.process_new_packets().err(),
-            Some(Error::AlertReceived(crate::AlertDescription::BadRecordMac)),
-        );
-        let repeated = server.native().process_tls_records_borrowed(&mut finished);
-        ::core::assert_eq!(repeated.discard, 0);
-        ::core::assert_eq!(repeated.state.err(), Some(Error::DecryptError));
-        drop(server);
-        ::core::assert_eq!(*fractured.used.lock().unwrap(), [0; 7]);
 
         let native = backing(capacity);
         let foreign = backing(capacity);
