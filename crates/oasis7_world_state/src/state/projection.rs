@@ -2,10 +2,10 @@ mod governance;
 mod tick_alliances;
 mod tick_contracts;
 mod tick_factory_builds;
+mod tick_governance_votes;
 mod tick_material_replay;
 mod tick_modules;
 mod tick_organization_membership;
-mod tick_vote_projection;
 mod tick_war;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
@@ -24,6 +24,7 @@ pub use claims::{TickClaimFields, TickClaimTokenFields};
 pub use tick_alliances::TickAllianceRows;
 pub use tick_contracts::TickContractFields;
 pub use tick_factory_builds::TickFactoryBuildFields;
+pub use tick_governance_votes::TickVoteRow;
 pub type TickPendingRecipeJobs<'a> = BTreeMap<ActionId, &'a RecipeJobState>;
 pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
@@ -33,7 +34,6 @@ pub use tick_organization_membership::{
     TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
-pub use tick_vote_projection::TickVoteRow;
 pub use tick_war::TickWarFields;
 type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
 

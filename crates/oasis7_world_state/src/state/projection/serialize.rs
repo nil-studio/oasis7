@@ -822,7 +822,7 @@ where
     if let Some(votes) = tick_votes {
         output.serialize_field(
             "governance_votes",
-            &super::tick_vote_projection::TickVoteProjection(&state.governance_votes, votes),
+            &super::tick_governance_votes::TickVoteProjection(&state.governance_votes, votes),
         )?;
         output.serialize_field("governance_proposals", &state.governance_proposals)?;
     } else if let Some(overlay) = governance_meta_overlay {
