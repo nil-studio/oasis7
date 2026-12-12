@@ -560,6 +560,13 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
         'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image',
         'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '1',
     }
+    standard_trusted = {
+        'GITHUB_JOB': 'oasis7-test-build-trusted',
+        'GITHUB_REF': 'refs/heads/main',
+        'ImageOS': 'ubuntu24',
+        'ORDINARY_ARTIFACT_CHECKOUT': '/home/runner/work/oasis7/oasis7',
+        'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image',
+    }
 
     def test_exact_fast_runtime_bundle_keeps_live_harness_and_original_plan(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -652,6 +659,21 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
         ):
             self.assertFalse(select('ordinary', batch, required, self.standard_candidate | {key: value}))
         self.assertFalse(select('formal', batch, required, self.standard_candidate))
+        self.assertTrue(select('ordinary', batch, required, self.standard_trusted))
+        for key, value in (
+            ('GITHUB_REF', 'refs/pull/1/merge'),
+            ('ImageOS', 'ubuntu22'),
+            ('ORDINARY_ARTIFACT_CHECKOUT', '/tmp/other'),
+            ('ORDINARY_BUILD_IMAGE', ''),
+            ('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER', 'false'),
+        ):
+            self.assertFalse(select('ordinary', batch, required, self.standard_trusted | {key: value}))
+        with ExitStack() as resources:
+            trusted_env, trusted_policy = artifacts.ordinary_runtime_compiler_environment(
+                self.standard_trusted | {'CARGO_BUILD_JOBS': '4'}, resources)
+            self.assertEqual(trusted_policy, 'serial_trusted_cache_writer')
+            self.assertEqual(trusted_env['CARGO_BUILD_JOBS'], '1')
+            self.assertNotIn('RUSTC_WRAPPER', trusted_env)
 
     def test_exact_featureless_fast_runtime_libtest_on_standard_candidate_is_limited(self):
         select = artifacts.limit_ordinary_runtime_libtest_jobs
