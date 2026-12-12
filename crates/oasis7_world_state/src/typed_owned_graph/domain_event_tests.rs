@@ -294,6 +294,8 @@ fn wrapper_rejects_foreign_pool_and_releases_the_unmoved_body() {
     let body = ctx
         .construct_tick_domain_event_body(moved_parts("actor", &from, &to), 1 << 19)
         .unwrap();
+    assert!(body.uses_budget(&memory));
+    assert!(!body.uses_budget(&foreign));
     let result = foreign_ctx.wrap_tick_domain_event(
         TickEventMeta {
             id: 1,
