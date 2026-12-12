@@ -26,15 +26,10 @@ fn setup() -> (World, String, GameTaskControlV1) {
     (world, owner, control)
 }
 fn begin(world: &mut World) -> crate::RuntimeCommittedTickContext {
-    let root = world.state().retained_history_root.clone().unwrap();
     let bytes = oasis7_world_state::codec::snapshot_cbor(&world.snapshot()).unwrap();
     // Bind the explicit local parent token to these exact snapshot bytes and
     // their actual logical time, matching the formal successor fixture contract.
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot_at_tick(
-        root,
-        &bytes,
-        world.state().time,
-    );
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(EmptyNodes))
         .unwrap();

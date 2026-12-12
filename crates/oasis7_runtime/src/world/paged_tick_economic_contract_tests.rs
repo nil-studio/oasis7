@@ -12,6 +12,12 @@ use oasis7_agent_api::world_action::GeoPos;
 use oasis7_world_state::agent_state::AgentState;
 use std::{cell::Cell, collections::BTreeSet};
 
+#[path = "paged_tick_economic_contract_organization_tests.rs"]
+mod organization_tests;
+#[path = "paged_tick_economic_contract_stock_tests.rs"]
+mod stock_tests;
+use stock_tests::{charge_contract_module, install_contract_module_fixture};
+
 const ID: &str = "contract.fixture";
 const CREATOR: &str = "seller";
 const PEER: &str = "buyer";
@@ -121,12 +127,17 @@ fn same_tick_open_accept_and_detached_settlement_match_native_latest_rows() {
                         assert_eq!(row.status, hot.state.economic_contracts[ID].status);
                         assert_eq!(row.terms.description, "delivery");
                         assert_eq!(
-                            frame.contracts.patch(ID, ctx)?.unwrap().accepted_at,
+                            frame.contracts.current(ID, ctx)?.unwrap().terms.accepted_at,
                             (index == 2).then_some(now)
                         );
                         Ok(())
                     })
                     .unwrap();
+                assert_eq!(
+                    &*frame.prefix_state_root(MAX).unwrap(),
+                    &hot.current_state_root_hash().unwrap(),
+                    "canonical contract row after native front {index}"
+                );
             }
             let prior = frame
                 .contribute(|ctx| {
@@ -450,7 +461,12 @@ fn exact_open_capacity_and_final_cancellation_do_not_leave_contract_or_activity(
 #[test]
 fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_quota() {
     let mut source = world(ResourceKind::Data);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
     source.state.gameplay_policy.max_open_contracts_per_agent = 1;
+    source.state.resources.insert(ResourceKind::Data, 11);
+    source.state.reputation_scores.insert("retained-reputation".into(), 17);
     source.state.data_access_permissions.insert(CREATOR.into(), BTreeSet::from([PEER.into()]));
     let new_id = "contract.next";
     let mut next = open(ResourceKind::Data);
@@ -476,18 +492,21 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
             frame.agents.prepare_actor_stock(CREATOR, Some((ResourceKind::Data, 82)), None, ctx)
         }).unwrap();
         staged_data.apply(&mut frame.agents);
-        hot.state.agents.get_mut(CREATOR).unwrap().state.resources.set(ResourceKind::Data, 82).unwrap();
+        let hot_stock = &mut hot.state.agents.get_mut(CREATOR).unwrap().state.resources;
+        hot_stock.set(ResourceKind::Data, 82).unwrap();
+        hot_stock.set(ResourceKind::Electricity, 61).unwrap();
         let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
         let expected = hot.action_to_event(&front.original).unwrap();
         let event = frame.contribute_contract_settlement(&front, &[], MAX, |_, _| Ok(true)).unwrap().unwrap();
         assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
         hot.state.apply_domain_event(event.value(), now).unwrap();
+        assert!(hot.state.resources[&ResourceKind::Data] > 11);
         frame.contribute(|ctx| {
             let staged = frame.contracts.settled_stages(ID, ctx)?.collect::<Vec<_>>();
             assert!(matches!(staged.as_slice(), [OrganizationActivityStage::EconomicContract {
                 key: ID, row,
             }] if *row == &hot.state.economic_contracts[ID]));
-            let mut read = ContractSource { contracts: &frame.contracts, actors: &frame.agents, ctx };
+            let mut read = ContractSource { contracts: &frame.contracts, permissions: &frame.data_permissions, actors: &frame.agents, stage: None, ctx };
             assert_eq!(read.active_count(CREATOR)?, 0);
             for id in [CREATOR, PEER] {
                 assert_eq!(read.balance(id, ResourceKind::Data)?, Some(hot.state.agents[id].state.resources.get(ResourceKind::Data)));
@@ -500,6 +519,11 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
             assert_eq!(read.pair_last(CREATOR, PEER)?, Some(now));
             Ok(())
         }).unwrap();
+        assert_eq!(
+            &*frame.prefix_state_root(MAX).unwrap(),
+            &hot.current_state_root_hash().unwrap(),
+            "canonical settled contract, reward windows, treasury and payer stock"
+        );
         // A stock-only change cannot shadow a later native Actor touch.
         frame.contribute_movement(PEER, GeoPos::new(1, 2, 3)).unwrap();
         frame.contribute(|ctx| {
@@ -641,6 +665,11 @@ fn funded_atomic_settlement_publishes_the_real_bound_receipt_or_integrity_pause(
                 assert_eq!(frame.materials.raw_balance(&MaterialLedgerId::World, "legacy-copper", ctx)?, 4);
                 Ok(())
             }).unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap(),
+                "canonical contract settlement includes its organization receipt or integrity pause"
+            );
         });
     }
 }
@@ -701,4 +730,299 @@ fn one_short_of_the_funded_acceptance_never_crosses_the_settlement_gate() {
     let (ok, funded) = exercise(None::<usize>);
     assert!(ok && funded > 0);
     assert_eq!(exercise(Some(funded - 1)), (false, 0));
+}
+
+#[test]
+fn paid_selected_contract_result_and_treasury_follow_the_native_fifo() {
+    use crate::domains::monetary::StagedRuleFeeSettlement;
+    use crate::world::capability_authorization_command_stage::{
+        RawCommandWorker, rule_fee::RuleFeeSettlementOutcome,
+    };
+    use oasis7_domain_types::rule_settlement::RuleActionDisposition;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
+
+    let mut source = world(ResourceKind::Electricity);
+    source.chain_resource_manifest.world_id = "contract-world".into();
+    source.chain_resource_manifest.chain_id = "contract-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    source.state.resources.insert(ResourceKind::Electricity, 11);
+    let (manifest, output) = install_contract_module_fixture(&mut source);
+    let treasury = source.state.resources.clone();
+    let chosen_open = open(ResourceKind::Electricity);
+    let original = Action::ClaimAgent {
+        claimer_agent_id: CREATOR.into(),
+        target_agent_id: CREATOR.into(),
+    };
+    for action in [original, accept(), settle(), settle()] {
+        source.submit_action(action);
+    }
+    let mut hot = source.clone();
+    let cancelled = AtomicBool::new(false);
+    let mut worker = RawCommandWorker {
+        executable: WorkerExecutableV1::FixturePath(Path::new("no-contract-rule-module")),
+        limits: WorkerLimitsV1 {
+            address_space_bytes: MAX as u64,
+            max_request_bytes: MAX as u64,
+            max_output_bytes: MAX as u64,
+            wall_time_ms: 1000,
+        },
+        cancelled: &cancelled,
+        maximum_owned: MAX,
+    };
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            for index in 0..4 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let cause = Some(CausedBy::Action(front.original.id));
+                let settled = if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: chosen_open.clone(),
+                        },
+                        cause.clone(),
+                    )
+                    .unwrap();
+                    frame
+                        .settle_rule_override_for_test(&front, chosen_open.clone(), &treasury, MAX)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            super::super::rule_frame::TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native contract Rule admission"))
+                };
+                if index >= 2 {
+                    let trace = if index == 2 {
+                        "before-settlement"
+                    } else {
+                        "after-settlement"
+                    };
+                    hot.try_charge_module_runtime(
+                        "contract-instance",
+                        trace,
+                        &manifest,
+                        1,
+                        &output,
+                    )
+                    .unwrap();
+                    charge_contract_module(frame, &manifest, &output, &treasury, trace);
+                    let control = frame.control;
+                    let resources = frame
+                        .commands
+                        .stage
+                        .as_ref()
+                        .unwrap()
+                        .indexed_state_root_fields(control)
+                        .unwrap()
+                        .agent_resources;
+                    assert_eq!(
+                        resources[CREATOR].resources,
+                        hot.state.agents[CREATOR].state.resources
+                    );
+                    assert!(matches!(
+                        hot.journal.events.last().unwrap().body,
+                        WorldEventBody::ModuleRuntimeCharged(_)
+                    ));
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
+                }
+                if index == 2 {
+                    let cost = crate::ResourceDelta {
+                        entries: BTreeMap::from([(ResourceKind::Electricity, -10)]),
+                    };
+                    let fee = StagedRuleFeeSettlement {
+                        general: &cost,
+                        with_distance: &cost,
+                        disposition: RuleActionDisposition::Accepted,
+                    };
+                    hot.apply_rule_fee_settlement(&fee).unwrap();
+                    let RuleFeeSettlementOutcome::Ready(paid) = frame
+                        .commands
+                        .stage
+                        .as_mut()
+                        .unwrap()
+                        .prepare_indexed_rule_fee(frame.control, &fee, &treasury)
+                        .unwrap()
+                    else {
+                        panic!("paid Rule fee from retained treasury");
+                    };
+                    paid.install();
+                }
+                let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
+                let body = hot.action_to_event(envelope).unwrap();
+                if index == 3 {
+                    assert!(matches!(
+                        &body,
+                        WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                    ));
+                }
+                hot.preflight_domain_event(&body).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let expected_index = hot.journal.events.len();
+                let expected_id = hot.append_event(body, cause).unwrap();
+                let mut pending = Some(settled);
+                let mut actual = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert!(pending.is_none());
+                assert_eq!(actual.has_replacement(), index == 0);
+                assert_eq!(actual.result().index, expected_index);
+                assert_eq!(actual.result().id, expected_id);
+                assert_eq!(
+                    frame
+                        .commands
+                        .stage
+                        .as_ref()
+                        .unwrap()
+                        .indexed_lifecycle_fields_for_test()
+                        .2,
+                    hot.journal.events.as_slice()
+                );
+                let prefix = || super::super::rule_frame::TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                };
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(&front, &mut actual, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native Contract PostEvent")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(&front, actual, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native Contract PostAction")),
+                    0
+                );
+            }
+            let balance = hot.state.resources[&ResourceKind::Electricity];
+            assert!(balance > 1);
+            let cost = crate::ResourceDelta {
+                entries: BTreeMap::from([(ResourceKind::Electricity, -balance)]),
+            };
+            let fee = StagedRuleFeeSettlement {
+                general: &cost,
+                with_distance: &cost,
+                disposition: RuleActionDisposition::Accepted,
+            };
+            hot.apply_rule_fee_settlement(&fee).unwrap();
+            let RuleFeeSettlementOutcome::Ready(paid) = frame
+                .commands
+                .stage
+                .as_mut()
+                .unwrap()
+                .prepare_indexed_rule_fee(frame.control, &fee, &treasury)
+                .unwrap()
+            else {
+                panic!("subsequent fee requires the paid contract credit");
+            };
+            paid.install();
+            assert_eq!(hot.state.resources[&ResourceKind::Electricity], 0);
+            let fields = frame
+                .commands
+                .stage
+                .as_ref()
+                .unwrap()
+                .indexed_state_root_fields(frame.control)
+                .unwrap();
+            assert_eq!(fields.treasury.get(&ResourceKind::Electricity), Some(&0));
+            assert_eq!(
+                fields.agent_resources[CREATOR].resources,
+                hot.state.agents[CREATOR].state.resources
+            );
+            assert!(fields.agent_resources[CREATOR].resources.get(ResourceKind::Data) < 7);
+            assert_eq!(
+                hot.state.economic_contracts[ID].status,
+                EconomicContractStatus::Settled
+            );
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        },
+    );
+}
+
+#[test]
+fn data_settlement_uses_the_grant_or_revocation_published_at_the_previous_front() {
+    use super::super::rule_frame::TickRulePrefix;
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
+
+    for grant in [false, true] {
+        let mut source = world(ResourceKind::Data);
+        source.chain_resource_manifest.world_id = "economic-world".into();
+        source.chain_resource_manifest.chain_id = "economic-chain".into();
+        source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+        accept_in_hot(&mut source, ResourceKind::Data, false);
+        if grant {
+            source.submit_action(Action::GrantDataAccess {
+                owner_agent_id: CREATOR.into(), grantee_agent_id: PEER.into(),
+            });
+        } else {
+            source.state.data_access_permissions.insert(CREATOR.into(), BTreeSet::from([PEER.into()]));
+            source.submit_action(Action::RevokeDataAccess {
+                owner_agent_id: CREATOR.into(), grantee_agent_id: PEER.into(),
+            });
+        }
+        source.submit_action(settle());
+        let treasury = source.state.resources.clone();
+        let historic_events = source.journal.events.len();
+        let mut hot = source.clone();
+        with_frame(source, || false, |frame, _| {
+            hot.state.time = frame.clock.time();
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-contract-permission-rule")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            for index in 0..2 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = frame.run_and_settle_front_rule(
+                    &front, TickRulePrefix { treasury: &treasury, read_reducer_state: &no_reducer },
+                    &mut worker, &[], MAX,
+                ).unwrap_or_else(|_| panic!("native contract permission Rule"));
+                let body = hot.action_to_event(&front.original).unwrap();
+                assert!(matches!((index, grant, &body),
+                    (0, true, WorldEventBody::Domain(DomainEvent::DataAccessGranted { .. }))
+                    | (0, false, WorldEventBody::Domain(DomainEvent::DataAccessRevoked { .. }))
+                    | (1, true, WorldEventBody::Domain(DomainEvent::EconomicContractSettled { .. }))
+                    | (1, false, WorldEventBody::Domain(DomainEvent::ActionRejected { .. }))
+                ));
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot.append_event(body, Some(CausedBy::Action(front.original.id))).unwrap();
+                let published = frame.dispatch_settled_action(&front, &mut Some(settled), MAX).unwrap().unwrap();
+                assert_eq!(published.result().id, id);
+                assert_eq!(frame.commands.stage.as_ref().unwrap().indexed_lifecycle_fields_for_test().2, &hot.journal.events[historic_events..]);
+                assert_eq!(&*frame.prefix_state_root(8 << 20).unwrap(), &hot.current_state_root_hash().unwrap());
+            }
+        });
+    }
 }

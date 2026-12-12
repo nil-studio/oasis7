@@ -174,6 +174,8 @@ def collect_added_doc_lines(repo_root: Path, base: str, head: str) -> list[tuple
             "--no-color",
             merge_base,
             head,
+            "--",
+            ":(glob)**/*.md",
         ],
         capture_output=True,
         text=True,

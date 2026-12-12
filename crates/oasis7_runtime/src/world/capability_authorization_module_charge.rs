@@ -625,6 +625,17 @@ where
 // The module action uses its original single-kind fee policy. Only the
 // concrete private resource-patch transport is shared with runtime charging.
 impl<'world> TrustedCommandStage<'world> {
+    #[cfg(test)]
+    pub(in crate::world) fn indexed_lifecycle_fields_for_test(
+        &self,
+    ) -> (
+        &BTreeMap<String, crate::state::CommandAgentResourceUpdate>,
+        &BTreeMap<ResourceKind, i64>,
+        &[crate::WorldEvent],
+    ) {
+        (&self.agent_resource_updates, &self.resource_updates, &self.events)
+    }
+
     /// Resolve the current payer stock without constructing the fee update.
     /// This is the original install/upgrade pre-proposal affordability phase;
     /// the actual debit and treasury patch still occur at the lifecycle tail.
@@ -1012,6 +1023,12 @@ fn reject_module_action_fee<T, C: FnMut() -> bool>(
     };
     Err(crate::world::effect_event_stage::StageError::PaidWorld { error, _fee: fee }.into())
 }
+
+#[path = "capability_authorization_native_actor_stocks.rs"]
+mod native_actor_stocks;
+pub(in crate::world) use native_actor_stocks::{
+    ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks, PreparedWarStock,
+};
 
 #[cfg(test)]
 #[path = "capability_authorization_module_charge_tests.rs"]

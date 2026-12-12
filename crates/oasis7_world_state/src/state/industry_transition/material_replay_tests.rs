@@ -253,6 +253,7 @@ fn direct_receipt_replay_and_sparse_projection_keep_legacy_order() {
         normalized_world: Some(&base.materials),
         material_balances: &balances,
         route_reservations: &BTreeMap::new(),
+        route_availability: &BTreeMap::new(),
         completed_routes: &BTreeSet::from(["a-route".into()]),
         direct_receipts: &BTreeMap::from([(7, request.receipt().unwrap())]),
         pending_transits: &BTreeMap::new(),
@@ -362,6 +363,7 @@ fn started_replay_uses_latest_route_capacity_escrow_and_job_rows() {
             .route_updates()
             .map(|(key, value)| (key.into(), value))
             .collect(),
+        route_availability: &BTreeMap::new(),
         completed_routes: &BTreeSet::new(),
         direct_receipts: &BTreeMap::new(),
         pending_transits: &BTreeMap::from([(7, request.pending())]),
@@ -385,6 +387,7 @@ fn started_replay_uses_latest_route_capacity_escrow_and_job_rows() {
                     pos: cell.state.pos,
                     last_active: NOW,
                     resources: &resources,
+                    resource_edits: Default::default(),
                     body_view: &cell.state.body_view,
                     body_state: &cell.state.body_state,
                     mailbox: &cell.mailbox,

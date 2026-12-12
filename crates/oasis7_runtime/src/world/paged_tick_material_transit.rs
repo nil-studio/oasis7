@@ -1,11 +1,16 @@
 //! Latest logistics rows and the detached, paid material transfer contribution.
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
     materials::{MaterialRows, PreparedTransitMaterials},
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
+    capability_authorization_command_stage::{
+        MaterialTransferEventKind,
+        module_charge::{NativeActorStock, PreparedNativeActorStocks},
+    },
     effect_event_stage::StageError,
     logistics::{
         material_transit_loss_bps_for_state, material_transit_priority_for_state,
@@ -16,19 +21,22 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    ActionId, DomainEvent, MaterialLedgerId, MaterialTransitJobState, MaterialTransitPriority,
-    WorldError, WorldState,
+    ActionEnvelope, ActionId, CausedBy, DomainEvent, MaterialLedgerId, MaterialTransitJobState,
+    MaterialTransitPriority, RejectReason, WorldError, WorldState,
 };
+use oasis7_agent_api::world_resource::ResourceKind;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::{
-    control_page_cbor::{ControlPageContext, DomainEventParts, OwnedTickDomainEvent, TickTextList},
+    control_page_cbor::{
+        ControlPageContext, DomainEventParts, OwnedTickDomainEvent, TickEventMeta, TickTextList,
+    },
     events::LogisticsOwnerPayout,
     state::{
-        MaterialTransferReceiptV1, TickMaterialReplayFields,
+        CommandAgentResourceUpdate, MaterialTransferReceiptV1, TickMaterialReplayFields,
         industry_transition::material_replay::{
             DirectTransferPlan, DirectTransferReplay, MaterialReplayError, MaterialReplayRoute,
             MaterialReplaySource, TransitStartReplay, plan_direct_material_transfer,
@@ -40,6 +48,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick material transit capacity or source pool";
+
+#[path = "paged_tick_logistics_route_availability.rs"]
+mod availability;
 
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid(CAPACITY)
@@ -57,10 +68,12 @@ fn retain(fees: &mut Option<MemoryReservation>, mut new: MemoryReservation) {
 pub(super) struct TransitRows<'a> {
     base: &'a WorldState,
     route_reservations: BTreeMap<String, i64>,
+    route_availability: BTreeMap<String, bool>,
     completed_routes: BTreeSet<String>,
     direct_receipts: BTreeMap<ActionId, MaterialTransferReceiptV1>,
     pending: BTreeMap<ActionId, MaterialTransitJobState>,
     route_nodes: Option<MemoryReservation>,
+    availability_nodes: Option<MemoryReservation>,
     completed_nodes: Option<MemoryReservation>,
     receipt_nodes: Option<MemoryReservation>,
     pending_nodes: Option<MemoryReservation>,
@@ -73,10 +86,12 @@ impl<'a> TransitRows<'a> {
         Self {
             base,
             route_reservations: BTreeMap::new(),
+            route_availability: BTreeMap::new(),
             completed_routes: BTreeSet::new(),
             direct_receipts: BTreeMap::new(),
             pending: BTreeMap::new(),
             route_nodes: None,
+            availability_nodes: None,
             completed_nodes: None,
             receipt_nodes: None,
             pending_nodes: None,
@@ -91,6 +106,7 @@ impl<'a> TransitRows<'a> {
         if !self.pool.same_pool(ctx.memory_budget())
             || [
                 &self.route_nodes,
+                &self.availability_nodes,
                 &self.completed_nodes,
                 &self.receipt_nodes,
                 &self.pending_nodes,
@@ -120,6 +136,14 @@ impl<'a> TransitRows<'a> {
         Ok(committed.contains(id))
     }
 
+    pub(super) fn has_route_availability(&self) -> bool {
+        !self.route_availability.is_empty()
+    }
+
+    pub(super) fn projection_base_matches(&self, state: &WorldState) -> bool {
+        std::ptr::eq(self.base, state)
+    }
+
     pub(super) fn projection<'row, C: FnMut() -> bool>(
         &'row self,
         materials: &'row MaterialRows<'_>,
@@ -131,6 +155,7 @@ impl<'a> TransitRows<'a> {
             normalized_world,
             material_balances,
             route_reservations: &self.route_reservations,
+            route_availability: &self.route_availability,
             completed_routes: &self.completed_routes,
             direct_receipts: &self.direct_receipts,
             pending_transits: &self.pending,
@@ -153,11 +178,49 @@ impl RouteSource for TransitRows<'_> {
                 .get(key)
                 .copied()
                 .unwrap_or(row.reserved_capacity_units),
+            available: self
+                .route_availability
+                .get(key)
+                .copied()
+                .unwrap_or(row.available),
         })
+    }
+
+    fn charge_route_lookup<E>(
+        &self,
+        key: &str,
+        meter: &mut impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        use crate::world::logistics::route_source::charge_lookup;
+        charge_lookup(self.base.logistics_routes.len(), key, meter)?;
+        for count in [self.route_reservations.len(), self.route_availability.len()] {
+            if count != 0 {
+                charge_lookup(count, key, meter)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn charge_route_scan<E>(
+        &self,
+        meter: &mut impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        // Each merge cursor compares at most once per retained edge, even
+        // when a later overlay key stays at the head for multiple edges.
+        let cursors = u64::from(!self.route_reservations.is_empty())
+            + u64::from(self.has_route_availability());
+        if cursors != 0 {
+            for id in self.base.logistics_routes.keys() {
+                let bytes = (id.len() as u64).saturating_mul(2).saturating_add(8);
+                meter(1 + cursors, bytes.saturating_mul(cursors))?;
+            }
+        }
+        Ok(())
     }
 
     fn routes(&self) -> impl Iterator<Item = Route<'_>> {
         let mut overlay = self.route_reservations.iter().peekable();
+        let mut availability = self.route_availability.iter().peekable();
         self.base.logistics_routes.iter().map(move |(id, row)| {
             let mut reserved_capacity = row.reserved_capacity_units;
             if overlay.peek().is_some_and(|(key, _)| *key == id)
@@ -165,10 +228,14 @@ impl RouteSource for TransitRows<'_> {
             {
                 reserved_capacity = *value;
             }
+            let available = availability
+                .next_if(|(key, _)| *key == id)
+                .map_or(row.available, |(_, value)| *value);
             Route {
                 id,
                 row,
                 reserved_capacity,
+                available,
             }
         })
     }
@@ -186,7 +253,30 @@ struct TransferView<'r, 'w, 'c, 'ctx, C> {
     logistics: &'r TransitRows<'w>,
     materials: &'r MaterialRows<'w>,
     actors: &'r AgentRows<'w>,
+    stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
     ctx: &'c mut ControlPageContext<'ctx, C>,
+}
+
+fn staged_stock<'a, C: FnMut() -> bool>(
+    rows: &'a BTreeMap<String, CommandAgentResourceUpdate>,
+    id: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<&'a CommandAgentResourceUpdate>> {
+    pay_lookup(rows.len(), id, ctx)?;
+    Ok(rows.get(id))
+}
+
+impl<C: FnMut() -> bool> TransferView<'_, '_, '_, '_, C> {
+    fn latest_electricity(&mut self, id: &str) -> Result<i64> {
+        if let Some(rows) = self.stock
+            && let Some(row) = staged_stock(rows, id, self.ctx)?
+        {
+            self.ctx
+                .charge_work(4, 2 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
+            return Ok(row.resources.get(ResourceKind::Electricity));
+        }
+        self.actors.build_actor_electricity(id, self.ctx)
+    }
 }
 
 impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
@@ -202,7 +292,7 @@ impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
     }
 
     fn electricity(&mut self, id: &str) -> Result<i64> {
-        self.actors.build_actor_electricity(id, self.ctx)
+        self.latest_electricity(id)
     }
 
     fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64> {
@@ -292,8 +382,11 @@ impl<'r, C: FnMut() -> bool> MaterialReplaySource<'r> for TransferView<'r, '_, '
     fn route(&mut self, key: &str) -> Result<Option<MaterialReplayRoute>> {
         pay_lookup(self.logistics.route_count(), key, self.ctx)?;
         pay_lookup(self.logistics.route_reservations.len(), key, self.ctx)?;
+        if self.logistics.has_route_availability() {
+            pay_lookup(self.logistics.route_availability.len(), key, self.ctx)?;
+        }
         Ok(self.logistics.route(key).map(|route| MaterialReplayRoute {
-            available: route.row.available,
+            available: route.available,
             capacity: route.row.capacity_units,
             reserved: route.reserved_capacity,
         }))
@@ -303,7 +396,7 @@ impl<'r, C: FnMut() -> bool> MaterialReplaySource<'r> for TransferView<'r, '_, '
         if !self.actors.build_actor_exists(id, self.ctx)? {
             return Ok(None);
         }
-        Ok(Some(self.actors.build_actor_electricity(id, self.ctx)?))
+        Ok(Some(self.latest_electricity(id)?))
     }
 }
 
@@ -393,10 +486,25 @@ struct NewRow<T> {
 struct TransferWrites {
     materials: PreparedTransitMaterials,
     actor: Option<PreparedBuildActor>,
+    tariff_electricity: Option<i64>,
     routes: Option<PreparedRoutes>,
     completed: Option<NewRow<String>>,
     receipt: Option<NewRow<MaterialTransferReceiptV1>>,
     pending: Option<NewRow<MaterialTransitJobState>>,
+}
+
+/// One tariff amount derived from the real paid native replay predecessor.
+pub(in crate::world) struct NativeTransitTariff<'a> {
+    original: TransitStartReplay<'a>,
+    stock: NativeActorStock<'a>,
+}
+
+impl<'a> NativeTransitTariff<'a> {
+    pub(in crate::world) fn into_stage_input(
+        self,
+    ) -> (TransitStartReplay<'a>, NativeActorStock<'a>) {
+        (self.original, self.stock)
+    }
 }
 
 impl TransferWrites {
@@ -508,6 +616,7 @@ fn prepare_direct<C: FnMut() -> bool>(
                 .materials
                 .prepare_transit_materials([None, None], view.ctx)?,
             actor: None,
+            tariff_electricity: None,
             routes: None,
             completed: None,
             receipt: None,
@@ -586,6 +695,7 @@ fn prepare_direct<C: FnMut() -> bool>(
     Ok(TransferWrites {
         materials,
         actor: Some(actor),
+        tariff_electricity: None,
         routes: None,
         completed,
         receipt,
@@ -638,6 +748,7 @@ fn prepare_started<C: FnMut() -> bool>(
     Ok(TransferWrites {
         materials,
         actor,
+        tariff_electricity: plan.electricity,
         routes: Some(routes),
         completed: None,
         receipt: None,
@@ -758,6 +869,23 @@ pub(super) struct TransferBodies {
     pub(super) reroute: Option<OwnedTickDomainEvent>,
 }
 
+pub(super) struct PublishedMaterialTransfer<'front> {
+    pub(super) result: PublishedActionResult,
+    pub(super) reroute: Option<PublishedActionResult>,
+    pub(super) origin: RuleActionOrigin<'front>,
+}
+
+pub(super) struct MaterialTransferRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl<'a> MaterialTransferRejection<'a> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&'a RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -771,15 +899,227 @@ where
         maximum: usize,
         admit: impl FnOnce(&TransferBodies, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<TransferBodies>> {
-        let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
-            ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
                 return Err(invalid());
             }
-            let Some(request) =
-                TransferRequest::from_action(front.original.id, &front.original.action)
-            else {
+            Ok(())
+        })?;
+        let prepared = self.prepare_material_transfer(&front.original, None, maximum, admit)?;
+        let Some((bodies, writes)) = prepared else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
+        }
+        Ok(Some(bodies))
+    }
+
+    // dark: #8600
+    pub(super) fn publish_material_transfer<'front>(
+        &mut self,
+        front: &FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<PublishedMaterialTransfer<'front>>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let stock = self
+            .commands
+            .stage
+            .as_ref()
+            .map(|stage| stage.indexed_state_root_fields(self.control))
+            .transpose()?
+            .map(|fields| fields.agent_resources);
+        let Some((bodies, writes)) =
+            self.prepare_material_transfer(selected, stock, maximum, |_, _| Ok(true))?
+        else {
+            return Ok(None);
+        };
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
+        }
+        self.ensure_tick_journal_stage()?;
+        let action_id = front.original.id;
+        let TransferBodies { event, reroute } = bodies;
+        let Some(writes) = writes else {
+            let rejection = self.contribute(|ctx| {
+                ctx.charge_work(3, 0)?;
+                let DomainEvent::ActionRejected {
+                    action_id: original,
+                    reason,
+                } = event.value()
+                else {
+                    return Err(invalid());
+                };
+                if *original != action_id || reroute.is_some() {
+                    return Err(invalid());
+                }
+                Ok(MaterialTransferRejection { front, reason })
+            })?;
+            let outcome = self.prepare_material_transfer_rejected(front, &rejection, maximum)?;
+            drop(event);
+            let index = self
+                .commands
+                .stage
+                .as_ref()
+                .expect("admitted material transfer stage")
+                .private_event_count();
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some(PublishedMaterialTransfer {
+                result: PublishedActionResult { id, index },
+                reroute: None,
+                origin: settled.into_origin(),
+            }));
+        };
+
+        let result = self.append_material_transfer_event(
+            action_id,
+            event,
+            MaterialTransferEventKind::Result,
+            Some(writes),
+            maximum,
+        )?;
+        let reroute = reroute
+            .map(|event| {
+                self.append_material_transfer_event(
+                    action_id,
+                    event,
+                    MaterialTransferEventKind::Reroute,
+                    None,
+                    maximum,
+                )
+            })
+            .transpose()?;
+        Ok(Some(PublishedMaterialTransfer {
+            result,
+            reroute,
+            origin: settled.into_origin(),
+        }))
+    }
+
+    fn append_material_transfer_event(
+        &mut self,
+        action_id: ActionId,
+        event: OwnedTickDomainEvent,
+        kind: MaterialTransferEventKind,
+        writes: Option<TransferWrites>,
+        maximum: usize,
+    ) -> Result<PublishedActionResult> {
+        let stocks = writes
+            .as_ref()
+            .and_then(|writes| writes.tariff_electricity)
+            .map(|electricity| self.prepare_material_tariff(event.value(), electricity, maximum))
+            .transpose()?;
+        let control = self.control;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted material transfer stage");
+        let index = stage.private_event_count();
+        let cause = CausedBy::Action(action_id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.wrap_tick_domain_event(meta, event, maximum)
+                    .map_err(PagedActionError::from)
+            })
+        })?;
+        let materials = &mut self.materials;
+        let agents = &mut self.agents;
+        let transit = &mut self.transit;
+        let id = stage.append_indexed_material_transfer_using(
+            control,
+            action_id,
+            event,
+            kind,
+            stocks,
+            |body| {
+                if let Some(writes) = writes {
+                    writes.apply(materials, agents, transit);
+                }
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
+        Ok(PublishedActionResult { id, index })
+    }
+
+    fn prepare_material_tariff(
+        &self,
+        event: &DomainEvent,
+        electricity: i64,
+        maximum: usize,
+    ) -> Result<PreparedNativeActorStocks> {
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted material transfer Stage");
+        let rows = stage
+            .indexed_state_root_fields(self.control)?
+            .agent_resources;
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(4, size_of::<TransitStartReplay<'_>>() as u64)?;
+                    let original = TransitStartReplay::from_event(event).ok_or_else(invalid)?;
+                    let id = original.actor;
+                    let (stock, data, before) = if let Some(current) = staged_stock(rows, id, ctx)?
+                    {
+                        ctx.charge_work(4, 2 * size_of::<(ResourceKind, i64)>() as u64)?;
+                        (
+                            &current.resources,
+                            None,
+                            current.resources.get(ResourceKind::Electricity),
+                        )
+                    } else {
+                        let stock = self.agents.resources(id, ctx)?.ok_or_else(invalid)?;
+                        let data = self
+                            .agents
+                            .actor_stock_override(id, ResourceKind::Data, ctx)?;
+                        (stock, data, self.agents.build_actor_electricity(id, ctx)?)
+                    };
+                    if before.checked_sub(original.tariff) != Some(electricity) {
+                        return Err(invalid());
+                    }
+                    stage.prepare_native_transit_stock(
+                        tx.guard(),
+                        NativeTransitTariff {
+                            original,
+                            stock: NativeActorStock {
+                                id,
+                                stock,
+                                kind: ResourceKind::Electricity,
+                                amount: electricity,
+                                other_edit: data.map(|data| (ResourceKind::Data, data)),
+                                last_active: self.clock.time(),
+                            },
+                        },
+                        maximum,
+                        ctx,
+                    )
+                })
+            })
+        })
+    }
+
+    fn prepare_material_transfer(
+        &self,
+        envelope: &ActionEnvelope,
+        stock: Option<&BTreeMap<String, CommandAgentResourceUpdate>>,
+        maximum: usize,
+        admit: impl FnOnce(&TransferBodies, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(TransferBodies, Option<TransferWrites>)>> {
+        let now = self.clock.time();
+        self.contribute(|ctx| {
+            ctx.charge_work(1, size_of::<ActionEnvelope>() as u64)?;
+            let Some(request) = TransferRequest::from_action(envelope.id, &envelope.action) else {
                 return Ok(None);
             };
             self.transit.qualify(ctx)?;
@@ -787,6 +1127,7 @@ where
                 logistics: &self.transit,
                 materials: &self.materials,
                 actors: &self.agents,
+                stock,
                 ctx,
             };
             let admission =
@@ -803,14 +1144,7 @@ where
             };
             let bodies = TransferBodies { event, reroute };
             Ok(admit(&bodies, ctx)?.then_some((bodies, writes)))
-        })?;
-        let Some((bodies, writes)) = prepared else {
-            return Ok(None);
-        };
-        if let Some(writes) = writes {
-            writes.apply(&mut self.materials, &mut self.agents, &mut self.transit);
-        }
-        Ok(Some(bodies))
+        })
     }
 }
 

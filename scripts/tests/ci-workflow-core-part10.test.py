@@ -173,6 +173,7 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
         expression = 'success() && (' + expression + ')'
     values = {
         'needs.fast-preflight.result': 'success',
+        'needs.select.outputs.ordinary_runtime_fast_bundle_v1': '',
         **values,
         'always()': True,
         'success()': not cancelled and all(result == 'success' for result in ancestor_results),
