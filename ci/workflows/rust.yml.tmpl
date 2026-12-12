@@ -2563,6 +2563,7 @@ jobs:
       - name: Identify inline ordinary workspace cache
         id: ordinary-cache-identity
         if: fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' && needs.select.outputs.ordinary_runtime_fast_bundle_v1 != 'true'
+        shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
         run: python3 scripts/ci-workspace-cache.py identity --scope ordinary
@@ -2576,6 +2577,7 @@ jobs:
           restore-keys: ${{ steps.ordinary-cache-identity.outputs.prefix }}
       - name: Validate and restore inline ordinary workspace units
         if: fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' && needs.select.outputs.ordinary_runtime_fast_bundle_v1 != 'true'
+        shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
           REQUESTED_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
