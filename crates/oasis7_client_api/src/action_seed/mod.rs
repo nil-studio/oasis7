@@ -151,6 +151,19 @@ macro_rules! decode_struct {
         #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::action_seed::tests::roundtrip);}
     };
 }
+macro_rules! decode_generic_struct {
+    ($($ty:ident)::+, $param:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{
+        impl<$param: ActionSeedDecode> ActionSeedDecode for $($ty)::+<$param> {
+            fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{
+                let [$($field,)*]=d.fields(s,[$($wire,)*],None,depth)?;
+                Ok(Self{$($field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,)*})
+            }
+        }
+        impl<$param: Fixture> sealed::Sealed for $($ty)::+<$param> {
+            fn fixture()->Self {Self{$($field:<$ft as Fixture>::fixture(),)*}}
+        }
+    };
+}
 macro_rules! enum_value {
     ($d:ident,$s:expr,$depth:expr,$variant:ident,$ignore:expr,($ft:ty))=>{
         { let _ = $ignore; Ok(Self::$variant(<$ft as ActionSeedDecode>::read_in_frame($d,$s.ok_or_else(invalid)?,$depth)?)) }
@@ -392,6 +405,7 @@ pub fn for_each_action_seed_fixture(f: impl FnMut(oasis7_agent_api::world_action
 }
 
 mod generated;
+mod legacy_correlation_seed;
 
 #[cfg(test)]
 mod tests;

@@ -55,6 +55,10 @@ impl LocalFlockSequencer {
             directory,
         })
     }
+    pub(super) fn binding_record_bytes(&self) -> u64 {
+        self.binding.record_bytes()
+    }
+
     pub(super) fn wal_permit(&self) -> WalWritePermit<'_> {
         WalWritePermit {
             file: &self.lock,
@@ -221,6 +225,10 @@ impl EpochFencedSequencer {
             lease,
         })
     }
+    pub(super) fn binding_record_bytes(&self) -> u64 {
+        self.binding.record_bytes()
+    }
+
     pub fn lease(&self) -> EpochLease {
         self.lease
     }

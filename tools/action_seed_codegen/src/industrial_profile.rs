@@ -591,7 +591,7 @@ fn factory_constructor_profile(root: &Path, graph: &bindings::Graph) -> Result<S
     if compact(&match_expr.expr) != "factory_kind" {
         return Err("builtin_factory_spec match source changed".into());
     }
-    let mut assembler = None;
+    let mut profiles = BTreeMap::new();
     let mut seen_kinds = BTreeSet::new();
     let mut default_arm = false;
     for arm in &match_expr.arms {
@@ -682,9 +682,31 @@ fn factory_constructor_profile(root: &Path, graph: &bindings::Graph) -> Result<S
                 return Err(format!("FactoryModuleSpec scalar field changed: {scalar}"));
             }
         }
-        if label == "factory.assembler.mk1" {
-            assembler = Some((initial_id, display, tags, stacks));
-        }
+        let static_text_bytes = std::iter::once(&initial_id)
+            .chain(std::iter::once(&display))
+            .chain(&tags)
+            .chain(&stacks)
+            .try_fold(0usize, |total, text| total.checked_add(text.len()))
+            .ok_or("factory profile text length overflow")?;
+        let visits = 4usize
+            .checked_add(tags.len())
+            .and_then(|n| n.checked_add(stacks.len()))
+            .and_then(|n| n.checked_add(tags.len().min(1)))
+            .ok_or("factory profile work overflow")?;
+        let dynamic_string_count = 3usize
+            .checked_add(tags.len())
+            .and_then(|n| n.checked_add(stacks.len()))
+            .ok_or("factory profile string count overflow")?;
+        profiles.insert(
+            label,
+            (
+                static_text_bytes,
+                tags.len(),
+                stacks.len(),
+                visits,
+                dynamic_string_count,
+            ),
+        );
     }
     if !default_arm
         || seen_kinds
@@ -706,22 +728,15 @@ fn factory_constructor_profile(root: &Path, graph: &bindings::Graph) -> Result<S
     if compact(result) != "Some(spec)" {
         return Err("builtin factory spec result changed".into());
     }
-    let (initial_id, display, tags, stacks) = assembler.ok_or("assembler spec profile missing")?;
-    let static_text_bytes = initial_id
-        .len()
-        .checked_add(display.len())
-        .and_then(|n| n.checked_add(tags.iter().map(String::len).sum::<usize>()))
-        .and_then(|n| n.checked_add(stacks.iter().map(String::len).sum::<usize>()))
-        .ok_or("factory profile text length overflow")?;
-    let visits = 4usize
-        .checked_add(tags.len())
-        .and_then(|n| n.checked_add(stacks.len()))
-        .and_then(|n| n.checked_add(tags.len().min(1)))
-        .ok_or("factory profile work overflow")?;
-    let dynamic_string_count = 3usize
-        .checked_add(tags.len())
-        .and_then(|n| n.checked_add(stacks.len()))
-        .ok_or("factory profile string count overflow")?;
+    let mut profile_arms = String::new();
+    for (kind, (text, tags, stacks, visits, strings)) in profiles {
+        use std::fmt::Write as _;
+        writeln!(
+            profile_arms,
+            "{kind:?} => ({text}usize, {tags}usize, {stacks}usize, {visits}u64, {strings}u64),"
+        )
+        .expect("writing factory profile to a string");
+    }
     let mut fingerprint = blake3::Hasher::new();
     fingerprint.update(b"oasis7-industrial-factory-profile-v1\0");
     fingerprint.update(source.as_bytes());
@@ -733,22 +748,21 @@ fn factory_constructor_profile(root: &Path, graph: &bindings::Graph) -> Result<S
          // BUILTIN_FACTORY_SPEC_PROFILE_FINGERPRINT: {source_fingerprint}\n\
          pub struct BuiltinFactorySpecAllocationProfile {{ pub peak_bytes: usize, pub work_visits: u64, pub work_bytes: u64 }}\n\
          pub fn builtin_factory_spec_allocation_profile(factory_kind: &str, factory_id: &str) -> Option<BuiltinFactorySpecAllocationProfile> {{\n\
-         if factory_kind != \"factory.assembler.mk1\" {{ return None; }}\n\
-         let static_text = {static_text_bytes}usize;\n\
-         let static_vec_bytes = {tag_count}usize.checked_mul(std::mem::size_of::<String>())\n\
-             .and_then(|n| n.checked_add({stack_count}usize.checked_mul(std::mem::size_of::<oasis7_wasm_abi::MaterialStack>())?))?;\n\
+         let (static_text, tag_count, stack_count, visits, dynamic_string_count) = match factory_kind {{\n\
+         {profile_arms}_ => return None,\n\
+         }};\n\
+         let static_vec_bytes = tag_count.checked_mul(std::mem::size_of::<String>())\n\
+             .and_then(|n| n.checked_add(stack_count.checked_mul(std::mem::size_of::<oasis7_wasm_abi::MaterialStack>())?))?;\n\
          let peak_bytes = std::mem::size_of::<oasis7_wasm_abi::FactoryModuleSpec>()\n\
              .checked_add(static_text)?\n\
              .checked_add(static_vec_bytes)?\n\
              .checked_add(factory_id.len())?;\n\
          let work_bytes = static_text.checked_add(factory_id.len().checked_mul(2)?)?;\n\
-         let work_visits = {visits}u64.checked_add({dynamic_string_count}u64)?;\n\
+         let work_visits = visits.checked_add(dynamic_string_count)?;\n\
          let work_bytes = u64::try_from(work_bytes).ok()?;\n\
          Some(BuiltinFactorySpecAllocationProfile {{ peak_bytes, work_visits, work_bytes }})\n\
          }}\n\
          {comparison}",
-        tag_count = tags.len(),
-        stack_count = stacks.len(),
     ))
 }
 
@@ -812,6 +826,9 @@ mod tests {
         assert!(view.contains("quote_digest: &'static str"));
         assert!(view.contains("world_binding: Option<&'a str>"));
         assert!(factory.contains("factory_id.len().checked_mul(2)"));
+        for kind in ["factory.assembler.mk1", "factory.smelter.mk1"] {
+            assert!(factory.contains(&format!("{kind:?} => ")));
+        }
         assert!(factory.contains("size_of::<oasis7_wasm_abi::FactoryModuleSpec>()"));
     }
 
@@ -837,6 +854,10 @@ mod tests {
         std::fs::copy(root.join(abi), temp.join(abi)).unwrap();
         for (original, changed) in [
             ("factory_id.to_string()", "factory_id.to_owned()"),
+            (
+                "display_name: \"Smelter MK1\".to_string(),",
+                "display_name: factory_id.to_string(),",
+            ),
             (
                 "factory_id: \"factory.assembler.mk1\".to_string(),",
                 "factory_id: \"factory.assembler.mk1\".to_string(), ..factory_id.to_string(),",

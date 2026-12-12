@@ -225,17 +225,11 @@ pub(in crate::world) fn prepare_action_rule_input<
                 ctx.qualify_owned_control_allocations()?;
                 let state = if request.manifest.kind == ModuleKind::Reducer {
                     let key = request.instance_id;
-                    let height = usize::BITS - stage.module_states.len().max(1).leading_zeros();
-                    let probes = (u64::from(height) + 2) * 12;
-                    let bytes = probes
-                        .checked_mul(key.len() as u64)
-                        .ok_or(PagedActionError::Invalid("ordinary Rule state lookup work"))?;
-                    ctx.charge_work(probes, bytes)?;
-                    let state = match stage.module_states.get(key) {
-                        Some(state) => Some(state.as_slice()),
+                    let value = match read_staged_reducer_state(stage, key, ctx)? {
+                        Some(state) => Some(state),
                         None => read_instance_state(key, ctx)?,
                     };
-                    Some(state.unwrap_or(&[]))
+                    Some(value.unwrap_or(&[]))
                 } else {
                     None
                 };
@@ -252,6 +246,23 @@ pub(in crate::world) fn prepare_action_rule_input<
     })?;
 
     Ok((ModuleTraceOwner::Paid(trace), input))
+}
+
+/// Meter the private Stage lookup before borrowing its current reducer bytes.
+pub(super) fn read_staged_reducer_state<'stage, C: FnMut() -> bool>(
+    stage: &'stage TrustedCommandStage<'_>,
+    key: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<&'stage [u8]>, PagedActionError> {
+    let height = usize::BITS - stage.module_states.len().max(1).leading_zeros();
+    let probes = (u64::from(height) + 2) * 12;
+    let bytes = probes
+        .checked_mul(key.len() as u64)
+        .ok_or(PagedActionError::Invalid(
+            "ordinary module state lookup work",
+        ))?;
+    ctx.charge_work(probes, bytes)?;
+    Ok(stage.module_states.get(key).map(Vec::as_slice))
 }
 
 pub(super) fn stage_lookup_error<R, W, C>(

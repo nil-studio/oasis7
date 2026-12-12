@@ -483,9 +483,20 @@ class DocCargoTestCommandsTests(unittest.TestCase):
                 "- New valid: `cargo test -p demo live_case -- --nocapture`\n",
                 encoding="utf-8",
             )
+            (root / "README.md").write_text(
+                "Top-level command: `cargo test -p demo live_case`\n",
+                encoding="utf-8",
+            )
+            (root / "vendor").mkdir()
+            (root / "vendor/opaque.S").write_bytes(b"// opaque vendor source: \xfc\n")
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             subprocess.run(["git", "commit", "-q", "-m", "add-valid"], cwd=root, check=True)
             good_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            self.assertEqual(
+                [(path, lineno) for path, lineno, _ in
+                 doc_cargo.collect_added_doc_lines(root, base_sha, good_sha)],
+                [("README.md", 1), ("doc/guide.md", 3)],
+            )
             rc_good = doc_cargo.main(
                 ["--repo-root", str(root), "--base", base_sha, "--head", good_sha, "--diff-added-only", "--strict"]
             )

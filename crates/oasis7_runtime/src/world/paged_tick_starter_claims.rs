@@ -1,10 +1,11 @@
 //! Paid starter claims with latest, same-pool account and supply writes.
 use super::super::{Admitted, Update};
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
     materials::PreparedBuildMaterials,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     effect_event_stage::StageError,
@@ -16,8 +17,9 @@ use crate::world::{
     },
 };
 use crate::{
-    Action, MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId, WorldError,
-    WorldState, WorldTime, gameplay_state::StarterOcClaimState,
+    Action, ActionEnvelope, CausedBy, DomainEvent, MainTokenAccountBalance, MainTokenSupplyState,
+    MaterialLedgerId, RejectReason, WorldError, WorldState, WorldTime,
+    gameplay_state::StarterOcClaimState,
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -26,11 +28,19 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::{
     control_page_cbor::{
-        ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
+        ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts,
+        TickEventMeta, TickTextList,
     },
     world::starter_oc_claim_publication::prepare_starter_oc_tokens,
 };
 use std::{collections::BTreeMap, mem::size_of};
+
+#[path = "paged_tick_claim_token_treasury.rs"]
+mod terminal_treasury;
+#[path = "paged_tick_claim_token_root.rs"]
+mod root;
+use terminal_treasury::OtherTreasuries;
+pub(super) use terminal_treasury::PreparedTerminalTokens;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick starter claim capacity or source pool";
@@ -58,6 +68,7 @@ pub(super) struct StarterRows<'a> {
     supply: Option<MainTokenSupplyState>,
     ecosystem_treasury: Option<u64>,
     liveops_treasury: Option<u64>,
+    other_treasury: OtherTreasuries,
     memory: MemoryBudget,
 }
 
@@ -72,6 +83,7 @@ impl<'a> StarterRows<'a> {
             supply: None,
             ecosystem_treasury: None,
             liveops_treasury: None,
+            other_treasury: OtherTreasuries::default(),
             memory: memory.clone(),
         }
     }
@@ -193,9 +205,7 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<u64> {
-        self.qualify(ctx)?;
-        ctx.charge_work(1, key.len() as u64)?;
-        if let Some(value) = self.accepted_treasury(key) {
+        if let Some(value) = self.accepted_terminal_treasury(key, ctx)? {
             return Ok(value);
         }
         pay_lookup(self.base.main_token_treasury_balances.len(), key, ctx)?;
@@ -217,6 +227,50 @@ impl<'a> StarterRows<'a> {
         }
         pay_lookup(self.base.starter_oc_claims.len(), key, ctx)?;
         Ok(self.base.starter_oc_claims.contains_key(key))
+    }
+
+    /// Lend the native signed collection decision the count of matching
+    /// latest claims and whether its sole match belongs to this collector.
+    // dark: #8600 wires this latest binding into native signed collection.
+    pub(super) fn collect_data_binding<C: FnMut() -> bool>(
+        &self,
+        player: &str,
+        public_key: &str,
+        collector: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(usize, bool)> {
+        self.qualify(ctx)?;
+        let mut matches = 0_usize;
+        let mut last = None;
+        let mut record = |row: &StarterOcClaimState, ctx: &mut ControlPageContext<'_, C>| -> Result<bool> {
+            ctx.charge_work(2, player.len().min(row.player_id.len()) as u64)?;
+            if row.player_id != player {
+                return Ok(false);
+            }
+            let expected = row.public_key.as_deref().unwrap_or_default();
+            ctx.charge_work(1, public_key.len().min(expected.len()) as u64)?;
+            let matched = row.public_key.as_deref() == Some(public_key);
+            matches = matches.checked_add(usize::from(matched)).ok_or_else(invalid)?;
+            Ok(matched)
+        };
+        for (key, row) in &self.base.starter_oc_claims {
+            if self.write_at(key, ctx)?.is_none() && record(row, ctx)? {
+                last = Some(row.agent_id.as_str());
+            }
+        }
+        for row in self.rows.values() {
+            Self::check_row(row, ctx)?;
+            if record(&row.value, ctx)? {
+                last = Some(row.value.agent_id.as_str());
+            }
+        }
+        let belongs = if let (1, Some(sole)) = (matches, last) {
+            ctx.charge_work(1, collector.len().min(sole.len()) as u64)?;
+            sole == collector
+        } else {
+            false
+        };
+        Ok((matches, belongs))
     }
 
     fn claimed_value<C: FnMut() -> bool>(
@@ -393,6 +447,13 @@ pub(super) struct PreparedTokens {
 }
 
 impl PreparedTokens {
+    /// Loan the funded detached upkeep result to its actual terminal followup.
+    pub(super) fn projected(
+        &self,
+    ) -> (&MainTokenAccountBalance, &MainTokenSupplyState, Option<u64>) {
+        (&self.account.value, &self.supply, self.ecosystem)
+    }
+
     pub(super) fn apply(self, rows: &mut StarterRows<'_>) {
         let Self {
             mut account,
@@ -495,6 +556,17 @@ struct StarterWrites {
     materials: PreparedBuildMaterials,
 }
 
+pub(super) struct StarterClaimRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl<'a> StarterClaimRejection<'a> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&'a RejectReason> {
+        std::ptr::eq(front, self.front).then_some(self.reason)
+    }
+}
+
 fn reject<C: FnMut() -> bool>(
     action_id: u64,
     denial: Denial<'_>,
@@ -536,17 +608,37 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
-            self.starter_claims.qualify(ctx)?;
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
                 return Err(invalid());
             }
+            Ok(())
+        })?;
+        let Some((event, changes)) = self.prepare_starter_claim(&front.original, maximum, admit)?
+        else {
+            return Ok(None);
+        };
+        if let Some(changes) = changes {
+            self.install_starter_claim(changes);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_starter_claim(
+        &self,
+        envelope: &ActionEnvelope,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<StarterWrites>)>> {
+        let now = self.clock.time();
+        self.contribute(|ctx| {
+            self.starter_claims.qualify(ctx)?;
             let Action::ClaimStarterOc {
                 agent_id,
                 player_id,
                 public_key,
-            } = &front.original.action
+            } = &envelope.action
             else {
                 return Ok(None);
             };
@@ -587,19 +679,95 @@ where
                         };
                         (event, Some(changes))
                     }
-                    Err(denial) => (reject(front.original.id, denial, maximum, read.ctx)?, None),
+                    Err(denial) => (reject(envelope.id, denial, maximum, read.ctx)?, None),
                 };
             Ok(admit(&event, read.ctx)?.then_some((event, changes)))
-        })?;
-        let Some((event, changes)) = prepared else {
+        })
+    }
+
+    fn install_starter_claim(&mut self, changes: StarterWrites) {
+        changes.starter.apply(&mut self.starter_claims);
+        changes.actor.apply(&mut self.agents);
+        changes.materials.apply(&mut self.materials);
+    }
+
+    // dark: #8600
+    pub(super) fn publish_starter_claim<'front>(
+        &mut self,
+        front: &'front FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((body, changes)) =
+            self.prepare_starter_claim(selected, maximum, |_, _| Ok(true))?
+        else {
             return Ok(None);
         };
-        if let Some(changes) = changes {
-            changes.starter.apply(&mut self.starter_claims);
-            changes.actor.apply(&mut self.agents);
-            changes.materials.apply(&mut self.materials);
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
         }
-        Ok(Some(event))
+        self.ensure_tick_journal_stage()?;
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted starter Claim Stage");
+        let index = self.contribute(|ctx| {
+            ctx.charge_work(1, size_of::<usize>() as u64)?;
+            Ok(stage.private_event_count())
+        })?;
+        let Some(changes) = changes else {
+            let rejection = self.contribute(|ctx| {
+                ctx.charge_work(2, size_of::<u64>() as u64)?;
+                match body.value() {
+                    DomainEvent::ActionRejected { action_id, reason }
+                        if *action_id == front.original.id =>
+                    {
+                        Ok(StarterClaimRejection { front, reason })
+                    }
+                    _ => Err(invalid()),
+                }
+            })?;
+            let outcome = self.prepare_starter_claim_rejected(front, &rejection, maximum)?;
+            drop(body);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some((
+                PublishedActionResult { id, index },
+                settled.into_origin(),
+            )));
+        };
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let event = self.contribute(|ctx| {
+            ctx.wrap_tick_domain_event(meta, body, maximum)
+                .map_err(PagedActionError::from)
+        })?;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted starter Claim Stage");
+        let agents = &mut self.agents;
+        let control = self.control;
+        let id = stage.append_indexed_starter_claim_using(
+            control,
+            front.original.id,
+            event,
+            |body| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
+        self.install_starter_claim(changes);
+        Ok(Some((
+            PublishedActionResult { id, index },
+            settled.into_origin(),
+        )))
     }
 }
 

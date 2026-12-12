@@ -4,7 +4,7 @@
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryLimitExceeded};
 use std::{
     alloc::{Layout, alloc, dealloc},
-    mem::{self, size_of},
+    mem::size_of,
     ptr::{self, NonNull},
     slice,
 };
@@ -122,30 +122,37 @@ impl<T> Buffer<T> {
     pub fn try_move_backing_to<E>(
         &mut self,
         destination: Account,
-        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+        work: impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<(), (Error<E>, Account)> {
+        self.prepare_backing_transfer(destination, work)?.commit();
+        Ok(())
+    }
+
+    /// Stage a backing transfer alongside other live owners. A failed peer
+    /// preparation can drop this value and leave the buffer and payer intact.
+    pub fn prepare_backing_transfer<E>(
+        &mut self,
+        destination: Account,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<BufferBackingTransfer<'_>, (Error<E>, Account)> {
         if let Err(error) = work(1, (2 * size_of::<Self>()) as u64) {
             return Err((Error::Work(error), destination));
         }
         if !self.account.same_parent(&destination) {
             return Err((Error::ForeignPool, destination));
         }
-        // All failure and user callbacks precede changing either source.
-        let next = match &self.backing {
-            Some(backing) => match destination.acquire(backing.layout, &mut work) {
-                Ok(fee) => Some(fee),
+        let fee = match &mut self.backing {
+            Some(backing) => match backing._fee.prepare_transfer(&destination, work) {
+                Ok(next) => Some(next),
                 Err(error) => return Err((error, destination)),
             },
             None => None,
         };
-        if let Some(next) = next {
-            let backing = self.backing.as_mut().expect("validated live backing");
-            let old = mem::replace(&mut backing._fee, next);
-            // The same allocation now has a live exact destination lease.
-            drop(old);
-        }
-        self.account = destination;
-        Ok(())
+        Ok(BufferBackingTransfer {
+            account: &mut self.account,
+            destination,
+            fee,
+        })
     }
     pub fn try_reserve_exact<E>(
         &mut self,
@@ -255,4 +262,20 @@ mod shared;
 pub use shared::Shared;
 
 mod account;
-pub use account::{Account, AllocationLease};
+/// A prepared zero-copy backing transfer. The buffer remains exclusively
+/// borrowed until the preparation is committed or dropped.
+pub struct BufferBackingTransfer<'a> {
+    account: &'a mut Account,
+    destination: Account,
+    fee: Option<AllocationLeaseTransfer<'a>>,
+}
+impl BufferBackingTransfer<'_> {
+    /// Installs backing credit and the account used for future growth.
+    pub fn commit(self) {
+        if let Some(fee) = self.fee {
+            fee.commit();
+        }
+        *self.account = self.destination;
+    }
+}
+pub use account::{Account, AllocationLease, AllocationLeaseTransfer};

@@ -53,7 +53,7 @@ impl<'a, 'e, 'v, T: Serialize + ?Sized, A: CanonicalCborAllocator, C: FnMut() ->
     type SerializeTupleStruct = Self::SerializeSeq;
     type SerializeTupleVariant = Self::SerializeSeq;
     type SerializeMap = super::keys::Map<'a, 'e, 'v, T, A, C>;
-    type SerializeStruct = Self::SerializeMap;
+    type SerializeStruct = super::static_keys::Struct<'a, 'e, 'v, T, A, C>;
     type SerializeStructVariant = Self::SerializeMap;
     fn serialize_bool(self, v: bool) -> Result<(), Error> {
         self.engine.primitive(&v, self.out)
@@ -166,7 +166,7 @@ impl<'a, 'e, 'v, T: Serialize + ?Sized, A: CanonicalCborAllocator, C: FnMut() ->
         super::keys::Map::new(self.engine, self.out, self.root, super::keys::Kind::Map)
     }
     fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self::SerializeStruct, Error> {
-        super::keys::Map::new(self.engine, self.out, self.root, super::keys::Kind::Struct)
+        super::static_keys::Struct::new(self.engine, self.out, self.root)
     }
     fn serialize_struct_variant(
         self,

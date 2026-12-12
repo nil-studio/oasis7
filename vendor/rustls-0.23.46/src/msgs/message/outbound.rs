@@ -83,20 +83,53 @@ impl<'a> OutboundChunks<'a> {
 
     /// Append all bytes to a vector
     pub fn copy_to_vec(&self, vec: &mut Vec<u8>) {
+        self.for_each_chunk(|chunk| vec.extend_from_slice(chunk));
+    }
+
+    // The public Multiple variant can be constructed with unchecked cursors.
+    // Verify the full extent before a caller-provided destination is written.
+    pub(crate) fn checked_len(&self) -> Option<usize> {
         match *self {
-            Self::Single(chunk) => vec.extend_from_slice(chunk),
+            Self::Single(chunk) => Some(chunk.len()),
             Self::Multiple { chunks, start, end } => {
-                let mut size = 0;
-                for chunk in chunks.iter() {
-                    let psize = size;
-                    let len = chunk.len();
-                    size += len;
-                    if size <= start || psize >= end {
-                        continue;
+                let length = end.checked_sub(start)?;
+                let mut remaining = end;
+                for chunk in chunks {
+                    if remaining == 0 {
+                        break;
                     }
-                    let start = start.saturating_sub(psize);
-                    let end = if end - psize < len { end - psize } else { len };
-                    vec.extend_from_slice(&chunk[start..end]);
+                    remaining = remaining.saturating_sub(chunk.len());
+                }
+                (remaining == 0).then_some(length)
+            }
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    pub(crate) fn copy_to_slice(&self, output: &mut [u8]) {
+        let mut written = 0;
+        self.for_each_chunk(|chunk| {
+            let end = written + chunk.len();
+            output[written..end].copy_from_slice(chunk);
+            written = end;
+        });
+    }
+
+    fn for_each_chunk(&self, mut copy: impl FnMut(&[u8])) {
+        match *self {
+            Self::Single(chunk) => copy(chunk),
+            Self::Multiple { chunks, start, end } => {
+                let mut offset = 0;
+                for chunk in chunks {
+                    if offset >= end {
+                        break;
+                    }
+                    let from = start.saturating_sub(offset);
+                    let to = chunk.len().min(end - offset);
+                    if from < to {
+                        copy(&chunk[from..to]);
+                    }
+                    offset += to;
                 }
             }
         }

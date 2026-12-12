@@ -1,5 +1,5 @@
 // Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
-// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: 7ed28dbf569779974d9e73f53b97ceb774f95a8a6fbb05155f3f6fa389ac96ae
+// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: 3972d24adbf48c4782ffa363f55b38961f1ce85124c02802a68e426e78bf0aee
 use super::*;
 #[derive(serde::Serialize)]
 pub struct AgentManufacturingQuoteDigestView<'a> {
@@ -63,15 +63,16 @@ pub fn builtin_factory_spec_allocation_profile(
     factory_kind: &str,
     factory_id: &str,
 ) -> Option<BuiltinFactorySpecAllocationProfile> {
-    if factory_kind != "factory.assembler.mk1" {
-        return None;
-    }
-    let static_text = 89usize;
-    let static_vec_bytes = 2usize
+    let (static_text, tag_count, stack_count, visits, dynamic_string_count) = match factory_kind {
+        "factory.assembler.mk1" => (89usize, 2usize, 3usize, 10u64, 8u64),
+        "factory.smelter.mk1" => (85usize, 2usize, 3usize, 10u64, 8u64),
+        _ => return None,
+    };
+    let static_vec_bytes = tag_count
         .checked_mul(std::mem::size_of::<String>())
         .and_then(|n| {
             n.checked_add(
-                3usize.checked_mul(std::mem::size_of::<oasis7_wasm_abi::MaterialStack>())?,
+                stack_count.checked_mul(std::mem::size_of::<oasis7_wasm_abi::MaterialStack>())?,
             )
         })?;
     let peak_bytes = std::mem::size_of::<oasis7_wasm_abi::FactoryModuleSpec>()
@@ -79,7 +80,7 @@ pub fn builtin_factory_spec_allocation_profile(
         .checked_add(static_vec_bytes)?
         .checked_add(factory_id.len())?;
     let work_bytes = static_text.checked_add(factory_id.len().checked_mul(2)?)?;
-    let work_visits = 10u64.checked_add(8u64)?;
+    let work_visits = visits.checked_add(dynamic_string_count)?;
     let work_bytes = u64::try_from(work_bytes).ok()?;
     Some(BuiltinFactorySpecAllocationProfile {
         peak_bytes,

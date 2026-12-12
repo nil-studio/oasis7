@@ -1,7 +1,9 @@
 //! Latest gameplay voting rows and one detached, paid Tick contribution.
 use super::super::{Admitted, Update};
+#[cfg(test)]
+use super::FrontData;
 use super::{
-    FrontData, TickFrame,
+    TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
 };
@@ -12,7 +14,8 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    Action, DomainEvent, GovernanceProposalState, GovernanceVoteBallotState, WorldError, WorldState,
+    Action, ActionEnvelope, DomainEvent, GovernanceProposalState, GovernanceProposalStatus,
+    GovernanceVoteBallotState, WorldError, WorldState,
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -29,6 +32,9 @@ use std::{
     collections::{BTreeMap, btree_map::Entry},
     mem::size_of,
 };
+
+#[path = "paged_tick_gameplay_vote_root.rs"]
+mod root;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 
@@ -83,6 +89,105 @@ impl<'a> GameplayVoteRows<'a> {
             nodes: None,
             pool: pool.clone(),
         }
+    }
+
+    fn current_tallies<C: FnMut() -> bool>(
+        &self,
+        proposal_key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(TallyChoice<'_>, u64)> {
+        let latest = self.row(proposal_key, ctx)?;
+        let retained = &self.base.governance_votes;
+        pay_lookup(retained.len(), proposal_key, ctx)?;
+        let retained = retained.get(proposal_key);
+        let mut choice = TallyChoice::default();
+        if let Some(retained) = retained {
+            for (option, weight) in &retained.tallies {
+                if let Some(latest) = latest {
+                    pay_lookup(latest.tallies.len(), option, ctx)?;
+                    if latest.tallies.contains_key(option) {
+                        continue;
+                    }
+                }
+                ctx.charge_work(2, choice.comparison_bytes(option))?;
+                choice.observe(option, *weight);
+            }
+        }
+        if let Some(latest) = latest {
+            for (option, value) in &latest.tallies {
+                ctx.charge_work(2, choice.comparison_bytes(option))?;
+                if let Some(weight) = *update_value(value, ctx)? {
+                    choice.observe(option, weight);
+                }
+            }
+        }
+        let total = latest.map_or_else(
+            || retained.map_or(0, |row| row.total_weight),
+            |row| row.total_weight,
+        );
+        Ok((choice, total))
+    }
+
+    pub(super) fn prepare_empty<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        now: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PreparedEmptyVote>> {
+        if self.row(key, ctx)?.is_some() {
+            return Ok(None);
+        }
+        let base = &self.base.governance_votes;
+        pay_lookup(base.len(), key, ctx)?;
+        if base.contains_key(key) {
+            return Ok(None);
+        }
+        self.prepare_vote_row(key, now, 0, ctx).map(Some)
+    }
+
+    pub(super) fn prepare_finalization<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        now: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PreparedVoteFinalization>> {
+        if self.row(key, ctx)?.is_some() {
+            pay_lookup(self.rows.len(), key, ctx)?;
+            return Ok(Some(PreparedVoteFinalization::Latest));
+        }
+        let base = &self.base.governance_votes;
+        pay_lookup(base.len(), key, ctx)?;
+        let Some(row) = base.get(key) else {
+            return Ok(None);
+        };
+        Ok(Some(PreparedVoteFinalization::Retained(
+            self.prepare_vote_row(key, now, row.total_weight, ctx)?,
+        )))
+    }
+
+    fn prepare_vote_row<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        now: u64,
+        total_weight: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedEmptyVote> {
+        let count = self.rows.len().checked_add(1).ok_or_else(invalid)?;
+        pay_lookup(count, key, ctx)?;
+        let growth =
+            MapGrowth::prepare::<String, ProposalVotes, _>(count, self.nodes.as_ref(), ctx)?;
+        ctx.charge_work(1, key.len() as u64)?;
+        let fee = ctx
+            .memory_budget()
+            .reserve(key.len(), MemoryClass::Ordinary)?;
+        let mut row = ProposalVotes::new(fee);
+        row.updated_at = now;
+        row.total_weight = total_weight;
+        Ok(PreparedEmptyVote {
+            key: key.to_owned(),
+            row,
+            growth,
+        })
     }
 
     fn row<C: FnMut() -> bool>(
@@ -207,6 +312,40 @@ impl<'a> GameplayVoteRows<'a> {
     }
 }
 
+pub(super) struct PreparedEmptyVote {
+    key: String,
+    row: ProposalVotes,
+    growth: MapGrowth,
+}
+
+impl PreparedEmptyVote {
+    pub(super) fn apply(self, votes: &mut GameplayVoteRows<'_>) {
+        self.growth.apply(&mut votes.nodes);
+        let prior = votes.rows.insert(self.key, self.row);
+        debug_assert!(prior.is_none());
+    }
+}
+
+pub(super) enum PreparedVoteFinalization {
+    Latest,
+    Retained(PreparedEmptyVote),
+}
+
+impl PreparedVoteFinalization {
+    pub(super) fn apply(self, key: &str, now: u64, latest: &mut GameplayVoteRows<'_>) {
+        match self {
+            Self::Latest => {
+                latest
+                    .rows
+                    .get_mut(key)
+                    .expect("prepared gameplay votes")
+                    .updated_at = now;
+            }
+            Self::Retained(row) => row.apply(latest),
+        }
+    }
+}
+
 struct PreparedGameplayVote {
     proposal_key: String,
     ballot: Update<GovernanceVoteBallotState>,
@@ -251,6 +390,7 @@ impl PreparedGameplayVote {
 struct VoteRead<'row, 'world> {
     agents: &'row AgentRows<'world>,
     votes: &'row GameplayVoteRows<'world>,
+    proposals: &'row super::gameplay_proposal::GameplayProposalRows<'world>,
     proposal: Option<&'row ReservedValue<GameplayProposalEvidence<'row>>>,
 }
 
@@ -268,6 +408,9 @@ impl<'row> PaidVoteAdmissionRows<'row> for VoteRead<'row, '_> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<&'row GovernanceProposalState>> {
+        if self.proposals.is_finalized(key, ctx)? {
+            return Err(invalid());
+        }
         if let Some(hint) = self.proposal {
             ctx.charge_work(
                 1,
@@ -277,12 +420,11 @@ impl<'row> PaidVoteAdmissionRows<'row> for VoteRead<'row, '_> {
                 return Err(invalid());
             }
             if hint.outer_key == key {
-                return Ok(Some(hint.proposal));
+                let candidate = self.proposals.latest_candidate(key, ctx)?;
+                return Ok(candidate.or(Some(hint.proposal)));
             }
         }
-        let source = &self.votes.base.governance_proposals;
-        pay_lookup(source.len(), key, ctx)?;
-        Ok(source.get(key))
+        self.proposals.latest(key, ctx)
     }
 }
 
@@ -366,13 +508,76 @@ impl<'row, C: FnMut() -> bool> VoteReplayRead<'row> for ReplayRead<'row, '_, '_,
     }
 }
 
-impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+impl<'frame, R, W, C> TickFrame<'frame, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600
+    // dark: #8600 supplies this exact native event to the governance tail.
+    pub(super) fn prepare_gameplay_finalization(
+        &self,
+        proposal_key: &str,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        self.contribute(|ctx| {
+            let Some(proposal) = self.gameplay_proposals.latest(proposal_key, ctx)? else {
+                return Ok(None);
+            };
+            ctx.charge_work(2, 0)?;
+            if proposal.status != GovernanceProposalStatus::Open
+                || proposal.closes_at > self.clock.time()
+                || self.gameplay_proposals.is_finalized(proposal_key,ctx)?
+            {
+                return Ok(None);
+            }
+            let (choice, total_weight) = self.gameplay_votes.current_tallies(proposal_key, ctx)?;
+            ctx.charge_work(4, 0)?;
+            let (winning_option, winning_weight, passed) = choice.finish(proposal, total_weight);
+            Ok(Some(ctx.construct_tick_domain_event_body(
+                oasis7_world_state::control_page_cbor::DomainEventParts::GovernanceProposalFinalized {
+                    proposal_key,
+                    winning_option,
+                    winning_weight,
+                    total_weight,
+                    passed,
+                },
+                maximum,
+            )?))
+        })
+    }
+
+    pub(super) fn prepare_gameplay_vote(
+        &self,
+        selected: &ActionEnvelope,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        let latest = self.vote_read(None);
+        self.contribute(|ctx| admit_vote(&latest, selected, self.clock.time(), maximum, ctx))
+    }
+
+    pub(super) fn prepare_gameplay_vote_writes(
+        &self,
+        event: &OwnedTickDomainEvent,
+        maximum: usize,
+    ) -> Result<Option<PreparedVoteWrites>> {
+        let latest = self.vote_read(None);
+        self.contribute(|ctx| prepare_vote_writes(&latest, event, self.clock.time(), maximum, ctx))
+    }
+
+    fn vote_read<'row>(
+        &'row self,
+        proposal: Option<&'row ReservedValue<GameplayProposalEvidence<'row>>>,
+    ) -> VoteRead<'row, 'frame> {
+        VoteRead {
+            agents: &self.agents,
+            votes: &self.gameplay_votes,
+            proposals: &self.gameplay_proposals,
+            proposal,
+        }
+    }
+
+    #[cfg(test)]
     pub(super) fn contribute_gameplay_vote(
         &mut self,
         front: &FrontData,
@@ -381,48 +586,63 @@ where
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         let now = self.clock.time();
-        let latest = VoteRead {
-            agents: &self.agents,
-            votes: &self.gameplay_votes,
-            proposal: proposal.as_ref(),
-        };
-        let staged = self.control.with_io(|transaction, _, _, ctx| {
-            transaction.contribute(|_| {
-                ctx.contribute(|ctx| {
-                    ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-                    if !front.original.uses_budget(ctx.memory_budget()) {
-                        return Err(invalid());
-                    }
-                    let Action::CastGovernanceVote {
-                        voter_agent_id,
-                        proposal_key,
-                        option,
-                        weight,
-                    } = &front.original.action
-                    else {
-                        return Ok(None);
-                    };
-                    let request = VoteRequest {
-                        action_id: front.original.id,
-                        voter: voter_agent_id,
-                        proposal_key,
-                        option,
-                        weight: *weight,
-                    };
-                    let event = prepare_vote_admission(&latest, request, now, maximum, ctx)?;
-                    let writes = prepare_vote_writes(&latest, &event, now, maximum, ctx)?;
-                    Ok(admit(&event, ctx)?.then_some((event, writes)))
-                })
-            })
+        let latest = self.vote_read(proposal.as_ref());
+        let staged = self.contribute(|ctx| {
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            let Some(event) = admit_vote(&latest, &front.original, now, maximum, ctx)? else {
+                return Ok(None);
+            };
+            let writes = prepare_vote_writes(&latest, &event, now, maximum, ctx)?;
+            Ok(admit(&event, ctx)?.then_some((event, writes)))
         })?;
         let Some((event, writes)) = staged else {
             return Ok(None);
         };
-        if let Some((vote, activity)) = writes {
-            vote.apply(&mut self.gameplay_votes);
-            activity.apply(&mut self.agents);
+        if let Some(writes) = writes {
+            writes.apply(&mut self.gameplay_votes, &mut self.agents);
         }
         Ok(Some(event))
+    }
+}
+
+fn admit_vote<C: FnMut() -> bool>(
+    latest: &VoteRead<'_, '_>,
+    selected: &ActionEnvelope,
+    now: u64,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<OwnedTickDomainEvent>> {
+    ctx.charge_work(1, size_of::<ActionEnvelope>() as u64)?;
+    let Action::CastGovernanceVote {
+        voter_agent_id,
+        proposal_key,
+        option,
+        weight,
+    } = &selected.action
+    else {
+        return Ok(None);
+    };
+    let request = VoteRequest {
+        action_id: selected.id,
+        voter: voter_agent_id,
+        proposal_key,
+        option,
+        weight: *weight,
+    };
+    prepare_vote_admission(latest, request, now, maximum, ctx).map(Some)
+}
+
+pub(super) struct PreparedVoteWrites {
+    votes: PreparedGameplayVote,
+    activity: PreparedBuildActor,
+}
+
+impl PreparedVoteWrites {
+    pub(super) fn apply(self, votes: &mut GameplayVoteRows<'_>, agents: &mut AgentRows<'_>) {
+        self.votes.apply(votes);
+        self.activity.apply(agents);
     }
 }
 
@@ -432,7 +652,7 @@ fn prepare_vote_writes<C: FnMut() -> bool>(
     now: u64,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<Option<(PreparedGameplayVote, PreparedBuildActor)>> {
+) -> Result<Option<PreparedVoteWrites>> {
     let input = match event.value() {
         DomainEvent::GovernanceVoteCast {
             voter_agent_id,
@@ -471,7 +691,44 @@ fn prepare_vote_writes<C: FnMut() -> bool>(
     let activity = latest
         .agents
         .prepare_build_actor(input.voter, None, now, ctx)?;
-    Ok(Some((votes, activity)))
+    Ok(Some(PreparedVoteWrites { votes, activity }))
+}
+
+// dark: #8600 selects a winner across borrowed retained and staged rows.
+#[derive(Default)]
+struct TallyChoice<'a>(Option<(&'a str, u64)>);
+
+impl<'a> TallyChoice<'a> {
+    fn observe(&mut self, option: &'a str, weight: u64) {
+        if self.0.is_none_or(|(previous, highest)| {
+            weight > highest || (weight == highest && option < previous)
+        }) {
+            self.0 = Some((option, weight));
+        }
+    }
+
+    fn comparison_bytes(&self, option: &str) -> u64 {
+        let compared = option
+            .len()
+            .min(self.0.map_or(0, |(current, _)| current.len()));
+        (compared as u64).saturating_mul(2)
+    }
+
+    fn finish(
+        self,
+        proposal: &GovernanceProposalState,
+        total_weight: u64,
+    ) -> (Option<&'a str>, u64, bool) {
+        let winner = self
+            .0
+            .map_or((None, 0), |(option, weight)| (Some(option), weight));
+        let passed = winner.0.is_some()
+            && total_weight >= proposal.quorum_weight
+            && total_weight != 0
+            && u128::from(winner.1) * 10_000
+                >= u128::from(total_weight) * u128::from(proposal.pass_threshold_bps);
+        (winner.0, winner.1, passed)
+    }
 }
 
 #[cfg(test)]

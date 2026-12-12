@@ -170,3 +170,40 @@ fn v3_malformed_governance_does_not_consume_the_next_valid_nonce() {
         assert_eq!(bytes.load(Ordering::Acquire), good.payload_cbor.len());
     }
 }
+
+#[test]
+fn v3_ordering_workspace_refusal_is_atomic_and_equal_ids_stay_stable() {
+    let mut pending = vec![ordinary(3), ordinary(1), ordinary(2), ordinary(1)];
+    let original = pending.clone();
+    let pointers: Vec<_> = pending.iter().map(|a| a.payload_cbor.as_ptr()).collect();
+    let total = pending.iter().map(|a| a.payload_cbor.len()).sum();
+    let bytes = AtomicUsize::new(total);
+    let required = pending.len() * std::mem::size_of::<usize>();
+    let memory = MemoryBudget::new(required, 0).unwrap();
+    let occupied = memory.reserve(1, MemoryClass::Ordinary).unwrap();
+
+    assert!(
+        select_current_paid(&mut pending, &bytes, &context(), 0, &memory)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(pending, original);
+    assert_eq!(bytes.load(Ordering::Acquire), total);
+    assert_eq!(memory.used(), 1);
+    for (action, pointer) in pending.iter().zip(&pointers) {
+        assert_eq!(action.payload_cbor.as_ptr(), *pointer);
+    }
+
+    drop(occupied);
+    let paid = select_current_paid(&mut pending, &bytes, &context(), 0, &memory)
+        .unwrap()
+        .unwrap();
+    assert!(paid.actions.is_empty());
+    assert_eq!(bytes.load(Ordering::Acquire), total);
+    for (action, index) in pending.iter().zip([1, 3, 2, 0]) {
+        assert_eq!(action, &original[index]);
+        assert_eq!(action.payload_cbor.as_ptr(), pointers[index]);
+    }
+    drop(paid);
+    assert_eq!(memory.used(), 0);
+}

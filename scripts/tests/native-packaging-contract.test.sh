@@ -61,40 +61,101 @@ if "$ROOT_DIR/scripts/validate-release-platform-entrypoints.sh" --platform linux
   echo "canonical-only platform check accepted missing client WASM" >&2; exit 1
 fi
 
-# Exercise the real installer entrypoint and pre-packaging validator. The
-# portable dpkg-deb test double captures the actual staged tree; it is not
-# native installer or public candidate evidence.
+# Exercise the real bundle and installer generators. The native executables
+# are test doubles; this is an entrypoint contract, not candidate play evidence.
 printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
-mkdir -p "$TMP_DIR/packager-bin"
-cat > "$TMP_DIR/packager-bin/dpkg-deb" <<'PACKAGER'
+native_stage="$TMP_DIR/native-stage"
+mkdir -p "$native_stage"
+cp -R "$canonical_bundle/bin" "$native_stage/bin"
+for binary in oasis7_game_launcher oasis7_web_launcher oasis7_chain_runtime; do
+  cat > "$native_stage/bin/$binary" <<'BUNDLE_BINARY'
+#!/bin/sh
+printf '<%s>\n' "${0##*/}" "${OASIS7_CHAIN_STORAGE_PROFILE:?}" \
+  "${OASIS7_CHAIN_RUNTIME_BIN:-}" "${OASIS7_GAME_LAUNCHER_BIN:-}" "${OASIS7_GAME_STATIC_DIR:-}" "$@"
+BUNDLE_BINARY
+done
+target=x86_64-unknown-linux-gnu
+generated="$TMP_DIR/generated-bundle"
+python3 "$ROOT_DIR/scripts/package-native-stage.py" write "$native_stage" "$ROOT_DIR" packaging "$target" linux-x64 0
+"$ROOT_DIR/scripts/build-game-launcher-bundle.sh" \
+  --profile packaging --target-triple "$target" --out-dir "$generated" \
+  --native-binaries "$native_stage" --canonical-only \
+  --web-dist "$canonical_bundle/web" --web-launcher-dist "$canonical_bundle/web" > "$TMP_DIR/bundle.log"
+
+# A host without dpkg-deb still tests the same staged tree via a tar capture.
+packager_path="$PATH"
+if ! command -v dpkg-deb >/dev/null; then
+  mkdir -p "$TMP_DIR/packager-bin"
+  cat > "$TMP_DIR/packager-bin/dpkg-deb" <<'PACKAGER'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ $# == 4 && "$1" == --build && "$2" == --root-owner-group ]]
 tar -cf "$4" -C "$3" .
 PACKAGER
-chmod +x "$TMP_DIR/packager-bin/dpkg-deb"
+  chmod +x "$TMP_DIR/packager-bin/dpkg-deb"
+  packager_path="$TMP_DIR/packager-bin:$PATH"
+fi
 installer_out="$TMP_DIR/canonical-installers"
 installer_asset="$installer_out/oasis7-linux-x64.deb"
 installer() {
-  PATH="$TMP_DIR/packager-bin:$PATH" "$ROOT_DIR/scripts/package-native-installer.sh" \
-    --platform linux-x64 --bundle-dir "$canonical_bundle" \
+  local bundle_input="$1"
+  shift
+  PATH="$packager_path" "$ROOT_DIR/scripts/package-native-installer.sh" \
+    --platform linux-x64 --bundle-dir "$bundle_input" \
     --out-dir "$installer_out" --asset-name oasis7-linux-x64.deb --version v1.2.3 "$@"
 }
-installer --canonical-only > "$TMP_DIR/installer-ok.log"
+
+installer "$generated" --canonical-only > "$TMP_DIR/installer-ok.log"
 grep -Fq 'Release bundle entrypoints validated' "$TMP_DIR/installer-ok.log"
-mkdir -p "$TMP_DIR/installer-extracted"
-tar -xf "$installer_asset" -C "$TMP_DIR/installer-extracted"
-cmp "$canonical_bundle/web/viewer.js" "$TMP_DIR/installer-extracted/opt/oasis7/web/viewer.js"
+extracted="$TMP_DIR/installed package"
+mkdir -p "$extracted"
+if [[ "$packager_path" == "$PATH" ]]; then
+  dpkg-deb -x "$installer_asset" "$extracted"
+else
+  tar -xf "$installer_asset" -C "$extracted"
+fi
+# Test usr/bin and Debian's merged-usr /bin alias from a different cwd.
+ln -s usr/bin "$extracted/bin"
+install_root="$(cd "$extracted/opt/oasis7" && pwd -P)"
+chain="$install_root/bin/oasis7_chain_runtime"
+game="$install_root/bin/oasis7_game_launcher"
+web="$install_root/web"
+profile='profile fixture'
+for cli_dir in "$extracted/usr/bin" "$extracted/bin"; do
+  for entrypoint in client game web-launcher chain-runtime; do
+    case "$entrypoint" in
+      game|client)
+        expected=(oasis7_game_launcher "$profile" "$chain" '' '' --viewer-static-dir "$web" --chain-storage-profile "$profile")
+        ;;
+      web-launcher)
+        expected=(oasis7_web_launcher "$profile" "$chain" "$game" "$web" --chain-storage-profile "$profile")
+        ;;
+      chain-runtime)
+        expected=(oasis7_chain_runtime "$profile" '' '' '' --storage-profile "$profile")
+        ;;
+    esac
+    printf '<%s>\n' "${expected[@]}" 'two words' '' '*' > "$TMP_DIR/entrypoint-expected"
+    (
+      cd "$TMP_DIR"
+      unset OASIS7_CHAIN_RUNTIME_BIN OASIS7_GAME_LAUNCHER_BIN OASIS7_GAME_STATIC_DIR
+      export PATH="$cli_dir:$PATH" OASIS7_CHAIN_STORAGE_PROFILE="$profile"
+      test "$(command -v "oasis7-$entrypoint")" = "$cli_dir/oasis7-$entrypoint"
+      "oasis7-$entrypoint" 'two words' '' '*'
+    ) > "$TMP_DIR/entrypoint-actual"
+    cmp "$TMP_DIR/entrypoint-expected" "$TMP_DIR/entrypoint-actual"
+  done
+done
+cmp "$canonical_bundle/web/viewer.js" "$extracted/opt/oasis7/web/viewer.js"
 cmp "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm" \
-  "$TMP_DIR/installer-extracted/opt/oasis7/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
+  "$extracted/opt/oasis7/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
 for legacy in software_safe.html software_safe.js software_safe_first_agent_claim_evidence.html; do
   for suffix in '' .gz .br; do
-    test ! -e "$TMP_DIR/installer-extracted/opt/oasis7/web/$legacy$suffix"
+    test ! -e "$extracted/opt/oasis7/web/$legacy$suffix"
   done
 done
 cp "$installer_asset" "$TMP_DIR/expected-installer"
 reject_installer() {
-  if installer "$@" > "$TMP_DIR/installer-fail.log" 2>&1; then
+  if installer "$canonical_bundle" "$@" > "$TMP_DIR/installer-fail.log" 2>&1; then
     echo "installer accepted invalid canonical-only invocation: $*" >&2; exit 1
   fi
   cmp "$installer_asset" "$TMP_DIR/expected-installer"
@@ -111,7 +172,7 @@ rm "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm
 reject_installer --canonical-only
 grep -Fq 'oasis7_browser_game_client_bg.wasm' "$TMP_DIR/installer-fail.log"
 printf 'wasm\n' > "$canonical_bundle/web/browser-game-client/oasis7_browser_game_client_bg.wasm"
-installer --canonical-only > "$TMP_DIR/installer-restored.log"
+installer "$canonical_bundle" --canonical-only > "$TMP_DIR/installer-restored.log"
 echo 'native installer canonical-only staging contract: OK'
 
 set +e
@@ -152,5 +213,7 @@ asset_status=$?
 set -e
 test "$asset_status" -ne 0
 grep -Fq "linux-x64 asset must end with .AppImage or .deb" "$TMP_DIR/asset.stderr"
+
+python3 "$ROOT_DIR/scripts/tests/package-native-stage-local-server-probe.test.py"
 
 echo "native-packaging-contract.test: OK"

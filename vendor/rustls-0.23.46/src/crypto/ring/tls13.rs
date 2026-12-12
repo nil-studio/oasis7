@@ -11,7 +11,7 @@ use crate::crypto::tls13::{Hkdf, HkdfExpander, OkmBlock, OutputLengthError};
 use crate::enums::{CipherSuite, ContentType, ProtocolVersion};
 use crate::error::Error;
 use crate::msgs::message::{
-    InboundPlainMessage, OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload,
+    HEADER_SIZE, InboundPlainMessage, OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload,
 };
 use crate::suites::{CipherSuiteCommon, ConnectionTrafficSecrets, SupportedCipherSuite};
 use crate::tls13::Tls13CipherSuite;
@@ -170,19 +170,25 @@ struct AeadAlgorithm(&'static aead::Algorithm);
 
 impl AeadAlgorithm {
     fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
-        // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageEncrypter {
-            enc_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
-            iv,
-        })
+        Box::new(self.encrypter_value(key, iv))
     }
 
     fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
-        // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageDecrypter {
+        Box::new(self.decrypter_value(key, iv))
+    }
+
+    fn encrypter_value(&self, key: AeadKey, iv: Iv) -> Tls13MessageEncrypter {
+        Tls13MessageEncrypter {
+            enc_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
+            iv,
+        }
+    }
+
+    fn decrypter_value(&self, key: AeadKey, iv: Iv) -> Tls13MessageDecrypter {
+        Tls13MessageDecrypter {
             dec_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
             iv,
-        })
+        }
     }
 
     fn key_len(&self) -> usize {
@@ -190,14 +196,35 @@ impl AeadAlgorithm {
     }
 }
 
-struct Tls13MessageEncrypter {
+pub(crate) struct Tls13MessageEncrypter {
     enc_key: aead::LessSafeKey,
     iv: Iv,
 }
 
-struct Tls13MessageDecrypter {
+pub(crate) struct Tls13MessageDecrypter {
     dec_key: aead::LessSafeKey,
     iv: Iv,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+fn native_algorithm(suite: CipherSuite) -> AeadAlgorithm {
+    let algorithm = match suite {
+        CipherSuite::TLS13_AES_128_GCM_SHA256 => Some(&aead::AES_128_GCM),
+        CipherSuite::TLS13_AES_256_GCM_SHA384 => Some(&aead::AES_256_GCM),
+        CipherSuite::TLS13_CHACHA20_POLY1305_SHA256 => Some(&aead::CHACHA20_POLY1305),
+        _ => None,
+    };
+    AeadAlgorithm(algorithm.expect("sealed Ring TLS 1.3 cipher suite"))
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) fn native_encrypter(suite: CipherSuite, key: AeadKey, iv: Iv) -> Tls13MessageEncrypter {
+    native_algorithm(suite).encrypter_value(key, iv)
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) fn native_decrypter(suite: CipherSuite, key: AeadKey, iv: Iv) -> Tls13MessageDecrypter {
+    native_algorithm(suite).decrypter_value(key, iv)
 }
 
 impl MessageEncrypter for Tls13MessageEncrypter {
@@ -227,8 +254,66 @@ impl MessageEncrypter for Tls13MessageEncrypter {
         ))
     }
 
+    fn encrypt_to(
+        &mut self,
+        msg: OutboundPlainMessage<'_>,
+        seq: u64,
+        output: &mut [u8],
+    ) -> Result<usize, Error> {
+        let plain_len = crypto::cipher::checked_plaintext_len(&msg)?;
+        let record_len = HEADER_SIZE + self.encrypted_payload_len(plain_len);
+        let record = output.get_mut(..record_len).ok_or(Error::EncryptError)?;
+        msg.payload
+            .copy_to_slice(&mut record[HEADER_SIZE..HEADER_SIZE + plain_len]);
+        self.seal_record(msg.typ, plain_len, seq, record)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn encrypt_in_place(
+        &mut self,
+        typ: ContentType,
+        plain_len: usize,
+        seq: u64,
+        record: &mut [u8],
+    ) -> Result<usize, Error> {
+        if plain_len > crate::msgs::fragmenter::MAX_FRAGMENT_LEN {
+            return Err(Error::EncryptError);
+        }
+        self.seal_record(typ, plain_len, seq, record)
+    }
+
     fn encrypted_payload_len(&self, payload_len: usize) -> usize {
         payload_len + 1 + self.enc_key.algorithm().tag_len()
+    }
+}
+
+impl Tls13MessageEncrypter {
+    fn seal_record(
+        &self,
+        typ: ContentType,
+        plain_len: usize,
+        seq: u64,
+        output: &mut [u8],
+    ) -> Result<usize, Error> {
+        let encrypted_len = self.encrypted_payload_len(plain_len);
+        let record_len = HEADER_SIZE + encrypted_len;
+        let record = output.get_mut(..record_len).ok_or(Error::EncryptError)?;
+        let (header, encrypted) = record.split_at_mut(HEADER_SIZE);
+        let (message, tag) = encrypted.split_at_mut(plain_len + 1);
+        message[plain_len] = typ.into();
+
+        let record_header = make_tls13_aad(encrypted_len);
+        let nonce = aead::Nonce::assume_unique_for_key(Nonce::new(&self.iv, seq).0);
+        let auth_tag = self
+            .enc_key
+            .seal_in_place_separate_tag(nonce, aead::Aad::from(record_header), message)
+            .map_err(|_| {
+                message.fill(0);
+                Error::EncryptError
+            })?;
+        tag.copy_from_slice(auth_tag.as_ref());
+        header.copy_from_slice(&record_header);
+        Ok(record_len)
     }
 }
 
@@ -332,5 +417,110 @@ struct Len(usize);
 impl KeyType for Len {
     fn len(&self) -> usize {
         self.0
+    }
+}
+
+#[test]
+fn direct_tls13_record_matches_owned_encoding() {
+    use crate::msgs::message::OutboundChunks;
+
+    let fragments: &[&[u8]] = &[b"alpha", b"", b"beta", b"gamma"];
+    let (_, fragments) = OutboundChunks::new(fragments).split_at(2);
+    let (fragments, _) = fragments.split_at(9);
+    ::core::assert_eq!(fragments.to_vec(), b"phabetaga");
+    let message = || OutboundPlainMessage {
+        typ: ContentType::ApplicationData,
+        version: ProtocolVersion::TLSv1_2,
+        payload: fragments.clone(),
+    };
+
+    for algorithm in [
+        &aead::AES_128_GCM,
+        &aead::AES_256_GCM,
+        &aead::CHACHA20_POLY1305,
+    ] {
+        let key = [0x86; 32];
+        let make_encrypter = || Tls13MessageEncrypter {
+            enc_key: aead::LessSafeKey::new(
+                aead::UnboundKey::new(algorithm, &key[..algorithm.key_len()]).unwrap(),
+            ),
+            iv: Iv::default(),
+        };
+        let mut encrypter = make_encrypter();
+        let expected = make_encrypter().encrypt(message(), 5).unwrap().encode();
+        let mut output = [0xdc; 64];
+        let length = expected.len();
+        for payload in [
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: 0,
+                end: 2,
+            },
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: 2,
+                end: 2,
+            },
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: 1,
+                end: 0,
+            },
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: usize::MAX - 1,
+                end: usize::MAX,
+            },
+        ] {
+            ::core::assert_eq!(
+                encrypter.encrypt_to(OutboundPlainMessage { payload, ..message() }, 5, &mut output),
+                Err(Error::EncryptError),
+            );
+            ::core::assert_eq!(output, [0xdc; 64]);
+        }
+        // Capacity is deliberately sufficient, so the plaintext limit alone
+        // must reject this call before touching the destination.
+        let too_long = [0_u8; crate::msgs::fragmenter::MAX_FRAGMENT_LEN + 1];
+        let mut large_destination = [0xdc; crate::msgs::fragmenter::MAX_FRAGMENT_LEN + 32];
+        let oversized = OutboundPlainMessage {
+            payload: OutboundChunks::Single(&too_long),
+            ..message()
+        };
+        ::core::assert_eq!(
+            encrypter.encrypt_to(oversized, 5, &mut large_destination),
+            Err(Error::EncryptError),
+        );
+        ::core::assert!(large_destination.iter().all(|&byte| byte == 0xdc));
+        ::core::assert_eq!(
+            encrypter.encrypt_to(message(), 5, &mut output[..length - 1]),
+            Err(Error::EncryptError),
+        );
+        ::core::assert_eq!(output, [0xdc; 64]);
+        ::core::assert_eq!(encrypter.encrypt_to(message(), 5, &mut output), Ok(length));
+        ::core::assert_eq!(&output[..length], expected);
+        ::core::assert!(output[length..].iter().all(|&byte| byte == 0xdc));
+
+        #[cfg(feature = "std")]
+        {
+            let mut staged = [0xdc; 64];
+            let plain_len = fragments.len();
+            fragments.copy_to_slice(&mut staged[HEADER_SIZE..HEADER_SIZE + plain_len]);
+            let untouched = staged;
+            ::core::assert_eq!(
+                encrypter.encrypt_in_place(
+                    ContentType::ApplicationData,
+                    plain_len,
+                    5,
+                    &mut staged[..length - 1],
+                ),
+                Err(Error::EncryptError),
+            );
+            ::core::assert_eq!(staged, untouched);
+            ::core::assert_eq!(
+                encrypter.encrypt_in_place(ContentType::ApplicationData, plain_len, 5, &mut staged),
+                Ok(length),
+            );
+            ::core::assert_eq!(&staged[..length], &expected[..]);
+        }
     }
 }

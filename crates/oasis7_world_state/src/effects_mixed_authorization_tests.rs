@@ -104,6 +104,7 @@ fn mixed_latest_maps_and_new_audit_closure_match_original_hot_encoder() {
                 command: None,
                 mixed: Some(&overlay),
             },
+            None,
             1 << 20,
             &mut actual,
         )?;

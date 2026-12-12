@@ -9,7 +9,40 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"O7LEASE2";
+const HEADER_BYTES: usize = 88;
 const RECORD_BYTES: usize = 48;
+
+pub(super) fn save_work_bound(path: &Path) -> Result<(u64, u64, usize), RetentionError> {
+    let count = super::MAX_VERIFIED_BLOBS as u64;
+    let attempts = crate::ATOMIC_TEMP_CREATE_ATTEMPTS as u64;
+    // The fixed temporary is a sibling with its extension replaced.
+    let length = path
+        .as_os_str()
+        .len()
+        .checked_add(".pending".len() + 1)
+        .ok_or(RetentionError::Backpressure)?;
+    let (prefixes, path_scratch) = if cfg!(windows) {
+        // The atomic entry point validates its target, then native publish
+        // qualifies target, parent, source and reopened target again. Each
+        // check scans components twice and walks the cumulative prefixes.
+        (10 * path.components().count() as u64, 24)
+    } else {
+        (0, 8)
+    };
+    let temporary = length
+        .checked_mul(path_scratch)
+        .ok_or(RetentionError::Backpressure)?;
+    let path_bytes = (4 * attempts + 8 + 4 * prefixes)
+        .checked_mul(length as u64)
+        .ok_or(RetentionError::Backpressure)?;
+    // One encode-and-hash pass, one encode-and-write pass, and atomic
+    // temp-file allocation/open attempts, publication and its barrier.
+    Ok((
+        24 + 2 * count + 3 * attempts + prefixes,
+        3 * HEADER_BYTES as u64 + 4 * count * RECORD_BYTES as u64 + path_bytes,
+        temporary,
+    ))
+}
 
 pub(super) fn path(root: &Path, world: [u8; 16]) -> PathBuf {
     root.join(format!(".orthogonal-leases-{}", hex::encode(world)))
@@ -30,7 +63,7 @@ pub(super) fn save_with_checkpoint(
         ));
     }
     let count = u32::try_from(entries.len()).map_err(|_| RetentionError::Invalid)?;
-    let mut header = [0; 88];
+    let mut header = [0; HEADER_BYTES];
     header[..8].copy_from_slice(MAGIC);
     header[8..12].copy_from_slice(&count.to_le_bytes());
     if let Some(checkpoint) = checkpoint {
@@ -107,10 +140,10 @@ pub(super) fn load(path: &Path) -> Result<Option<LoadedManifest>, RetentionError
     }
     #[cfg(windows)]
     crate::windows_local::one_link(&file).map_err(storage)?;
-    if metadata.len() > (88 + super::MAX_VERIFIED_BLOBS * RECORD_BYTES) as u64 {
+    if metadata.len() > (HEADER_BYTES + super::MAX_VERIFIED_BLOBS * RECORD_BYTES) as u64 {
         return Err(RetentionError::Invalid);
     }
-    let mut header = [0; 88];
+    let mut header = [0; HEADER_BYTES];
     file.read_exact(&mut header).map_err(storage)?;
     let count = u32::from_le_bytes(header[8..12].try_into().unwrap()) as usize;
     let flags = u32::from_le_bytes(header[12..16].try_into().unwrap());
@@ -118,7 +151,7 @@ pub(super) fn load(path: &Path) -> Result<Option<LoadedManifest>, RetentionError
         || flags > 1
         || (flags == 0 && header[16..56] != [0; 40])
         || count > super::MAX_VERIFIED_BLOBS
-        || metadata.len() != (88 + count * RECORD_BYTES) as u64
+        || metadata.len() != (HEADER_BYTES + count * RECORD_BYTES) as u64
     {
         return Err(RetentionError::Invalid);
     }

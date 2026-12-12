@@ -156,6 +156,125 @@ fn native_paid_release_preserves_reject_order_and_uses_latest_duplicate_and_epoc
 }
 
 #[test]
+fn selected_claim_release_publishes_the_original_fifo_results_and_root() {
+    use super::super::rule_frame::TickRulePrefix;
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
+
+    let mut source = fixture(TARGET);
+    source.chain_resource_manifest.world_id = "claim-release-world".into();
+    source.chain_resource_manifest.chain_id = "claim-release-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    for action in [
+        release(OTHER, TARGET),
+        release(OWNER, TARGET),
+        release(OWNER, TARGET),
+    ] {
+        source.submit_action(action);
+    }
+    let mut hot = source.clone();
+    let treasury = source.state.resources.clone();
+    let cancelled = AtomicBool::new(false);
+    let mut worker = RawCommandWorker {
+        executable: WorkerExecutableV1::FixturePath(Path::new("no-claim-release-rule-module")),
+        limits: WorkerLimitsV1 {
+            address_space_bytes: MAX as u64,
+            max_request_bytes: MAX as u64,
+            max_output_bytes: MAX as u64,
+            wall_time_ms: 1000,
+        },
+        cancelled: &cancelled,
+        maximum_owned: MAX,
+    };
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let prefix = || TickRulePrefix {
+                treasury: &treasury,
+                read_reducer_state: &no_reducer,
+            };
+            for i in 0..3 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = frame
+                    .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], MAX)
+                    .unwrap_or_else(|_| panic!("native claim-release Rule admission"));
+                let body = hot
+                    .action_to_event(frame.admitted_rule_action(&front, &settled).unwrap())
+                    .unwrap();
+                assert_eq!(
+                    matches!(
+                        body,
+                        WorldEventBody::Domain(DomainEvent::AgentClaimReleaseRequested { .. })
+                    ),
+                    i == 1
+                );
+                hot.preflight_domain_event(&body).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let index = hot.journal.events.len();
+                let id = hot
+                    .append_event(body, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut pending = Some(settled);
+                let mut published = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert!(pending.is_none());
+                assert_eq!(published.result().id, id);
+                assert_eq!(published.result().index, index);
+                assert_eq!(
+                    frame
+                        .commands
+                        .stage
+                        .as_ref()
+                        .unwrap()
+                        .indexed_lifecycle_fields_for_test()
+                        .2,
+                    hot.journal.events.as_slice()
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(
+                            &front,
+                            &mut published,
+                            prefix(),
+                            &mut worker,
+                            MAX
+                        )
+                        .unwrap_or_else(|_| panic!("native claim-release PostEvent")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(&front, published, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native claim-release PostAction")),
+                    0
+                );
+            }
+            frame
+                .contribute(|ctx| {
+                    let owner = frame.agents.read(OWNER, ctx)?.unwrap();
+                    let expected = &hot.state.agents[OWNER].mailbox;
+                    assert_eq!(owner.mailbox().len(ctx)?, expected.len());
+                    for (index, body) in expected.iter().enumerate() {
+                        assert_eq!(owner.mailbox().get(index, ctx)?, Some(body));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        },
+    );
+}
+
+#[test]
 fn paid_release_lends_legacy_install_key_instead_of_action_lookup_key() {
     let mut source = fixture(ALIAS);
     source.submit_action(release(OWNER, ALIAS));

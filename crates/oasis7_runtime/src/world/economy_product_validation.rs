@@ -296,12 +296,24 @@ impl World {
         Ok(())
     }
 
-    fn product_validation_event_id_era_without_position(&self, event_id: WorldEventId) -> u64 {
-        if self.next_event_id == 1 && event_id == u64::MAX {
-            self.next_event_id_era.saturating_sub(1)
+    pub(super) fn product_validation_event_era_at_tail(
+        event_id: WorldEventId,
+        next_event_id: WorldEventId,
+        next_event_id_era: u64,
+    ) -> u64 {
+        if next_event_id == 1 && event_id == u64::MAX {
+            next_event_id_era.saturating_sub(1)
         } else {
-            self.next_event_id_era
+            next_event_id_era
         }
+    }
+
+    fn product_validation_event_id_era_without_position(&self, event_id: WorldEventId) -> u64 {
+        Self::product_validation_event_era_at_tail(
+            event_id,
+            self.next_event_id,
+            self.next_event_id_era,
+        )
     }
 
     pub(super) fn product_validation_event_id_era_after_append(
@@ -470,10 +482,23 @@ pub(super) fn product_validation_event_trace_id(
     event_id: WorldEventId,
     instance_id: &str,
 ) -> String {
+    let mut trace = String::new();
+    write_product_validation_event_trace_id(event_id_era, event_id, instance_id, &mut trace)
+        .expect("writing an event trace into String");
+    trace
+}
+
+/// One exact formatter for Hot and the pre-admitted native event caller.
+pub(super) fn write_product_validation_event_trace_id(
+    event_id_era: u64,
+    event_id: WorldEventId,
+    instance_id: &str,
+    out: &mut impl std::fmt::Write,
+) -> std::fmt::Result {
     if event_id_era == 0 {
-        format!("event-{event_id}-{instance_id}")
+        write!(out, "event-{event_id}-{instance_id}")
     } else {
-        format!("event-era-{event_id_era}-{event_id}-{instance_id}")
+        write!(out, "event-era-{event_id_era}-{event_id}-{instance_id}")
     }
 }
 

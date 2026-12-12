@@ -7,6 +7,11 @@ use oasis7_formal_protocol::incremental_value::ValueNodeReader;
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use std::sync::Arc;
 
+// dark: #8601
+#[path = "snapshot_checkpoint_namespace_prefix.rs"]
+mod checkpoint_namespace_prefix;
+pub use checkpoint_namespace_prefix::{CheckpointNamespacePrefix, CheckpointNamespacePrefixWork};
+
 enum SnapshotRoots {
     Hot(Arc<RootSetV1>),
     Bounded(Arc<ReservedValue<RootSetV1>>),
