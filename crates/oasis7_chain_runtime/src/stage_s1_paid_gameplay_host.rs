@@ -24,7 +24,8 @@ use oasis7_runtime::{
     },
 };
 use oasis7_runtime_host::gameplay_actions::{
-    ACTION_BUILD_SMELTER_MK1, build_runtime_action_from_gameplay_request,
+    ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1,
+    build_runtime_action_from_gameplay_request,
 };
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
@@ -418,8 +419,10 @@ impl<'lock> PaidGameplayHost<'lock> {
         } else {
             let decoded = IntentEnvelope::decode(original.signed_bytes)
                 .map_err(|_| HostAdmissionError::Invalid("paid gameplay original encoding"))?;
-            if decoded.action.action_id != ACTION_BUILD_SMELTER_MK1
-                || decoded.blob_refs.iter().next().is_some()
+            if !matches!(
+                decoded.action.action_id.as_str(),
+                ACTION_BUILD_SMELTER_MK1 | ACTION_BUILD_ASSEMBLER_MK1
+            ) || decoded.blob_refs.iter().next().is_some()
             {
                 return Err(HostAdmissionError::Invalid(
                     "unsupported paid gameplay original",

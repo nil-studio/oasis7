@@ -146,7 +146,7 @@ fn exercise_crash_window(mode: &str) {
         "retry must not append another paid frame"
     );
     eprintln!(
-        "paid Smelter original for {mode}: PID {original_pid} killed at {mode} before ACK; PID {} returned the same receipt with one build and one debit",
+        "paid factory original for {mode}: PID {original_pid} killed at {mode} before ACK; PID {} returned the same receipt without duplicate builds or debits",
         restarted.0.id(),
     );
 }
@@ -171,10 +171,15 @@ fn wait_for_kill(dir: &Path) -> ! {
 fn run_child(dir: &Path, mode: &str) {
     let commit = matches!(mode, "commit" | "installed" | "after-expired");
     let with_expired = matches!(mode, "after-expired" | "recover-expired");
-    let paid_tick = COMMIT + u64::from(with_expired);
+    // Tick one is registration. The third window exercises real client
+    // sequences 1..=42 without injecting a synthetic watermark.
+    let paid_tick: u64 = if with_expired { 43 } else { COMMIT };
     let projections = paid_tick + 1;
+    // Scale cumulative I/O and work by the number of four-projection
+    // fixtures processed, keeping the same live memory and per-frame caps.
+    let batches = projections.div_ceil(4);
     // Each additional original needs its own 256-level sparse tree,
-    // leaf and two value pages, within the existing byte and memory caps.
+    // leaf and two value pages, including when its state has not changed.
     const PAGES_PER_PROJECTION: u64 = 256 + 1 + 2;
     let snapshot = dir.join("genesis-snapshot");
     let journal = dir.join("genesis-journal");
@@ -203,7 +208,8 @@ fn run_child(dir: &Path, mode: &str) {
         use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
         let session = SigningKey::from_bytes(&[90; 32]);
         let mut expired = request.clone();
-        expired.max_tick_expiry = COMMIT - 1;
+        expired.client_seq = 41;
+        expired.max_tick_expiry = 41;
         expired
             .blob_refs
             .push(BlobRef {
@@ -213,28 +219,29 @@ fn run_child(dir: &Path, mode: &str) {
             })
             .unwrap();
         expired.sign(&session).unwrap();
-        request.client_seq += 1;
+        request.client_seq = 42;
+        request.action.action_id = ACTION_BUILD_ASSEMBLER_MK1.into();
         request.max_tick_expiry = paid_tick;
         request.sign(&session).unwrap();
         expired.encode().unwrap()
     });
     let memory = MemoryBudget::new(96 << 20, 24 << 20).unwrap();
     let mut values = ValueIoBudget {
-        nodes_remaining: 1000 + u64::from(with_expired) * PAGES_PER_PROJECTION,
-        read_bytes_remaining: 16 << 20,
-        write_bytes_remaining: 16 << 20,
+        nodes_remaining: 1000 + (paid_tick - COMMIT) * PAGES_PER_PROJECTION,
+        read_bytes_remaining: batches * (16 << 20),
+        write_bytes_remaining: batches * (16 << 20),
     };
     let mut ctx = ControlPageContext::new(
         &memory,
         &mut values,
         CanonicalCborWorkV1 {
-            visits_remaining: 4_000_000,
-            bytes_remaining: 64 << 20,
+            visits_remaining: batches * 4_000_000,
+            bytes_remaining: batches * (64 << 20),
             max_depth: 64,
             max_map_keys: 64,
             max_key_bytes: 512,
         },
-        1000,
+        batches * 1000,
         || false,
     )
     .unwrap();
@@ -244,9 +251,10 @@ fn run_child(dir: &Path, mode: &str) {
         event_bytes: 1 << 20,
     };
     let mut anchor_work = AnchorRecoveryWork {
-        metadata_ops: 1000,
-        frames: 32,
-        bytes: 16 << 20,
+        metadata_ops: batches * 1000,
+        // Recover once, read 40 and 41, then retry 42 twice.
+        frames: (5 * paid_tick).max(32),
+        bytes: batches * (16 << 20),
     };
     let page_dir = dir.join("pages");
     let store = if commit {
@@ -261,10 +269,10 @@ fn run_child(dir: &Path, mode: &str) {
     }
     .unwrap();
     let allowance = || PageIoBudget {
-        reads_remaining: 1000,
-        read_bytes_remaining: 16 << 20,
-        writes_remaining: 1000,
-        write_bytes_remaining: 16 << 20,
+        reads_remaining: batches * 1000,
+        read_bytes_remaining: batches * (16 << 20),
+        writes_remaining: batches * 1000,
+        write_bytes_remaining: batches * (16 << 20),
     };
     // Each child projects genesis, registration and the paid action. One
     // projection emits 256 sparse branches, a leaf and two value pages.
@@ -290,16 +298,59 @@ fn run_child(dir: &Path, mode: &str) {
         .agent_resource_balance(BUILDER, ResourceKind::Electricity)
         .unwrap();
     let ledger = MaterialLedgerId::agent(BUILDER);
-    let initial_material = ["structural_frame", "heat_coil", "refractory_brick"]
-        .into_iter()
-        .map(|kind| (kind, world.ledger_material_balance(&ledger, kind)))
-        .collect();
+    let initial_material = [
+        "structural_frame",
+        "heat_coil",
+        "refractory_brick",
+        "iron_ingot",
+        "copper_wire",
+    ]
+    .into_iter()
+    .map(|kind| (kind, world.ledger_material_balance(&ledger, kind)))
+    .collect();
     if commit {
         let mut host = PaidGameplayHost::create(&wal, &lock, world, pages, &mut ctx).unwrap();
         let scope = VerifiedAssetScope::create_new(cas, &memory, world_id).unwrap();
         host.register_session(&certificate.encode(), limits, &mut ctx)
             .unwrap();
         if let Some(wire) = &expired_wire {
+            let session = SigningKey::from_bytes(&[90; 32]);
+            let mut prefix = request.clone();
+            prefix.action.action_id = ACTION_BUILD_SMELTER_MK1.into();
+            for seq in 1..=40 {
+                prefix.client_seq = seq;
+                prefix.max_tick_expiry = if seq == 40 { 41 } else { seq };
+                prefix.sign(&session).unwrap();
+                let bytes = prefix.encode().unwrap();
+                let receipt = host
+                    .submit(
+                        verified(&prefix, &bytes, &certificate),
+                        &scope,
+                        &mut anchor_work,
+                        limits,
+                        &mut ctx,
+                    )
+                    .unwrap();
+                assert_eq!(receipt.client_seq.get(), seq);
+                assert_eq!(receipt.commit_tick.get(), seq + 1);
+                assert_eq!(receipt.outcome_code, u16::from(seq != 40));
+                assert_eq!(host.owner.watermarks.slots()[0].last_seq, seq);
+                if seq == 40 {
+                    assert_each_build_paid_once(
+                        host.world.as_deref().unwrap(),
+                        &initial_material,
+                        initial_electricity,
+                        &prefix,
+                    );
+                    fs::write(dir.join("signed-40"), &bytes).unwrap();
+                    fs::write(
+                        dir.join("receipt-40"),
+                        ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
+                    )
+                    .unwrap();
+                }
+            }
+            fs::write(dir.join("signed-41"), wire).unwrap();
             let expired = IntentEnvelope::decode(wire).unwrap();
             let before = host
                 .world
@@ -316,13 +367,14 @@ fn run_child(dir: &Path, mode: &str) {
                     &mut ctx,
                 )
                 .unwrap();
-            assert_eq!(receipt.commit_tick.get(), COMMIT);
+            assert_eq!(receipt.commit_tick.get(), 42);
             assert_eq!(receipt.outcome_code, 1);
             assert_eq!(
                 receipt.original_intent_digest,
                 *blake3::hash(wire).as_bytes()
             );
-            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(host.owner.watermark_tick, 42);
+            assert_eq!(host.owner.watermarks.slots()[0].last_seq, 41);
             assert_eq!(
                 before,
                 host.world
@@ -349,8 +401,12 @@ fn run_child(dir: &Path, mode: &str) {
             assert_eq!(receipt.commit_tick.get(), paid_tick);
             assert_eq!(receipt.outcome_code, 0);
             assert_eq!(host.owner.writer.last_tick(), paid_tick);
+            assert_eq!(
+                host.owner.watermarks.slots()[0].last_seq,
+                request.client_seq
+            );
             assert_eq!(host.owner.watermark_tick, paid_tick);
-            assert_paid_once(
+            assert_each_build_paid_once(
                 host.world.as_deref().unwrap(),
                 &initial_material,
                 initial_electricity,
@@ -372,7 +428,7 @@ fn run_child(dir: &Path, mode: &str) {
             |durable, ctx| {
                 assert_eq!(durable.receipt.outcome_code, 0);
                 assert_eq!(durable.receipt.commit_tick.get(), paid_tick);
-                assert_paid_once(
+                assert_each_build_paid_once(
                     durable.pending.world(),
                     &initial_material,
                     initial_electricity,
@@ -403,7 +459,11 @@ fn run_child(dir: &Path, mode: &str) {
         )
         .unwrap();
         assert_eq!(host.owner.writer.last_tick(), paid_tick);
-        assert_paid_once(
+        assert_eq!(
+            host.owner.watermarks.slots()[0].last_seq,
+            request.client_seq
+        );
+        assert_each_build_paid_once(
             host.world.as_deref().unwrap(),
             &initial_material,
             initial_electricity,
@@ -431,23 +491,28 @@ fn run_child(dir: &Path, mode: &str) {
             .unwrap();
         assert!(wire.len() <= MAX_INTENT_BYTES);
         let original = IntentEnvelope::decode(&wire).unwrap();
-        if let Some(bytes) = &expired_wire {
-            let expired = IntentEnvelope::decode(bytes).unwrap();
-            let receipt = host
-                .submit(
-                    verified(&expired, bytes, &certificate),
-                    &scope,
-                    &mut anchor_work,
-                    limits,
-                    &mut ctx,
-                )
-                .unwrap();
-            assert_eq!(
-                ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
-                fs::read(dir.join("expired-receipt")).unwrap()
-            );
-            assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
-            assert_eq!(host.owner.watermark_tick, paid_tick);
+        if with_expired {
+            for (seq, expected) in [(40, "receipt-40"), (41, "expired-receipt")] {
+                let bytes = fs::read(dir.join(format!("signed-{seq}"))).unwrap();
+                let prior = IntentEnvelope::decode(&bytes).unwrap();
+                let receipt = host
+                    .submit(
+                        verified(&prior, &bytes, &certificate),
+                        &scope,
+                        &mut anchor_work,
+                        limits,
+                        &mut ctx,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
+                    fs::read(dir.join(expected)).unwrap()
+                );
+                assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+                assert_eq!(receipt.client_seq.get(), seq);
+                assert_eq!(host.owner.watermark_tick, paid_tick);
+                assert_eq!(host.owner.watermarks.slots()[0].last_seq, 42);
+            }
         }
         let mut first_reply = None;
         for _ in 0..2 {
@@ -465,9 +530,13 @@ fn run_child(dir: &Path, mode: &str) {
                 *blake3::hash(&wire).as_bytes()
             );
             assert_eq!(host.owner.writer.last_tick(), paid_tick);
+            assert_eq!(
+                host.owner.watermarks.slots()[0].last_seq,
+                request.client_seq
+            );
             assert_eq!(host.owner.watermark_tick, paid_tick);
             assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
-            assert_paid_once(
+            assert_each_build_paid_once(
                 host.world.as_deref().unwrap(),
                 &initial_material,
                 initial_electricity,
@@ -574,47 +643,55 @@ fn verified<'a>(
     }
 }
 
-fn assert_paid_once(
+fn assert_each_build_paid_once(
     world: &World,
     initial_material: &BTreeMap<&str, i64>,
     initial_electricity: i64,
     request: &IntentEnvelope,
 ) {
-    assert_eq!(world.state().pending_factory_builds.len(), 1);
-    let job = world
-        .state()
-        .pending_factory_builds
-        .values()
-        .next()
-        .unwrap();
+    let starts: Vec<_> = world
+        .journal()
+        .events
+        .iter()
+        .filter_map(|event| match &event.body {
+            WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { site_id, spec, .. }) => {
+                Some((site_id.as_str(), spec))
+            }
+            _ => None,
+        })
+        .collect();
+    let expected: &[&str] = if request.client_seq == 42 {
+        &["site-smelter", "site-assembler"]
+    } else {
+        assert_eq!(world.state().pending_factory_builds.len(), 1);
+        &["site-smelter"]
+    };
+    assert_eq!(
+        starts.iter().map(|(site, _)| *site).collect::<Vec<_>>(),
+        expected
+    );
+    let electricity = 10 * starts.len() as i64;
     assert_eq!(
         world
             .agent_resource_balance(BUILDER, ResourceKind::Electricity)
             .unwrap(),
-        initial_electricity - 10
+        initial_electricity - electricity
     );
     let ledger = MaterialLedgerId::agent(BUILDER);
-    let mut spend = 10;
-    for stack in &job.spec.build_cost {
-        let after = world.ledger_material_balance(&ledger, &stack.kind);
-        assert_eq!(after + stack.amount, initial_material[stack.kind.as_str()]);
-        spend += u64::try_from(stack.amount).unwrap();
+    let mut spend = u64::try_from(electricity).unwrap();
+    let mut remaining = initial_material.clone();
+    for (_, spec) in starts {
+        for stack in &spec.build_cost {
+            *remaining.get_mut(stack.kind.as_str()).unwrap() -= stack.amount;
+            spend += u64::try_from(stack.amount).unwrap();
+        }
+    }
+    for (kind, amount) in remaining {
+        assert_eq!(world.ledger_material_balance(&ledger, kind), amount);
     }
     let authority = world
         .stage_s1_session_authority(request.world_id, request.actor_id, request.max_tick_expiry)
         .unwrap()
         .unwrap();
     assert_eq!(authority.cumulative_quota_spend, spend);
-    let starts = world
-        .journal()
-        .events
-        .iter()
-        .filter(|event| {
-            matches!(
-                event.body,
-                WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { .. })
-            )
-        })
-        .count();
-    assert_eq!(starts, 1);
 }
