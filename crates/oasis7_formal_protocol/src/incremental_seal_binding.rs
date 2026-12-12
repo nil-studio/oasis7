@@ -104,6 +104,56 @@ impl<R: MerkleNodeReader> ExecutionTransaction<'_, R> {
             }),
         })
     }
+
+    /// Seal a replayed delta and its exact after roots under the caller's Work.
+    // dark: #8601
+    pub fn seal_with_binding_with_work(
+        self,
+        guard: &PreparedGuard,
+        live: &ExecutionFence,
+        next_tick: u64,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<SealedExecutionTransitionV1, ExecutionError> {
+        work(1, 0)?;
+        self.validate_guard(guard, live)?;
+        let memory = self.memory.clone();
+        let charge = memory.reserve(
+            std::mem::size_of::<SealedExecutionBindingV1>()
+                + std::mem::size_of::<SealedExecutionTransitionV1>()
+                + 128,
+            MemoryClass::Ordinary,
+        )?;
+        let captured = self.guard();
+        let transition = self
+            .seal_inner(
+                guard,
+                live,
+                next_tick,
+                &mut || false,
+                None::<fn(&RootSetV1) -> Result<[ExecutionFactRefV1; 0], std::convert::Infallible>>,
+                work,
+            )
+            .map_err(|error| match error {
+                SealWithFinalFactError::Execution(error) => error,
+                SealWithFinalFactError::Cancelled => ExecutionError::Aborted,
+                SealWithFinalFactError::Producer(never) => match never {},
+            })?;
+        let after_roots = transition.record.after.digest_bounded_with_work(
+            &memory,
+            MemoryClass::Ordinary,
+            work,
+        )?;
+        work(1, 0)?;
+        Ok(SealedExecutionTransitionV1 {
+            transition,
+            binding: charge.retain(SealedExecutionBindingV1 {
+                guard: captured,
+                after_roots,
+                memory,
+            }),
+        })
+    }
+
     /// The same witness for the complete profile: final Result originals still
     /// come only from the existing frozen-after-root producer and real seal.
     #[allow(clippy::too_many_arguments)]

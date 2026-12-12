@@ -99,10 +99,15 @@ pub use logistics_path_authority::{
     RecipePathSource, plan_recipe_path_amounts,
 };
 pub use projection::{
-    BodyOverlay, TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
-    TickModuleStateFields, WorldStateProjection,
+    BodyOverlay, TickAllianceRows, TickClaimFields, TickClaimTokenFields, TickContractFields,
+    TickFactoryBuildFields, TickMaterialCellEdit, TickMaterialLedgerEdits,
+    TickMaterialReplayFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow,
+    TickOrganizationSettlement, TickPendingRecipeJobs, TickWarFields, WorldStateProjection,
 };
-pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
+pub use tick_projection::{
+    TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,
+};
 
 pub use self::industry_state::{
     AgentLocationAuthorityV1, FACTORY_BUILD_STARTED_MODERN_VERSION, FactoryBuildPowerObligationV1,
@@ -840,9 +845,23 @@ impl WorldState {
         agent_id: &str,
         snapshot_tick: WorldTime,
     ) -> GovernanceVoteWeightSnapshotState {
-        let reputation_score = self.reputation_scores.get(agent_id).copied().unwrap_or(0);
-        if let Some(profile) = self.governance_identity_profiles.get(agent_id) {
-            let vote_weight_cap = self.governance_vote_weight_cap_from_profile(
+        Self::governance_identity_snapshot(
+            agent_id,
+            self.reputation_scores.get(agent_id).copied().unwrap_or(0),
+            self.governance_identity_profiles.get(agent_id),
+            snapshot_tick,
+        )
+    }
+
+    /// Resolve the original weight from the identity facts at the caller's clock.
+    pub fn governance_identity_snapshot(
+        agent_id: &str,
+        reputation_score: i64,
+        profile: Option<&GovernanceIdentityProfileState>,
+        snapshot_tick: WorldTime,
+    ) -> GovernanceVoteWeightSnapshotState {
+        if let Some(profile) = profile {
+            let vote_weight_cap = Self::governance_vote_weight_cap_from_profile(
                 reputation_score,
                 profile,
                 snapshot_tick,
@@ -880,7 +899,6 @@ impl WorldState {
     }
 
     fn governance_vote_weight_cap_from_profile(
-        &self,
         reputation_score: i64,
         profile: &GovernanceIdentityProfileState,
         snapshot_tick: WorldTime,

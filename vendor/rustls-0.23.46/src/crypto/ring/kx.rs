@@ -11,7 +11,7 @@ use crate::msgs::enums::NamedGroup;
 use crate::rand::GetRandomFailed;
 
 /// A key-exchange group supported by *ring*.
-struct KxGroup {
+pub(super) struct KxGroup {
     /// The IANA "TLS Supported Groups" name of the group
     name: NamedGroup,
 
@@ -39,8 +39,8 @@ struct KxGroup {
     pub_key_validator: fn(&[u8]) -> bool,
 }
 
-impl SupportedKxGroup for KxGroup {
-    fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, Error> {
+impl KxGroup {
+    pub(super) fn start_unboxed(&self) -> Result<KeyExchange, Error> {
         let rng = SystemRandom::new();
         let priv_key = agreement::EphemeralPrivateKey::generate(self.agreement_algorithm, &rng)
             .map_err(|_| GetRandomFailed)?;
@@ -49,13 +49,19 @@ impl SupportedKxGroup for KxGroup {
             .compute_public_key()
             .map_err(|_| GetRandomFailed)?;
 
-        Ok(Box::new(KeyExchange {
+        Ok(KeyExchange {
             name: self.name,
             agreement_algorithm: self.agreement_algorithm,
             priv_key,
             pub_key,
             pub_key_validator: self.pub_key_validator,
-        }))
+        })
+    }
+}
+
+impl SupportedKxGroup for KxGroup {
+    fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, Error> {
+        Ok(Box::new(self.start_unboxed()?))
     }
 
     fn ffdhe_group(&self) -> Option<FfdheGroup<'static>> {
@@ -78,7 +84,8 @@ impl fmt::Debug for KxGroup {
 }
 
 /// Ephemeral ECDH on curve25519 (see RFC7748)
-pub static X25519: &dyn SupportedKxGroup = &KxGroup {
+pub static X25519: &dyn SupportedKxGroup = &X25519_GROUP;
+pub(super) static X25519_GROUP: KxGroup = KxGroup {
     name: NamedGroup::X25519,
     agreement_algorithm: &agreement::X25519,
 
@@ -93,7 +100,8 @@ pub static X25519: &dyn SupportedKxGroup = &KxGroup {
 };
 
 /// Ephemeral ECDH on secp256r1 (aka NIST-P256)
-pub static SECP256R1: &dyn SupportedKxGroup = &KxGroup {
+pub static SECP256R1: &dyn SupportedKxGroup = &SECP256R1_GROUP;
+pub(super) static SECP256R1_GROUP: KxGroup = KxGroup {
     name: NamedGroup::secp256r1,
     agreement_algorithm: &agreement::ECDH_P256,
     fips_allowed: true,
@@ -101,7 +109,8 @@ pub static SECP256R1: &dyn SupportedKxGroup = &KxGroup {
 };
 
 /// Ephemeral ECDH on secp384r1 (aka NIST-P384)
-pub static SECP384R1: &dyn SupportedKxGroup = &KxGroup {
+pub static SECP384R1: &dyn SupportedKxGroup = &SECP384R1_GROUP;
+pub(super) static SECP384R1_GROUP: KxGroup = KxGroup {
     name: NamedGroup::secp384r1,
     agreement_algorithm: &agreement::ECDH_P384,
     fips_allowed: true,
@@ -117,7 +126,7 @@ fn uncompressed_point(point: &[u8]) -> bool {
 
 /// An in-progress key exchange.  This has the algorithm,
 /// our private key, and our public key.
-struct KeyExchange {
+pub(super) struct KeyExchange {
     name: NamedGroup,
     agreement_algorithm: &'static agreement::Algorithm,
     priv_key: agreement::EphemeralPrivateKey,
@@ -125,14 +134,27 @@ struct KeyExchange {
     pub_key_validator: fn(&[u8]) -> bool,
 }
 
-impl ActiveKeyExchange for KeyExchange {
-    /// Completes the key exchange, given the peer's public key.
-    fn complete(self: Box<Self>, peer: &[u8]) -> Result<SharedSecret, Error> {
+impl KeyExchange {
+    pub(super) fn into_agreement<'p>(
+        self,
+        peer: &'p [u8],
+    ) -> Result<(
+        agreement::EphemeralPrivateKey,
+        agreement::UnparsedPublicKey<&'p [u8]>,
+    ), Error> {
         if !(self.pub_key_validator)(peer) {
             return Err(PeerMisbehaved::InvalidKeyShare.into());
         }
-        let peer_key = agreement::UnparsedPublicKey::new(self.agreement_algorithm, peer);
-        super::ring_shim::agree_ephemeral(self.priv_key, &peer_key)
+        let peer = agreement::UnparsedPublicKey::new(self.agreement_algorithm, peer);
+        Ok((self.priv_key, peer))
+    }
+}
+
+impl ActiveKeyExchange for KeyExchange {
+    /// Completes the key exchange, given the peer's public key.
+    fn complete(self: Box<Self>, peer: &[u8]) -> Result<SharedSecret, Error> {
+        let (private, peer) = self.into_agreement(peer)?;
+        super::ring_shim::agree_ephemeral(private, &peer)
             .map_err(|_| PeerMisbehaved::InvalidKeyShare.into())
     }
 

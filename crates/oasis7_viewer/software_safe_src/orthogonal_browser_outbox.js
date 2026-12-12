@@ -97,14 +97,21 @@ function database() {
   return { read: (key) => transaction(key), write: transaction,
     close: () => { opening?.then(db => db.close()).catch(() => {}); } };
 }
-function packet(scope, core, index) {
-  const row = JSON.parse(core.pending_json())[index];
+function packet(scope, core, index, row) {
   const original = core.original(index), certificate = core.packet_certificate(index);
   const value = Object.freeze({ partition: () => JSON.parse(scope), epoch: () => row.epoch,
     sequence: () => row.sequence, original: () => original.slice(), certificate: () => certificate.slice() });
   packets.add(value); return value;
 }
 export function isBrowserDurablePacket(value) { return packets.has(value); }
+
+function pendingPackets(scope, core, epoch) {
+  const result = [];
+  JSON.parse(core.pending_json()).forEach((row, index) => {
+    if (epoch === undefined || String(row.epoch) === epoch) result.push(packet(scope, core, index, row));
+  });
+  return result;
+}
 
 async function provider(partitionJson, initial) {
   if (typeof partitionJson !== "string" || !globalThis.isSecureContext || !globalThis.crypto?.subtle
@@ -158,10 +165,24 @@ async function provider(partitionJson, initial) {
   return Object.freeze({
     nextSequence: (epoch) => run(core => core.next_sequence(epoch)),
     metadata: () => run(core => ({ certificate: core.certificate(), cursor: core.cursor(), lastServiceTick: core.last_service_tick() })),
-    pending: () => run(core => JSON.parse(core.pending_json()).map((_, index) => packet(scope, core, index))),
+    pending: () => run(core => pendingPackets(scope, core)),
+    // run authenticates and validates all rows before either selective read.
+    pendingEpochs: () => run(core => [...new Set(JSON.parse(core.pending_json()).map(row => String(row.epoch)))]),
+    pendingForEpoch: (epoch) => {
+      if (typeof epoch !== "string" || !/^(0|[1-9][0-9]{0,9})$/.test(epoch) || Number(epoch) > 0xffffffff) fail("outbox_epoch_invalid");
+      return run(core => pendingPackets(scope, core, epoch));
+    },
+    // Report one authenticated persisted version, not current service authority.
+    continuationStatus: (epoch) => run(core => {
+      const nextSequence = core.next_sequence(epoch), pending = JSON.parse(core.pending_json());
+      const oldEpochRequiresProof = [...new Set(pending.map(row => row.epoch))]
+        .filter(other => String(other) !== epoch).sort((a, b) => a - b).map(String);
+      return { oldEpochRequiresProof, retained: pending.length, nextSequence, serverTick: core.last_service_tick() };
+    }),
     async enqueue(request, response, certificate, original) {
       const input = [bytes(request, 8192), bytes(response, 65536), bytes(certificate, 4096), bytes(original, 4096)];
-      return run(core => core.enqueue(...input), (core, index) => packet(scope, core, index));
+      return run(core => core.enqueue(...input), (core, index) =>
+        packet(scope, core, index, JSON.parse(core.pending_json())[index]));
     },
     async rememberCertificate(request, response, certificate) {
       const input = [bytes(request, 8192), bytes(response, 65536), bytes(certificate, 4096)];

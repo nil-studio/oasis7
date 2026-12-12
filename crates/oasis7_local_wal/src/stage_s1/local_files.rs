@@ -123,7 +123,7 @@ pub(super) mod windows {
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
     }
-    pub(in super::super) fn identity(file: &File) -> io::Result<Vec<u8>> {
+    pub(in super::super) fn identity(file: &File) -> io::Result<[u8; 24]> {
         let mut info = FILE_ID_INFO::default();
         let mut basic = BY_HANDLE_FILE_INFORMATION::default();
         // SAFETY: both buffers have their declared ABI sizes and the borrowed
@@ -146,8 +146,9 @@ pub(super) mod windows {
         {
             return Err(invalid());
         }
-        let mut bytes = info.VolumeSerialNumber.to_le_bytes().to_vec();
-        bytes.extend_from_slice(&info.FileId.Identifier);
+        let mut bytes = [0; 24];
+        bytes[..8].copy_from_slice(&info.VolumeSerialNumber.to_le_bytes());
+        bytes[8..].copy_from_slice(&info.FileId.Identifier);
         Ok(bytes)
     }
     fn directory(path: &Path) -> io::Result<File> {

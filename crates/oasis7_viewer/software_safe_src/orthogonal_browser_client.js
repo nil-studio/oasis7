@@ -39,7 +39,7 @@ export async function executeBrowserIntent(config, master, session, lifecycle) {
     const [request, response] = await control("resume");
     if (outbox) await storage("reconcile", epoch, request, response);
     else outbox = await bounded(() => createBrowserOrthogonalOutbox(partition, epoch, request, response), p => p.close());
-    for (const old of new Set((await storage("pending")).map(p => String(p.epoch())))) if (old !== epoch) await resume(old);
+    for (const old of await storage("pendingEpochs")) if (old !== epoch) await resume(old);
     const [authorityRequest, authorityResponse] = await control("authority");
     await storage("rememberCertificate", authorityRequest, authorityResponse, certificate);
     if (config.action !== undefined) {
@@ -51,19 +51,17 @@ export async function executeBrowserIntent(config, master, session, lifecycle) {
       // This awaited publication, not a plain pending DTO, is the only route to sending.
       await storage("enqueue", authorityRequest, authorityResponse, certificate, original);
     }
-    const pending = await storage("pending"), oldEpochRequiresProof = new Set();
+    const pending = await storage("pendingForEpoch", epoch);
     pending.sort((a, b) => BigInt(a.sequence()) < BigInt(b.sequence()) ? -1 : BigInt(a.sequence()) > BigInt(b.sequence()) ? 1 : 0);
     let acknowledgments = 0;
     for (const packet of pending) {
       if (!isBrowserDurablePacket(packet) || JSON.stringify(packet.partition()) !== partition) throw new Error("durable partition mismatch");
-      if (String(packet.epoch()) !== epoch) { oldEpochRequiresProof.add(String(packet.epoch())); continue; }
+      if (String(packet.epoch()) !== epoch) continue;
       if (!equal(packet.certificate(), certificate)) throw new Error("certificate differs; originals retained");
       const original = packet.original(), response = await call("intent", original, packet.certificate());
       signer.verify_ack(original, response); acknowledgments++;
     }
     await resume(epoch); // ACK alone never removes an original.
-    const metadata = await storage("metadata");
-    return Object.freeze({ acknowledgments, oldEpochRequiresProof: [...oldEpochRequiresProof], retained: (await storage("pending")).length,
-      nextSequence: await storage("nextSequence", epoch), serverTick: metadata.lastServiceTick });
+    return Object.freeze({ acknowledgments, ...(await storage("continuationStatus", epoch)) });
   } finally { outbox?.close(); signer.free(); }
 }

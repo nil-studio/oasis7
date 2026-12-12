@@ -56,16 +56,16 @@ fn amount(a: usize) -> std::result::Result<u64, PagedActionError> {
     u64::try_from(a).map_err(|_| arithmetic())
 }
 
-type ReadReducerState<'a, C> = dyn Fn(
+pub(in crate::world) type ReadReducerState<'a, C> = dyn Fn(
         &str,
         &mut ControlPageContext<'_, C>,
     ) -> std::result::Result<Option<&'a [u8]>, PagedActionError>
     + 'a;
 
-pub(in crate::world) struct RulePhaseSources<'a, C> {
+pub(in crate::world) struct RulePhaseSources<'a, 'state, C> {
     pub(in crate::world) modules: PaidModuleSources<'a>,
     pub(in crate::world) journal_limit: u64,
-    pub(in crate::world) read_reducer_state: &'a ReadReducerState<'a, C>,
+    pub(in crate::world) read_reducer_state: &'state ReadReducerState<'state, C>,
 }
 
 #[derive(Clone, Copy)]
@@ -76,7 +76,7 @@ struct RouteJournal {
 }
 
 impl RouteJournal {
-    fn new<C>(stage: &TrustedCommandStage<'_>, sources: &RulePhaseSources<'_, C>) -> Self {
+    fn new<C>(stage: &TrustedCommandStage<'_>, sources: &RulePhaseSources<'_, '_, C>) -> Self {
         Self {
             entry_retained: sources.modules.journal_height,
             tick_start: stage.events.len(),
@@ -132,6 +132,22 @@ impl PaidRuleOutcome {
             merged: merge(decision.action_id, std::iter::once(decision), maximum, ctx)?,
             general: None,
         })
+    }
+
+    #[cfg(test)]
+    pub(in crate::world) fn with_general_for_test<C: FnMut() -> bool>(
+        mut self,
+        decision: &RuleDecision,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> std::result::Result<Self, PagedActionError> {
+        self.general = Some(merge(
+            decision.action_id,
+            std::iter::once(decision),
+            maximum,
+            ctx,
+        )?);
+        Ok(self)
     }
 
     pub(in crate::world) fn uses_budget(
@@ -264,7 +280,7 @@ impl<T> Rows<T> {
 pub(in crate::world) fn run_rule_phases<R, W, C>(
     stage: &mut TrustedCommandStage<'_>,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-    sources: &RulePhaseSources<'_, C>,
+    sources: &RulePhaseSources<'_, '_, C>,
     envelope: &ActionEnvelope,
     worker: &mut RawCommandWorker<'_>,
     maximum: usize,
@@ -351,7 +367,7 @@ where
 fn run_phase<R, W, C>(
     stage: &mut TrustedCommandStage<'_>,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-    sources: &RulePhaseSources<'_, C>,
+    sources: &RulePhaseSources<'_, '_, C>,
     journal: RouteJournal,
     envelope: &ActionEnvelope,
     phase: MovementRulePhase,
@@ -449,7 +465,7 @@ where
 pub(in crate::world) fn run_post_action_subscription_pass<R, W, C>(
     stage: &mut TrustedCommandStage<'_>,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-    sources: &RulePhaseSources<'_, C>,
+    sources: &RulePhaseSources<'_, '_, C>,
     request: PostActionRouteRequest<'_>,
     worker: &mut RawCommandWorker<'_>,
 ) -> Result<usize>
@@ -480,7 +496,7 @@ where
 fn run_action_subscription_pass<'source, R, W, C>(
     stage: &mut TrustedCommandStage<'_>,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-    sources: &RulePhaseSources<'source, C>,
+    sources: &RulePhaseSources<'source, '_, C>,
     journal: RouteJournal,
     request: ActionSubscriptionRequest<'_>,
     worker: &mut RawCommandWorker<'_>,
