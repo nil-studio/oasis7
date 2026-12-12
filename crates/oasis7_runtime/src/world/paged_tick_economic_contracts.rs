@@ -122,6 +122,19 @@ impl<'a> ContractRows<'a> {
         Ok(scores.get(id).copied().unwrap_or_default())
     }
 
+    pub(super) fn contribute_reputation_delta<C: FnMut() -> bool>(
+        &mut self,
+        actor: &str,
+        delta: i64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        if delta != 0 {
+            let score = self.current_reputation(actor, ctx)?.saturating_add(delta);
+            self.economy.contribute_score(actor, score, ctx)?;
+        }
+        Ok(())
+    }
+
     fn patch<C: FnMut() -> bool>(
         &self,
         id: &str,

@@ -28,10 +28,9 @@ impl<'a, C: FnMut() -> bool> MembershipRead<'a> for Paid<'a, '_, '_, C> {
     }
 
     fn active_war(&mut self, key: &str) -> Result<bool> {
-        // War mutation is not yet part of this private FIFO.
-        for war in self.wars.values() {
+        for (outer, war) in self.wars {
             self.ctx.charge_work(1, 0)?;
-            if war.active {
+            if war.active && !self.settled.is_settled(outer, self.ctx)? {
                 for side in [&war.aggressor_alliance_id, &war.defender_alliance_id] {
                     self.ctx
                         .charge_work(1, (side.len().min(key.len()) as u64).saturating_mul(2))?;
@@ -172,6 +171,7 @@ where
                 actors: &self.agents,
                 alliances: &self.alliances,
                 wars: &self.base.state.wars,
+                settled: &self.wars,
                 ctx,
             };
             let approved = match evaluate_membership(operator, key, change, &mut read)? {

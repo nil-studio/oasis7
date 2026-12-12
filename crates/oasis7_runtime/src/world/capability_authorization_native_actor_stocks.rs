@@ -683,3 +683,105 @@ impl TrustedCommandStage<'_> {
         })
     }
 }
+
+/// One participant is prepared and installed inside the typed journal callback.
+/// Zero deltas must preserve missing resource keys, including on a second settlement.
+pub(in crate::world) struct PreparedWarStock {
+    key: String,
+    update: crate::state::CommandAgentResourceUpdate,
+    replacement: MemoryReservation,
+    patch_bytes: usize,
+    _temporary: MemoryReservation,
+}
+
+impl PreparedWarStock {
+    pub(in crate::world::capability_authorization_command_stage) fn install(
+        self,
+        stage: &mut TrustedCommandStage<'_>,
+    ) {
+        let old = std::mem::replace(
+            &mut stage
+                .indexed_seed_fees
+                .as_mut()
+                .expect("paid war participant")
+                .resources,
+            self.replacement,
+        );
+        stage.agent_resource_updates.insert(self.key, self.update);
+        stage.indexed_resource_patch_bytes = self.patch_bytes;
+        drop(old);
+    }
+}
+
+impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn prepare_war_stock<C: FnMut() -> bool>(
+        &self,
+        outcome: &crate::WarParticipantOutcome,
+        stock: &ResourceStock,
+        edits: [Option<(ResourceKind, i64)>; 2],
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedWarStock, PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        if !matches!(self.control, CommandControl::Indexed(_))
+            || !self
+                .indexed_seed_fees
+                .as_ref()
+                .is_some_and(|fees| fees.resources.uses_budget(ctx.memory_budget()))
+            || !self
+                .indexed_allocations
+                .as_ref()
+                .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(PagedActionError::Invalid("war participant stock pool"));
+        }
+        let id = &outcome.agent_id;
+        pay_native_actor_stock_lookup(self.agent_resource_updates.len(), id, ctx)?;
+        let current = self.agent_resource_updates.get(id);
+        if current.is_some_and(|row| !std::ptr::eq(&row.resources, stock)) {
+            return Err(PagedActionError::Invalid("war participant stock source"));
+        }
+        let count = add(
+            self.agent_resource_updates.len(),
+            usize::from(current.is_none()),
+        )?;
+        let patch_bytes =
+            next_resource_patch_bytes(self.indexed_resource_patch_bytes, current.is_some(), id)
+                .map_err(PagedActionError::World)?;
+        let bytes = add(
+            tree::<String, crate::state::CommandAgentResourceUpdate>(count)?,
+            add(patch_bytes, tree::<ResourceKind, i64>(2)?)?,
+        )?;
+        let temporary = size_of::<PreparedWarStock>();
+        if add(bytes, temporary)? > maximum {
+            return Err(PagedActionError::Invalid("war participant stock bound"));
+        }
+        ctx.charge_work(
+            128,
+            add(
+                id.len(),
+                mul_action(stock.amounts.len(), size_of::<(ResourceKind, i64)>())?,
+            )? as u64,
+        )?;
+        let replacement = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let fee = ctx
+            .memory_budget()
+            .reserve(temporary, MemoryClass::Ordinary)?;
+        let mut resources = stock.clone();
+        for (kind, amount) in edits.into_iter().flatten() {
+            resources
+                .set(kind, amount)
+                .map_err(|_| PagedActionError::Invalid("war participant balance"))?;
+        }
+        Ok(PreparedWarStock {
+            key: id.clone(),
+            update: crate::state::CommandAgentResourceUpdate {
+                resources,
+                last_active: self.now,
+            },
+            replacement,
+            patch_bytes,
+            _temporary: fee,
+        })
+    }
+}

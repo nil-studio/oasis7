@@ -125,4 +125,42 @@ impl TrustedCommandStage<'_> {
         }
         Ok(id)
     }
+
+    pub(in crate::world) fn append_indexed_war_conclusion<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        mut prepare: impl FnMut(
+            &Self,
+            &crate::WarParticipantOutcome,
+        ) -> Result<
+            super::super::module_charge::PreparedWarStock,
+            PagedActionError,
+        >,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::WarConclusion,
+            |_, _| Ok(()),
+            |stage, body| {
+                let WorldEventBody::Domain(crate::DomainEvent::WarConcluded {
+                    participant_outcomes,
+                    ..
+                }) = body
+                else {
+                    return Err(PagedActionError::Invalid("ordinary war conclusion body"));
+                };
+                for outcome in participant_outcomes {
+                    prepare(stage, outcome)?.install(stage);
+                }
+                Ok(())
+            },
+        )
+    }
 }
