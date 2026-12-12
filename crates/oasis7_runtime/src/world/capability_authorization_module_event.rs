@@ -9,7 +9,7 @@ use crate::world::{
         PagedActionError,
         commands::authorization::tick::{
             NativeFactoryBuiltEvent, NativeFactoryDepreciationEvent,
-            action_outcome::PreparedActionOutcome,
+            action_outcome::PreparedActionOutcome, collect_data::CollectDataPublication,
         },
     },
 };
@@ -79,6 +79,7 @@ enum Domain {
     ProductValidation(u64),
     ActionOutcome(u64),
     ActorAction(u64),
+    CollectData(u64),
     FactoryService(u64),
     FactoryBuild(u64),
     FactoryBuilt,
@@ -103,6 +104,7 @@ impl Domain {
             | Self::ActionOverride(action_id)
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
+            | Self::CollectData(action_id)
             | Self::FactoryService(action_id)
             | Self::EconomicContract(action_id)
             | Self::MaterialTransferResult(action_id)
@@ -177,6 +179,13 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
             ),
+            Self::CollectData(id) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == id,
+                _ => false,
+            },
             Self::RecipeStart(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
@@ -976,6 +985,51 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("economic contract domain body"));
+                };
+                apply(body)
+            },
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
+    }
+
+    pub(in crate::world) fn append_indexed_collect_data_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        original: CollectDataPublication,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let charge =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(4, std::mem::size_of::<u64>() as u64));
+        if io.record(charge).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("Data collection event work"),
+            ));
+        }
+        let (action_id, event, stocks) = original.into_stage_input();
+        let id = self.append_owned_module_event(
+            io,
+            event,
+            Domain::CollectData(action_id),
+            |stage, event| match (&stocks, &event.body) {
+                (
+                    Some(stocks),
+                    WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }),
+                ) => stocks.qualify(stage, io, action_id, event),
+                (None, WorldEventBody::Domain(crate::DomainEvent::ActionRejected { .. })) => Ok(()),
+                _ => Err(PagedActionError::Invalid("Data collection stock outcome")),
+            },
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("Data collection domain body"));
                 };
                 apply(body)
             },
