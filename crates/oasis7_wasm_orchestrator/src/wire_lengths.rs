@@ -195,24 +195,58 @@ pub struct WireNode<'a> {
     pub limits: &'a RuleBatchLimitsV1,
 }
 
+/// Host-supplied logical budget for planning only. Source rows, descriptor
+/// preparation and execution buffers have their own simultaneous charges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WirePlanningLimits {
+    pub batches: u64,
+    pub work: u64,
+    pub live_bytes: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct WireBatchPlan {
+    pub ranges: Vec<BatchRange>,
+    pub work: u64,
+    pub peak_logical_bytes: u64,
+}
+
+// Two U64s per range or node scratch entry, independent of host usize width.
+// These are logical charges; allocator capacity and RSS need separate limits.
+const PLANNING_ENTRY_BYTES: u64 = 16;
+
+fn charge_work(used: &mut u64, units: u64, limit: u64) -> Result<(), PortError> {
+    let next = add(*used, units)?;
+    if next > limit {
+        return Err(PortError::Limit);
+    }
+    *used = next;
+    Ok(())
+}
+
 /// Greedily select the longest common prefix under all supplied wire bounds.
-/// Work is counted for each attempted node/row; the caller must additionally
-/// account for source/descriptor preparation and all concurrently live memory.
-/// Incomplete or rejected planning returns no partial range list.
+/// Count metadata and attempted row/column checks, including a rejected
+/// extension. Admit scratch and range storage before allocation. Cancellation
+/// and any rejected bound return no partial range list. The caller must
+/// account for these charges with the rest of the candidate's live state.
 pub fn plan_wire_batches(
     source: &FrozenRows,
     group_id: &str,
     nodes: &[WireNode<'_>],
-    max_batches: u64,
-    max_row_checks: u64,
-) -> Result<Vec<BatchRange>, PortError> {
+    budget: WirePlanningLimits,
+    cancellation: &mut dyn crate::CancellationPort,
+) -> Result<WireBatchPlan, PortError> {
+    cancellation.check()?;
     text_len(group_id)?;
-    if nodes.is_empty() || max_batches == 0 {
+    if nodes.is_empty() || budget.batches == 0 {
         return Err(PortError::InvalidData);
     }
+    let mut work = 0;
     let mut row_cap = u64::MAX;
-    let mut batch_cap = max_batches;
+    let mut batch_cap = budget.batches;
     for node in nodes {
+        cancellation.check()?;
+        charge_work(&mut work, add(1, node.input_columns.len() as u64)?, budget.work)?;
         text_len(node.node_id)?;
         let limits = node.limits;
         if limits.rows == 0
@@ -220,6 +254,10 @@ pub fn plan_wire_batches(
             || limits.input_bytes == 0
             || limits.request_bytes == 0
             || limits.output_bytes == 0
+            || node.output_values_bytes == 0
+            || node.input_columns.iter().any(|column| {
+                matches!(column, ColumnWidth::Source(index) if source.column(*index).is_none())
+            })
         {
             return Err(PortError::InvalidData);
         }
@@ -227,16 +265,23 @@ pub fn plan_wire_batches(
         batch_cap = batch_cap.min(limits.batches);
     }
     let total = source.row_count() as u64;
-    let mut batches = Vec::new();
     if total == 0 {
-        return Ok(batches);
+        cancellation.check()?;
+        return Ok(WireBatchPlan { ranges: Vec::new(), work, peak_logical_bytes: 0 });
     }
+
+    let scratch_bytes = mul(nodes.len() as u64, PLANNING_ENTRY_BYTES)?;
+    if scratch_bytes > budget.live_bytes {
+        return Err(PortError::Limit);
+    }
+    let mut peak_logical_bytes = scratch_bytes;
+    let mut batches = Vec::new();
     let mut sums = Vec::new();
     sums.try_reserve_exact(nodes.len()).map_err(|_| PortError::Limit)?;
     sums.resize(nodes.len(), (0_u64, 0_u64));
     let mut first = 0;
-    let mut checks = 0_u64;
     while first < total {
+        cancellation.check()?;
         if batches.len() as u64 >= batch_cap {
             return Err(PortError::Limit);
         }
@@ -244,14 +289,12 @@ pub fn plan_wire_batches(
         let mut accepted = 0;
         let width = row_cap.min(total - first);
         for offset in 0..width {
+            cancellation.check()?;
             let ordinal = add(first, offset)?;
             let count = add(offset, 1)?;
             let mut fits = true;
             for (node, (input_sum, output_sum)) in nodes.iter().zip(sums.iter_mut()) {
-                checks = add(checks, 1)?;
-                if checks > max_row_checks {
-                    return Err(PortError::Limit);
-                }
+                charge_work(&mut work, add(1, node.input_columns.len() as u64)?, budget.work)?;
                 let row = usize::try_from(ordinal).map_err(|_| PortError::Limit)?;
                 *input_sum = add(*input_sum, row_wire_len(source, row, node.input_columns)?)?;
                 let record = add(add(1, canonical_head_len(ordinal))?, node.output_values_bytes)?;
@@ -270,11 +313,18 @@ pub fn plan_wire_batches(
         if accepted == 0 {
             return Err(PortError::Limit);
         }
-        batches.try_reserve(1).map_err(|_| PortError::Limit)?;
+        let next_count = add(batches.len() as u64, 1)?;
+        let live = add(scratch_bytes, mul(next_count, PLANNING_ENTRY_BYTES)?)?;
+        if live > budget.live_bytes {
+            return Err(PortError::Limit);
+        }
+        peak_logical_bytes = peak_logical_bytes.max(live);
+        batches.try_reserve_exact(1).map_err(|_| PortError::Limit)?;
         batches.push(BatchRange { first, rows: accepted });
         first = add(first, accepted)?;
     }
-    Ok(batches)
+    cancellation.check()?;
+    Ok(WireBatchPlan { ranges: batches, work, peak_logical_bytes })
 }
 
 #[cfg(test)]
@@ -398,6 +448,17 @@ mod tests {
         assert_eq!(byte_array_upper_len(u64::MAX), Err(PortError::Limit));
     }
 
+    struct CheckCancel {
+        checks_left: usize,
+    }
+
+    impl crate::CancellationPort for CheckCancel {
+        fn check(&mut self) -> Result<(), PortError> {
+            self.checks_left = self.checks_left.checked_sub(1).ok_or(PortError::Cancelled)?;
+            Ok(())
+        }
+    }
+
     #[test]
     fn actual_source_and_unknown_upper_values_determine_common_prefix() {
         let source = FrozenRows::try_new(4, vec![vec![23, 24, 255, 256]], 4, 1).unwrap();
@@ -407,20 +468,33 @@ mod tests {
         let limits = RuleBatchLimitsV1 {
             rows: 4, input_bytes: 52, request_bytes: 200, output_bytes: 200, batches: 4,
         };
-        let node = WireNode {
+        let nodes = [WireNode {
             node_id: "n", input_columns: &columns, output_values_bytes: 4,
             fixed: WireEnvelopeFixed { input: 0, request: 0, output: 0 },
             limits: &limits,
-        };
-        assert_eq!(
-            plan_wire_batches(&source, "g", &[node], 4, 10).unwrap(),
-            vec![BatchRange { first: 0, rows: 3 }, BatchRange { first: 3, rows: 1 }]
-        );
-        let bad = WireNode {
-            node_id: "n", input_columns: &columns, output_values_bytes: 4,
-            fixed: WireEnvelopeFixed { input: 0, request: 0, output: 0 },
-            limits: &limits,
-        };
-        assert_eq!(plan_wire_batches(&source, "g", &[bad], 4, 1), Err(PortError::Limit));
+        }];
+        // Metadata (3) plus five attempts (15), including the rejected
+        // fourth row of the first batch; scratch + two ranges = 48 bytes.
+        let budget = WirePlanningLimits { batches: 4, work: 18, live_bytes: 48 };
+        let mut cancel = CheckCancel { checks_left: 100 };
+        let plan = plan_wire_batches(&source, "g", &nodes, budget, &mut cancel).unwrap();
+        assert_eq!(plan.ranges, vec![
+            BatchRange { first: 0, rows: 3 },
+            BatchRange { first: 3, rows: 1 },
+        ]);
+        assert_eq!(plan.work, 18);
+        assert_eq!(plan.peak_logical_bytes, 48);
+        for insufficient in [
+            WirePlanningLimits { work: 17, ..budget },
+            WirePlanningLimits { live_bytes: 47, ..budget },
+            WirePlanningLimits { batches: 1, ..budget },
+        ] {
+            let mut cancel = CheckCancel { checks_left: 100 };
+            assert_eq!(plan_wire_batches(&source, "g", &nodes, insufficient, &mut cancel),
+                Err(PortError::Limit));
+        }
+        let mut cancel = CheckCancel { checks_left: 9 };
+        assert_eq!(plan_wire_batches(&source, "g", &nodes, budget, &mut cancel),
+            Err(PortError::Cancelled));
     }
 }
