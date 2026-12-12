@@ -570,7 +570,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             self.assertNotIn('RUSTC_WRAPPER', trusted_env)
         self.assertEqual(
             artifacts.trusted_non_runtime_prewarm_args(batch),
-            ['build', '-p', 'oasis7_node', '--tests', '--bin', 'oasis7_viewer_live'],
+            ['build', '-p', 'oasis7_node', '--tests'],
         )
         self.assertIsNone(
             artifacts.trusted_non_runtime_prewarm_args(['test', '-p', 'oasis7_runtime', '--tests', '--no-run'])
@@ -593,12 +593,44 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             run_prewarm.assert_called_once()
             self.assertEqual(
                 run_prewarm.call_args.args[0],
-                ['cargo', 'build', '-p', 'oasis7_node', '--tests', '--bin', 'oasis7_viewer_live', '--features', 'oasis7_node/keep,shared', '--locked'],
+                ['cargo', 'build', '-p', 'oasis7_node', '--tests', '--features', 'oasis7_node/keep,shared', '--locked'],
             )
+            self.assertEqual(popen.call_args.args[0][1:1 + len(batch)], batch)
             self.assertIn(','.join(required), popen.call_args.args[0])
             self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '2')
             self.assertNotIn('RUSTC_WRAPPER', run_prewarm.call_args.kwargs['env'])
             self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
+
+    def test_trusted_prewarm_batched_viewer_with_real_cargo(self):
+        owner, other = 'oasis7_chain_runtime', 'oasis7_node'
+        binary = 'oasis7_viewer_live'
+        features = [pkg + '/test_tier_required' for pkg in (owner, other)]
+        variants = artifacts.batch_ordinary_viewer_build([
+            ('viewer', ['build', '-p', owner, '--bin', binary], ['test_tier_required']),
+            ('required', ['test', '-p', owner, '-p', other, '--tests', '--no-run',
+                          '--features', ','.join(features)], features),
+        ])
+        (_, full, _), = variants
+        warm = artifacts.trusted_non_runtime_prewarm_args(full)
+        self.assertEqual(warm, ['build', '-p', other, '--tests', '--features', features[1]])
+        retained = ['build', '-p', 'oasis7_runtime', '-p', other, '--tests', '--bin', 'other_bin']
+        self.assertIn('other_bin', artifacts.trusted_non_runtime_prewarm_args(retained))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / 'Cargo.toml').write_text(
+                f'[workspace]\nresolver="2"\nmembers=["{owner}", "{other}"]\n')
+            for pkg in (owner, other):
+                src = root / pkg / 'src'
+                src.mkdir(parents=True)
+                (src.parent / 'Cargo.toml').write_text(
+                    f'[package]\nname="{pkg}"\nversion="0.1.0"\nedition="2021"\n'
+                    '[features]\ntest_tier_required=[]\n')
+                (src / 'lib.rs').touch()
+            (root / owner / 'src/bin').mkdir()
+            (root / owner / 'src/bin' / (binary + '.rs')).write_text('fn main() {}')
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            for args in (warm, full):
+                subprocess.run(['cargo', *args, '--locked', '--offline'], cwd=root, check=True)
 
     def test_chain_runtime_and_failed_trusted_prewarm(self):
         args = ['build', '-p', 'oasis7_chain_runtime', '--tests']
