@@ -709,11 +709,18 @@ pub(super) fn cognition_validation(code: impl Into<String>) -> WorldError {
 pub(super) fn strict_optional_finality_hash(
     value: Option<&JsonValue>,
 ) -> Result<Option<String>, WorldError> {
+    borrowed_optional_finality_hash(value)
+        .map(|hash| hash.map(str::to_owned))
+        .map_err(validation)
+}
+
+pub(super) fn borrowed_optional_finality_hash(
+    value: Option<&JsonValue>,
+) -> Result<Option<&str>, &'static str> {
     match value {
-        None => Ok(None),
-        Some(JsonValue::Null) => Ok(None),
-        Some(JsonValue::String(hash)) => Ok(Some(hash.clone())),
-        _ => Err(validation("recovery_pending")),
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(JsonValue::String(hash)) => Ok(Some(hash)),
+        _ => Err("recovery_pending"),
     }
 }
 

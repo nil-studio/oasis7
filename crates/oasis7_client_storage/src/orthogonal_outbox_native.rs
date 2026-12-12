@@ -27,6 +27,15 @@ impl DurablePacket {
     }
 }
 
+/// Reporting data from one authenticated local outbox record, not a grant or proof.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NativeContinueStatus {
+    pub retained: usize,
+    pub old_epoch_requires_proof: Vec<u32>,
+    pub next_sequence: Option<u64>,
+    pub server_tick: u64,
+}
+
 const MAGIC: &[u8; 8] = b"O7OUTBOX";
 pub struct NativeOutbox<'a> {
     store: &'a OperationStore,
@@ -198,6 +207,25 @@ impl<'a> NativeOutbox<'a> {
     }
     pub fn next_sequence(&self, epoch: u32) -> Result<Option<u64>> {
         self.read()?.next_sequence(epoch)
+    }
+    /// Report a coherent persisted version without rewriting the sealed record.
+    pub fn continuation_status(&self, epoch: u32) -> Result<NativeContinueStatus> {
+        let state = self.read()?;
+        let next_sequence = state.next_sequence(epoch)?;
+        let pending = state.pending();
+        let mut old_epoch_requires_proof: Vec<_> = pending
+            .iter()
+            .map(PendingIntent::epoch)
+            .filter(|&pending_epoch| pending_epoch != epoch)
+            .collect();
+        old_epoch_requires_proof.sort_unstable();
+        old_epoch_requires_proof.dedup();
+        Ok(NativeContinueStatus {
+            retained: pending.len(),
+            old_epoch_requires_proof,
+            next_sequence,
+            server_tick: state.last_service_tick(),
+        })
     }
     pub fn remember_certificate(
         &self,

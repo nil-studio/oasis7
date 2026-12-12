@@ -9,7 +9,7 @@ use crate::{
     VerifiedMainTokenActionAuth,
     signing::{
         MainTokenTransferSigningData, build_transfer_signing_payload_borrowed,
-        sign_transfer_borrowed, verify_transfer_borrowed,
+        sign_transfer_borrowed, verify_transfer_borrowed_with_image,
     },
 };
 
@@ -110,6 +110,12 @@ fn map_client_signing_error(error: crate::ClientSigningError) -> MainTokenAction
         crate::ClientSigningError::AccountMismatch(message) => {
             MainTokenActionAuthError::AccountMismatch(message)
         }
+    }
+}
+
+impl From<crate::ClientSigningError> for MainTokenActionAuthError {
+    fn from(error: crate::ClientSigningError) -> Self {
+        map_client_signing_error(error)
     }
 }
 
@@ -254,13 +260,35 @@ pub fn verify_main_token_runtime_action_auth(
     action: &runtime::Action,
     proof: &MainTokenActionAuthProof,
 ) -> Result<VerifiedMainTokenActionAuth, MainTokenActionAuthError> {
+    verify_main_token_runtime_action_auth_with(
+        action,
+        proof,
+        &mut |account, key| build_main_token_action_signing_payload(action, account, key),
+        &mut |_| Ok(()),
+    )
+}
+
+fn verify_main_token_runtime_action_auth_with<E, P: AsRef<[u8]>>(
+    action: &runtime::Action,
+    proof: &MainTokenActionAuthProof,
+    image: &mut impl FnMut(&str, &str) -> Result<P, E>,
+    before_curve: &mut impl FnMut(usize) -> Result<(), E>,
+) -> Result<VerifiedMainTokenActionAuth, E>
+where
+    E: From<MainTokenActionAuthError> + From<crate::ClientSigningError>,
+{
     ensure_main_token_action_supported(action)?;
     if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action) {
         // A1 owns the single-signer transfer proof. Threshold proofs remain
         // runtime-local because the client API deliberately does not model
         // participant signatures or threshold policy.
         if proof.scheme == MainTokenActionAuthScheme::Ed25519 {
-            return verify_transfer_borrowed(transfer, proof).map_err(map_client_signing_error);
+            return verify_transfer_borrowed_with_image(
+                transfer,
+                proof,
+                |_, account, key| image(account, key),
+                before_curve,
+            );
         }
     }
     let account_id =
@@ -275,16 +303,13 @@ pub fn verify_main_token_runtime_action_auth(
                 })?,
                 "main token auth public key",
             )?;
-            let payload = build_main_token_action_signing_payload(
-                action,
-                account_id.as_str(),
-                public_key.as_str(),
-            )?;
+            let payload = image(account_id.as_str(), public_key.as_str())?;
             validate_main_token_action_account_binding(
                 action,
                 account_id.as_str(),
                 Some(public_key.as_str()),
             )?;
+            before_curve(payload.as_ref().len())?;
             verify_main_token_action_signature(
                 action,
                 public_key.as_str(),
@@ -293,7 +318,7 @@ pub fn verify_main_token_runtime_action_auth(
                         "main token auth signature is required for ed25519".to_string(),
                     )
                 })?,
-                payload.as_slice(),
+                payload.as_ref(),
             )?;
             Ok(VerifiedMainTokenActionAuth {
                 account_id,
@@ -309,14 +334,15 @@ pub fn verify_main_token_runtime_action_auth(
             if threshold == 0 {
                 return Err(MainTokenActionAuthError::InvalidRequest(
                     "main token auth threshold must be > 0".to_string(),
-                ));
+                )
+                .into());
             }
             validate_main_token_action_account_binding(action, account_id.as_str(), None)?;
             if proof.participant_signatures.len() < threshold as usize {
                 return Err(MainTokenActionAuthError::InvalidRequest(format!(
                     "main token auth participant count below threshold: participants={} threshold={threshold}",
                     proof.participant_signatures.len()
-                )));
+                )).into());
             }
             let mut signer_public_keys = Vec::with_capacity(proof.participant_signatures.len());
             let mut seen = std::collections::BTreeSet::new();
@@ -328,18 +354,16 @@ pub fn verify_main_token_runtime_action_auth(
                 if !seen.insert(public_key.clone()) {
                     return Err(MainTokenActionAuthError::InvalidRequest(format!(
                         "duplicate main token auth participant public key: {public_key}"
-                    )));
+                    ))
+                    .into());
                 }
-                let payload = build_main_token_action_signing_payload(
-                    action,
-                    account_id.as_str(),
-                    public_key.as_str(),
-                )?;
+                let payload = image(account_id.as_str(), public_key.as_str())?;
+                before_curve(payload.as_ref().len())?;
                 verify_main_token_action_signature(
                     action,
                     public_key.as_str(),
                     participant.signature.as_str(),
-                    payload.as_slice(),
+                    payload.as_ref(),
                 )?;
                 signer_public_keys.push(public_key);
             }
@@ -386,6 +410,14 @@ fn main_token_signing_envelope<'a>(
 #[path = "runtime_action_auth_paid_image.rs"]
 mod paid_image;
 pub use paid_image::{PaidMainTokenSigningImageV1, build_paid_main_token_signing_image_v1};
+
+// Dark #8337: same proof verifier with admitted scratch and paid JSON.
+#[path = "runtime_action_auth_paid_verify.rs"]
+mod paid_verify;
+pub use paid_verify::{
+    PaidMainTokenAuthErrorV1, PaidMainTokenAuthRefusalV1, PaidVerifiedMainTokenActionAuthV1,
+    verify_main_token_runtime_action_auth_with_work_v1,
+};
 
 fn build_main_token_action_signing_action(
     action: &runtime::Action,

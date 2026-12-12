@@ -261,10 +261,19 @@ fn format_generated(source: &str) -> Result<String, String> {
 pub(super) fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> {
     let output = format_generated(source)?;
     if check {
-        if std::fs::read_to_string(path).map_err(|e| e.to_string())? != output {
+        let actual = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        if actual != output {
+            let first = actual
+                .split_inclusive('\n')
+                .zip(output.split_inclusive('\n'))
+                .position(|(actual, expected)| actual != expected)
+                .unwrap_or_else(|| actual.lines().count().min(output.lines().count()));
             return Err(format!(
-                "generated Action decoder is stale: {}",
-                path.display()
+                "generated Action decoder is stale: {} at line {}\nactual: {:?}\nexpected: {:?}",
+                path.display(),
+                first + 1,
+                actual.split_inclusive('\n').nth(first),
+                output.split_inclusive('\n').nth(first),
             ));
         }
     } else {

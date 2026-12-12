@@ -11,7 +11,7 @@ Testnet 在同一个不可变 source plan 后并行启动 Web 构建与原生编
 - 通用规则：[开发流程规范](../../engineering/workflow/source-of-truth.md)
 - 上游要求：[CI 分级执行 PRD](ci-tiered-execution.prd.md)
 - 可执行测试命令和平台限制：[testing-manual.md](../../../testing-manual.md)
-- 提案：[CI 基础镜像](ci-base-images.design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md)
+- 提案：[CI 基础镜像](ci-base-images.design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md)、[版本化 CI 独立基础包与五层防回退设计](ci-versioned-foundation-package.design.md)
 - 门禁准出与退场治理权威：[CI 瘦身治理原则、分级裁剪方案与安全退场标准流程](ci-slimming-and-retirement-governance.md)（低效门禁评估、工作流五档处置基线及跨受信 `BASE` 安全退场流程以此为准；待代码/Chore 切片落地时同步刷新下文运行态细节）
 
 **实施边界**：[快速反馈与周期回归设计](#ci-fast-pr-periodic-full-design)已在当前候选接线。以下接口描述同一变更内的选择器、driver、workflow 和发布消费者；生效范围仍由可信 BASE、部署的 workflow 与实际保护决定。hosted 完整覆盖、十分钟/P95 和四小时容量分别待实测，不能由本地 fixture 或文档状态代签。
@@ -967,6 +967,12 @@ Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；沿用快速准入、�
 ### ordinary 宿主 Docker 分片时间预算
 
 Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；可信 `host_docker_partitions` 与 `oasis7-required` 全分片分离执行水位：当 `native-0..3` 满足 `test_policy_changed != false`、`ordinary_deferred_wasm_fixtures != '[]'` 或多宿主分片回退（`contains(ordinary_host_docker_partitions, 'native-1')`）触发 `test_tier_full` 冷 WASM 回退时（1f6 正式 run47227430968 中 Runtime cold fallback 686 秒、叠加原 IWS 704757ms 约 29 分 21 秒），继续保持每 harness `2400` 秒（`40m`）内限 `< 47m` host 执行 Step `< 50m` Job（与 `inline`、`all`、`component-libs` 同档）；当常规预构建分片满足 `test_policy_changed == false`、`ordinary_deferred_wasm_fixtures == '[]'` 且无 `native-1` 宿主扩散时（`#8502` 四分片 LPT 重平衡与 `#8521` 夹具瘦身后标准 `ubuntu-24.04` 实测 `native-0..3` 墙钟 `4.6m–6.5m`、近 60 次 `native-0` 峰值 `7.95m`），`ci-test-artifacts.py` 将 `native-0..3`（及 `controls`、`integrations-1`）每 harness 内限收紧至 `600` 秒（`10m`），宿主 `native-0` 采用 `15m` 执行 Step 与 `20m` Job（`10m < 15m < 20m` 且高于静态 `11m` APT Step），容器预构建 `native-1..3`（及 `controls`、`integrations-1`）收紧至 `16m` Job（消除原 `40m > 25m` 内外层倒挂），`runtime` 与 `integrations-0` 每 harness 内限收紧至 `1500` 秒（`25m`）并配 `30m` Job。host/nonhost 条件仍保持互斥且覆盖一次相同正式命令，失败不吞没。
+
+标准 GitHub `ubuntu-24.04` 上的定向 `pr-fast` 计划，只有版本 1 普通 inline 执行、`all` 分片、可信选测清单包含 `oasis7_runtime` 包的 `oasis7_runtime` library 目标且进入普通非 Docker Step 时，Job 上限为 `70m`。#8987 的 [同一测试提交三次运行](https://github.com/nil-studio/oasis7/actions/runs/48309521408)中，两次标准宿主 Job 在原 `50m` 上限下约 `55m` 后被平台取消，另一次的日志记录普通工作区缓存未命中及冷构建中的宿主终止。普通执行 Step 继承 Job 上限，每个 harness 仍受 `2400s` 限制。70 分钟是按已观察到的取消时间预留约 27% 的恢复窗口，冷构建完整耗时仍待正式运行确认。付费宿主、预构建分片、host-Docker、main 和两种 full 运行保持原上限、选测和缓存权限。
+
+对于需要同一原生 Runtime library 的标准宿主定向 PR，当可信版本 1 快速清单只有 `oasis7_runtime/lib/oasis7_runtime`、唯一分区为 `all`、没有 WASM 或 Docker 夹具并且普通构建镜像准入时，工作流保留完整 `selection.json`，令既有只读候选构建 Job 发布单个普通 archive。原 `oasis7-required (all)` 等待该候选构建成功后下载同一运行的 archive，复用同一个普通执行器及原测试和 Clippy 选择。消费者在执行前校验完整计划、tested/source SHA、同一运行、checkout、工具链以及真实用例清单和可执行文件摘要。生产、下载、校验或测试失败时原必需门禁失败。无该条件的计划维持原拓扑。标准 inline 宿主在更长时限下仍两次于 53 分 02 秒失联。相同源码的独立 Full 冷 artifact producer 在 47 分 30 秒后完成；其中包含同一无默认 feature 的 Runtime library 构建。独立 Full 记录用于比较构建，普通 PR 仍走自己的必需门禁。[两次失联之一](https://github.com/nil-studio/oasis7/actions/runs/48357313511/job/148495996080) · [最近一次失联](https://github.com/nil-studio/oasis7/actions/runs/48385504452/job/148596411518) · [同源码的独立产物构建](https://github.com/nil-studio/oasis7/actions/runs/48385571086/job/148595514029)
+
+`full-regression` 与 `candidate-full-regression` 在标准 Ubuntu runner 上执行完整原生包测试时，只对实际包含 `oasis7_runtime` 且使用 `--tests --features test_tier_full,wasmtime,viewer_live_integration` 的原 Cargo 调用显式加 `--jobs 1`；同样运行在标准 Ubuntu 容器上的受信普通产物生产者 `oasis7-test-build-trusted`（`refs/heads/main`、`ImageOS=ubuntu24`、固定 `ORDINARY_BUILD_IMAGE` 与标准 checkout）在构建包含 `oasis7_runtime` 的 `required` libtest 变体时以 `CARGO_BUILD_JOBS=1`（`serial_trusted_cache_writer`，不注入临时 `RUSTC_WRAPPER` 以免污染 `build.rs` 缓存指纹）抑制并行 `rustc` 峰值。基线 [job 148517658978](https://github.com/nil-studio/oasis7/actions/jobs/148517658978) 及周期全量 [run 48690983213 / job 149675427578](https://github.com/nil-studio/oasis7/actions/runs/48690983213/job/149675427578)、[job 149667174248](https://github.com/nil-studio/oasis7/actions/runs/48690983213/job/149667174248) 均在 Runtime libtest 与并行原生编译任务重叠时收到 SIGKILL。限流只限制 Cargo 编译并发，原包、feature、target、测试线程、缓存写入谓词和失败条件保持原样；候选产物构建继续使用既有 `exclusive_runtime_libtest` 编译器门禁，同一 extended 流程的 required 复测及普通 inline 仍按各自原路径执行。以正式同型宿主运行核对编译完成和真实用例结果。
 
 ### Preview provider 测试附属产物
 

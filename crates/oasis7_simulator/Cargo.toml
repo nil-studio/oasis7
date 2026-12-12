@@ -18,3 +18,10 @@ blake3 = "1"
 [features]
 test_tier_required = []
 test_tier_full = ["test_tier_required"]
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["world-simulator"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]
