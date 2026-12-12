@@ -113,15 +113,46 @@ pub fn plan_group_batches(
     Ok(batches)
 }
 
-/// Project columns in the declared order while retaining original row order.
-/// This is a dark component helper, not the authoritative source/sink or
-/// cumulative live-memory accounting implementation.
-pub fn project_frozen_rows(
-    source: &FrozenRows,
-    columns: &[usize],
+/// A checked read-only source projection. Borrowing avoids an unnecessary
+/// copy; the caller must keep the original source's live-memory charge and
+/// charge each actual encoding, transmission or materialization separately.
+pub struct SourceProjection<'a> {
+    source: &'a FrozenRows,
+    columns: &'a [usize],
+    first: usize,
+    end: usize,
+}
+
+impl<'a> SourceProjection<'a> {
+    pub fn row_count(&self) -> usize {
+        self.end - self.first
+    }
+
+    pub fn column_count(&self) -> usize {
+        self.columns.len()
+    }
+
+    pub fn column(&self, position: usize) -> Option<&'a [u64]> {
+        let source_index = *self.columns.get(position)?;
+        self.source.column(source_index)?.get(self.first..self.end)
+    }
+
+    pub fn global_row(&self, local: usize) -> Option<u64> {
+        if local >= self.row_count() {
+            return None;
+        }
+        u64::try_from(self.first.checked_add(local)?).ok()
+    }
+}
+
+/// Validate bounds before exposing any slice. Repeated declared input
+/// positions stay distinct even when they share the same source column.
+pub fn borrow_frozen_rows<'a>(
+    source: &'a FrozenRows,
+    columns: &'a [usize],
     batch: BatchRange,
     max_cells: usize,
-) -> Result<FrozenRows, PortError> {
+) -> Result<SourceProjection<'a>, PortError> {
     let first = usize::try_from(batch.first).map_err(|_| PortError::Limit)?;
     let rows = usize::try_from(batch.rows).map_err(|_| PortError::Limit)?;
     let end = first.checked_add(rows).ok_or(PortError::Limit)?;
@@ -135,16 +166,29 @@ pub fn project_frozen_rows(
     if columns.iter().any(|&column| source.column(column).is_none()) {
         return Err(PortError::InvalidData);
     }
+    Ok(SourceProjection { source, columns, first, end })
+}
+
+/// Materialize the same checked projection only when a consumer needs an
+/// owned buffer. The host must admit the copy's live bytes before this call.
+pub fn project_frozen_rows(
+    source: &FrozenRows,
+    columns: &[usize],
+    batch: BatchRange,
+    max_cells: usize,
+) -> Result<FrozenRows, PortError> {
+    let view = borrow_frozen_rows(source, columns, batch, max_cells)?;
+    let rows = view.row_count();
     let mut output = Vec::new();
-    output.try_reserve_exact(columns.len()).map_err(|_| PortError::Limit)?;
-    for &column in columns {
-        let values = source.column(column).ok_or(PortError::InvalidData)?;
+    output.try_reserve_exact(view.column_count()).map_err(|_| PortError::Limit)?;
+    for position in 0..view.column_count() {
+        let values = view.column(position).ok_or(PortError::InvalidData)?;
         let mut projected = Vec::new();
         projected.try_reserve_exact(rows).map_err(|_| PortError::Limit)?;
-        projected.extend_from_slice(&values[first..end]);
+        projected.extend_from_slice(values);
         output.push(projected);
     }
-    FrozenRows::try_new(rows, output, rows, columns.len())
+    FrozenRows::try_new(rows, output, rows, view.column_count())
 }
 
 #[cfg(test)]
@@ -201,6 +245,18 @@ mod tests {
     fn projection_preserves_duplicates_and_order() {
         let rows = FrozenRows::try_new(3, vec![vec![9, 9, 8], vec![1, 2, 3]], 3, 2).unwrap();
         let batch = BatchRange { first: 1, rows: 2 };
+        let columns = [1, 0, 1];
+        let borrowed = borrow_frozen_rows(&rows, &columns, batch, 6).unwrap();
+        assert_eq!(borrowed.row_count(), 2);
+        assert_eq!(borrowed.column_count(), 3);
+        assert_eq!(borrowed.column(0), Some(&[2, 3][..]));
+        assert_eq!(borrowed.column(1), Some(&[9, 8][..]));
+        assert_eq!(borrowed.column(0).unwrap().as_ptr(), borrowed.column(2).unwrap().as_ptr());
+        assert_eq!(borrowed.global_row(0), Some(1));
+        assert_eq!(borrowed.global_row(1), Some(2));
+        assert_eq!(borrowed.global_row(2), None);
+        assert!(matches!(borrow_frozen_rows(&rows, &columns, batch, 5), Err(PortError::Limit)));
+        assert!(matches!(borrow_frozen_rows(&rows, &[2], batch, 2), Err(PortError::InvalidData)));
         let result = project_frozen_rows(&rows, &[1, 0, 1], batch, 6).unwrap();
         assert_eq!(result.column(0), Some(&[2, 3][..]));
         assert_eq!(result.column(1), Some(&[9, 8][..]));
