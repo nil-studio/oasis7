@@ -67,6 +67,8 @@ mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
 mod cognition_expiry;
+#[path = "paid_cognition_json_image.rs"]
+mod paid_json_image;
 mod cognition_feedback;
 mod cognition_gpd;
 mod cognition_lifecycle_event;
