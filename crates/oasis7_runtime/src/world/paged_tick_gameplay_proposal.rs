@@ -4,7 +4,6 @@ use super::{
     FrontData, PublishedActionResult, TickFrame,
     agents::{PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
-    claims::root::{Edit, pay_projection},
     gameplay_votes::PreparedEmptyVote,
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
@@ -20,12 +19,60 @@ use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, 
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, OwnedTickDomainEvent, OwnedTickEvent, TickEventMeta,
 };
-use std::{collections::BTreeMap, mem::size_of};
+use oasis7_world_state::state::{TickGameplayFinalization, TickGameplayProposals};
+use std::{collections::BTreeMap, mem::size_of, ops::Bound};
 
 #[cfg(test)]
 use oasis7_world_state::control_page_cbor::OwnedTickEnvelope;
 
-type ProjectedProposals<'a> = ReservedValue<Vec<Edit<'a, GovernanceProposalState>>>;
+type ProjectedRows<'a, T> = ReservedValue<Vec<(&'a str, &'a T)>>;
+
+pub(super) struct ProjectedProposals<'a> {
+    opened: ProjectedRows<'a, GovernanceProposalState>,
+    finalized: ProjectedRows<'a, TickGameplayFinalization>,
+}
+
+impl ProjectedProposals<'_> {
+    pub(super) fn fields(&self) -> TickGameplayProposals<'_> {
+        TickGameplayProposals {
+            opened: &self.opened,
+            finalized: &self.finalized,
+        }
+    }
+}
+
+fn project_rows<'a, T, C: FnMut() -> bool>(
+    rows: &'a BTreeMap<String, Update<T>>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ProjectedRows<'a, T>, PagedActionError> {
+    let bytes = rows
+        .len()
+        .checked_mul(size_of::<(&str, &T)>())
+        .ok_or_else(invalid)?;
+    ctx.charge_work(1, bytes as u64)?;
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    let mut projected = Vec::with_capacity(rows.len());
+    if projected.capacity() != rows.len() {
+        return Err(invalid());
+    }
+    for (key, row) in rows {
+        ctx.charge_work(8, (key.len() as u64).saturating_mul(16))?;
+        if !row.fee.uses_budget(ctx.memory_budget())
+            || !row._key_fee.uses_budget(ctx.memory_budget())
+        {
+            return Err(invalid());
+        }
+        projected.push((key.as_str(), &row.value));
+    }
+    Ok(fee.retain(projected))
+}
+
+pub(in crate::world) struct GameplayFinalizationPublication(OwnedTickEvent);
+impl GameplayFinalizationPublication {
+    pub(in crate::world) fn into_event(self) -> OwnedTickEvent {
+        self.0
+    }
+}
 
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("tick Gameplay proposal capacity or source")
@@ -36,6 +83,8 @@ pub(super) struct GameplayProposalRows<'a> {
     rows: BTreeMap<String, Update<GovernanceProposalState>>,
     nodes: Option<MemoryReservation>,
     pool: MemoryBudget,
+    finalized: BTreeMap<String, Update<TickGameplayFinalization>>,
+    finalized_nodes: Option<MemoryReservation>,
 }
 
 impl<'a> GameplayProposalRows<'a> {
@@ -45,6 +94,8 @@ impl<'a> GameplayProposalRows<'a> {
             rows: BTreeMap::new(),
             nodes: None,
             pool: pool.clone(),
+            finalized: BTreeMap::new(),
+            finalized_nodes: None,
         }
     }
 
@@ -97,27 +148,140 @@ impl<'a> GameplayProposalRows<'a> {
         if !std::ptr::eq(self.base, base) || !self.pool.same_pool(ctx.memory_budget()) {
             return Err(invalid());
         }
-        if self.rows.is_empty() {
+        if self.rows.is_empty() && self.finalized.is_empty() {
             return Ok(None);
         }
-        let count = self.rows.len();
-        let bytes = count
-            .checked_mul(size_of::<Edit<'_, GovernanceProposalState>>())
-            .filter(|&bytes| bytes <= maximum)
-            .ok_or_else(invalid)?;
         ctx.qualify_owned_control_allocations()?;
-        ctx.charge_work(1, bytes as u64)?;
-        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-        let mut rows = Vec::with_capacity(count);
-        if rows.capacity() != count {
+        if [self.nodes.as_ref(), self.finalized_nodes.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
             return Err(invalid());
         }
-        for key in self.rows.keys() {
-            let row = self.latest_candidate(key, ctx)?.ok_or_else(invalid)?;
-            rows.push((key.as_str(), Some(row)));
+        let bytes = self
+            .rows
+            .len()
+            .checked_mul(size_of::<(&str, &GovernanceProposalState)>())
+            .and_then(|opened| {
+                self.finalized
+                    .len()
+                    .checked_mul(size_of::<(&str, &TickGameplayFinalization)>())?
+                    .checked_add(opened)
+            })
+            .ok_or_else(invalid)?;
+        if bytes > maximum {
+            return Err(invalid());
         }
-        pay_projection(&base.governance_proposals, &rows, ctx)?;
-        Ok(Some(fee.retain(rows)))
+        let opened = project_rows(&self.rows, ctx)?;
+        let finalized = project_rows(&self.finalized, ctx)?;
+        // Both hash passes traverse the merged keys and count new entries.
+        for key in base.governance_proposals.keys() {
+            ctx.charge_work(8, (key.len() as u64).saturating_mul(16))?;
+        }
+        for (key, _) in opened.iter() {
+            for _ in 0..6 {
+                pay_lookup(base.governance_proposals.len(), key, ctx)?;
+            }
+        }
+        Ok(Some(ProjectedProposals { opened, finalized }))
+    }
+
+    fn next_due<C: FnMut() -> bool>(
+        &self,
+        after: Option<&str>,
+        now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<Admitted<String>>, PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        if !self.pool.same_pool(ctx.memory_budget())
+            || self
+                .nodes
+                .as_ref()
+                .is_some_and(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        let retained = &self.base.governance_proposals;
+        let bound = after.map_or(Bound::Unbounded, Bound::Excluded);
+        if let Some(after) = after {
+            pay_lookup(retained.len(), after, ctx)?;
+            pay_lookup(self.rows.len(), after, ctx)?;
+        }
+        let mut retained = retained
+            .range::<str, _>((bound, Bound::Unbounded))
+            .peekable();
+        let mut opened = self
+            .rows
+            .range::<str, _>((bound, Bound::Unbounded))
+            .peekable();
+        loop {
+            ctx.charge_work(2, 0)?;
+            let use_retained = match (retained.peek(), opened.peek()) {
+                (Some((retained, _)), Some((opened, _))) => {
+                    ctx.charge_work(
+                        1,
+                        (retained.len().min(opened.len()) as u64).saturating_mul(4),
+                    )?;
+                    if retained == opened {
+                        return Err(invalid());
+                    }
+                    retained < opened
+                }
+                (Some(_), None) => true,
+                (None, Some(_)) => false,
+                (None, None) => return Ok(None),
+            };
+            let (key, row) = if use_retained {
+                retained.next().expect("peeked retained proposal")
+            } else {
+                let (key, row) = opened.next().expect("peeked opened proposal");
+                if !row.fee.uses_budget(ctx.memory_budget())
+                    || !row._key_fee.uses_budget(ctx.memory_budget())
+                {
+                    return Err(invalid());
+                }
+                (key, &row.value)
+            };
+            if row.status == GovernanceProposalStatus::Open
+                && row.closes_at <= now
+                && !self.is_finalized(key, ctx)?
+            {
+                if key.len() > maximum {
+                    return Err(invalid());
+                }
+                ctx.charge_work(1, key.len() as u64)?;
+                let fee = ctx
+                    .memory_budget()
+                    .reserve(key.len(), MemoryClass::Ordinary)?;
+                return Ok(Some(Admitted::new(key.clone(), fee)));
+            }
+        }
+    }
+
+    pub(super) fn is_finalized<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, PagedActionError> {
+        if self
+            .finalized_nodes
+            .as_ref()
+            .is_some_and(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        pay_lookup(self.finalized.len(), key, ctx)?;
+        let Some(row) = self.finalized.get(key) else {
+            return Ok(false);
+        };
+        if !row.fee.uses_budget(ctx.memory_budget())
+            || !row._key_fee.uses_budget(ctx.memory_budget())
+        {
+            return Err(invalid());
+        }
+        Ok(true)
     }
 }
 
@@ -313,6 +477,137 @@ where
             PublishedActionResult { id, index },
             settled.into_origin(),
         )))
+    }
+
+    // dark: #8600 terminal gameplay pass after ordinary FIFO actions.
+    pub(super) fn publish_gameplay_finalizations(
+        &mut self,
+        maximum: usize,
+    ) -> Result<(), PagedActionError> {
+        let mut previous: Option<Admitted<String>> = None;
+        loop {
+            let next = self.contribute(|ctx| {
+                if previous
+                    .as_ref()
+                    .is_some_and(|key| !key.fee.uses_budget(ctx.memory_budget()))
+                {
+                    return Err(invalid());
+                }
+                self.gameplay_proposals.next_due(
+                    previous.as_ref().map(|key| key.value.as_str()),
+                    self.clock.time(),
+                    maximum,
+                    ctx,
+                )
+            })?;
+            let Some(next) = next else {
+                return Ok(());
+            };
+            if self
+                .publish_gameplay_finalization(&next.value, maximum)?
+                .is_none()
+            {
+                return self.contribute(|_| Err(invalid()));
+            }
+            previous = Some(next);
+        }
+    }
+
+    fn publish_gameplay_finalization(
+        &mut self,
+        proposal_key: &str,
+        maximum: usize,
+    ) -> Result<Option<u64>, PagedActionError> {
+        let Some(event) = self.prepare_gameplay_finalization(proposal_key, maximum)? else {
+            return Ok(None);
+        };
+        let DomainEvent::GovernanceProposalFinalized {
+            proposal_key,
+            winning_option,
+            winning_weight,
+            total_weight,
+            passed,
+        } = event.value()
+        else {
+            return self.contribute(|_| Err(invalid()));
+        };
+        let now = self.clock.time();
+        let (mut row, growth, votes) = self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let option_bytes = winning_option.as_ref().map_or(0, String::len);
+            let bytes = size_of::<TickGameplayFinalization>()
+                .checked_add(option_bytes)
+                .ok_or_else(invalid)?;
+            if bytes
+                .checked_add(proposal_key.len())
+                .is_none_or(|bytes| bytes > maximum)
+            {
+                return Err(invalid());
+            }
+            let count = self
+                .gameplay_proposals
+                .finalized
+                .len()
+                .checked_add(1)
+                .ok_or_else(invalid)?;
+            pay_lookup(count, proposal_key, ctx)?;
+            let growth = MapGrowth::prepare::<String, Update<TickGameplayFinalization>, _>(
+                count,
+                self.gameplay_proposals.finalized_nodes.as_ref(),
+                ctx,
+            )?;
+            ctx.charge_work(8, bytes as u64)?;
+            let fee = ctx
+                .memory_budget()
+                .reserve(option_bytes, MemoryClass::Ordinary)?;
+            let row = Update::new(
+                proposal_key,
+                Admitted::new(
+                    TickGameplayFinalization {
+                        status: if *passed {
+                            GovernanceProposalStatus::Passed
+                        } else {
+                            GovernanceProposalStatus::Rejected
+                        },
+                        finalized_at: now,
+                        winning_option: winning_option.clone(),
+                        winning_weight: *winning_weight,
+                        total_weight: *total_weight,
+                    },
+                    fee,
+                ),
+                ctx,
+            )?;
+            let votes = self
+                .gameplay_votes
+                .prepare_finalization(proposal_key, now, ctx)?;
+            Ok((row, growth, votes))
+        })?;
+        self.ensure_tick_journal_stage()?;
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("gameplay finalization Stage");
+        let meta = stage.module_event_metadata();
+        let event = self.contribute(|ctx| Ok(ctx.wrap_tick_domain_event(meta, event, maximum)?))?;
+        let id = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("gameplay finalization Stage")
+            .append_indexed_gameplay_finalization(
+                self.control,
+                GameplayFinalizationPublication(event),
+            )?;
+
+        let key = std::mem::take(&mut row.key);
+        if let Some(votes) = votes {
+            votes.apply(&key, now, &mut self.gameplay_votes);
+        }
+        growth.apply(&mut self.gameplay_proposals.finalized_nodes);
+        self.gameplay_proposals.finalized.insert(key, row);
+        Ok(Some(id))
     }
 
     fn apply_gameplay_proposal(&mut self, writes: PreparedProposal) {

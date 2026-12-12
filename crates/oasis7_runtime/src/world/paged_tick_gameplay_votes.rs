@@ -134,25 +134,60 @@ impl<'a> GameplayVoteRows<'a> {
         now: u64,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<PreparedEmptyVote>> {
-        pay_lookup(self.base.governance_votes.len(), key, ctx)?;
-        if self.row(key, ctx)?.is_some() || self.base.governance_votes.contains_key(key) {
+        if self.row(key, ctx)?.is_some() {
             return Ok(None);
         }
+        let base = &self.base.governance_votes;
+        pay_lookup(base.len(), key, ctx)?;
+        if base.contains_key(key) {
+            return Ok(None);
+        }
+        self.prepare_vote_row(key, now, 0, ctx).map(Some)
+    }
+
+    pub(super) fn prepare_finalization<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        now: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PreparedVoteFinalization>> {
+        if self.row(key, ctx)?.is_some() {
+            pay_lookup(self.rows.len(), key, ctx)?;
+            return Ok(Some(PreparedVoteFinalization::Latest));
+        }
+        let base = &self.base.governance_votes;
+        pay_lookup(base.len(), key, ctx)?;
+        let Some(row) = base.get(key) else {
+            return Ok(None);
+        };
+        Ok(Some(PreparedVoteFinalization::Retained(
+            self.prepare_vote_row(key, now, row.total_weight, ctx)?,
+        )))
+    }
+
+    fn prepare_vote_row<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        now: u64,
+        total_weight: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedEmptyVote> {
         let count = self.rows.len().checked_add(1).ok_or_else(invalid)?;
         pay_lookup(count, key, ctx)?;
+        let growth =
+            MapGrowth::prepare::<String, ProposalVotes, _>(count, self.nodes.as_ref(), ctx)?;
         ctx.charge_work(1, key.len() as u64)?;
         let fee = ctx
             .memory_budget()
             .reserve(key.len(), MemoryClass::Ordinary)?;
-        let growth =
-            MapGrowth::prepare::<String, ProposalVotes, _>(count, self.nodes.as_ref(), ctx)?;
         let mut row = ProposalVotes::new(fee);
         row.updated_at = now;
-        Ok(Some(PreparedEmptyVote {
+        row.total_weight = total_weight;
+        Ok(PreparedEmptyVote {
             key: key.to_owned(),
             row,
             growth,
-        }))
+        })
     }
 
     fn row<C: FnMut() -> bool>(
@@ -291,6 +326,26 @@ impl PreparedEmptyVote {
     }
 }
 
+pub(super) enum PreparedVoteFinalization {
+    Latest,
+    Retained(PreparedEmptyVote),
+}
+
+impl PreparedVoteFinalization {
+    pub(super) fn apply(self, key: &str, now: u64, latest: &mut GameplayVoteRows<'_>) {
+        match self {
+            Self::Latest => {
+                latest
+                    .rows
+                    .get_mut(key)
+                    .expect("prepared gameplay votes")
+                    .updated_at = now;
+            }
+            Self::Retained(row) => row.apply(latest),
+        }
+    }
+}
+
 struct PreparedGameplayVote {
     proposal_key: String,
     ballot: Update<GovernanceVoteBallotState>,
@@ -353,6 +408,9 @@ impl<'row> PaidVoteAdmissionRows<'row> for VoteRead<'row, '_> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<&'row GovernanceProposalState>> {
+        if self.proposals.is_finalized(key, ctx)? {
+            return Err(invalid());
+        }
         if let Some(hint) = self.proposal {
             ctx.charge_work(
                 1,
@@ -469,6 +527,7 @@ where
             ctx.charge_work(2, 0)?;
             if proposal.status != GovernanceProposalStatus::Open
                 || proposal.closes_at > self.clock.time()
+                || self.gameplay_proposals.is_finalized(proposal_key,ctx)?
             {
                 return Ok(None);
             }

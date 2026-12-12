@@ -41,8 +41,6 @@ type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
 
 type TickCollectDataNonceEdit<'a> = (&'a str, Option<&'a BTreeMap<String, u64>>);
 
-type GameplayProposalEdit<'a> = (&'a str, Option<&'a GovernanceProposalState>);
-
 /// Independent edits to the two maps shared with the economy data overlay.
 #[derive(Clone, Copy)]
 pub(super) struct TickDataFields<'a> {
@@ -56,6 +54,8 @@ pub(super) struct TickRecipes<'a> {
     fields: Option<TickRecipeFields<'a>>,
 }
 
+mod tick_gameplay_proposals;
+pub use tick_gameplay_proposals::{TickGameplayFinalization, TickGameplayProposals};
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -72,7 +72,7 @@ pub struct WorldStateProjection<'a> {
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_votes: Option<&'a [TickVoteRow<'a>]>,
-    tick_gameplay_proposals: Option<&'a [GameplayProposalEdit<'a>]>,
+    tick_gameplay_proposals: Option<TickGameplayProposals<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
     tick_recipes: Option<TickRecipes<'a>>,
@@ -395,7 +395,7 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 
-    pub fn with_tick_gameplay_proposals(mut self, rows: &'a [GameplayProposalEdit<'a>]) -> Self {
+    pub fn with_tick_gameplay_proposals(mut self, rows: TickGameplayProposals<'a>) -> Self {
         self.tick_gameplay_proposals = Some(rows);
         self
     }

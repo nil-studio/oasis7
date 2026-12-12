@@ -485,7 +485,7 @@ where
                     projection = projection.with_tick_vote_rows(&votes.rows);
                 }
                 if let Some(proposals) = &gameplay_proposals {
-                    projection = projection.with_tick_gameplay_proposals(proposals);
+                    projection = projection.with_tick_gameplay_proposals(proposals.fields());
                 }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);

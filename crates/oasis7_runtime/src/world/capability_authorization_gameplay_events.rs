@@ -1,6 +1,8 @@
-//! Journal handoff for selected alliance and governance outcomes.
+//! Journal handoff for selected gameplay governance outcomes.
 use super::*;
-use crate::world::paged_actions::commands::authorization::tick::gameplay_proposal::GameplayGovernancePublication;
+use crate::world::paged_actions::commands::authorization::tick::gameplay_proposal::{
+    GameplayFinalizationPublication, GameplayGovernancePublication,
+};
 
 impl TrustedCommandStage<'_> {
     pub(in crate::world) fn append_indexed_gameplay_governance_action<R, W, C>(
@@ -27,6 +29,25 @@ impl TrustedCommandStage<'_> {
             io,
             event,
             Domain::GameplayGovernanceAction(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_gameplay_finalization<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        original: GameplayFinalizationPublication,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            original.into_event(),
+            Domain::GameplayFinalization,
             |_, _| Ok(()),
             |_, _| Ok(()),
         )
