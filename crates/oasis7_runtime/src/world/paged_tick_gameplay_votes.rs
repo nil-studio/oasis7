@@ -1,7 +1,9 @@
 //! Latest gameplay voting rows and one detached, paid Tick contribution.
 use super::super::{Admitted, Update};
+#[cfg(test)]
+use super::FrontData;
 use super::{
-    FrontData, TickFrame,
+    TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
 };
@@ -12,7 +14,8 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    Action, DomainEvent, GovernanceProposalState, GovernanceVoteBallotState, WorldError, WorldState,
+    Action, ActionEnvelope, DomainEvent, GovernanceProposalState, GovernanceVoteBallotState,
+    WorldError, WorldState,
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -410,13 +413,43 @@ impl<'row, C: FnMut() -> bool> VoteReplayRead<'row> for ReplayRead<'row, '_, '_,
     }
 }
 
-impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+impl<'frame, R, W, C> TickFrame<'frame, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600
+    pub(super) fn prepare_gameplay_vote(
+        &self,
+        selected: &ActionEnvelope,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        let latest = self.vote_read(None);
+        self.contribute(|ctx| admit_vote(&latest, selected, self.clock.time(), maximum, ctx))
+    }
+
+    pub(super) fn prepare_gameplay_vote_writes(
+        &self,
+        event: &OwnedTickDomainEvent,
+        maximum: usize,
+    ) -> Result<Option<PreparedVoteWrites>> {
+        let latest = self.vote_read(None);
+        self.contribute(|ctx| prepare_vote_writes(&latest, event, self.clock.time(), maximum, ctx))
+    }
+
+    fn vote_read<'row>(
+        &'row self,
+        proposal: Option<&'row ReservedValue<GameplayProposalEvidence<'row>>>,
+    ) -> VoteRead<'row, 'frame> {
+        VoteRead {
+            agents: &self.agents,
+            votes: &self.gameplay_votes,
+            proposals: &self.gameplay_proposals,
+            proposal,
+        }
+    }
+
+    #[cfg(test)]
     pub(super) fn contribute_gameplay_vote(
         &mut self,
         front: &FrontData,
@@ -425,49 +458,63 @@ where
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         let now = self.clock.time();
-        let latest = VoteRead {
-            agents: &self.agents,
-            votes: &self.gameplay_votes,
-            proposals: &self.gameplay_proposals,
-            proposal: proposal.as_ref(),
-        };
-        let staged = self.control.with_io(|transaction, _, _, ctx| {
-            transaction.contribute(|_| {
-                ctx.contribute(|ctx| {
-                    ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-                    if !front.original.uses_budget(ctx.memory_budget()) {
-                        return Err(invalid());
-                    }
-                    let Action::CastGovernanceVote {
-                        voter_agent_id,
-                        proposal_key,
-                        option,
-                        weight,
-                    } = &front.original.action
-                    else {
-                        return Ok(None);
-                    };
-                    let request = VoteRequest {
-                        action_id: front.original.id,
-                        voter: voter_agent_id,
-                        proposal_key,
-                        option,
-                        weight: *weight,
-                    };
-                    let event = prepare_vote_admission(&latest, request, now, maximum, ctx)?;
-                    let writes = prepare_vote_writes(&latest, &event, now, maximum, ctx)?;
-                    Ok(admit(&event, ctx)?.then_some((event, writes)))
-                })
-            })
+        let latest = self.vote_read(proposal.as_ref());
+        let staged = self.contribute(|ctx| {
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            let Some(event) = admit_vote(&latest, &front.original, now, maximum, ctx)? else {
+                return Ok(None);
+            };
+            let writes = prepare_vote_writes(&latest, &event, now, maximum, ctx)?;
+            Ok(admit(&event, ctx)?.then_some((event, writes)))
         })?;
         let Some((event, writes)) = staged else {
             return Ok(None);
         };
-        if let Some((vote, activity)) = writes {
-            vote.apply(&mut self.gameplay_votes);
-            activity.apply(&mut self.agents);
+        if let Some(writes) = writes {
+            writes.apply(&mut self.gameplay_votes, &mut self.agents);
         }
         Ok(Some(event))
+    }
+}
+
+fn admit_vote<C: FnMut() -> bool>(
+    latest: &VoteRead<'_, '_>,
+    selected: &ActionEnvelope,
+    now: u64,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<OwnedTickDomainEvent>> {
+    ctx.charge_work(1, size_of::<ActionEnvelope>() as u64)?;
+    let Action::CastGovernanceVote {
+        voter_agent_id,
+        proposal_key,
+        option,
+        weight,
+    } = &selected.action
+    else {
+        return Ok(None);
+    };
+    let request = VoteRequest {
+        action_id: selected.id,
+        voter: voter_agent_id,
+        proposal_key,
+        option,
+        weight: *weight,
+    };
+    prepare_vote_admission(latest, request, now, maximum, ctx).map(Some)
+}
+
+pub(super) struct PreparedVoteWrites {
+    votes: PreparedGameplayVote,
+    activity: PreparedBuildActor,
+}
+
+impl PreparedVoteWrites {
+    pub(super) fn apply(self, votes: &mut GameplayVoteRows<'_>, agents: &mut AgentRows<'_>) {
+        self.votes.apply(votes);
+        self.activity.apply(agents);
     }
 }
 
@@ -477,7 +524,7 @@ fn prepare_vote_writes<C: FnMut() -> bool>(
     now: u64,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<Option<(PreparedGameplayVote, PreparedBuildActor)>> {
+) -> Result<Option<PreparedVoteWrites>> {
     let input = match event.value() {
         DomainEvent::GovernanceVoteCast {
             voter_agent_id,
@@ -516,7 +563,7 @@ fn prepare_vote_writes<C: FnMut() -> bool>(
     let activity = latest
         .agents
         .prepare_build_actor(input.voter, None, now, ctx)?;
-    Ok(Some((votes, activity)))
+    Ok(Some(PreparedVoteWrites { votes, activity }))
 }
 
 #[cfg(test)]

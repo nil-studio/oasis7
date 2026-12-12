@@ -63,7 +63,7 @@ mod gameplay_meta;
 #[path = "paged_tick_gameplay_policy.rs"]
 mod gameplay_policy;
 #[path = "paged_tick_gameplay_proposal.rs"]
-mod gameplay_proposal;
+pub(in crate::world) mod gameplay_proposal;
 #[path = "paged_tick_gameplay_proposal_snapshot.rs"]
 mod gameplay_proposal_snapshot;
 #[path = "paged_tick_gameplay_votes.rs"]
