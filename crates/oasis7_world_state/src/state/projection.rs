@@ -56,6 +56,7 @@ pub struct WorldStateProjection<'a> {
     tick_contract_fields: Option<TickContractFields<'a>>,
     tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
     tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
+    tick_organization_membership: Option<&'a TickOrganizationMembership<'a>>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
@@ -135,6 +136,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_contract_fields: None,
             tick_data_permissions: None,
             tick_collect_data_nonces: None,
+            tick_organization_membership: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
             tick_material_replay: None,
@@ -344,6 +346,15 @@ impl<'a> WorldStateProjection<'a> {
 
     pub fn with_tick_contract_fields(mut self, fields: TickContractFields<'a>) -> Self {
         self.tick_contract_fields = Some(fields);
+        self
+    }
+
+    // dark: #8600
+    pub fn with_tick_organization_membership(
+        mut self,
+        membership: &'a TickOrganizationMembership<'a>,
+    ) -> Self {
+        self.tick_organization_membership = (!membership.is_empty()).then_some(membership);
         self
     }
 

@@ -567,14 +567,16 @@ fn registration_budget_short_midstream_cancel_and_wrong_pool_are_atomic() {
 #[test]
 fn tick_membership_serializes_the_same_native_world_rules() {
     use crate::state::{
-        TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
-        TickOrganizationMembership, TickOrganizationMembershipRow,
+        TickContractFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+        TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
+        WorldStateProjection,
     };
 
     let mut base = fixture();
     attach_estate(&mut base);
     let approve_enablement = enable(&base);
     approve(&mut base, &approve_enablement);
+    let overlay = PreparedWorldRule::prepare(&base, &approve_enablement, 4).unwrap();
     hot_install(&mut base, &approve_enablement, 4);
     let base_rules = base.world_rules.as_ref().unwrap();
     let mut expected = base_rules.clone();
@@ -620,6 +622,86 @@ fn tick_membership_serializes_the_same_native_world_rules() {
     assert_eq!(
         serde_cbor::to_vec(&projection.project(base_rules)).unwrap(),
         serde_cbor::to_vec(&expected).unwrap(),
+    );
+
+    let mut expected_world = base.clone();
+    expected_world.world_rules = Some(expected.clone());
+    assert_eq!(
+        serde_cbor::to_vec(
+            &WorldStateProjection::borrowed(&base).with_tick_organization_membership(&projection),
+        )
+        .unwrap(),
+        serde_cbor::to_vec(&expected_world).unwrap(),
+    );
+    let source_ref = "original-contract-settlement";
+    assert!(
+        expected_world
+            .world_rules
+            .as_mut()
+            .unwrap()
+            .organization_continuity
+            .record_activity_from_event(
+                "org",
+                source_ref,
+                8,
+                crate::world_rules::OrganizationActivityKindV1::ExternalAtomicExchangeSettlement,
+            )
+            .unwrap()
+    );
+    let continuity = &expected_world
+        .world_rules
+        .as_ref()
+        .unwrap()
+        .organization_continuity;
+    let settlement = [TickOrganizationSettlement {
+        organization_id: "org",
+        receipt: Some((source_ref, &continuity.activity_receipts["org"][source_ref])),
+        paused_reason: None,
+    }];
+    let contracts = TickContractFields {
+        contracts: &[],
+        pair_times: &[],
+        window_started: &[],
+        window_accumulated: &[],
+        scores: &[],
+        organization_settlements: &settlement,
+    };
+    let combined = WorldStateProjection::borrowed(&base)
+        .with_tick_organization_membership(&projection)
+        .with_tick_contract_fields(contracts);
+    assert_eq!(
+        serde_cbor::to_vec(&combined).unwrap(),
+        serde_cbor::to_vec(&expected_world).unwrap(),
+    );
+
+    assert_eq!(
+        serde_json::to_vec(&combined).unwrap(),
+        serde_json::to_vec(&expected_world).unwrap()
+    );
+    let conflicting = WorldStateProjection::borrowed(&base)
+        .with_world_rule_overlay(&overlay)
+        .with_tick_organization_membership(&projection);
+    assert!(
+        serde_cbor::to_vec(&conflicting)
+            .unwrap_err()
+            .to_string()
+            .contains("conflicting tick organization membership")
+    );
+    let mut absent = base.clone();
+    absent.world_rules = None;
+    assert!(
+        serde_cbor::to_vec(
+            &WorldStateProjection::borrowed(&absent).with_tick_organization_membership(&projection)
+        )
+        .is_err()
+    );
+    let empty = TickOrganizationMembership::new(&[]);
+    assert_eq!(
+        serde_cbor::to_vec(
+            &WorldStateProjection::borrowed(&absent).with_tick_organization_membership(&empty)
+        )
+        .unwrap(),
+        serde_cbor::to_vec(&absent).unwrap()
     );
 
     let invalid = [TickOrganizationMembershipRow {
