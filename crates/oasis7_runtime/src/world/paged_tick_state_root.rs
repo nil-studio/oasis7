@@ -252,7 +252,14 @@ where
                 {
                     return Err(PagedActionError::Invalid("tick root source fields differ"));
                 }
-                let agents = agents.projection(fields.agent_resources, ctx)?;
+                let agents = agents.projection(
+                    fields.agent_resources,
+                    factories
+                        .recipes
+                        .has_activities()
+                        .then_some(&factories.recipes),
+                    ctx,
+                )?;
                 let replay = (materials.uses_sparse_projection(ctx)?
                     || transit.has_route_availability())
                 .then(|| transit.projection(materials, ctx))
@@ -290,6 +297,7 @@ where
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
+                let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let pending_builds = pending_builds.project(&world.state, ctx)?;
                 ctx.charge_work(1, 0)?;
@@ -412,6 +420,9 @@ where
                 }
                 if let Some(recipes) = &pending_recipes {
                     projection = projection.with_tick_pending_recipe_jobs(recipes.fields());
+                }
+                if let Some(recipe_fields) = &recipe_fields {
+                    projection = projection.with_tick_recipe_fields(recipe_fields.fields());
                 }
                 if let Some(replay) = replay {
                     pay_material_replay(&world.state, &replay, ctx)?;

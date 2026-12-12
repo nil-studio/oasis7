@@ -140,7 +140,7 @@ fn product_summary_quality_and_mailbox_match_real_hot_publication() {
                         let actual = frame.products.latest(&base.state, ctx)?.unwrap();
                         assert_eq!(actual.product_id, kind);
                         let resources = BTreeMap::new();
-                        let actors = frame.agents.projection(&resources, ctx)?;
+                        let actors = frame.agents.projection(&resources, None, ctx)?;
                         let projection = WorldStateProjection::borrowed(&base.state)
                             .with_tick_overlay(TickStateOverlay {
                                 time: now,

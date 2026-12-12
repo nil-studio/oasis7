@@ -6,7 +6,8 @@ use oasis7_proto::memory_budget::{
     MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
 };
 use oasis7_world_state::state::{
-    RecipeJobState, TickPendingRecipeJobs, factory_durability_projection::TickRecipeProduction,
+    RecipeJobState, TickPendingRecipeJobs, TickRecipeFields,
+    factory_durability_projection::TickRecipeProduction,
     industry_transition::recipe_start::RecipeStartPlan,
 };
 use std::collections::BTreeMap;
@@ -47,7 +48,57 @@ impl<T> Default for StringRows<T> {
     }
 }
 
+struct ProjectedStringRows<'a, T> {
+    rows: Vec<(&'a str, &'a T)>,
+    _fee: MemoryReservation,
+}
+
 impl<T> StringRows<T> {
+    fn project<C: FnMut() -> bool>(
+        &self,
+        retained: impl Iterator<Item = impl AsRef<str>>,
+        retained_count: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ProjectedStringRows<'_, T>> {
+        let count = self.values.len();
+        let bytes = count
+            .checked_mul(size_of::<(&str, &T)>())
+            .ok_or_else(invalid)?;
+        ctx.charge_work(count as u64 + 1, bytes as u64)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut rows = Vec::with_capacity(count);
+        if rows.capacity() != count {
+            return Err(invalid());
+        }
+        if count == 0 {
+            return Ok(ProjectedStringRows { rows, _fee: fee });
+        }
+        if !self
+            .nodes
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        // Pay both canonical merges and their ordered comparisons while holding
+        // only borrowed keys. Charge the quote union's retained-key probes too.
+        for id in retained {
+            ctx.charge_work(12, 12_u64.saturating_mul(id.as_ref().len() as u64))?;
+        }
+        for (id, row) in &self.values {
+            if !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(invalid());
+            }
+            ctx.charge_work(12, 12_u64.saturating_mul(id.len() as u64))?;
+            pay_lookup(retained_count, id, ctx)?;
+            pay_lookup(retained_count, id, ctx)?;
+            rows.push((id.as_str(), &row.value));
+        }
+        Ok(ProjectedStringRows { rows, _fee: fee })
+    }
+
     fn get<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -147,6 +198,20 @@ impl PendingRecipeProjection<'_> {
     }
 }
 
+pub(super) struct RecipeFieldProjection<'a> {
+    paths: ProjectedStringRows<'a, i64>,
+    quotes: ProjectedStringRows<'a, MaterialMarketQuote>,
+}
+
+impl RecipeFieldProjection<'_> {
+    pub(super) fn fields(&self) -> TickRecipeFields<'_> {
+        TickRecipeFields {
+            remaining: &self.paths.rows,
+            quotes: &self.quotes.rows,
+        }
+    }
+}
+
 impl RecipeRows {
     pub(super) fn project_pending<'a, C: FnMut() -> bool>(
         &'a self,
@@ -210,6 +275,23 @@ impl RecipeRows {
         })
     }
 
+    pub(super) fn project_fields<C: FnMut() -> bool>(
+        &self,
+        base: &WorldState,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<RecipeFieldProjection<'_>>> {
+        if self.paths.values.is_empty() && self.quotes.values.is_empty() {
+            return Ok(None);
+        }
+        ctx.qualify_owned_control_allocations()?;
+        let paths = &base.completed_logistics_paths;
+        let quotes = &base.industry_progress.latest_market_quotes;
+        Ok(Some(RecipeFieldProjection {
+            paths: self.paths.project(paths.keys(), paths.len(), ctx)?,
+            quotes: self.quotes.project(quotes.keys(), quotes.len(), ctx)?,
+        }))
+    }
+
     pub(super) fn pending<C: FnMut() -> bool>(
         &self,
         id: ActionId,
@@ -258,6 +340,10 @@ impl RecipeRows {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<RecipeProduction>> {
         Ok(self.productions.get(id, ctx)?.copied())
+    }
+
+    pub(super) fn has_activities(&self) -> bool {
+        !self.activities.values.is_empty()
     }
 
     pub(super) fn activity<C: FnMut() -> bool>(
