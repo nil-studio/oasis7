@@ -1,7 +1,10 @@
 //! Funded payer stock replacement for the exact original native result.
 use super::*;
-use crate::world::paged_actions::commands::authorization::tick::material_transit::NativeTransitTariff;
+use crate::world::paged_actions::commands::authorization::tick::{
+    collect_data::NativeCollectDataStock, material_transit::NativeTransitTariff,
+};
 use crate::{ActionId, DomainEvent, WorldEvent};
+use oasis7_agent_api::world_resource::{checked_resource_add_v1, checked_resource_remove_v1};
 use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 
@@ -54,6 +57,10 @@ enum NativeStockEvent<T> {
     RecipeStart {
         debit: i64,
     },
+    CollectData {
+        electricity_cost: i64,
+        data_amount: i64,
+    },
 }
 
 pub(in crate::world) struct PreparedNativeActorStocks {
@@ -95,7 +102,8 @@ impl PreparedNativeActorStocks {
                             (first_actor(), 11, first_actor().len())
                         }
                         NativeStockEvent::FactoryBuild { .. }
-                        | NativeStockEvent::RecipeStart { .. } => {
+                        | NativeStockEvent::RecipeStart { .. }
+                        | NativeStockEvent::CollectData { .. } => {
                             let actor = first_actor();
                             (
                                 actor,
@@ -180,6 +188,21 @@ impl PreparedNativeActorStocks {
                                 && payer == event_key
                                 && requester_agent_id == event_key
                                 && power_required == debit
+                        }
+                        (
+                            NativeStockEvent::CollectData {
+                                electricity_cost,
+                                data_amount,
+                            },
+                            WorldEventBody::Domain(DomainEvent::DataCollected {
+                                collector_agent_id,
+                                electricity_cost: cost,
+                                data_amount: amount,
+                            }),
+                        ) => {
+                            collector_agent_id == event_key
+                                && cost == electricity_cost
+                                && amount == data_amount
                         }
                         _ => false,
                     };
@@ -423,6 +446,68 @@ impl TrustedCommandStage<'_> {
         self.prepare_stock_event(action_id, guard, kind, [Some(stock), None], maximum, ctx)
     }
 
+    pub(in crate::world) fn prepare_native_collect_data_stock<C: FnMut() -> bool>(
+        &self,
+        source: NativeCollectDataStock<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        let (guard, action_id, event, stock, [electricity_before, data_before]) =
+            source.into_stage_input();
+        let wrong = || PagedActionError::Invalid("native CollectData Actor stock source");
+        ctx.charge_work(
+            12,
+            add(mul_action(stock.id.len(), 2)?, 6 * size_of::<i64>())? as u64,
+        )?;
+        let DomainEvent::DataCollected {
+            collector_agent_id,
+            electricity_cost,
+            data_amount,
+        } = event
+        else {
+            return Err(wrong());
+        };
+        let Some((ResourceKind::Data, data_after)) = stock.other_edit else {
+            return Err(wrong());
+        };
+        if collector_agent_id != stock.id
+            || stock.kind != ResourceKind::Electricity
+            || *electricity_cost <= 0
+            || *data_amount <= 0
+            || checked_resource_remove_v1(
+                ResourceKind::Electricity,
+                electricity_before,
+                *electricity_cost,
+            )
+            .ok()
+                != Some(stock.amount)
+            || checked_resource_add_v1(ResourceKind::Data, data_before, *data_amount).ok()
+                != Some(data_after)
+        {
+            return Err(wrong());
+        }
+        pay_native_actor_stock_lookup(self.agent_resource_updates.len(), stock.id, ctx)?;
+        if let Some(current) = self.agent_resource_updates.get(stock.id) {
+            ctx.charge_work(8, (4 * size_of::<(ResourceKind, i64)>()) as u64)?;
+            if current.resources.get(ResourceKind::Electricity) != electricity_before
+                || current.resources.get(ResourceKind::Data) != data_before
+            {
+                return Err(wrong());
+            }
+        }
+        self.prepare_stock_event(
+            action_id,
+            guard,
+            NativeStockEvent::CollectData {
+                electricity_cost: *electricity_cost,
+                data_amount: *data_amount,
+            },
+            [Some(stock), None],
+            maximum,
+            ctx,
+        )
+    }
+
     fn prepare_stock_event<C: FnMut() -> bool>(
         &self,
         action_id: ActionId,
@@ -451,6 +536,7 @@ impl TrustedCommandStage<'_> {
                 return Err(PagedActionError::Invalid("duplicate native Actor stock"));
             }
         }
+        let collects_data = matches!(&event, NativeStockEvent::CollectData { .. });
         let prior_count = self.agent_resource_updates.len();
         let prior_patch_bytes = self.indexed_resource_patch_bytes;
         let mut count = prior_count;
@@ -463,7 +549,8 @@ impl TrustedCommandStage<'_> {
             pay_native_actor_stock_lookup(prior_count, source.id, ctx)?;
             let current = self.agent_resource_updates.get(source.id);
             if current.is_some_and(|row| {
-                !std::ptr::eq(&row.resources, source.stock) || source.other_edit.is_some()
+                !std::ptr::eq(&row.resources, source.stock)
+                    || (!collects_data && source.other_edit.is_some())
             }) {
                 return Err(PagedActionError::Invalid(
                     "native Actor stock source mismatch",
@@ -491,7 +578,8 @@ impl TrustedCommandStage<'_> {
             NativeStockEvent::ResourceTransfer { .. }
             | NativeStockEvent::Transit { .. }
             | NativeStockEvent::FactoryBuild { .. }
-            | NativeStockEvent::RecipeStart { .. } => 0,
+            | NativeStockEvent::RecipeStart { .. }
+            | NativeStockEvent::CollectData { .. } => 0,
         };
         ctx.charge_work(1, event_bytes as u64)?;
         let temporary_bytes = add(size_of::<PreparedNativeActorStocks>(), event_bytes)?;
@@ -542,6 +630,13 @@ impl TrustedCommandStage<'_> {
                     after,
                 },
                 NativeStockEvent::RecipeStart { debit } => NativeStockEvent::RecipeStart { debit },
+                NativeStockEvent::CollectData {
+                    electricity_cost,
+                    data_amount,
+                } => NativeStockEvent::CollectData {
+                    electricity_cost,
+                    data_amount,
+                },
             },
             guard,
             before,

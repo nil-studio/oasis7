@@ -191,6 +191,7 @@ where
             Action::ValidateProduct { .. } => {
                 self.publish_product_validation(front, settled, maximum)?
             }
+            Action::CollectData { .. } => self.publish_collect_data(front, settled, maximum)?,
             Action::ReleaseAgentClaim { .. } => {
                 self.publish_claim_release(front, settled, maximum)?
             }
