@@ -49,6 +49,9 @@ use std::collections::{BTreeMap, BTreeSet};
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick material transit capacity or source pool";
 
+#[path = "paged_tick_logistics_route_availability.rs"]
+mod availability;
+
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid(CAPACITY)
 }
@@ -65,10 +68,12 @@ fn retain(fees: &mut Option<MemoryReservation>, mut new: MemoryReservation) {
 pub(super) struct TransitRows<'a> {
     base: &'a WorldState,
     route_reservations: BTreeMap<String, i64>,
+    route_availability: BTreeMap<String, bool>,
     completed_routes: BTreeSet<String>,
     direct_receipts: BTreeMap<ActionId, MaterialTransferReceiptV1>,
     pending: BTreeMap<ActionId, MaterialTransitJobState>,
     route_nodes: Option<MemoryReservation>,
+    availability_nodes: Option<MemoryReservation>,
     completed_nodes: Option<MemoryReservation>,
     receipt_nodes: Option<MemoryReservation>,
     pending_nodes: Option<MemoryReservation>,
@@ -81,10 +86,12 @@ impl<'a> TransitRows<'a> {
         Self {
             base,
             route_reservations: BTreeMap::new(),
+            route_availability: BTreeMap::new(),
             completed_routes: BTreeSet::new(),
             direct_receipts: BTreeMap::new(),
             pending: BTreeMap::new(),
             route_nodes: None,
+            availability_nodes: None,
             completed_nodes: None,
             receipt_nodes: None,
             pending_nodes: None,
@@ -99,6 +106,7 @@ impl<'a> TransitRows<'a> {
         if !self.pool.same_pool(ctx.memory_budget())
             || [
                 &self.route_nodes,
+                &self.availability_nodes,
                 &self.completed_nodes,
                 &self.receipt_nodes,
                 &self.pending_nodes,
@@ -128,6 +136,14 @@ impl<'a> TransitRows<'a> {
         Ok(committed.contains(id))
     }
 
+    pub(super) fn has_route_availability<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        self.qualify(ctx)?;
+        Ok(!self.route_availability.is_empty())
+    }
+
     pub(super) fn projection_base_matches(&self, state: &WorldState) -> bool {
         std::ptr::eq(self.base, state)
     }
@@ -143,6 +159,7 @@ impl<'a> TransitRows<'a> {
             normalized_world,
             material_balances,
             route_reservations: &self.route_reservations,
+            route_availability: &self.route_availability,
             completed_routes: &self.completed_routes,
             direct_receipts: &self.direct_receipts,
             pending_transits: &self.pending,
@@ -165,11 +182,28 @@ impl RouteSource for TransitRows<'_> {
                 .get(key)
                 .copied()
                 .unwrap_or(row.reserved_capacity_units),
+            available: self
+                .route_availability
+                .get(key)
+                .copied()
+                .unwrap_or(row.available),
         })
+    }
+
+    fn charge_route_lookup<E>(
+        &self,
+        key: &str,
+        meter: &mut impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        use crate::world::logistics::route_source::charge_lookup;
+        charge_lookup(self.base.logistics_routes.len(), key, meter)?;
+        charge_lookup(self.route_reservations.len(), key, meter)?;
+        charge_lookup(self.route_availability.len(), key, meter)
     }
 
     fn routes(&self) -> impl Iterator<Item = Route<'_>> {
         let mut overlay = self.route_reservations.iter().peekable();
+        let mut availability = self.route_availability.iter().peekable();
         self.base.logistics_routes.iter().map(move |(id, row)| {
             let mut reserved_capacity = row.reserved_capacity_units;
             if overlay.peek().is_some_and(|(key, _)| *key == id)
@@ -177,10 +211,14 @@ impl RouteSource for TransitRows<'_> {
             {
                 reserved_capacity = *value;
             }
+            let available = availability
+                .next_if(|(key, _)| *key == id)
+                .map_or(row.available, |(_, value)| *value);
             Route {
                 id,
                 row,
                 reserved_capacity,
+                available,
             }
         })
     }
@@ -327,8 +365,9 @@ impl<'r, C: FnMut() -> bool> MaterialReplaySource<'r> for TransferView<'r, '_, '
     fn route(&mut self, key: &str) -> Result<Option<MaterialReplayRoute>> {
         pay_lookup(self.logistics.route_count(), key, self.ctx)?;
         pay_lookup(self.logistics.route_reservations.len(), key, self.ctx)?;
+        pay_lookup(self.logistics.route_availability.len(), key, self.ctx)?;
         Ok(self.logistics.route(key).map(|route| MaterialReplayRoute {
-            available: route.row.available,
+            available: route.available,
             capacity: route.row.capacity_units,
             reserved: route.reserved_capacity,
         }))
