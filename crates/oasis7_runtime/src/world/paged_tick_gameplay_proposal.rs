@@ -11,8 +11,8 @@ use super::{
 use crate::world::gameplay_proposal_admission::{ProposalRequest, prepare_paid};
 use crate::world::paged_actions::PagedActionError;
 use crate::{
-    ActionEnvelope, CausedBy, DomainEvent, GovernanceProposalState, GovernanceProposalStatus,
-    WorldState,
+    Action, ActionEnvelope, CausedBy, DomainEvent, GovernanceProposalState,
+    GovernanceProposalStatus, WorldState,
 };
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
@@ -22,6 +22,7 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{collections::BTreeMap, mem::size_of};
 
+#[cfg(test)]
 use oasis7_world_state::control_page_cbor::OwnedTickEnvelope;
 
 type ProjectedProposals<'a> = ReservedValue<Vec<Edit<'a, GovernanceProposalState>>>;
@@ -145,7 +146,7 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600
+    #[cfg(test)]
     pub(super) fn prepare_gameplay_open_proposal(
         &self,
         front: &FrontData,
@@ -165,12 +166,23 @@ where
                     "governance proposal selected original",
                 ));
             }
-            let action = selected.map_or(&front.original.action, |envelope| {
-                &envelope.envelope().action
-            });
-            let Some(input) = ProposalRequest::from_action(action_id, action) else {
-                return Ok(None);
-            };
+            Ok(())
+        })?;
+        self.prepare_gameplay_proposal_event(
+            selected.map_or(&*front.original, OwnedTickEnvelope::envelope),
+            maximum,
+        )
+    }
+
+    fn prepare_gameplay_proposal_event(
+        &self,
+        selected: &ActionEnvelope,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickDomainEvent>, PagedActionError> {
+        let Some(input) = ProposalRequest::from_action(selected.id, &selected.action) else {
+            return Ok(None);
+        };
+        self.contribute(|ctx| {
             prepare_paid(
                 input,
                 self.clock.time(),
@@ -185,7 +197,7 @@ where
 
     /// Carry one accepted native proposal and its opening electorate across
     /// admission. A later vote sees the exact owned candidate row.
-    // dark: #8600
+    #[cfg(test)]
     pub(super) fn contribute_gameplay_open_proposal(
         &mut self,
         front: &FrontData,
@@ -203,29 +215,14 @@ where
         if !self.contribute(|ctx| admit(&event, ctx))? {
             return Ok(None);
         }
-        if let Some(PreparedProposal {
-            mut row,
-            growth,
-            empty_vote,
-            activity,
-        }) = prepared
-        {
-            growth.apply(&mut self.gameplay_proposals.nodes);
-            let prior = self
-                .gameplay_proposals
-                .rows
-                .insert(std::mem::take(&mut row.key), row);
-            debug_assert!(prior.is_none());
-            if let Some(empty_vote) = empty_vote {
-                empty_vote.apply(&mut self.gameplay_votes);
-            }
-            activity.apply(&mut self.agents);
+        if let Some(writes) = prepared {
+            self.apply_gameplay_proposal(writes);
         }
         Ok(Some(event))
     }
 
-    /// Publish a native vote from the original settled FIFO, retaining the
-    /// paid vote and mailbox rows only after append.
+    /// Publish native Open and Vote from the original settled FIFO, retaining the
+    /// paid proposal, electorate, vote and mailbox rows only after append.
     // dark: #8600
     pub(super) fn publish_gameplay_governance_action<'front>(
         &mut self,
@@ -238,7 +235,13 @@ where
             ctx.charge_work(2, size_of::<ActionEnvelope>() as u64)?;
             Ok(())
         })?;
-        let event = self.prepare_gameplay_vote(selected, maximum)?;
+        let event = match &selected.action {
+            Action::OpenGovernanceProposal { .. } => {
+                self.prepare_gameplay_proposal_event(selected, maximum)?
+            }
+            Action::CastGovernanceVote { .. } => self.prepare_gameplay_vote(selected, maximum)?,
+            _ => None,
+        };
         let Some(event) = event else {
             return Ok(None);
         };
@@ -250,12 +253,15 @@ where
             ctx.charge_work(4, (2 * size_of::<u64>() + size_of::<usize>()) as u64)?;
             Ok(())
         })?;
-        let votes = match event.value() {
+        let (proposal, votes) = match event.value() {
+            DomainEvent::GovernanceProposalOpened { .. } => {
+                (self.prepare_proposal_writes(&event, maximum)?, None)
+            }
             DomainEvent::GovernanceVoteCast { .. } => {
-                self.prepare_gameplay_vote_writes(&event, maximum)?
+                (None, self.prepare_gameplay_vote_writes(&event, maximum)?)
             }
             DomainEvent::ActionRejected { action_id, .. } if *action_id == front.original.id => {
-                None
+                (None, None)
             }
             _ => return self.contribute(|_| Err(invalid())),
         };
@@ -294,6 +300,9 @@ where
             event,
         };
         let id = stage.append_indexed_gameplay_governance_action(control, original)?;
+        if let Some(proposal) = proposal {
+            self.apply_gameplay_proposal(proposal);
+        }
         if let Some(votes) = votes {
             votes.apply(&mut self.gameplay_votes, &mut self.agents);
         }
@@ -304,6 +313,25 @@ where
             PublishedActionResult { id, index },
             settled.into_origin(),
         )))
+    }
+
+    fn apply_gameplay_proposal(&mut self, writes: PreparedProposal) {
+        let PreparedProposal {
+            mut row,
+            growth,
+            empty_vote,
+            activity,
+        } = writes;
+        growth.apply(&mut self.gameplay_proposals.nodes);
+        let prior = self
+            .gameplay_proposals
+            .rows
+            .insert(std::mem::take(&mut row.key), row);
+        debug_assert!(prior.is_none());
+        if let Some(empty_vote) = empty_vote {
+            empty_vote.apply(&mut self.gameplay_votes);
+        }
+        activity.apply(&mut self.agents);
     }
 
     fn prepare_proposal_writes(
@@ -540,6 +568,15 @@ mod tests {
 
     #[test]
     fn selected_ballots_match_hot_journal_mailbox_and_root() {
+        exercise_gameplay_fifo(false);
+    }
+
+    #[test]
+    fn selected_gameplay_open_and_vote_match_hot_journal_mailbox_and_root() {
+        exercise_gameplay_fifo(true);
+    }
+
+    fn exercise_gameplay_fifo(open: bool) {
         use super::super::rule_frame::TickRulePrefix;
         use crate::world::capability_authorization_command_stage::RawCommandWorker;
         use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
@@ -557,23 +594,34 @@ mod tests {
             agent_id: "actor".into(),
             to: GeoPos::new(2, 0, 0),
         });
-        source
-            .state
-            .apply_domain_event(
-                &DomainEvent::GovernanceProposalOpened {
-                    proposer_agent_id: "actor".into(),
-                    proposal_key: "governance".into(),
-                    title: "Original".into(),
-                    description: String::new(),
-                    options: vec!["first".into(), "later".into()],
-                    voting_window_ticks: 20,
-                    closes_at: 20,
-                    quorum_weight: 5,
-                    pass_threshold_bps: 9000,
-                },
-                0,
-            )
-            .unwrap();
+        let override_action = if open {
+            source.submit_action(request("actor", "Duplicate"));
+            request("actor", "Original")
+        } else {
+            source
+                .state
+                .apply_domain_event(
+                    &DomainEvent::GovernanceProposalOpened {
+                        proposer_agent_id: "actor".into(),
+                        proposal_key: "governance".into(),
+                        title: "Original".into(),
+                        description: String::new(),
+                        options: vec!["first".into(), "later".into()],
+                        voting_window_ticks: 20,
+                        closes_at: 20,
+                        quorum_weight: 5,
+                        pass_threshold_bps: 9000,
+                    },
+                    0,
+                )
+                .unwrap();
+            Action::CastGovernanceVote {
+                voter_agent_id: "actor".into(),
+                proposal_key: "governance".into(),
+                option: "first".into(),
+                weight: 1,
+            }
+        };
         // Native proposal setup reconciles compatibility materials. Seed the
         // mismatch afterwards so the first overridden action actually sees it.
         use oasis7_agent_api::world_action::MaterialLedgerId;
@@ -582,12 +630,6 @@ mod tests {
             MaterialLedgerId::World,
             [("current-ore".into(), 13)].into_iter().collect(),
         );
-        let selected_vote = Action::CastGovernanceVote {
-            voter_agent_id: "actor".into(),
-            proposal_key: "governance".into(),
-            option: "first".into(),
-            weight: 1,
-        };
         for (option, weight) in [("first", 3), ("unknown", 3), ("later", 2)] {
             source.submit_action(Action::CastGovernanceVote {
                 voter_agent_id: "actor".into(),
@@ -622,13 +664,14 @@ mod tests {
                     cancelled: &cancelled,
                     maximum_owned: MAX,
                 };
-                for index in 0..4 {
+                let count = if open { 5 } else { 4 };
+                for index in 0..count {
                     let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                     let settled = if index == 0 {
                         let settled = frame
                             .settle_rule_override_for_test(
                                 &front,
-                                selected_vote.clone(),
+                                override_action.clone(),
                                 &treasury,
                                 MAX,
                             )
@@ -637,7 +680,7 @@ mod tests {
                             crate::ActionOverrideRecord {
                                 action_id: front.original.id,
                                 original_action: front.original.action.clone(),
-                                override_action: selected_vote.clone(),
+                                override_action: override_action.clone(),
                             },
                             Some(CausedBy::Action(front.original.id)),
                         )
@@ -651,11 +694,25 @@ mod tests {
                     let selected = frame.admitted_rule_action(&front, &settled).unwrap();
                     let body = hot.action_to_event(selected).unwrap();
                     assert!(matches!(
-                        (index, &body),
+                        (open, index, &body),
                         (
+                            true,
+                            0,
+                            WorldEventBody::Domain(DomainEvent::GovernanceProposalOpened { .. })
+                        ) | (
+                            true,
+                            1 | 3,
+                            WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                        ) | (
+                            true,
+                            2 | 4,
+                            WorldEventBody::Domain(DomainEvent::GovernanceVoteCast { .. })
+                        ) | (
+                            false,
                             2,
                             WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
                         ) | (
+                            false,
                             0 | 1 | 3,
                             WorldEventBody::Domain(DomainEvent::GovernanceVoteCast { .. })
                         )
