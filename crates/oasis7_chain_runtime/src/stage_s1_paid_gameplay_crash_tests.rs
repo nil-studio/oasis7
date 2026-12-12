@@ -559,23 +559,23 @@ fn initial_world(with_prior_settlement: bool) -> Box<World> {
     if with_prior_settlement {
         // This fixture covers recovery after a past starter settlement.
         // It does not test earning the industrial milestone from genesis.
-        let mut snapshot = world.snapshot();
-        snapshot
-            .state
-            .industry_progress
-            .starter_industrial_milestone = Some(oasis7_runtime::StarterIndustrialMilestoneV1 {
-            settlement_summary: None,
-            committed_recipe_origin: None,
-            profile_id: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_ID.into(),
-            profile_revision: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_REVISION,
-            factory_id: oasis7_runtime::STARTER_SMELTER_FACTORY_ID.into(),
-            recipe_id: oasis7_runtime::STARTER_SMELTER_RECIPE_ID.into(),
-            output_ledger: MaterialLedgerId::site("site-smelter"),
-            settlement_job_id: 1,
-            settled_at: 0,
-        });
-        world =
-            oasis7_runtime_host::world::from_snapshot(snapshot, world.journal().clone()).unwrap();
+        let mut state = world.snapshot().state;
+        state.industry_progress.starter_industrial_milestone =
+            Some(oasis7_runtime::StarterIndustrialMilestoneV1 {
+                settlement_summary: None,
+                committed_recipe_origin: None,
+                profile_id: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_ID.into(),
+                profile_revision: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_REVISION,
+                factory_id: oasis7_runtime::STARTER_SMELTER_FACTORY_ID.into(),
+                recipe_id: oasis7_runtime::STARTER_SMELTER_RECIPE_ID.into(),
+                output_ledger: MaterialLedgerId::site("site-smelter"),
+                settlement_job_id: 1,
+                settled_at: 0,
+            });
+        // Start a new fixture before sealing its first Tick. Editing a
+        // committed snapshot would invalidate its existing consensus root.
+        world = oasis7_runtime_host::world::new_with_state(state)
+            .with_release_security_policy(world.release_security_policy().clone());
         assert!(
             world
                 .state()
