@@ -9,7 +9,7 @@ use crate::world::{
         PagedActionError,
         commands::authorization::tick::{
             NativeFactoryBuiltEvent, NativeFactoryDepreciationEvent,
-            action_outcome::PreparedActionOutcome,
+            action_outcome::PreparedActionOutcome, collect_data::CollectDataPublication,
         },
     },
 };
@@ -24,6 +24,9 @@ use oasis7_formal_protocol::{
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, OwnedTickEvent, TickEventMeta,
 };
+
+#[path = "capability_authorization_economic_events.rs"]
+mod economic_events;
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -79,11 +82,13 @@ enum Domain {
     ProductValidation(u64),
     ActionOutcome(u64),
     ActorAction(u64),
+    CollectData(u64),
     FactoryService(u64),
     FactoryBuild(u64),
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
+    ResourceTransfer(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RecipeStart(u64),
@@ -103,8 +108,10 @@ impl Domain {
             | Self::ActionOverride(action_id)
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
+            | Self::CollectData(action_id)
             | Self::FactoryService(action_id)
             | Self::EconomicContract(action_id)
+            | Self::ResourceTransfer(action_id)
             | Self::MaterialTransferResult(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
@@ -177,11 +184,25 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
             ),
+            Self::CollectData(id) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == id,
+                _ => false,
+            },
             Self::RecipeStart(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
             ),
+            Self::ResourceTransfer(original) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::EconomicContract(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -943,12 +964,10 @@ impl TrustedCommandStage<'_> {
         Ok(id)
     }
 
-    pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(
+    pub(in crate::world) fn append_indexed_collect_data_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        stocks: Option<PreparedNativeActorStocks>,
+        original: CollectDataPublication,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -956,26 +975,30 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        let charge = io.with_control(|_, _, _, ctx| ctx.charge_work(1, 0));
+        let charge =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(4, std::mem::size_of::<u64>() as u64));
         if io.record(charge).is_err() {
             return Err(fatal(
                 io,
-                PagedActionError::Invalid("economic contract event work"),
+                PagedActionError::Invalid("Data collection event work"),
             ));
         }
+        let (action_id, event, stocks) = original.into_stage_input();
         let id = self.append_owned_module_event(
             io,
             event,
-            Domain::EconomicContract(action_id),
-            |stage, event| {
-                if let Some(stocks) = &stocks {
-                    stocks.qualify(stage, io, action_id, event)?;
-                }
-                Ok(())
+            Domain::CollectData(action_id),
+            |stage, event| match (&stocks, &event.body) {
+                (
+                    Some(stocks),
+                    WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }),
+                ) => stocks.qualify(stage, io, action_id, event),
+                (None, WorldEventBody::Domain(crate::DomainEvent::ActionRejected { .. })) => Ok(()),
+                _ => Err(PagedActionError::Invalid("Data collection stock outcome")),
             },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("economic contract domain body"));
+                    return Err(PagedActionError::Invalid("Data collection domain body"));
                 };
                 apply(body)
             },

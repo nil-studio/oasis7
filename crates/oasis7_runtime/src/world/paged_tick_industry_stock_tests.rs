@@ -148,6 +148,11 @@ fn actual_industry_sequence(module_first: bool) {
         logistics_path_ids: Vec::new(),
     };
     let deferred_build = source.pending_actions.pop_back().unwrap();
+    source.submit_action(Action::CollectData {
+        collector_agent_id: BUILDER.into(),
+        electricity_cost: 2,
+        data_amount: 4,
+    });
     source.submit_action(schedule(5));
     source.submit_action(deferred_build.action);
     source.submit_action(schedule(INITIAL));
@@ -282,7 +287,7 @@ fn actual_industry_sequence(module_first: bool) {
                 cancelled: &cancelled,
                 maximum_owned: MAXIMUM,
             };
-            for ordinal in 0..4 {
+            for ordinal in 0..5 {
                 let front = frame
                     .next_governance_front(MAXIMUM, MAXIMUM)
                     .unwrap()
@@ -304,9 +309,10 @@ fn actual_industry_sequence(module_first: bool) {
                 let body = hot.action_to_event(&front.original).unwrap();
                 match (ordinal, &body) {
                     (0, WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { .. }))
-                    | (1, WorldEventBody::Domain(DomainEvent::RecipeStarted { .. })) => {}
+                    | (1, WorldEventBody::Domain(DomainEvent::DataCollected { .. }))
+                    | (2, WorldEventBody::Domain(DomainEvent::RecipeStarted { .. })) => {}
                     (
-                        2 | 3,
+                        3 | 4,
                         WorldEventBody::Domain(DomainEvent::ActionRejected {
                             reason:
                                 RejectReason::InsufficientResource {
@@ -355,9 +361,13 @@ fn actual_industry_sequence(module_first: bool) {
                 );
                 expected_electricity -= match ordinal {
                     0 => 3,
-                    1 => 5,
+                    1 => 2,
+                    2 => 5,
                     _ => 0,
                 };
+                if ordinal == 1 {
+                    expected_data += 4;
+                }
                 assert_eq!(check(frame, &hot, expected_data), expected_electricity);
                 if !module_first && ordinal == 0 {
                     // The exact Build row exists before any fee writer touches it.
@@ -369,9 +379,10 @@ fn actual_industry_sequence(module_first: bool) {
                     expected_electricity = after_fee;
                 }
             }
-            let before_last_fee = check(frame, &hot, 18);
+            assert_eq!(expected_data, 22);
+            let before_last_fee = check(frame, &hot, expected_data);
             charge(frame, &mut hot, "after-recipe");
-            assert!(check(frame, &hot, 17) < before_last_fee);
+            assert!(check(frame, &hot, expected_data - 1) < before_last_fee);
             assert_eq!(hot.state.pending_factory_builds.len(), 1);
             assert_eq!(hot.state.pending_recipe_jobs.len(), 1);
         },

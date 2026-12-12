@@ -1,6 +1,6 @@
 //! Bind a private checkpoint prefix and its original suffix to one reopened writer.
-use super::{super::sequencer::LocalFlockSequencer, *};
-use oasis7_cas::PinnedCheckpoint;
+use super::{super::sequencer::LocalFlockSequencer, retired_archive_original::read_extent, *};
+use oasis7_cas::{PinnedCheckpoint, archive_manifest::ArchiveBundleV1};
 use oasis7_world_state::{
     control_page_cbor::ControlPageError, snapshot_view::CheckpointNamespacePrefix,
 };
@@ -51,18 +51,23 @@ impl From<ControlPageError> for ColdArchiveCutError {
 
 /// Selected C image identity and T's committed original evidence. Staging
 /// authenticates only included records (possibly none), not reachable closure.
-/// There is no typed RootSet, writer extraction, or live authority.
+/// The typed C roots and writer remain private; neither grants live authority.
 // dark: #8601
-pub struct ColdArchiveCut<'lock> {
-    selected_root_digest: [u8; 32],
+pub struct ColdArchiveCut<'lock, 'archive> {
+    selected: ArchivedOriginalEndpoint,
+    selected_roots: ReservedValue<RootSetV1>,
     committed: WarmOriginalEndpoint,
+    inventory: ArchiveInventoryV2,
+    scope: WalScope,
     writer: AnchoredWriter,
-    _lock: &'lock LocalFlockSequencer,
+    lock: &'lock LocalFlockSequencer,
+    store: &'archive LocalCasStore,
+    pin_scope: &'archive str,
 }
 
-impl ColdArchiveCut<'_> {
+impl ColdArchiveCut<'_, '_> {
     pub fn selected_root_digest(&self) -> [u8; 32] {
-        self.selected_root_digest
+        self.selected.canonical_roots_digest
     }
 
     pub fn committed_original(&self) -> &WarmOriginalEndpoint {
@@ -72,6 +77,112 @@ impl ColdArchiveCut<'_> {
     pub fn observed_wal_tick(&self) -> u64 {
         self.writer.last_tick()
     }
+
+    /// Derive data for the next O7AM index entry, not permission to publish it.
+    /// The retained bundle must be the immediate physically sealed successor of C.
+    pub fn prepare_next_sealed_entry<C: FnMut() -> bool>(
+        &mut self,
+        bundle: ArchiveBundleV1,
+        work: ArchivedOriginalWork<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ArchiveSegmentV1, ColdArchiveCutError> {
+        ctx.contribute(|ctx| {
+            let memory = ctx.memory_budget().clone();
+            ctx.charge_work(3, (size_of::<ArchiveSegmentV1>() + 8 * 32) as u64)?;
+            let selected_roots = &self.selected_roots;
+            if !selected_roots.uses_budget(&memory) {
+                return Err(invalid("successor archive RootSet budget").into());
+            }
+            let lock = self.lock;
+            let inventory = self.inventory;
+            let check_selection = |writer: &mut AnchoredWriter, work: &mut AnchorRecoveryWork| {
+                if writer.check_archive_checkpoint_heads(work, WalFence::Local(lock))? != inventory
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "committed archive selection changed",
+                    ));
+                }
+                Ok(())
+            };
+            // Bind the physical successor to the selected tick, ledger, epoch and seal.
+            check_selection(&mut self.writer, work.frame_work)?;
+            let index = inventory
+                .retired_up_to_index()
+                .checked_add(1)
+                .ok_or_else(|| invalid("archive successor segment index"))?;
+            let mut roots_digest = self.selected.canonical_roots_digest;
+            let mut terminal = None;
+            let sealed = self.writer.open_sealed_segment(
+                index,
+                &memory,
+                work.frame_work,
+                WalFence::Local(lock),
+                |parent_ledger, frame| {
+                    let original = ctx
+                        .decode_stage_s1_original_record(
+                            &frame.payload,
+                            StageS1OriginalExpectation {
+                                tick: frame.tick,
+                                leader_epoch: frame.epoch,
+                                parent_ledger,
+                            },
+                            work.original_limits,
+                        )
+                        .map_err(io::Error::other)?;
+                    let meta = original.metadata();
+                    roots_digest = check_stage_s1_original_root_transition(
+                        ctx,
+                        &memory,
+                        &meta,
+                        roots_digest,
+                        selected_roots,
+                    )?;
+                    let (_, observed) = original_tip(ctx, &meta, roots_digest)?;
+                    let ledger = observed.ledger;
+                    terminal = Some(observed);
+                    Ok(ledger)
+                },
+            )?;
+            let info = sealed.info();
+            drop(sealed);
+            ctx.charge_work(4, 5 * 32)?;
+            let terminal = terminal.ok_or_else(|| invalid("archive successor has no original"))?;
+            if info.segment_index != index
+                || info.scope_digest != self.scope.scope_digest()
+                || self.selected.tick.checked_add(1) != Some(info.first_tick)
+                || self.selected.ledger != info.previous_ledger
+                || terminal.tick != info.last_tick
+                || terminal.ledger != info.last_ledger
+                || bundle.original.byte_len != info.byte_len
+                || bundle.original.hash != info.byte_digest
+            {
+                return Err(invalid("archive successor bundle or boundary differs").into());
+            }
+            // Both physical CAS identities and full original EOF must pass.
+            stream_retained_cold_wal_bundle(
+                self.store,
+                self.pin_scope,
+                bundle,
+                &memory,
+                work.physical_bytes,
+                |source| read_extent(source, u64::from(info.byte_len), ctx, |_| {}),
+            )?;
+            ctx.charge_work(1, 0)?;
+            check_selection(&mut self.writer, work.frame_work)?;
+            ctx.charge_work(1, 0)?;
+            Ok(ArchiveSegmentV1 {
+                first_tick: info.first_tick,
+                last_tick: info.last_tick,
+                start_root: self.selected.state_root,
+                end_root: terminal.state_root,
+                wal_segment_index: index,
+                base_checkpoint_cid: inventory.latest_checkpoint_cid(),
+                end_receipts_root: terminal.receipts_root,
+                bundle,
+            })
+        })
+    }
 }
 
 /// Read the committed selection, authenticate the archived originals from
@@ -79,20 +190,20 @@ impl ColdArchiveCut<'_> {
 /// strictly reopening the physical WAL under one process-held local lock.
 /// Scratch/pages are provisional; failure cannot undo authorized tail repair.
 // dark: #8601
-pub fn recover_cold_archive_cut<'lock, C: FnMut() -> bool>(
-    store: &LocalCasStore,
-    source: ColdArchiveSource<'_>,
+pub fn recover_cold_archive_cut<'lock, 'archive, C: FnMut() -> bool>(
+    store: &'archive LocalCasStore,
+    source: ColdArchiveSource<'archive>,
     parent: ArchivedOriginalParent<'_>,
     lock: &'lock LocalFlockSequencer,
     staging: ColdArchiveStaging<'_, impl ValueNodeWriter>,
     work: ArchivedOriginalWork<'_>,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<ColdArchiveCut<'lock>, ColdArchiveCutError> {
+) -> Result<ColdArchiveCut<'lock, 'archive>, ColdArchiveCutError> {
     ctx.contribute(|ctx| {
         ctx.charge_work(
             6,
             (4 * (source.genesis_ref.len() + parent.roots.world_id.len())
-                + size_of::<ColdArchiveCut<'_>>()) as u64,
+                + size_of::<ColdArchiveCut<'_, '_>>()) as u64,
         )?;
         let scope = WalScope::new(&parent.roots.world_id, source.genesis_ref)?;
         let directory = OsStr::new("wal");
@@ -237,10 +348,15 @@ pub fn recover_cold_archive_cut<'lock, C: FnMut() -> bool>(
             return Err(invalid("recovered writer and original cut disagree").into());
         }
         Ok(ColdArchiveCut {
-            selected_root_digest: archived.canonical_roots_digest,
+            selected: archived,
+            selected_roots: roots,
             committed,
+            inventory,
+            scope,
             writer,
-            _lock: lock,
+            lock,
+            store,
+            pin_scope: source.pin_scope,
         })
     })
 }
