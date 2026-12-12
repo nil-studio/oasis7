@@ -32,7 +32,17 @@ pub use tick_organization_membership::{
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
 pub use tick_war::TickWarFields;
+type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
+
 type TickCollectDataNonceEdit<'a> = (&'a str, Option<&'a BTreeMap<String, u64>>);
+
+/// Independent edits to the two maps shared with the economy data overlay.
+#[derive(Clone, Copy)]
+pub(super) struct TickDataFields<'a> {
+    nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
+    permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
+}
+
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -43,6 +53,7 @@ pub struct WorldStateProjection<'a> {
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
     tick_contract_fields: Option<TickContractFields<'a>>,
+    tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
     tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
@@ -120,6 +131,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_overlay: None,
             tick_module_fields: None,
             tick_contract_fields: None,
+            tick_data_permissions: None,
             tick_collect_data_nonces: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
@@ -300,6 +312,21 @@ impl<'a> WorldStateProjection<'a> {
         updates: &'a BTreeMap<String, CommandAgentResourceUpdate>,
     ) -> Self {
         self.command_agent_resources = Some(updates);
+        self
+    }
+
+    fn tick_data_fields(&self) -> Option<TickDataFields<'a>> {
+        if self.tick_collect_data_nonces.is_none() && self.tick_data_permissions.is_none() {
+            return None;
+        }
+        Some(TickDataFields {
+            nonces: self.tick_collect_data_nonces,
+            permissions: self.tick_data_permissions,
+        })
+    }
+
+    pub fn with_tick_data_permissions(mut self, rows: &'a [TickDataPermissionEdit<'a>]) -> Self {
+        self.tick_data_permissions = Some(rows);
         self
     }
 

@@ -202,6 +202,9 @@ where
                 self.publish_meta_progress(front, settled, maximum)?
             }
             Action::FormAlliance { .. } => self.publish_form_alliance(front, settled, maximum)?,
+            Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
+                self.publish_data_permission(front, settled, maximum)?
+            }
             Action::SetLogisticsRouteAvailability { .. } => {
                 self.publish_logistics_route_availability(front, settled, maximum)?
             }

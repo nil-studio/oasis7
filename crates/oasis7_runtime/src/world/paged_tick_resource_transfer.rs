@@ -81,7 +81,7 @@ struct Transfer<'a> {
     emitted: bool,
 }
 
-fn rejection<C: FnMut() -> bool>(
+pub(super) fn rejection<C: FnMut() -> bool>(
     id: u64,
     reason: RejectReasonParts<'_>,
     maximum: usize,
@@ -96,7 +96,7 @@ fn rejection<C: FnMut() -> bool>(
     )?)
 }
 
-fn denied<C: FnMut() -> bool>(
+pub(super) fn denied<C: FnMut() -> bool>(
     id: u64,
     note: &str,
     maximum: usize,
@@ -376,27 +376,17 @@ where
         }
         ctx.charge_work(1, (from.len() + to.len()) as u64)?;
         let same = from == to;
-        if kind == ResourceKind::Data && !same {
-            let permissions = &self.base.state.data_access_permissions;
-            pay_lookup(permissions.len(), from, ctx)?;
-            let granted = if let Some(grantees) = permissions.get(from) {
-                pay_lookup(grantees.len(), to, ctx)?;
-                grantees.contains(to)
-            } else {
-                false
-            };
-            if !granted {
-                let (note, _fee) = paid_diagnostic::prepare(
-                    format_args!(
-                        "data transfer denied: missing access grant owner={from} grantee={to}"
-                    ),
-                    0,
-                    maximum,
-                    "resource transfer permission diagnostic",
-                    ctx,
-                )?;
-                return Ok((denied(id, &note, maximum, ctx)?, None));
-            }
+        if kind == ResourceKind::Data && !same && !self.data_permissions.granted(from, to, ctx)? {
+            let (note, _fee) = paid_diagnostic::prepare(
+                format_args!(
+                    "data transfer denied: missing access grant owner={from} grantee={to}"
+                ),
+                0,
+                maximum,
+                "resource transfer permission diagnostic",
+                ctx,
+            )?;
+            return Ok((denied(id, &note, maximum, ctx)?, None));
         }
         let available = sender.amount(&self.agents, from, kind, ctx)?;
         if available < amount {

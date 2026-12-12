@@ -43,7 +43,7 @@ pub(super) fn serialize_world_state<S>(
     agent_intent_overlay: Option<&crate::world::agent_intent_publication::PreparedAgentIntent>,
     economy_data_overlay: Option<&crate::world::economy_data_publication::PreparedEconomyDataEvent>,
     tick_contract_fields: Option<&TickContractFields<'_>>,
-    tick_collect_data_nonces: Option<&[TickCollectDataNonceEdit<'_>]>,
+    tick_data_fields: Option<TickDataFields<'_>>,
     economic_contract_overlay: Option<
         &crate::world::economic_contract_publication::PreparedEconomicContractEvent,
     >,
@@ -99,6 +99,8 @@ pub(super) fn serialize_world_state<S>(
 where
     S: serde::Serializer,
 {
+    let tick_collect_data_nonces = tick_data_fields.and_then(|fields| fields.nonces);
+    let tick_data_permissions = tick_data_fields.and_then(|fields| fields.permissions);
     if tick_factory_builds.is_some_and(|builds| {
         industry_overlay.is_some()
             || (builds.settled.is_empty()
@@ -693,7 +695,17 @@ where
             overlay.projected_policy(state)
         }),
     )?;
-    if let Some(overlay) = economy_data_overlay {
+    if let Some(edits) = tick_data_permissions {
+        if !edits.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err(serde::ser::Error::custom(
+                "invalid Tick Data permission order",
+            ));
+        }
+        output.serialize_field(
+            "data_access_permissions",
+            &claims::Rows::new(&state.data_access_permissions, edits),
+        )?;
+    } else if let Some(overlay) = economy_data_overlay {
         overlay.serialize_permissions(state, &mut output)?;
     } else {
         output.serialize_field("data_access_permissions", &state.data_access_permissions)?;

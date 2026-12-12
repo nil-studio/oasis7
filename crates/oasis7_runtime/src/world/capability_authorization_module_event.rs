@@ -90,6 +90,7 @@ enum Domain {
     FactoryDepreciation,
     EconomicContract(u64),
     ResourceTransfer(u64),
+    DataPermission(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RouteAvailability(u64),
@@ -114,6 +115,7 @@ impl Domain {
             | Self::FactoryService(action_id)
             | Self::EconomicContract(action_id)
             | Self::ResourceTransfer(action_id)
+            | Self::DataPermission(action_id)
             | Self::MaterialTransferResult(action_id)
             | Self::RouteAvailability(action_id)
             | Self::MaterialTransferReroute(action_id)
@@ -202,6 +204,16 @@ impl Domain {
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
             ),
+            Self::DataPermission(original) => match body {
+                WorldEventBody::Domain(
+                    crate::DomainEvent::DataAccessGranted { .. }
+                    | crate::DomainEvent::DataAccessRevoked { .. },
+                ) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::ResourceTransfer(original) => match body {
                 WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }) => true,
                 WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
