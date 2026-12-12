@@ -87,7 +87,7 @@ pub(super) fn serialize_world_state<S>(
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_factory_builds: Option<&TickFactoryBuildFields<'_>>,
-    tick_pending_recipe_jobs: Option<TickPendingRecipeJobs<'_>>,
+    tick_pending_recipe_jobs: Option<&TickPendingRecipeJobs<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
     tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
     tick_wars: Option<&TickWarFields<'_>>,

@@ -142,7 +142,7 @@ pub(super) struct PendingRecipeProjection<'a> {
 }
 
 impl PendingRecipeProjection<'_> {
-    pub(super) fn fields(&self) -> TickPendingRecipeJobs<'_> {
+    pub(super) fn fields(&self) -> &TickPendingRecipeJobs<'_> {
         &self.jobs
     }
 }
