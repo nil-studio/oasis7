@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 import errno
 import gzip
 import hashlib
@@ -1448,7 +1449,14 @@ def required_native_commands(plan=None):
         if plan.get('distfs_clippy_contract_version') == 1:
             commands.extend(load_distfs_clippy_commands())
         return commands
-    return [required_arguments(plan)] + [target_native_arguments(target)
+    arguments = required_arguments(plan)
+    native = [arguments]
+    if policy_isolation_contract(plan) is not None:
+        features = arguments[arguments.index('--features') + 1].split(',') if '--features' in arguments else []
+        variants = [('required', ['test', *arguments, '--no-run'], features)]
+        isolated = load_ordinary_artifact_isolated_packages() | policy_isolated_roots(variants, plan)
+        native = [args[1:-1] for _, args, _ in isolate_ordinary_builds(variants, isolated)]
+    return native + [target_native_arguments(target)
         for target in [*(ordinary_full_fast_targets(plan) or []), *ordinary_risk_supplements(plan)]]
 
 
@@ -2005,6 +2013,7 @@ def validate_ordinary_selection(manifest):
     if manifest.get('scope') != 'ordinary' and not (manifest.get('scope') == 'all' and supplements is not None):
         return
     binaries = [entry for entry in manifest['binaries'].values() if entry.get('ordinary')]
+    validate_policy_isolation_inventory(plan, binaries)
     if risk:
         supplements_risk = ordinary_risk_supplements(plan)
         supplement_ids = {(t['package'], t['target_kind'], t['target_name']) for t in supplements_risk}
@@ -2352,6 +2361,155 @@ def isolate_ordinary_builds(variants, isolated_packages):
                          *options], selected
 
 
+def policy_isolation_shadow(variants, plan):
+    """Diagnostic only: isolate explicit policy-owner roots, never authorize omitted tests."""
+    if (not isinstance(plan, dict) or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or plan.get('test_policy_changed') is not True):
+        return None
+    expanded = _policy_expanded_packages(plan)
+    if not expanded:
+        return None
+    required = [v for v in variants if v[0] == 'required']
+    if len(required) != 1:
+        return None
+    _, args, features = required[0]
+    roots = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == '-p']
+    if not roots or len(roots) != len(set(roots)) or any('/' not in f for f in features):
+        return None
+    owners = sorted(set(roots) & expanded)
+    if not owners or len(owners) == len(roots):
+        return None
+    if any(f.split('/', 1)[0] not in roots for f in features):
+        return None
+    if not any(f.endswith('/test_tier_full') for f in features):
+        return None
+    proposed = list(isolate_ordinary_builds(required, set(owners)))
+    # Check exact root and requested-feature conservation. Actual Cargo feature
+    # closure and test inventory equivalence are deliberately NOT inferred.
+    proposed_roots = [cmd[i + 1] for _, cmd, _ in proposed
+                      for i, arg in enumerate(cmd[:-1]) if arg == '-p']
+    proposed_features = [feature for _, _, flags in proposed for feature in flags]
+    if sorted(proposed_roots) != sorted(roots) or sorted(proposed_features) != sorted(features):
+        raise ValueError('policy isolation shadow lost a root or requested feature')
+    return dict(version=1, mode='shadow', policy_owners=owners,
+                original_roots=roots, original_features=features,
+                proposed=[dict(variant=name, args=cmd, features=flags)
+                          for name, cmd, flags in proposed],
+                coverage_proven=False)
+
+
+def policy_isolation_contract(plan):
+    """An opt-in trusted-plan contract; absence retains the legacy mixed build."""
+    if not isinstance(plan, dict) or 'ordinary_policy_isolation' not in plan:
+        return None
+    raw = plan['ordinary_policy_isolation']
+    if (not isinstance(raw, dict) or set(raw) != {'version', 'owners', 'inventory'}
+            or type(raw['version']) is not int or raw['version'] != 1
+            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
+            or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or plan.get('test_policy_changed') is not True
+            or plan.get('ordinary_artifact_delivery_version') != 2
+            or plan.get('ordinary_execution') == 'inline'
+            or 'ordinary_fast_targets' in plan or 'ordinary_full_fast_targets' in plan
+            or _unconditional_test_policy_fast_plan(plan)):
+        raise ValueError('invalid ordinary policy isolation contract')
+    roots = plan.get('oasis7_required_packages')
+    owners = raw['owners']
+    if (not isinstance(roots, list) or not roots
+            or any(not isinstance(root, str) or not root for root in roots)
+            or len(roots) != len(set(roots))
+            or not isinstance(owners, list) or not owners
+            or any(not isinstance(owner, str) or not owner for owner in owners)
+            or owners != sorted(set(owners)) or not set(owners) < set(roots)):
+        raise ValueError('invalid policy isolation owners')
+    if not isinstance(raw['inventory'], list) or not raw['inventory']:
+        raise ValueError('missing policy isolation inventory')
+    identities = set()
+    packages = set()
+    executable = False
+    for row in raw['inventory']:
+        if (not isinstance(row, dict)
+                or set(row) != {'package', 'target_kind', 'target_name', 'features', 'tests', 'ignored_tests'}
+                or not isinstance(row['package'], str) or row['package'] not in roots
+                or row['target_kind'] not in ('lib', 'bin', 'test', 'example', 'bench')
+                or not isinstance(row['target_name'], str) or not row['target_name']):
+            raise ValueError('invalid policy isolation inventory row')
+        for key in ('features', 'tests', 'ignored_tests'):
+            values = row[key]
+            if (not isinstance(values, list)
+                    or any(not isinstance(value, str) or not value for value in values)
+                    or values != sorted(set(values))):
+                raise ValueError('invalid policy isolation inventory ' + key)
+        if (not set(row['ignored_tests']) <= set(row['tests'])
+                or (row['package'] not in owners and 'test_tier_full' in row['features'])):
+            raise ValueError('policy isolation inventory has unexpected full tier or ignored case')
+        identity = (row['package'], row['target_kind'], row['target_name'])
+        if identity in identities:
+            raise ValueError('duplicate policy isolation target')
+        identities.add(identity)
+        packages.add(row['package'])
+        executable |= bool(set(row['tests']) - set(row['ignored_tests']))
+    if packages != set(roots) or not executable:
+        raise ValueError('incomplete policy isolation inventory')
+    return raw
+
+
+def policy_isolated_roots(variants, plan):
+    contract = policy_isolation_contract(plan)
+    if contract is None:
+        return frozenset()
+    shadow = policy_isolation_shadow(variants, plan)
+    if (shadow is None or shadow['policy_owners'] != contract['owners']
+            or set(shadow['original_roots']) != set(plan['oasis7_required_packages'])):
+        raise ValueError('policy isolation owner proof disagrees with requested build')
+    full_owners = {feature.split('/', 1)[0] for feature in shadow['original_features']
+                   if feature.endswith('/test_tier_full')}
+    if not full_owners <= set(contract['owners']):
+        raise ValueError('policy isolation has an unisolated full feature request')
+    if any('test_tier_full' not in row['features'] for row in contract['inventory']
+           if row['package'] in full_owners):
+        raise ValueError('policy isolation inventory loses owner full feature')
+    return frozenset(contract['owners'])
+
+
+def validate_policy_isolation_inventory(plan, binaries):
+    contract = policy_isolation_contract(plan)
+    if contract is None:
+        return
+    expected = {(r['package'], r['target_kind'], r['target_name']): r for r in contract['inventory']}
+    observed = {}
+    supplements = ordinary_risk_supplements(plan) if 'risk_test_inventory_version' in plan else []
+    expected_risk = {'required-risk-' + str(index): target for index, target in enumerate(supplements)}
+    observed_risk = set()
+    for binary in binaries:
+        if binary.get('variant') != 'required':
+            variant = binary.get('variant')
+            target = expected_risk.get(variant) if isinstance(variant, str) else None
+            if target is None or variant in observed_risk:
+                raise ValueError('unexpected policy isolation artifact variant')
+            validate_target_inventory([target], [binary])
+            observed_risk.add(variant)
+            continue
+        kinds = binary.get('target_kind')
+        if (not isinstance(kinds, list) or len(kinds) != 1 or binary.get('test') is not True
+                or binary.get('default_features') is not True):
+            raise ValueError('invalid policy isolation test artifact')
+        identity = (binary['package'], kinds[0], binary['target'])
+        if identity in observed or identity not in expected:
+            raise ValueError('unexpected policy isolation target')
+        row = expected[identity]
+        for key in ('features', 'tests', 'ignored_tests'):
+            values = binary.get(key)
+            if (not isinstance(values, list) or any(not isinstance(v, str) for v in values)
+                    or sorted(values) != row[key]):
+                raise ValueError('policy isolation artifact differs from trusted inventory: ' + key)
+        observed[identity] = binary
+    if set(observed) != set(expected) or observed_risk != set(expected_risk):
+        raise ValueError('missing policy isolation target')
+
+
 def batch_ordinary_viewer_build(variants):
     """Batch equivalent viewer/live executable build into the ordinary required build."""
     variants = list(variants)
@@ -2425,6 +2583,220 @@ def build_environment(scope):
             env[f'CARGO_PROFILE_{profile}_DEBUG_ASSERTIONS'] = 'true'
             env[f'CARGO_PROFILE_{profile}_OVERFLOW_CHECKS'] = 'true'
     return env
+
+
+def is_featureless_ordinary_libtest(args, features, variant, packages):
+    return (not features and re.fullmatch(r'required-fast-[0-9]+', variant or '') is not None
+            and len(args) == 6 and args[0] == 'test'
+            and args[1] in ('-p', '--package') and args[2] in packages
+            and tuple(args[3:]) == ('--lib', '--no-default-features', '--no-run'))
+
+
+def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=None):
+    job = env.get('GITHUB_JOB')
+    standard_candidate = (
+        job == 'oasis7-test-build-candidate'
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') == 'true'
+        and env.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') == '1'
+    )
+    standard_trusted = (
+        job == 'oasis7-test-build-trusted'
+        and env.get('GITHUB_REF') == 'refs/heads/main'
+        and env.get('ImageOS') == 'ubuntu24'
+        and env.get('ORDINARY_ARTIFACT_CHECKOUT') == str(ORDINARY_HOST_CHECKOUT)
+        and env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'false'
+    )
+    if scope != 'ordinary' or not env.get('ORDINARY_BUILD_IMAGE') or not (standard_candidate or standard_trusted):
+        return False
+    if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
+        return False
+    if not args or not ('--tests' in args or '--all-targets' in args
+                        or (args[0] == 'test' and '--lib' in args)):
+        return False
+    limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    # Targeted fast plans also emit the standalone Runtime harness without
+    # features. Match the exact generated invocation, not Full's ordinary
+    # variants or an arbitrary featureless Cargo command.
+    if is_featureless_ordinary_libtest(args, features, variant, limited):
+        return True
+    return any(
+        flag in ('-p', '--package') and package in limited
+        and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
+        for flag, package in zip(args, args[1:])
+    )
+
+
+_STANDARD_CONTAINER_EVENT_PATH = Path('/github/workflow/event.json')
+_RUNTIME_OBSERVER_POLICY_FILE = 'scripts/ci-test-artifacts.py'
+_RUNTIME_OBSERVER_SCOPE_FILE = 'scripts/ci-required-scope.json'
+
+
+def ordinary_runtime_observation_policy(scope, args, features, env, plan, variant):
+    """Opt in on the exact already-selected standard PR candidate. This is diagnostic only."""
+    limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    if (sys.platform != 'linux' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
+            or env.get('GITHUB_EVENT_NAME') != 'pull_request'
+            or not isinstance(plan, dict) or plan.get('execution_profile') != 'pr-fast'
+            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
+            or not isinstance(limited, list) or len(limited) != 1
+            or not is_featureless_ordinary_libtest(args, features, variant, limited)
+            or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)):
+        return None
+    policy = env.get('UNIT_PROFILE_POLICY_SHA', '')
+    source = env.get('SOURCE_SHA', '')
+    repo = env.get('GITHUB_REPOSITORY', '')
+    if (not repo or plan.get('policy_sha') != policy or plan.get('source_sha') != source
+            or any(not isinstance(sha, str) or re.fullmatch(r'[0-9a-f]{40}', sha) is None
+                   for sha in (policy, source, plan.get('tested_sha')))
+            or env.get('GITHUB_EVENT_PATH') != str(_STANDARD_CONTAINER_EVENT_PATH)):
+        return None
+    try:
+        # Only the fixed job-container mount, never a candidate-chosen path.
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(_STANDARD_CONTAINER_EVENT_PATH, flags), 'rb') as event:
+            info = os.fstat(event.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 1024 * 1024:
+                return None
+            raw = event.read(1024 * 1024 + 1)
+        if len(raw) != info.st_size:
+            return None
+        change = json.loads(raw)['pull_request']
+        base, head = change['base'], change['head']
+        if (base['ref'] != 'main' or base['sha'] != policy or head['sha'] != source
+                or base['repo']['full_name'] != repo or head['repo']['full_name'] != repo):
+            return None
+        if Path(__file__).resolve() != ROOT.resolve() / _RUNTIME_OBSERVER_POLICY_FILE:
+            return None
+        # A pre-observer policy or candidate edit to the executor/selection
+        # config may build normally, but must not opt into this observer.
+        subprocess.run(['git', '--no-replace-objects', 'diff', '--quiet',
+                        '--no-ext-diff', '--no-textconv', policy, '--',
+                        _RUNTIME_OBSERVER_POLICY_FILE, _RUNTIME_OBSERVER_SCOPE_FILE],
+                       cwd=ROOT, timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except (OSError, ValueError, KeyError, RuntimeError, TypeError, subprocess.SubprocessError):
+        return None
+    return policy
+
+
+def optional_runtime_observation_dir(resources):
+    try:
+        private_temp = Path(tempfile.mkdtemp(prefix='o7-runtime-observer-'))
+    except OSError:
+        print('::warning::Optional Runtime memory diagnostics unavailable', flush=True)
+        return None
+
+    def discard():
+        try:
+            shutil.rmtree(private_temp)
+        except OSError:
+            # Optional report disposal cannot replace the real build result.
+            pass
+
+    resources.callback(discard)
+    return private_temp / 'metrics'
+
+
+def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
+    """Report readable cgroup v2 counters without making diagnostics a build input."""
+    result = {}
+    for name in ('memory.current', 'memory.peak', 'memory.max'):
+        try:
+            value = (cgroup / name).read_text(encoding='ascii').strip()
+            if name == 'memory.max' and value == 'max':
+                result[name] = value
+            else:
+                counter = int(value)
+                if counter >= 0:
+                    result[name] = counter
+        except (OSError, ValueError):
+            continue
+    try:
+        events = (cgroup / 'memory.events').read_text(encoding='ascii').splitlines()
+    except (OSError, ValueError):
+        return result
+    for event in events:
+        fields = event.split()
+        if len(fields) == 2 and fields[0] in ('max', 'oom', 'oom_kill', 'oom_group_kill'):
+            try:
+                counter = int(fields[1])
+            except ValueError:
+                continue
+            if counter >= 0:
+                result['memory.events.' + fields[0]] = counter
+    return result
+
+
+_ORDINARY_RUNTIME_RUSTC_GATE = r"""#!/bin/bash
+set -euo pipefail
+compiler=${1:?missing Rust compiler}
+shift
+crate_name=
+test_harness=false
+for arg in "$@"; do
+    case "$arg" in
+        --crate-name) crate_name=pending ;;
+        --crate-name=*) crate_name=${arg#*=} ;;
+        --test) test_harness=true ;;
+        *) if [[ "$crate_name" == pending ]]; then crate_name=$arg; fi ;;
+    esac
+done
+lock_mode=-s
+if [[ "$test_harness" == true && -n "${CARGO_PKG_NAME:-}" &&
+      "$crate_name" == "${CARGO_PKG_NAME//-/_}" ]]; then
+    case " ${OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES:?} " in
+        *" $CARGO_PKG_NAME "*) lock_mode=-x ;;
+    esac
+fi
+# Keep the turnstile while waiting for the compiler gate, so a waiting
+# exclusive test cannot be starved by newly arriving shared compilers.
+exec 8>>"${OASIS7_ORDINARY_RUSTC_GATE_DIR:?}/admit"
+exec 9>>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/compile"
+flock -x 8
+flock "$lock_mode" 9
+flock -u 8
+exec 8>&-
+if [[ "$lock_mode" == -x ]]; then
+    printf '.\n' >>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/libtest-starts" || true
+fi
+# Keep the compiler lock across exec, including the link it drives.
+exec "$compiler" "$@"
+"""
+
+
+def ordinary_runtime_compiler_environment(env, resources):
+    """Bound one Cargo graph without changing its features or artifact selection."""
+    serial = {**env, 'CARGO_BUILD_JOBS': '1'}
+    # Trusted cache writers must not inject a random temporary RUSTC_WRAPPER
+    # path into build-script fingerprints (e.g. oasis7_chain_runtime/build.rs).
+    if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
+        return serial, 'serial_trusted_cache_writer'
+    # Never replace a configured workspace wrapper or increase an explicit
+    # serial setting. Without local locking, retain #9001's serial behavior.
+    if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
+            or env.get('RUSTC_WORKSPACE_WRAPPER') or shutil.which('flock') is None):
+        return serial, 'serial_fallback'
+    try:
+        root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix='o7-rustc-gate-')))
+        wrapper = root / 'rustc-gate'
+        wrapper.write_text(_ORDINARY_RUNTIME_RUSTC_GATE, encoding='utf-8')
+        wrapper.chmod(0o700)
+    except OSError:
+        return serial, 'serial_fallback'
+    return {**env, 'CARGO_BUILD_JOBS': '2', 'RUSTC_WRAPPER': str(wrapper),
+            'OASIS7_ORDINARY_RUSTC_GATE_DIR': str(root),
+            'OASIS7_ORDINARY_SERIAL_RUSTC_PACKAGES': ' '.join(
+                _DEFAULT_SCOPE_CONFIG['ordinary_standard_candidate_single_job_libtest_packages'])}, 'exclusive_runtime_libtest'
+
+
+def ordinary_runtime_exclusive_starts(env, scheduling):
+    if scheduling != 'exclusive_runtime_libtest':
+        return None
+    try:
+        return (Path(env['OASIS7_ORDINARY_RUSTC_GATE_DIR']) / 'libtest-starts').stat().st_size // 2
+    except FileNotFoundError:
+        return 0  # A cache hit does not start rustc.
+    except OSError:
+        return None
 
 
 def compiler_environment(env):
@@ -2831,13 +3203,44 @@ class UnitProfile:
                 print('::warning::Unit profile close failed', flush=True)
 
 
+def committed_runtime_monitor(policy_sha, root):
+    """Read the fixed monitor blob from the validated PR policy, never from the checkout."""
+    if not isinstance(policy_sha, str) or re.fullmatch(r'[0-9a-f]{40}', policy_sha) is None:
+        return None
+
+    def git(*args):
+        return subprocess.check_output(['git', '--no-replace-objects', *args], cwd=root,
+                                       timeout=2, stderr=subprocess.DEVNULL)
+
+    try:
+        path = b'scripts/package-ecs-resource-monitor.py'
+        entry = git('ls-tree', '-z', policy_sha + '^{tree}', '--', path.decode('ascii'))
+        match = re.fullmatch(rb'100(?:644|755) blob ([a-f0-9]{40})\t' + re.escape(path) + rb'\x00', entry)
+        if match is None:
+            return None
+        object_sha = match[1]
+        size = int(git('cat-file', '-s', object_sha.decode('ascii')))
+        if size <= 0 or size > 64 * 1024:
+            return None
+        body = git('cat-file', 'blob', object_sha.decode('ascii'))
+        prefix = f'blob {size}\x00'.encode('ascii')
+        if (len(body) != size or hashlib.sha1(prefix + body).hexdigest().encode('ascii') != object_sha
+                or b'--aggregate-process-tree' not in body or b'\x00' in body):
+            return None
+        return body.decode('utf-8')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 class BuildObservation:
     """Optional diagnostics; never take over Cargo output or its exit result."""
 
-    def __init__(self, variant, directory=None, timing_directory=None):
+    def __init__(self, variant, directory=None, timing_directory=None, *, runtime_policy_sha=None):
         self.variant = variant
-        self.directory = directory / variant if directory else None
-        self.timing_directory = timing_directory
+        self.runtime_policy_sha = runtime_policy_sha
+        self.policy_monitor = None
+        self.directory = directory if runtime_policy_sha else directory / variant if directory else None
+        self.timing_directory = None if runtime_policy_sha is not None else timing_directory
         self.process = self.observer = None
         self.before = {}
         self.started = time.monotonic()
@@ -2868,6 +3271,11 @@ class BuildObservation:
                 self.warn(error)
 
     def __enter__(self):
+        if self.directory is not None and self.runtime_policy_sha is not None:
+            self.policy_monitor = committed_runtime_monitor(self.runtime_policy_sha, ROOT)
+            if self.policy_monitor is None:
+                print(f'::warning::Pinned Runtime monitor unavailable for {self.variant}', flush=True)
+                self.directory = None
         if self.directory is not None:
             try:
                 self.directory.mkdir(parents=True, exist_ok=False)
@@ -2884,12 +3292,13 @@ class BuildObservation:
         if self.directory is None or artifact.get('reason') != 'compiler-artifact':
             return
         self.report['completed_units'] += 1
-        target = artifact.get('target', {})
-        self.report['latest_completed_unit'] = dict(
-            observed_at=datetime.now(timezone.utc).isoformat(),
-            target_name=str(target.get('name', ''))[:256],
-            target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
-            fresh=artifact.get('fresh') is True)
+        if self.runtime_policy_sha is None:
+            target = artifact.get('target', {})
+            self.report['latest_completed_unit'] = dict(
+                observed_at=datetime.now(timezone.utc).isoformat(),
+                target_name=str(target.get('name', ''))[:256],
+                target_kind=[str(kind)[:64] for kind in target.get('kind', [])[:8]],
+                fresh=artifact.get('fresh') is True)
         now = time.monotonic()
         if now - self.last_unit_write >= 20:
             self.write()
@@ -2899,11 +3308,15 @@ class BuildObservation:
         self.process = process
         if self.directory is not None:
             try:
-                self.observer = subprocess.Popen([
-                    sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py')),
-                    '--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
-                    '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20'], cwd=ROOT)
-            except OSError as error:
+                if self.runtime_policy_sha is not None:
+                    # Exec the verified policy bytes without an intervening mutable file.
+                    command = [sys.executable, '-I', '-c', self.policy_monitor, '--aggregate-process-tree']
+                else:
+                    command = [sys.executable, str(Path(__file__).with_name('package-ecs-resource-monitor.py'))]
+                command += ['--out', str(self.directory / 'resources.json'), '--pid', str(process.pid),
+                            '--disk-path', str(ROOT), '--label', self.variant, '--heartbeat-seconds', '20']
+                self.observer = subprocess.Popen(command, cwd=ROOT)
+            except (OSError, ValueError) as error:
                 self.warn(error)
 
     def __exit__(self, kind, value, traceback):
@@ -2992,7 +3405,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 else build_variants(scope, plan) if plan is not None else build_variants(scope))
     viewer_batched = False
     if scope == 'ordinary':
-        variants = list(isolate_ordinary_builds(variants, load_ordinary_artifact_isolated_packages()))
+        shadow = policy_isolation_shadow(variants, plan)
+        if shadow is not None:
+            print('ordinary_policy_isolation_shadow=' + json.dumps(shadow, sort_keys=True), flush=True)
+        isolated = load_ordinary_artifact_isolated_packages() | policy_isolated_roots(variants, plan)
+        variants = list(isolate_ordinary_builds(variants, isolated))
         previous_variant_count = len(variants)
         if production_binary_contract(plan) is None:
             variants = batch_ordinary_viewer_build(variants)
@@ -3010,6 +3427,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
     worker_scheduled = False
+    runtime_observed = False
     for variant, args, features in variants:
         if variant == 'viewer-snapshot-tests' and features:
             support_declared_features(args[args.index('-p') + 1], features, [])
@@ -3026,6 +3444,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                       or (variant == 'default-production-viewer'
                           and default_production_binary_contract(plan) is not None))
         variant_env = production_build_environment(env) if controlled else env
+        limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(
+            scope, args, features, env, variant=variant)
         build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
@@ -3033,10 +3453,29 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         if diagnostics_dir is not None or (unit_profile is not None and unit_profile.timing is not None):
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
-        if unit_profile is not None:
-            unit_profile.begin(variant, command, env=variant_env)
-        with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
-                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
+        with ExitStack() as resources:
+            if limit_runtime_jobs:
+                variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
+                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                    variant=variant, phase='before', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    visible_cgroup=visible_build_memory())), flush=True)
+            if unit_profile is not None:
+                unit_profile.begin(variant, command, env=variant_env)
+            runtime_directory = None
+            runtime_policy = (ordinary_runtime_observation_policy(scope, args, features, env, plan, variant)
+                              if not runtime_observed and diagnostics_dir is None else None)
+            if runtime_policy is not None:
+                runtime_observed = True
+                # Registered before the observer so it is reaped before disposal.
+                runtime_directory = optional_runtime_observation_dir(resources)
+            # Scoped resource reporting does not opt Cargo into timings or metadata.
+            observation = resources.enter_context(BuildObservation(
+                variant, diagnostics_dir or runtime_directory,
+                None if runtime_directory is not None else timing_directory,
+                runtime_policy_sha=runtime_policy if runtime_directory is not None else None))
+            process = resources.enter_context(
+                subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT))
             observation.attach(process)
             for line in process.stdout:
                 try:
@@ -3117,6 +3556,13 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             shutil.copy2(library, bundle / 'lib' / library.name)
                             binaries[logical]['libraries'].append('lib/' + library.name)
             exit_code = process.wait()
+            if limit_runtime_jobs:
+                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                    variant=variant, phase='after', compiler_scheduling=policy,
+                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
+                    exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy),
+                    elapsed_seconds=round(time.monotonic() - started, 3), exit_code=exit_code,
+                    visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
                 unit_profile.end(exit_code)
             if exit_code != 0:
@@ -4144,10 +4590,18 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
             manifest['binaries'][name].get('target_kind'), manifest['binaries'][name].get('variant')) == (
                 _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')}
         if plan.get('ordinary_universal_sharding_version') == 1:
-            split_entries = targeted_ordinary_split_entries(
-                manifest, plan, expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries']), owners)
-            expected_shared = {entry['binary'] for entry in split_entries}
-            if shared != expected_shared or any(ownership[name] != set(owners) for name in shared):
+            expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+            split_entries = targeted_ordinary_split_entries(manifest, plan, expanded, owners)
+            environment = ordinary_environment_requirements(manifest, plan, expanded, owners)
+            if environment is not None and any(
+                    not assigned <= set(ordinary_environment_lanes(plan, owners, environment, name))
+                    for name, assigned in ownership.items()):
+                raise ValueError('ordinary delivery violates authorized environment lanes')
+            split_owners = {entry['binary']: set(ordinary_environment_lanes(
+                plan, owners, environment, entry['binary'])) for entry in split_entries}
+            expected_shared = {name for name, eligible in split_owners.items() if len(eligible) > 1}
+            if shared != expected_shared or any(ownership[name] != eligible
+                                                for name, eligible in split_owners.items()):
                 raise ValueError('universal ordinary delivery must share exactly the authorized complete batch targets across all owners')
             for name in shared:
                 if manifest['binaries'][name].get('ordinary') is not True:
@@ -5442,15 +5896,27 @@ def ordinary_entries(manifest):
         excluded = ordinary.intersection(deferred_cases)
         if excluded and not runtime_library:
             raise ValueError('deferred Formal case has a different target identity')
+        # Policy changes deliberately compile Full features for coverage. Feature
+        # presence is not permission to run this end-to-end package transaction
+        # in fast profiles. Filter before partitioning/export so every consumer
+        # shares the same inventory; Full and legacy local runs retain it.
+        full_only = set()
+        runtime_package = _DEFAULT_SCOPE_CONFIG.get('artifact_build_contracts', {}).get('runtime_binary', {}).get('package')
+        if (plan and plan['execution_profile'] in ('pr-fast', 'main-fast')
+                and runtime_package is not None
+                and binary.get('package') == binary.get('target') == runtime_package
+                and binary.get('target_kind') == ['lib']):
+            full_only = ordinary.intersection({FULL_ONLY_PACKAGE_ROLLBACK_CASE})
+        excluded.update(full_only)
         kinds = binary.get('target_kind', [])
         target = prefix_targets.get((binary.get('package'), kinds[0], binary.get('target'),
                                      binary.get('variant'))) if len(kinds) == 1 else None
         selected = target_case_inventory(target, ordinary - excluded) if target is not None else ordinary - excluded
         if ordinary - excluded:
             entry = dict(binary=name, batch=True)
-            if excluded:
-                entry['skip'] = sorted(excluded)
-            remainder = ordinary - excluded - selected
+            if excluded - full_only:
+                entry['skip'] = sorted(excluded - full_only)
+            remainder = (ordinary - excluded - selected) | full_only
             if remainder:
                 entry['skip_exact'] = sorted(remainder)
             entries.append(entry)
@@ -5506,14 +5972,22 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 )
 
 
-def expand_ordinary_batches(entries, binaries):
-    """Isolate four-Node cases without changing coverage or partition ownership."""
+FULL_ONLY_PACKAGE_ROLLBACK_CASE = (
+    'node_lifecycle::process::package_failed_start_tests::'
+    'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image'
+)
+
+
+def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
+    """Isolate exact cases without changing coverage or partition ownership."""
+    if exclusive_cases is None:
+        exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
     expanded = []
     for entry in entries:
         binary = binaries[entry['binary']]
         skipped = set(entry.get('skip', ())) | set(entry.get('skip_exact', ()))
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        exclusive = sorted(tests & ORDINARY_EXCLUSIVE_RUNTIME_CASES) if (
+        exclusive = sorted(tests & exclusive_cases) if (
             entry.get('batch') and binary.get('target_kind') == ['lib']
             and binary.get('package') == binary.get('target') == _PRIMARY_RUNTIME_PACKAGE) else []
         if not exclusive:
@@ -5574,6 +6048,74 @@ def targeted_ordinary_split_entries(manifest, effective_plan, entries, owners):
     return split_entries
 
 
+def ordinary_environment_requirements(manifest, plan, entries, owners):
+    """Match the trusted environment classification to actual Cargo harness identities."""
+    if not isinstance(plan, dict) or 'ordinary_environment_placement' not in plan:
+        return None
+    raw = plan['ordinary_environment_placement']
+    if (not isinstance(raw, dict) or set(raw) != {'version', 'targets'}
+            or type(raw['version']) is not int or raw['version'] != 1
+            or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or plan.get('ordinary_universal_sharding_version') != 1
+            or plan.get('ordinary_artifact_delivery_version') != 2
+            or not isinstance(raw['targets'], list) or not raw['targets']):
+        raise ValueError('invalid ordinary environment placement contract')
+    contract = resolve_ordinary_execution_contract(plan)
+    host_parts = set(contract.get('host_docker_partitions', ()))
+    if not host_parts <= set(owners):
+        raise ValueError('invalid environment host partitions')
+    expected = {}
+    for row in raw['targets']:
+        if (not isinstance(row, dict)
+                or set(row) != {'package', 'target_kind', 'target_name', 'variant',
+                                'features', 'requires_host'}
+                or any(not isinstance(row[key], str) or not row[key]
+                       for key in ('package', 'target_kind', 'target_name', 'variant'))
+                or not isinstance(row['features'], list)
+                or any(not isinstance(feature, str) or not feature for feature in row['features'])
+                or row['features'] != sorted(set(row['features']))
+                or type(row['requires_host']) is not bool):
+            raise ValueError('invalid environment target classification')
+        ident = tuple(row[key] for key in ('package', 'target_kind', 'target_name', 'variant'))
+        if ident in expected:
+            raise ValueError('duplicate environment target classification')
+        expected[ident] = row
+    registered = plan.get('ordinary_host_docker_targets',
+                          _DEFAULT_SCOPE_CONFIG.get('ordinary_host_docker_targets', ()))
+    known_host = {(row['package'], row['target_kind'], row['target_name']) for row in registered}
+    observed, requirements = set(), {}
+    for name in sorted({entry['binary'] for entry in entries}):
+        binary = manifest['binaries'][name]
+        kinds, features = binary.get('target_kind'), binary.get('features')
+        if (not isinstance(kinds, list) or len(kinds) != 1
+                or not isinstance(features, list) or any(not isinstance(f, str) for f in features)):
+            raise ValueError('unproven Cargo environment identity')
+        ident = (binary.get('package'), kinds[0], binary.get('target'), binary.get('variant'))
+        row = expected.get(ident)
+        if row is None or ident in observed or sorted(features) != row['features']:
+            raise ValueError('environment classification differs from Cargo artifact')
+        caps = _DEFAULT_CAPS.get(ident[0], {})
+        if ((ident[:3] in known_host
+                or (caps.get('full_tier_requires_host_docker') is True
+                    and 'test_tier_full' in features)) and not row['requires_host']):
+            raise ValueError('environment classification contradicts known Docker requirement')
+        observed.add(ident)
+        requirements[name] = row['requires_host']
+    if observed != set(expected) or (any(requirements.values()) and not host_parts):
+        raise ValueError('incomplete or unplaceable environment inventory')
+    return requirements
+
+
+def ordinary_environment_lanes(plan, owners, requirements, name):
+    if requirements is None:
+        return tuple(owners)
+    host = set(resolve_ordinary_execution_contract(plan).get('host_docker_partitions', ()))
+    if requirements[name]:
+        return tuple(owner for owner in owners if owner in host)
+    return tuple(owner for owner in owners if owner not in host) or tuple(owners)
+
+
 def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     """Partition real runtime cases or multi-harness packages, retaining every complete harness."""
     effective_plan = manifest.get('execution_plan') if plan is None else plan
@@ -5583,6 +6125,7 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     if owners not in (COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:], TARGETED_ORDINARY_ARTIFACT_PARTITIONS[1:]):
         raise ValueError('unsupported targeted ordinary native owners')
     entries = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
+    environment = ordinary_environment_requirements(manifest, effective_plan, entries, owners)
 
     def behavior_count(entry):
         target = manifest['binaries'][entry['binary']]
@@ -5670,7 +6213,7 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         pinned_owner = host_parts[0] if host_parts else ('native-0' if 'native-0' in owners else owners[0])
 
     def is_host_docker_entry(entry):
-        if not host_docker_identities:
+        if environment is not None or not host_docker_identities:
             return False
         target = manifest['binaries'][entry['binary']]
         return (target.get('package'), '-'.join(target.get('target_kind') or ()), target.get('target')) in host_docker_identities
@@ -5691,11 +6234,12 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
 
     for split_entry in split_entries:
         binary = manifest['binaries'][split_entry['binary']]
+        eligible = ordinary_environment_lanes(effective_plan, owners, environment, split_entry['binary'])
         if len(binary['tests']) != len(set(binary['tests'])):
             raise ValueError('duplicate runtime case inventory')
         skipped = set(split_entry.get('skip', ())) | set(split_entry.get('skip_exact', ()))
         entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        if len(entry_cases) < len(owners):
+        if len(entry_cases) < len(eligible):
             raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
         # Hash ordering avoids clustering names from one module deterministically.
         ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
@@ -5745,33 +6289,33 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         if has_case_costs:
             # Place heaviest known cases first using cumulative shard loads across
             # pinned items and prior --lib targets so heavy cases never stack on native-0.
-            owner_lists = {owner: [] for owner in owners}
-            owner_loads = {owner: 0 for owner in owners}
+            owner_lists = {owner: [] for owner in eligible}
+            owner_loads = {owner: 0 for owner in eligible}
             heavy = sorted((name for name in ordered if case_weights[name] > 0),
                            key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
             light = [name for name in ordered if case_weights[name] == 0]
             for name in heavy:
-                target_owner = min(owners, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), owners.index(o)))
+                target_owner = min(eligible, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), eligible.index(o)))
                 owner_lists[target_owner].append(name)
                 owner_loads[target_owner] += case_weights[name]
             for name in light:
-                target_owner = min(owners, key=lambda o: (len(owner_lists[o]), loads[o] + owner_loads[o], owners.index(o)))
+                target_owner = min(eligible, key=lambda o: (len(owner_lists[o]), loads[o] + owner_loads[o], eligible.index(o)))
                 owner_lists[target_owner].append(name)
-            while any(not owner_lists[o] for o in owners):
-                empty_owner = next(o for o in owners if not owner_lists[o])
+            while any(not owner_lists[o] for o in eligible):
+                empty_owner = next(o for o in eligible if not owner_lists[o])
                 donor = max(
-                    (o for o in owners if len(owner_lists[o]) > 1),
-                    key=lambda o: (len(owner_lists[o]), -(loads[o] + owner_loads[o]), -owners.index(o)),
+                    (o for o in eligible if len(owner_lists[o]) > 1),
+                    key=lambda o: (len(owner_lists[o]), -(loads[o] + owner_loads[o]), -eligible.index(o)),
                 )
                 moved = owner_lists[donor].pop()
                 owner_lists[empty_owner].append(moved)
                 owner_loads[donor] -= case_weights[moved]
                 owner_loads[empty_owner] += case_weights[moved]
-            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+            entry_selected = {owner: set(owner_lists[owner]) for owner in eligible}
         else:
-            owner_lists = {owner: ordered[index::len(owners)] for index, owner in enumerate(owners)}
-            owner_loads = {owner: 0 for owner in owners}
-            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+            owner_lists = {owner: ordered[index::len(eligible)] for index, owner in enumerate(eligible)}
+            owner_loads = {owner: 0 for owner in eligible}
+            entry_selected = {owner: set(owner_lists[owner]) for owner in eligible}
         if (set.union(*entry_selected.values()) != entry_cases
                 or sum(map(len, entry_selected.values())) != len(entry_cases)
                 or any(not names for names in entry_selected.values())):
@@ -5779,19 +6323,19 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         measured_total = sum(case_weights.values())
         residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
         light_set = {name for name in ordered if case_weights[name] == 0}
-        owner_residuals = {owner: 0 for owner in owners}
+        owner_residuals = {owner: 0 for owner in eligible}
         if residual_total > 0:
             denom = len(light_set) if light_set else len(entry_cases)
             cum_count = 0
             prev_share = 0
-            for owner in owners:
+            for owner in eligible:
                 cnt = len(entry_selected[owner] & light_set) if light_set else len(entry_selected[owner])
                 cum_count += cnt
                 next_share = round(residual_total * cum_count / denom)
                 owner_residuals[owner] = next_share - prev_share
                 prev_share = next_share
-        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(owners)
-        for index, owner in enumerate(owners):
+        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(eligible)
+        for index, owner in enumerate(eligible):
             names = entry_selected[owner]
             shard_res = owner_residuals[owner]
             if sub_batch and len(names) >= 2:
@@ -5833,17 +6377,22 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
             counts[owner] += len(names)
         if split_entry is parent:
             cases = entry_cases
-            selected = entry_selected
+            selected = {owner: entry_selected.get(owner, set()) for owner in owners}
 
     sliced_counts = {owner: len(buckets[owner]) for owner in owners}
     for entry, count in pinned_counts:
         buckets[pinned_owner].append(dict(entry, estimated_ms=weight(entry)) if profile is not None else entry)
         counts[pinned_owner] += count
+    # Keep the existing executor LPT and constrain only the eligible lanes.
+    # The trusted plan supplies classifications; the executor never imports the planner.
     for entry in lpt_entries:
         count = behavior_count(entry)
         if count < 1:
             raise ValueError('empty ordinary execution item')
-        owner = min(owners, key=lambda name: (loads[name], name))
+        eligible = ordinary_environment_lanes(effective_plan, owners, environment, entry['binary'])
+        if not eligible:
+            raise ValueError('ordinary execution item has no eligible environment lane')
+        owner = min(eligible, key=lambda name: (loads[name], name))
         item_weight = weight(entry)
         buckets[owner].append(dict(entry, estimated_ms=item_weight) if profile is not None else entry)
         loads[owner] += item_weight

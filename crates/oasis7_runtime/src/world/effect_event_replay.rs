@@ -326,6 +326,7 @@ impl ReplayJournal {
                 world,
                 super::consensus::Inputs {
                     tick,
+                    context_tick: world.state.time,
                     events: world
                         .journal
                         .events

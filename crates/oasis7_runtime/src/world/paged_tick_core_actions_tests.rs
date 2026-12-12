@@ -216,7 +216,7 @@ fn indexed_actor_bodies_share_latest_position_body_and_mailbox_without_install()
             .prepare_actor(&original, rewritten.as_ref(), &[], maximum)
             .unwrap()
             .unwrap();
-        assert_eq!(body.action_id, ordinal);
+        assert_eq!(body.action_id(), ordinal);
         match ordinal {
             1 => assert!(
                 matches!(body.event(), DomainEvent::AgentMoved { to, .. } if *to == position)

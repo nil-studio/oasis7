@@ -154,9 +154,53 @@ pub trait MessageEncrypter: Send + Sync {
         seq: u64,
     ) -> Result<OutboundOpaqueMessage, Error>;
 
+    /// Encrypt and encode one TLS record into caller-provided storage.
+    ///
+    /// The destination includes the record header and must have capacity for
+    /// the full result. Outbound chunks must reference an existing range
+    /// of at most one TLS plaintext fragment. An invalid range is rejected
+    /// before writing the destination. The default uses an owned record.
+    fn encrypt_to(
+        &mut self,
+        msg: OutboundPlainMessage<'_>,
+        seq: u64,
+        output: &mut [u8],
+    ) -> Result<usize, Error> {
+        checked_plaintext_len(&msg)?;
+        let record = self.encrypt(msg, seq)?.encode();
+        output
+            .get_mut(..record.len())
+            .ok_or(Error::EncryptError)?
+            .copy_from_slice(&record);
+        Ok(record.len())
+    }
+
+    /// Seal one record with its plaintext already staged immediately after the
+    /// five-byte header. The caller supplies space for the header and all
+    /// authentication overhead. Providers without in-place sealing return an error.
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn encrypt_in_place(
+        &mut self,
+        _typ: ContentType,
+        _plain_len: usize,
+        _seq: u64,
+        _record: &mut [u8],
+    ) -> Result<usize, Error> {
+        Err(Error::EncryptError)
+    }
+
     /// Return the length of the ciphertext that results from encrypting plaintext of
     /// length `payload_len`
     fn encrypted_payload_len(&self, payload_len: usize) -> usize;
+}
+
+pub(crate) fn checked_plaintext_len(msg: &OutboundPlainMessage<'_>) -> Result<usize, Error> {
+    use crate::msgs::fragmenter::MAX_FRAGMENT_LEN;
+
+    msg.payload
+        .checked_len()
+        .filter(|&length| length <= MAX_FRAGMENT_LEN)
+        .ok_or(Error::EncryptError)
 }
 
 impl dyn MessageEncrypter {

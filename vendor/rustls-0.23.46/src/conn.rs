@@ -7,7 +7,9 @@ use std::io;
 
 use kernel::KernelConnection;
 
-use crate::common_state::{CommonState, Context, DEFAULT_BUFFER_LIMIT, IoState, State};
+use crate::common_state::{
+    BorrowedPlaintext, CommonState, Context, DEFAULT_BUFFER_LIMIT, IoState, State,
+};
 use crate::enums::{AlertDescription, ContentType, ProtocolVersion};
 use crate::error::{Error, PeerMisbehaved};
 use crate::log::trace;
@@ -820,6 +822,7 @@ impl<'a, Data> From<&'a mut ConnectionCommon<Data>> for Context<'a, Data> {
             common: &mut conn.core.common_state,
             data: &mut conn.core.data,
             sendable_plaintext: Some(&mut conn.sendable_plaintext),
+            borrowed_plaintext: None,
         }
     }
 }
@@ -892,6 +895,22 @@ pub(crate) struct ConnectionCore<Data> {
     seen_consecutive_empty_fragments: u8,
 }
 
+#[cfg(all(feature = "ring", feature = "std"))]
+struct FundedStateTransition<'a, Data> {
+    core: &'a mut ConnectionCore<Data>,
+    committed: bool,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+impl<Data> Drop for FundedStateTransition<'_, Data> {
+    fn drop(&mut self) {
+        if !self.committed {
+            drop(self.core.common_state.native_state_credit.take());
+            self.core.common_state.record_layer.release_ring_keys();
+        }
+    }
+}
+
 impl<Data> ConnectionCore<Data> {
     pub(crate) fn new(state: Box<dyn State<Data>>, data: Data, common_state: CommonState) -> Self {
         Self {
@@ -938,7 +957,7 @@ impl<Data> ConnectionCore<Data> {
                 break;
             };
 
-            match self.process_msg(msg, state, Some(sendable_plaintext)) {
+            match self.process_msg(msg, state, Some(sendable_plaintext), None) {
                 Ok(new) => state = new,
                 Err(e) => {
                     self.state = Err(e.clone());
@@ -973,6 +992,11 @@ impl<Data> ConnectionCore<Data> {
         buffer: &'b mut [u8],
         buffer_progress: &mut BufferProgress,
     ) -> Result<Option<InboundPlainMessage<'b>>, Error> {
+        if self.common_state.has_streamed_start_owner() {
+            if let Err(error) = &self.state {
+                return Err(error.clone());
+            }
+        }
         // before processing any more of `buffer`, return any extant messages from `hs_deframer`
         if self.hs_deframer.has_message_ready() {
             Ok(self.take_handshake_message(buffer, buffer_progress))
@@ -1020,6 +1044,17 @@ impl<Data> ConnectionCore<Data> {
                     Ok(None) => return Ok(None),
                     Err(err) => return Err(self.handle_deframe_error(err, state)),
                 };
+
+                // The funded initial or Retry state consumes ClientHello through
+                // the dedicated streaming parser, before ordinary deframing can
+                // retain or materialize any of its handshake fragments.
+                if message.typ == ContentType::Handshake
+                    && self.state.as_ref().is_ok_and(|state| state.requires_streamed_client_hello())
+                {
+                    self.state = Err(Error::EncryptError);
+                    self.common_state.discard_streamed_client_hello_credit();
+                    return Err(Error::EncryptError);
+                }
 
                 let allowed_plaintext = match message.typ {
                     // CCS messages are always plaintext.
@@ -1167,11 +1202,50 @@ impl<Data> ConnectionCore<Data> {
         }
     }
 
+    fn process_unbuffered_message(
+        &mut self,
+        msg: InboundPlainMessage<'_>,
+        state: Box<dyn State<Data>>,
+        borrowed_plaintext: Option<&mut BorrowedPlaintext>,
+    ) -> Result<Box<dyn State<Data>>, Error> {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(current) = self.common_state.native_state_credit.take() {
+            // The old credit stays live across the whole call, including when
+            // native Finished briefly owns both the old and the next state.
+            let mut transition = FundedStateTransition {
+                core: self,
+                committed: false,
+            };
+            if state.native_generation() != Some(current.generation) {
+                drop(state);
+                return Err(Error::EncryptError);
+            }
+            let next = transition
+                .core
+                .process_msg(msg, state, None, borrowed_plaintext)?;
+            let retained = &mut transition.core.common_state.native_state_credit;
+            let generation = retained
+                .as_ref()
+                .map_or(current.generation, |next| next.generation);
+            if next.native_generation() != Some(generation) {
+                return Err(Error::EncryptError);
+            }
+            if retained.is_none() {
+                *retained = Some(current);
+            }
+            transition.committed = true;
+            return Ok(next);
+        }
+
+        self.process_msg(msg, state, None, borrowed_plaintext)
+    }
+
     fn process_msg(
         &mut self,
         msg: InboundPlainMessage<'_>,
         state: Box<dyn State<Data>>,
         sendable_plaintext: Option<&mut ChunkVecBuffer>,
+        borrowed_plaintext: Option<&mut BorrowedPlaintext>,
     ) -> Result<Box<dyn State<Data>>, Error> {
         // Drop CCS messages during handshake in TLS1.3
         if msg.typ == ContentType::ChangeCipherSpec
@@ -1212,8 +1286,13 @@ impl<Data> ConnectionCore<Data> {
             return Ok(state);
         }
 
-        self.common_state
-            .process_main_protocol(msg, state, &mut self.data, sendable_plaintext)
+        self.common_state.process_main_protocol(
+            msg,
+            state,
+            &mut self.data,
+            sendable_plaintext,
+            borrowed_plaintext,
+        )
     }
 
     pub(crate) fn dangerous_extract_secrets(self) -> Result<ExtractedSecrets, Error> {

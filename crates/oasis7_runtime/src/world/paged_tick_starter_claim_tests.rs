@@ -57,6 +57,9 @@ fn fixture(treasury: bool) -> World {
 #[test]
 fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
     let mut source = fixture(true);
+    source.chain_resource_manifest.world_id = "starter-world".into();
+    source.chain_resource_manifest.chain_id = "starter-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
     for action in [
         claim(" ", "", None),
         claim("unknown", "", None),
@@ -176,6 +179,121 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
                     Ok(())
                 })
                 .unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        },
+    );
+}
+
+#[test]
+fn selected_starter_claim_publishes_native_results_and_its_token_state() {
+    use super::super::rule_frame::TickRulePrefix;
+    use crate::CausedBy;
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
+
+    let mut source = fixture(true);
+    source.chain_resource_manifest.world_id = "starter-dispatch-world".into();
+    source.chain_resource_manifest.chain_id = "starter-dispatch-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    source.submit_action(claim(ALICE, "first-player", None));
+    source.submit_action(claim(ALICE, "another-player", None));
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-starter-claim-rule")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let prefix = || TickRulePrefix {
+                treasury: &treasury,
+                read_reducer_state: &no_reducer,
+            };
+            for first in [true, false] {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = frame
+                    .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], MAX)
+                    .unwrap_or_else(|_| panic!("native starter Claim Rule admission"));
+                let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+                let expected = hot.action_to_event(selected).unwrap();
+                assert_eq!(
+                    matches!(
+                        &expected,
+                        WorldEventBody::Domain(DomainEvent::StarterOcClaimed { .. })
+                    ),
+                    first
+                );
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut pending = Some(settled);
+                let mut published = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(published.result().id, id);
+                assert_eq!(published.result().index + 1, hot.journal.events.len());
+                assert!(pending.is_none());
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(stage.private_event_count(), hot.journal.events.len());
+                for (index, expected) in hot.journal.events.iter().enumerate() {
+                    let actual = stage
+                        .clone_private_tick_event(frame.control, index, MAX)
+                        .unwrap();
+                    assert_eq!(actual.value(), expected);
+                }
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(
+                            &front,
+                            &mut published,
+                            prefix(),
+                            &mut worker,
+                            MAX
+                        )
+                        .unwrap_or_else(|_| panic!("native starter Claim PostEvent")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(&front, published, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native starter Claim PostAction")),
+                    0
+                );
+            }
+            frame
+                .contribute(|ctx| {
+                    let actor = frame.agents.read(ALICE, ctx)?.unwrap();
+                    let expected = &hot.state.agents[ALICE].mailbox;
+                    assert_eq!(actor.mailbox().len(ctx)?, expected.len());
+                    for (index, event) in expected.iter().enumerate() {
+                        assert_eq!(actor.mailbox().get(index, ctx)?, Some(event));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
         },
     );
 }
@@ -310,4 +428,36 @@ fn one_short_or_late_refusal_or_cancel_keeps_all_starter_writes_detached() {
     assert!(ok && paid > 0);
     assert_eq!(exercise(Some(paid - 1), false), (false, 0));
     assert_eq!(exercise(None, true), (false, paid));
+}
+
+#[test]
+fn collect_data_binding_uses_retained_and_newly_accepted_claim_owners() {
+    let mut source = fixture(true);
+    for id in [ALICE, CAROL] {
+        source.state.starter_oc_claims.insert(id.into(), StarterOcClaimState {
+            agent_id: id.into(),
+            player_id: "old-player".into(),
+            public_key: Some("old-key".into()),
+            amount: AWARD,
+            claimed_at: 0,
+            source_treasury_bucket_id: None,
+        });
+    }
+    source.submit_action(claim(BOB, "new-player", Some("new-key")));
+    with_frame(source, || false, |frame, _| {
+        frame.contribute(|ctx| {
+            assert_eq!(frame.starter_claims.collect_data_binding("old-player", "old-key", ALICE, ctx)?, (2, false));
+            assert_eq!(frame.starter_claims.collect_data_binding("new-player", "new-key", BOB, ctx)?, (0, false));
+            Ok(())
+        }).unwrap();
+        let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+        let event = frame.contribute_starter_claim(&front, MAX, |_, _| Ok(true)).unwrap().unwrap();
+        assert!(matches!(event.value(), DomainEvent::StarterOcClaimed { .. }));
+        frame.contribute(|ctx| {
+            assert_eq!(frame.starter_claims.collect_data_binding("new-player", "new-key", BOB, ctx)?, (1, true));
+            assert_eq!(frame.starter_claims.collect_data_binding("new-player", "new-key", ALICE, ctx)?, (1, false));
+            assert_eq!(frame.starter_claims.collect_data_binding("old-player", "new-key", ALICE, ctx)?, (0, false));
+            Ok(())
+        }).unwrap();
+    });
 }

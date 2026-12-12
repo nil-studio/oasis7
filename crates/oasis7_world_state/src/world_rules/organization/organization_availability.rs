@@ -320,7 +320,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         Ok(())
     }
 
-    fn last_accounted(
+    pub(super) fn last_accounted(
         self,
         organization_id: &str,
         meter: &mut Meter<'_>,
@@ -334,7 +334,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         Ok(None)
     }
 
-    fn last_interval(
+    pub(super) fn last_interval(
         self,
         continuity: Option<&'a OrganizationContinuityStateV1>,
         organization_id: &str,

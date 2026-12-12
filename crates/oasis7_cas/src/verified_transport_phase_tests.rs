@@ -11,6 +11,13 @@ fn phase_transport_credit_keeps_exact_scope_and_financial_exclusivity_until_drop
     let publication = scope.begin_publication(0).unwrap();
     let mut phase = publication.ordinary_phase().unwrap();
     let original = phase.workspace.bytes();
+    let foreign = VerifiedAssetScope::create_new(f.store.clone(), &f.budget, [3; 16]).unwrap();
+    assert_eq!(
+        phase.transport_credit_from(&foreign, 1024).unwrap_err(),
+        PhaseCreditError::InvalidScope,
+    );
+    assert_eq!(phase.workspace.bytes(), original);
+    drop(foreign);
     assert_eq!(
         phase.transport_credit(usize::MAX).unwrap_err(),
         PhaseCreditError::Capacity {
@@ -19,7 +26,7 @@ fn phase_transport_credit_keeps_exact_scope_and_financial_exclusivity_until_drop
         }
     );
     assert_eq!(phase.workspace.bytes(), original);
-    let credit = phase.transport_credit(1024).unwrap();
+    let credit = phase.transport_credit_from(&scope, 1024).unwrap();
     assert_eq!(credit.bytes(), 1024);
     assert!(credit.uses_budget(&f.budget));
     assert_eq!(phase.workspace.bytes(), original - 1024);
@@ -38,6 +45,63 @@ fn phase_transport_credit_keeps_exact_scope_and_financial_exclusivity_until_drop
     drop(credit);
     assert_eq!(scope.core.state.lock().unwrap().publications, 0);
     assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+
+#[test]
+fn terminal_asset_lease_uses_only_its_matching_publication_phase_at_full_admission() {
+    let f = Fixture::new();
+    let scope = f.create().unwrap();
+    f.publish(&scope, 0);
+    let other = Fixture::new();
+    let foreign = VerifiedAssetScope::create_new(other.store.clone(), &f.budget, [3; 16]).unwrap();
+    let refs = f.refs();
+
+    let read = scope.lease_assets(&refs, 0).unwrap();
+    let mut input_phase = read.ticket.phase().unwrap();
+    assert!(matches!(
+        scope.lease_assets_from_publication_phase(&refs, 0, &mut input_phase),
+        Err(Error::Invalid)
+    ));
+    drop(input_phase);
+    drop(read);
+
+    let baseline = f.budget.used();
+    let publication = scope.begin_publication(0).unwrap();
+    let mut phase = publication.ordinary_phase().unwrap();
+    let available = phase.workspace.bytes();
+    assert!(matches!(
+        foreign.lease_assets_from_publication_phase(&refs, 0, &mut phase),
+        Err(Error::Invalid)
+    ));
+    assert_eq!(phase.workspace.bytes(), available);
+
+    let limit = f
+        .budget
+        .reserve_ordinary(usize::MAX)
+        .unwrap_err()
+        .admission_limit;
+    let pressure = f.budget.reserve_ordinary(limit - f.budget.used()).unwrap();
+    assert!(matches!(
+        scope.lease_assets(&refs, 0),
+        Err(Error::Backpressure)
+    ));
+    let terminal = scope
+        .lease_assets_from_publication_phase(&refs, 0, &mut phase)
+        .unwrap();
+    let terminal_bytes =
+        std::mem::size_of::<AssetLease<'_>>() + std::mem::size_of::<TicketCore>() + 128;
+    assert_eq!(phase.workspace.bytes(), available - terminal_bytes);
+    assert_eq!(scope.lock().unwrap().leases, 1);
+    assert_eq!(f.budget.used(), limit);
+    assert_eq!(scope.expire(601), Err(Error::Backpressure));
+    drop(publication);
+    drop(phase);
+    assert_eq!(f.budget.used(), limit);
+    drop(terminal);
+    assert_eq!(scope.lock().unwrap().leases, 0);
+    assert_eq!(f.budget.used(), limit - 512 * 1024);
+    drop(pressure);
+    assert_eq!(f.budget.used(), baseline);
 }
 
 fn leased_data<'a>(

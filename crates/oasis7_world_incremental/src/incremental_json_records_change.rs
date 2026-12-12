@@ -367,6 +367,16 @@ pub(crate) fn require_json_container_records_v1<R: ValueNodeReader, C: FnMut() -
     records: &mut crate::incremental_inventory_value_read::InventoryValueReader<'_, '_, R, C>,
     work: &mut JsonReadWorkV1,
 ) -> Result<(), ValueTreeError> {
+    json_container_length_records_v1(profile, proof, array, records, work).map(|_| ())
+}
+
+pub(crate) fn json_container_length_records_v1<R: ValueNodeReader, C: FnMut() -> bool>(
+    profile: JsonRecordProfileV1,
+    proof: &ReservedValue<JsonSubtreeQualificationV1>,
+    array: bool,
+    records: &mut crate::incremental_inventory_value_read::InventoryValueReader<'_, '_, R, C>,
+    work: &mut JsonReadWorkV1,
+) -> Result<u64, ValueTreeError> {
     if !proof.uses_budget(records.values.memory) {
         return Err(ValueTreeError::Invalid("JSON root-container pool"));
     }
@@ -387,7 +397,7 @@ pub(crate) fn require_json_container_records_v1<R: ValueNodeReader, C: FnMut() -
     if (records.cancelled)() {
         return Err(ValueTreeError::Cancelled);
     }
-    Ok(())
+    Ok(frame.length)
 }
 
 #[derive(Clone, Copy)]
