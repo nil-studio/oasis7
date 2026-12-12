@@ -97,7 +97,7 @@ pub(super) fn serialize_world_state<S>(
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     tick_votes: Option<&[TickVoteRow<'_>]>,
-    tick_gameplay_proposals: Option<&[GameplayProposalEdit<'_>]>,
+    tick_gameplay_proposals: Option<TickGameplayProposals<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -835,15 +835,7 @@ where
             output.serialize_field("governance_votes", &state.governance_votes)?;
         }
         if let Some(proposals) = tick_gameplay_proposals {
-            if !proposals.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-                return Err(serde::ser::Error::custom(
-                    "invalid Tick gameplay proposal order",
-                ));
-            }
-            output.serialize_field(
-                "governance_proposals",
-                &claims::Rows::new(&state.governance_proposals, proposals),
-            )?;
+            proposals.serialize_proposals(state, &mut output)?;
         } else {
             output.serialize_field("governance_proposals", &state.governance_proposals)?;
         }

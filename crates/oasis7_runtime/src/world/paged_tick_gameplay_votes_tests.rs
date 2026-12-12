@@ -412,7 +412,27 @@ fn tied_world(time: u64, votes: &[(&str, u32)]) -> World {
 
 #[test]
 fn paid_finalization_reads_the_last_due_ballot_and_native_tie_order() {
-    let source = tied_world(11, &[("yes", 2)]);
+    let mut source = tied_world(11, &[("yes", 2)]);
+    source.chain_resource_manifest.world_id = "vote-tail-world".into();
+    source.chain_resource_manifest.chain_id = "vote-tail-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("d".repeat(64));
+    for key in ["first", "second", "tomorrow"] {
+        let mut proposal = source.state.governance_proposals[PROPOSAL].clone();
+        proposal.proposal_key = key.into();
+        if key == "tomorrow" {
+            proposal.closes_at = 13;
+        }
+        source
+            .state
+            .governance_proposals
+            .insert(key.into(), proposal);
+    }
+    let mut retained = source.state.governance_votes[PROPOSAL].clone();
+    retained.proposal_key = "second".into();
+    source
+        .state
+        .governance_votes
+        .insert("second".into(), retained);
     let mut hot = source.clone();
     super::super::build_factory::tests::with_frame(
         source,
@@ -459,6 +479,36 @@ fn paid_finalization_reads_the_last_due_ballot_and_native_tie_order() {
             assert!(
                 frame
                     .prepare_gameplay_finalization("none", MAXIMUM)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(expected.len(), 3);
+            for event in expected {
+                hot.append_event(WorldEventBody::Domain(event), None)
+                    .unwrap();
+            }
+            frame.publish_gameplay_finalizations(MAXIMUM).unwrap();
+            frame.publish_gameplay_finalizations(MAXIMUM).unwrap();
+            let stage = frame.commands.stage.as_ref().unwrap();
+            assert_eq!(stage.private_event_count(), hot.journal.events.len());
+            for (index, expected) in hot.journal.events.iter().enumerate() {
+                assert_eq!(
+                    stage
+                        .clone_private_tick_event(frame.control, index, MAXIMUM)
+                        .unwrap()
+                        .value(),
+                    expected
+                );
+            }
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+            assert!(!hot.state.governance_votes.contains_key("first"));
+            assert_eq!(hot.state.governance_votes["second"].last_updated_at, 12);
+            assert!(
+                frame
+                    .prepare_gameplay_finalization(PROPOSAL, MAXIMUM)
                     .unwrap()
                     .is_none()
             );

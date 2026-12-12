@@ -253,7 +253,7 @@ fn latest_view_uses_funded_inputs_and_can_cancel_at_the_final_plan() {
 
 #[test]
 fn proposal_only_projection_preserves_retained_votes_and_rejects_duplicate_outer_keys() {
-    use crate::state::WorldStateProjection;
+    use crate::state::{TickGameplayProposals, WorldStateProjection};
 
     let mut base = world();
     base.governance_votes.insert(
@@ -272,13 +272,21 @@ fn proposal_only_projection_preserves_retained_votes_and_rejects_duplicate_outer
     expected
         .governance_proposals
         .insert("new-outer".into(), opened.clone());
-    let rows = [("new-outer", Some(&opened))];
-    let projected = WorldStateProjection::borrowed(&base).with_tick_gameplay_proposals(&rows);
+    let rows = [("new-outer", &opened)];
+    let projected =
+        WorldStateProjection::borrowed(&base).with_tick_gameplay_proposals(TickGameplayProposals {
+            opened: &rows,
+            finalized: &[],
+        });
     assert_eq!(
         serde_cbor::to_vec(&projected).unwrap(),
         serde_cbor::to_vec(&expected).unwrap()
     );
     let duplicate = [rows[0], rows[0]];
-    let projected = WorldStateProjection::borrowed(&base).with_tick_gameplay_proposals(&duplicate);
+    let projected =
+        WorldStateProjection::borrowed(&base).with_tick_gameplay_proposals(TickGameplayProposals {
+            opened: &duplicate,
+            finalized: &[],
+        });
     assert!(serde_cbor::to_vec(&projected).is_err());
 }
