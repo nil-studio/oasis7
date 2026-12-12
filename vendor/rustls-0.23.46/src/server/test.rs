@@ -780,9 +780,133 @@ mod tests {
             ::core::assert!(::core::matches!(connection.client_finished(), Err(Error::HandshakeNotComplete)));
             if !corrupt {
                 ::core::assert!(!connection.native().is_handshaking());
-                native_encrypted_request_reply(&mut client, &mut connection.into_native());
+                exercise_sealed_traffic(&mut client, connection.into_traffic().unwrap(), None);
+            } else {
+                ::core::assert!(::core::matches!(connection.into_traffic(), Err(Error::HandshakeNotComplete)));
             }
         }
+    }
+
+    #[cfg(feature = "ring")]
+    fn exercise_sealed_traffic(
+        client: &mut crate::ClientConnection,
+        mut traffic: crate::server::RingTls13Traffic,
+        fatal: Option<crate::AlertDescription>,
+    ) {
+        use std::io::{Read, Write};
+
+        use crate::server::RingApplicationRecord;
+        use crate::{ContentType, HandshakeType};
+
+        let key_update = [u8::from(HandshakeType::KeyUpdate), 0, 0, 1, 1];
+        for (index, fragment) in [&key_update[..4], &key_update[4..]].into_iter().enumerate() {
+            let mut wire = [0; 64];
+            let header = crate::unbuffered::TLS_RECORD_HEADER_BYTES;
+            wire[header..header + fragment.len()].copy_from_slice(fragment);
+            let len = client.core.common_state.record_layer
+                .encrypt_outgoing_in_place(ContentType::Handshake, fragment.len(), &mut wire)
+                .unwrap();
+            let mut record = Vec::new();
+            record.resize(traffic.prefix_len(), 0);
+            record.extend_from_slice(&wire[..len]);
+            ::core::assert!(::core::matches!(
+                traffic.receive(&mut record),
+                Ok(RingApplicationRecord::Control)
+            ));
+            ::core::assert_eq!(traffic.prefix_len(), if index == 0 { 4 } else { 0 });
+        }
+        // Advance the actual stock client's write key, replacing the single
+        // queued KeyUpdate record with the two previously sent records.
+        client.refresh_traffic_keys().unwrap();
+        client.write_tls(&mut Vec::new()).unwrap();
+        client.writer().write_all(b"request").unwrap();
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        let bounds = wire.as_ptr_range();
+        let request = match traffic.receive(&mut wire).unwrap() {
+            RingApplicationRecord::Plaintext(request) => Some(request),
+            _ => None,
+        }
+        .expect("borrowed authenticated application data");
+        ::core::assert_eq!(&wire[request.clone()], b"request");
+        ::core::assert!(bounds.contains(&wire[request].as_ptr()));
+
+        if let Some(fatal) = fatal {
+            // Keep the authenticated KeyUpdate response queued. The peer must
+            // process the update before the fatal alert, and a short output
+            // must not change either record.
+            wire.clear();
+            if fatal == crate::AlertDescription::BadRecordMac {
+                client.writer().write_all(b"rejected").unwrap();
+                client.write_tls(&mut wire).unwrap();
+                *wire.last_mut().unwrap() ^= 1;
+                ::core::assert!(::core::matches!(traffic.receive(&mut wire), Err(Error::DecryptError)));
+            } else {
+                // A complete handshake of the wrong type must be rejected
+                // before attempting to parse that type's body.
+                let mut record = [0; 64];
+                let offset = crate::unbuffered::TLS_RECORD_HEADER_BYTES;
+                record[offset] = u8::from(HandshakeType::ClientHello);
+                let n = client.core.common_state.record_layer
+                    .encrypt_outgoing_in_place(ContentType::Handshake, 4, &mut record)
+                    .unwrap();
+                ::core::assert!(::core::matches!(
+                    traffic.receive(&mut record[..n]),
+                    Err(Error::InvalidMessage(crate::InvalidMessage::UnexpectedMessage("sealed Ring handshake message"))),
+                ));
+            }
+            let mut short = [0xFF; 50];
+            let required = match traffic.write_failure_alert(&mut short) {
+                Err(crate::unbuffered::EncryptError::InsufficientSize(needed)) => needed.required_size,
+                _ => 0,
+            };
+            ::core::assert_eq!(required, 51);
+            ::core::assert_eq!(short, [0xFF; 50]);
+            let mut output = [0; 51];
+            ::core::assert_eq!(traffic.write_failure_alert(&mut output).unwrap(), output.len());
+            client.read_tls(&mut output.as_slice()).unwrap();
+            ::core::assert_eq!(
+                client.process_new_packets().err(),
+                Some(Error::AlertReceived(fatal)),
+            );
+            ::core::assert_eq!(traffic.write_failure_alert(&mut output).unwrap(), 0);
+            ::core::assert!(::core::matches!(
+                traffic.receive(&mut []),
+                Err(Error::HandshakeNotComplete),
+            ));
+            return;
+        }
+
+        let mut insufficient = [0xFF; 1];
+        ::core::assert!(::core::matches!(traffic.write(b"reply", &mut insufficient), Err(crate::unbuffered::EncryptError::InsufficientSize(_))));
+        ::core::assert_eq!(insufficient, [0xFF]);
+        let mut reply = [0; 64];
+        let sent = traffic.write(b"reply", &mut reply).unwrap();
+        client.read_tls(&mut &reply[..sent]).unwrap();
+        client.process_new_packets().unwrap();
+        let mut clear = [0; 5];
+        client.reader().read_exact(&mut clear).unwrap();
+        ::core::assert_eq!(&clear, b"reply");
+
+        client.send_close_notify();
+        wire.clear();
+        client.write_tls(&mut wire).unwrap();
+        ::core::assert!(::core::matches!(
+            traffic.receive(&mut wire),
+            Ok(RingApplicationRecord::PeerClosed)
+        ));
+        let mut short = [0xFF; 1];
+        ::core::assert!(::core::matches!(traffic.close_notify(&mut short), Err(crate::unbuffered::EncryptError::InsufficientSize(_))));
+        ::core::assert_eq!(short, [0xFF]);
+        let sent = traffic.close_notify(&mut reply).unwrap();
+        client.read_tls(&mut &reply[..sent]).unwrap();
+        ::core::assert!(client.process_new_packets().unwrap().peer_has_closed());
+        ::core::assert!(traffic.write(b"closed", &mut reply).is_err());
+        ::core::assert!(traffic.close_notify(&mut reply).is_err());
+        ::core::assert!(::core::matches!(
+            traffic.receive(&mut []),
+            Ok(RingApplicationRecord::PeerClosed),
+        ));
     }
 
     #[cfg(feature = "ring")]
@@ -994,12 +1118,23 @@ mod tests {
 
         let mut fragmented_config = (*config).clone();
         fragmented_config.max_fragment_size = Some(32);
-        let fragmented_config = Arc::new(fragmented_config);
-        for corrupt in [false, true] {
+        let application_profile =
+            RingTls13ServerProfile::new(server_cert(), server_key(), Vec::from([b"h2".to_vec(), b"http/1.1".to_vec()]))
+                .unwrap();
+        for (alpn, corrupt, fatal, refresh) in [
+            (b"http/1.1".as_slice(), false, None, false),
+            (b"h2", false, None, false),
+            (b"h2", false, Some(crate::AlertDescription::BadRecordMac), false),
+            (b"h2", false, Some(crate::AlertDescription::UnexpectedMessage), false),
+            (b"h2", false, None, true),
+            (b"h2", true, None, false),
+        ] {
+            let mut client_config = fragmented_config.clone();
+            client_config.alpn_protocols = Vec::from([alpn.to_vec()]);
             let funded = backing(capacity);
-            let mut server = profile.start_funded(funded.clone()).unwrap();
+            let mut server = application_profile.start_funded(funded.clone()).unwrap();
             let mut client =
-                ClientConnection::new(fragmented_config.clone(), "localhost".try_into().unwrap())
+                ClientConnection::new(Arc::new(client_config), "localhost".try_into().unwrap())
                     .unwrap();
             let hello = prepare_streamed_client_hello(&mut server, &mut client);
             send_flight_with_backing(hello, &mut client, None).unwrap();
@@ -1052,11 +1187,36 @@ mod tests {
                 let repeated = server.native().process_tls_records_borrowed(&mut inbound);
                 ::core::assert_eq!(repeated.discard, 0);
                 ::core::assert_eq!(repeated.state.err(), Some(Error::DecryptError));
+                ::core::assert!(::core::matches!(
+                    server.into_traffic(),
+                    Err(Error::HandshakeNotComplete),
+                ));
             } else {
-                ::core::assert!(!server.native().is_handshaking());
-                native_encrypted_request_reply(&mut client, server.native());
+                ::core::assert_eq!(client.alpn_protocol(), Some(alpn));
+                ::core::assert_eq!(server.native().alpn_protocol(), Some(alpn));
+                if refresh {
+                    use std::io::Read;
+                    // Trigger the real WriteTraffic refresh path without sending
+                    // enough application records to exhaust the original epoch.
+                    server.native().core.common_state.refresh_traffic_keys_pending = true;
+                    let mut traffic = server.into_traffic().unwrap();
+                    let mut short = [0xFF; 53];
+                    ::core::assert!(::core::matches!(
+                        traffic.write(b"reply", &mut short),
+                        Err(crate::unbuffered::EncryptError::InsufficientSize(_)),
+                    ));
+                    ::core::assert_eq!(short, [0xFF; 53]);
+                    let mut output = [0; 54];
+                    ::core::assert_eq!(traffic.write(b"reply", &mut output).unwrap(), output.len());
+                    client.read_tls(&mut output.as_slice()).unwrap();
+                    client.process_new_packets().unwrap();
+                    let mut clear = [0; 5];
+                    client.reader().read_exact(&mut clear).unwrap();
+                    ::core::assert_eq!(&clear, b"reply");
+                } else {
+                    exercise_sealed_traffic(&mut client, server.into_traffic().unwrap(), fatal);
+                }
             }
-            drop(server);
             ::core::assert_eq!(*funded.used.lock().unwrap(), [0; 7]);
             let (granted, returned) = *funded.activity.lock().unwrap();
             ::core::assert_eq!(granted, returned);

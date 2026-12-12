@@ -245,3 +245,49 @@ fn native_signed_smelter_rejects_substitute_player_and_forged_session() {
             .is_err()
     );
 }
+
+#[test]
+fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
+    use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+    let (world, mut original) = funded_smelter();
+    original
+        .blob_refs
+        .push(BlobRef {
+            cid: [7; 32],
+            byte_len: 20,
+            kind: BlobKind::Blueprint,
+        })
+        .unwrap();
+    original.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+    let wire = original.encode().unwrap();
+    let mut intent = verified(&world, &original, &wire);
+    let prepare = |intent: &VerifiedIntent<'_>, tick| {
+        Box::new(world.clone()).prepare_stage_s1_expired_gameplay(intent, tick)
+    };
+    assert!(prepare(&intent, COMMIT_TICK).is_err());
+    assert!(prepare(&intent, 101).is_err());
+    let tick = COMMIT_TICK + 1;
+    let prepared = prepare(&intent, tick).unwrap();
+    assert!(prepared.events().is_empty());
+    assert_eq!(prepared.spend(), 0);
+    assert_eq!(
+        prepared.world().commitment_envelope_v2().unwrap(),
+        world.commitment_envelope_v2().unwrap()
+    );
+    let receipt = prepared.receipt();
+    assert_eq!(receipt.outcome_code, 1);
+    assert_eq!(
+        receipt.original_intent_digest,
+        *blake3::hash(&wire).as_bytes()
+    );
+    assert_eq!(receipt, prepare(&intent, tick).unwrap().receipt());
+    assert_ne!(
+        receipt.receipt_hash,
+        prepare(&intent, tick + 1).unwrap().receipt().receipt_hash
+    );
+    intent.client_seq += 1;
+    assert!(prepare(&intent, tick).is_err());
+    original.signature[0] ^= 1;
+    let forged = original.encode().unwrap();
+    assert!(prepare(&verified(&world, &original, &forged), tick).is_err());
+}
