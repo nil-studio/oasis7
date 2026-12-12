@@ -14,6 +14,10 @@ const LOCATION: &str = "native-smelter-location";
 const COMMIT_TICK: u64 = 2;
 
 fn funded_smelter() -> (World, IntentEnvelope) {
+    funded_factory(ACTION_BUILD_SMELTER_MK1, FACTORY_SMELTER_MK1, SMELTER_SITE)
+}
+
+fn funded_factory(action: &str, factory: &str, site: &str) -> (World, IntentEnvelope) {
     let mut world = super::super::participant_tests::fixture();
     world
         .install_private_participant_fixture_policy(super::super::participant_tests::policy())
@@ -46,7 +50,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
         .unwrap();
     world
         .set_factory_site_authority(FactorySiteAuthorityV1 {
-            site_id: SMELTER_SITE.into(),
+            site_id: site.into(),
             location_id: LOCATION.into(),
             owner_agent_id: builder.clone(),
             authorized_agent_ids: Vec::new(),
@@ -56,7 +60,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
             registered_at: 0,
         })
         .unwrap();
-    let spec = crate::builtin_factory_spec(FACTORY_SMELTER_MK1, FACTORY_SMELTER_MK1).unwrap();
+    let spec = crate::builtin_factory_spec(factory, factory).unwrap();
     world
         .upsert_factory_profile(FactoryProfileV1 {
             factory_id: spec.factory_id.clone(),
@@ -68,7 +72,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
     world
         .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
             factory_id: spec.factory_id,
-            factory_kind: FACTORY_SMELTER_MK1.into(),
+            factory_kind: factory.into(),
             source_module_id: None,
             electricity_amount: 10,
             mode: FactoryConstructionPowerMode::StartOnlySink,
@@ -113,7 +117,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
         client_seq: 1,
         max_tick_expiry: COMMIT_TICK,
         action: GameplayActionRequest {
-            action_id: ACTION_BUILD_SMELTER_MK1.into(),
+            action_id: action.into(),
             target_agent_id: builder.clone(),
             actor_agent_id: None,
             player_id: participant.owner_binding,
@@ -150,12 +154,45 @@ fn verified<'a>(world: &World, original: &IntentEnvelope, wire: &'a [u8]) -> Ver
 
 #[test]
 fn native_signed_smelter_commits_actual_debit_and_deterministic_receipt() {
-    let (world, original) = funded_smelter();
-    let action = smelter_action(&original).unwrap();
+    assert_native_build(funded_smelter(), FACTORY_SMELTER_MK1, SMELTER_SITE);
+}
+
+#[test]
+fn native_signed_assembler_commits_only_at_its_own_site() {
+    assert_native_build(
+        funded_factory(
+            ACTION_BUILD_ASSEMBLER_MK1,
+            FACTORY_ASSEMBLER_MK1,
+            ASSEMBLER_SITE,
+        ),
+        FACTORY_ASSEMBLER_MK1,
+        ASSEMBLER_SITE,
+    );
+}
+
+fn assert_native_build((world, original): (World, IntentEnvelope), factory: &str, site: &str) {
+    let action = factory_action(&original).unwrap();
     let wire = original.encode().unwrap();
     let intent = verified(&world, &original, &wire);
     let player = &original.action.player_id;
     let builder = &original.action.target_agent_id;
+    let mut substituted = action.clone();
+    let Action::BuildFactory { site_id, spec, .. } = &mut substituted else {
+        panic!("expected a native build")
+    };
+    assert_eq!(site_id.as_str(), site);
+    assert_eq!(spec.factory_id, factory);
+    *site_id = if site == SMELTER_SITE {
+        ASSEMBLER_SITE
+    } else {
+        SMELTER_SITE
+    }
+    .to_owned();
+    assert!(
+        Box::new(world.clone())
+            .prepare_stage_s1_paid_gameplay(&intent, player, substituted, COMMIT_TICK)
+            .is_err()
+    );
     let checkpoint = world.snapshot();
     let original_journal = world.journal().clone();
     let prepared = Box::new(world)
@@ -211,7 +248,7 @@ fn native_signed_smelter_commits_actual_debit_and_deterministic_receipt() {
 #[test]
 fn native_signed_smelter_rejects_substitute_player_and_forged_session() {
     let (world, mut original) = funded_smelter();
-    let action = smelter_action(&original).unwrap();
+    let action = factory_action(&original).unwrap();
     let wire = original.encode().unwrap();
     let intent = verified(&world, &original, &wire);
     assert!(
