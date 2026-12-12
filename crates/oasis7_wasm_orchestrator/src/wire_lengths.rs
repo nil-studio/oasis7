@@ -283,6 +283,91 @@ mod tests {
     use crate::rule_plan::{RuleBatchInputV1, RuleWireBoundsV1, encode_rule_batch_input_v1};
 
     #[test]
+    fn envelope_templates_match_canonical_encoding_and_reject_mismatch() {
+        use oasis7_wasm_abi::{
+            CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
+            CanonicalCborWorkV1, ModuleCallCaller, ModuleCallInput, ModuleCallOrigin,
+            ModuleCallRequest, ModuleContext, ModuleEmit, ModuleLimits, ModuleOutput,
+            encode_canonical_cbor,
+        };
+
+        struct TestAllocator;
+        impl CanonicalCborAllocator for TestAllocator {
+            type Charge = ();
+            fn reserve(&self, bytes: usize) -> Result<(), CanonicalCborStreamError> {
+                if bytes > 65_536 {
+                    return Err(CanonicalCborStreamError::ResourceLimited("test scratch"));
+                }
+                Ok(())
+            }
+        }
+
+        let trace = "a".repeat(64);
+        let limits = ModuleLimits::default();
+        let input = ModuleCallInput {
+            ctx: ModuleContext {
+                v: "wasm-1".into(),
+                module_id: "m".into(),
+                trace_id: trace.clone(),
+                time: 24,
+                origin: ModuleCallOrigin { kind: "system".into(), id: "s".into() },
+                caller: ModuleCallCaller::System { system_id: "s".into() },
+                limits: limits.clone(),
+                stage: Some("rule_plan_v1".into()),
+                world_config_hash: None,
+                manifest_hash: None,
+                journal_height: None,
+                module_version: None,
+                module_kind: None,
+                module_role: None,
+            },
+            event: None,
+            action: Some(vec![]),
+            state: None,
+        };
+        let mut request = ModuleCallRequest {
+            module_id: "m".into(),
+            wasm_hash: "fixture".into(),
+            trace_id: trace.clone(),
+            entrypoint: "call".into(),
+            input: vec![],
+            limits,
+            wasm_bytes: vec![0, 23, 24, 255].into(),
+        };
+        let output = ModuleOutput {
+            new_state: None,
+            effects: vec![],
+            emits: vec![ModuleEmit {
+                kind: "runtime.rule_result.v1".into(),
+                payload: format!("[1,\"{trace}\",[]]").parse().unwrap(),
+            }],
+            tick_lifecycle: None,
+            output_bytes: u64::MAX,
+        };
+        let allocator = TestAllocator;
+        let mut ctx = CanonicalCborStreamContextV1::new(
+            &allocator,
+            CanonicalCborWorkV1 {
+                visits_remaining: 1_000_000,
+                bytes_remaining: 1_000_000,
+                max_depth: 64,
+                max_map_keys: 128,
+                max_key_bytes: 1024,
+            },
+            || false,
+        );
+        let fixed = measure_wire_envelope(&input, &request, &output, &mut ctx).unwrap();
+        assert_eq!(fixed.input + 1, encode_canonical_cbor(&input).unwrap().len() as u64);
+        assert_eq!(fixed.request + 1, encode_canonical_cbor(&request).unwrap().len() as u64);
+        assert_eq!(fixed.output + 1, encode_canonical_cbor(&output).unwrap().len() as u64);
+        request.trace_id = "b".repeat(64);
+        assert_eq!(
+            measure_wire_envelope(&input, &request, &output, &mut ctx),
+            Err(PortError::InvalidData),
+        );
+    }
+
+    #[test]
     fn action_length_matches_real_abi_at_header_boundaries() {
         let bounds = RuleWireBoundsV1 { max_bytes: 65536, max_items: 65536 };
         for count in [1, 23, 24, 255, 256] {
