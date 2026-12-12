@@ -257,21 +257,29 @@ def build_live_plan_request_toml(
         {
             "baseline",
             "rust_baseline",
+            "macos_package_contract",
             *(
                 str(g)
-                for g in (scope_cfg.get("known_groups") or ())
+                for g in ((scope_cfg.get("groups") or scope_cfg.get("known_groups") or ()))
                 if isinstance(g, str) and g.strip()
             ),
         }
+    )
+    clean_changed = [p for p in changed_files if p.strip()]
+    inferred_test_policy = any(
+        p in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/ci-required-scope.json", "scripts/plan-rust-required-scope.py", "scripts/ci-test-artifacts.py", "scripts/ci-tests.sh"}
+        or p.endswith("/Cargo.toml")
+        or p.startswith(".github/workflows/")
+        for p in clean_changed
     )
 
     lines: list[str] = [
         "schema_version = 1",
         f"sample_id = {_toml_quote(sample_id)}",
         f"profile = {_toml_quote(profile)}",
-        f"changed_files = {_toml_str_list([p for p in changed_files if p.strip()])}",
+        f"changed_files = {_toml_str_list(clean_changed)}",
         "policy_violations = []",
-        "test_policy_changed = false",
+        f"test_policy_changed = {'true' if inferred_test_policy else 'false'}",
         "",
         "[phase3b_flags]",
         f"enable_inline_container_cache = {'true' if eff_flags['enable_inline_container_cache'] else 'false'}",
@@ -333,6 +341,12 @@ def build_live_plan_request_toml(
         ]
         hd_fixtures = [str(fx) for fx in (cap.get("host_docker_wasm_fixtures") or ()) if isinstance(fx, str)]
         needs_hd = bool(cap.get("full_tier_requires_host_docker", False) or hd_targets or hd_fixtures)
+        if inferred_test_policy and (cap.get("full_tier_requires_host_docker", False) or hd_fixtures):
+            hd_partitions = ["native-0", "native-1", "native-2", "native-3"]
+        elif hd_targets:
+            hd_partitions = ["native-0"]
+        else:
+            hd_partitions = []
         req_wasm = bool(cap.get("required_wasm_build", False))
 
         lines.extend(
@@ -349,6 +363,7 @@ def build_live_plan_request_toml(
                 f"required_wasm = {'true' if req_wasm else 'false'}",
                 f"needs_host_docker = {'true' if needs_hd else 'false'}",
                 f"host_docker_targets = {_toml_str_list(sorted(hd_targets))}",
+                f"host_docker_partitions = {_toml_str_list(hd_partitions)}",
                 f"host_docker_wasm_fixtures = {_toml_str_list(sorted(hd_fixtures))}",
             ]
         )
@@ -377,6 +392,8 @@ def build_live_plan_request_toml(
             continue
         globs = [str(g) for g in (rule.get("match") or ()) if isinstance(g, str)]
         groups = [str(g) for g in (rule.get("groups") or ()) if isinstance(g, str)]
+        if "packaging_contracts" in groups and "macos_package_contract" not in groups:
+            groups.append("macos_package_contract")
         rule_pkgs = [str(p) for p in (rule.get("packages") or ()) if isinstance(p, str)]
         if globs and (groups or rule_pkgs):
             lines.extend(
@@ -411,18 +428,19 @@ def _resolve_frozen_binary(
     *,
     binary_path: Path | None = None,
     cache_root: Path | None = None,
+    prebuilt_bin_dir: Path | None = Path("/opt/oasis7-ci"),
 ) -> Path:
     if binary_path is not None:
         return binary_path.resolve()
     bundle_dir = repo_root / "third_party" / "oasis7-ci"
     eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-plan-bridge-cache")
-    prebuilt = Path("/opt/oasis7-ci")
+    eff_prebuilt = prebuilt_bin_dir if (prebuilt_bin_dir is not None and prebuilt_bin_dir.is_dir()) else None
     if (bundle_dir / "RELEASE_MANIFEST.json").is_file():
         try:
             res = resolve_or_bootstrap_binary(
                 bundle_dir,
                 cache_root=eff_cache,
-                prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
+                prebuilt_bin_dir=eff_prebuilt,
                 max_bootstrap_seconds=30.0,
                 verify_manifest_bin_sha=True,
             )
@@ -431,16 +449,31 @@ def _resolve_frozen_binary(
             pass
     staged_bundle = eff_cache / "staged_bundle"
     if not (staged_bundle / "RELEASE_MANIFEST.json").is_file():
+        tool_src = repo_root / "tools" / "oasis7-ci"
         ci_ver = str(
-            tomllib.loads((repo_root / "tools" / "oasis7-ci" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+            tomllib.loads((tool_src / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
         )
-        package_frozen_rust_bundle(
-            repo_root / "tools" / "oasis7-ci",
-            staged_bundle,
-            ci_version=ci_ver,
-            measure_host_binary=True,
-            overwrite=True,
-        )
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-clean-src-") as clean_tmp:
+            import shutil as _shutil
+            clean_src = Path(clean_tmp) / "oasis7-ci"
+            clean_src.mkdir(parents=True, exist_ok=True)
+            for entry in sorted(tool_src.iterdir(), key=lambda p: p.name):
+                if entry.name in {"target", ".git"}:
+                    continue
+                if entry.is_symlink():
+                    raise RuntimeError(f"symlink forbidden in tools/oasis7-ci: {entry}")
+                dst_entry = clean_src / entry.name
+                if entry.is_dir():
+                    _shutil.copytree(entry, dst_entry, symlinks=True)
+                else:
+                    _shutil.copy2(entry, dst_entry, follow_symlinks=False)
+            package_frozen_rust_bundle(
+                clean_src,
+                staged_bundle,
+                ci_version=ci_ver,
+                measure_host_binary=True,
+                overwrite=True,
+            )
     res = resolve_or_bootstrap_binary(
         staged_bundle,
         cache_root=eff_cache,
@@ -563,24 +596,31 @@ def run_rolling_shadow_plan_audit(
             profile=sample["profile"],
         )
         base_norm = normalize_v0_planner_output(sid, v0_raw)
+        aud_row = audit_sample(sample, base_norm, cand_norm)
+        sample_rows.append(aud_row)
         evaluated.append(
             {
+                "audit_status": aud_row["status"],
                 "baseline_scope": base_norm.get("scope"),
                 "candidate_scope": cand_norm.get("scope") if isinstance(cand_norm, Mapping) else None,
                 "candidate_status": cand_norm.get("status") if isinstance(cand_norm, Mapping) else "incomplete_coverage",
                 "changed_path_count": len(sample["changed_paths"]),
+                "regressions": aud_row.get("regressions", []),
                 "rollout_flags": (res.get("raw_rust_plan") or {}).get("rollout_flags"),
                 "sample_id": sid,
             }
         )
 
     elapsed = time.monotonic() - t0
+    corpus_audit = audit_corpus(sample_rows, offline_replay_seconds=elapsed)
     all_planned = all(item["candidate_status"] in ("ok", "rejected") for item in evaluated)
     return {
         "all_samples_planned": all_planned and rolling["incomplete_coverage_count"] == 0,
         "elapsed_seconds": round(elapsed, 6),
         "evaluated_count": len(evaluated),
         "incomplete_coverage_count": rolling["incomplete_coverage_count"],
+        "obligation_audit": corpus_audit,
+        "obligation_gate_passed": bool(corpus_audit.get("gate_passed") is True),
         "requested_count": count,
         "samples": evaluated,
         "schema_version": 1,
