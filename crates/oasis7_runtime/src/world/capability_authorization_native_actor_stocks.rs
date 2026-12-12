@@ -716,7 +716,7 @@ impl PreparedWarStock {
 impl TrustedCommandStage<'_> {
     pub(in crate::world) fn prepare_war_stock<C: FnMut() -> bool>(
         &self,
-        outcome: &crate::WarParticipantOutcome,
+        id: &str,
         stock: &ResourceStock,
         edits: [Option<(ResourceKind, i64)>; 2],
         maximum: usize,
@@ -735,7 +735,7 @@ impl TrustedCommandStage<'_> {
         {
             return Err(PagedActionError::Invalid("war participant stock pool"));
         }
-        let id = &outcome.agent_id;
+
         pay_native_actor_stock_lookup(self.agent_resource_updates.len(), id, ctx)?;
         let current = self.agent_resource_updates.get(id);
         if current.is_some_and(|row| !std::ptr::eq(&row.resources, stock)) {
@@ -774,7 +774,7 @@ impl TrustedCommandStage<'_> {
                 .map_err(|_| PagedActionError::Invalid("war participant balance"))?;
         }
         Ok(PreparedWarStock {
-            key: id.clone(),
+            key: id.to_owned(),
             update: crate::state::CommandAgentResourceUpdate {
                 resources,
                 last_active: self.now,

@@ -75,6 +75,7 @@ enum Domain {
     ActionOverride(u64),
     OrganizationActivityClose,
     AllianceAction(u64),
+    WarDeclaration(u64),
     StageS1Authority(u64),
     GovernedRegistry,
     GovernedProposal,
@@ -134,7 +135,9 @@ impl Domain {
             | Self::GovernedProposal
             | Self::WarConclusion
             | Self::GovernedManifest => event.caused_by.is_none(),
-            Self::AllianceAction(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
+            Self::AllianceAction(action_id) | Self::WarDeclaration(action_id) => {
+                event.caused_by == Some(CausedBy::Action(action_id))
+            }
         }
     }
 
@@ -147,6 +150,10 @@ impl Domain {
                     | WorldEventBody::ModuleEmitted(_)
                     | WorldEventBody::EffectQueued(_)
                     | WorldEventBody::ModuleCallFailed(_)
+            ),
+            Self::WarDeclaration(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::WarDeclared { .. })
             ),
             Self::AllianceAction(_) => matches!(
                 body,

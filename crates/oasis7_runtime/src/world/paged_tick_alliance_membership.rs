@@ -37,19 +37,8 @@ impl<'a, C: FnMut() -> bool> MembershipRead<'a> for Paid<'a, '_, '_, C> {
     }
 
     fn active_war(&mut self, key: &str) -> Result<bool> {
-        for (outer, war) in self.wars {
-            self.ctx.charge_work(1, 0)?;
-            if war.active && !self.settled.is_settled(outer, self.ctx)? {
-                for side in [&war.aggressor_alliance_id, &war.defender_alliance_id] {
-                    self.ctx
-                        .charge_work(1, (side.len().min(key.len()) as u64).saturating_mul(2))?;
-                    if side == key {
-                        return Ok(true);
-                    }
-                }
-            }
-        }
-        Ok(false)
+        self.declarations
+            .active_conflict(self.state, self.settled, &[key], self.ctx)
     }
 }
 
@@ -273,7 +262,8 @@ where
             let mut read = Paid {
                 actors: &self.agents,
                 alliances: &self.alliances,
-                wars: &self.base.state.wars,
+                state: &self.base.state,
+                declarations: &self.war_declarations,
                 settled: &self.wars,
                 ctx,
             };

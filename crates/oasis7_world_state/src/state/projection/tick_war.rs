@@ -7,6 +7,7 @@ use serde::ser::SerializeMap;
 
 #[derive(Debug)]
 pub struct TickWarFields<'a> {
+    pub declared: &'a [(&'a str, &'a WarState)],
     pub settled: &'a [(&'a str, WarConclusionFields<'a>)],
     pub reputation: &'a [(&'a str, &'a i64)],
 }
@@ -17,7 +18,14 @@ impl TickWarFields<'_> {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field("wars", &Wars(&state.wars, self.settled))
+        out.serialize_field(
+            "wars",
+            &Wars {
+                base: &state.wars,
+                declared: self.declared,
+                settled: self.settled,
+            },
+        )
     }
 
     pub(super) fn serialize_reputation<S: SerializeStruct>(
@@ -27,45 +35,54 @@ impl TickWarFields<'_> {
     ) -> Result<(), S::Error> {
         out.serialize_field(
             "reputation_scores",
-            &Reputation(&state.reputation_scores, self.reputation),
+            &SparseRows(&state.reputation_scores, self.reputation),
         )
     }
 
     pub(super) fn ordered_keys(&self) -> bool {
-        self.settled.windows(2).all(|pair| pair[0].0 < pair[1].0)
+        self.declared.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            && self.settled.windows(2).all(|pair| pair[0].0 < pair[1].0)
             && self.reputation.windows(2).all(|pair| pair[0].0 < pair[1].0)
     }
 }
 
-struct Wars<'a>(
-    &'a BTreeMap<String, WarState>,
-    &'a [(&'a str, WarConclusionFields<'a>)],
-);
+struct Wars<'a> {
+    base: &'a BTreeMap<String, WarState>,
+    declared: &'a [(&'a str, &'a WarState)],
+    settled: &'a [(&'a str, WarConclusionFields<'a>)],
+}
 
 impl Serialize for Wars<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut out = serializer.serialize_map(Some(self.0.len()))?;
+        let mut out = serializer.serialize_map(Some(self.base.len() + self.declared.len()))?;
+        let mut settled = self.settled.iter().copied().peekable();
         visit_sorted(
-            self.0.iter().map(|(key, row)| (key.as_str(), row)),
-            self.1.iter().copied(),
-            |key, declaration, conclusion| {
-                let declaration = declaration.ok_or_else(|| {
-                    serde::ser::Error::custom("tick war conclusion is missing its declaration")
-                })?;
-                if let Some(conclusion) = conclusion {
+            self.base.iter().map(|(key, row)| (key.as_str(), row)),
+            self.declared.iter().copied(),
+            |key, retained, declared| {
+                if retained.is_some() && declared.is_some() {
+                    return Err(serde::ser::Error::custom("duplicate Tick war declaration"));
+                }
+                let declaration = declared.or(retained).expect("merged declaration exists");
+                if let Some((_, conclusion)) = settled.next_if(|(settled, _)| *settled == key) {
                     out.serialize_entry(key, &ConcludedWar::new(declaration, conclusion))
                 } else {
                     out.serialize_entry(key, declaration)
                 }
             },
         )?;
+        if settled.next().is_some() {
+            return Err(serde::ser::Error::custom(
+                "tick war conclusion is missing its declaration",
+            ));
+        }
         out.end()
     }
 }
 
-struct Reputation<'a>(&'a BTreeMap<String, i64>, &'a [(&'a str, &'a i64)]);
+struct SparseRows<'a, V>(&'a BTreeMap<String, V>, &'a [(&'a str, &'a V)]);
 
-impl Serialize for Reputation<'_> {
+impl<V: Serialize> Serialize for SparseRows<'_, V> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let new_rows = self
             .1
@@ -77,7 +94,7 @@ impl Serialize for Reputation<'_> {
             self.0.iter().map(|(key, value)| (key.as_str(), value)),
             self.1.iter().copied(),
             |key, base, updated| {
-                out.serialize_entry(key, updated.or(base).expect("merged reputation row exists"))
+                out.serialize_entry(key, updated.or(base).expect("merged gameplay row exists"))
             },
         )?;
         out.end()

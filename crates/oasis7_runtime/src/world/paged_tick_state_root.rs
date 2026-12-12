@@ -181,6 +181,7 @@ fn pay_material_replay<C: FnMut() -> bool>(
 }
 
 pub(super) struct TickRootRows<'a, 'base> {
+    pub(super) war_declarations: &'a super::war_declarations::WarDeclarations,
     pub(super) wars: &'a super::gameplay_war_publication::WarRows,
     pub(super) contracts: &'a ContractRows<'base>,
     pub(super) data_permissions: &'a super::data_permissions::PermissionRows<'base>,
@@ -213,6 +214,7 @@ where
     C: FnMut() -> bool,
 {
     let TickRootRows {
+        war_declarations,
         wars,
         contracts,
         data_permissions,
@@ -275,6 +277,7 @@ where
                 let treasury = treasury_overlay
                     .as_ref()
                     .map_or(fields.treasury, |(values, _)| values);
+                let declared = war_declarations.project(&world.state, ctx)?;
                 let wars = wars.project(&world.state, fields.events, ctx)?;
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let permissions =
@@ -416,8 +419,20 @@ where
                 if let Some(nonces) = &nonces {
                     projection = projection.with_tick_collect_data_nonces(nonces);
                 }
-                if let Some(wars) = &wars {
-                    projection = projection.with_tick_wars(wars.fields());
+                if wars.is_some() || declared.is_some() {
+                    let declared = declared
+                        .as_ref()
+                        .map(|v| v.rows.as_slice())
+                        .unwrap_or_default();
+                    let fields = wars.as_ref().map_or(
+                        oasis7_world_state::state::TickWarFields {
+                            declared,
+                            settled: &[],
+                            reputation: &[],
+                        },
+                        |wars| wars.fields(declared),
+                    );
+                    projection = projection.with_tick_wars(fields);
                 }
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
@@ -474,6 +489,7 @@ where
             self.base,
             stage,
             TickRootRows {
+                war_declarations: &self.war_declarations,
                 wars: &self.wars,
                 contracts: &self.contracts,
                 data_permissions: &self.data_permissions,

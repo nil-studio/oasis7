@@ -126,6 +126,35 @@ impl TrustedCommandStage<'_> {
         Ok(id)
     }
 
+    pub(in crate::world) fn append_indexed_war_declaration_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        stock: super::super::module_charge::PreparedWarStock,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::WarDeclaration(action_id),
+            |_, _| Ok(()),
+            |stage, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary war declaration body"));
+                };
+                apply(body)?;
+                stock.install(stage);
+                Ok(())
+            },
+        )
+    }
+
     pub(in crate::world) fn append_indexed_war_conclusion<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
