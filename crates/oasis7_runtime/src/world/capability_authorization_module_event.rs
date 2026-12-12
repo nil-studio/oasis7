@@ -188,7 +188,10 @@ impl Domain {
                 WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
             ),
             Self::CollectData(id) => match body {
-                WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }) => true,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::DataCollected { .. }
+                    | crate::DomainEvent::DataCollectedAuthenticated { .. },
+                ) => true,
                 WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
                     action_id, ..
                 }) => *action_id == id,
@@ -1001,7 +1004,10 @@ impl TrustedCommandStage<'_> {
             |stage, event| match (&stocks, &event.body) {
                 (
                     Some(stocks),
-                    WorldEventBody::Domain(crate::DomainEvent::DataCollected { .. }),
+                    WorldEventBody::Domain(
+                        crate::DomainEvent::DataCollected { .. }
+                        | crate::DomainEvent::DataCollectedAuthenticated { .. },
+                    ),
                 ) => stocks.qualify(stage, io, action_id, event),
                 (None, WorldEventBody::Domain(crate::DomainEvent::ActionRejected { .. })) => Ok(()),
                 _ => Err(PagedActionError::Invalid("Data collection stock outcome")),
