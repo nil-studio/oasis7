@@ -1,0 +1,530 @@
+#!/usr/bin/env python3
+"""Live GitHub Actions workflow/job telemetry collector and `oasis7-ci health` bridge.
+
+Converts GitHub Actions workflow run and job records (`rust.yml`, `rust-full.yml`,
+`rust-cache.yml`, `ci-base-images.yml`) into:
+1. Canonical `[[runs]]` TOML consumed by `oasis7-ci health --input <path> --json`
+   (`Sub-3c` read-only 4-category failure attribution + Phase 3b/4 readiness).
+2. Canonical 4-pool cost and `workflow.created_at -> required-gate.completed_at`
+   latency reports consumed by `phase4_readiness.evaluate_phase_exit_gates()`.
+
+Strictly uses Python 3.11+ stdlib only and contains zero hardcoded workspace business crate literals.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Mapping, Sequence
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from typing import Any
+
+_GOV_DIR = Path(__file__).resolve().parents[1]
+if str(_GOV_DIR) not in sys.path:
+    sys.path.insert(0, str(_GOV_DIR))
+
+from ci_baseline.cost_telemetry import NON_SUCCESS_OUTCOMES, parse_utc_timestamp  # type: ignore[import-not-found]
+from ci_baseline.phase4_readiness import (  # type: ignore[import-not-found]
+    DEFAULT_MIN_SAMPLES,
+    evaluate_phase_exit_gates,
+    normalize_github_actions_runs,
+    parse_slice_from_subject,
+)
+from ci_launcher.oasis7_ci_launcher import (  # type: ignore[import-not-found]
+    package_frozen_rust_bundle,
+    resolve_or_bootstrap_binary,
+)
+
+_TERMINAL_GATE_JOBS = frozenset({"required-gate", "explicit-full-gate"})
+_INFRA_STEP_MARKERS = (
+    "set up job",
+    "initialize containers",
+    "actions/checkout",
+    "actions/download-artifact",
+    "actions/upload-artifact",
+    "install native libraries",
+    "install pinned rust toolchains",
+    "configure mold",
+)
+_CACHE_STEP_MARKERS = (
+    "rust-cache",
+    "ordinary workspace cache",
+    "ordinary workspace units",
+)
+_TIMING_JOB_MARKERS = (
+    "formal-process",
+    "full-regression",
+    "candidate-full-regression",
+    "scenario-regression",
+    "consensus",
+    "node",
+)
+
+
+def _toml_quote_ascii(value: str) -> str:
+    cleaned = "".join(ch if 0x20 <= ord(ch) <= 0x7E else "_" for ch in value).strip() or "unknown"
+    escaped = cleaned.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _classify_workflow_and_pool(run: Mapping[str, Any]) -> tuple[str, str, str, bool, bool]:
+    """Return `(workflow_name, pr_class, cost_pool, merged_code_pr, governance_prereq_pr)`."""
+    wf_raw = str(run.get("workflow") or run.get("workflowName") or run.get("name") or "rust.yml").strip()
+    wf_lower = wf_raw.lower()
+    event = str(run.get("event") or "pull_request").strip().lower()
+    title = str(run.get("displayTitle") or run.get("title") or "").strip()
+    slice_type = parse_slice_from_subject(title)
+
+    if "cache" in wf_lower or "ci-base-images" in wf_lower or "image" in wf_lower:
+        return (wf_raw, "cache-maintenance", "image_and_cache_writer", False, False)
+    if "rust-full" in wf_lower or wf_lower == "rust full" or event in ("schedule", "workflow_dispatch"):
+        return (wf_raw, "periodic-full", "periodic_and_candidate_full", False, False)
+    if event == "push":
+        return (wf_raw, "main-push", "ordinary_pr", False, False)
+
+    explicit_pr_class = str(run.get("pr_class") or "").strip()
+    if explicit_pr_class:
+        if explicit_pr_class in ("engine-release", "ci-release", "replay"):
+            return (wf_raw, "engine-release", "engine_release_and_replay", False, False)
+        if explicit_pr_class in ("governance-prereq-pr", "governance_prereq_pr"):
+            return (wf_raw, "governance-prereq-pr", "engine_release_and_replay", False, True)
+        if explicit_pr_class in ("docs-only", "docs_only"):
+            return (wf_raw, "docs-only", "ordinary_pr", False, False)
+        if explicit_pr_class in ("cross-workspace-full-pr", "cross_workspace_full_pr"):
+            return (
+                wf_raw,
+                "cross-workspace-full-pr",
+                "ordinary_pr",
+                bool(run.get("merged_code_pr", False)),
+                False,
+            )
+
+    if slice_type == "CI-Release":
+        return (wf_raw, "engine-release", "engine_release_and_replay", False, False)
+    if slice_type == "Docs":
+        return (wf_raw, "docs-only", "ordinary_pr", False, False)
+    if bool(run.get("governance_prereq_pr", False)):
+        return (wf_raw, "governance-prereq-pr", "engine_release_and_replay", False, True)
+
+    merged_code = bool(run.get("merged_code_pr", str(run.get("conclusion") or "") == "success"))
+    return (wf_raw, "ordinary-code-pr", "ordinary_pr", merged_code, False)
+
+
+def _detect_runner_class(run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]]) -> str:
+    explicit = str(run.get("runner_class") or run.get("runner_label") or "").strip()
+    if explicit in ("priority-larger", "priority_larger", "ubuntu-24.04-larger", "larger-runner", "oasis7-priority-linux"):
+        return "priority-larger"
+    for job in jobs:
+        labels = job.get("labels") or job.get("runs_on") or ()
+        if isinstance(labels, str):
+            labels = (labels,)
+        if isinstance(labels, Sequence):
+            for lbl in labels:
+                if "priority" in str(lbl).lower() or "larger" in str(lbl).lower():
+                    return "priority-larger"
+    return "ubuntu-24.04"
+
+
+def _detect_cache_state(run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]]) -> str:
+    explicit = str(run.get("cache_state") or "").strip()
+    if explicit in ("warm", "warm_hit", "warm-hit"):
+        return "warm"
+    if explicit in ("cold", "cold_miss", "cold-miss"):
+        return "cold"
+    if run.get("cache_hit") is True:
+        return "warm"
+    if run.get("cache_hit") is False:
+        return "cold"
+
+    saw_compile_job = False
+    saw_warm_restore = False
+    for job in jobs:
+        if str(job.get("conclusion") or "").lower() == "skipped":
+            continue
+        steps = job.get("steps")
+        if not isinstance(steps, Sequence):
+            continue
+        for step in steps:
+            if not isinstance(step, Mapping):
+                continue
+            sname = str(step.get("name") or "").lower()
+            if "rust-cache" in sname or "restore compatible" in sname:
+                saw_compile_job = True
+                s_conc = str(step.get("conclusion") or "").lower()
+                s_start = step.get("startedAt") or step.get("started_at")
+                s_end = step.get("completedAt") or step.get("completed_at")
+                if s_conc == "success" and s_start and s_end:
+                    dur = max(0.0, parse_utc_timestamp(s_end) - parse_utc_timestamp(s_start))
+                    if "restore compatible" in sname and dur >= 1.0:
+                        saw_warm_restore = True
+                    elif "rust-cache" in sname and dur >= 2.0:
+                        saw_warm_restore = True
+    if saw_compile_job:
+        return "warm" if saw_warm_restore else "cold"
+    return "warm"
+
+
+def _infer_failure_signal(run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], status: str) -> str:
+    if status in ("success", "cancelled"):
+        return "none"
+    explicit = str(run.get("failure_signal") or "").strip()
+    if explicit and explicit != "none":
+        return explicit
+
+    raw_conc = str(run.get("conclusion") or status).strip().lower()
+    if raw_conc == "timed_out":
+        return "timing_window_contention"
+
+    for job in jobs:
+        j_conc = str(job.get("conclusion") or "").strip().lower()
+        if j_conc not in ("failure", "timed_out"):
+            continue
+        j_name = str(job.get("name") or "").strip().lower()
+        if j_name in _TERMINAL_GATE_JOBS:
+            continue
+        if j_conc == "timed_out":
+            return "timing_window_contention"
+
+        steps = job.get("steps")
+        if isinstance(steps, Sequence):
+            for step in steps:
+                if not isinstance(step, Mapping):
+                    continue
+                s_conc = str(step.get("conclusion") or "").strip().lower()
+                if s_conc not in ("failure", "timed_out"):
+                    continue
+                s_name = str(step.get("name") or "").strip().lower()
+                if any(m in s_name for m in _CACHE_STEP_MARKERS):
+                    return "cache_cold_miss_timeout"
+                if any(m in s_name for m in _INFRA_STEP_MARKERS):
+                    return "runner_infra_transient"
+        if any(m in j_name for m in _TIMING_JOB_MARKERS):
+            return "timing_lease_timeout"
+        return "compile_or_assertion"
+
+    return "compile_or_assertion"
+
+
+def _compute_billed_minutes_and_timestamps(
+    run: Mapping[str, Any],
+    jobs: Sequence[Mapping[str, Any]],
+) -> tuple[int, int, int, int, str | None]:
+    """Return `(created_s, started_s, completed_s, billed_minutes, gate_completed_iso)`."""
+    created_iso = run.get("createdAt") or run.get("created_at") or run.get("workflow_created_at")
+    if not created_iso:
+        raise ValueError("workflow run missing createdAt/created_at")
+    created_s = int(parse_utc_timestamp(created_iso, field_name="created_at"))
+
+    started_candidates: list[int] = []
+    completed_candidates: list[int] = []
+    gate_completed_iso: str | None = None
+    gate_completed_s: int | None = None
+    billed_minutes_sum = 0
+
+    for job in jobs:
+        if not isinstance(job, Mapping):
+            continue
+        j_conc = str(job.get("conclusion") or "").strip().lower()
+        j_start = job.get("startedAt") or job.get("started_at")
+        j_end = job.get("completedAt") or job.get("completed_at")
+        if not j_start or not j_end:
+            continue
+        js = int(parse_utc_timestamp(j_start, field_name="job.startedAt"))
+        je = int(parse_utc_timestamp(j_end, field_name="job.completedAt"))
+        if je < js:
+            je = js
+        if j_conc != "skipped":
+            started_candidates.append(js)
+            completed_candidates.append(je)
+            dur_s = max(0, je - js)
+            if dur_s > 0:
+                billed_minutes_sum += max(1, math.ceil(dur_s / 60.0))
+        j_name = str(job.get("name") or "").strip()
+        if j_name in _TERMINAL_GATE_JOBS and j_conc != "skipped":
+            gate_completed_iso = str(j_end)
+            gate_completed_s = je
+
+    raw_started = run.get("run_started_at") or run.get("startedAt")
+    if raw_started:
+        started_s = max(created_s, int(parse_utc_timestamp(raw_started, field_name="run_started_at")))
+    elif started_candidates:
+        started_s = max(created_s, min(started_candidates))
+    else:
+        started_s = created_s
+
+    if gate_completed_s is not None:
+        completed_s = max(started_s, gate_completed_s)
+    else:
+        raw_updated = (
+            run.get("required_gate_completed_at")
+            or run.get("completed_at")
+            or run.get("updatedAt")
+            or run.get("updated_at")
+        )
+        if raw_updated:
+            completed_s = max(started_s, int(parse_utc_timestamp(raw_updated, field_name="completed_at")))
+            if gate_completed_iso is None and str(run.get("conclusion") or "").lower() == "success":
+                gate_completed_iso = str(raw_updated)
+        elif completed_candidates:
+            completed_s = max(started_s, max(completed_candidates))
+        else:
+            completed_s = started_s
+
+    explicit_billed = run.get("billed_minutes", run.get("billed_runner_minutes"))
+    if explicit_billed is not None:
+        billed_minutes = max(0, int(explicit_billed))
+    else:
+        billed_minutes = billed_minutes_sum
+
+    return (created_s, started_s, completed_s, billed_minutes, gate_completed_iso)
+
+
+def convert_actions_runs_to_health_and_phase4(
+    raw_runs: Sequence[Mapping[str, Any]],
+    *,
+    window_label: str = "live-actions-window",
+    min_samples: int = DEFAULT_MIN_SAMPLES,
+) -> dict[str, Any]:
+    """Convert raw GitHub Actions runs (with optional embedded `jobs`) into health TOML & Phase 4 payloads."""
+    if not isinstance(raw_runs, Sequence) or isinstance(raw_runs, (str, bytes)) or not raw_runs:
+        raise ValueError("raw_runs must be a non-empty sequence of workflow run mappings")
+
+    toml_lines: list[str] = [f"window_label = {_toml_quote_ascii(window_label)}", ""]
+    normalized_phase4_inputs: list[dict[str, Any]] = []
+    merged_ordinary_prs = 0
+    seen_ids: set[str] = set()
+
+    for idx, run in enumerate(raw_runs):
+        if not isinstance(run, Mapping):
+            raise ValueError(f"raw_runs[{idx}] must be a mapping")
+        raw_id = run.get("databaseId", run.get("id", run.get("run_id", idx + 1)))
+        run_id = str(raw_id).strip()
+        if not run_id or run_id in seen_ids:
+            raise ValueError(f"missing or duplicate run_id {run_id!r} at index {idx}")
+        seen_ids.add(run_id)
+
+        jobs_raw = run.get("jobs")
+        jobs: Sequence[Mapping[str, Any]] = (
+            [j for j in jobs_raw if isinstance(j, Mapping)]
+            if isinstance(jobs_raw, Sequence) and not isinstance(jobs_raw, (str, bytes))
+            else ()
+        )
+
+        raw_conc = str(run.get("conclusion") or run.get("outcome") or run.get("status") or "").strip().lower()
+        if raw_conc == "success":
+            health_status = "success"
+            phase4_outcome = "success"
+        elif raw_conc in ("cancelled", "superseded"):
+            health_status = "cancelled"
+            phase4_outcome = raw_conc
+        elif raw_conc in NON_SUCCESS_OUTCOMES:
+            health_status = "failure"
+            phase4_outcome = raw_conc
+        else:
+            raise ValueError(f"unsupported terminal conclusion {raw_conc!r} on run {run_id}")
+
+        wf_name, pr_class, pool, merged_code_pr, gov_prereq_pr = _classify_workflow_and_pool(run)
+        runner_class = _detect_runner_class(run, jobs)
+        cache_state = _detect_cache_state(run, jobs)
+        created_s, started_s, completed_s, billed_minutes, gate_iso = _compute_billed_minutes_and_timestamps(
+            run,
+            jobs,
+        )
+        failure_signal = _infer_failure_signal(run, jobs, health_status)
+
+        if pr_class == "ordinary-code-pr" and merged_code_pr and health_status == "success":
+            merged_ordinary_prs += 1
+
+        toml_lines.extend(
+            [
+                "[[runs]]",
+                f"run_id = {_toml_quote_ascii(run_id)}",
+                f"workflow = {_toml_quote_ascii(wf_name)}",
+                f"pr_class = {_toml_quote_ascii(pr_class)}",
+                f"runner_class = {_toml_quote_ascii(runner_class)}",
+                f"cache_state = {_toml_quote_ascii(cache_state)}",
+                f"created_at_epoch_s = {created_s}",
+                f"run_started_at_epoch_s = {started_s}",
+                f"completed_at_epoch_s = {completed_s}",
+                f"billed_runner_minutes = {billed_minutes}",
+                f"merged_code_pr = {'true' if (merged_code_pr and health_status == 'success') else 'false'}",
+                f"governance_prereq_pr = {'true' if gov_prereq_pr else 'false'}",
+                f"status = {_toml_quote_ascii(health_status)}",
+                f"failure_signal = {_toml_quote_ascii(failure_signal)}",
+                "",
+            ]
+        )
+
+        include_latency = pool == "ordinary_pr" and pr_class in (
+            "ordinary-code-pr",
+            "docs-only",
+            "cross-workspace-full-pr",
+        )
+        change_class = {
+            "ordinary-code-pr": "ordinary_code_pr",
+            "docs-only": "docs_only",
+            "cross-workspace-full-pr": "cross_workspace_full_pr",
+        }.get(pr_class, "ordinary_code_pr")
+
+        p4_row: dict[str, Any] = {
+            "attempt": int(run.get("run_attempt", run.get("attempt", 1))),
+            "billed_minutes": float(billed_minutes),
+            "cache_state": "warm_hit" if cache_state == "warm" else "cold_miss",
+            "change_class": change_class,
+            "completed_at": completed_s,
+            "conclusion": phase4_outcome,
+            "created_at": created_s,
+            "include_in_pr_latency": include_latency,
+            "pool": pool,
+            "run_started_at": started_s,
+            "runner_class": (
+                "standard_ubuntu_24_04" if runner_class == "ubuntu-24.04" else "priority_larger"
+            ),
+        }
+        if health_status == "success":
+            p4_row["required_gate_completed_at"] = (
+                parse_utc_timestamp(gate_iso) if gate_iso is not None else completed_s
+            )
+        normalized_phase4_inputs.append(p4_row)
+
+    effective_merged = max(1, merged_ordinary_prs) if merged_ordinary_prs > 0 else 0
+    telemetry_report = normalize_github_actions_runs(
+        normalized_phase4_inputs,
+        merged_ordinary_code_prs=effective_merged,
+        window_label=window_label,
+        min_samples=min_samples,
+    )
+    readiness = evaluate_phase_exit_gates(telemetry_report)
+    return {
+        "health_toml": "\n".join(toml_lines),
+        "merged_ordinary_code_prs": merged_ordinary_prs,
+        "phase_exit_evaluation": readiness,
+        "run_count": len(raw_runs),
+        "telemetry_report": telemetry_report,
+    }
+
+
+def _resolve_oasis7_ci_binary(repo_root: Path, temp_dir: Path) -> Path:
+    bundle_dir = repo_root / "third_party" / "oasis7-ci"
+    if (bundle_dir / "RELEASE_MANIFEST.json").is_file() and (
+        bundle_dir / ".cargo" / "config.toml"
+    ).is_file():
+        return resolve_or_bootstrap_binary(
+            bundle_dir=bundle_dir,
+            cache_root=temp_dir / "cache",
+            prebuilt_bin_dir=Path("/opt/oasis7-ci"),
+        ).binary_path
+    staged_bundle = temp_dir / "staged-bundle"
+    clean_src = temp_dir / "clean-source"
+    clean_src.mkdir(parents=True, exist_ok=True)
+    src_root = repo_root / "tools" / "oasis7-ci"
+    for item in ("Cargo.toml", "Cargo.lock", "src"):
+        src_item = src_root / item
+        dst_item = clean_src / item
+        if src_item.is_dir():
+            subprocess.run(["cp", "-R", str(src_item), str(dst_item)], check=True)
+        elif src_item.is_file():
+            dst_item.write_bytes(src_item.read_bytes())
+    doc = json.loads((bundle_dir / "RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
+    package_frozen_rust_bundle(
+        source_dir=clean_src,
+        output_bundle_dir=staged_bundle,
+        ci_version=str(doc.get("ci_version") or "0.1.1"),
+    )
+    return resolve_or_bootstrap_binary(
+        bundle_dir=staged_bundle,
+        cache_root=temp_dir / "cache",
+        prebuilt_bin_dir=Path("/nonexistent-oasis7-ci"),
+    ).binary_path
+
+
+def run_live_health_bridge(
+    repo_root: Path | str,
+    raw_runs: Sequence[Mapping[str, Any]],
+    *,
+    window_label: str = "live-actions-window",
+    min_samples: int = DEFAULT_MIN_SAMPLES,
+    binary_path: Path | None = None,
+) -> dict[str, Any]:
+    """Convert raw Actions runs and execute `oasis7-ci health --input <toml> --json`."""
+    root = Path(repo_root)
+    if root.is_symlink():
+        raise ValueError(f"repo_root must not be a symlink: {root}")
+    root = root.resolve()
+
+    converted = convert_actions_runs_to_health_and_phase4(
+        raw_runs,
+        window_label=window_label,
+        min_samples=min_samples,
+    )
+    with tempfile.TemporaryDirectory(prefix="oasis7-ci-live-health-") as tmp_str:
+        tmp_dir = Path(tmp_str)
+        bin_exe = binary_path if binary_path is not None else _resolve_oasis7_ci_binary(root, tmp_dir)
+        toml_path = tmp_dir / "runs_telemetry.toml"
+        toml_path.write_text(converted["health_toml"], encoding="utf-8")
+        proc = subprocess.run(
+            [str(bin_exe), "health", "--input", str(toml_path), "--json"],
+            cwd=str(root),
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"oasis7-ci health failed (rc={proc.returncode}): {proc.stderr or proc.stdout}"
+            )
+        rust_health = json.loads(proc.stdout)
+
+    return {
+        "schema_version": 1,
+        "window_label": window_label,
+        "run_count": converted["run_count"],
+        "merged_ordinary_code_prs": converted["merged_ordinary_code_prs"],
+        "oasis7_ci_health": rust_health,
+        "telemetry_report": converted["telemetry_report"],
+        "phase_exit_evaluation": converted["phase_exit_evaluation"],
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--runs-json",
+        type=Path,
+        required=True,
+        help="Path to JSON array (or {'runs': [...]}) of GitHub Actions workflow runs.",
+    )
+    parser.add_argument("--window-label", type=str, default="live-actions-window")
+    parser.add_argument("--min-samples", type=int, default=DEFAULT_MIN_SAMPLES)
+    parser.add_argument("--binary-path", type=Path, default=None)
+    parser.add_argument("--output", type=Path, default=None)
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    raw_doc = json.loads(args.runs_json.read_text(encoding="utf-8"))
+    runs_seq = raw_doc.get("runs") if isinstance(raw_doc, Mapping) else raw_doc
+    if not isinstance(runs_seq, Sequence) or isinstance(runs_seq, (str, bytes)):
+        raise SystemExit("--runs-json must contain a JSON list or {'runs': [...]}")
+
+    report = run_live_health_bridge(
+        args.repo_root,
+        runs_seq,
+        window_label=args.window_label,
+        min_samples=args.min_samples,
+        binary_path=args.binary_path,
+    )
+    encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(encoded, encoding="utf-8")
+    else:
+        sys.stdout.write(encoded)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
