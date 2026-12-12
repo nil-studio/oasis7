@@ -201,6 +201,7 @@ where
             Action::GrantMetaProgress { .. } => {
                 self.publish_meta_progress(front, settled, maximum)?
             }
+            Action::DeclareWar { .. } => self.publish_war_declaration(front, settled, maximum)?,
             Action::JoinAlliance { .. }
             | Action::LeaveAlliance { .. }
             | Action::DissolveAlliance { .. }

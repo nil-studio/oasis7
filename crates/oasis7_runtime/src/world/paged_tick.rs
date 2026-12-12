@@ -68,6 +68,10 @@ mod gameplay_proposal;
 mod gameplay_proposal_snapshot;
 #[path = "paged_tick_gameplay_votes.rs"]
 mod gameplay_votes;
+#[path = "paged_tick_gameplay_war.rs"]
+mod gameplay_war;
+#[path = "paged_tick_gameplay_war_publication.rs"]
+mod gameplay_war_publication;
 #[path = "paged_tick_governance.rs"]
 mod governance;
 #[path = "paged_tick_governance_rows.rs"]
@@ -82,12 +86,6 @@ mod materials;
 pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_instance_prepare.rs"]
 mod module_instance_prepare;
-#[path = "paged_tick_gameplay_war.rs"]
-mod gameplay_war;
-#[path = "paged_tick_war_declaration.rs"]
-mod war_declaration;
-#[path = "paged_tick_gameplay_war_publication.rs"]
-mod gameplay_war_publication;
 #[path = "paged_tick_module_instance_publication.rs"]
 mod module_instance_publication;
 #[path = "paged_tick_module_read_view.rs"]
@@ -98,6 +96,10 @@ mod module_registry;
 pub(in crate::world) mod module_selection;
 #[path = "paged_tick_consensus.rs"]
 mod tick_consensus;
+#[path = "paged_tick_war_declaration.rs"]
+mod war_declaration;
+#[path = "paged_tick_war_declarations.rs"]
+mod war_declarations;
 // dark: #8600
 #[path = "paged_tick_data_permissions.rs"]
 pub(in crate::world) mod data_permissions;
@@ -152,6 +154,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     factories: factories::FactoryRows<'frame>,
     pending_builds: build_factory::PendingBuildRows<'frame>,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
+    war_declarations: war_declarations::WarDeclarations,
     wars: gameplay_war_publication::WarRows,
     alliances: alliance_rows::AllianceRows<'frame>,
     alliance_history: gameplay_alliance::MembershipHistory<'frame>,
@@ -251,6 +254,7 @@ where
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
             pending_builds: build_factory::PendingBuildRows::new(&state.world.state),
+            war_declarations: Default::default(),
             wars: gameplay_war_publication::WarRows::default(),
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
             alliance_history: gameplay_alliance::MembershipHistory::new(&state.world.state),

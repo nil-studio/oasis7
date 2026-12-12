@@ -181,12 +181,14 @@ fn pay_material_replay<C: FnMut() -> bool>(
 }
 
 pub(super) struct TickRootRows<'a, 'base> {
+    pub(super) war_declarations: &'a super::war_declarations::WarDeclarations,
     pub(super) wars: &'a super::gameplay_war_publication::WarRows,
     pub(super) contracts: &'a ContractRows<'base>,
     pub(super) data_permissions: &'a super::data_permissions::PermissionRows<'base>,
     pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
+    pub(super) gameplay_votes: &'a super::gameplay_votes::GameplayVoteRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) transit: &'a TransitRows<'base>,
@@ -213,12 +215,14 @@ where
     C: FnMut() -> bool,
 {
     let TickRootRows {
+        war_declarations,
         wars,
         contracts,
         data_permissions,
         collect_data_nonces,
         claims,
         claim_tokens,
+        gameplay_votes,
         agents,
         materials,
         transit,
@@ -282,6 +286,7 @@ where
                 let treasury = treasury_overlay
                     .as_ref()
                     .map_or(fields.treasury, |(values, _)| values);
+                let declared = war_declarations.project(&world.state, ctx)?;
                 let wars = wars.project(&world.state, fields.events, ctx)?;
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let permissions =
@@ -289,6 +294,8 @@ where
                 let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
+                let gameplay_votes =
+                    gameplay_votes.project(&world.state, maximum_projection, ctx)?;
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
                 let factories = factories.projection(ctx)?;
@@ -427,8 +434,20 @@ where
                 if let Some(nonces) = &nonces {
                     projection = projection.with_tick_collect_data_nonces(nonces);
                 }
-                if let Some(wars) = &wars {
-                    projection = projection.with_tick_wars(wars.fields());
+                if wars.is_some() || declared.is_some() {
+                    let declared = declared
+                        .as_ref()
+                        .map(|v| v.rows.as_slice())
+                        .unwrap_or_default();
+                    let fields = wars.as_ref().map_or(
+                        oasis7_world_state::state::TickWarFields {
+                            declared,
+                            settled: &[],
+                            reputation: &[],
+                        },
+                        |wars| wars.fields(declared),
+                    );
+                    projection = projection.with_tick_wars(fields);
                 }
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
@@ -438,6 +457,9 @@ where
                 }
                 if let Some(claim_tokens) = &claim_tokens {
                     projection = projection.with_tick_claim_tokens(claim_tokens.fields());
+                }
+                if let Some(votes) = &gameplay_votes {
+                    projection = projection.with_tick_vote_rows(&votes.rows);
                 }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
@@ -485,12 +507,14 @@ where
             self.base,
             stage,
             TickRootRows {
+                war_declarations: &self.war_declarations,
                 wars: &self.wars,
                 contracts: &self.contracts,
                 data_permissions: &self.data_permissions,
                 collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
+                gameplay_votes: &self.gameplay_votes,
                 agents: &self.agents,
                 materials: &self.materials,
                 transit: &self.transit,

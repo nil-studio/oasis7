@@ -4,6 +4,7 @@ use super::{
     agents::{AgentRows, pay_lookup},
     economic_contracts::ContractRows,
     gameplay_war_publication::WarRows,
+    war_declarations::WarDeclarations,
 };
 use crate::world::{
     paged_actions::PagedActionError,
@@ -68,25 +69,31 @@ impl Stocks<'_> {
 }
 
 fn next_due<'a, C: FnMut() -> bool>(
-    wars: &'a BTreeMap<String, WarState>,
+    base: &'a crate::WorldState,
+    declarations: &'a WarDeclarations,
     settled: &WarRows,
     now: u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<&'a WarState>> {
-    let mut first: Option<&WarState> = None;
-    for (key, war) in wars {
+    let mut first: Option<(&str, &WarState)> = None;
+    declarations.visit(base, ctx, |key, war, ctx| {
         ctx.charge_work(2, 0)?;
         if war_settlement::due(war, now) && !settled.is_settled(key, ctx)? {
-            if let Some(previous) = first {
-                ctx.charge_work(1, war.war_id.len().min(previous.war_id.len()) as u64)?;
-                if war.war_id >= previous.war_id {
-                    continue;
+            if let Some((previous_key, previous)) = first {
+                ctx.charge_work(
+                    2,
+                    (war.war_id.len().min(previous.war_id.len()) as u64)
+                        .saturating_add(key.len().min(previous_key.len()) as u64),
+                )?;
+                if (war.war_id.as_str(), key) >= (previous.war_id.as_str(), previous_key) {
+                    return Ok(false);
                 }
             }
-            first = Some(war);
+            first = Some((key, war));
         }
-    }
-    Ok(first)
+        Ok(false)
+    })?;
+    Ok(first.map(|(_, war)| war))
 }
 
 fn reputation<C: FnMut() -> bool>(
@@ -172,7 +179,14 @@ where
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             let state = &self.base.state;
-            let Some(war) = next_due(&state.wars, &self.wars, self.clock.time(), ctx)? else {
+            let Some(war) = next_due(
+                state,
+                &self.war_declarations,
+                &self.wars,
+                self.clock.time(),
+                ctx,
+            )?
+            else {
                 return Ok(None);
             };
             let mut alliance = |id: &str| -> Result<&[String]> {

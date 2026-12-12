@@ -93,7 +93,16 @@ fn with_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
 
 #[test]
 fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
-    let world = world(&[(" yes ", 3), ("yes", 7), ("no", 4)]);
+    let mut world = world(&[(" yes ", 3), ("yes", 7), ("no", 4), ("absent", 2)]);
+    world.chain_resource_manifest.world_id = "native-vote-world".into();
+    world.chain_resource_manifest.chain_id = "native-vote-chain".into();
+    world.chain_resource_manifest.genesis_ref = Some("c".repeat(64));
+    world
+        .state
+        .governance_votes
+        .get_mut(PROPOSAL)
+        .unwrap()
+        .proposal_key = "legacy-inner-proposal".into();
     let original_votes = world.state.governance_votes.clone();
     let mut hot = world.clone();
     with_frame(
@@ -101,12 +110,19 @@ fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
         || false,
         |frame, memory| {
             hot.state.time = frame.clock.time();
-            for _ in 0..3 {
+            for ordinal in 0..4 {
                 let front = frame
                     .next_governance_front(MAXIMUM, MAXIMUM)
                     .unwrap()
                     .unwrap();
                 let expected = hot.action_to_event(&front.original).unwrap();
+                assert_eq!(
+                    matches!(
+                        &expected,
+                        WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                    ),
+                    ordinal == 3,
+                );
                 let before = memory.used();
                 let discarded = frame
                     .contribute_gameplay_vote(&front, None, MAXIMUM, |body, _| {
@@ -156,6 +172,10 @@ fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
                         Ok(())
                     })
                     .unwrap();
+                assert_eq!(
+                    &*frame.prefix_state_root(8 << 20).unwrap(),
+                    &hot.current_state_root_hash().unwrap()
+                );
             }
             let row = &frame.gameplay_votes.rows[PROPOSAL];
             assert_eq!(row.tallies["no"].value, Some(4));
@@ -311,4 +331,50 @@ fn gameplay_vote_uses_one_latest_new_proposal_for_admission_and_replay() {
             assert!(frame.gameplay_votes.base.governance_votes.is_empty());
         },
     );
+}
+
+#[test]
+fn vote_root_precharges_both_nested_edit_vectors_before_borrowing() {
+    use super::super::claims::root::Edit;
+    use oasis7_world_state::state::TickVoteRow;
+
+    let exact = size_of::<TickVoteRow<'_>>()
+        + size_of::<Edit<'_, GovernanceVoteBallotState>>()
+        + size_of::<Edit<'_, u64>>();
+    for maximum in [exact, exact - 1] {
+        with_frame(
+            world(&[("yes", 3)]),
+            || false,
+            |frame, memory| {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let event = frame
+                    .contribute_gameplay_vote(&front, None, MAXIMUM, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert!(matches!(
+                    event.value(),
+                    DomainEvent::GovernanceVoteCast { .. }
+                ));
+                let before = memory.used();
+                let projected = frame.contribute(|ctx| {
+                    frame
+                        .gameplay_votes
+                        .project(&frame.base.state, maximum, ctx)
+                });
+                if maximum == exact {
+                    let edits = projected.unwrap().unwrap();
+                    assert_eq!(edits.rows.len(), 1);
+                    assert_eq!(edits.rows[0].ballots.len(), 1);
+                    assert_eq!(edits.rows[0].tallies.len(), 1);
+                    assert_eq!(memory.used() - before, exact);
+                } else {
+                    assert!(projected.is_err());
+                }
+                assert_eq!(memory.used(), before);
+            },
+        );
+    }
 }

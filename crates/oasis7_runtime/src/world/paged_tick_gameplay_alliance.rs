@@ -54,7 +54,8 @@ struct Paid<'a, 'loan, 'ctx, C> {
     actors: &'a AgentRows<'a>,
     alliances: &'a AllianceRows<'a>,
     settled: &'a super::gameplay_war_publication::WarRows,
-    wars: &'a std::collections::BTreeMap<String, oasis7_world_state::gameplay_state::WarState>,
+    state: &'a crate::WorldState,
+    declarations: &'a super::war_declarations::WarDeclarations,
     ctx: &'loan mut ControlPageContext<'ctx, C>,
 }
 
@@ -100,7 +101,8 @@ where
                 &mut Paid {
                     actors: &self.agents,
                     alliances: &self.alliances,
-                    wars: &self.base.state.wars,
+                    state: &self.base.state,
+                    declarations: &self.war_declarations,
                     settled: &self.wars,
                     ctx,
                 },

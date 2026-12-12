@@ -1148,3 +1148,42 @@ fn pos_proposal_selection_reuses_validated_input_height_and_original() {
         0
     );
 }
+
+#[test]
+fn pos_proposal_filter_keeps_order_and_refunds_rejected_batch() {
+    let config = NodeConfig::new("node-filter", "world-filter", NodeRole::Observer).unwrap();
+    let mut engine = PosNodeEngine::new(&config).unwrap();
+    let first = NodeConsensusAction::from_payload(1, "player", accepted_action_payload()).unwrap();
+    let last = NodeConsensusAction::from_payload(3, "player", accepted_action_payload()).unwrap();
+    let pointers = [first.payload_cbor.as_ptr(), last.payload_cbor.as_ptr()];
+    engine.pending_consensus_actions.insert(3, last);
+    engine.pending_consensus_actions.insert(1, first);
+    engine
+        .pending_consensus_action_queue_bytes
+        .store(32, Ordering::Release);
+    let selected = engine.drain_proposable_consensus_actions(1).unwrap();
+    assert_eq!(selected.len(), 2);
+    assert_eq!(selected[0].action_id, 1);
+    assert_eq!(selected[1].action_id, 3);
+    assert_eq!(selected[0].payload_cbor.as_ptr(), pointers[0]);
+    assert_eq!(selected[1].payload_cbor.as_ptr(), pointers[1]);
+
+    for action in selected {
+        engine
+            .pending_consensus_actions
+            .insert(action.action_id, action);
+    }
+    let malformed = NodeConsensusAction::from_payload(2, "player", vec![0xff]).unwrap();
+    engine.pending_consensus_actions.insert(2, malformed);
+    engine
+        .pending_consensus_action_queue_bytes
+        .store(33, Ordering::Release);
+    assert!(engine.drain_proposable_consensus_actions(1).is_err());
+    assert!(engine.pending_consensus_actions.is_empty());
+    assert_eq!(
+        engine
+            .pending_consensus_action_queue_bytes
+            .load(Ordering::Acquire),
+        0
+    );
+}

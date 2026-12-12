@@ -10,7 +10,7 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, serializer,
+            None, None, serializer,
         )
     }
 }
@@ -71,6 +71,14 @@ impl Serialize for WorldStateProjection<'_> {
             return Err(serde::ser::Error::custom(
                 "invalid Tick claim token field projection",
             ));
+        }
+        if self.tick_votes.is_some()
+            && matches!(
+                self.governance_meta_overlay,
+                Some(crate::world::governance_meta_publication::PreparedGovernanceMetaEvent::Proposal(_))
+            )
+        {
+            return Err(serde::ser::Error::custom("conflicting Tick vote projections"));
         }
         if let Some(contracts) = &self.tick_contract_fields
             && (self.economic_contract_overlay.is_some()
@@ -250,6 +258,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_claim_fields.as_ref(),
             self.tick_claim_tokens.as_ref(),
             self.tick_organization_membership,
+            self.tick_votes,
             serializer,
         )
     }
