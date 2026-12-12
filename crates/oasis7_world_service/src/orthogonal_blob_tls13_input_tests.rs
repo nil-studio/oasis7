@@ -1132,3 +1132,57 @@ fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
         }
     });
 }
+
+#[test]
+fn prepaid_application_response_round_trips_multiple_records_and_authenticated_eof() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    with_slot(|_, slot| {
+        for deny_output in [true, false] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            while client.wants_write() {
+                assert!(client.write_tls(&mut socket).unwrap() > 0);
+            }
+            let traffic = pending.finish().unwrap();
+            let response = std::array::from_fn::<_, 2057, _>(|i| (i % 251) as u8);
+            if deny_output {
+                let mut held = Vec::new();
+                while let Ok(reservation) = slot.buffer(1024) {
+                    held.push(reservation);
+                }
+                assert!(
+                    matches!(traffic.write_application(&response), Err(error) if error.kind() == io::ErrorKind::OutOfMemory)
+                );
+                drop(held);
+            } else {
+                traffic
+                    .write_application(&response)
+                    .unwrap()
+                    .close()
+                    .unwrap();
+                loop {
+                    assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                    if client.process_new_packets().unwrap().peer_has_closed() {
+                        break;
+                    }
+                }
+                let mut received = Vec::new();
+                client.reader().read_to_end(&mut received).unwrap();
+                assert_eq!(received, response);
+                assert_eq!(client.read_tls(&mut socket).unwrap(), 0);
+            }
+            assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        }
+    });
+}
