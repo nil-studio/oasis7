@@ -54,6 +54,7 @@ members = [
     "crates/oasis7_wasm_abi",
     "crates/oasis7_wasm_executor",
     "crates/oasis7_wasm_sdk",
+    "crates/oasis7_wasm_rule_sdk",
     "crates/oasis7_wasm_router",
     "crates/oasis7_wasm_store",
     "tools/action_seed_codegen",

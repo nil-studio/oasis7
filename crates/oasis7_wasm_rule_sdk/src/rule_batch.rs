@@ -1,5 +1,5 @@
 //! Guest-only rule batch helpers. Host validation remains authoritative.
-use super::wire::{ModuleCallInput, ModuleEmit, ModuleOutput};
+use oasis7_wasm_sdk::wire::{ModuleCallInput, ModuleEmit, ModuleOutput};
 use alloc::{string::String, vec, vec::Vec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +183,7 @@ pub fn rule_batch_output(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::ModuleContext;
+    use oasis7_wasm_sdk::wire::ModuleContext;
 
     fn input() -> ModuleCallInput {
         ModuleCallInput {
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(batch.first, host_batch.first);
         assert_eq!(batch.rows, host_batch.rows);
         let result = rule_batch_output(&batch, vec![vec![5], vec![6], vec![u64::MAX]], 1).unwrap();
-        let raw = crate::wire::encode_output(result);
+        let raw = oasis7_wasm_sdk::wire::encode_output(result);
         let host_request = ModuleCallRequest {
             module_id: "m".into(),
             wasm_hash: "fixture".into(),
