@@ -232,9 +232,15 @@ pub use current::*;
 #[path = "incremental_cognition_history_response_append.rs"]
 mod response_append;
 pub use response_append::*;
+#[path = "incremental_cognition_history_journal_append.rs"]
+mod journal_append;
+pub use journal_append::*;
 #[path = "incremental_cognition_history_index.rs"]
 mod index;
 pub use index::*;
+#[path = "incremental_cognition_journal_digest_map.rs"]
+mod journal_digest_map;
+pub use journal_digest_map::*;
 #[path = "incremental_cognition_history_indexed_original.rs"]
 mod indexed_original;
 pub use indexed_original::*;

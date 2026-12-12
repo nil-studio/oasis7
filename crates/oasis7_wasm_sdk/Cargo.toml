@@ -20,3 +20,10 @@ serde_json = { version = "1", optional = true }
 [lints.clippy]
 correctness = "deny"
 suspicious = "warn"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["wasm-sdk"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

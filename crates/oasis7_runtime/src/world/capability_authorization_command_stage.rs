@@ -41,6 +41,7 @@ mod indexed_sandbox;
 // dark: #8600
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
+// dark: #8600 — ordinary Tick raw module worker integration.
 #[allow(dead_code)]
 #[path = "capability_authorization_module_raw.rs"]
 pub(in crate::world) mod module_raw;
@@ -74,6 +75,7 @@ pub(in crate::world) mod module_rule_input;
 #[allow(dead_code)]
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
+pub(in crate::world) use module_event::MaterialTransferEventKind;
 
 // dark: #8600
 #[allow(dead_code)]
@@ -133,6 +135,10 @@ pub(in crate::world) mod rule_fee;
 #[path = "capability_authorization_tick_event_prefix.rs"]
 mod tick_event_prefix;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_state_root.rs"]
+mod state_root;
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
     pub(super) capability_nonce_records:

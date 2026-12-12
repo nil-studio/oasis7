@@ -41,3 +41,10 @@ regex = { version = "1", optional = true }
 [dev-dependencies]
 # Match wasmtime 48.0.11's wasm-tools 0.254 generation so wat does not pull a second wasm-encoder/wasmparser tree.
 wat = ">=1.254.2, <1.255.0"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["wasm-host-executor"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

@@ -77,44 +77,57 @@ impl AgentContinuation {
     /// projection crossing into the simulator must carry the Runtime-issued
     /// digest and match the canonical status fields exactly.
     pub fn validate_authoritative(&self) -> Result<(), WakeConditionError> {
-        let bounded = |value: &str| is_canonical_identifier(value, MAX_ID_BYTES);
-        let terminal = matches!(
+        self.validate_authoritative_shape()?;
+        WakeConditionValidator::validate(self.wake_conditions.as_slice())?;
+        self.validate_authoritative_disposition()?;
+        if self.continuation_status_digest.as_deref() != Some(self.status_digest().as_str()) {
+            return Err(WakeConditionError::new("recovery_pending"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn authoritative_identifiers(&self) -> impl Iterator<Item = &str> {
+        [
+            Some(self.continuation_id.as_str()),
+            Some(self.wake_id.as_str()),
+            Some(self.world_id.as_str()),
+            Some(self.branch_id.as_str()),
+            Some(self.finality_status.as_str()),
+            Some(self.runtime_manifest_hash.as_str()),
+            Some(self.agent_id.as_str()),
+            Some(self.agent_session_id.as_str()),
+            Some(self.agent_turn_id.as_str()),
+            Some(self.decision_request_id.as_str()),
+            Some(self.origin_turn_id.as_str()),
+            Some(self.origin_request_digest.as_str()),
+            Some(self.continuation_proposal_id.as_str()),
+            Some(self.proposal_digest.as_str()),
+            Some(self.precondition_digest.as_str()),
+            self.finality_block_hash.as_deref(),
+            self.action_or_envelope_digest.as_deref(),
+            self.terminal_disposition.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    fn is_terminal(&self) -> bool {
+        matches!(
             self.status,
             ContinuationStatusV1::Completed
                 | ContinuationStatusV1::Cancelled
                 | ContinuationStatusV1::Invalidated
                 | ContinuationStatusV1::Expired
                 | ContinuationStatusV1::Rejected
-        );
+        )
+    }
+
+    pub(crate) fn validate_authoritative_shape(&self) -> Result<(), WakeConditionError> {
         if self.schema_version != CONTINUATION_SCHEMA
-            || !bounded(&self.continuation_id)
-            || !bounded(&self.wake_id)
-            || !bounded(&self.world_id)
-            || !bounded(&self.branch_id)
-            || !bounded(&self.finality_status)
-            || !bounded(&self.runtime_manifest_hash)
-            || !bounded(&self.agent_id)
-            || !bounded(&self.agent_session_id)
-            || !bounded(&self.agent_turn_id)
-            || !bounded(&self.decision_request_id)
-            || !bounded(&self.origin_turn_id)
-            || !bounded(&self.origin_request_digest)
-            || !bounded(&self.continuation_proposal_id)
-            || !bounded(&self.proposal_digest)
-            || !bounded(&self.precondition_digest)
-            || self
-                .finality_block_hash
-                .as_deref()
-                .is_some_and(|value| !bounded(value))
-            || self
-                .action_or_envelope_digest
-                .as_deref()
-                .is_some_and(|value| !bounded(value))
-            || self
-                .terminal_disposition
-                .as_deref()
-                .is_some_and(|value| !bounded(value))
-            || (self.remaining_budget.value == 0 && !terminal)
+            || !self
+                .authoritative_identifiers()
+                .all(|text| is_canonical_identifier(text, MAX_ID_BYTES))
+            || (self.remaining_budget.value == 0 && !self.is_terminal())
             || !matches!(self.remaining_budget.unit.as_str(), "steps" | "ticks")
             || !crate::cognition::finality_binding_is_legal(
                 &self.finality_status,
@@ -123,11 +136,11 @@ impl AgentContinuation {
         {
             return Err(WakeConditionError::new("recovery_pending"));
         }
-        WakeConditionValidator::validate(self.wake_conditions.as_slice())?;
-        if (terminal && self.terminal_disposition.is_none())
-            || (!terminal && self.terminal_disposition.is_some())
-            || self.continuation_status_digest.as_deref() != Some(self.status_digest().as_str())
-        {
+        Ok(())
+    }
+
+    pub(crate) fn validate_authoritative_disposition(&self) -> Result<(), WakeConditionError> {
+        if self.is_terminal() != self.terminal_disposition.is_some() {
             return Err(WakeConditionError::new("recovery_pending"));
         }
         Ok(())

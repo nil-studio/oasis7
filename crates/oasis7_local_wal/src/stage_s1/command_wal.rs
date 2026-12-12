@@ -1,5 +1,6 @@
 //! Bounded append-only frames. Complete corrupt frames always fail closed.
 use super::crc32c::crc32c;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -17,22 +18,89 @@ pub struct WalFrame {
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
+fn frame_header(tick: u64, epoch: u64, payload: &[u8]) -> io::Result<[u8; HEADER_BYTES]> {
+    if payload.len() > MAX_PAYLOAD {
+        return Err(invalid("WAL payload bound"));
+    }
+    let mut header = [0; HEADER_BYTES];
+    header[..4].copy_from_slice(b"O7W1");
+    header[4..8].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+    header[16..24].copy_from_slice(&epoch.to_le_bytes());
+    header[24..32].copy_from_slice(&tick.to_le_bytes());
+    let crc = crc32c(&[payload]);
+    header[8..12].copy_from_slice(&crc.to_le_bytes());
+    let header_crc = crc32c(&[&header[..12], &header[16..32]]);
+    header[12..16].copy_from_slice(&header_crc.to_le_bytes());
+    Ok(header)
+}
 impl WalFrame {
     pub(crate) fn encode(&self) -> io::Result<Vec<u8>> {
-        if self.payload.len() > MAX_PAYLOAD {
-            return Err(invalid("WAL payload bound"));
-        }
-        let mut out = vec![0; HEADER_BYTES];
-        out[..4].copy_from_slice(b"O7W1");
-        out[4..8].copy_from_slice(&(self.payload.len() as u32).to_le_bytes());
-        out[16..24].copy_from_slice(&self.epoch.to_le_bytes());
-        out[24..32].copy_from_slice(&self.tick.to_le_bytes());
-        let crc = crc32c(&[&self.payload]);
-        out[8..12].copy_from_slice(&crc.to_le_bytes());
-        let header_crc = crc32c(&[&out[..12], &out[16..32]]);
-        out[12..16].copy_from_slice(&header_crc.to_le_bytes());
+        let header = frame_header(self.tick, self.epoch, &self.payload)?;
+        let mut out = header.to_vec();
         out.extend_from_slice(&self.payload);
         Ok(out)
+    }
+}
+
+/// Immutable original bytes and their exact allocation, kept together until
+/// the anchored append finishes. This carrier conveys no writer authority.
+// dark: #8601
+pub struct PreparedWalFrame {
+    bytes: Vec<u8>,
+    tick: u64,
+    epoch: u64,
+    digest: [u8; 32],
+    _fee: MemoryReservation,
+}
+
+impl PreparedWalFrame {
+    /// Prepay both CRC scans, the payload copy, the physical frame digest and
+    /// the later body write before producing or retaining any encoded bytes.
+    /// The callback may reject work or cancel, including at the final check.
+    pub fn prepare_with_work(
+        tick: u64,
+        epoch: u64,
+        payload: &[u8],
+        memory: &MemoryBudget,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        if payload.len() > MAX_PAYLOAD {
+            return Err(invalid("WAL payload bound"));
+        }
+        let length = HEADER_BYTES + payload.len();
+        let scan_bytes = 2 * payload.len() + (HEADER_BYTES - 4) + 2 * length;
+        work(5, scan_bytes as u64)?;
+        let fee = memory
+            .reserve(length, MemoryClass::Ordinary)
+            .map_err(io::Error::other)?;
+        let header = frame_header(tick, epoch, payload)?;
+        let mut bytes = Vec::with_capacity(length);
+        if bytes.capacity() != length {
+            return Err(invalid("WAL frame allocation capacity"));
+        }
+        bytes.extend_from_slice(&header);
+        bytes.extend_from_slice(payload);
+        let digest = *blake3::hash(&bytes).as_bytes();
+        work(0, 0)?;
+        Ok(Self {
+            bytes,
+            tick,
+            epoch,
+            digest,
+            _fee: fee,
+        })
+    }
+
+    pub(super) fn tick_epoch(&self) -> (u64, u64) {
+        (self.tick, self.epoch)
+    }
+
+    pub(super) fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+
+    pub(super) fn encoded(&self) -> &[u8] {
+        &self.bytes
     }
 }
 pub struct CommandWal {
@@ -195,6 +263,12 @@ pub(super) struct SegmentScan {
     pub end: u64,
     pub repair: bool,
 }
+#[derive(Clone, Copy)]
+enum ScanBuffer<'a> {
+    Legacy,
+    Ordinary(&'a MemoryBudget),
+    AnchoredRecovery(&'a MemoryBudget),
+}
 /// Plan only: no truncation/sync before the caller validates all guards/roots.
 pub(super) fn scan_segment(
     file: &mut File,
@@ -202,25 +276,83 @@ pub(super) fn scan_segment(
     work: &mut ScanWork<'_>,
     apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
 ) -> io::Result<SegmentScan> {
-    scan_segment_using(file, options, work, None, apply)
+    scan_segment_using(file, options, work, ScanBuffer::Legacy, apply)
 }
 /// The borrowed callback cannot detach the frame from its physical buffer fee.
 pub(super) fn scan_segment_paid(
     file: &mut File,
     options: ScanOptions,
     work: &mut ScanWork<'_>,
-    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    memory: &MemoryBudget,
     mut apply: impl FnMut(&WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
 ) -> io::Result<SegmentScan> {
-    scan_segment_using(file, options, work, Some(memory), |frame, header, end| {
-        apply(&frame, header, end)
-    })
+    scan_segment_using(
+        file,
+        options,
+        work,
+        ScanBuffer::Ordinary(memory),
+        |frame, header, end| apply(&frame, header, end),
+    )
+}
+/// Host recovery can use the dedicated recovery reserve and recognizes zero
+/// preallocation only where the acknowledged guard already permits repair.
+pub(super) fn scan_segment_for_anchored_recovery(
+    file: &mut File,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    memory: &MemoryBudget,
+    mut apply: impl FnMut(&WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    scan_segment_using(
+        file,
+        options,
+        work,
+        ScanBuffer::AnchoredRecovery(memory),
+        |frame, header, end| apply(&frame, header, end),
+    )
 }
 fn scan_segment_using(
     file: &mut File,
     options: ScanOptions,
     work: &mut ScanWork<'_>,
-    memory: Option<&oasis7_proto::memory_budget::MemoryBudget>,
+    buffer: ScanBuffer<'_>,
+    apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    let length = file.metadata()?.len();
+    if options.data_start > length {
+        return Err(invalid("CorruptCommittedTailFrame"));
+    }
+    file.seek(SeekFrom::Start(options.data_start))?;
+    scan_segment_reader(file, length, options, work, buffer, apply)
+}
+
+pub(super) fn scan_sealed_stream_paid(
+    reader: &mut dyn Read,
+    length: u64,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    memory: &MemoryBudget,
+    mut apply: impl FnMut(&WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    if options.newest || options.data_start > length {
+        return Err(invalid("invalid sealed WAL scan boundary"));
+    }
+    scan_segment_reader(
+        reader,
+        length,
+        options,
+        work,
+        ScanBuffer::Ordinary(memory),
+        |frame, header, end| apply(&frame, header, end),
+    )
+}
+
+fn scan_segment_reader(
+    reader: &mut dyn Read,
+    length: u64,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    buffer: ScanBuffer<'_>,
     mut apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
 ) -> io::Result<SegmentScan> {
     let ScanOptions {
@@ -230,14 +362,10 @@ fn scan_segment_using(
         data_start,
         mut epochs,
     } = options;
-    let length = file.metadata()?.len();
-    if data_start > length {
-        return Err(invalid("CorruptCommittedTailFrame"));
-    }
-    file.seek(SeekFrom::Start(data_start))?;
     let mut offset = data_start;
     let mut last_tick = previous_tick;
     let mut repair = false;
+    let accepts_zero_tail = matches!(buffer, ScanBuffer::AnchoredRecovery(_));
     while offset < length {
         let remaining = length - offset;
         let header_bytes = remaining.min(HEADER_BYTES as u64);
@@ -253,7 +381,12 @@ fn scan_segment_using(
             // The CRC cannot authenticate an incomplete header. A complete
             // epoch field can still conservatively disqualify tail repair.
             let mut partial = [0; HEADER_BYTES];
-            file.read_exact(&mut partial[..remaining as usize])?;
+            let present = &mut partial[..remaining as usize];
+            reader.read_exact(present)?;
+            if accepts_zero_tail && present.iter().all(|&byte| byte == 0) {
+                repair = true;
+                break;
+            }
             if remaining >= 24 {
                 let epoch = u64::from_le_bytes(partial[16..24].try_into().unwrap());
                 if epochs.is_some_and(|(minimum, maximum)| epoch < minimum || epoch > maximum) {
@@ -264,7 +397,15 @@ fn scan_segment_using(
             break;
         }
         let mut h = [0; HEADER_BYTES];
-        file.read_exact(&mut h)?;
+        reader.read_exact(&mut h)?;
+        if accepts_zero_tail && h.iter().all(|&byte| byte == 0) {
+            if !newest || last_tick < durable_floor {
+                return Err(invalid("CorruptCommittedTailFrame"));
+            }
+            verify_zero_tail(reader, remaining - HEADER_BYTES as u64, work)?;
+            repair = true;
+            break;
+        }
         if &h[..4] != b"O7W1"
             || u32::from_le_bytes(h[12..16].try_into().unwrap()) != crc32c(&[&h[..12], &h[16..32]])
         {
@@ -291,12 +432,17 @@ fn scan_segment_using(
             return Err(io::Error::other("WAL recovery work exhausted"));
         }
         *work.bytes -= size as u64;
-        let _payload_fee = memory
-            .map(|memory| memory.reserve(size, oasis7_proto::memory_budget::MemoryClass::Ordinary))
-            .transpose()
-            .map_err(io::Error::other)?;
+        let _payload_fee = match buffer {
+            ScanBuffer::Legacy => None,
+            ScanBuffer::Ordinary(memory) => Some(memory.reserve(size, MemoryClass::Ordinary)),
+            ScanBuffer::AnchoredRecovery(memory) => {
+                Some(memory.reserve(size, MemoryClass::Recovery))
+            }
+        }
+        .transpose()
+        .map_err(io::Error::other)?;
         let mut payload = vec![0; size];
-        file.read_exact(&mut payload)?;
+        reader.read_exact(&mut payload)?;
         if crc32c(&[&payload]) != u32::from_le_bytes(h[8..12].try_into().unwrap()) {
             return Err(invalid("CorruptCommittedTailFrame"));
         }
@@ -323,6 +469,30 @@ fn scan_segment_using(
         end: offset,
         repair,
     })
+}
+
+// A zero header cannot excuse nonzero physical bytes further in the file.
+// Charge the entire bounded suffix before touching it, including sparse holes.
+fn verify_zero_tail(
+    reader: &mut dyn Read,
+    mut remaining: u64,
+    work: &mut ScanWork<'_>,
+) -> io::Result<()> {
+    *work.bytes = work
+        .bytes
+        .checked_sub(remaining)
+        .ok_or_else(|| io::Error::other("WAL recovery work exhausted"))?;
+    let mut buffer = [0u8; 8192];
+    while remaining != 0 {
+        let length = remaining.min(buffer.len() as u64) as usize;
+        let bytes = &mut buffer[..length];
+        reader.read_exact(bytes)?;
+        if bytes.iter().any(|&byte| byte != 0) {
+            return Err(invalid("CorruptCommittedTailFrame"));
+        }
+        remaining -= length as u64;
+    }
+    Ok(())
 }
 
 #[cfg(unix)]

@@ -1,11 +1,15 @@
 //! Paid latest Proposal rows and allocator for the private ordinary Tick.
 use crate::world::{World, paged_actions::PagedActionError};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
-use oasis7_world_state::control_page_cbor::{ControlPageContext, OwnedTickProposal};
+use oasis7_world_state::{
+    control_page_cbor::{ControlPageContext, OwnedTickProposal, OwnedTickWorldManifest},
+    manifest::Manifest,
+};
 use std::{collections::BTreeMap, mem::size_of};
 
 pub(super) struct GovernanceRows<'a> {
     base: &'a World,
+    manifest: Option<OwnedTickWorldManifest>,
     proposals: BTreeMap<crate::ProposalId, OwnedTickProposal>,
     proposal_nodes: Option<MemoryReservation>,
     next_proposal_id: crate::ProposalId,
@@ -26,6 +30,7 @@ impl<'a> GovernanceRows<'a> {
             )?;
             Ok(Self {
                 base,
+                manifest: None,
                 proposals: BTreeMap::new(),
                 proposal_nodes: None,
                 next_proposal_id: base.next_proposal_id,
@@ -33,6 +38,57 @@ impl<'a> GovernanceRows<'a> {
                 memory: ctx.memory_budget().clone(),
             })
         })
+    }
+
+    pub(super) fn projection_base_matches(&self, world: &World) -> bool {
+        std::ptr::eq(self.base, world)
+    }
+
+    fn checked_manifest<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&OwnedTickWorldManifest>, PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, size_of::<Option<OwnedTickWorldManifest>>() as u64)?;
+        if !self.memory.same_pool(ctx.memory_budget())
+            || self
+                .manifest
+                .as_ref()
+                .is_some_and(|row| !row.uses_budget(ctx.memory_budget()))
+        {
+            return Err(PagedActionError::Invalid("tick manifest owner pool"));
+        }
+        Ok(self.manifest.as_ref())
+    }
+
+    pub(super) fn manifest<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<&Manifest, PagedActionError> {
+        ctx.contribute(|ctx| {
+            Ok(self
+                .checked_manifest(ctx)?
+                .map_or_else(|| self.base.manifest(), OwnedTickWorldManifest::value))
+        })
+    }
+
+    pub(super) fn contribute_manifest<C: FnMut() -> bool>(
+        &mut self,
+        manifest: OwnedTickWorldManifest,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            let previous = self.checked_manifest(ctx)?;
+            if !manifest.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("tick manifest incoming pool"));
+            }
+            if let Some(previous) = previous {
+                ctx.visit_tick_world_manifest_drop_source(previous.value(), 0)?;
+            }
+            Ok(())
+        })?;
+        drop(self.manifest.replace(manifest));
+        Ok(())
     }
 
     fn check_proposal_pool<C: FnMut() -> bool>(

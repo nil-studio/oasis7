@@ -296,12 +296,24 @@ impl World {
         Ok(())
     }
 
-    fn product_validation_event_id_era_without_position(&self, event_id: WorldEventId) -> u64 {
-        if self.next_event_id == 1 && event_id == u64::MAX {
-            self.next_event_id_era.saturating_sub(1)
+    pub(super) fn product_validation_event_era_at_tail(
+        event_id: WorldEventId,
+        next_event_id: WorldEventId,
+        next_event_id_era: u64,
+    ) -> u64 {
+        if next_event_id == 1 && event_id == u64::MAX {
+            next_event_id_era.saturating_sub(1)
         } else {
-            self.next_event_id_era
+            next_event_id_era
         }
+    }
+
+    fn product_validation_event_id_era_without_position(&self, event_id: WorldEventId) -> u64 {
+        Self::product_validation_event_era_at_tail(
+            event_id,
+            self.next_event_id,
+            self.next_event_id_era,
+        )
     }
 
     pub(super) fn product_validation_event_id_era_after_append(

@@ -280,18 +280,26 @@ pub(super) fn build_transfer_signing_payload_borrowed(
 ) -> Result<Vec<u8>, ClientSigningError> {
     let account_id = normalize_required(account_id, "main token auth account_id")?;
     let public_key = normalize_public_key(signer_public_key_hex)?;
-    let envelope = MainTokenTransferSigningEnvelope {
-        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
-        operation: "transfer_main_token",
-        account_id: account_id.as_str(),
-        public_key: public_key.as_str(),
-        action: MainTokenTransferAction::TransferMainToken(transfer),
-    };
+    let envelope = transfer_signing_envelope(transfer, account_id.as_str(), public_key.as_str());
     serde_json::to_vec(&envelope).map_err(|err| {
         ClientSigningError::InvalidRequest(format!(
             "encode main token auth signing payload failed: {err}"
         ))
     })
+}
+
+pub(super) fn transfer_signing_envelope<'a>(
+    transfer: MainTokenTransferSigningData<'a>,
+    account_id: &'a str,
+    public_key: &'a str,
+) -> impl Serialize + 'a {
+    MainTokenTransferSigningEnvelope {
+        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
+        operation: "transfer_main_token",
+        account_id,
+        public_key,
+        action: MainTokenTransferAction::TransferMainToken(transfer),
+    }
 }
 
 pub fn build_transfer_signing_payload(
@@ -434,10 +442,28 @@ pub(super) fn verify_transfer_borrowed(
     transfer: MainTokenTransferSigningData<'_>,
     proof: &MainTokenActionAuthProof,
 ) -> Result<VerifiedMainTokenActionAuth, ClientSigningError> {
+    verify_transfer_borrowed_with_image(
+        transfer,
+        proof,
+        build_transfer_signing_payload_borrowed,
+        |_| Ok(()),
+    )
+}
+
+pub(super) fn verify_transfer_borrowed_with_image<'a, E, P: AsRef<[u8]>>(
+    transfer: MainTokenTransferSigningData<'a>,
+    proof: &MainTokenActionAuthProof,
+    image: impl FnOnce(MainTokenTransferSigningData<'a>, &str, &str) -> Result<P, E>,
+    before_curve: impl FnOnce(usize) -> Result<(), E>,
+) -> Result<VerifiedMainTokenActionAuth, E>
+where
+    E: From<ClientSigningError>,
+{
     if proof.scheme != MainTokenActionAuthScheme::Ed25519 {
         return Err(ClientSigningError::InvalidRequest(
             "main token transfer verification requires ed25519 proof".into(),
-        ));
+        )
+        .into());
     }
     let account_id = normalize_required(proof.account_id.as_str(), "main token auth account_id")?;
     let public_key = normalize_public_key(proof.public_key.as_deref().ok_or_else(|| {
@@ -447,13 +473,13 @@ pub(super) fn verify_transfer_borrowed(
         return Err(ClientSigningError::AccountMismatch(format!(
             "main token auth account_id does not match transfer from_account_id: expected={} actual={account_id}",
             transfer.from_account_id.trim()
-        )));
+        )).into());
     }
     let expected_account = format!("oc:pk:{public_key}");
     if account_id != expected_account {
         return Err(ClientSigningError::AccountMismatch(format!(
             "main token auth account_id does not match signer public key: expected={expected_account} actual={account_id}"
-        )));
+        )).into());
     }
     let signature = proof.signature.as_deref().ok_or_else(|| {
         ClientSigningError::InvalidRequest("main token auth signature is required".into())
@@ -474,13 +500,10 @@ pub(super) fn verify_transfer_borrowed(
             "parse main token auth public key failed: {err}"
         ))
     })?;
-    let payload = build_transfer_signing_payload_borrowed(
-        transfer,
-        account_id.as_str(),
-        public_key.as_str(),
-    )?;
+    let payload = image(transfer, account_id.as_str(), public_key.as_str())?;
+    before_curve(payload.as_ref().len())?;
     verifying_key
-        .verify(payload.as_slice(), &Signature::from_bytes(&signature_bytes))
+        .verify(payload.as_ref(), &Signature::from_bytes(&signature_bytes))
         .map_err(|err| {
             ClientSigningError::InvalidSignature(format!(
                 "verify main token auth signature failed: {err}"

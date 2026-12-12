@@ -205,6 +205,49 @@ run_cargo() {
                     self.assertTrue(any(call.startswith('TEST|') and '--features test_tier_full,wasmtime,viewer_live_integration' in call
                                         for call in failure_calls))
 
+    def test_hosted_candidate_full_bounds_only_the_original_runtime_package_bank(self):
+        driver = (ROOT / 'scripts/ci-tests.sh').read_text()
+        command = re.search(r'^run_oasis7_package_tests\(\) \{\n.*?^\}', driver, re.M | re.S).group()
+        trusted = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())
+        packages = trusted['oasis7_required_packages']
+        self.assertIn('oasis7_runtime', packages)
+        full_features = 'test_tier_full,wasmtime,viewer_live_integration'
+        hosted = dict(GITHUB_ACTIONS='true', GITHUB_JOB='candidate-full-regression', tier='full-extended')
+        script = r'''
+set -euo pipefail
+ci_python=python3
+run_cargo() {
+    printf '%s\n' "$@"
+}
+''' + command + '\nrun_oasis7_package_tests "$@"'
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'ci-required-scope.json'
+            cases = (
+                ({}, full_features, ['--tests'], packages, True),
+                ({'GITHUB_ACTIONS': ''}, full_features, ['--tests'], packages, False),
+                ({'GITHUB_JOB': 'full-regression'}, full_features, ['--tests'], packages, True),
+                ({'GITHUB_JOB': 'oasis7-required'}, full_features, ['--tests'], packages, False),
+                ({'tier': 'full-core'}, full_features, ['--tests'], packages, False),
+                ({}, 'test_tier_required,wasmtime', ['--lib', '--bins'], packages, False),
+                ({}, full_features, ['--lib'], packages, False),
+                ({}, full_features, ['--tests'], [p for p in packages if p != 'oasis7_runtime'], False),
+            )
+            for overrides, features, targets, selected, serial in cases:
+                with self.subTest(overrides=overrides, features=features, targets=targets, serial=serial):
+                    config.write_text(json.dumps({'oasis7_required_packages': selected}))
+                    result = subprocess.run(
+                        ['bash', '-c', script, 'candidate-full-fixture', features, *targets],
+                        env={**os.environ, **hosted, **overrides, 'driver_dir': directory},
+                        text=True, capture_output=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    expected = ['test']
+                    for package in selected:
+                        expected += ['-p', package]
+                    expected += ['--jobs', '1'] if serial else []
+                    expected += targets + ['--features', features]
+                    self.assertEqual(result.stdout.splitlines(), expected)
+
     def test_full_support_supplies_feature_matched_viewer_and_stops_on_build_failure(self):
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         names = ('run_full_support_tier_tests', 'run_oasis7_package_tests',

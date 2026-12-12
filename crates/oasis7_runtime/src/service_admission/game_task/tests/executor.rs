@@ -489,9 +489,7 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
     }
     let expected = current_control(&world, "agent").unwrap().unwrap();
     let nodes = archive_task_history(&mut world);
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     let mut world = World::from_verified_formal_snapshot(
         world.snapshot(),
@@ -508,6 +506,7 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
             < 42
     );
     assert_eq!(current_control(&world, "agent").unwrap().unwrap(), expected);
+    let successor = begin_task_history_successor(&mut world);
     let next = execute(
         &world,
         executor_request(
@@ -520,6 +519,7 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
         44,
     );
     world.record_world_service_result(next).unwrap();
+    world.finish_formal_administrative_tick(&successor).unwrap();
     assert_eq!(
         current_control(&world, "agent")
             .unwrap()

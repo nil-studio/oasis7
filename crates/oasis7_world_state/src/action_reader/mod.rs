@@ -19,7 +19,7 @@ fn allocation() -> DecodeError {
     DecodeError::Memory
 }
 
-fn frame_error(error: DecodeError) -> ControlPageError {
+pub(super) fn frame_error(error: DecodeError) -> ControlPageError {
     match error {
         DecodeError::Invalid => ControlPageError::Invalid("Action original encoding"),
         DecodeError::Memory => ControlPageError::Invalid("Action original allocation"),

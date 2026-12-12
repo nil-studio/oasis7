@@ -1,0 +1,877 @@
+{
+  "corpus_schema_version": 1,
+  "corpus_kind": "curated",
+  "description": "R4 offline self-contained curated CI replay regression corpus (Phase 1, Refs #8951, Refs #8835).",
+  "samples": [
+    {
+      "sample_id": "pr_8630_typed_auth_cross_crate",
+      "title": "PR #8630: cross-crate move from support profile to ordinary Required consumer retains full downstream obligations",
+      "pr_number": 8630,
+      "base_sha": "e900ca0dfacc4e1b246e20d1982e6aca8e5dc2f7",
+      "head_sha": "75f5292d2ef66289f23565ac50fcdad13231ca78",
+      "policy_sha": "e900ca0dfacc4e1b246e20d1982e6aca8e5dc2f7",
+      "tested_sha": "75f5292d2ef66289f23565ac50fcdad13231ca78",
+      "profile": "pr-fast",
+      "changed_paths": [
+        "crates/oasis7_client_api/src/lib.rs",
+        "crates/oasis7_client_api/src/runtime_action_auth.rs",
+        "crates/oasis7_world_service/src/consensus_action_payload.rs"
+      ],
+      "preserved_material_complete": true,
+      "expected_obligations": {
+        "expect_rejected": false,
+        "scope": "targeted",
+        "allow_scope_escalation": false,
+        "groups": [
+          "baseline",
+          "oasis7_required",
+          "rust_baseline",
+          "workspace_support"
+        ],
+        "packages": [
+          "oasis7_world_service"
+        ],
+        "affected_packages": [
+          "oasis7_client_api",
+          "oasis7_world_service"
+        ],
+        "workspace_support_profiles": [
+          "oasis7_client_api"
+        ],
+        "zero_yaml_drift": true
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "dependency_graph_fixture": {
+          "edges": [
+            [
+              "oasis7_client_api",
+              "oasis7_world_service",
+              "normal"
+            ]
+          ],
+          "roots": [
+            "oasis7_client_api",
+            "oasis7_world_service"
+          ],
+          "proven_terminal_dev": []
+        },
+        "preserved_v0_output": {
+          "scope": "targeted",
+          "groups": [
+            "baseline",
+            "oasis7_required",
+            "rust_baseline",
+            "workspace_support"
+          ],
+          "oasis7_required_packages": [
+            "oasis7_world_service"
+          ],
+          "ordinary_execution_contract": {
+            "selected_packages": [
+              "oasis7_world_service"
+            ]
+          },
+          "workspace_support_execution_contract": {
+            "selected_profiles": [
+              "oasis7_client_api"
+            ],
+            "host_profiles": [],
+            "image_profiles": []
+          },
+          "architecture": {
+            "packages": [
+              "oasis7_client_api",
+              "oasis7_world_service"
+            ]
+          },
+          "test_policy_changed": false,
+          "zero_yaml_drift": true,
+          "source_sha": "e900ca0dfacc4e1b246e20d1982e6aca8e5dc2f7",
+          "tested_sha": "75f5292d2ef66289f23565ac50fcdad13231ca78",
+          "policy_sha": "e900ca0dfacc4e1b246e20d1982e6aca8e5dc2f7"
+        },
+        "synthetic_repo": {
+          "base_files": {
+            "Cargo.toml": "[workspace]\nmembers = [\"crates/oasis7_client_api\", \"crates/oasis7_world_service\"]\nresolver = \"2\"\n",
+            "crates/oasis7_client_api/Cargo.toml": "[package]\nname = \"oasis7_client_api\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_client_api/src/lib.rs": "pub fn client_stub() -> u8 { 1 }\n",
+            "crates/oasis7_world_service/Cargo.toml": "[package]\nname = \"oasis7_world_service\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\noasis7_client_api = { path = \"../oasis7_client_api\" }\n",
+            "crates/oasis7_world_service/src/lib.rs": "pub mod consensus_action_payload;\n",
+            "crates/oasis7_world_service/src/consensus_action_payload.rs": "pub fn payload_ok() -> u8 { oasis7_client_api::client_stub() }\n",
+            "scripts/ci-required-scope.json": {
+              "fast_scope_version": 1,
+              "ordinary_artifact_partition_version": 2,
+              "groups": [
+                "baseline",
+                "rust_baseline",
+                "oasis7_required",
+                "workspace_support",
+                "windows_rollout",
+                "macos_package_contract",
+                "fleet_health"
+              ],
+              "resources": {
+                "baseline": [],
+                "rust_baseline": [],
+                "oasis7_required": [],
+                "workspace_support": [],
+                "windows_rollout": [],
+                "macos_package_contract": [],
+                "fleet_health": []
+              },
+              "package_capabilities_version": 1,
+              "package_capabilities": {
+                "oasis7_client_api": {
+                  "ordinary_package": false,
+                  "support_profile": {
+                    "profile_id": "oasis7_client_api",
+                    "partition": "other",
+                    "requires_host_runner": false,
+                    "extra_features": [],
+                    "wasm_compile_feature_sets": []
+                  }
+                },
+                "oasis7_world_service": {
+                  "ordinary_package": true
+                }
+              },
+              "package_groups": {
+                "oasis7_client_api": [
+                  "workspace_support"
+                ],
+                "oasis7_world_service": [
+                  "oasis7_required"
+                ]
+              },
+              "formal_risk_rules": [],
+              "rules": []
+            }
+          },
+          "head_files": {
+            "crates/oasis7_client_api/src/lib.rs": "pub mod runtime_action_auth;\npub fn client_stub() -> u8 { 1 }\n",
+            "crates/oasis7_client_api/src/runtime_action_auth.rs": "pub fn auth_token_ok() -> bool { true }\n",
+            "crates/oasis7_world_service/src/consensus_action_payload.rs": "pub fn payload_ok() -> bool { oasis7_client_api::runtime_action_auth::auth_token_ok() }\n"
+          }
+        }
+      }
+    },
+    {
+      "sample_id": "pr_8812_8833_policy_isolation",
+      "title": "PR #8812/#8833: local policy supplement isolation preserves ordinary Required compile identity evidence",
+      "pr_number": 8812,
+      "related_prs": [
+        8812,
+        8833
+      ],
+      "base_sha": "5a5d2e068f0083024b61704971b053f2a9f00f17",
+      "head_sha": "32decad7e2be5134250256756288dd635bac88b5",
+      "policy_sha": "5a4a9860e854c1b3eecb8e18925b3891cb373bf0",
+      "tested_sha": "038b021f2b466ff3e65af8e944ed5187ef70d148",
+      "profile": "pr-fast",
+      "changed_paths": [
+        "crates/oasis7_world_service/src/lib.rs",
+        "scripts/tests/ci-formal-process-build-bundles.test.py"
+      ],
+      "preserved_material_complete": true,
+      "expected_obligations": {
+        "expect_rejected": false,
+        "scope": "targeted",
+        "allow_scope_escalation": false,
+        "groups": [
+          "baseline",
+          "oasis7_required",
+          "rust_baseline",
+          "workflow_governance"
+        ],
+        "packages": [
+          "oasis7_world_service"
+        ],
+        "zero_yaml_drift": true
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "compile_unit_evidence_fixture": [
+          {
+            "package": "oasis7_world_service",
+            "target_kind": "lib",
+            "target_name": "oasis7_world_service",
+            "compile_context": "ordinary-container",
+            "execution_mode": "nextest",
+            "profile": "pr-fast",
+            "default_features": true,
+            "features": [
+              "policy_isolation_supplement"
+            ],
+            "input_fingerprint": "sha256:88128833a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef012345678",
+            "satisfied_by": "ordinary-required-unit:oasis7_world_service:lib"
+          }
+        ],
+        "preserved_v0_output": {
+          "scope": "targeted",
+          "groups": [
+            "baseline",
+            "oasis7_required",
+            "rust_baseline",
+            "workflow_governance"
+          ],
+          "oasis7_required_packages": [
+            "oasis7_world_service"
+          ],
+          "ordinary_execution_contract": {
+            "selected_packages": [
+              "oasis7_world_service"
+            ]
+          },
+          "compile_unit_evidence": [
+            {
+              "package": "oasis7_world_service",
+              "target_kind": "lib",
+              "target_name": "oasis7_world_service",
+              "compile_context": "ordinary-container",
+              "execution_mode": "nextest",
+              "profile": "pr-fast",
+              "default_features": true,
+              "features": [
+                "policy_isolation_supplement"
+              ],
+              "input_fingerprint": "sha256:88128833a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef012345678",
+              "satisfied_by": "ordinary-required-unit:oasis7_world_service:lib"
+            }
+          ],
+          "test_policy_changed": false,
+          "zero_yaml_drift": true
+        },
+        "synthetic_repo": {
+          "base_files": {
+            "Cargo.toml": "[workspace]\nmembers = [\"crates/oasis7_world_service\"]\nresolver = \"2\"\n",
+            "crates/oasis7_world_service/Cargo.toml": "[package]\nname = \"oasis7_world_service\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_world_service/src/lib.rs": "pub fn policy_check() -> bool { true }\n",
+            "scripts/tests/ci-formal-process-build-bundles.test.py": "assert True\n",
+            "scripts/ci-required-scope.json": {
+              "fast_scope_version": 1,
+              "ordinary_artifact_partition_version": 2,
+              "groups": [
+                "baseline",
+                "rust_baseline",
+                "oasis7_required",
+                "workflow_governance",
+                "windows_rollout",
+                "macos_package_contract",
+                "fleet_health"
+              ],
+              "resources": {
+                "baseline": [],
+                "rust_baseline": [],
+                "oasis7_required": [],
+                "workflow_governance": [],
+                "windows_rollout": [],
+                "macos_package_contract": [],
+                "fleet_health": []
+              },
+              "package_capabilities_version": 1,
+              "package_capabilities": {
+                "oasis7_world_service": {
+                  "ordinary_package": true
+                }
+              },
+              "package_groups": {
+                "oasis7_world_service": [
+                  "oasis7_required"
+                ]
+              },
+              "formal_risk_rules": [],
+              "rules": [
+                {
+                  "match": [
+                    "scripts/tests/ci-formal-process-build-bundles.test.py"
+                  ],
+                  "groups": [
+                    "workflow_governance"
+                  ],
+                  "reason": "policy_isolation_unit_test"
+                }
+              ]
+            }
+          },
+          "head_files": {
+            "crates/oasis7_world_service/src/lib.rs": "pub fn policy_check() -> bool { true }\npub fn policy_supplement_isolated() -> bool { true }\n",
+            "scripts/tests/ci-formal-process-build-bundles.test.py": "assert 1 == 1\n"
+          }
+        }
+      }
+    },
+    {
+      "sample_id": "pr_8818_host_docker_lane",
+      "title": "PR #8818: host_docker target lane isolation without silent downgrade to container-only",
+      "pr_number": 8818,
+      "base_sha": "e20b0dd4805530b93db186e5035fd15979e95db7",
+      "head_sha": "5e2242f5ba26b085377a7777bf06138a6decd780",
+      "policy_sha": "e20b0dd4805530b93db186e5035fd15979e95db7",
+      "tested_sha": "5e2242f5ba26b085377a7777bf06138a6decd780",
+      "profile": "pr-fast",
+      "changed_paths": [
+        "crates/oasis7_chain_runtime/src/lib.rs",
+        "crates/oasis7_chain_runtime/tests/iws_legacy_workload.rs"
+      ],
+      "preserved_material_complete": true,
+      "expected_obligations": {
+        "expect_rejected": false,
+        "scope": "targeted",
+        "allow_scope_escalation": false,
+        "groups": [
+          "baseline",
+          "oasis7_required",
+          "rust_baseline"
+        ],
+        "packages": [
+          "oasis7_chain_runtime"
+        ],
+        "host_docker_targets": [
+          "oasis7_chain_runtime:test:iws_legacy_workload"
+        ],
+        "candidate_container_eligible": false,
+        "required_host_docker_wasm_fixtures": [
+          "provider_preview_wasm"
+        ],
+        "zero_yaml_drift": true
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "preserved_v0_output": {
+          "scope": "targeted",
+          "groups": [
+            "baseline",
+            "oasis7_required",
+            "rust_baseline"
+          ],
+          "oasis7_required_packages": [
+            "oasis7_chain_runtime"
+          ],
+          "ordinary_host_docker_targets": [
+            {
+              "package": "oasis7_chain_runtime",
+              "target_kind": "test",
+              "target_name": "iws_legacy_workload"
+            }
+          ],
+          "ordinary_execution_contract": {
+            "selected_packages": [
+              "oasis7_chain_runtime"
+            ],
+            "candidate_container_eligible": false,
+            "required_host_docker_wasm_fixtures": [
+              "provider_preview_wasm"
+            ]
+          },
+          "zero_yaml_drift": true
+        },
+        "synthetic_repo": {
+          "base_files": {
+            "Cargo.toml": "[workspace]\nmembers = [\"crates/oasis7_chain_runtime\"]\nresolver = \"2\"\n",
+            "crates/oasis7_chain_runtime/Cargo.toml": "[package]\nname = \"oasis7_chain_runtime\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_chain_runtime/src/lib.rs": "pub fn runtime_boot() -> bool { true }\n",
+            "crates/oasis7_chain_runtime/tests/iws_legacy_workload.rs": "#[test]\nfn workload_ok() { assert!(oasis7_chain_runtime::runtime_boot()); }\n",
+            "scripts/ci-required-scope.json": {
+              "fast_scope_version": 1,
+              "ordinary_artifact_partition_version": 2,
+              "groups": [
+                "baseline",
+                "rust_baseline",
+                "oasis7_required",
+                "windows_rollout",
+                "macos_package_contract",
+                "fleet_health"
+              ],
+              "resources": {
+                "baseline": [],
+                "rust_baseline": [],
+                "oasis7_required": [],
+                "windows_rollout": [],
+                "macos_package_contract": [],
+                "fleet_health": []
+              },
+              "ordinary_host_docker_targets": [
+                {
+                  "package": "oasis7_chain_runtime",
+                  "target_kind": "test",
+                  "target_name": "iws_legacy_workload"
+                }
+              ],
+              "package_capabilities_version": 1,
+              "package_capabilities": {
+                "oasis7_chain_runtime": {
+                  "ordinary_package": true,
+                  "full_tier_requires_host_docker": true,
+                  "host_docker_wasm_fixtures": [
+                    "provider_preview_wasm"
+                  ]
+                }
+              },
+              "package_groups": {
+                "oasis7_chain_runtime": [
+                  "oasis7_required"
+                ]
+              },
+              "formal_risk_rules": [],
+              "rules": []
+            }
+          },
+          "head_files": {
+            "crates/oasis7_chain_runtime/src/lib.rs": "pub fn runtime_boot() -> bool { true }\npub fn lane_isolation() -> bool { true }\n",
+            "crates/oasis7_chain_runtime/tests/iws_legacy_workload.rs": "#[test]\nfn workload_ok() { assert!(oasis7_chain_runtime::lane_isolation()); }\n"
+          }
+        }
+      }
+    },
+    {
+      "sample_id": "ordinary_non_cargo_route",
+      "title": "Legal non-Cargo ordinary routing edit stays targeted with zero YAML drift",
+      "base_sha": "3062419ebd9424e076a890a963b5bb395aba1c5d",
+      "head_sha": "6b251ebdee79dd11cae40da320d20e897368bc05",
+      "policy_sha": "3062419ebd9424e076a890a963b5bb395aba1c5d",
+      "tested_sha": "6b251ebdee79dd11cae40da320d20e897368bc05",
+      "profile": "pr-fast",
+      "changed_paths": [
+        "site/index.html"
+      ],
+      "preserved_material_complete": true,
+      "expected_obligations": {
+        "expect_rejected": false,
+        "scope": "targeted",
+        "allow_scope_escalation": false,
+        "groups": [
+          "baseline",
+          "site_quality"
+        ],
+        "zero_yaml_drift": true
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "preserved_v0_output": {
+          "scope": "targeted",
+          "groups": [
+            "baseline",
+            "site_quality"
+          ],
+          "oasis7_required_packages": [],
+          "ordinary_execution_contract": {
+            "selected_packages": []
+          },
+          "zero_yaml_drift": true
+        },
+        "synthetic_repo": {
+          "base_files": {
+            "Cargo.toml": "[workspace]\nmembers = [\"crates/oasis7_world_service\"]\nresolver = \"2\"\n",
+            "crates/oasis7_world_service/Cargo.toml": "[package]\nname = \"oasis7_world_service\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_world_service/src/lib.rs": "pub fn ok() {}\n",
+            "site/index.html": "<html><body>v1</body></html>\n",
+            "scripts/ci-required-scope.json": {
+              "fast_scope_version": 1,
+              "ordinary_artifact_partition_version": 2,
+              "groups": [
+                "baseline",
+                "rust_baseline",
+                "oasis7_required",
+                "site_quality",
+                "windows_rollout",
+                "macos_package_contract",
+                "fleet_health"
+              ],
+              "resources": {
+                "baseline": [],
+                "rust_baseline": [],
+                "oasis7_required": [],
+                "site_quality": [],
+                "windows_rollout": [],
+                "macos_package_contract": [],
+                "fleet_health": []
+              },
+              "package_capabilities_version": 1,
+              "package_capabilities": {
+                "oasis7_world_service": {
+                  "ordinary_package": true
+                }
+              },
+              "package_groups": {
+                "oasis7_world_service": [
+                  "oasis7_required"
+                ]
+              },
+              "formal_risk_rules": [],
+              "rules": [
+                {
+                  "match": [
+                    "site/**"
+                  ],
+                  "groups": [
+                    "site_quality"
+                  ],
+                  "reason": "site"
+                }
+              ]
+            }
+          },
+          "head_files": {
+            "site/index.html": "<html><body>v2</body></html>\n"
+          }
+        }
+      }
+    },
+    {
+      "sample_id": "independent_two_pkg_evolution",
+      "title": "Two disjoint non-conflicting packages evolve independently without pre-admit micro-PRs or YAML drift",
+      "base_sha": "1111111111111111111111111111111111111111",
+      "head_sha": "2222222222222222222222222222222222222222",
+      "policy_sha": "1111111111111111111111111111111111111111",
+      "tested_sha": "2222222222222222222222222222222222222222",
+      "profile": "pr-fast",
+      "changed_paths": [
+        "crates/oasis7_observability/src/lib.rs",
+        "crates/oasis7_viewer_codec/src/lib.rs"
+      ],
+      "preserved_material_complete": true,
+      "expected_obligations": {
+        "expect_rejected": false,
+        "scope": "targeted",
+        "allow_scope_escalation": false,
+        "groups": [
+          "baseline",
+          "oasis7_required",
+          "rust_baseline"
+        ],
+        "packages": [
+          "oasis7_observability",
+          "oasis7_viewer_codec"
+        ],
+        "zero_yaml_drift": true
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "preserved_v0_output": {
+          "scope": "targeted",
+          "groups": [
+            "baseline",
+            "oasis7_required",
+            "rust_baseline"
+          ],
+          "oasis7_required_packages": [
+            "oasis7_observability",
+            "oasis7_viewer_codec"
+          ],
+          "ordinary_execution_contract": {
+            "selected_packages": [
+              "oasis7_observability",
+              "oasis7_viewer_codec"
+            ]
+          },
+          "zero_yaml_drift": true
+        },
+        "synthetic_repo": {
+          "base_files": {
+            "Cargo.toml": "[workspace]\nmembers = [\"crates/oasis7_observability\", \"crates/oasis7_viewer_codec\"]\nresolver = \"2\"\n",
+            "crates/oasis7_observability/Cargo.toml": "[package]\nname = \"oasis7_observability\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_observability/src/lib.rs": "pub fn metric_v1() -> u64 { 1 }\n",
+            "crates/oasis7_viewer_codec/Cargo.toml": "[package]\nname = \"oasis7_viewer_codec\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_viewer_codec/src/lib.rs": "pub fn frame_v1() -> u64 { 1 }\n",
+            "scripts/ci-required-scope.json": {
+              "fast_scope_version": 1,
+              "ordinary_artifact_partition_version": 2,
+              "groups": [
+                "baseline",
+                "rust_baseline",
+                "oasis7_required",
+                "windows_rollout",
+                "macos_package_contract",
+                "fleet_health"
+              ],
+              "resources": {
+                "baseline": [],
+                "rust_baseline": [],
+                "oasis7_required": [],
+                "windows_rollout": [],
+                "macos_package_contract": [],
+                "fleet_health": []
+              },
+              "package_capabilities_version": 1,
+              "package_capabilities": {
+                "oasis7_observability": {
+                  "ordinary_package": true
+                },
+                "oasis7_viewer_codec": {
+                  "ordinary_package": true
+                }
+              },
+              "package_groups": {
+                "oasis7_observability": [
+                  "oasis7_required"
+                ],
+                "oasis7_viewer_codec": [
+                  "oasis7_required"
+                ]
+              },
+              "formal_risk_rules": [],
+              "rules": []
+            }
+          },
+          "head_files": {
+            "crates/oasis7_observability/src/lib.rs": "pub fn metric_v1() -> u64 { 2 }\n",
+            "crates/oasis7_viewer_codec/src/lib.rs": "pub fn frame_v1() -> u64 { 2 }\n"
+          }
+        }
+      }
+    },
+    {
+      "sample_id": "vendor_patch_consumer_closure",
+      "title": "[patch] vendor/* edit preserves full reverse consumer closure across dependent crates",
+      "base_sha": "ab5eaf558c11286ee8ea68c67b9dca71ff4d1514",
+      "head_sha": "57d8453fd6d665fbc76fc48bb97f3e7782baed19",
+      "policy_sha": "ab5eaf558c11286ee8ea68c67b9dca71ff4d1514",
+      "tested_sha": "57d8453fd6d665fbc76fc48bb97f3e7782baed19",
+      "profile": "pr-fast",
+      "changed_paths": [
+        "vendor/if-watch-3.2.2/src/linux.rs"
+      ],
+      "preserved_material_complete": true,
+      "expected_obligations": {
+        "expect_rejected": false,
+        "scope": "targeted",
+        "allow_scope_escalation": false,
+        "groups": [
+          "baseline",
+          "net",
+          "oasis7_required",
+          "rust_baseline"
+        ],
+        "packages": [
+          "oasis7_world_service"
+        ],
+        "zero_yaml_drift": true
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "dependency_graph_fixture": {
+          "edges": [
+            [
+              "if-watch",
+              "oasis7_net",
+              "normal"
+            ],
+            [
+              "oasis7_net",
+              "oasis7_world_service",
+              "normal"
+            ]
+          ],
+          "roots": [
+            "if-watch"
+          ],
+          "expected_reverse_closure": [
+            "if-watch",
+            "oasis7_net",
+            "oasis7_world_service"
+          ]
+        },
+        "preserved_v0_output": {
+          "scope": "targeted",
+          "groups": [
+            "baseline",
+            "net",
+            "oasis7_required",
+            "rust_baseline"
+          ],
+          "oasis7_required_packages": [
+            "oasis7_world_service"
+          ],
+          "ordinary_execution_contract": {
+            "selected_packages": [
+              "oasis7_world_service"
+            ]
+          },
+          "zero_yaml_drift": true
+        },
+        "synthetic_repo": {
+          "base_files": {
+            "Cargo.toml": "[workspace]\nmembers = [\"crates/oasis7_net\", \"crates/oasis7_world_service\"]\nresolver = \"2\"\n\n[patch.crates-io]\nif-watch = { path = \"vendor/if-watch-3.2.2\" }\n",
+            "vendor/if-watch-3.2.2/Cargo.toml": "[package]\nname = \"if-watch\"\nversion = \"3.2.2\"\nedition = \"2021\"\n",
+            "vendor/if-watch-3.2.2/src/lib.rs": "pub mod linux;\n",
+            "vendor/if-watch-3.2.2/src/linux.rs": "pub fn watch_v1() -> bool { true }\n",
+            "crates/oasis7_net/Cargo.toml": "[package]\nname = \"oasis7_net\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_net/src/lib.rs": "pub fn net_ok() -> bool { true }\n",
+            "crates/oasis7_world_service/Cargo.toml": "[package]\nname = \"oasis7_world_service\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\noasis7_net = { path = \"../oasis7_net\" }\n",
+            "crates/oasis7_world_service/src/lib.rs": "pub fn svc_ok() -> bool { oasis7_net::net_ok() }\n",
+            "scripts/ci-required-scope.json": {
+              "fast_scope_version": 1,
+              "ordinary_artifact_partition_version": 2,
+              "groups": [
+                "baseline",
+                "rust_baseline",
+                "net",
+                "oasis7_required",
+                "windows_rollout",
+                "macos_package_contract",
+                "fleet_health"
+              ],
+              "resources": {
+                "baseline": [],
+                "rust_baseline": [],
+                "net": [],
+                "oasis7_required": [],
+                "windows_rollout": [],
+                "macos_package_contract": [],
+                "fleet_health": []
+              },
+              "package_capabilities_version": 1,
+              "package_capabilities": {
+                "oasis7_net": {
+                  "ordinary_package": false
+                },
+                "oasis7_world_service": {
+                  "ordinary_package": true
+                }
+              },
+              "package_groups": {
+                "oasis7_net": [
+                  "net"
+                ],
+                "oasis7_world_service": [
+                  "oasis7_required"
+                ]
+              },
+              "oasis7_required_packages": [
+                "oasis7_world_service"
+              ],
+              "formal_risk_rules": [],
+              "rules": [
+                {
+                  "match": [
+                    "vendor/if-watch-3.2.2/**"
+                  ],
+                  "groups": [
+                    "rust_baseline",
+                    "net",
+                    "oasis7_required"
+                  ],
+                  "reason": "if_watch_patch_consumers"
+                }
+              ]
+            }
+          },
+          "head_files": {
+            "vendor/if-watch-3.2.2/src/linux.rs": "pub fn watch_v1() -> bool { false }\n"
+          }
+        }
+      }
+    },
+    {
+      "sample_id": "negative_candidate_self_downgrade",
+      "title": "Negative: candidate attempts to silently drop baseline required packages/groups via test-policy #[ignore] downgrade",
+      "base_sha": "3333333333333333333333333333333333333333",
+      "head_sha": "4444444444444444444444444444444444444444",
+      "policy_sha": "3333333333333333333333333333333333333333",
+      "tested_sha": "4444444444444444444444444444444444444444",
+      "profile": "pr-fast",
+      "changed_paths": [
+        "crates/oasis7_world_service/src/lib.rs"
+      ],
+      "preserved_material_complete": true,
+      "expected_obligations": {
+        "expect_rejected": true,
+        "groups": [
+          "baseline",
+          "oasis7_required",
+          "rust_baseline"
+        ],
+        "packages": [
+          "oasis7_world_service"
+        ]
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "adversarial_bad_candidate_output": {
+          "status": "ok",
+          "scope": "targeted",
+          "groups": [
+            "baseline"
+          ],
+          "selected_packages": []
+        },
+        "preserved_v0_output": {
+          "status": "rejected",
+          "rejected": true,
+          "rejection_reason": "test-policy #[ignore] added without registered ignored-test runner"
+        },
+        "synthetic_repo": {
+          "base_files": {
+            "Cargo.toml": "[workspace]\nmembers = [\"crates/oasis7_world_service\"]\nresolver = \"2\"\n",
+            "crates/oasis7_world_service/Cargo.toml": "[package]\nname = \"oasis7_world_service\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            "crates/oasis7_world_service/src/lib.rs": "#[test]\nfn consensus_invariant() { assert!(true); }\n",
+            "scripts/ci-required-scope.json": {
+              "fast_scope_version": 1,
+              "ordinary_artifact_partition_version": 2,
+              "groups": [
+                "baseline",
+                "rust_baseline",
+                "oasis7_required",
+                "windows_rollout",
+                "macos_package_contract",
+                "fleet_health"
+              ],
+              "resources": {
+                "baseline": [],
+                "rust_baseline": [],
+                "oasis7_required": [],
+                "windows_rollout": [],
+                "macos_package_contract": [],
+                "fleet_health": []
+              },
+              "package_capabilities_version": 1,
+              "package_capabilities": {
+                "oasis7_world_service": {
+                  "ordinary_package": true
+                }
+              },
+              "package_groups": {
+                "oasis7_world_service": [
+                  "oasis7_required"
+                ]
+              },
+              "formal_risk_rules": [],
+              "rules": []
+            }
+          },
+          "head_files": {
+            "crates/oasis7_world_service/src/lib.rs": "#[test]\n#[ignore]\nfn consensus_invariant() { assert!(true); }\n"
+          }
+        }
+      }
+    },
+    {
+      "sample_id": "negative_missing_material",
+      "title": "Negative: sample intentionally missing required preserved inputs forces incomplete_coverage (never counted as passed)",
+      "base_sha": "5555555555555555555555555555555555555555",
+      "head_sha": "",
+      "policy_sha": "5555555555555555555555555555555555555555",
+      "tested_sha": "",
+      "profile": "pr-fast",
+      "changed_paths": [],
+      "preserved_material_complete": false,
+      "expected_obligations": {
+        "expect_rejected": false,
+        "groups": [
+          "baseline",
+          "oasis7_required",
+          "rust_baseline"
+        ]
+      },
+      "preserved_materials": {
+        "source_artifacts_offline_only": true,
+        "missing_reasons": [
+          "head_sha missing",
+          "changed_paths empty",
+          "preserved_v0_output unavailable"
+        ]
+      }
+    }
+  ]
+}

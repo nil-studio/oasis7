@@ -165,6 +165,9 @@ impl<A: CapabilityCanonicalWorkV1> oasis7_wasm_abi::CanonicalCborAllocator
     for DeferredStreamError<'_, A>
 {
     type Charge = A::Charge;
+    fn use_static_struct_keys(&self) -> bool {
+        self.0.use_static_struct_keys()
+    }
     fn reserve(&self, n: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
         self.0.reserve(n)
     }
@@ -214,12 +217,19 @@ impl<A: CapabilityCanonicalWorkV1> Write for Output<'_, A> {
         Ok(())
     }
 }
+pub(in crate::world_service) fn signing_image<'a, T>(
+    domain: &'a str,
+    value: &'a T,
+) -> (&'static str, &'a str, &'a T) {
+    ("oasis7.world-service.v1", domain, value)
+}
+
 pub fn signing_bytes_with_work_v1<T: Serialize, A: CapabilityCanonicalWorkV1>(
     domain: &str,
     value: &T,
     source: &A,
 ) -> Result<PaidServiceSigningBytesV1<A::Charge>, ServiceAuthorityWorkErrorV1<A::Charge>> {
-    let image = ("oasis7.world-service.v1", domain, value);
+    let image = signing_image(domain, value);
     if !source.is_metered() {
         let bytes = oasis7_wasm_abi::encode_canonical_cbor(&image).map_err(|error| {
             ServiceAuthorityWorkErrorV1::Protocol(PaidServiceProtocolRefusalV1::owned(

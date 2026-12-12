@@ -170,19 +170,25 @@ struct AeadAlgorithm(&'static aead::Algorithm);
 
 impl AeadAlgorithm {
     fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
-        // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageEncrypter {
-            enc_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
-            iv,
-        })
+        Box::new(self.encrypter_value(key, iv))
     }
 
     fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
-        // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageDecrypter {
+        Box::new(self.decrypter_value(key, iv))
+    }
+
+    fn encrypter_value(&self, key: AeadKey, iv: Iv) -> Tls13MessageEncrypter {
+        Tls13MessageEncrypter {
+            enc_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
+            iv,
+        }
+    }
+
+    fn decrypter_value(&self, key: AeadKey, iv: Iv) -> Tls13MessageDecrypter {
+        Tls13MessageDecrypter {
             dec_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
             iv,
-        })
+        }
     }
 
     fn key_len(&self) -> usize {
@@ -190,14 +196,35 @@ impl AeadAlgorithm {
     }
 }
 
-struct Tls13MessageEncrypter {
+pub(crate) struct Tls13MessageEncrypter {
     enc_key: aead::LessSafeKey,
     iv: Iv,
 }
 
-struct Tls13MessageDecrypter {
+pub(crate) struct Tls13MessageDecrypter {
     dec_key: aead::LessSafeKey,
     iv: Iv,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+fn native_algorithm(suite: CipherSuite) -> AeadAlgorithm {
+    let algorithm = match suite {
+        CipherSuite::TLS13_AES_128_GCM_SHA256 => Some(&aead::AES_128_GCM),
+        CipherSuite::TLS13_AES_256_GCM_SHA384 => Some(&aead::AES_256_GCM),
+        CipherSuite::TLS13_CHACHA20_POLY1305_SHA256 => Some(&aead::CHACHA20_POLY1305),
+        _ => None,
+    };
+    AeadAlgorithm(algorithm.expect("sealed Ring TLS 1.3 cipher suite"))
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) fn native_encrypter(suite: CipherSuite, key: AeadKey, iv: Iv) -> Tls13MessageEncrypter {
+    native_algorithm(suite).encrypter_value(key, iv)
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) fn native_decrypter(suite: CipherSuite, key: AeadKey, iv: Iv) -> Tls13MessageDecrypter {
+    native_algorithm(suite).decrypter_value(key, iv)
 }
 
 impl MessageEncrypter for Tls13MessageEncrypter {
@@ -233,14 +260,47 @@ impl MessageEncrypter for Tls13MessageEncrypter {
         seq: u64,
         output: &mut [u8],
     ) -> Result<usize, Error> {
-        let plain_len = crate::crypto::cipher::checked_plaintext_len(&msg)?;
+        let plain_len = crypto::cipher::checked_plaintext_len(&msg)?;
+        let record_len = HEADER_SIZE + self.encrypted_payload_len(plain_len);
+        let record = output.get_mut(..record_len).ok_or(Error::EncryptError)?;
+        msg.payload
+            .copy_to_slice(&mut record[HEADER_SIZE..HEADER_SIZE + plain_len]);
+        self.seal_record(msg.typ, plain_len, seq, record)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn encrypt_in_place(
+        &mut self,
+        typ: ContentType,
+        plain_len: usize,
+        seq: u64,
+        record: &mut [u8],
+    ) -> Result<usize, Error> {
+        if plain_len > crate::msgs::fragmenter::MAX_FRAGMENT_LEN {
+            return Err(Error::EncryptError);
+        }
+        self.seal_record(typ, plain_len, seq, record)
+    }
+
+    fn encrypted_payload_len(&self, payload_len: usize) -> usize {
+        payload_len + 1 + self.enc_key.algorithm().tag_len()
+    }
+}
+
+impl Tls13MessageEncrypter {
+    fn seal_record(
+        &self,
+        typ: ContentType,
+        plain_len: usize,
+        seq: u64,
+        output: &mut [u8],
+    ) -> Result<usize, Error> {
         let encrypted_len = self.encrypted_payload_len(plain_len);
         let record_len = HEADER_SIZE + encrypted_len;
         let record = output.get_mut(..record_len).ok_or(Error::EncryptError)?;
         let (header, encrypted) = record.split_at_mut(HEADER_SIZE);
         let (message, tag) = encrypted.split_at_mut(plain_len + 1);
-        msg.payload.copy_to_slice(&mut message[..plain_len]);
-        message[plain_len] = msg.typ.into();
+        message[plain_len] = typ.into();
 
         let record_header = make_tls13_aad(encrypted_len);
         let nonce = aead::Nonce::assume_unique_for_key(Nonce::new(&self.iv, seq).0);
@@ -254,10 +314,6 @@ impl MessageEncrypter for Tls13MessageEncrypter {
         tag.copy_from_slice(auth_tag.as_ref());
         header.copy_from_slice(&record_header);
         Ok(record_len)
-    }
-
-    fn encrypted_payload_len(&self, payload_len: usize) -> usize {
-        payload_len + 1 + self.enc_key.algorithm().tag_len()
     }
 }
 
@@ -443,5 +499,28 @@ fn direct_tls13_record_matches_owned_encoding() {
         ::core::assert_eq!(encrypter.encrypt_to(message(), 5, &mut output), Ok(length));
         ::core::assert_eq!(&output[..length], expected);
         ::core::assert!(output[length..].iter().all(|&byte| byte == 0xdc));
+
+        #[cfg(feature = "std")]
+        {
+            let mut staged = [0xdc; 64];
+            let plain_len = fragments.len();
+            fragments.copy_to_slice(&mut staged[HEADER_SIZE..HEADER_SIZE + plain_len]);
+            let untouched = staged;
+            ::core::assert_eq!(
+                encrypter.encrypt_in_place(
+                    ContentType::ApplicationData,
+                    plain_len,
+                    5,
+                    &mut staged[..length - 1],
+                ),
+                Err(Error::EncryptError),
+            );
+            ::core::assert_eq!(staged, untouched);
+            ::core::assert_eq!(
+                encrypter.encrypt_in_place(ContentType::ApplicationData, plain_len, 5, &mut staged),
+                Ok(length),
+            );
+            ::core::assert_eq!(&staged[..length], &expected[..]);
+        }
     }
 }

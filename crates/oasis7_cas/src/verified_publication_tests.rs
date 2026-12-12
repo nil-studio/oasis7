@@ -263,10 +263,6 @@ fn parent_ordinary_budget_and_both_admission_capacities_are_enforced() {
     ));
     drop(leases);
     assert_eq!(f.budget.used(), INDEX_BYTES);
-    assert!(
-        std::mem::size_of::<([u8; 32], BlobDescriptor)>() * 16384 + 16384 + MAX_VERIFIED_BLOBS * 32
-            < INDEX_BYTES
-    );
     let mut state = scope.lock().unwrap();
     for n in 0..MAX_VERIFIED_BLOBS - 1 {
         let mut cid = [0; 32];

@@ -23,14 +23,23 @@ fn work() -> CognitionHeadHashWorkV1 {
 }
 #[test]
 fn accepted_v2_retains_cache_references_through_cold_normal_continuation() {
-    signed_v2(false);
+    let compressions = [PageCompression::Raw, PageCompression::Zstd];
+    let count = if cfg!(feature = "test_tier_full") {
+        2
+    } else {
+        1
+    };
+    signed_v2(false, compressions.into_iter().take(count));
 }
+
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn unrelated_accepted_predecessor_cannot_inherit_empty_lifecycle() {
-    signed_v2(true);
+    signed_v2(true, [PageCompression::Raw, PageCompression::Zstd]);
 }
-fn signed_v2(adversarial: bool) {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+
+fn signed_v2(adversarial: bool, compressions: impl IntoIterator<Item = PageCompression>) {
+    for compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("v2");
         let (head, roots, location, config, authority) = {

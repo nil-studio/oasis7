@@ -29,6 +29,8 @@ pub const OPTIONAL_COGNITION_FIELDS: [&str; 8] = [
     "reorg_invalidation_epoch",
 ];
 
+const PROOF_LEDGER_SERVICE_FIELDS: [&str; 2] = ["service_causal_proposals", "action_digests"];
+
 pub const COGNITION_ECONOMY_FIELDS: [&str; 16] = [
     "schema_version",
     "balances",
@@ -59,10 +61,20 @@ pub struct CognitionEnvelopeRefV1<'a> {
 }
 impl<'a> CognitionEnvelopeRefV1<'a> {
     pub fn new(value: &'a Value) -> Result<Self, &'static str> {
+        Self::borrow(value, false)
+    }
+
+    pub(crate) fn for_proof_ledger(value: &'a Value) -> Result<Self, &'static str> {
+        Self::borrow(value, true)
+    }
+
+    fn borrow(value: &'a Value, proof_ledger: bool) -> Result<Self, &'static str> {
         let object = value.as_object().ok_or("cognition object")?;
-        if object.keys().any(|k| {
-            !REQUIRED_COGNITION_FIELDS.contains(&k.as_str())
-                && !OPTIONAL_COGNITION_FIELDS.contains(&k.as_str())
+        if object.keys().any(|key| {
+            let key = key.as_str();
+            !(REQUIRED_COGNITION_FIELDS.contains(&key)
+                || OPTIONAL_COGNITION_FIELDS.contains(&key)
+                || proof_ledger && PROOF_LEDGER_SERVICE_FIELDS.contains(&key))
         }) || REQUIRED_COGNITION_FIELDS
             .iter()
             .any(|k| !object.contains_key(*k))
@@ -116,6 +128,13 @@ impl<'a> CognitionEnvelopeRefV1<'a> {
             return Err("reorg invalidation epoch shape");
         }
         validate_optional_owners(object)?;
+        if proof_ledger
+            && PROOF_LEDGER_SERVICE_FIELDS
+                .iter()
+                .any(|key| object.get(*key).is_some_and(|value| !value.is_object()))
+        {
+            return Err("Cognition ProofLedger service map shape");
+        }
         Ok(Self { object, journal })
     }
     pub fn field(self, name: &str) -> Option<&'a Value> {

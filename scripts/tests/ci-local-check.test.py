@@ -315,6 +315,9 @@ from pathlib import Path
 args = sys.argv[1:]
 with Path(os.environ['CARGO_FIXTURE_RECORD']).open('a') as record:
     record.write(json.dumps(args) + '\\n')
+if 'CARGO_FIXTURE_JOBS_RECORD' in os.environ:
+    with Path(os.environ['CARGO_FIXTURE_JOBS_RECORD']).open('a') as jobs_rec:
+        jobs_rec.write(json.dumps(os.environ.get('CARGO_BUILD_JOBS')) + '\\n')
 assert args[:5] == ['test', '-p', 'oasis7_runtime', '--lib', '--features']
 assert args[7:] == ['--', '--format', 'pretty', '--color', 'never']
 failed_selector = 'tests::reward_asset_settlement_action::'
@@ -359,6 +362,30 @@ print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 1 filt
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn('Usage:', result.stdout)
             self.assertEqual(record.read_text(), '')
+
+            jobs_record = root / 'jobs.jsonl'
+            base_jobs_env = {k: v for k, v in env.items() if k != 'CARGO_BUILD_JOBS'}
+            base_jobs_env['CARGO_FIXTURE_JOBS_RECORD'] = str(jobs_record)
+            base_jobs_env['CARGO_FIXTURE_MODE'] = 'valid'
+            for gha, job, tier, expected_jobs in (
+                ('true', 'full-regression', 'full', '1'),
+                ('true', 'candidate-full-regression', 'full', '1'),
+                ('true', 'full-regression', 'required', None),
+                ('true', 'oasis7-required', 'full', None),
+                ('', 'full-regression', 'full', None),
+            ):
+                record.write_text('')
+                jobs_record.write_text('')
+                res = subprocess.run(
+                    ['bash', str(HERE / 'main-token-regression.sh'), tier],
+                    env=dict(base_jobs_env, GITHUB_ACTIONS=gha, GITHUB_JOB=job),
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(
+                    {json.loads(line) for line in jobs_record.read_text().splitlines()},
+                    {expected_jobs},
+                )
 
     def test_module_release_dry_run_shows_chain_and_runtime_targets_without_cargo(self):
         bash_version = subprocess.check_output(['bash', '-c', 'echo "${BASH_VERSINFO[0]}"'], text=True)
@@ -491,6 +518,32 @@ print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 1 filt
         report = command.evidence(['bash', './scripts/lint-skills.sh'], 'Ran 13 tests in 0.3s\nOK\n', 0, 'baseline')
         self.assertEqual((report['tests_executed'], report['business_tests_executed']), (13, 0))
 
+    def test_baseline_committed_whitespace_evidence_is_bound_to_the_driver_and_range(self):
+        driver = Path('/repo/scripts/ci-tests.sh')
+        base, head = 'a' * 40, 'b' * 40
+        common = [['./scripts/' + name] for name in (
+            'tests/unified-world-code-terminology-scan.test.sh', 'doc-governance-check.sh',
+            'lint-skills.sh', 'check-windows-paths.sh', 'check-script-executable-bits.sh',
+            'check-ci-scope-paths.py', 'tests/check-governance-hygiene.test.py',
+            'validate-codex-agent-config.py',
+        )]
+        common += [['git', 'diff', '--check', '--no-ext-diff', '--no-textconv', '--cached'],
+                   ['git', 'diff', '--check', '--no-ext-diff', '--no-textconv'],
+                   ['python3', '-']]
+        helper = str(driver.with_name('check-governance-hygiene-whitespace.py'))
+        python = '/tools with spaces/bin/python42'
+        for committed, valid in (
+            (['git', 'diff', '--check', base, head], True),
+            ([python, '-I', helper, base, head], True),
+            (['/tools/bin/python3.13', '-I', helper, base, head], False),
+            ([python, '-I', '/other/' + Path(helper).name, base, head], False),
+            ([python, '-I', helper, head, base], False),
+            ([python, helper, base, head], False),
+        ):
+            with self.subTest(command=committed):
+                records = [{'argv': argv} for argv in [*common, committed]]
+                self.assertEqual(entry.baseline_complete(records, base, head, driver, python), valid)
+
 
 class Entry(GitFixture):
     def setUp(self):
@@ -498,6 +551,8 @@ class Entry(GitFixture):
         # Real driver + real subprocess/receipt supervision, small fake
         # checkers for deterministic orchestration and failure injection.
         self.write('scripts/ci-tests.sh', (HERE / 'ci-tests.sh').read_text(), True)
+        checker = 'check-governance-hygiene-whitespace.py'
+        self.write('scripts/' + checker, (HERE / checker).read_text())
         self.write('scripts/viewer-dependency-preflight.sh', (HERE / 'viewer-dependency-preflight.sh').read_text(), True)
         self.write('scripts/find-python-with-module.sh', f'#!/bin/sh\nprintf "%s\\n" "{sys.executable}"\n', True)
         for name in ('tests/unified-world-code-terminology-scan.test.sh', 'doc-governance-check.sh', 'lint-skills.sh',

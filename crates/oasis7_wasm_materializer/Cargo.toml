@@ -10,3 +10,10 @@ oasis7_proto = { path = "../oasis7_proto" }
 sha2 = "0.11"
 hex = "0.4"
 reqwest = { version = "0.13.4", features = ["blocking", "rustls"], default-features = false }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["wasm-materializer"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

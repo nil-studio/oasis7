@@ -32,10 +32,7 @@ fn formal_tick_prefix_keeps_bounded_hot_tail_restores_and_queries_original_recor
     assert_eq!(snapshot.tick_consensus_archived_record_count, 43);
     assert_eq!(snapshot.tick_consensus_total_record_count, 75);
     let bytes = serde_cbor::to_vec(&snapshot).unwrap();
-    let parent = VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state.retained_history_root.clone().unwrap(),
-        &bytes,
-    );
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     assert!(World::from_snapshot(snapshot.clone(), world.journal.clone()).is_err());
     let restored = World::from_verified_formal_snapshot(
         snapshot.clone(),

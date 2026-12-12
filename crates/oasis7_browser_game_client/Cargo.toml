@@ -31,3 +31,10 @@ unsafe_code = "warn"
 [lints.clippy]
 all = "warn"
 pedantic = "warn"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["browser-dom"]
+forbidden_transitive_capabilities = ["host-docker"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]
