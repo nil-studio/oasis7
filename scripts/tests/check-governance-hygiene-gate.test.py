@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
@@ -13,6 +15,64 @@ from unittest.mock import patch
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+H2_DIRECTORY = "vendor/h2-0.4.15"
+H2_INVENTORY = "scripts/ci-h2-0.4.15-originals.json"
+H2_INVENTORY_SHA256 = "2554e7c99c20254480beeaa3249f9be8b053a6cc2798979f35dfd4316d37c443"
+
+
+def matches_original_h2_lock_ignore(repo_root: Path) -> bool:
+    ignore = f"{H2_DIRECTORY}/.gitignore"
+    lock = f"{H2_DIRECTORY}/Cargo.lock"
+    provenance_file = f"{H2_DIRECTORY}/upstream-source-sha256.json"
+    paths = (H2_INVENTORY, ignore, lock, provenance_file)
+
+    def git(*args, **kwargs):
+        return subprocess.run(
+            ["git", *args], cwd=repo_root, capture_output=True, check=True, **kwargs,
+        ).stdout
+
+    def unique_json_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("duplicate h2 provenance field")
+        return fields
+
+    try:
+        rule = git("check-ignore", "--verbose", "-z", "--no-index", "--stdin",
+                   input=lock.encode() + b"\0")
+        if rule != f"{ignore}\x002\x00Cargo.lock\x00{lock}\x00".encode():
+            return False
+        index = git("ls-files", "--stage", "-z", "--", *paths)
+        entries = {}
+        for entry in filter(None, index.split(b"\0")):
+            metadata, path = entry.split(b"\t")
+            mode, blob, stage = metadata.split()
+            if mode != b"100644" or stage != b"0" or path in entries:
+                return False
+            entries[path] = blob
+        if entries.keys() != {path.encode() for path in paths}:
+            return False
+        blobs = {path: git("cat-file", "blob", entries[path.encode()].decode("ascii"))
+                 for path in paths}
+        if any((repo_root / path).is_symlink() or (repo_root / path).read_bytes() != raw
+               for path, raw in blobs.items()):
+            return False
+        if hashlib.sha256(blobs[H2_INVENTORY]).hexdigest() != H2_INVENTORY_SHA256:
+            return False
+        pin = json.loads(blobs[H2_INVENTORY])
+        provenance = json.loads(blobs[provenance_file], object_pairs_hook=unique_json_fields)
+        return (
+            provenance["source"] == "registry+https://github.com/rust-lang/crates.io-index"
+            and all(provenance[key] == pin[key] for key in
+                    ("crate", "version", "crate_archive_sha256", "upstream_git_revision"))
+            and all(
+                hashlib.sha256(blobs[path]).hexdigest() == pin["files_sha256"][name]
+                == provenance["unchanged_files_sha256"][name]
+                for path, name in ((ignore, ".gitignore"), (lock, "Cargo.lock"))
+            )
+        )
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return False
 
 
 def _load_gate_module():
@@ -218,7 +278,7 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
                     f"git check-ignore mismatch for {rel_path}: rc={res.returncode}, stderr={res.stderr}",
                 )
 
-        # Ensure new rules do not accidentally ignore any tracked files (only pre-existing .cargo/config.toml).
+        # Check all tracked paths and require provenance for the exact upstream exception.
         ignored_tracked = [
             line
             for line in subprocess.check_output(
@@ -229,7 +289,59 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
             if line
         ]
         unexpected = [p for p in ignored_tracked if p != ".cargo/config.toml"]
+        h2_lock = f"{H2_DIRECTORY}/Cargo.lock"
+        if h2_lock in unexpected and matches_original_h2_lock_ignore(repo_root):
+            unexpected.remove(h2_lock)
         self.assertEqual(unexpected, [], f"unexpected tracked files matched by .gitignore: {unexpected}")
+
+    def test_original_h2_lock_ignore_requires_exact_rule_and_index_provenance(self):
+        lock = f"{H2_DIRECTORY}/Cargo.lock"
+        ignore = f"{H2_DIRECTORY}/.gitignore"
+        provenance = f"{H2_DIRECTORY}/upstream-source-sha256.json"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+
+            def write(path, raw, *, stage=True):
+                destination = root / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(raw)
+                if stage:
+                    subprocess.run(["git", "add", "-f", "--", path], cwd=root, check=True)
+
+            files = {ignore: b"target\nCargo.lock\nh2spec\n", lock: b"version = 4\n"}
+            hashes = {Path(path).name: hashlib.sha256(raw).hexdigest() for path, raw in files.items()}
+            identity = {"crate": "h2", "version": "0.4.15", "crate_archive_sha256": "a" * 64,
+                        "upstream_git_revision": "b" * 40}
+            raw_pin = json.dumps(identity | {"files_sha256": hashes}).encode()
+            metadata = identity | {
+                "source": "registry+https://github.com/rust-lang/crates.io-index",
+                "unchanged_files_sha256": hashes,
+            }
+            files |= {H2_INVENTORY: raw_pin, provenance: json.dumps(metadata).encode()}
+            for path, raw in files.items():
+                write(path, raw)
+
+            with patch.dict(globals(), H2_INVENTORY_SHA256=hashlib.sha256(raw_pin).hexdigest()):
+                self.assertTrue(matches_original_h2_lock_ignore(root))
+                for path, changed, stage in (
+                    (ignore, files[ignore] + b"# drift\n", True),
+                    (ignore, b"target\n/Cargo.lock\nh2spec\n", True),
+                    (lock, b"changed\n", False),
+                    (lock, b"changed\n", True),
+                    (H2_INVENTORY, raw_pin + b" ", True),
+                    (provenance, files[provenance].replace(b"{", b'{"crate":"h2",', 1), True),
+                    (provenance, json.dumps(metadata | {"crate_archive_sha256": "c" * 64}).encode(), True),
+                    (provenance, json.dumps(metadata | {"unchanged_files_sha256": {}}).encode(), True),
+                ):
+                    with self.subTest(path=path, stage=stage, changed=changed):
+                        write(path, changed, stage=stage)
+                        self.assertFalse(matches_original_h2_lock_ignore(root))
+                        write(path, files[path])
+
+                (root / ignore).unlink()
+                write(".gitignore", f"/{lock}\n".encode())
+                self.assertFalse(matches_original_h2_lock_ignore(root))
 
 
 if __name__ == "__main__":

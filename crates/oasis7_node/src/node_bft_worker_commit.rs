@@ -21,12 +21,11 @@ impl Worker {
                 .pending
                 .lock()
                 .map_err(|_| error("BFT pending action queue lock poisoned"))?;
-            pending.retain(|action| !actions.iter().any(|committed| committed == action));
-            let bytes = pending.iter().try_fold(0usize, |n, action| {
-                n.checked_add(action.payload_cbor.len())
-                    .ok_or_else(|| error("BFT action queue bytes overflow"))
-            })?;
-            self.setup.pending_bytes.store(bytes, Ordering::Release);
+            crate::node_runtime_batch_retention::retire_completed_pending_actions(
+                &mut pending,
+                &self.setup.pending_bytes,
+                &actions,
+            );
         }
         self.setup.schedule = token.next_height_schedule().clone();
         self.setup.tip = Some(token.clone());

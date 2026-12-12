@@ -51,8 +51,7 @@ fn persist_retention_delta(nodes: &SharedMemoryNodes, plan: &FormalWorldRetentio
 
 fn attach_test_parent(world: &mut World, nodes: Arc<dyn BusinessIndexNodeReader + Send + Sync>) {
     let snapshot_cbor = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    let root = world.state.retained_history_root.clone().unwrap();
-    let parent = VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(root, &snapshot_cbor);
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_cbor);
     world.attach_verified_formal_history(parent, nodes).unwrap();
 }
 
@@ -82,9 +81,10 @@ fn synthetic_large_journal_event(id: u64, payload_bytes: usize) -> crate::WorldE
 }
 
 fn empty_parent() -> VerifiedFormalRetainedHistoryParentV1 {
-    let root = FormalRetainedHistoryRootV1::from_index_root(BusinessIndexRootV1::empty().unwrap())
-        .unwrap();
-    VerifiedFormalRetainedHistoryParentV1::for_test(root)
+    let mut world = World::new();
+    world.initialize_empty_formal_history().unwrap();
+    let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
+    crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes)
 }
 
 #[test]
@@ -180,8 +180,7 @@ fn retained_reads_fail_closed_without_cas_and_inherit_only_matching_view() {
     ));
 
     let snapshot_cbor = serde_cbor::to_vec(&source.snapshot()).unwrap();
-    let root = source.state.retained_history_root.clone().unwrap();
-    let parent = VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(root, &snapshot_cbor);
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_cbor);
     source
         .attach_verified_formal_history(parent, Arc::new(EmptyNodes))
         .unwrap();
@@ -470,8 +469,7 @@ fn retention_pruning_refreshes_authorization_root_and_restores_snapshot() {
 
     let snapshot_before = world.snapshot();
     let snapshot_bytes = serde_cbor::to_vec(&snapshot_before).unwrap();
-    let root = world.state.retained_history_root.clone().unwrap();
-    let parent = VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(root, &snapshot_bytes);
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_bytes);
     world
         .attach_verified_formal_history(parent, Arc::new(EmptyNodes))
         .unwrap();

@@ -65,28 +65,7 @@ impl OrganizationRows<'_> {
             false
         };
 
-        let World {
-            chain_resource_manifest: manifest,
-            ..
-        } = self.base;
-        let binding = if let Some(genesis) =
-            manifest.genesis_ref.as_deref().filter(|s| !s.is_empty())
-            && !manifest.world_id.is_empty()
-            && !manifest.chain_id.is_empty()
-        {
-            let preimage = (
-                "oasis7-world-rule-world-v1",
-                &manifest.world_id,
-                &manifest.chain_id,
-                genesis,
-            );
-            Some(
-                hash_json_with_work_v1(&preimage, &mut |n, b| ctx.charge_work(n, b))
-                    .map_err(hash_error)?,
-            )
-        } else {
-            None
-        };
+        let binding = organization_binding(self.base, ctx)?;
         let mut meter = CurrentActorMeter {
             ctx,
             world_binding: binding.as_deref(),
@@ -108,6 +87,31 @@ impl OrganizationRows<'_> {
                 oasis7_world_state::world_rules::invalid("world_rule_binding_mismatch"),
             )));
         }
+        Ok(None)
+    }
+}
+
+/// The caller supplies backing for the 64-byte digest until it is dropped.
+pub(super) fn organization_binding(
+    world: &World,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<Option<String>> {
+    let manifest = &world.chain_resource_manifest;
+    if let Some(genesis) = manifest.genesis_ref.as_deref().filter(|s| !s.is_empty())
+        && !manifest.world_id.is_empty()
+        && !manifest.chain_id.is_empty()
+    {
+        let preimage = (
+            "oasis7-world-rule-world-v1",
+            &manifest.world_id,
+            &manifest.chain_id,
+            genesis,
+        );
+        Ok(Some(
+            hash_json_with_work_v1(&preimage, &mut |n, b| ctx.charge_work(n, b))
+                .map_err(hash_error)?,
+        ))
+    } else {
         Ok(None)
     }
 }

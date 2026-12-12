@@ -5,7 +5,7 @@ pub fn integer_sqrt_u64(value: u64) -> u64 {
         return value;
     }
     let mut x0 = value;
-    let mut x1 = (x0 + value / x0) / 2;
+    let mut x1 = value.div_ceil(2);
     while x1 < x0 {
         x0 = x1;
         x1 = (x0 + value / x0) / 2;

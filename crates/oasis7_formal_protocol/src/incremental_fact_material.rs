@@ -179,13 +179,33 @@ pub fn verify_gen_fact_originals_with_work<O: OriginalObjectStreamReader>(
     memory: &MemoryBudget,
     budget: &mut FactBudget,
     work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
-    mut cancelled: impl FnMut() -> bool,
+    cancelled: impl FnMut() -> bool,
 ) -> Result<CheckedGenFactOriginals, CoreError<O::Error>> {
+    observe_runtime_history_fact_originals(
+        core,
+        objects,
+        memory,
+        budget,
+        work,
+        cancelled,
+        |result| result,
+    )
+}
+
+type ObservedRuntimeHistoryFactOriginalsV1<T> =
+    (ReservedValue<CheckedFactOriginals>, ReservedValue<T>);
+
+fn observe_runtime_history_fact_originals<O: OriginalObjectStreamReader, T>(
+    core: &CheckedCommitCore,
+    objects: &mut O,
+    memory: &MemoryBudget,
+    budget: &mut FactBudget,
+    work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    mut cancelled: impl FnMut() -> bool,
+    retain: fn(GenRuntimeResultV1) -> T,
+) -> Result<ObservedRuntimeHistoryFactOriginalsV1<T>, CoreError<O::Error>> {
     let charge = memory
-        .reserve(
-            std::mem::size_of::<GenRuntimeResultV1>(),
-            MemoryClass::Ordinary,
-        )
+        .reserve(std::mem::size_of::<T>(), MemoryClass::Ordinary)
         .map_err(ExecutionError::Memory)?;
     let mut result = GenRuntimeResultV1::new();
     let checked = observe_fact_originals(
@@ -199,7 +219,7 @@ pub fn verify_gen_fact_originals_with_work<O: OriginalObjectStreamReader>(
     )?;
     work(1, 32)?;
     result.bind_body(&checked);
-    Ok((checked, charge.retain(result)))
+    Ok((checked, charge.retain(retain(result))))
 }
 
 fn observe_fact_originals<O: OriginalObjectStreamReader>(
@@ -366,3 +386,8 @@ fn verify_original_stream_observing<O: OriginalObjectStreamReader>(
 #[path = "incremental_gen_runtime_result.rs"]
 mod gen_runtime_result;
 pub use gen_runtime_result::GenRuntimeResultV1;
+
+#[path = "incremental_ordinary_runtime_result.rs"]
+// dark: #8600
+mod ordinary_runtime_result;
+pub use ordinary_runtime_result::*;

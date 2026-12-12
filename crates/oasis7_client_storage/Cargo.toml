@@ -36,3 +36,10 @@ workspace = true
 
 [dev-dependencies]
 ed25519-dalek = "3"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["client-storage"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

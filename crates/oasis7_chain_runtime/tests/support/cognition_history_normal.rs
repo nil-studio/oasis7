@@ -1,6 +1,10 @@
 use super::signed::{core_budget, facts, put};
 use super::*;
-use oasis7_chain_runtime::incremental_cognition_history_store::persist_cognition_history_view_result_v1;
+use oasis7_chain_runtime::incremental_cognition_history_store::{
+    CognitionJournalFrontierReadV2, persist_cognition_history_view_result_v1,
+};
+#[path = "cognition_history_retained_digest_carry.rs"]
+mod retained_digest_carry;
 use oasis7_formal_protocol::{
     controlled_authority::formal,
     incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1},
@@ -9,6 +13,7 @@ use oasis7_formal_protocol::{
     },
     incremental_state::StateNamespaceV1,
 };
+use retained_digest_carry::{DigestCarryFixture, assert_unchanged_digest_carry};
 pub(super) struct Source<'a> {
     pub memory: &'a MemoryBudget,
     pub config: &'a GenesisConfigV1,
@@ -718,6 +723,50 @@ pub(super) fn continue_view(
             assert_eq!(continued.keys(), 0);
             assert_eq!(continued.journal_records(), 0);
             assert_eq!(continued.root(), life.root());
+            use oasis7_world_incremental::incremental_cognition_lifecycle_qualification_v2::CognitionJournalAppendParentRequestV2;
+            let before_cached = super::normal_accept::recover_parent_caches(
+                parent.1,
+                current_binding.unwrap(),
+                &mut read.values,
+            );
+            let after_cached =
+                super::normal_accept::recover_parent_caches(&selected, &binding, &mut read.values);
+            assert_unchanged_digest_carry(
+                DigestCarryFixture {
+                    before: CognitionJournalAppendParentRequestV2 {
+                        view: parent.1,
+                        current: current_binding.unwrap(),
+                        journal,
+                        lifecycle: life,
+                        caches: &before_cached,
+                        last: None,
+                    },
+                    after: CognitionJournalAppendParentRequestV2 {
+                        view: &selected,
+                        current: &binding,
+                        journal,
+                        lifecycle: &continued,
+                        caches: &after_cached,
+                        last: None,
+                    },
+                    extension: &extension,
+                    old_head: parent.0,
+                    new_head: &accepted,
+                    old_roots: s.roots,
+                    successor: ExecutionParent {
+                        roots: sealed.record.after.clone(),
+                        commit: selected.occurrence().head_body_id(),
+                        authority: history.body.authority,
+                    },
+                },
+                &mut read,
+                &mut write,
+                &mut CognitionJournalFrontierReadV2 {
+                    objects,
+                    io,
+                    memory,
+                },
+            );
         }
     }
     (accepted, sealed.record.after.clone(), manifest_id.unwrap())

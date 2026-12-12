@@ -68,6 +68,77 @@ require_path() {
   esac
 }
 
+require_macos_arm64() {
+  local path="$1"
+  local entrypoint="$2"
+  local architecture
+
+  if command -v file >/dev/null 2>&1; then
+    architecture="$(file -b "$path")"
+  else
+    architecture="$(python3 - "$path" <<'PY'
+import os
+import struct
+import sys
+
+ARM64 = 0x0100000C
+HEADER_SIZE = 32
+TABLE_READ_LIMIT = 4096
+FAT_FORMATS = {
+    0xCAFEBABE: struct.Struct(">5I"),
+    0xCAFEBABF: struct.Struct(">IIQQII"),
+}
+
+
+def is_arm64_header(data, slice_size):
+    if len(data) < HEADER_SIZE or slice_size < HEADER_SIZE:
+        return False
+    magic, cpu, _, _, command_count, command_bytes, _, _ = struct.unpack_from("<8I", data)
+    return (
+        magic == 0xFEEDFACF and cpu == ARM64
+        and command_count * 8 <= command_bytes <= slice_size - HEADER_SIZE
+    )
+
+
+def architecture(stream):
+    file_size = os.fstat(stream.fileno()).st_size
+    data = stream.read(TABLE_READ_LIMIT)
+    if is_arm64_header(data, file_size):
+        return "Mach-O 64-bit arm64"
+    if len(data) < 8:
+        return "unsupported or incomplete Mach-O header"
+    magic, count = struct.unpack_from(">II", data)
+    descriptor = FAT_FORMATS.get(magic)
+    if descriptor is None:
+        return "unsupported or incomplete Mach-O header"
+    # Check that the complete table fits in the bounded read before iteration.
+    if not 0 < count <= (len(data) - 8) // descriptor.size:
+        return "invalid Mach-O universal architecture table"
+    end_of_table = 8 + count * descriptor.size
+    has_arm64 = False
+    for i in range(count):
+        cpu, _, offset, size, *_ = descriptor.unpack_from(data, 8 + i * descriptor.size)
+        if offset < end_of_table or not 0 < size <= file_size - offset:
+            return "invalid Mach-O universal slice bounds"
+        if cpu == ARM64:
+            stream.seek(offset)
+            if not is_arm64_header(stream.read(min(size, HEADER_SIZE)), size):
+                return "invalid Mach-O universal slice header"
+            has_arm64 = True
+    return "Mach-O universal arm64" if has_arm64 else "unsupported Mach-O universal architecture"
+
+
+with open(sys.argv[1], "rb") as stream:
+    print(architecture(stream))
+PY
+)"
+  fi
+  if [[ "$architecture" != *Mach-O*arm64* ]]; then
+    echo "error: macos-arm64 $entrypoint is not Mach-O arm64: $architecture" >&2
+    exit 1
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --platform)
@@ -184,70 +255,8 @@ case "$PLATFORM" in
     require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
     if [[ "$PLATFORM" == "macos-arm64" ]]; then
-      if command -v file >/dev/null 2>&1; then
-        runtime_architecture="$(file -b "$BUNDLE_DIR/bin/oasis7_chain_runtime")"
-      else
-        runtime_architecture="$(python3 - "$BUNDLE_DIR/bin/oasis7_chain_runtime" <<'PY'
-import os
-import struct
-import sys
-
-ARM64 = 0x0100000C
-HEADER_SIZE = 32
-TABLE_READ_LIMIT = 4096
-FAT_FORMATS = {
-    0xCAFEBABE: struct.Struct(">5I"),
-    0xCAFEBABF: struct.Struct(">IIQQII"),
-}
-
-
-def is_arm64_header(data, slice_size):
-    if len(data) < HEADER_SIZE or slice_size < HEADER_SIZE:
-        return False
-    magic, cpu, _, _, command_count, command_bytes, _, _ = struct.unpack_from("<8I", data)
-    return (
-        magic == 0xFEEDFACF and cpu == ARM64
-        and command_count * 8 <= command_bytes <= slice_size - HEADER_SIZE
-    )
-
-
-def architecture(stream):
-    file_size = os.fstat(stream.fileno()).st_size
-    data = stream.read(TABLE_READ_LIMIT)
-    if is_arm64_header(data, file_size):
-        return "Mach-O 64-bit arm64"
-    if len(data) < 8:
-        return "unsupported or incomplete Mach-O header"
-    magic, count = struct.unpack_from(">II", data)
-    descriptor = FAT_FORMATS.get(magic)
-    if descriptor is None:
-        return "unsupported or incomplete Mach-O header"
-    # Check that the complete table fits in the bounded read before iteration.
-    if not 0 < count <= (len(data) - 8) // descriptor.size:
-        return "invalid Mach-O universal architecture table"
-    end_of_table = 8 + count * descriptor.size
-    has_arm64 = False
-    for i in range(count):
-        cpu, _, offset, size, *_ = descriptor.unpack_from(data, 8 + i * descriptor.size)
-        if offset < end_of_table or not 0 < size <= file_size - offset:
-            return "invalid Mach-O universal slice bounds"
-        if cpu == ARM64:
-            stream.seek(offset)
-            if not is_arm64_header(stream.read(min(size, HEADER_SIZE)), size):
-                return "invalid Mach-O universal slice header"
-            has_arm64 = True
-    return "Mach-O universal arm64" if has_arm64 else "unsupported Mach-O universal architecture"
-
-
-with open(sys.argv[1], "rb") as stream:
-    print(architecture(stream))
-PY
-)"
-      fi
-      if [[ "$runtime_architecture" != *Mach-O*arm64* ]]; then
-        echo "error: macos-arm64 runtime is not Mach-O arm64: $runtime_architecture" >&2
-        exit 1
-      fi
+      require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_chain_runtime" "runtime"
+      require_macos_arm64 "$BUNDLE_DIR/bin/oasis7_local_server" "local server"
     fi
     ;;
   windows-x64)

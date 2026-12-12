@@ -64,6 +64,13 @@ impl SchedulerPolicyV1 {
     }
 
     pub fn policy_config_digest(&self) -> String {
+        let bytes = oasis7_wasm_abi::encode_canonical_cbor(&self.policy_config_digest_preimage())
+            .expect("scheduler policy must be canonically encodable");
+        format!("blake3:{}", blake3::hash(&bytes))
+    }
+
+    /// Borrow the same policy identity for a paid canonical consumer.
+    pub fn policy_config_digest_preimage(&self) -> impl Serialize + '_ {
         let payload = SchedulerPolicyDigestInput {
             max_total_wakes_per_tick: self.max_total_wakes_per_tick,
             max_wakes_per_agent_per_tick: self.max_wakes_per_agent_per_tick,
@@ -73,12 +80,7 @@ impl SchedulerPolicyV1 {
             comparator: &self.comparator,
             service_order: &self.service_order,
         };
-        let bytes = oasis7_wasm_abi::encode_canonical_cbor(&(
-            "oasis7.runtime.scheduler-policy.v1",
-            &payload,
-        ))
-        .expect("scheduler policy must be canonically encodable");
-        format!("blake3:{}", blake3::hash(&bytes))
+        ("oasis7.runtime.scheduler-policy.v1", payload)
     }
 }
 

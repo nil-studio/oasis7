@@ -78,6 +78,7 @@ impl ProviderFixture {
         .expect("recover authenticated provider journal");
         Worker::restore(WorkerSetup {
             config: node_config(),
+            memory_budget: node_config().consensus_memory_budget(),
             bft: self.bft.clone(),
             set,
             schedule,

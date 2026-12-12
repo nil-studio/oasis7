@@ -54,15 +54,89 @@ pub(super) fn pin(world: &World) -> CommitRef {
             .to_string(),
     }
 }
+pub(crate) fn verified_parent_for_snapshot(
+    snapshot_cbor: &[u8],
+) -> oasis7_runtime::VerifiedFormalRetainedHistoryParentV1 {
+    use oasis7_formal_fixture_support::fixtures;
+    use oasis7_formal_protocol::controlled_authority::formal::{
+        CanonicalRecordV1, FormalCompletionBranchV1, FormalRecordKindV1, InitialActivationTrustV1,
+        VerifiedFormalReadAnchorV1, initial_activation_input_bytes,
+        initial_activation_signing_bytes, verify_initial_activation,
+    };
+    use oasis7_formal_protocol::controlled_authority::replicated_protocol::ArtifactRole;
+
+    let snapshot_root = blake3::hash(snapshot_cbor).to_hex().to_string();
+    let (mut certificate, _, _, _) = fixtures::initial_with_profile(2);
+    certificate.body.initial_state_root = snapshot_root.clone();
+    certificate
+        .body
+        .artifact_roots
+        .insert(ArtifactRole::Snapshot, snapshot_root.clone());
+    certificate.signature_hex = fixtures::sign(
+        initial_activation_signing_bytes(&certificate.body).unwrap(),
+        9,
+    );
+    let trust = InitialActivationTrustV1 {
+        issuer_public_key: fixtures::public(9),
+        world: certificate.body.authority.world.clone(),
+        initial_state_root: certificate.body.initial_state_root.clone(),
+        governing_manifest_digest: certificate.body.governing_manifest_digest.clone(),
+        recovery_policy_digest: certificate.body.recovery_policy.digest().unwrap(),
+    };
+    let authority = verify_initial_activation(&certificate, &trust).unwrap();
+    let input = blake3::hash(&initial_activation_input_bytes(&certificate).unwrap())
+        .to_hex()
+        .to_string();
+    let mut roots = certificate.body.artifact_roots.clone();
+    roots.insert(ArtifactRole::Input, input.clone());
+    let record = CanonicalRecordV1 {
+        schema_version: 1,
+        durable_set_transition_digest: None,
+        kind: FormalRecordKindV1::InitialActivation,
+        world: authority.definition().world.clone(),
+        position: 1,
+        parent_record_id: authority
+            .definition()
+            .world
+            .genesis_head()
+            .unwrap()
+            .record_id,
+        original_authority_id: authority.authority_id().unwrap(),
+        original_epoch: 1,
+        activation_ref: authority.activation_ref().to_owned(),
+        request_digest: fixtures::h(51),
+        payload_digest: input,
+        frozen_reservation_id: None,
+        runtime_manifest_digest: certificate.body.runtime_manifest_digest.clone(),
+        governing_manifest_digest: certificate.body.governing_manifest_digest.clone(),
+        execution_policy_digest: certificate.body.execution_policy_digest.clone(),
+        before_state_root: snapshot_root.clone(),
+        after_state_root: snapshot_root,
+        action_root: fixtures::h(52),
+        event_root: fixtures::h(53),
+        result_root: fixtures::h(54),
+        projection_root: fixtures::h(55),
+        artifact_roots: roots,
+        handoff: None,
+    };
+    let proof = fixtures::proof(
+        record,
+        &authority,
+        FormalCompletionBranchV1::Normal,
+        None,
+        None,
+        4,
+        5,
+        6,
+    );
+    let anchor = VerifiedFormalReadAnchorV1::from_initial(&certificate, &trust, &proof).unwrap();
+    oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::verify(&anchor, snapshot_cbor).unwrap()
+}
+
 pub(super) fn begin(world: &mut World, at: i64) -> oasis7_runtime::RuntimeCommittedTickContext {
     let snapshot = world.snapshot();
     let bytes = oasis7_world_state::codec::snapshot_cbor(&snapshot).unwrap();
-    let root = world.state().retained_history_root.clone().unwrap();
-    let parent = oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot_at_tick(
-        root,
-        &bytes,
-        world.state().time,
-    );
+    let parent = verified_parent_for_snapshot(&bytes);
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(Empty))
         .unwrap();

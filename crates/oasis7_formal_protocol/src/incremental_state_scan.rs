@@ -1,5 +1,6 @@
 //! Full fixed-root scan for genesis/bootstrap/recovery, never ordinary commit.
 use super::*;
+use crate::merkle::WorkMeter;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryLimitExceeded};
 use std::cell::{Cell, RefCell};
 
@@ -88,6 +89,7 @@ pub struct StateScanReader<'a, R, C> {
     pub(crate) failed: Option<&'a Cell<bool>>,
 }
 pub(crate) type Guarded<'a, R, C> = StateScanReader<'a, R, C>;
+type PaidWalk<'a> = (&'a [String], &'a WorkMeter<'a>);
 // A callback may catch a source/visitor unwind. Keep the scope poisoned even
 // when that unwind skips the normal Result boundary; nested success never
 // clears an earlier failure. Existing readers with no latch keep their policy.
@@ -241,7 +243,7 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> StateScanReader<'_, R, C> {
         visit: impl FnMut(&StateEntryV1) -> Result<(), E>,
     ) -> Result<u64, StateScanError<E>> {
         let attempt = ReaderAttempt::new(self.failed);
-        let result = self.visit_entries_inner(root, visit);
+        let result = self.visit_entries_inner(root, visit, None);
         attempt.finish(result.is_err());
         result
     }
@@ -249,6 +251,7 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> StateScanReader<'_, R, C> {
         &self,
         root: &StateRootV1,
         mut visit: impl FnMut(&StateEntryV1) -> Result<(), E>,
+        paid: Option<PaidWalk<'_>>,
     ) -> Result<u64, StateScanError<E>> {
         self.check_stop_or_cancelled()?;
         let _workspace = match self.memory.reserve(128 * 1024, self.class) {
@@ -267,16 +270,39 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> StateScanReader<'_, R, C> {
         {
             return Err(StateScanError::Invalid("state scan source pool/class"));
         }
-        root.validate().map_err(StateScanError::Tree)?;
+        let tree_error = |diagnostic: String| {
+            if paid.is_some() {
+                // The paid scan's internal diagnostics never retain an
+                // allocation after the temporary reservation is released.
+                drop(diagnostic);
+                StateScanError::Invalid("paid state scan tree integrity")
+            } else {
+                StateScanError::Tree(diagnostic)
+            }
+        };
+        if let Some((_, meter)) = paid {
+            meter(root.node_root.len()).map_err(tree_error)?;
+        }
+        match paid {
+            Some((empty, _)) => root.validate_using_empty_root(Some(&empty[0])),
+            None => root.validate(),
+        }
+        .map_err(tree_error)?;
         self.check_stop_or_cancelled()?;
         if root.leaf_count > self.leaves.get() {
             self.stop.set(Some(Stop::Limited));
             return Err(StateScanError::ResourceLimited);
         }
-        let mut view =
-            Updater::<StateCodec, _>::new(self, empty_hashes().map_err(StateScanError::Tree)?, 0);
-        let result = view.visit_leaves(&root.node_root, |entry| {
+        let (empty, meter) = match paid {
+            Some((empty, meter)) => (empty, Some(meter)),
+            None => (empty_hashes().map_err(StateScanError::Tree)?, None),
+        };
+        let mut view = Updater::<StateCodec, _>::new(self, empty, 0).with_meter(meter);
+        let visit = |entry: &StateEntryV1| {
             self.check_stop_or_cancelled()?;
+            if let Some(meter) = meter {
+                meter(size_of::<StateEntryV1>()).map_err(tree_error)?;
+            }
             if entry.namespace != root.namespace {
                 return Err(StateScanError::Invalid("state scan namespace"));
             }
@@ -286,7 +312,12 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> StateScanReader<'_, R, C> {
             }
             self.leaves.set(self.leaves.get() - 1);
             visit(entry).map_err(StateScanError::Visitor)
-        });
+        };
+        let result = if paid.is_some() {
+            view.visit_leaves_paid(&root.node_root, visit)
+        } else {
+            view.visit_leaves(&root.node_root, visit)
+        };
         if let Some(stop) = self.stop.get() {
             return Err(match stop {
                 Stop::Limited => StateScanError::ResourceLimited,
@@ -294,7 +325,7 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> StateScanReader<'_, R, C> {
             });
         }
         let count = result.map_err(|error| match error {
-            crate::merkle::VisitError::Tree(error) => StateScanError::Tree(error),
+            crate::merkle::VisitError::Tree(error) => tree_error(error),
             crate::merkle::VisitError::Visitor(error) => error,
         })?;
         if count != root.leaf_count {
@@ -305,6 +336,61 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> StateScanReader<'_, R, C> {
     }
 }
 impl<R: MerkleNodeReader> StateScanContext<'_, R> {
+    /// Walk the same authenticated ordered leaf set without touching the
+    /// process-wide empty table. Borrow the already admitted DATA table and
+    /// charge this operation's DFS, source attempts, decoding and key checks
+    /// to continuing Work. The visitor gets no reader and cannot bypass
+    /// these bounds through the legacy nested lookup surface.
+    // dark: #8601
+    pub fn visit_entries_paid<E>(
+        &mut self,
+        workspace: &StateDataWorkspaceV1,
+        root: &StateRootV1,
+        visit: impl FnMut(&StateEntryV1) -> Result<(), E>,
+        cancelled: impl FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), StateScanError<E>>,
+    ) -> Result<u64, StateScanError<E>> {
+        let cancelled = RefCell::new(cancelled);
+        let stop = Cell::new(None);
+        let guard = StateScanReader {
+            source: self.source,
+            memory: self.memory,
+            class: self.class,
+            nodes: Cell::from_mut(&mut self.io.nodes_remaining),
+            bytes: Cell::from_mut(&mut self.io.read_bytes_remaining),
+            leaves: Cell::from_mut(&mut self.io.leaves_remaining),
+            cancelled: &cancelled,
+            stop: &stop,
+            failed: None,
+        };
+        guard.check_stop_or_cancelled()?;
+        let empty =
+            workspace
+                .scan_empty_table(self.memory, self.class)
+                .ok_or(StateScanError::Invalid(
+                    "paid state scan workspace pool/class",
+                ))?;
+        let meter = RefCell::new((work, None));
+        let debit = |bytes: usize| {
+            let mut meter = meter.borrow_mut();
+            if meter.1.is_some() {
+                return Err("paid state scan work stopped".into());
+            }
+            guard
+                .check_stop_or_cancelled()
+                .and_then(|()| (meter.0)(1, bytes as u64))
+                .map_err(|error| {
+                    meter.1 = Some(error);
+                    "paid state scan work stopped".into()
+                })
+        };
+        let result = guard.visit_entries_inner(root, visit, Some((empty, &debit)));
+        if let Some(error) = meter.borrow_mut().1.take() {
+            return Err(error);
+        }
+        result
+    }
+
     /// Visitor borrows one decoded, authenticated leaf. Retained copies need
     /// their own admission. Visitor effects are provisional until scan success;
     /// a visitor error cannot return a partial scan count.

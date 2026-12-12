@@ -14,6 +14,10 @@ use super::governance_vote_transition::{
 };
 use crate::state::LastProductValidationState;
 
+#[path = "governance_meta_progress.rs"]
+mod meta_progress;
+pub use meta_progress::{MetaProgressGrant, OwnedMetaProgress};
+
 #[derive(Debug)]
 pub enum PreparedGovernanceMetaEvent {
     Proposal(PreparedProposal),
@@ -431,26 +435,29 @@ impl PreparedCrisis {
                 success,
                 impact,
             } => {
-                let mut crisis = state.crises.get(crisis_id).cloned().unwrap_or(CrisisState {
-                    crisis_id: crisis_id.clone(),
-                    kind: "legacy".into(),
-                    severity: 1,
-                    status: CrisisStatus::Resolved,
-                    opened_at: now,
-                    expires_at: now,
-                    resolver_agent_id: None,
-                    strategy: None,
-                    success: None,
-                    impact: 0,
-                    resolved_at: None,
-                });
-                crisis.status = CrisisStatus::Resolved;
-                crisis.resolver_agent_id = Some(resolver_agent_id.clone());
-                crisis.strategy = Some(strategy.clone());
-                crisis.success = Some(*success);
-                crisis.impact = *impact;
-                crisis.resolved_at = Some(now);
-                crises.insert(crisis_id.clone(), crisis);
+                let legacy;
+                let retained = if let Some(row) = state.crises.get(crisis_id) {
+                    row
+                } else {
+                    legacy = CrisisState {
+                        crisis_id: crisis_id.clone(),
+                        kind: "legacy".into(),
+                        severity: 1,
+                        status: CrisisStatus::Resolved,
+                        opened_at: now,
+                        expires_at: now,
+                        resolver_agent_id: None,
+                        strategy: None,
+                        success: None,
+                        impact: 0,
+                        resolved_at: None,
+                    };
+                    &legacy
+                };
+                crises.insert(
+                    crisis_id.clone(),
+                    retained.resolved(resolver_agent_id, strategy, *success, *impact, now),
+                );
                 let mut resolver = agent(state, resolver_agent_id)?.clone();
                 resolver.last_active = now;
                 agents.insert(resolver_agent_id.clone(), resolver);
@@ -485,53 +492,28 @@ impl PreparedMetaProgress {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
-        let DomainEvent::MetaProgressGranted {
-            operator_agent_id,
-            target_agent_id,
-            track,
-            points,
-            achievement_id,
-        } = event
-        else {
-            unreachable!()
-        };
-        agent(state, operator_agent_id)?;
-        agent(state, target_agent_id)?;
-        let mut progress =
-            state
-                .meta_progress
-                .get(target_agent_id)
-                .cloned()
-                .unwrap_or(MetaProgressState {
-                    agent_id: target_agent_id.clone(),
-                    track_points: BTreeMap::new(),
-                    total_points: 0,
-                    achievements: Vec::new(),
-                    unlocked_tiers: BTreeMap::new(),
-                    last_granted_at: now,
-                });
-        let next = progress
-            .track_points
-            .get(track)
-            .copied()
-            .unwrap_or(0)
-            .saturating_add(*points);
-        progress.track_points.insert(track.clone(), next);
-        progress.total_points = progress.total_points.saturating_add(*points);
-        progress.last_granted_at = now;
-        if let Some(id) = achievement_id
-            && !progress.achievements.contains(id)
-        {
-            progress.achievements.push(id.clone());
-            progress.achievements.sort();
-        }
-        unlock_tiers(track, next, &mut progress);
+        let grant = MetaProgressGrant::from_event(event).expect("native meta progress event");
+        agent(state, grant.operator)?;
+        agent(state, grant.target)?;
+        let mut progress = state
+            .meta_progress
+            .get(grant.target)
+            .cloned()
+            .unwrap_or_else(|| MetaProgressState {
+                agent_id: grant.target.to_owned(),
+                track_points: BTreeMap::new(),
+                total_points: 0,
+                achievements: Vec::new(),
+                unlocked_tiers: BTreeMap::new(),
+                last_granted_at: now,
+            });
+        grant.apply(now, &mut progress);
         let mut agents = BTreeMap::new();
-        touch(state, &mut agents, operator_agent_id, now);
-        touch(state, &mut agents, target_agent_id, now);
+        touch(state, &mut agents, grant.operator, now);
+        touch(state, &mut agents, grant.target, now);
         Ok(Self {
             event: event.clone(),
-            progress: BTreeMap::from([(target_agent_id.clone(), progress)]),
+            progress: BTreeMap::from([(grant.target.to_owned(), progress)]),
             agents,
         })
     }
@@ -604,24 +586,4 @@ fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {
         reason: reason.into(),
     }
-}
-fn unlock_tiers(track: &str, points: i64, progress: &mut MetaProgressState) {
-    for (tier, threshold) in [("bronze", 20), ("silver", 50), ("gold", 100)] {
-        if points >= threshold {
-            let tiers = progress.unlocked_tiers.entry(track.into()).or_default();
-            if !tiers.iter().any(|v| v == tier) {
-                tiers.push(tier.into());
-            }
-            let id = format!("tier.{track}.{tier}");
-            if !progress.achievements.contains(&id) {
-                progress.achievements.push(id);
-            }
-        }
-    }
-    if let Some(tiers) = progress.unlocked_tiers.get_mut(track) {
-        tiers.sort();
-        tiers.dedup();
-    }
-    progress.achievements.sort();
-    progress.achievements.dedup();
 }

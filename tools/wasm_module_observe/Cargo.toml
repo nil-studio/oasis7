@@ -11,3 +11,10 @@ serde = { workspace = true }
 serde_cbor = { workspace = true }
 serde_json = { workspace = true }
 tools_wasm_build_suite = { package = "wasm_build_suite", path = "../wasm_build_suite" }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["wasm-module-observer"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

@@ -1,0 +1,50 @@
+#[cfg(not(target_os = "linux"))]
+compile_error!("the experimental Ring namespace fixture only supports Linux");
+
+#[cfg(target_os = "linux")]
+fn main() {
+    // These are the public example keys shipped in the exact Ring crate.
+    let private_key = include_bytes!(
+        "../../vendor/ring-0.17.14/src/rsa/signature_rsa_example_private_key.der"
+    );
+    let public_key = include_bytes!(
+        "../../vendor/ring-0.17.14/src/rsa/signature_rsa_example_public_key.der"
+    );
+    let message = b"verify coexistence of the two Ring native namespaces";
+
+    let stock_key = registry_ring::rsa::KeyPair::from_der(private_key).unwrap();
+    let mut stock_signature = vec![0; stock_key.public().modulus_len()];
+    stock_key
+        .sign(
+            &registry_ring::signature::RSA_PSS_SHA256,
+            &registry_ring::rand::SystemRandom::new(),
+            message,
+            &mut stock_signature,
+        )
+        .unwrap();
+
+    let local_key = workspace_ring::rsa::KeyPair::from_der(private_key).unwrap();
+    let mut local_signature = vec![0; local_key.public().modulus_len()];
+    local_key
+        .sign(
+            &workspace_ring::signature::RSA_PSS_SHA256,
+            &workspace_ring::rand::SystemRandom::new(),
+            message,
+            &mut local_signature,
+        )
+        .unwrap();
+
+    let stock_verifier = registry_ring::signature::UnparsedPublicKey::new(
+        &registry_ring::signature::RSA_PSS_2048_8192_SHA256,
+        public_key,
+    );
+    let local_verifier = workspace_ring::signature::UnparsedPublicKey::new(
+        &workspace_ring::signature::RSA_PSS_2048_8192_SHA256,
+        public_key,
+    );
+    for signature in [&stock_signature, &local_signature] {
+        stock_verifier.verify(message, signature).unwrap();
+        local_verifier.verify(message, signature).unwrap();
+    }
+    println!("Both Ring copies signed and cross-verified RSA-PSS/SHA-256");
+}

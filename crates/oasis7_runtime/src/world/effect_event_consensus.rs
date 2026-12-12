@@ -4,6 +4,9 @@ use super::*;
 
 pub(super) struct Inputs<'a, I> {
     pub(super) tick: u64,
+    // Historical replay retains its current-world context; ordinary adoption
+    // uses the actual candidate tick to resolve height and parent.
+    pub(super) context_tick: u64,
     pub(super) events: I,
     pub(super) scan_events: usize,
     pub(super) state_root: &'a str,
@@ -34,6 +37,37 @@ impl PaidConsensus {
         fees.push(Some(self.fee));
     }
 }
+/// Prepare the ordinary Tick record without installing it. Use the candidate
+/// clock for consensus ancestry, not the still-unmodified World clock.
+#[allow(dead_code)] // dark: #8600; private ordinary Tick candidate until tail wiring.
+pub(in crate::world) fn prepare_ordinary_tick_prefix<'a, I, C>(
+    world: &World,
+    tick: u64,
+    events: I,
+    scan_events: usize,
+    state_root: &'a str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<TickConsensusRecord>, StageError>
+where
+    I: Iterator<Item = &'a WorldEvent> + Clone,
+    C: FnMut() -> bool,
+{
+    let memory = ctx.memory_budget().clone();
+    let PaidConsensus { value, fee } = prepare(
+        world,
+        Inputs {
+            tick,
+            context_tick: tick,
+            events,
+            scan_events,
+            state_root,
+        },
+        &memory,
+        ctx,
+    )?;
+    Ok(fee.retain(value))
+}
+
 fn latch(first: &std::cell::RefCell<Option<StageError>>, error: StageError) -> WorldError {
     if first.borrow().is_none() {
         *first.borrow_mut() = Some(error);
@@ -57,6 +91,7 @@ where
     }
     let Inputs {
         tick,
+        context_tick,
         events,
         scan_events,
         state_root,
@@ -114,7 +149,7 @@ where
         candidate_fee
             .merge(&mut extra)
             .map_err(|error| latch(&failure, StageError::Invalid(error)))?;
-        let context = world.prepare_event_tick_context(&mut charge)?;
+        let context = world.prepare_event_tick_context(context_tick, &mut charge)?;
         let candidate = world.build_tick_consensus_record_from_event_refs(
             crate::world::tick_consensus::EventTickBlockInputs {
                 tick,

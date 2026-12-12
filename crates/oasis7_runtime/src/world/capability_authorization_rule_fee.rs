@@ -16,6 +16,7 @@ use crate::world::paged_actions::PagedActionError;
 use crate::{Action, ActionEnvelope, DomainEvent, RejectReason, RuleVerdict, WorldError};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_domain_types::rule_settlement::RuleActionDisposition;
+use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
@@ -132,33 +133,98 @@ pub(in crate::world) struct PaidRuleFeeRejection {
 }
 
 /// Infallible prepared replacement for the Stage's small treasury overlay.
-struct PreparedRuleFeeData {
+struct PreparedStageTreasury {
     updates: BTreeMap<ResourceKind, i64>,
     temporary: MemoryReservation,
 }
 
 pub(in crate::world) struct PreparedRuleFee<'stage, 'world> {
     target: &'stage mut TrustedCommandStage<'world>,
-    data: PreparedRuleFeeData,
+    data: PreparedStageTreasury,
 }
 
-impl PreparedRuleFee<'_, '_> {
-    /// Swap only after every plan/allocation check has passed. The existing
-    /// Stage field fee continues to own the installed map; the temporary
-    /// charge is released only after the previous physical map has dropped.
-    pub(in crate::world) fn install(self) {
-        let Self { target, data } = self;
-        let PreparedRuleFeeData { updates, temporary } = data;
+impl PreparedStageTreasury {
+    fn prepare<C: FnMut() -> bool>(
+        current: &BTreeMap<ResourceKind, i64>,
+        changes: &[(ResourceKind, i64)],
+        wrapper_bytes: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
+        let candidate_items = add(current.len(), changes.len())?;
+        diagnostic_work(ctx, add(24, mul(candidate_items, 24)?)?, 0)?;
+        let temporary = ctx.memory_budget().reserve(
+            add(
+                add(size_of::<Self>(), wrapper_bytes)?,
+                tree::<ResourceKind, i64>(2)?,
+            )?,
+            MemoryClass::Ordinary,
+        )?;
+        let mut updates = current.clone();
+        for (kind, balance) in changes {
+            updates.insert(*kind, *balance);
+        }
+        Ok(Self { updates, temporary })
+    }
+
+    /// The paid Stage owns the installed map. Release the detached reservation
+    /// only after the replaced map has dropped.
+    fn install(self, target: &mut TrustedCommandStage<'_>) {
+        let Self { updates, temporary } = self;
         let previous = std::mem::replace(&mut target.resource_updates, updates);
         drop(previous);
         drop(temporary);
     }
 }
 
+pub(in crate::world) struct PreparedContractTreasury {
+    guard: PreparedGuard,
+    preceding: [Option<i64>; 2],
+    data: PreparedStageTreasury,
+}
+
+impl PreparedContractTreasury {
+    pub(in crate::world) fn qualify<R, W, C>(
+        &self,
+        target: &TrustedCommandStage<'_>,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<(), PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let current = target.indexed_state_root_fields(io)?.treasury;
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.charge_work(6, (2 * size_of::<i64>()) as u64)?;
+                tx.validate_exact_transaction_identity(&self.guard)?;
+                let observed = [ResourceKind::Electricity, ResourceKind::Data]
+                    .map(|kind| current.get(&kind).copied());
+                if observed != self.preceding {
+                    return Err(PagedActionError::Invalid(
+                        "stale prepared contract treasury",
+                    ));
+                }
+                Ok(())
+            })
+        })
+    }
+
+    pub(in crate::world) fn install(self, target: &mut TrustedCommandStage<'_>) {
+        self.data.install(target);
+    }
+}
+
+impl PreparedRuleFee<'_, '_> {
+    pub(in crate::world) fn install(self) {
+        self.data.install(self.target);
+    }
+}
+
 enum PendingRuleFee {
     Insufficient(PaidRuleFeeRejection),
     ApplyRejected(PaidRuleFeeRejection),
-    Ready(PreparedRuleFeeData),
+    Ready(PreparedStageTreasury),
 }
 
 pub(in crate::world) enum RuleFeeSettlementOutcome<'stage, 'world> {
@@ -168,6 +234,52 @@ pub(in crate::world) enum RuleFeeSettlementOutcome<'stage, 'world> {
 }
 
 impl<'world> TrustedCommandStage<'world> {
+    /// Fund a native contract's absolute balance in the same treasury used by
+    /// Rule fees. The result remains detached until event publication succeeds.
+    pub(in crate::world) fn prepare_indexed_contract_treasury<R, W, C>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        change: (ResourceKind, i64),
+    ) -> Result<PreparedContractTreasury, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let current = self.indexed_state_root_fields(io)?.treasury;
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    let seed = self
+                        .indexed_seed_fees
+                        .as_ref()
+                        .ok_or(PagedActionError::Invalid(
+                            "contract treasury seed allocation",
+                        ))?;
+                    if !seed.resources.uses_budget(ctx.memory_budget())
+                        || seed.resources.bytes() < tree::<ResourceKind, i64>(2)?
+                    {
+                        return Err(PagedActionError::Invalid("contract treasury resource pool"));
+                    }
+                    ctx.charge_work(6, (2 * size_of::<i64>()) as u64)?;
+                    let preceding = [ResourceKind::Electricity, ResourceKind::Data]
+                        .map(|kind| current.get(&kind).copied());
+                    Ok(PreparedContractTreasury {
+                        guard: tx.guard(),
+                        preceding,
+                        data: PreparedStageTreasury::prepare(
+                            current,
+                            &[change],
+                            size_of::<PreparedGuard>() + size_of::<[Option<i64>; 2]>(),
+                            ctx,
+                        )?,
+                    })
+                })
+            })
+        })
+        .map_err(|error| fatal(io, error))
+    }
+
     /// Prepare the original Rule fee against Stage-latest treasury balances.
     /// Call only after RuleDeny has been handled and the final Move outcome is
     /// known. This returns DATA for business rejection and never appends an
@@ -342,39 +454,20 @@ impl<'world> TrustedCommandStage<'world> {
                         .map_err(|_| PagedActionError::Invalid("rule fee plan reservation"))?;
                     drop(plan_fee);
 
-                    // The candidate is a replacement of only the already
-                    // charged two-key Stage overlay, never a World resources
-                    // clone. All plan values are absolute balances from the
-                    // same original settlement kernel.
-                    let candidate_items = add(self.resource_updates.len(), planned.len())?;
-                    let candidate_work = add(24, mul(candidate_items, 24)?)?;
-                    diagnostic_work(ctx, candidate_work, 0)?;
-                    let candidate_fee = ctx.memory_budget().reserve(
+                    let candidate = PreparedStageTreasury::prepare(
+                        &self.resource_updates,
+                        &planned,
                         add(
-                            size_of::<PreparedRuleFeeData>(),
-                            add(
-                                size_of::<PreparedRuleFee<'static, 'static>>(),
-                                add(
-                                    size_of::<RuleFeeSettlementOutcome<'static, 'static>>(),
-                                    treasury_bound,
-                                )?,
-                            )?,
+                            size_of::<PreparedRuleFee<'static, 'static>>(),
+                            size_of::<RuleFeeSettlementOutcome<'static, 'static>>(),
                         )?,
-                        MemoryClass::Ordinary,
+                        ctx,
                     )?;
-                    let mut updates = self.resource_updates.clone();
-                    for (kind, balance) in &planned {
-                        updates.insert(*kind, *balance);
-                    }
-
                     drop(planned);
                     drop(balances);
                     drop(balance_fee);
                     drop(plan_storage_fee);
-                    Ok(PendingRuleFee::Ready(PreparedRuleFeeData {
-                        updates,
-                        temporary: candidate_fee,
-                    }))
+                    Ok(PendingRuleFee::Ready(candidate))
                 })
             })
         });
