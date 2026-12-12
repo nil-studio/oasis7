@@ -707,8 +707,18 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
             run_git_ref_reconcile,
         )
 
+        import tomllib as _tomllib
         _, binary_path, _, _ = _SharedRealOasis7CiSession.ensure_ready()
-        self.assertEqual(resolve_effective_reconcile_mode(REPO_ROOT, "policy"), "shadow")
+        live_pol_flags = (_tomllib.loads((REPO_ROOT / "ci" / "policy.toml").read_text(encoding="utf-8")).get("feature_flags") or {})
+        expected_live_mode = "enforce" if live_pol_flags.get("active_reconcile") is True else "shadow"
+        self.assertEqual(resolve_effective_reconcile_mode(REPO_ROOT, "policy"), expected_live_mode)
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-mode-pol-") as pol_tmp:
+            p_root = Path(pol_tmp)
+            (p_root / "ci").mkdir(parents=True)
+            (p_root / "ci" / "policy.toml").write_text('ci_version = "0.1.1"\n[feature_flags]\nactive_reconcile = false\n', encoding="utf-8")
+            self.assertEqual(resolve_effective_reconcile_mode(p_root, "policy"), "shadow")
+            (p_root / "ci" / "policy.toml").write_text('ci_version = "0.1.1"\n[feature_flags]\nactive_reconcile = true\n', encoding="utf-8")
+            self.assertEqual(resolve_effective_reconcile_mode(p_root, "policy"), "enforce")
 
         trusted = extract_trusted_baseline_graph_from_git_ref(REPO_ROOT, "HEAD")
         self.assertEqual(len(trusted["policy_sha"]), 40)

@@ -40,7 +40,7 @@ pub(super) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
 pub(super) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
 pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
 pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
-const WAR_MAX_INTENSITY: u32 = 10;
+pub(super) const WAR_MAX_INTENSITY: u32 = 10;
 pub(super) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
 pub(super) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
 const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
@@ -234,20 +234,10 @@ impl World {
             _ => None,
         };
         if organization.is_some_and(|id| {
-            self.state.world_rules.as_ref().is_some_and(|r| {
-                (matches!(&envelope.action, Action::DissolveAlliance { .. })
-                    && r.organization_continuity.registrations.contains_key(id))
-                    || self.state.organization_risk_frozen(id)
-                    || r.organization_cases.values().any(|c| {
-                        c.organization_id == id
-                            && c.phase
-                                != crate::world_rules::OrganizationProtectionPhaseV1::Resolved
-                    })
-                    || matches!(&envelope.action, Action::DissolveAlliance { .. })
-                        && r.organization_estate
-                            .values()
-                            .any(|d| d.organization_id == id && !d.disposed)
-            })
+            self.state.organization_alliance_action_protected(
+                id,
+                matches!(&envelope.action, Action::DissolveAlliance { .. }),
+            )
         }) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,

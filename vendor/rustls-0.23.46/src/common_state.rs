@@ -256,14 +256,14 @@ impl CommonState {
         Ok(admission)
     }
 
-    pub(crate) fn has_streamed_start_owner(&self) -> bool {
+    pub(crate) fn has_native_read_owner(&self) -> bool {
         #[cfg(all(feature = "ring", feature = "std"))]
-        return self.native_start_backing.is_some();
+        return self.native_start_backing.is_some() || self.record_layer.has_ring_key_backing();
         #[cfg(not(all(feature = "ring", feature = "std")))]
         false
     }
 
-    pub(crate) fn discard_streamed_client_hello_credit(&mut self) {
+    pub(crate) fn discard_native_handshake_state_credit(&mut self) {
         #[cfg(all(feature = "ring", feature = "std"))]
         {
             self.native_state_credit = None;

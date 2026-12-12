@@ -98,12 +98,14 @@ pub use logistics_path_authority::{
     LogisticsPathAuthorityV1, RecipePathError, RecipePathPlan, RecipePathRejection,
     RecipePathSource, plan_recipe_path_amounts,
 };
+pub use projection::TickVoteRow;
 pub use projection::{
     BodyOverlay, TickAllianceRows, TickClaimFields, TickClaimTokenFields, TickContractFields,
     TickFactoryBuildFields, TickMaterialCellEdit, TickMaterialLedgerEdits,
     TickMaterialReplayFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow,
-    TickOrganizationSettlement, TickWarFields, WorldStateProjection,
+    TickOrganizationSettlement, TickPendingRecipeJobs, TickRecipeFields, TickWarFields,
+    WorldStateProjection,
 };
 pub use tick_projection::{
     TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,

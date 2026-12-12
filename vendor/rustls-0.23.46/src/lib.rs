@@ -671,8 +671,9 @@ pub mod server {
     pub use crate::record_layer::{RingBackingError, RingServerAllocation};
     #[cfg(all(feature = "ring", feature = "std"))]
     pub use server_conn::{
-        PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingClientHelloInput,
-        RingHandshakeAcceptError, RingTls13ServerConnection, RingTls13ServerProfile,
+        PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, RingClientFinished,
+        RingClientHelloInput, RingHandshakeAcceptError, RingTls13ServerConnection,
+        RingTls13ServerProfile,
     };
     #[cfg(all(feature = "ring", feature = "std"))]
     pub(crate) use server_conn::RingHandshakeOutput;

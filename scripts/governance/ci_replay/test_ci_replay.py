@@ -627,15 +627,25 @@ elif mode == "bad_drop_host_docker":
             run_rolling_shadow_plan_audit,
         )
 
+        import tomllib as _tomllib
+        live_ff = (_tomllib.loads((REPO_ROOT / "ci" / "policy.toml").read_text(encoding="utf-8")).get("feature_flags") or {})
+        expected_flags = {
+            "enable_evidence_compile_dedup": bool(live_ff.get("enable_evidence_compile_dedup") is True),
+            "enable_inline_container_cache": bool(live_ff.get("enable_inline_container_cache") is True),
+            "enable_rust_planner": bool(live_ff.get("enable_rust_planner") is True),
+        }
         flags = read_phase3b_flags_from_policy(REPO_ROOT)
-        self.assertEqual(
-            flags,
-            {
-                "enable_evidence_compile_dedup": False,
-                "enable_inline_container_cache": False,
-                "enable_rust_planner": False,
-            },
-        )
+        self.assertEqual(flags, expected_flags)
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3b-pol-tmp-") as pol_tmp:
+            p_root = Path(pol_tmp)
+            self.assertEqual(
+                read_phase3b_flags_from_policy(p_root),
+                {
+                    "enable_evidence_compile_dedup": False,
+                    "enable_inline_container_cache": False,
+                    "enable_rust_planner": False,
+                },
+            )
         with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3b-test-cache-") as cache_tmp:
             c_root = Path(cache_tmp)
             diff_res = run_live_plan_for_diff(
@@ -646,14 +656,7 @@ elif mode == "bad_drop_host_docker":
                 cache_root=c_root,
             )
             self.assertIn(diff_res["normalized"]["status"], ("ok", "rejected"))
-            self.assertEqual(
-                diff_res["raw_rust_plan"]["rollout_flags"],
-                {
-                    "enable_evidence_compile_dedup": False,
-                    "enable_inline_container_cache": False,
-                    "enable_rust_planner": False,
-                },
-            )
+            self.assertEqual(diff_res["raw_rust_plan"]["rollout_flags"], expected_flags)
             roll_audit = run_rolling_shadow_plan_audit(
                 REPO_ROOT,
                 count=3,

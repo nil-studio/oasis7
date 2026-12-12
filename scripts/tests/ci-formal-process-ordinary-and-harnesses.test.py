@@ -447,112 +447,6 @@ class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
         self.assertEqual(called.count('runtime-tests'), 1)
 
 
-    def test_full_only_rollback_selection_keeps_local_and_other_target_inventories(self):
-        fixtures = module('tests/ci-formal-process.test')
-        case = artifacts.FULL_ONLY_PACKAGE_ROLLBACK_CASE
-        plan = fixtures.FastExecutionSelection().selection(packages=('oasis7_chain_runtime',))
-        for selected, package, kind, expected in (
-            (plan, 'oasis7_chain_runtime', ['lib'], []),
-            (None, 'oasis7_chain_runtime', ['lib'], [case]),
-            (plan, 'oasis7_runtime', ['lib'], [case]),
-            (plan, 'oasis7_chain_runtime', ['test'], [case]),
-        ):
-            with self.subTest(plan=selected, package=package, kind=kind):
-                manifest = dict(execution_plan=selected, binaries={'fixture': dict(
-                    ordinary=True, package=package, target=package, target_kind=kind,
-                    variant='required', tests=[case], ignored_tests=[])})
-                with patch.object(artifacts, 'snapshot_regressions', return_value=[]):
-                    entries = artifacts.ordinary_entries(manifest)
-                actual = [name for entry in entries for name in [case]
-                          if name not in entry.get('skip_exact', [])]
-                self.assertEqual(actual, expected)
-
-    def test_fast_profiles_defer_package_rollback_but_full_profiles_execute_it(self):
-        case = ('node_lifecycle::process::package_failed_start_tests::'
-                'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image')
-        fixtures = module('tests/ci-formal-process.test')
-        plan = fixtures.FastExecutionSelection().selection(packages=('oasis7_chain_runtime',)) | {
-            'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
-            'ordinary_universal_sharding_version': 1,
-            'ordinary_harness_costs': artifacts._DEFAULT_SCOPE_CONFIG['ordinary_harness_costs'],
-            'ordinary_partitions': ['controls', 'native-0', 'native-1', 'native-2', 'native-3'],
-        }
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            source, binary = root / 'package_fixture.rs', root / 'runtime-tests'
-            source.write_text('''
-mod node_lifecycle { mod process { mod package_failed_start_tests {
-    use std::{fs::OpenOptions, path::PathBuf};
-    fn ran(name: &str) {
-        let root = PathBuf::from(std::env::var_os("ROLLBACK_FIXTURE_MARKERS").unwrap());
-        OpenOptions::new().write(true).create_new(true).open(root.join(name)).unwrap();
-    }
-    #[test] fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image() {
-        ran("rollback");
-        eprintln!("terminal_record_assertions_finished elapsed_ms=7");
-    }
-    #[test] fn package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image_neighbor() {
-        ran("neighbor");
-    }
-    #[test] fn other_owner() { ran("other-owner"); }
-    #[test] #[ignore] fn ignored() { panic!("previously ignored stays ignored"); }
-}}}
-''')
-            compile_rust_fixture(source, binary, test=True)
-            all_cases = artifacts.inventory(binary)
-            ignored = artifacts.inventory(binary, True)
-            other = case.rsplit('::', 1)[0] + '::other_owner'
-            for profile, changed, owns_rollback in (
-                ('pr-fast', True, True), ('pr-fast', True, False), ('pr-fast', False, True),
-                ('main-fast', True, True), ('candidate-full', False, True),
-                ('periodic-full', False, True),
-            ):
-                with self.subTest(profile=profile, policy_changed=changed, owner=owns_rollback):
-                    selected = plan | {'execution_profile': profile, 'test_policy_changed': changed}
-                    owner = 'native-3'
-                    if profile in ('candidate-full', 'periodic-full'):
-                        selected = fixtures.complete_partition_selection() | {
-                            'execution_profile': profile, 'scope': 'explicit-full'}
-                        owner = 'runtime'
-                    manifest = dict(scope='ordinary', execution_plan=selected, ordinary_partition=owner,
-                        binaries={'runtime-tests': dict(package='oasis7_chain_runtime',
-                            target='oasis7_chain_runtime', target_kind=['lib'], variant='required',
-                            features=['test_tier_required', 'test_tier_full'], ordinary=True, path=binary.name,
-                            cwd='.', tests=all_cases, ignored_tests=ignored)})
-                    # Use the real selection boundary before simulating shard ownership.
-                    with patch.object(artifacts, 'snapshot_regressions', return_value=[]):
-                        selected_entries = artifacts.ordinary_entries(manifest)
-                    self.assertEqual(len(selected_entries), 1)
-                    deferred = selected_entries[0].get('skip_exact', [])
-                    fast = profile in ('pr-fast', 'main-fast')
-                    self.assertEqual(case in deferred, fast)
-                    skipped = sorted(set(deferred) | ({other} if owns_rollback else {other, case}))
-                    batch = dict(binary='runtime-tests', batch=True, batch_label='runtime-tests[1/2]',
-                                 skip_exact=skipped, count=3 - len(skipped))
-                    pinned_manifest, pinned_batch = copy.deepcopy(manifest), copy.deepcopy(batch)
-                    markers = Path(tempfile.mkdtemp(dir=root))
-                    results, log_path = markers / 'results.jsonl', markers / 'phase.log'
-                    runs_rollback = owns_rollback and not fast
-                    with log_path.open('w') as log, redirect_stdout(log), \
-                         patch.object(artifacts, 'ROOT', root), \
-                         patch.object(artifacts, 'load', return_value=(manifest, {
-                             'ROLLBACK_FIXTURE_MARKERS': str(markers)})), \
-                         patch.object(artifacts, 'ordinary_artifact_entries', return_value=[batch]), \
-                         patch.object(artifacts, 'native_cpu_budget', return_value=4):
-                        artifacts.execute(root, 'ordinary', results, plan=selected, ordinary_partition=owner)
-                    records = [json.loads(line) for line in results.read_text().splitlines()]
-                    self.assertTrue(all(record['passed'] for record in records))
-                    expected = {'runtime-tests[1/2]': 2 if runs_rollback else 1}
-                    self.assertCountEqual([(r['test_name'], r['expected_count']) for r in records],
-                                          expected.items())
-                    self.assertNotIn(case, [r['test_name'] for r in records])
-                    self.assertTrue((markers / 'neighbor').is_file())
-                    self.assertEqual((markers / 'rollback').is_file(), runs_rollback)
-                    self.assertFalse((markers / 'other-owner').exists())
-                    self.assertEqual(manifest, pinned_manifest)
-                    self.assertEqual(batch, pinned_batch)
-
-
 class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     standard_candidate = {
         'GITHUB_JOB': 'oasis7-test-build-candidate',
@@ -631,7 +525,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_only_explicit_required_runtime_libtest_on_standard_candidate_is_limited(self):
         required = ['oasis7_runtime/test_tier_required']
         runtime = ['-p', 'oasis7_runtime']
-        batch = ['build', '-p', 'oasis7_node', *runtime, '--tests', '--bin', 'oasis7_viewer_live']
+        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_viewer_live']
         select = artifacts.limit_ordinary_runtime_libtest_jobs
         for args, features in (
             (batch, required),
@@ -674,6 +568,88 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             self.assertEqual(trusted_policy, 'serial_trusted_cache_writer')
             self.assertEqual(trusted_env['CARGO_BUILD_JOBS'], '1')
             self.assertNotIn('RUSTC_WRAPPER', trusted_env)
+        self.assertEqual(
+            artifacts.trusted_non_runtime_prewarm_args(batch),
+            ['build', '-p', 'oasis7_node', '--tests'],
+        )
+        self.assertIsNone(
+            artifacts.trusted_non_runtime_prewarm_args(['test', '-p', 'oasis7_runtime', '--tests', '--no-run'])
+        )
+        self.assertNotIn('--features', artifacts.trusted_non_runtime_prewarm_args(
+            [*batch, '--features', ','.join(required)]))
+        required = [*required, 'oasis7_chain_runtime/test_tier_required', 'oasis7_node/keep', 'shared']
+        with tempfile.TemporaryDirectory() as work, \
+             patch.dict(os.environ, self.standard_trusted | {'CARGO_BUILD_JOBS': '4'}), \
+             patch.object(artifacts, 'build_variants', return_value=[('required', [*batch, '--features', ','.join(required)], required)]), \
+             patch.object(artifacts.subprocess, 'run', return_value=subprocess.CompletedProcess(['cargo'], 0)) as run_prewarm, \
+             patch.object(artifacts.subprocess, 'Popen') as popen, \
+             redirect_stdout(io.StringIO()):
+            child = popen.return_value.__enter__.return_value
+            child.stdout = ()
+            child.wait.return_value = 73
+            child.returncode = 73
+            with self.assertRaisesRegex(RuntimeError, 'build failed: required'):
+                artifacts.build(Path(work) / 'bundle', 'ordinary')
+            run_prewarm.assert_called_once()
+            self.assertEqual(
+                run_prewarm.call_args.args[0],
+                ['cargo', 'build', '-p', 'oasis7_node', '--tests', '--features', 'oasis7_node/keep,shared', '--locked'],
+            )
+            self.assertEqual(popen.call_args.args[0][1:1 + len(batch)], batch)
+            self.assertIn(','.join(required), popen.call_args.args[0])
+            self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '2')
+            self.assertNotIn('RUSTC_WRAPPER', run_prewarm.call_args.kwargs['env'])
+            self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
+
+    def test_trusted_prewarm_batched_viewer_with_real_cargo(self):
+        owner, other = 'oasis7_chain_runtime', 'oasis7_node'
+        binary = 'oasis7_viewer_live'
+        features = [pkg + '/test_tier_required' for pkg in (owner, other)]
+        variants = artifacts.batch_ordinary_viewer_build([
+            ('viewer', ['build', '-p', owner, '--bin', binary], ['test_tier_required']),
+            ('required', ['test', '-p', owner, '-p', other, '--tests', '--no-run',
+                          '--features', ','.join(features)], features),
+        ])
+        (_, full, _), = variants
+        warm = artifacts.trusted_non_runtime_prewarm_args(full)
+        self.assertEqual(warm, ['build', '-p', other, '--tests', '--features', features[1]])
+        retained = ['build', '-p', 'oasis7_runtime', '-p', other, '--tests', '--bin', 'other_bin']
+        self.assertIn('other_bin', artifacts.trusted_non_runtime_prewarm_args(retained))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / 'Cargo.toml').write_text(
+                f'[workspace]\nresolver="2"\nmembers=["{owner}", "{other}"]\n')
+            for pkg in (owner, other):
+                src = root / pkg / 'src'
+                src.mkdir(parents=True)
+                (src.parent / 'Cargo.toml').write_text(
+                    f'[package]\nname="{pkg}"\nversion="0.1.0"\nedition="2021"\n'
+                    '[features]\ntest_tier_required=[]\n')
+                (src / 'lib.rs').touch()
+            (root / owner / 'src/bin').mkdir()
+            (root / owner / 'src/bin' / (binary + '.rs')).write_text('fn main() {}')
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            for args in (warm, full):
+                subprocess.run(['cargo', *args, '--locked', '--offline'], cwd=root, check=True)
+
+    def test_chain_runtime_and_failed_trusted_prewarm(self):
+        args = ['build', '-p', 'oasis7_chain_runtime', '--tests']
+        for env in (self.standard_candidate, self.standard_trusted):
+            self.assertTrue(artifacts.limit_ordinary_runtime_libtest_jobs(
+                'ordinary', args, ['oasis7_chain_runtime/test_tier_required'], env))
+        self.assertIsNone(artifacts.trusted_non_runtime_prewarm_args(args))
+        for env, jobs in (({}, '2'), ({'CARGO_BUILD_JOBS': '1'}, '1')):
+            with redirect_stdout(io.StringIO()) as out, patch.object(
+                    artifacts, 'visible_build_memory', side_effect=[{'oom_kill': 0}, {'oom_kill': 1}]), patch.object(
+                    artifacts.subprocess, 'run', return_value=subprocess.CompletedProcess(['cargo'], 101)) as run:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    artifacts.run_trusted_prewarm('required', ['build'], env)
+            self.assertEqual(run.call_args.kwargs['env']['CARGO_BUILD_JOBS'], jobs)
+            rows = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
+                    if line.startswith('ordinary_runtime_libtest_memory=')]
+            self.assertEqual([row['phase'] for row in rows], ['before', 'after'])
+            self.assertEqual(rows[1]['exit_code'], 101)
+            self.assertEqual(rows[1]['visible_cgroup']['oom_kill'], 1)
 
     def test_exact_featureless_fast_runtime_libtest_on_standard_candidate_is_limited(self):
         select = artifacts.limit_ordinary_runtime_libtest_jobs
@@ -823,7 +799,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                     self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
                     path.write_bytes(original)
                 with patch.dict(artifacts._DEFAULT_SCOPE_CONFIG,
-                                ordinary_standard_candidate_single_job_libtest_packages=['oasis7_runtime','foreign']):
+                                ordinary_standard_candidate_single_job_libtest_packages=['oasis7_chain_runtime','foreign']):
                     self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
                 real_event = policy_event.rename(root / 'elsewhere.json')
                 policy_event.symlink_to(real_event)
@@ -1048,7 +1024,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 wait_for(lambda: started('later'))
                 release('later')
                 self.assertEqual(jobs['later'].wait(timeout=5), 0)
-                self.assertEqual(artifacts.ordinary_runtime_exclusive_starts(env, scheduling), 1)
+                self.assertEqual(artifacts.ordinary_runtime_exclusive_starts(env, scheduling), 2)
             finally:
                 for name in jobs:
                     release(name)

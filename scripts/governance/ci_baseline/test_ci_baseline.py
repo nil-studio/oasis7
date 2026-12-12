@@ -930,8 +930,14 @@ class Tier2LivePartitionBridgeTests(unittest.TestCase):
             run_live_tier2_partition_bridge,
         )
 
+        import tomllib as _tomllib
         repo_root = Path(__file__).resolve().parents[3]
-        self.assertFalse(read_tier2_dual_pool_flag(repo_root))
+        live_t2_active = bool(
+            (_tomllib.loads((repo_root / "ci" / "policy.toml").read_text(encoding="utf-8")).get("feature_flags") or {}).get("enable_tier2_dual_pool") is True
+        )
+        self.assertEqual(read_tier2_dual_pool_flag(repo_root), live_t2_active)
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-t2-pol-") as t2_tmp:
+            self.assertFalse(read_tier2_dual_pool_flag(Path(t2_tmp)))
 
         suites = extract_live_tier2_suites(repo_root)
         self.assertGreaterEqual(len(suites), 10)
@@ -947,7 +953,7 @@ class Tier2LivePartitionBridgeTests(unittest.TestCase):
             )
             dark_plan = dark_res["partition_plan"]
             self.assertTrue(dark_plan["valid"])
-            self.assertFalse(dark_plan["active_cutover"])
+            self.assertEqual(dark_plan["active_cutover"], live_t2_active)
             self.assertTrue(dark_plan["conservation_verified"])
             self.assertTrue(dark_plan["disjointness_verified"])
             self.assertEqual(dark_plan["serial_timing_pool"]["cargo_test_args"], ["--test-threads=1"])
@@ -966,7 +972,7 @@ class Tier2LivePartitionBridgeTests(unittest.TestCase):
             cand_plan = cand_res["partition_plan"]
             self.assertTrue(cand_plan["valid"])
             self.assertTrue(cand_plan["candidate_preview"])
-            self.assertFalse(cand_plan["active_cutover"])
+            self.assertEqual(cand_plan["active_cutover"], live_t2_active)
 
 
 if __name__ == "__main__":

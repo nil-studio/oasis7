@@ -17,10 +17,13 @@ const OTHER: &str = "other-viewer";
 const POOL: usize = 128 << 20;
 const MAX: usize = 1 << 20;
 
-fn with_frame<C: FnMut() -> bool, T>(
+fn with_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancel: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> T {
     let memory = MemoryBudget::new(POOL, 0).unwrap();
     let pages = pages(&memory);
@@ -36,6 +39,7 @@ fn with_frame<C: FnMut() -> bool, T>(
             .unwrap()
     };
     let mut io = quota();
+    let cancel: Box<dyn FnMut() -> bool + 'cancel> = Box::new(cancel);
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
@@ -136,7 +140,7 @@ fn product_summary_quality_and_mailbox_match_real_hot_publication() {
                         let actual = frame.products.latest(&base.state, ctx)?.unwrap();
                         assert_eq!(actual.product_id, kind);
                         let resources = BTreeMap::new();
-                        let actors = frame.agents.projection(&resources, ctx)?;
+                        let actors = frame.agents.projection(&resources, None, ctx)?;
                         let projection = WorldStateProjection::borrowed(&base.state)
                             .with_tick_overlay(TickStateOverlay {
                                 time: now,
