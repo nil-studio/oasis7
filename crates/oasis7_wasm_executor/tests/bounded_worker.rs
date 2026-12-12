@@ -862,17 +862,20 @@ mod baseline {
         worker.verify_native_protocol_v1(&request).unwrap();
         let iterations = if cfg!(debug_assertions) { 2 } else { 16 };
         use sha2::{Digest, Sha256};
-        let mut executable_bytes = File::open(executable()).unwrap();
+        // Hash the very same sealed file supplied to the typed Worker.
+        // Positioned reads neither reopen a mutable path nor alter its offset.
+        use std::os::unix::fs::FileExt;
         let mut digest = Sha256::new();
-        use std::io::Read;
         let mut buffer = [0_u8; 64 << 10];
-        loop {
-            let count = executable_bytes.read(&mut buffer).unwrap();
-            if count == 0 {
-                break;
-            }
+        let mut offset = 0_u64;
+        let sealed_len = sealed.metadata().unwrap().len();
+        while offset < sealed_len {
+            let count = sealed.read_at(&mut buffer, offset).unwrap();
+            assert!(count > 0, "sealed executable truncated");
             digest.update(&buffer[..count]);
+            offset = offset.checked_add(count as u64).unwrap();
         }
+        assert_eq!(offset, sealed_len);
         let executable_digest: String = digest
             .finalize()
             .iter()
