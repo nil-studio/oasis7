@@ -525,15 +525,15 @@ impl PosNodeEngine {
         let mut dropped_payload_bytes = 0usize;
         // The validated reserved ID is unique and u64::MAX. The ordered
         // drain puts it last, so move it out without a replacement Vec.
-        if let Some(height) = input_height {
-            if height != self.next_height {
-                let input = queued.pop().expect("validated reserved input");
-                debug_assert_eq!(input.action_id, REPLICATED_EXECUTION_INPUT_ACTION_ID);
-                if height > self.next_height {
-                    future_input = Some(input);
-                } else {
-                    dropped_payload_bytes = input.payload_cbor.len();
-                }
+        if let Some(height) = input_height
+            && height != self.next_height
+        {
+            let input = queued.pop().expect("validated reserved input");
+            debug_assert_eq!(input.action_id, REPLICATED_EXECUTION_INPUT_ACTION_ID);
+            if height > self.next_height {
+                future_input = Some(input);
+            } else {
+                dropped_payload_bytes = input.payload_cbor.len();
             }
         }
         let mut filter_error = None;
