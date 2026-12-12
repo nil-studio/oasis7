@@ -276,6 +276,7 @@ struct ContractStage<'a, 'base> {
 
 struct ContractSource<'a, 'base, 'c, 'tx, C> {
     contracts: &'a ContractRows<'base>,
+    policy: &'a crate::GameplayPolicyState,
     permissions: &'a super::data_permissions::PermissionRows<'base>,
     actors: &'a AgentRows<'base>,
     stage: Option<ContractStage<'a, 'base>>,
@@ -306,7 +307,7 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
         self.contracts.current(id, self.ctx)
     }
     fn blocked(&mut self, creator: &str, counterparty: &str) -> Result<bool> {
-        for id in &self.contracts.base.gameplay_policy.blocked_agents {
+        for id in &self.policy.blocked_agents {
             self.work(2, creator.len().saturating_add(counterparty.len()))?;
             if id == creator || id == counterparty {
                 return Ok(true);
@@ -343,10 +344,7 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
     }
     fn quota(&self) -> usize {
         usize::from(
-            self.contracts
-                .base
-                .gameplay_policy
-                .max_open_contracts_per_agent,
+            self.policy.max_open_contracts_per_agent,
         )
     }
     fn pair_last(&mut self, creator: &str, counterparty: &str) -> Result<Option<WorldTime>> {
@@ -369,7 +367,7 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
         self.permissions.granted(owner, accessor, self.ctx)
     }
     fn tax_bps(&self, kind: ResourceKind) -> u16 {
-        admission::tax_bps(self.contracts.base, kind)
+        admission::tax_bps(self.policy, kind)
     }
     fn balance(&mut self, id: &str, kind: ResourceKind) -> Result<Option<i64>> {
         if let Some(stock) = self.stage_stock(id)? {
@@ -651,6 +649,7 @@ where
             }
             let mut read = ContractSource {
                 contracts: &self.contracts,
+                policy: self.latest_gameplay_policy(ctx)?,
                 permissions: &self.data_permissions,
                 actors: &self.agents,
                 stage: None,
@@ -771,6 +770,7 @@ where
         self.contribute(|ctx| {
             let mut read = ContractSource {
                 contracts: &self.contracts,
+                policy: self.latest_gameplay_policy(ctx)?,
                 permissions: &self.data_permissions,
                 actors: &self.agents,
                 stage,
@@ -956,6 +956,7 @@ where
         self.contribute(|ctx| {
             let mut read = ContractSource {
                 contracts: &self.contracts,
+                policy: self.latest_gameplay_policy(ctx)?,
                 permissions: &self.data_permissions,
                 actors: &self.agents,
                 stage: None,

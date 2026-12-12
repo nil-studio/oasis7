@@ -197,10 +197,10 @@ impl FactoryRows<'_> {
         Ok(self.base.state.retired_factory_ids.contains(id))
     }
 
-    fn service_progress<C: FnMut() -> bool>(
+    pub(super) fn prepare_industry_progress<C: FnMut() -> bool>(
         &self,
-        id: &str,
-        remove: bool,
+        changed_factory: Option<(&str, bool)>,
+        governed: bool,
         now: u64,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<(IndustryStage, u64)>> {
@@ -208,15 +208,22 @@ impl FactoryRows<'_> {
         let mut stable = false;
         let mut completed = 0u64;
         for (key, row) in &state.factories {
-            ctx.charge_work(1, id.len() as u64 + size_of::<FactoryState>() as u64)?;
+            ctx.charge_work(
+                1,
+                changed_factory.map_or(0, |(id, _)| id.len()) as u64
+                    + size_of::<FactoryState>() as u64,
+            )?;
             let changes = self.service.get(key, ctx)?;
-            if (remove && key == id) || changes.is_some_and(ServiceFields::retired) {
+            let selected = changed_factory.is_some_and(|(id, _)| key == id);
+            if (selected && changed_factory.is_some_and(|(_, remove)| remove))
+                || changes.is_some_and(ServiceFields::retired)
+            {
                 continue;
             }
             completed = completed
                 .checked_add(row.production.completed_jobs)
                 .ok_or_else(invalid)?;
-            if !stable && key != id && !changes.is_some_and(|fields| fields.paused) {
+            if !stable && !selected && !changes.is_some_and(|fields| fields.paused) {
                 // The native stable predicate compares exactly these recipe IDs.
                 let recipe = row
                     .production
@@ -234,8 +241,6 @@ impl FactoryRows<'_> {
         }
         let progress = &state.industry_progress;
         let current = self.industry_stage();
-        let governed =
-            state.gameplay_policy.electricity_tax_bps > 0 || state.gameplay_policy.data_tax_bps > 0;
         let next = industry_stage_for_progress(
             stable,
             completed,
@@ -250,6 +255,7 @@ struct ServiceView<'a, 'base, 'io, 'ctx, C> {
     actors: &'a AgentRows<'base>,
     factories: &'a FactoryRows<'base>,
     materials: &'a MaterialRows<'base>,
+    governed: bool,
     ctx: &'io mut ControlPageContext<'ctx, C>,
 }
 
@@ -397,7 +403,7 @@ fn prepare_writes<'a, C: FnMut() -> bool>(
                     .service
                     .prepare(id, plan.change, value, maximum, read.ctx)?,
             ),
-            read.factories.service_progress(id, true, now, read.ctx)?,
+            read.factories.prepare_industry_progress(Some((id, true)), read.governed, now, read.ctx)?,
         ),
         FactoryServiceChange::Pause { id } => {
             let fields = read
@@ -413,7 +419,7 @@ fn prepare_writes<'a, C: FnMut() -> bool>(
             (
                 None,
                 fields,
-                read.factories.service_progress(id, false, now, read.ctx)?,
+                read.factories.prepare_industry_progress(Some((id, false)), read.governed, now, read.ctx)?,
             )
         }
         FactoryServiceChange::AlreadyRetired => (None, None, None),
@@ -473,6 +479,8 @@ where
             let Some(request) = Request::from_action(envelope.id, &envelope.action) else {
                 return Ok(None);
             };
+            let policy = self.latest_gameplay_policy(ctx)?;
+            let governed = policy.electricity_tax_bps > 0 || policy.data_tax_bps > 0;
             let event = service_paid(request, maximum, ctx, |ctx| {
                 decide(
                     request,
@@ -480,6 +488,7 @@ where
                         actors: &self.agents,
                         factories: &self.factories,
                         materials: &self.materials,
+                        governed,
                         ctx,
                     },
                 )
@@ -492,6 +501,7 @@ where
                     actors: &self.agents,
                     factories: &self.factories,
                     materials: &self.materials,
+                    governed,
                     ctx,
                 },
             )?;
@@ -510,9 +520,7 @@ where
             actor.apply(&mut self.agents);
         }
         writes.materials.apply(&mut self.materials);
-        if writes.progress.is_some() {
-            self.factories.service.progress = writes.progress;
-        }
+        self.factories.apply_industry_stage(writes.progress);
     }
 
     // dark: #8600

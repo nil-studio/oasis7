@@ -316,7 +316,8 @@ impl Domain {
                 WorldEventBody::Domain(
                     crate::DomainEvent::GovernanceProposalOpened { .. }
                     | crate::DomainEvent::GovernanceVoteCast { .. }
-                    | crate::DomainEvent::CrisisResolved { .. },
+                    | crate::DomainEvent::CrisisResolved { .. }
+                    | crate::DomainEvent::GameplayPolicyUpdated { .. },
                 ) => true,
                 WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
                     action_id, ..
