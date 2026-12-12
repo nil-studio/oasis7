@@ -36,6 +36,7 @@ impl AllianceFoundingRejection<'_> {
 struct Paid<'a, 'loan, 'ctx, C> {
     actors: &'a AgentRows<'a>,
     alliances: &'a AllianceRows<'a>,
+    wars: &'a std::collections::BTreeMap<String, oasis7_world_state::gameplay_state::WarState>,
     ctx: &'loan mut ControlPageContext<'ctx, C>,
 }
 
@@ -81,6 +82,7 @@ where
                 &mut Paid {
                     actors: &self.agents,
                     alliances: &self.alliances,
+                    wars: &self.base.state.wars,
                     ctx,
                 },
             )? {
@@ -592,3 +594,6 @@ mod tests {
         );
     }
 }
+
+#[path = "paged_tick_alliance_membership.rs"]
+mod membership;
