@@ -122,7 +122,7 @@ pub fn verify_retired_archive_original<C: FnMut() -> bool>(
     Ok(())
 }
 
-fn read_extent<C: FnMut() -> bool>(
+pub(super) fn read_extent<C: FnMut() -> bool>(
     source: &mut dyn Read,
     mut remaining: u64,
     ctx: &mut ControlPageContext<'_, C>,
@@ -142,7 +142,7 @@ fn read_extent<C: FnMut() -> bool>(
     }
     ctx.charge_work(1, 1).map_err(io::Error::other)?;
     if source.read(&mut [0])? != 0 {
-        return Err(invalid("retired original extent changed"));
+        return Err(invalid("archive original extent changed"));
     }
     Ok(())
 }

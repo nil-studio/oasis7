@@ -441,10 +441,13 @@ mod intent_session_recheck {
     use oasis7_world_state::control_page_cbor::ControlPageError;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    fn with_unchanged_live_owner<C: FnMut() -> bool>(
+    fn with_unchanged_live_owner<'cancel, C: FnMut() -> bool + 'cancel>(
         world: &World,
         cancelled: C,
-        run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget),
+        run: impl FnOnce(
+            &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+            &MemoryBudget,
+        ),
     ) {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let pages = pages(&memory);
