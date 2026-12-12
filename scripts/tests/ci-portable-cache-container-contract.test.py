@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:f5ac91b073678556ba8353a72caeb57c428c38464a7865d741a47d2aa00579a7
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -160,7 +160,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -249,7 +249,7 @@ class PortableContainerContract(unittest.TestCase):
         authority.worker_tool_cache_writer(jobs['worker-build-cache'])
 
     def test_worker_accepts_only_two_published_image_pins(self):
-        old = 'ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63'
+        old = 'ci-rust-build@sha256:307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad'
         new = 'ci-rust-build@sha256:068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb'
         job = self.jobs()['worker-build-cache']
         for pin in (old, new, new.replace('068f', '168f', 1)):

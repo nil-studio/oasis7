@@ -9,6 +9,7 @@ use std::mem::size_of;
 
 #[path = "effect_event_consensus.rs"]
 mod consensus;
+pub(in crate::world) use consensus::prepare_ordinary_tick_prefix;
 #[path = "effect_event_stage_owned.rs"]
 mod owned;
 pub(in crate::world) use owned::StageOwnedEvents;

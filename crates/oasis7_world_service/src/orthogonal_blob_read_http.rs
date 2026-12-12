@@ -18,6 +18,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "linux")]
+// dark: #8602, the standalone authority reader precedes any listener wiring.
+#[allow(
+    dead_code,
+    reason = "standalone authority carrier has no active route yet"
+)]
+#[path = "orthogonal_authority_read_http.rs"]
+mod authority_read_http;
 #[path = "orthogonal_blob_compact_fields.rs"]
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]

@@ -350,3 +350,348 @@ fn paid_factory_completion_root_refuses_at_last_cancel_without_publishing() {
         );
     }
 }
+
+fn due_factory_world() -> World {
+    let mut source = world(&[
+        "GRID-store",
+        "Outpost",
+        "industry-z",
+        "LIFE-support",
+        "industry-a",
+        "late",
+    ]);
+    source.state.time = 5;
+    source.state.resources.insert(ResourceKind::Electricity, 8);
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 100)
+        .unwrap();
+    source
+        .state
+        .material_ledgers
+        .get_mut(&actor_ledger())
+        .unwrap()
+        .extend([("ore".into(), 100), ("hardware_part".into(), 10)]);
+    for (id, duration) in [(9, 2), (5, 4), (11, 3), (2, 3), (3, 3), (7, 15)] {
+        let Action::BuildFactory { spec, .. } = &mut source.pending_actions[0].action else {
+            panic!("fixture action");
+        };
+        spec.build_time_ticks = duration;
+        record_hot_start(&mut source, 0, id);
+    }
+    source.state.time = 10;
+    source.next_action_id = 12;
+    source
+}
+
+#[test]
+fn paid_factory_due_census_uses_current_treasury_and_native_full_order() {
+    use crate::domains::monetary::StagedRuleFeeSettlement;
+    use crate::world::capability_authorization_command_stage::rule_phase::PaidRuleOutcome;
+    use oasis7_domain_types::rule_settlement::RuleActionDisposition;
+
+    for fee in [0, -3] {
+        let mut source = due_factory_world();
+        source.submit_action(Action::TransferMaterial {
+            requester_agent_id: BUILDER.into(),
+            from_ledger: actor_ledger(),
+            to_ledger: MaterialLedgerId::World,
+            kind: "hardware_part".into(),
+            amount: 3,
+            distance_km: 0,
+            priority: None,
+            route_id: None,
+            route_ids: Vec::new(),
+            auto_reroute: false,
+        });
+        let treasury = source.state.resources.clone();
+        let mut hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let decision = crate::RuleDecision {
+                    action_id: front.original.id,
+                    verdict: crate::RuleVerdict::Allow,
+                    override_action: None,
+                    cost: crate::ResourceDelta {
+                        entries: BTreeMap::from([(ResourceKind::Electricity, fee)]),
+                    },
+                    notes: Vec::new(),
+                };
+                let paid = frame
+                    .control
+                    .with_io(|_, _, _, ctx| {
+                        PaidRuleOutcome::from_decision_for_test(&decision, MAXIMUM, ctx)
+                    })
+                    .unwrap();
+                frame.ensure_tick_journal_stage().unwrap();
+                assert!(
+                    frame
+                        .commands
+                        .stage
+                        .as_mut()
+                        .unwrap()
+                        .apply_final_rule_fee(
+                            frame.control,
+                            &front.original,
+                            &paid,
+                            None,
+                            &treasury,
+                        )
+                        .unwrap()
+                        .is_none()
+                );
+                hot.apply_rule_fee_settlement(&StagedRuleFeeSettlement {
+                    general: &decision.cost,
+                    with_distance: &decision.cost,
+                    disposition: RuleActionDisposition::Accepted,
+                })
+                .unwrap();
+
+                let expected = hot.action_to_event(&front.original).unwrap();
+                let transfer = frame
+                    .contribute_material_transfer(&front, MAXIMUM, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    expected,
+                    WorldEventBody::Domain(transfer.event.value().clone())
+                );
+                hot.state
+                    .apply_domain_event(transfer.event.value(), hot.state.time)
+                    .unwrap();
+                assert_eq!(hot.material_balance("hardware_part"), 3);
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame.materials.raw_balance(
+                                &MaterialLedgerId::World,
+                                "hardware_part",
+                                ctx
+                            )?,
+                            3
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+
+                let hot_events = hot.process_due_industrial_completions().unwrap();
+                let ids: Vec<_> = hot_events
+                    .iter()
+                    .map(|event| match &event.body {
+                        WorldEventBody::Domain(DomainEvent::FactoryBuilt { job_id, .. }) => *job_id,
+                        _ => panic!("native factory census event"),
+                    })
+                    .collect();
+                let expected = if fee == 0 {
+                    [2, 9, 3, 11, 5]
+                } else {
+                    [9, 2, 3, 11, 5]
+                };
+                assert_eq!(ids, expected);
+                assert_eq!(
+                    frame.contribute_due_factory_builds(MAXIMUM).unwrap(),
+                    hot_events.len()
+                );
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let actual = stage.indexed_lifecycle_fields_for_test().2;
+                assert_eq!(
+                    &actual[actual.len() - hot_events.len()..],
+                    hot_events.as_slice()
+                );
+                assert_eq!(
+                    &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                    &hot.current_state_root_hash().unwrap()
+                );
+                assert_eq!(
+                    hot.state
+                        .pending_factory_builds
+                        .keys()
+                        .copied()
+                        .collect::<Vec<_>>(),
+                    [7]
+                );
+            },
+        );
+    }
+}
+
+#[test]
+fn paid_factory_due_census_rejects_an_alias_before_any_append() {
+    for issue in [false, true] {
+        let mut source = due_factory_world();
+        if issue {
+            let twin = source.state.pending_factory_builds[&9].clone();
+            source.state.pending_factory_builds.insert(100, twin);
+        }
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                let result = frame.contribute_due_factory_builds(if issue { MAXIMUM } else { 1 });
+                assert!(
+                    matches!(
+                        result,
+                        Err(PagedActionError::Unsupported(
+                            "aliased due Factory build ID"
+                        ))
+                    ) && issue
+                        || matches!(
+                            result,
+                            Err(PagedActionError::Invalid("tick due Factory build capacity"))
+                        ) && !issue
+                );
+                assert!(frame.commands.stage.is_none());
+                assert!(frame.pending_builds.settled.is_empty());
+                assert!(frame.contribute(|_| Ok(())).is_err());
+            },
+        );
+    }
+}
+
+#[test]
+fn paid_factory_due_census_last_stop_aborts_the_complete_private_batch() {
+    let source = due_factory_world();
+    let polls = Cell::new(0usize);
+    let stop = Cell::new(usize::MAX);
+    let armed = Cell::new(false);
+    for should_stop in [false, true] {
+        with_frame(
+            source.clone(),
+            || {
+                if !armed.get() {
+                    return false;
+                }
+                polls.set(polls.get() + 1);
+                polls.get() == stop.get()
+            },
+            |frame, _| {
+                armed.set(true);
+                polls.set(0);
+                let result = frame.contribute_due_factory_builds(MAXIMUM);
+                armed.set(false);
+                let count = frame.commands.stage.as_ref().unwrap().private_event_count();
+                assert_eq!(count, 5);
+                if should_stop {
+                    assert!(result.is_err());
+                    assert_eq!(polls.get(), stop.get());
+                    assert!(frame.prefix_state_root(MAXIMUM).is_err());
+                    assert!(frame.base.state.factories.is_empty());
+                    assert_eq!(frame.base.state.pending_factory_builds.len(), 6);
+                } else {
+                    assert_eq!(result.unwrap(), count);
+                    stop.set(polls.get());
+                }
+            },
+        );
+    }
+}
+
+#[test]
+fn paid_factory_due_census_keeps_a_same_tick_selected_start_pending() {
+    let mut source = world(&["Outpost-retained", "Electricity-staged"]);
+    source.state.time = 5;
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 20)
+        .unwrap();
+    source
+        .state
+        .material_ledgers
+        .get_mut(&actor_ledger())
+        .unwrap()
+        .insert("ore".into(), 15);
+    record_hot_start(&mut source, 0, 3);
+    source.state.time = source.state.pending_factory_builds[&3].ready_at - 1;
+    source.pending_actions[0].id = 9;
+    source.next_action_id = 10;
+    let treasury = source.state.resources.clone();
+    let retained = source.journal.events.len();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-factory-tail-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAXIMUM as u64,
+                    max_request_bytes: MAXIMUM as u64,
+                    max_output_bytes: MAXIMUM as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAXIMUM,
+            };
+            let settled = frame
+                .run_and_settle_front_rule(
+                    &front,
+                    TickRulePrefix {
+                        treasury: &treasury,
+                        read_reducer_state: &no_reducer,
+                    },
+                    &mut worker,
+                    &[],
+                    MAXIMUM,
+                )
+                .unwrap_or_else(|_| panic!("native Factory rule selection"));
+            let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+            let body = hot.action_to_event(selected).unwrap();
+            let id = hot
+                .append_event(body, Some(crate::CausedBy::Action(9)))
+                .unwrap();
+            let result = frame
+                .dispatch_settled_action(&front, &mut Some(settled), MAXIMUM)
+                .unwrap()
+                .expect("selected native Factory start");
+            assert_eq!(result.result().id, id);
+
+            let expected = hot.process_due_industrial_completions().unwrap();
+            assert_eq!(expected.len(), 1);
+            assert!(matches!(
+                &expected[0].body,
+                WorldEventBody::Domain(DomainEvent::FactoryBuilt { job_id: 3, .. })
+            ));
+            assert!(hot.state.pending_factory_builds.contains_key(&9));
+            assert_eq!(frame.contribute_due_factory_builds(MAXIMUM).unwrap(), 1);
+            assert_eq!(frame.contribute_due_factory_builds(MAXIMUM).unwrap(), 0);
+            assert_eq!(
+                frame
+                    .commands
+                    .stage
+                    .as_ref()
+                    .unwrap()
+                    .indexed_lifecycle_fields_for_test()
+                    .2,
+                &hot.journal.events[retained..]
+            );
+            assert_eq!(
+                &*frame.prefix_state_root(MAXIMUM).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+        },
+    );
+}

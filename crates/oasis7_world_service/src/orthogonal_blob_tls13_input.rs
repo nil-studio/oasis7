@@ -2,9 +2,14 @@
 use super::{Admission, HeaderBytes, Timed};
 use bounded_rustls::{
     ContentType, InvalidMessage, ServerConfig,
-    server::ResolvesServerCert,
-    unbuffered::{TLS_RECORD_HEADER_BYTES, record_wire_len},
+    server::{
+        PreparedRingClientHello, RING_SERVER_FLIGHT_BUFFER_BYTES, ResolvesServerCert,
+        RingHandshakeAcceptError, RingServerAllocation, RingTls13ServerConnection,
+        RingTls13ServerProfile,
+    },
+    unbuffered::{CLIENT_HELLO_EXTENSION_BITMAP_BYTES, TLS_RECORD_HEADER_BYTES, record_wire_len},
 };
+use client_hello::{ClientHelloCursor, ClientHelloFragment};
 use std::{
     io::{self, Read},
     ops::{Deref, DerefMut},
@@ -24,6 +29,26 @@ pub(crate) enum RecordReadError {
     Header(InvalidMessage),
     Oversized { wire_len: usize },
     Storage,
+}
+
+#[derive(Debug)]
+pub(crate) enum RingClientHelloReadError {
+    Record(RecordReadError),
+    Tls(bounded_rustls::Error),
+    UnexpectedRecord(ContentType),
+    State,
+}
+
+impl From<RecordReadError> for RingClientHelloReadError {
+    fn from(error: RecordReadError) -> Self {
+        Self::Record(error)
+    }
+}
+
+impl From<bounded_rustls::Error> for RingClientHelloReadError {
+    fn from(error: bounded_rustls::Error) -> Self {
+        Self::Tls(error)
+    }
 }
 
 /// The tighter ceiling belongs to a server configured only for TLS 1.3.
@@ -74,24 +99,151 @@ impl Tls13ServerProfile {
         input: &'read mut Timed<'socket>,
         admission: &'slot Admission<'_>,
     ) -> Result<Option<PreClientHelloRecord<'read, 'socket, 'slot>>, RecordReadError> {
-        let Some(record) = PendingTls13Record::next(input)? else {
-            return Ok(None);
-        };
-        if record.content_type() != ContentType::Handshake {
-            return Ok(Some(PreClientHelloRecord::Other(record)));
-        }
-        let remaining = record.wire_len - TLS_RECORD_HEADER_BYTES;
-        let capacity = remaining.min(PLAINTEXT_HANDSHAKE_READ_WINDOW);
-        let bytes = record.paid_bytes(capacity, admission)?;
-        Ok(Some(PreClientHelloRecord::Handshake(
-            PlaintextHandshakeRecord {
-                record,
-                remaining,
-                bytes,
-                failed: None,
-            },
-        )))
+        read_pre_client_hello_record(input, admission)
     }
+}
+
+/// Hand off the initial plaintext ClientHello to the caller's Ring engine.
+/// Only invoke this when that engine expects an initial ClientHello; the
+/// caller separately admits Ring state and the following flight. Any error
+/// is terminal to this handoff. Success leaves the next TLS record unread.
+pub(crate) fn prepare_initial_ring_client_hello<'connection, 'profile>(
+    input: &mut Timed<'_>,
+    admission: &Admission<'_>,
+    connection: &'connection mut RingTls13ServerConnection<'profile>,
+) -> Result<PreparedRingClientHello<'connection, 'profile>, RingClientHelloReadError> {
+    input.remaining().map_err(RecordReadError::Io)?;
+    // Use the admitted slot for both exact native duplicate bitmaps. The
+    // input records borrow a separate bounded window from this same slot.
+    const BITMAP: usize = CLIENT_HELLO_EXTENSION_BITMAP_BYTES;
+    let mut backing = admission
+        .buffer(2 * BITMAP)
+        .map_err(|_| RecordReadError::Storage)?;
+    backing
+        .extend_zeroed(2 * BITMAP)
+        .map_err(|_| RecordReadError::Storage)?;
+    let (extensions, groups) = backing.split_at_mut(BITMAP);
+    let mut start = Some((
+        connection,
+        <&mut [u8; BITMAP]>::try_from(extensions).map_err(|_| RingClientHelloReadError::State)?,
+        <&mut [u8; BITMAP]>::try_from(groups).map_err(|_| RingClientHelloReadError::State)?,
+    ));
+    let mut parser = None;
+    let mut cursor = ClientHelloCursor::new();
+    let mut aligned = true;
+    loop {
+        let mut record = match read_pre_client_hello_record(input, admission)? {
+            Some(PreClientHelloRecord::Handshake(record)) => record,
+            Some(PreClientHelloRecord::Other(other)) => {
+                cursor.check_unrelated_record()?;
+                return Err(RingClientHelloReadError::UnexpectedRecord(
+                    other.content_type(),
+                ));
+            }
+            None => return Err(RecordReadError::Io(io::ErrorKind::UnexpectedEof.into()).into()),
+        };
+        while let Some(chunk) = record.read_next()? {
+            match cursor.push_window(chunk)? {
+                ClientHelloFragment::HeaderPending => {}
+                ClientHelloFragment::Handshake {
+                    header,
+                    body,
+                    following,
+                } => {
+                    if let Some(header) = header {
+                        let (connection, extensions, groups) =
+                            start.take().ok_or(RingClientHelloReadError::State)?;
+                        parser = Some(connection.start_client_hello(
+                            &header.encoded,
+                            extensions,
+                            groups,
+                        )?);
+                    }
+                    parser
+                        .as_mut()
+                        .ok_or(RingClientHelloReadError::State)?
+                        .push(body)
+                        .map_err(bounded_rustls::Error::InvalidMessage)?;
+                    aligned &= following.is_none_or(<[u8]>::is_empty);
+                }
+                ClientHelloFragment::Following(bytes) => aligned &= bytes.is_empty(),
+                ClientHelloFragment::UnconsumedRecord(_) => {
+                    return Err(RingClientHelloReadError::State);
+                }
+            }
+        }
+        if cursor.record_checked() {
+            // The Prepared value retains only native state, not this
+            // read window or either caller-owned bitmap.
+            return Ok(parser
+                .ok_or(RingClientHelloReadError::State)?
+                .prepare(aligned));
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum InitialRingServerFlightError {
+    Start(bounded_rustls::Error),
+    ClientHello(RingClientHelloReadError),
+    OutputStorage,
+    Accept(RingHandshakeAcceptError),
+}
+
+/// Sends the first native TLS flight on an already admitted socket. The
+/// caller owns the connection-side allocator and its lifetime; this carrier
+/// only admits the transient wire buffers from the header slot. An error
+/// drops the connection, and the caller must close the socket, never retry.
+/// Success still requires processing the peer's remaining handshake.
+pub(crate) fn send_initial_ring_server_flight<'profile>(
+    transport: &mut Timed<'_>,
+    admission: &Admission<'_>,
+    profile: &'profile RingTls13ServerProfile,
+    connection_allocator: Arc<dyn RingServerAllocation>,
+) -> Result<RingTls13ServerConnection<'profile>, InitialRingServerFlightError> {
+    let mut connection = profile
+        .start_funded(Arc::clone(&connection_allocator))
+        .map_err(InitialRingServerFlightError::Start)?;
+    let prepared = prepare_initial_ring_client_hello(transport, admission, &mut connection)
+        .map_err(InitialRingServerFlightError::ClientHello)?;
+    // Prepared does not borrow the transport window or bitmaps. The larger flight
+    // window now reuses their slot, without exposing an unbounded Write sink.
+    let mut output = admission
+        .buffer(RING_SERVER_FLIGHT_BUFFER_BYTES)
+        .map_err(|_| InitialRingServerFlightError::OutputStorage)?;
+    output
+        .extend_zeroed(RING_SERVER_FLIGHT_BUFFER_BYTES)
+        .map_err(|_| InitialRingServerFlightError::OutputStorage)?;
+    let record = (&mut *output)
+        .try_into()
+        .map_err(|_| InitialRingServerFlightError::OutputStorage)?;
+    prepared
+        .accept_streamed_with_record_backing(record, transport, connection_allocator)
+        .map_err(InitialRingServerFlightError::Accept)?;
+    Ok(connection)
+}
+
+fn read_pre_client_hello_record<'read, 'socket, 'slot>(
+    input: &'read mut Timed<'socket>,
+    admission: &'slot Admission<'_>,
+) -> Result<Option<PreClientHelloRecord<'read, 'socket, 'slot>>, RecordReadError> {
+    let Some(record) = PendingTls13Record::next(input)? else {
+        return Ok(None);
+    };
+    if record.content_type() != ContentType::Handshake {
+        return Ok(Some(PreClientHelloRecord::Other(record)));
+    }
+    let remaining = record.wire_len - TLS_RECORD_HEADER_BYTES;
+    let capacity = remaining.min(PLAINTEXT_HANDSHAKE_READ_WINDOW);
+    let bytes = record.paid_bytes(capacity, admission)?;
+    Ok(Some(PreClientHelloRecord::Handshake(
+        PlaintextHandshakeRecord {
+            record,
+            remaining,
+            bytes,
+            failed: None,
+        },
+    )))
 }
 
 pub(crate) enum PreClientHelloRecord<'read, 'socket, 'slot> {

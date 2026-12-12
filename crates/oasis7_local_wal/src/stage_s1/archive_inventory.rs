@@ -1,5 +1,6 @@
 //! A fixed archive checkpoint and the WAL prefix it can replace.
 use super::{
+    anchored_archive_source::checkpoint_heads,
     anchored_metadata::{
         HEADER_LEN, Header, Inventory, PREFIX_LEN, WalScope, invalid, number, packet, verify,
     },
@@ -51,6 +52,29 @@ impl ArchiveInventoryV2 {
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
     ) -> io::Result<Self> {
+        Self::read_selected_using(directory_name, scope, work, fence, false)
+    }
+
+    /// Select a cold checkpoint only if both names agree with the committed
+    /// inventory under the same fence. Authenticate the selected CAS separately;
+    /// a later reopen must requalify this selection under its own fence.
+    // dark: #8601
+    pub fn read_selected_checkpoint(
+        directory_name: &OsStr,
+        scope: WalScope,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<Self> {
+        Self::read_selected_using(directory_name, scope, work, fence, true)
+    }
+
+    fn read_selected_using(
+        directory_name: &OsStr,
+        scope: WalScope,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        require_heads: bool,
+    ) -> io::Result<Self> {
         let (fence_visits, fence_bytes) = fence.binding_check_work();
         charge(
             work,
@@ -81,6 +105,11 @@ impl ArchiveInventoryV2 {
             } else {
                 let mut first = open_regular(&segment_path(&directory, first_index), false)?;
                 inventory.verify_first_retained(&mut first, work)?;
+            }
+            if require_heads {
+                let (visits, bytes) = checkpoint_heads::cold_check_work(parent);
+                charge(work, visits, bytes)?;
+                checkpoint_heads::check_cold(parent, scope, inventory)?;
             }
             Ok(inventory)
         })
@@ -310,7 +339,7 @@ pub(super) fn archive_directory(
     Ok(directory)
 }
 
-fn charge(work: &mut AnchorRecoveryWork, operations: u64, bytes: u64) -> io::Result<()> {
+pub(super) fn charge(work: &mut AnchorRecoveryWork, operations: u64, bytes: u64) -> io::Result<()> {
     let exhausted = || io::Error::other("anchor work exhausted");
     let metadata_ops = work
         .metadata_ops

@@ -14,7 +14,7 @@ use oasis7_runtime::stage_s1::{
 };
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, StageS1OriginalExpectation, StageS1OriginalLimits,
-    StageS1OriginalOperation, StageS1OriginalReceipt,
+    StageS1OriginalOperation, StageS1OriginalReceipt, StageS1OriginalRecord,
 };
 use std::{io, mem::size_of, path::Path};
 
@@ -47,7 +47,7 @@ impl RecoveredIntentLedger {
 }
 
 impl RecoveredIntentLedger {
-    // dark: #8601
+    #[cfg(test)]
     pub(super) fn recover<C: FnMut() -> bool>(
         directory: &Path,
         genesis: IntentRecoveryGenesis<'_>,
@@ -55,6 +55,21 @@ impl RecoveredIntentLedger {
         fence: WalFence<'_>,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        Self::recover_with_originals(directory, genesis, work, fence, limits, ctx, |_, _| Ok(()))
+    }
+
+    /// Rebuild the Runtime candidate from the same original frames as the writer.
+    /// The replay consumer remains provisional until the writer confirms the endpoint.
+    // dark: #8601
+    pub(super) fn recover_with_originals<C: FnMut() -> bool>(
+        directory: &Path,
+        genesis: IntentRecoveryGenesis<'_>,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+        mut replay: impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
     ) -> Result<Self, HostAdmissionError> {
         ctx.contribute(|ctx| -> Result<Self, PreflightError> {
             let mut final_roots = ctx.root_digest(genesis.roots)?;
@@ -88,17 +103,18 @@ impl RecoveredIntentLedger {
                         .map_err(data_error)?;
                     ctx.check_stage_s1_original_authority_events(&original, world)
                         .map_err(data_error)?;
-                    let original = original.metadata();
+                    let metadata = original.metadata();
                     final_roots = check_stage_s1_original_root_transition(
                         ctx,
                         &memory,
-                        &original,
+                        &metadata,
                         final_roots,
                         genesis.roots,
                     )?;
-                    apply_intent_watermarks(&mut watermarks, world, original.operations, ctx)?;
-                    replayed = (frame.tick, original.ledger);
-                    Ok(original.ledger)
+                    replay(&original, ctx)?;
+                    apply_intent_watermarks(&mut watermarks, world, metadata.operations, ctx)?;
+                    replayed = (frame.tick, metadata.ledger);
+                    Ok(metadata.ledger)
                 },
             )
             .map_err(PreflightError::Io)?;
@@ -118,6 +134,17 @@ impl RecoveredIntentLedger {
             })
         })
         .map_err(PreflightError::into_host)
+    }
+
+    // dark: #8601
+    pub(super) fn into_replayed_owner(
+        self,
+        final_roots: [u8; 32],
+    ) -> Result<StageS1IntentOwner, HostAdmissionError> {
+        if self.final_roots != final_roots {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        Ok(self.owner)
     }
 }
 

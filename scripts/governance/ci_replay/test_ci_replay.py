@@ -168,7 +168,7 @@ class CuratedCorpusTests(unittest.TestCase):
             "iws_legacy_workload",
             "if-watch",
         )
-        for filename in ("normalizer.py", "obligation_auditor.py", "replay_runner.py"):
+        for filename in ("live_shadow_plan.py", "normalizer.py", "obligation_auditor.py", "replay_runner.py"):
             source = (CI_REPLAY_DIR / filename).read_text(encoding="utf-8")
             tree = ast.parse(source, filename=filename)
             string_literals = [
@@ -461,6 +461,45 @@ class RollingAndCompareRunnerTests(unittest.TestCase):
             self.assertTrue(sample["base_sha"])
             self.assertTrue(sample["head_sha"])
 
+        rolling_100 = extract_rolling_corpus(REPO_ROOT, count=100, first_parent_all=True)
+        self.assertEqual(rolling_100["history_mode"], "first_parent_all")
+        self.assertEqual(rolling_100["extracted_count"], 100)
+        self.assertEqual(rolling_100["incomplete_coverage_count"], 0)
+        with self.assertRaisesRegex(ValueError, "mutually exclusive"):
+            extract_rolling_corpus(REPO_ROOT, count=5, merges_only=True, first_parent_all=True)
+
+    def test_first_parent_all_captures_squash_commits_ahead_of_older_merges(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ci-replay-mixed-") as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@e.invalid"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+            (repo / "base.txt").write_text("0\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "base.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "root"], check=True)
+
+            subprocess.run(["git", "-C", str(repo), "checkout", "-qb", "legacy-merge"], check=True)
+            (repo / "legacy.txt").write_text("legacy\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "legacy.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "legacy branch"], check=True)
+            subprocess.run(["git", "-C", str(repo), "checkout", "-q", "main"], check=True)
+            subprocess.run(["git", "-C", str(repo), "merge", "--no-ff", "-qm", "old merge #10", "legacy-merge"], check=True)
+
+            (repo / "sq1.txt").write_text("1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "sq1.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "squash pr (#11)"], check=True)
+            (repo / "sq2.txt").write_text("2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "sq2.txt"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "squash pr (#12)"], check=True)
+
+            fp_all = extract_rolling_corpus(repo, count=2, first_parent_all=True)
+            self.assertEqual(fp_all["history_mode"], "first_parent_all")
+            self.assertEqual(fp_all["extracted_count"], 2)
+            self.assertEqual(
+                [s["commit_subject"] for s in fp_all["samples"]],
+                ["squash pr (#12)", "squash pr (#11)"],
+            )
+
     def test_extract_rolling_marks_unresolvable_commits_incomplete_coverage(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ci-replay-rolling-") as tmp:
             repo = Path(tmp)
@@ -579,6 +618,49 @@ elif mode == "bad_drop_host_docker":
             )
             self.assertFalse(bad_report["gate_passed"])
             self.assertGreaterEqual(bad_report["lane_placement_regressions"], 1)
+
+
+    def test_live_plan_bridge_and_rolling_shadow_audit_default_flags_false(self) -> None:
+        from ci_replay import (
+            read_phase3b_flags_from_policy,
+            run_live_plan_for_diff,
+            run_rolling_shadow_plan_audit,
+        )
+
+        flags = read_phase3b_flags_from_policy(REPO_ROOT)
+        self.assertEqual(
+            flags,
+            {
+                "enable_evidence_compile_dedup": False,
+                "enable_inline_container_cache": False,
+                "enable_rust_planner": False,
+            },
+        )
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3b-test-cache-") as cache_tmp:
+            c_root = Path(cache_tmp)
+            diff_res = run_live_plan_for_diff(
+                REPO_ROOT,
+                base_ref="HEAD~1",
+                head_ref="HEAD",
+                policy_ref="HEAD",
+                cache_root=c_root,
+            )
+            self.assertIn(diff_res["normalized"]["status"], ("ok", "rejected"))
+            self.assertEqual(
+                diff_res["raw_rust_plan"]["rollout_flags"],
+                {
+                    "enable_evidence_compile_dedup": False,
+                    "enable_inline_container_cache": False,
+                    "enable_rust_planner": False,
+                },
+            )
+            roll_audit = run_rolling_shadow_plan_audit(
+                REPO_ROOT,
+                count=3,
+                cache_root=c_root,
+            )
+            self.assertTrue(roll_audit["all_samples_planned"])
+            self.assertEqual(roll_audit["evaluated_count"], 3)
 
 
 if __name__ == "__main__":

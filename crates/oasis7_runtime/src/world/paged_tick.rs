@@ -50,6 +50,7 @@ mod expand_actions;
 mod factories;
 #[path = "paged_tick_factory_depreciation.rs"]
 mod factory_depreciation;
+pub(in crate::world) use factory_depreciation::NativeFactoryDepreciationEvent;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
 #[path = "paged_tick_gameplay_alliance.rs"]
@@ -86,6 +87,8 @@ pub(in crate::world) mod module_read_view;
 mod module_registry;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
+#[path = "paged_tick_consensus.rs"]
+mod tick_consensus;
 // dark: #8600
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;

@@ -298,10 +298,8 @@ pub fn execute_native_intent(
     let mut pending = outbox.pending().map_err(storage)?;
     pending.sort_by_key(|p| (p.epoch(), p.sequence()));
     let mut acknowledgments = Vec::new();
-    let mut old_epoch_requires_proof = std::collections::BTreeSet::new();
     for packet in pending {
         if packet.epoch() != cert.session_epoch {
-            old_epoch_requires_proof.insert(packet.epoch());
             continue;
         }
         if packet.certificate() != raw_cert {
@@ -313,11 +311,16 @@ pub fn execute_native_intent(
     outbox
         .reconcile(&http.resume(&cert, session, cert.session_epoch)?)
         .map_err(storage)?;
-    Ok(
-        json!({"acknowledgments":acknowledgments,"old_epoch_requires_proof":old_epoch_requires_proof,"retained":outbox.pending().map_err(storage)?.len(),
-        "next_sequence":outbox.next_sequence(cert.session_epoch).map_err(storage)?.map(|v|v.to_string()),
-        "server_tick":outbox.last_service_tick().map_err(storage)?.to_string()}),
-    )
+    let status = outbox
+        .continuation_status(cert.session_epoch)
+        .map_err(storage)?;
+    Ok(json!({
+        "acknowledgments": acknowledgments,
+        "old_epoch_requires_proof": status.old_epoch_requires_proof,
+        "retained": status.retained,
+        "next_sequence": status.next_sequence.map(|v| v.to_string()),
+        "server_tick": status.server_tick.to_string(),
+    }))
 }
 
 #[cfg(test)]

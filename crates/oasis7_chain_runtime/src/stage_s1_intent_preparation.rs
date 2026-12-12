@@ -3,12 +3,10 @@ use super::{
     AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent,
     prefix::{AdmittedPrefixInputs, AssetAdmittedPrefix},
 };
-#[cfg(test)]
 use oasis7_cas::verified_retention::RetentionError;
 use oasis7_cas::verified_retention::{MeteredAssetLeaseError, PreparedConsumedAssetLease};
 use oasis7_client_api::orthogonal_response::IntentReceipt;
 use oasis7_proto::{memory_budget::MemoryClass, orthogonal_intent::MAX_BLOB_REFS_PER_INTENT};
-#[cfg(test)]
 use oasis7_runtime::stage_s1::anchored_writer::{
     PreparedAppendError, PreparedIntentAppendIdentity,
 };
@@ -32,18 +30,18 @@ const OUTCOME_EXPIRED_NOOP: u16 = 1;
 /// The original frame, writer, next watermark and any leased CAS subset stay
 /// together while the actual Runtime candidate is private.
 pub(super) struct PreparedIntent<'owner, 'cas, 'staged> {
-    append: QualifiedIntentAppend<'owner>,
-    frame: PreparedWalFrame,
-    ledger: [u8; 32],
+    wal: PreparedIntentWal<'owner, 'cas, 'staged>,
     receipt: &'staged IntentReceipt,
-    watermarks: PreparedDedupBatch<'owner>,
-    watermark_tick: &'owner mut u64,
-    consumed: Option<PreparedConsumedAssetLease<'cas, 'staged>>,
 }
 
 /// The candidate FIFO is represented by one physical frame and one native
 /// no-fail watermark update. Both still belong to the held writer.
 pub(super) struct PreparedIntentPrefix<'owner, 'cas, 'staged, 'run, 'budget, C> {
+    wal: PreparedIntentWal<'owner, 'cas, 'staged>,
+    ctx: &'run mut ControlPageContext<'budget, C>,
+}
+
+struct PreparedIntentWal<'owner, 'cas, 'staged> {
     append: QualifiedIntentAppend<'owner>,
     frame: PreparedWalFrame,
     ledger: [u8; 32],
@@ -51,18 +49,15 @@ pub(super) struct PreparedIntentPrefix<'owner, 'cas, 'staged, 'run, 'budget, C> 
     watermarks: PreparedDedupBatch<'owner>,
     watermark_tick: &'owner mut u64,
     consumed: Option<PreparedConsumedAssetLease<'cas, 'staged>>,
-    ctx: &'run mut ControlPageContext<'budget, C>,
 }
 
 /// The exact FIFO frame is durable and its consumed assets are retained.
-#[cfg(test)]
 pub(super) struct DurableIntentPrefix<'owner> {
     commit_tick: u64,
     watermarks: PreparedDedupBatch<'owner>,
     watermark_tick: &'owner mut u64,
 }
 
-#[cfg(test)]
 #[derive(Debug)]
 pub(super) enum PersistIntentPrefixError {
     Rejected(io::Error),
@@ -71,17 +66,11 @@ pub(super) enum PersistIntentPrefixError {
     RetentionRecoveryRequired(RetentionError),
 }
 
-#[cfg(test)]
-impl<'owner, C: FnMut() -> bool> PreparedIntentPrefix<'owner, '_, '_, '_, '_, C> {
-    pub(super) fn observe_ledger(&self) -> [u8; 32] {
-        self.ledger
-    }
-
-    /// Exercise native append, retention, and watermark ordering with an
-    /// isolated fixture. Production requires a paid Runtime execution owner.
-    pub(super) fn persist_originals_fixture(
+impl<'owner> PreparedIntentWal<'owner, '_, '_> {
+    fn persist<C: FnMut() -> bool>(
         self,
         fence: super::WalFence<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<DurableIntentPrefix<'owner>, PersistIntentPrefixError> {
         let Self {
             append,
@@ -91,7 +80,6 @@ impl<'owner, C: FnMut() -> bool> PreparedIntentPrefix<'owner, '_, '_, '_, '_, C>
             watermarks,
             watermark_tick,
             consumed,
-            ctx,
         } = self;
         let consumed = consumed
             .map(|lease| lease.precharge_commit(|visits, bytes| ctx.charge_work(visits, bytes)))
@@ -135,11 +123,36 @@ impl<'owner, C: FnMut() -> bool> PreparedIntentPrefix<'owner, '_, '_, '_, '_, C>
     }
 }
 
-#[cfg(test)]
 impl DurableIntentPrefix<'_> {
-    pub(super) fn install_watermarks_fixture(self) {
+    pub(super) fn install_watermarks(self) {
         self.watermarks.install();
         *self.watermark_tick = self.commit_tick;
+    }
+}
+
+#[cfg(test)]
+impl<'owner, C: FnMut() -> bool> PreparedIntentPrefix<'owner, '_, '_, '_, '_, C> {
+    pub(super) fn observe_ledger(&self) -> [u8; 32] {
+        self.wal.ledger
+    }
+
+    pub(super) fn persist_originals_fixture(
+        self,
+        fence: super::WalFence<'_>,
+    ) -> Result<DurableIntentPrefix<'owner>, PersistIntentPrefixError> {
+        self.wal.persist(fence, self.ctx)
+    }
+}
+
+impl<'owner> PreparedIntent<'owner, '_, '_> {
+    pub(super) fn persist<C: FnMut() -> bool>(
+        self,
+        fence: super::WalFence<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(DurableIntentPrefix<'owner>, IntentReceipt), PersistIntentPrefixError> {
+        let receipt = self.receipt.clone();
+        let durable = self.wal.persist(fence, ctx)?;
+        Ok((durable, receipt))
     }
 }
 
@@ -147,9 +160,9 @@ impl DurableIntentPrefix<'_> {
 impl PreparedIntent<'_, '_, '_> {
     pub(super) fn observations(&self) -> ([u8; 32], [u8; 32], u64, &IntentReceipt) {
         (
-            self.ledger,
-            self.append.tip().ledger(),
-            *self.watermark_tick,
+            self.wal.ledger,
+            self.wal.append.tip().ledger(),
+            *self.wal.watermark_tick,
             self.receipt,
         )
     }
@@ -162,6 +175,72 @@ pub(super) enum PrepareIntentError {
     Original(StageS1OriginalReadError),
     Assets(MeteredAssetLeaseError<ControlPageError>),
     Watermarks(io::Error),
+}
+
+impl<'owner> IntentParent<'owner> {
+    /// Registering a session changes the original writer's height but consumes
+    /// neither an Intent sequence nor a CAS reference.
+    pub(super) fn persist_registration<C: FnMut() -> bool>(
+        self,
+        staged: &StageS1OriginalWrite<'_>,
+        limits: StageS1OriginalLimits,
+        fence: super::WalFence<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<DurableIntentPrefix<'owner>, super::HostAdmissionError> {
+        use super::HostAdmissionError;
+        let Self {
+            append,
+            watermarks,
+            watermark_tick,
+        } = self;
+        let invalid = HostAdmissionError::Invalid("paid gameplay session original");
+        let [operation] = staged.operations else {
+            return Err(invalid);
+        };
+        let tick = append.tip().tick().checked_add(1).ok_or(invalid)?;
+        if operation.kind != StageS1OriginalKind::Register
+            || staged.consumed.iter().next().is_some()
+            || !matches_parent(append.tip(), &staged.identity, tick)
+            || !watermarks.uses_paid_budget(ctx.memory_budget())
+        {
+            return Err(HostAdmissionError::Invalid(
+                "paid gameplay session original",
+            ));
+        }
+        let (frame, ledger) = prepare_stage_s1_original_frame(ctx, staged, limits)
+            .map_err(|error| HostAdmissionError::Persistence(io::Error::other(error)))?;
+        let memory = ctx.memory_budget().clone();
+        let watermarks = watermarks
+            .prepare_publish_batch(&[], &memory, &mut |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            })
+            .map_err(HostAdmissionError::Persistence)?;
+        PreparedIntentWal {
+            append,
+            frame,
+            ledger,
+            commit_tick: tick,
+            watermarks,
+            watermark_tick,
+            consumed: None,
+        }
+        .persist(fence, ctx)
+        .map_err(persist_error)
+    }
+}
+
+pub(super) fn persist_error(error: PersistIntentPrefixError) -> super::HostAdmissionError {
+    use super::HostAdmissionError;
+    match error {
+        PersistIntentPrefixError::WriterRecoveryRequired(_)
+        | PersistIntentPrefixError::RetentionRecoveryRequired(_) => {
+            HostAdmissionError::RecoveryRequired
+        }
+        PersistIntentPrefixError::Rejected(error) => HostAdmissionError::Persistence(error),
+        PersistIntentPrefixError::RetentionPreflight(error) => {
+            HostAdmissionError::Persistence(io::Error::other(format!("{error:?}")))
+        }
+    }
 }
 
 impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
@@ -239,13 +318,16 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
             })
             .map_err(PrepareIntentError::Watermarks)?;
         Ok(PreparedIntent {
-            append,
-            frame,
-            ledger,
+            wal: PreparedIntentWal {
+                append,
+                frame,
+                ledger,
+                commit_tick,
+                watermarks,
+                watermark_tick,
+                consumed,
+            },
             receipt,
-            watermarks,
-            watermark_tick,
-            consumed,
         })
     }
 }
@@ -351,13 +433,15 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
         let (frame, ledger) = prepare_stage_s1_original_frame(ctx, staged, limits)
             .map_err(PrepareIntentError::Original)?;
         Ok(PreparedIntentPrefix {
-            append,
-            frame,
-            ledger,
-            commit_tick,
-            watermarks,
-            watermark_tick,
-            consumed,
+            wal: PreparedIntentWal {
+                append,
+                frame,
+                ledger,
+                commit_tick,
+                watermarks,
+                watermark_tick,
+                consumed,
+            },
             ctx,
         })
     }

@@ -374,7 +374,7 @@ pub const PREPARE_PROFILE_FINGERPRINT: &str = __PREPARE_PROFILE_FINGERPRINT__;
 use super::*;
 use std::mem::size_of;
 use oasis7_wasm_abi::ModuleSubscription;
-use serde::__private229::de::Content as UntaggedContent;
+use serde::__private230::de::Content as UntaggedContent;
 use serde_json::Value as JsonValue;
 
 #[derive(Debug)]
@@ -643,7 +643,7 @@ where
     let dynamic_strings = mul(tree.strings, 3)?;
     let rule_headers = add(parsed_headers, tree.parsed_rule_heap)?;
     let prepared_headers = add(prepared_headers, tree.prepared_rule_heap)?;
-    // serde_core 1.0.229 formats Unexpected::Str with Debug escaping; one
+    // serde_core 1.0.230 formats Unexpected::Str with Debug escaping; one
     // input byte can expand to `\\u{1}`. The 8x factor also covers Unicode
     // escapes and quoted/error prefixes. serde_json 1.0.157 then owns the
     // formatted String, boxed str and ErrorImpl while the router formats its
@@ -719,9 +719,9 @@ fn validate_locked_serde(root: &Path) -> Result<(), String> {
         std::fs::read_to_string(root.join("Cargo.lock")).map_err(|error| error.to_string())?;
     let lock: toml::Value = toml::from_str(&source).map_err(|error| error.to_string())?;
     for (name, expected) in [
-        ("serde", "1.0.229"),
-        ("serde_core", "1.0.229"),
-        ("serde_derive", "1.0.229"),
+        ("serde", "1.0.230"),
+        ("serde_core", "1.0.230"),
+        ("serde_derive", "1.0.230"),
         ("serde_json", "1.0.157"),
     ] {
         let found = lock
@@ -832,7 +832,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     validate_prepared_types(&lib)?;
     validate_raw_profile_source(&raw_profile_source)?;
     let mut digest = blake3::Hasher::new();
-    digest.update(b"router-prepare-profile-serde-1.0.229-serde-json-1.0.157");
+    digest.update(b"router-prepare-profile-serde-1.0.230-serde-json-1.0.157");
     digest.update(filtering_source.as_bytes());
     digest.update(lib_source.as_bytes());
     digest.update(preparation_source.as_bytes());
@@ -911,7 +911,7 @@ mod tests {
         validate_prepared_types(&lib).unwrap();
         validate_raw_profile_source(&raw_profile_source).unwrap();
         let source = generated_source("test-fingerprint");
-        assert!(source.contains("serde::__private229::de::Content"));
+        assert!(source.contains("serde::__private230::de::Content"));
         assert!(source.contains("retained_bytes: peak"));
         assert!(source.contains("FnMut(u64, u64, usize) -> Result<(), E>"));
         assert!(source.contains("VecMode::ResultCollect"));

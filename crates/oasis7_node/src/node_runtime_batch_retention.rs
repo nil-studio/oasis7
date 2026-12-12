@@ -15,7 +15,29 @@ pub(super) fn pending_action_remains(
     action: &NodeConsensusAction,
     completed: &[NodeConsensusAction],
 ) -> bool {
-    !completed.contains(action)
+    !completed
+        .iter()
+        .any(|other| other.action_id == action.action_id && other == action)
+}
+
+/// Retire only exact completed originals and release only their logical
+/// bytes. Other reservations in the shared counter remain owned by their
+/// respective producers; a repeated completion is a zero-byte release.
+pub(super) fn retire_completed_pending_actions(
+    pending: &mut Vec<NodeConsensusAction>,
+    pending_bytes: &std::sync::atomic::AtomicUsize,
+    completed: &[NodeConsensusAction],
+) {
+    let mut released = 0usize;
+    pending.retain(|action| {
+        if pending_action_remains(action, completed) {
+            true
+        } else {
+            released = released.saturating_add(action.payload_cbor.len());
+            false
+        }
+    });
+    crate::consensus_support::release_action_payload_bytes(pending_bytes, released);
 }
 
 pub(super) fn push_committed_action_batch(

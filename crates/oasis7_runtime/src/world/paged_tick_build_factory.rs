@@ -1,5 +1,5 @@
 //! Funded, detached native factory construction in the ordinary Tick.
-use super::agents::{AgentRows, PreparedBuildActor};
+use super::agents::{AgentRows, IndustryPower, PreparedIndustryActor, StagedIndustryStock};
 use super::factories::FactoryRows;
 use super::materials::{MaterialRows, PreparedBuildMaterials};
 use super::rule_settlement::{RuleActionOrigin, SettledRuleAction};
@@ -11,6 +11,7 @@ use crate::world::paged_actions::PagedActionError;
 use crate::{Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, RejectReason, WorldState};
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_formal_protocol::{
+    incremental_execution::PreparedGuard,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
@@ -32,6 +33,9 @@ type Result<T> = std::result::Result<T, PagedActionError>;
 // dark: #8600
 #[path = "paged_tick_factory_build_completion.rs"]
 mod completion;
+// dark: #8600
+#[path = "paged_tick_factory_build_due.rs"]
+mod due;
 pub(in crate::world) use completion::NativeFactoryBuiltEvent;
 
 pub(super) struct FactoryBuildRejection<'a> {
@@ -302,6 +306,7 @@ struct BuildRead<'a, 'base> {
     materials: &'a MaterialRows<'base>,
     pending: &'a PendingBuildRows<'base>,
     environment: Option<&'a ReservedValue<BuildEnvironment<'a>>>,
+    stock: Option<StagedIndustryStock<'a, 'base>>,
 }
 
 impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for BuildRead<'_, '_> {
@@ -361,7 +366,7 @@ impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for BuildRead<'_, '_> {
                 return Ok(environment.electricity);
             }
         }
-        self.agents.build_actor_electricity(builder, ctx)
+        self.agents.industry_electricity(self.stock, builder, ctx)
     }
     fn material_balance(
         &self,
@@ -422,18 +427,21 @@ impl<C: FnMut() -> bool> FactoryBuildStartSource for BuildReplayRead<'_, '_, '_,
 
 struct PreparedBuildWrites {
     pending: PreparedPendingBuild,
-    actor: PreparedBuildActor,
+    actor: PreparedIndustryActor,
     materials: PreparedBuildMaterials,
 }
 
 fn prepare_writes<C: FnMut() -> bool>(
-    input: FactoryBuildStart<'_>,
+    event: &DomainEvent,
     now: u64,
     state: &WorldState,
     latest: &BuildRead<'_, '_>,
+    guard: PreparedGuard,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<PreparedBuildWrites> {
+    let input = FactoryBuildStart::from_event(event)
+        .ok_or(PagedActionError::Invalid("tick factory build body"))?;
     let plan = match plan_factory_build_start(
         state,
         input,
@@ -459,10 +467,16 @@ fn prepare_writes<C: FnMut() -> bool>(
         ctx,
     )?;
     let pending = latest.pending.prepare(plan.job, maximum, ctx)?;
-    let actor = latest.agents.prepare_build_actor(
-        input.builder,
-        plan.electricity,
-        plan.last_active,
+    let actor = latest.agents.prepare_industry_actor(
+        latest.stock,
+        guard,
+        IndustryPower {
+            payer: input.builder,
+            after: plan.electricity,
+            now: plan.last_active,
+            event,
+        },
+        maximum,
         ctx,
     )?;
     Ok(PreparedBuildWrites {
@@ -493,8 +507,13 @@ where
             }
             Ok(())
         })?;
-        let Some((body, writes)) =
-            self.prepare_factory_build(&front.original, environment.as_ref(), maximum, admit)?
+        let Some((body, writes)) = self.prepare_factory_build(
+            &front.original,
+            environment.as_ref(),
+            None,
+            maximum,
+            admit,
+        )?
         else {
             return Ok(None);
         };
@@ -508,6 +527,7 @@ where
         &self,
         envelope: &ActionEnvelope,
         environment: Option<&ReservedValue<BuildEnvironment<'_>>>,
+        stock: Option<StagedIndustryStock<'_, '_>>,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedBuildWrites>)>> {
@@ -519,9 +539,10 @@ where
             materials: &self.materials,
             pending: &self.pending_builds,
             environment,
+            stock,
         };
         self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
+            tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
                     ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
@@ -541,12 +562,18 @@ where
                     };
                     let event =
                         prepare_paid_build_admission(state, now, request, &latest, maximum, ctx)?;
-                    let writes = match FactoryBuildStart::from_event(event.value()) {
-                        Some(input) => {
-                            Some(prepare_writes(input, now, state, &latest, maximum, ctx)?)
-                        }
-                        None if matches!(event.value(), DomainEvent::ActionRejected { .. }) => None,
-                        None => return Err(PagedActionError::Invalid("tick factory build body")),
+                    let writes = if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
+                        None
+                    } else {
+                        Some(prepare_writes(
+                            event.value(),
+                            now,
+                            state,
+                            &latest,
+                            tx.guard(),
+                            maximum,
+                            ctx,
+                        )?)
                     };
                     Ok(admit(&event, ctx)?.then_some((event, writes)))
                 })
@@ -556,7 +583,7 @@ where
 
     fn install_factory_build(&mut self, writes: PreparedBuildWrites) {
         writes.pending.apply(&mut self.pending_builds);
-        writes.actor.apply(&mut self.agents);
+        writes.actor.activity.apply(&mut self.agents);
         writes.materials.apply(&mut self.materials);
     }
 
@@ -568,8 +595,20 @@ where
         maximum: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
+        self.ensure_tick_journal_stage()?;
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted Factory build Stage");
+        let stock = StagedIndustryStock {
+            stage,
+            rows: stage
+                .indexed_state_root_fields(self.control)?
+                .agent_resources,
+        };
         let Some((body, writes)) =
-            self.prepare_factory_build(selected, None, maximum, |_, _| Ok(true))?
+            self.prepare_factory_build(selected, None, Some(stock), maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
@@ -583,7 +622,7 @@ where
             .as_ref()
             .expect("admitted Factory build Stage")
             .private_event_count();
-        let Some(writes) = writes else {
+        let Some(mut writes) = writes else {
             let DomainEvent::ActionRejected { action_id, reason } = body.value() else {
                 return self
                     .contribute(|_| Err(PagedActionError::Invalid("Factory build refusal")));
@@ -626,6 +665,7 @@ where
             control,
             front.original.id,
             event,
+            writes.actor.stock.take(),
             |body| {
                 control.with_io(|tx, _, _, ctx| {
                     tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))

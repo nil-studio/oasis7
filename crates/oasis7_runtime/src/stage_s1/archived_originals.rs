@@ -25,6 +25,17 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{fs::File, io, ops::RangeInclusive};
 
+#[path = "cold_archive_cut.rs"]
+mod cold_archive_cut;
+pub use cold_archive_cut::{
+    ColdArchiveCut, ColdArchiveCutError, ColdArchiveSource, ColdArchiveStaging,
+    recover_cold_archive_cut,
+};
+
+#[path = "retired_archive_original.rs"]
+mod retired_archive_original;
+pub use retired_archive_original::{RetiredOriginalSelection, verify_retired_archive_original};
+
 /// The exact manifest selected by the caller's trusted archive authority.
 pub struct ArchivedOriginalSelection<'a> {
     pub pin_scope: &'a str,

@@ -2310,7 +2310,7 @@
     {
       "package": "oasis7_runtime",
       "script": "crates/oasis7_runtime/build.rs",
-      "sha256": "1f096402c612f6e4c76a0bd14c12774e1d79864d3e591200d0fefa0510caab8b"
+      "sha256": "21ee31c4fcb87b2f17b194cbb33d4f1a0014e25805e1362c8105369fd594f8bb"
     },
     {
       "package": "oasis7_world_state",
@@ -4058,6 +4058,18 @@
         "workflow_governance"
       ],
       "reason": "oasis7_ci_standalone_workspace"
+    },
+    {
+      "match": [
+        "ci/**",
+        "third_party/oasis7-ci/**"
+      ],
+      "groups": [
+        "rust_baseline",
+        "cargo_tooling_contracts",
+        "workflow_governance"
+      ],
+      "reason": "oasis7_ci_release_policy_and_bundle"
     }
   ]
 }

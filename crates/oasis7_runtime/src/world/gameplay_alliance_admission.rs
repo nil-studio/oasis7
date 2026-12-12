@@ -1,5 +1,8 @@
-//! Original founding decisions over a small borrowed, sorted alliance roster.
-use super::{World, event_processing::WAR_MAX_ALLIANCE_MEMBERS};
+//! Original alliance decisions over borrowed current state.
+use super::{
+    World,
+    event_processing::{WAR_MAX_ALLIANCE_MEMBERS, WAR_MIN_ALLIANCE_MEMBERS, canonical_alliance_id},
+};
 use crate::{Action, ActionId, DomainEvent, RejectReason, WorldEventBody};
 use std::{cmp::Ordering, convert::Infallible, fmt, mem::size_of};
 
@@ -116,7 +119,7 @@ pub(super) fn evaluate<'a, R: Read<'a>>(
         return Ok(Err(Denial::MissingActor(request.proposer)));
     }
     read.work(1, request.key.len() as u64)?;
-    let key = request.key.trim();
+    let key = canonical_alliance_id(request.key);
     if key.is_empty() {
         return Ok(Err(Denial::EmptyKey));
     }
@@ -204,6 +207,226 @@ pub(super) fn hot_form(world: &World, action_id: ActionId, action: &Action) -> W
                 denial => RejectReason::RuleDenied {
                     notes: vec![denial.to_string()],
                 },
+            },
+        },
+    };
+    WorldEventBody::Domain(event)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum MembershipChange<'a> {
+    Join(&'a str),
+    Leave(&'a str),
+    Dissolve(&'a str),
+}
+
+pub(super) trait MembershipRead<'a>: Read<'a> {
+    fn members(&mut self, key: &str) -> Result<Option<&'a [String]>, Self::Error>;
+    fn active_war(&mut self, key: &str) -> Result<bool, Self::Error>;
+}
+
+pub(super) enum MembershipDenial<'a> {
+    MissingActor(&'a str),
+    EmptyKey,
+    MissingAlliance(&'a str),
+    OperatorOutside(&'a str, &'a str),
+    AlreadyIn(&'a str, &'a str),
+    AlreadyElsewhere(&'a str, &'a str),
+    MemberOutside(&'a str, &'a str),
+    ActiveWar(&'a str, bool),
+    TooMany,
+    TooFew,
+    EmptyReason,
+}
+
+impl fmt::Display for MembershipDenial<'_> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingActor(actor) => out.write_str(actor),
+            Self::EmptyKey => out.write_str("alliance_id cannot be empty"),
+            Self::MissingAlliance(key) => write!(out, "alliance not found: {key}"),
+            Self::OperatorOutside(operator, key) => {
+                write!(out, "operator {operator} is not a member of alliance {key}")
+            }
+            Self::AlreadyIn(member, key) => {
+                write!(out, "member {member} already in alliance {key}")
+            }
+            Self::AlreadyElsewhere(member, key) => {
+                write!(out, "member {member} already belongs to alliance {key}")
+            }
+            Self::MemberOutside(member, key) => {
+                write!(out, "member {member} is not in alliance {key}")
+            }
+            Self::ActiveWar(key, dissolve) => {
+                let blocked = if *dissolve {
+                    "dissolve"
+                } else {
+                    "change members"
+                };
+                write!(out, "alliance {key} has active war and cannot {blocked}")
+            }
+            Self::TooMany => write!(
+                out,
+                "alliance members exceed max {WAR_MAX_ALLIANCE_MEMBERS}"
+            ),
+            Self::TooFew => write!(
+                out,
+                "alliance must keep at least {WAR_MIN_ALLIANCE_MEMBERS} members; use dissolve_alliance instead"
+            ),
+            Self::EmptyReason => out.write_str("dissolve reason cannot be empty"),
+        }
+    }
+}
+
+pub(super) struct MembershipDecision<'a> {
+    pub(super) key: &'a str,
+    pub(super) change: MembershipChange<'a>,
+    pub(super) members: &'a [String],
+}
+
+fn contains_member<'a, R: Read<'a>>(
+    members: &[String],
+    actor: &str,
+    read: &mut R,
+) -> Result<bool, R::Error> {
+    for member in members {
+        read.work(1, member.len().min(actor.len()) as u64)?;
+        if member == actor {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Admission only. The caller owns event construction, fees and publication.
+pub(super) fn evaluate_membership<'a, R: MembershipRead<'a>>(
+    operator: &'a str,
+    key: &'a str,
+    change: MembershipChange<'a>,
+    read: &mut R,
+) -> Result<Result<MembershipDecision<'a>, MembershipDenial<'a>>, R::Error> {
+    use MembershipChange as Change;
+    use MembershipDenial as Refusal;
+
+    if !read.actor_exists(operator)? {
+        return Ok(Err(Refusal::MissingActor(operator)));
+    }
+    if let Change::Join(member) | Change::Leave(member) = change
+        && !read.actor_exists(member)?
+    {
+        return Ok(Err(Refusal::MissingActor(member)));
+    }
+    read.work(1, key.len() as u64)?;
+    let key = canonical_alliance_id(key);
+    if key.is_empty() {
+        return Ok(Err(Refusal::EmptyKey));
+    }
+    let Some(members) = read.members(key)? else {
+        return Ok(Err(Refusal::MissingAlliance(key)));
+    };
+    if !contains_member(members, operator, read)? {
+        return Ok(Err(Refusal::OperatorOutside(operator, key)));
+    }
+    match change {
+        Change::Join(member) => {
+            if contains_member(members, member, read)? {
+                return Ok(Err(Refusal::AlreadyIn(member, key)));
+            }
+            if let Some(current) = read.current_alliance(member)? {
+                return Ok(Err(Refusal::AlreadyElsewhere(member, current)));
+            }
+        }
+        Change::Leave(member) => {
+            if !contains_member(members, member, read)? {
+                return Ok(Err(Refusal::MemberOutside(member, key)));
+            }
+        }
+        Change::Dissolve(_) => {}
+    }
+    if read.active_war(key)? {
+        return Ok(Err(Refusal::ActiveWar(
+            key,
+            matches!(change, Change::Dissolve(_)),
+        )));
+    }
+    let change = match change {
+        Change::Join(_) if members.len().saturating_add(1) > WAR_MAX_ALLIANCE_MEMBERS => {
+            return Ok(Err(Refusal::TooMany));
+        }
+        Change::Leave(_) if members.len() <= WAR_MIN_ALLIANCE_MEMBERS => {
+            return Ok(Err(Refusal::TooFew));
+        }
+        Change::Dissolve(reason) => {
+            read.work(1, reason.len() as u64)?;
+            let reason = reason.trim();
+            if reason.is_empty() {
+                return Ok(Err(Refusal::EmptyReason));
+            }
+            Change::Dissolve(reason)
+        }
+        change => change,
+    };
+    Ok(Ok(MembershipDecision {
+        key,
+        change,
+        members,
+    }))
+}
+
+impl<'a> MembershipRead<'a> for Hot<'a> {
+    fn members(&mut self, key: &str) -> Result<Option<&'a [String]>, Infallible> {
+        Ok(self
+            .0
+            .state
+            .alliances
+            .get(key)
+            .map(|row| row.members.as_slice()))
+    }
+
+    fn active_war(&mut self, key: &str) -> Result<bool, Infallible> {
+        Ok(self.0.alliance_has_active_war(key))
+    }
+}
+
+pub(super) fn hot_membership(
+    world: &World,
+    action_id: ActionId,
+    operator: &str,
+    key: &str,
+    change: MembershipChange<'_>,
+) -> WorldEventBody {
+    use MembershipChange as Change;
+    let event = match evaluate_membership(operator, key, change, &mut Hot(world))
+        .unwrap_or_else(|never| match never {})
+    {
+        Ok(approved) => match approved.change {
+            Change::Join(member) => DomainEvent::AllianceJoined {
+                operator_agent_id: operator.to_owned(),
+                alliance_id: approved.key.to_owned(),
+                member_agent_id: member.to_owned(),
+            },
+            Change::Leave(member) => DomainEvent::AllianceLeft {
+                operator_agent_id: operator.to_owned(),
+                alliance_id: approved.key.to_owned(),
+                member_agent_id: member.to_owned(),
+            },
+            Change::Dissolve(reason) => DomainEvent::AllianceDissolved {
+                operator_agent_id: operator.to_owned(),
+                alliance_id: approved.key.to_owned(),
+                reason: reason.to_owned(),
+                former_members: approved.members.to_vec(),
+            },
+        },
+        Err(MembershipDenial::MissingActor(actor)) => DomainEvent::ActionRejected {
+            action_id,
+            reason: RejectReason::AgentNotFound {
+                agent_id: actor.to_owned(),
+            },
+        },
+        Err(denial) => DomainEvent::ActionRejected {
+            action_id,
+            reason: RejectReason::RuleDenied {
+                notes: vec![denial.to_string()],
             },
         },
     };

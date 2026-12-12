@@ -285,6 +285,59 @@ class RealColdBootstrapTests(unittest.TestCase):
             self.assertFalse(scratch_session_dir.exists())
 
 
+
+def _stage_lightweight_workspace_manifests(
+    src_root: Path,
+    dst_root: Path,
+) -> list[tuple[str, str, dict]]:
+    """Copy root Cargo.toml and member Cargo.toml manifests into dst_root for fast live-graph mutation tests."""
+    dst_root.mkdir(parents=True, exist_ok=True)
+    root_text = (src_root / "Cargo.toml").read_text(encoding="utf-8")
+    (dst_root / "Cargo.toml").write_text(root_text, encoding="utf-8")
+    root_toml = tomllib.loads(root_text)
+    members = list((root_toml.get("workspace") or {}).get("members") or ())
+    discovered: list[tuple[str, str, dict]] = []
+    for rel_member in members:
+        src_manifest = src_root / rel_member / "Cargo.toml"
+        dst_manifest = dst_root / rel_member / "Cargo.toml"
+        dst_manifest.parent.mkdir(parents=True, exist_ok=True)
+        m_text = src_manifest.read_text(encoding="utf-8")
+        dst_manifest.write_text(m_text, encoding="utf-8")
+        m_toml = tomllib.loads(m_text)
+        pkg_name = str((m_toml.get("package") or {}).get("name") or "")
+        discovered.append((rel_member, pkg_name, m_toml))
+    return discovered
+
+
+def _rewrite_ci_metadata_block(
+    manifest_path: Path,
+    *,
+    ring: str,
+    capabilities: list[str],
+    forbidden: list[str],
+    required_lanes: list[str],
+    split_from: str | None = None,
+) -> None:
+    raw = manifest_path.read_text(encoding="utf-8")
+    marker = "[package.metadata.ci]"
+    idx = raw.find(marker)
+    prefix = raw[:idx].rstrip() if idx >= 0 else raw.rstrip()
+    fmt_list = lambda items: "[" + ", ".join(f'"{x}"' for x in items) + "]"
+    lines = [
+        prefix,
+        "",
+        "[package.metadata.ci]",
+        "schema_version = 1",
+        f'ring = "{ring}"',
+        f"capabilities = {fmt_list(capabilities)}",
+        f"forbidden_transitive_capabilities = {fmt_list(forbidden)}",
+        f"required_lanes = {fmt_list(required_lanes)}",
+    ]
+    if split_from is not None:
+        lines.append(f'split_from = "{split_from}"')
+    manifest_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 class FullTenSubcommandShadowParityTests(unittest.TestCase):
     def test_all_ten_real_subcommands_live_workspace_graph_and_curated_r4_parity(self) -> None:
         preboot = _SharedRealOasis7CiSession.ensure_ready()
@@ -328,24 +381,57 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
         rec = graph_info["reconcile"]
         self.assertTrue(cg["passed"])
         self.assertGreaterEqual(cg["package_count"], 59)
+        self.assertGreaterEqual(cg["migrated_count"], 18)
         self.assertEqual(cg["violations"], [])
         self.assertTrue(rec["passed"])
         self.assertEqual(rec["violations"], [])
         self.assertEqual(rec["graph_sha256"], cg["graph_sha256"])
 
         live_caps = build_live_shadow_workspace_capabilities(REPO_ROOT)
-        with tempfile.TemporaryDirectory(prefix="oasis7-ci-neg-reconcile-") as tmp_str:
+        # Sub-3a 100% completion ratchet: every live workspace member must declare [package.metadata.ci].
+        self.assertGreaterEqual(live_caps["member_count"], 60)
+        self.assertEqual(
+            live_caps["migrated_member_count"],
+            live_caps["member_count"],
+            "100% of workspace members must declare [package.metadata.ci] (zero unmigrated legacy fallbacks)",
+        )
+
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-sub3a-r4-") as tmp_str:
             tmp_dir = Path(tmp_str)
             base_graph = tmp_dir / "baseline_graph.toml"
-            downgraded_caps = tmp_dir / "downgraded_caps.toml"
+            legacy_caps = tmp_dir / "legacy_caps.toml"
             base_graph.write_text(live_caps["baseline_graph_toml"], encoding="utf-8")
-            # Attempt to drop 'clippy-strict' from the first discovered package on the live workspace
-            downgraded_text = live_caps["legacy_capabilities_toml"].replace(
-                'required_lanes = ["clippy-strict", "unit-tests"]',
-                'required_lanes = ["unit-tests"]',
-                1,
+            legacy_caps.write_text(live_caps["legacy_capabilities_toml"], encoding="utf-8")
+
+            # Discover live L0 and L2/L3 members dynamically without hardcoded business crate names.
+            probe_ws = tmp_dir / "probe_ws"
+            members_info = _stage_lightweight_workspace_manifests(REPO_ROOT, probe_ws)
+            l0_members = [
+                (rel, pkg, doc)
+                for rel, pkg, doc in members_info
+                if ((doc.get("package") or {}).get("metadata") or {}).get("ci", {}).get("ring") == "L0"
+                and len(((doc.get("package") or {}).get("metadata") or {}).get("ci", {}).get("required_lanes") or ()) >= 2
+            ]
+            high_ring_members = [
+                (rel, pkg, doc)
+                for rel, pkg, doc in members_info
+                if ((doc.get("package") or {}).get("metadata") or {}).get("ci", {}).get("ring") in ("L2", "L3")
+            ]
+            self.assertGreaterEqual(len(l0_members), 2)
+            self.assertGreaterEqual(len(high_ring_members), 1)
+
+            # Negative 1: Dropping a required lane in [package.metadata.ci] fails closed with self_downgrade_required_lane.
+            neg_lane_ws = tmp_dir / "neg_lane_ws"
+            _stage_lightweight_workspace_manifests(REPO_ROOT, neg_lane_ws)
+            rel0, _, doc0 = l0_members[0]
+            ci0 = doc0["package"]["metadata"]["ci"]
+            _rewrite_ci_metadata_block(
+                neg_lane_ws / rel0 / "Cargo.toml",
+                ring=str(ci0["ring"]),
+                capabilities=list(ci0.get("capabilities") or ()),
+                forbidden=list(ci0.get("forbidden_transitive_capabilities") or ()),
+                required_lanes=list(ci0["required_lanes"])[:1],
             )
-            downgraded_caps.write_text(downgraded_text, encoding="utf-8")
             neg_proc = subprocess.run(
                 [
                     str(binary_path),
@@ -353,9 +439,9 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
                     "--baseline-graph",
                     str(base_graph),
                     "--candidate-workspace",
-                    str(REPO_ROOT / "Cargo.toml"),
+                    str(neg_lane_ws / "Cargo.toml"),
                     "--candidate-legacy-capabilities",
-                    str(downgraded_caps),
+                    str(legacy_caps),
                     "--json",
                 ],
                 capture_output=True,
@@ -367,6 +453,184 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
             self.assertFalse(neg_json["passed"])
             self.assertTrue(
                 any(v["kind"] == "self_downgrade_required_lane" for v in neg_json["violations"])
+            )
+
+            # Negative 2: Weakening ring (L0 -> L3) or introducing reverse ring dependency (L0 -> L2/L3) fails closed.
+            neg_ring_ws = tmp_dir / "neg_ring_ws"
+            _stage_lightweight_workspace_manifests(REPO_ROOT, neg_ring_ws)
+            _rewrite_ci_metadata_block(
+                neg_ring_ws / rel0 / "Cargo.toml",
+                ring="L3",
+                capabilities=list(ci0.get("capabilities") or ()),
+                forbidden=list(ci0.get("forbidden_transitive_capabilities") or ()),
+                required_lanes=list(ci0["required_lanes"]),
+            )
+            neg_ring_proc = subprocess.run(
+                [
+                    str(binary_path),
+                    "reconcile",
+                    "--baseline-graph",
+                    str(base_graph),
+                    "--candidate-workspace",
+                    str(neg_ring_ws / "Cargo.toml"),
+                    "--candidate-legacy-capabilities",
+                    str(legacy_caps),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(neg_ring_proc.returncode, 0)
+            neg_ring_json = json.loads(neg_ring_proc.stdout)
+            self.assertFalse(neg_ring_json["passed"])
+            self.assertTrue(
+                any(v["kind"] == "self_downgrade_ring_escalation" for v in neg_ring_json["violations"])
+            )
+
+            neg_inv_ws = tmp_dir / "neg_inv_ws"
+            _stage_lightweight_workspace_manifests(REPO_ROOT, neg_inv_ws)
+            high_rel, high_pkg, _ = high_ring_members[0]
+            rel_to_high = Path(
+                *([ ".." ] * len(Path(rel0).parts)),
+                high_rel,
+            ).as_posix()
+            inv_manifest = neg_inv_ws / rel0 / "Cargo.toml"
+            inv_text = inv_manifest.read_text(encoding="utf-8")
+            if "\n[dependencies]\n" in inv_text:
+                inv_text = inv_text.replace(
+                    "\n[dependencies]\n",
+                    f'\n[dependencies]\n{high_pkg} = {{ path = "{rel_to_high}" }}\n',
+                    1,
+                )
+            else:
+                inv_text += f'\n[dependencies]\n{high_pkg} = {{ path = "{rel_to_high}" }}\n'
+            inv_manifest.write_text(inv_text, encoding="utf-8")
+            neg_inv_proc = subprocess.run(
+                [
+                    str(binary_path),
+                    "check-graph",
+                    "--workspace-manifest",
+                    str(neg_inv_ws / "Cargo.toml"),
+                    "--legacy-capabilities",
+                    str(legacy_caps),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(neg_inv_proc.returncode, 0)
+            neg_inv_json = json.loads(neg_inv_proc.stdout)
+            self.assertFalse(neg_inv_json["passed"])
+            self.assertTrue(any(v["kind"] == "ring_inversion" for v in neg_inv_json["violations"]))
+
+            # Positive 1 (R4): Two non-overlapping packages evolve independently in 1-PR each and merge cleanly.
+            rel1, _, doc1 = l0_members[1]
+            ci1 = doc1["package"]["metadata"]["ci"]
+            for idx_label, (m_rel, m_ci) in (("pr_a", (rel0, ci0)), ("pr_b", (rel1, ci1))):
+                ind_ws = tmp_dir / f"ind_{idx_label}_ws"
+                _stage_lightweight_workspace_manifests(REPO_ROOT, ind_ws)
+                _rewrite_ci_metadata_block(
+                    ind_ws / m_rel / "Cargo.toml",
+                    ring=str(m_ci["ring"]),
+                    capabilities=sorted({*list(m_ci.get("capabilities") or ()), f"additive-{idx_label}"}),
+                    forbidden=list(m_ci.get("forbidden_transitive_capabilities") or ()),
+                    required_lanes=sorted({*list(m_ci["required_lanes"]), "extended-smoke"}),
+                )
+                ind_proc = subprocess.run(
+                    [
+                        str(binary_path),
+                        "reconcile",
+                        "--baseline-graph",
+                        str(base_graph),
+                        "--candidate-workspace",
+                        str(ind_ws / "Cargo.toml"),
+                        "--candidate-legacy-capabilities",
+                        str(legacy_caps),
+                        "--json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(ind_proc.returncode, 0, ind_proc.stderr or ind_proc.stdout)
+                self.assertTrue(json.loads(ind_proc.stdout)["passed"])
+
+            # Positive 2 & Negative 3 (R4): Compliant 1-PR crate split (split_from) passes; obligation-shedding split fails closed.
+            split_ws = tmp_dir / "split_ok_ws"
+            _stage_lightweight_workspace_manifests(REPO_ROOT, split_ws)
+            parent_pkg = str(doc0["package"]["name"])
+            child_rel = "crates/synthetic_split_child_pkg"
+            (split_ws / child_rel).mkdir(parents=True, exist_ok=True)
+            root_split_toml = (split_ws / "Cargo.toml").read_text(encoding="utf-8").replace(
+                'members = [',
+                f'members = [\n  "{child_rel}",',
+                1,
+            )
+            (split_ws / "Cargo.toml").write_text(root_split_toml, encoding="utf-8")
+            (split_ws / child_rel / "Cargo.toml").write_text(
+                '[package]\nname = "synthetic_split_child_pkg"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding="utf-8",
+            )
+            _rewrite_ci_metadata_block(
+                split_ws / child_rel / "Cargo.toml",
+                ring=str(ci0["ring"]),
+                capabilities=list(ci0.get("capabilities") or ()),
+                forbidden=list(ci0.get("forbidden_transitive_capabilities") or ()),
+                required_lanes=list(ci0["required_lanes"]),
+                split_from=parent_pkg,
+            )
+            split_ok_proc = subprocess.run(
+                [
+                    str(binary_path),
+                    "reconcile",
+                    "--baseline-graph",
+                    str(base_graph),
+                    "--candidate-workspace",
+                    str(split_ws / "Cargo.toml"),
+                    "--candidate-legacy-capabilities",
+                    str(legacy_caps),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(split_ok_proc.returncode, 0, split_ok_proc.stderr or split_ok_proc.stdout)
+            split_ok_json = json.loads(split_ok_proc.stdout)
+            self.assertTrue(split_ok_json["passed"])
+            self.assertIn("synthetic_split_child_pkg", split_ok_json["split_packages"])
+
+            _rewrite_ci_metadata_block(
+                split_ws / child_rel / "Cargo.toml",
+                ring=str(ci0["ring"]),
+                capabilities=list(ci0.get("capabilities") or ()),
+                forbidden=list(ci0.get("forbidden_transitive_capabilities") or ()),
+                required_lanes=list(ci0["required_lanes"])[:1],
+                split_from=parent_pkg,
+            )
+            split_bad_proc = subprocess.run(
+                [
+                    str(binary_path),
+                    "reconcile",
+                    "--baseline-graph",
+                    str(base_graph),
+                    "--candidate-workspace",
+                    str(split_ws / "Cargo.toml"),
+                    "--candidate-legacy-capabilities",
+                    str(legacy_caps),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(split_bad_proc.returncode, 0)
+            split_bad_json = json.loads(split_bad_proc.stdout)
+            self.assertFalse(split_bad_json["passed"])
+            self.assertTrue(
+                any(v["kind"] == "split_lineage_missing_required_lane" for v in split_bad_json["violations"])
             )
 
         # 2d) Curated corpus R4 replay shadow diff (dark mode + candidate preview)
@@ -434,6 +698,69 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
         self.assertTrue(health["phase3b_exit_target_met"])
         self.assertTrue(health["phase4_ready"])
         self.assertEqual(health["failure_attribution"]["total_failed_runs"], 4)
+
+
+    def test_git_ref_trusted_reconcile_shadow_vs_enforce_modes(self) -> None:
+        from ci_shadow import (
+            extract_trusted_baseline_graph_from_git_ref,
+            resolve_effective_reconcile_mode,
+            run_git_ref_reconcile,
+        )
+
+        _, binary_path, _, _ = _SharedRealOasis7CiSession.ensure_ready()
+        self.assertEqual(resolve_effective_reconcile_mode(REPO_ROOT, "policy"), "shadow")
+
+        trusted = extract_trusted_baseline_graph_from_git_ref(REPO_ROOT, "HEAD")
+        self.assertEqual(len(trusted["policy_sha"]), 40)
+        self.assertGreaterEqual(trusted["member_count"], 60)
+        self.assertEqual(trusted["migrated_member_count"], trusted["member_count"])
+
+        ok_rep = run_git_ref_reconcile(
+            REPO_ROOT,
+            policy_ref="HEAD",
+            mode="enforce",
+            binary_path=binary_path,
+        )
+        self.assertTrue(ok_rep["passed"])
+        self.assertFalse(ok_rep["blocking"])
+        self.assertEqual(ok_rep["effective_mode"], "enforce")
+
+        # Downgraded candidate: shadow mode reports passed=False & blocking=False; enforce mode sets blocking=True
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-gitref-bridge-") as tmp_str:
+            cand_ws = Path(tmp_str) / "cand_ws"
+            members_info = _stage_lightweight_workspace_manifests(REPO_ROOT, cand_ws)
+            rel0, _, doc0 = next(
+                (r, p, d)
+                for r, p, d in members_info
+                if len(((d.get("package") or {}).get("metadata") or {}).get("ci", {}).get("required_lanes") or ()) >= 2
+            )
+            ci0 = doc0["package"]["metadata"]["ci"]
+            _rewrite_ci_metadata_block(
+                cand_ws / rel0 / "Cargo.toml",
+                ring=str(ci0["ring"]),
+                capabilities=list(ci0.get("capabilities") or ()),
+                forbidden=list(ci0.get("forbidden_transitive_capabilities") or ()),
+                required_lanes=list(ci0["required_lanes"])[:1],
+            )
+            shadow_rep = run_git_ref_reconcile(
+                REPO_ROOT,
+                policy_ref="HEAD",
+                candidate_root=cand_ws,
+                mode="shadow",
+                binary_path=binary_path,
+            )
+            self.assertFalse(shadow_rep["passed"])
+            self.assertFalse(shadow_rep["blocking"])
+
+            enforce_rep = run_git_ref_reconcile(
+                REPO_ROOT,
+                policy_ref="HEAD",
+                candidate_root=cand_ws,
+                mode="enforce",
+                binary_path=binary_path,
+            )
+            self.assertFalse(enforce_rep["passed"])
+            self.assertTrue(enforce_rep["blocking"])
 
 
 class RealEngineBidirectionalAdmissionDrillTests(unittest.TestCase):
@@ -612,7 +939,7 @@ class ZeroBusinessLiteralAstAuditTests(unittest.TestCase):
             + r")(?![A-Za-z0-9_])"
         )
 
-        for filename in ("__init__.py", "shadow_parity.py"):
+        for filename in ("__init__.py", "git_ref_reconcile.py", "shadow_parity.py"):
             target = CI_SHADOW_DIR / filename
             source = target.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=filename)

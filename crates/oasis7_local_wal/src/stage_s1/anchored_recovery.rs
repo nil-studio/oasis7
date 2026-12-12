@@ -1,9 +1,11 @@
 //! Deferred, all-or-nothing visibility for guarded recovery.
 use super::{
+    anchored_archive_source::checkpoint_heads,
     anchored_metadata::*,
     anchored_writer::*,
     archive_inventory::{
         ARCHIVE_INVENTORY_LEN, ARCHIVE_INVENTORY_TEMP, ArchiveInventoryV2, archive_directory,
+        charge,
     },
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
 };
@@ -14,11 +16,17 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
 };
+#[derive(Clone, Copy)]
+struct ArchiveRecovery {
+    selected: ArchiveInventoryV2,
+    require_heads: bool,
+}
+
 struct RecoverySource<'a> {
     directory: &'a Path,
     scope: WalScope,
     initial_ledger: [u8; 32],
-    archive: Option<ArchiveInventoryV2>,
+    archive: Option<ArchiveRecovery>,
     memory: Option<&'a MemoryBudget>,
     adopt_complete_suffix: bool,
 }
@@ -150,6 +158,63 @@ impl AnchoredWriter {
         fence: WalFence<'_>,
         apply: impl FnMut([u8; 16], [u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
     ) -> io::Result<(Self, [u8; 32])> {
+        Self::recover_selected_using(
+            directory_name,
+            scope,
+            ArchiveRecovery {
+                selected,
+                require_heads: false,
+            },
+            memory,
+            work,
+            fence,
+            apply,
+        )
+    }
+
+    /// Reopen after separately authenticating the exact selected CAS checkpoint.
+    /// Moved inventory or provisional heads return WouldBlock before replay.
+    /// A second check before repair protects against a change during replay.
+    /// Apply must mutate only a private candidate, discarded on any error.
+    // dark: #8601
+    pub fn recover_selected_checkpoint_paid_linked(
+        directory_name: &OsStr,
+        scope: WalScope,
+        selected: ArchiveInventoryV2,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        apply: impl FnMut([u8; 16], [u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<(Self, [u8; 32])> {
+        if selected.active_segment_for_scope(scope).is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "foreign WAL checkpoint selection",
+            ));
+        }
+        Self::recover_selected_using(
+            directory_name,
+            scope,
+            ArchiveRecovery {
+                selected,
+                require_heads: true,
+            },
+            memory,
+            work,
+            fence,
+            apply,
+        )
+    }
+
+    fn recover_selected_using(
+        directory_name: &OsStr,
+        scope: WalScope,
+        archive: ArchiveRecovery,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        apply: impl FnMut([u8; 16], [u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<(Self, [u8; 32])> {
         let (fence_visits, fence_bytes) = fence.binding_check_work();
         let visits = work
             .metadata_ops
@@ -161,8 +226,8 @@ impl AnchoredWriter {
             RecoverySource {
                 directory: Path::new(directory_name),
                 scope,
-                initial_ledger: selected.retired_ledger(),
-                archive: Some(selected),
+                initial_ledger: archive.selected.retired_ledger(),
+                archive: Some(archive),
                 memory: Some(memory),
                 adopt_complete_suffix: false,
             },
@@ -190,6 +255,9 @@ impl AnchoredWriter {
             memory,
             adopt_complete_suffix,
         } = input;
+        let require_heads = archive.is_some_and(|archive| archive.require_heads);
+        let archive = archive.map(|archive| archive.selected);
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
         supported()?;
         if archive.is_none() {
             super::local_files::validate_path(directory)?;
@@ -202,6 +270,21 @@ impl AnchoredWriter {
             };
             let parent = directory.parent().ok_or_else(invalid)?;
             permit.check(parent, scope.wire, None)?;
+            if require_heads {
+                let (head_visits, head_bytes) = checkpoint_heads::cold_check_work(parent);
+                // Reserve both head checks and the additional final permit and
+                // inventory reads before a callback can spend the replay budget.
+                let components = directory.components().count() as u64 + 1;
+                let path_bytes = directory.as_os_str().len() as u64 + 11;
+                charge(
+                    work,
+                    fence_visits + 2 * head_visits + components + 4,
+                    fence_bytes
+                        + 2 * head_bytes
+                        + 2 * ARCHIVE_INVENTORY_LEN as u64
+                        + 4 * path_bytes * components,
+                )?;
+            }
             let mut expected = Header {
                 scope: scope.digest,
                 index: 1,
@@ -213,9 +296,10 @@ impl AnchoredWriter {
             };
             let inventory = if let Some(selected) = archive {
                 charge_bytes(work, ARCHIVE_INVENTORY_LEN as u64)?;
-                let observed = ArchiveInventoryV2::read_named(&directory.join("INVENTORY"), scope)?;
-                if selected != observed {
-                    return Err(invalid());
+                let observed =
+                    check_selected_inventory(&directory, scope, selected, require_heads)?;
+                if require_heads {
+                    checkpoint_heads::check_cold(parent, scope, observed)?;
                 }
                 charge_bytes(work, 4 * PREFIX_LEN)?;
                 let first = observed.retired_up_to_index() + 1;
@@ -374,6 +458,11 @@ impl AnchoredWriter {
                             )?;
                         }
                     }
+                    if let Some(selected) = archive.filter(|_| require_heads) {
+                        permit.check(parent, scope.wire, None)?;
+                        check_selected_inventory(&directory, scope, selected, true)?;
+                        checkpoint_heads::check_cold(parent, scope, selected)?;
+                    }
                     // All preceding segments and the entire newest suffix have
                     // passed callbacks before any repair or writer is exposed.
                     if scan.repair || latest != guard {
@@ -423,6 +512,25 @@ impl AnchoredWriter {
             }
             Err(invalid())
         })
+    }
+}
+
+fn check_selected_inventory(
+    directory: &Path,
+    scope: WalScope,
+    selected: ArchiveInventoryV2,
+    require_heads: bool,
+) -> io::Result<ArchiveInventoryV2> {
+    let observed = ArchiveInventoryV2::read_named(&directory.join("INVENTORY"), scope)?;
+    if observed == selected {
+        Ok(observed)
+    } else if require_heads {
+        Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "committed WAL checkpoint selection changed",
+        ))
+    } else {
+        Err(invalid())
     }
 }
 

@@ -25,3 +25,10 @@ default = ["wasmtime"]
 wasmtime = ["oasis7_world_service/wasmtime"]
 test_tier_required = ["oasis7_simulator/test_tier_required"]
 test_tier_full = ["oasis7_simulator/test_tier_full", "oasis7_world_service/test_tier_full"]
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["ops-cli"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

@@ -413,6 +413,13 @@ class DependabotCoverageGuardTests(unittest.TestCase):
             '/crates/oasis7': 'retired umbrella crate removed from workspace members (#6152); pending physical deletion',
         } if (ROOT / 'crates/oasis7/Cargo.toml').is_file() else {}),
         '/tools/oasis7-ci': 'zero-dependency standalone pure-std CI foundation workspace (#8985)',
+        **({
+            '/third_party/oasis7-ci': 'frozen versioned CI foundation source release (#8835)',
+        } if (ROOT / 'third_party/oasis7-ci/Cargo.toml').is_file() else {}),
+        **({
+            f'/{p.parent.relative_to(ROOT).as_posix()}': 'vendored offline anchor crate for frozen third_party/oasis7-ci (#8835)'
+            for p in sorted((ROOT / 'third_party/oasis7-ci/vendor').glob('*/Cargo.toml'))
+        } if (ROOT / 'third_party/oasis7-ci/vendor').is_dir() else {}),
         '/tools/wasm_build_suite/templates/minimal_module': 'zero-dependency minimal template',
         '/vendor/if-watch-3.2.2': 'vendored crate patched by root Cargo.toml',
         '/vendor/libp2p-quic-0.15.0': 'vendored crate patched by root Cargo.toml',
@@ -1814,12 +1821,17 @@ class WindowsClientQualification(unittest.TestCase):
     def test_exact_discovery_and_output_must_include_existing_core_and_deadline_cases(self):
         code = self.code("python3 - <<'PY_WINDOWS_CLIENT_CASES'\n", '          PY_WINDOWS_CLIENT_CASES')
         source = (ROOT / 'crates/oasis7_client_storage/src/orthogonal_outbox_tests.rs').read_text()
-        core = ['operation_store::orthogonal_outbox::tests::' + name
-                for name in re.findall(r'#\[test\]\s+fn (\w+)\(', source)]
-        deadline = ['request_deadline::tests::' + name for name in (
+        core_prefix = 'operation_store::orthogonal_outbox::tests::'
+        core = [core_prefix + name for name in re.findall(r'#\[test\]\s+fn (\w+)\(', source)]
+        required_core = core_prefix + 'new_epoch_enqueue_waits_for_exact_older_original_proof'
+        # A discovered case outside the named minimum must still run.
+        additional_core = core_prefix + 'additional_discovered_case'
+        core.append(additional_core)
+        deadline_prefix = 'request_deadline::tests::'
+        deadline = [deadline_prefix + name for name in (
             'nested_scopes_take_minimum_restore_and_unwind', 'new_thread_requires_explicit_scope',
             'manual_clock_is_scoped_restored_and_only_shared_explicitly')]
-        self.assertEqual(len(core), 10)
+        required_deadline = deadline_prefix + 'nested_scopes_take_minimum_restore_and_unwind'
         native_source = (ROOT / 'crates/oasis7_client_storage/src/orthogonal_outbox_native_tests.rs').read_text()
         native = ['operation_store::orthogonal_outbox::tests::native::' + name
                   for name in re.findall(r'#\[test\]\s+fn (\w+)\(', native_source)]
@@ -1862,8 +1874,10 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertEqual(len(cli), 4)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk', 'missing-poll', 'missing-build', 'missing-cli', 'duplicate',
-                           'unexecuted', 'ignored', 'filtered', 'wrong-count'):
+            output = root / 'output'
+            for damage in (None, 'empty', 'missing-core', 'missing-deadline', 'missing-native', 'missing-sdk',
+                           'missing-poll', 'missing-build', 'missing-cli', 'duplicate', 'unexecuted',
+                           'unexecuted-extra', 'no-result', 'ignored', 'filtered', 'wrong-count'):
                 for package, original in zip(self.packages, (core, deadline, cli)):
                     names = list(original)
                     if damage == 'missing-native' and package == self.packages[0]:
@@ -1876,31 +1890,38 @@ class WindowsClientQualification(unittest.TestCase):
                         names.remove(cli[0])
                     if damage == 'missing-build' and package == self.packages[1]:
                         names.remove(build)
-                    if damage == 'empty' or (damage == 'missing-core' and package == self.packages[0]) or (
-                            damage == 'missing-deadline' and package == self.packages[1]):
-                        names = names[:-1]
-                        if damage == 'empty':
-                            names = []
+                    if damage == 'missing-core' and package == self.packages[0]:
+                        names.remove(required_core)
+                    if damage == 'missing-deadline' and package == self.packages[1]:
+                        names.remove(required_deadline)
+                    if damage == 'empty':
+                        names = []
                     listed = names + names[:1] if damage == 'duplicate' else names
                     (root / f'{package}-list.txt').write_text(''.join(n + ': test\n' for n in listed))
-                    log = ''.join('test ' + name + ' ... ok\n' for name in names)
+                    log = ''.join('test ' + name + ' ... ok\n' for name in names
+                                  if damage != 'unexecuted-extra' or name != additional_core)
                     if damage == 'unexecuted' and names:
                         log = log.replace(names[0] + ' ... ok', names[0] + ' ... FAILED')
-                    log += (f'test result: ok. {len(names) + (damage == "wrong-count")} passed; 0 failed; '
-                            f'{int(damage == "ignored")} ignored; 0 measured; {int(damage == "filtered")} filtered out;\n')
+                    if damage != 'no-result':
+                        log += (f'test result: ok. {len(names) + (damage == "wrong-count")} passed; 0 failed; '
+                                f'{int(damage == "ignored")} ignored; 0 measured; {int(damage == "filtered")} filtered out;\n')
                     (root / f'{package}-test.txt').write_text(log)
                 result = subprocess.run([sys.executable, '-c', code], env={
-                    **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(root / 'output'),
+                    **os.environ, 'RUNNER_TEMP': directory, 'GITHUB_OUTPUT': str(output),
                     'TESTED_SHA': 'a' * 40}, text=True, capture_output=True)
-                self.assertEqual(result.returncode == 0, damage is None, result.stderr)
-                if damage is None:
-                    outputs = dict(line.split('=', 1) for line in (root / 'output').read_text().splitlines())
-                    self.assertEqual(outputs['tested-sha'], 'a' * 40)
-                    report = json.loads(outputs['cases'])
-                    self.assertEqual(report, {package: {
-                        'count': len(names),
-                        'sha256': hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest(),
-                    } for package, names in zip(self.packages, (core, deadline, cli))})
+                with self.subTest(damage=damage):
+                    self.assertEqual(result.returncode == 0, damage is None, result.stderr)
+                    if damage is None:
+                        outputs = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                        self.assertEqual(outputs['tested-sha'], 'a' * 40)
+                        report = json.loads(outputs['cases'])
+                        self.assertEqual(report, {package: {
+                            'count': len(names),
+                            'sha256': hashlib.sha256('\n'.join(sorted(names)).encode()).hexdigest(),
+                        } for package, names in zip(self.packages, (core, deadline, cli))})
+                        output.unlink()
+                    else:
+                        self.assertFalse(output.exists())
 
     def test_job_uses_its_own_windows_route_and_complete_library_commands(self):
         jobs = workflow_jobs(self.raw)

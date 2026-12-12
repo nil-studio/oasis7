@@ -8,7 +8,8 @@ use crate::world::{
     paged_actions::{
         PagedActionError,
         commands::authorization::tick::{
-            NativeFactoryBuiltEvent, action_outcome::PreparedActionOutcome,
+            NativeFactoryBuiltEvent, NativeFactoryDepreciationEvent,
+            action_outcome::PreparedActionOutcome,
         },
     },
 };
@@ -81,6 +82,7 @@ enum Domain {
     FactoryService(u64),
     FactoryBuild(u64),
     FactoryBuilt,
+    FactoryDepreciation,
     EconomicContract(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
@@ -113,6 +115,7 @@ impl Domain {
             | Self::Charge
             | Self::OrganizationActivityClose
             | Self::FactoryBuilt
+            | Self::FactoryDepreciation
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
             | Self::GovernedProposal
@@ -146,6 +149,7 @@ impl Domain {
                 WorldEventBody::Domain(
                     crate::DomainEvent::AgentRegistered { .. }
                         | crate::DomainEvent::AgentMoved { .. }
+                        | crate::DomainEvent::Observation { .. }
                         | crate::DomainEvent::BodyAttributesUpdated { .. }
                         | crate::DomainEvent::BodyAttributesRejected { .. }
                         | crate::DomainEvent::BodyInterfaceExpanded { .. }
@@ -168,6 +172,10 @@ impl Domain {
             Self::FactoryBuilt => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryBuilt { .. })
+            ),
+            Self::FactoryDepreciation => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
             ),
             Self::RecipeStart(id) => matches!(
                 body,
@@ -754,6 +762,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -761,18 +770,34 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::FactoryBuild(action_id),
-            |_, _| Ok(()),
+            |stage, event| match (&stocks, &event.body) {
+                (Some(stocks), _) => stocks.qualify(stage, io, action_id, event),
+                (
+                    None,
+                    WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted {
+                        construction_power_obligation: None,
+                        ..
+                    }),
+                ) => Ok(()),
+                _ => Err(PagedActionError::Invalid(
+                    "ordinary Factory build requires its stock predecessor",
+                )),
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Factory build body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
     }
 
     // dark: #8600
@@ -817,11 +842,13 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        let charge = io.with_control(|_, _, _, ctx| {
-            ctx.charge_work(2, std::mem::size_of::<u64>() as u64)
-        });
+        let charge =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(2, std::mem::size_of::<u64>() as u64));
         if io.record(charge).is_err() {
-            return Err(fatal(io, PagedActionError::Invalid("starter claim event work")));
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("starter claim event work"),
+            ));
         }
         self.append_owned_module_event(
             io,
@@ -842,6 +869,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: PreparedNativeActorStocks,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -849,18 +877,20 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::RecipeStart(action_id),
-            |_, _| Ok(()),
+            |stage, event| stocks.qualify(stage, io, action_id, event),
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Recipe start body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        stocks.install(self);
+        Ok(id)
     }
 
     pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
@@ -974,6 +1004,33 @@ impl TrustedCommandStage<'_> {
             |_, _| Ok(()),
             |_, _| Ok(()),
         )
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_factory_depreciation<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: NativeFactoryDepreciationEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<(), PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event.into_owned(),
+            Domain::FactoryDepreciation,
+            |_, _| Ok(()),
+            |_, body| match body {
+                WorldEventBody::Domain(body) => apply(body),
+                _ => Err(PagedActionError::Invalid(
+                    "factory depreciation domain body",
+                )),
+            },
+        )?;
+        Ok(())
     }
 
     fn append_owned_module_event<R, W, C>(

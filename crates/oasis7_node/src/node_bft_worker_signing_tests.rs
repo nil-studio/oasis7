@@ -325,7 +325,7 @@ fn running_worker_keeps_processing_ticks_under_proposal_backpressure() {
     let root = TempRoot::new();
     let actions = vec![governance_action(10, 1)];
     let mut worker = worker(&root, actions.clone(), Arc::new(AtomicBool::new(true)));
-    let exact = crate::consensus_support::proposal_action_copy_layout(&actions).unwrap();
+    let exact = crate::consensus_support::local_bft_selection_layout(&actions).unwrap();
     let pool = MemoryBudget::new(exact, 0).unwrap();
     worker.setup.memory_budget = pool.clone();
     worker.setup.config.tick_interval = Duration::from_millis(5);
@@ -361,7 +361,7 @@ fn actual_proposal_copy_memory_refusal_preserves_queue_and_refunds() {
     let root = TempRoot::new();
     let actions = vec![governance_action(20, 2), governance_action(10, 1)];
     let mut worker = worker(&root, actions.clone(), Arc::new(AtomicBool::new(true)));
-    let exact = crate::consensus_support::proposal_action_copy_layout(&actions).unwrap();
+    let exact = crate::consensus_support::local_bft_selection_layout(&actions).unwrap();
     let pool = MemoryBudget::new(exact, 0).unwrap();
     worker.setup.memory_budget = pool.clone();
     let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();

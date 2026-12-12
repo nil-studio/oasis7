@@ -139,7 +139,7 @@ impl Worker {
                 .map_err(|_| error("BFT V2 pending action queue lock poisoned"))?;
             // V2's prefix validation constructs candidates incrementally;
             // admit their maximum simultaneous clone backing before starting.
-            let Some(fee) = crate::consensus_support::reserve_proposal_action_copies(
+            let Some(fee) = crate::consensus_support::reserve_local_bft_selection(
                 &self.setup.memory_budget,
                 &pending,
             )?
