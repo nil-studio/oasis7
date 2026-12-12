@@ -437,3 +437,103 @@ fn paid_settlement_uses_membership_at_the_contract_front() {
         );
     }
 }
+
+#[test]
+fn registered_join_then_settlement_matches_both_native_prefix_roots() {
+    let source = bound_source_with_prefix(
+        false,
+        Some(Action::JoinAlliance {
+            operator_agent_id: CREATOR.into(),
+            alliance_id: ORG.into(),
+            member_agent_id: PEER.into(),
+        }),
+    );
+    let mut hot = source.clone();
+    let treasury = source.state.resources.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-ordered-contract-rule")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+
+            for joined in [true, false] {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = frame
+                    .run_and_settle_front_rule(
+                        &front,
+                        TickRulePrefix {
+                            treasury: &treasury,
+                            read_reducer_state: &no_reducer,
+                        },
+                        &mut worker,
+                        &[],
+                        MAX,
+                    )
+                    .unwrap_or_else(|_| panic!("native ordered Contract Rule"));
+                let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+                let body = hot.action_to_event(selected).unwrap();
+
+                if joined {
+                    assert!(matches!(
+                        &body,
+                        WorldEventBody::Domain(DomainEvent::AllianceJoined { .. })
+                    ));
+                } else {
+                    assert!(matches!(
+                        &body,
+                        WorldEventBody::Domain(DomainEvent::EconomicContractSettled { .. })
+                    ));
+                }
+                hot.preflight_domain_event(&body).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let hot_id = hot
+                    .append_event(body, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut pending = Some(settled);
+                let actual = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(actual.result().id, hot_id);
+                let continuity = &hot
+                    .state
+                    .world_rules
+                    .as_ref()
+                    .unwrap()
+                    .organization_continuity;
+
+                assert!(
+                    continuity.registrations[ORG]
+                        .membership_controller_bindings
+                        .contains_key(PEER)
+                );
+                if !joined {
+                    assert_eq!(
+                        continuity.registrations[ORG]
+                            .activity_evidence_paused_reason
+                            .as_deref(),
+                        Some("activity_source_integrity_failed")
+                    );
+                    assert!(!continuity.activity_receipts.contains_key(ORG));
+                }
+                assert_eq!(
+                    &*frame.prefix_state_root(8 << 20).unwrap(),
+                    &hot.current_state_root_hash().unwrap()
+                );
+            }
+        },
+    );
+}
