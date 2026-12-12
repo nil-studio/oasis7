@@ -5,9 +5,11 @@ mod columns;
 mod graph;
 mod ports;
 mod settlements;
+mod resources;
 
 pub use oasis7_wasm_abi::rule_plan;
 pub use columns::*;
 pub use graph::*;
 pub use ports::*;
 pub use settlements::*;
+pub use resources::*;
