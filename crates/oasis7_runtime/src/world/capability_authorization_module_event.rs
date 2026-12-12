@@ -298,7 +298,10 @@ impl Domain {
                 )
             ),
             Self::GameplayGovernanceAction(original) => match body {
-                WorldEventBody::Domain(crate::DomainEvent::GovernanceVoteCast { .. }) => true,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::GovernanceProposalOpened { .. }
+                    | crate::DomainEvent::GovernanceVoteCast { .. },
+                ) => true,
                 WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
                     action_id, ..
                 }) => *action_id == original,
