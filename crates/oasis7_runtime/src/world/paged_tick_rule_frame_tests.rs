@@ -256,3 +256,5 @@ fn governed_manifest_updates_feed_the_actual_next_rule_route() {
     drop(pages);
     assert_eq!(memory.used(), 0);
 }
+
+// #9193 E1d: paired direct TickFrame compile measurement.
