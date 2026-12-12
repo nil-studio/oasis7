@@ -735,3 +735,5 @@ fn temporary_reason_graph_reserves_zero_n_minus_one_and_exact_n() {
         }
     }
 }
+
+// #9193 E1d: paired direct TickFrame compile measurement.
