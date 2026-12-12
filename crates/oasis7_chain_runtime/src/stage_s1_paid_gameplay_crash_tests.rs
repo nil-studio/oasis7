@@ -184,7 +184,7 @@ fn run_child(dir: &Path, mode: &str) {
     let snapshot = dir.join("genesis-snapshot");
     let journal = dir.join("genesis-journal");
     let world = if commit {
-        let world = initial_world();
+        let world = initial_world(with_expired);
         let mut snapshot = fs::File::create(snapshot).unwrap();
         serde_cbor::to_writer(&mut snapshot, &world.snapshot()).unwrap();
         snapshot.sync_all().unwrap();
@@ -554,8 +554,36 @@ fn run_child(dir: &Path, mode: &str) {
     }
 }
 
-fn initial_world() -> Box<World> {
+fn initial_world(with_prior_settlement: bool) -> Box<World> {
     let (mut world, _) = bootstrap_formal_release_runtime_world().unwrap();
+    if with_prior_settlement {
+        // This fixture covers recovery after a past starter settlement.
+        // It does not test earning the industrial milestone from genesis.
+        let mut snapshot = world.snapshot();
+        snapshot
+            .state
+            .industry_progress
+            .starter_industrial_milestone = Some(oasis7_runtime::StarterIndustrialMilestoneV1 {
+            settlement_summary: None,
+            committed_recipe_origin: None,
+            profile_id: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_ID.into(),
+            profile_revision: oasis7_runtime::STARTER_INDUSTRIAL_PROFILE_REVISION,
+            factory_id: oasis7_runtime::STARTER_SMELTER_FACTORY_ID.into(),
+            recipe_id: oasis7_runtime::STARTER_SMELTER_RECIPE_ID.into(),
+            output_ledger: MaterialLedgerId::site("site-smelter"),
+            settlement_job_id: 1,
+            settled_at: 0,
+        });
+        world =
+            oasis7_runtime_host::world::from_snapshot(snapshot, world.journal().clone()).unwrap();
+        assert!(
+            world
+                .state()
+                .starter_industrial_feasibility()
+                .disabled_reason()
+                .is_none()
+        );
+    }
     let master = SigningKey::from_bytes(&[72; 32]);
     world.submit_action(Action::ClaimStarterOc {
         agent_id: BUILDER.into(),
