@@ -633,14 +633,13 @@ fn tick_membership_serializes_the_same_native_world_rules() {
         .unwrap(),
         serde_cbor::to_vec(&expected_world).unwrap(),
     );
-    let continuity = &mut expected_world
-        .world_rules
-        .as_mut()
-        .unwrap()
-        .organization_continuity;
     let source_ref = "original-contract-settlement";
     assert!(
-        continuity
+        expected_world
+            .world_rules
+            .as_mut()
+            .unwrap()
+            .organization_continuity
             .record_activity_from_event(
                 "org",
                 source_ref,
@@ -649,6 +648,11 @@ fn tick_membership_serializes_the_same_native_world_rules() {
             )
             .unwrap()
     );
+    let continuity = &expected_world
+        .world_rules
+        .as_ref()
+        .unwrap()
+        .organization_continuity;
     let settlement = [TickOrganizationSettlement {
         organization_id: "org",
         receipt: Some((source_ref, &continuity.activity_receipts["org"][source_ref])),
