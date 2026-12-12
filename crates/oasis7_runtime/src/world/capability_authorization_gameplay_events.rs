@@ -78,4 +78,18 @@ impl TrustedCommandStage<'_> {
             },
         )
     }
+
+    /// Publish the exact original crisis tail without attaching an action cause.
+    pub(in crate::world) fn append_indexed_crisis_tail<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(io, event, Domain::CrisisTail, |_, _| Ok(()), |_, _| Ok(()))
+    }
 }

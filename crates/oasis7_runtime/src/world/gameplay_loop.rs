@@ -450,27 +450,16 @@ impl World {
             .crises
             .values()
             .any(|crisis| crisis.status == CrisisStatus::Active);
-        if !has_active_crisis && now > 0 && now.is_multiple_of(CRISIS_AUTO_INTERVAL_TICKS) {
-            let sequence = now / CRISIS_AUTO_INTERVAL_TICKS;
-            let severity = ((sequence % 3) + 1) as u32;
-            let kind = match severity {
-                1 => "supply_shock",
-                2 => "solar_storm",
-                _ => "network_outage",
-            }
-            .to_string();
-            let crisis_id = format!("crisis.auto.{now}");
-            let expires_at = now
-                .saturating_add(CRISIS_DEFAULT_DURATION_TICKS)
-                .saturating_add(u64::from(severity));
-            return Some(DomainEvent::CrisisSpawned {
-                crisis_id,
-                kind,
-                severity,
-                expires_at,
-            });
+        if has_active_crisis {
+            return None;
         }
-        None
+        let (kind, severity, expires_at) = crisis_spawn_terms(now)?;
+        Some(DomainEvent::CrisisSpawned {
+            crisis_id: format!("crisis.auto.{now}"),
+            kind: kind.into(),
+            severity,
+            expires_at,
+        })
     }
 
     fn prepare_crisis_timeout_events_at(&self, now: u64) -> Vec<DomainEvent> {
@@ -485,8 +474,7 @@ impl World {
         due_timeouts
             .into_iter()
             .map(|(crisis_id, severity)| {
-                let penalty_impact =
-                    -i64::from(severity).saturating_mul(CRISIS_TIMEOUT_PENALTY_PER_SEVERITY);
+                let penalty_impact = crisis_timeout_impact(severity);
                 DomainEvent::CrisisTimedOut {
                     crisis_id,
                     penalty_impact,
@@ -650,6 +638,27 @@ impl World {
         }
         Ok(())
     }
+}
+
+/// Terms generated at the same clock by both ordinary Tick and Hot.
+pub(super) fn crisis_spawn_terms(now: u64) -> Option<(&'static str, u32, u64)> {
+    if now == 0 || !now.is_multiple_of(CRISIS_AUTO_INTERVAL_TICKS) {
+        return None;
+    }
+    let severity = ((now / CRISIS_AUTO_INTERVAL_TICKS % 3) + 1) as u32;
+    let kind = match severity {
+        1 => "supply_shock",
+        2 => "solar_storm",
+        _ => "network_outage",
+    };
+    let expires_at = now
+        .saturating_add(CRISIS_DEFAULT_DURATION_TICKS)
+        .saturating_add(u64::from(severity));
+    Some((kind, severity, expires_at))
+}
+
+pub(super) fn crisis_timeout_impact(severity: u32) -> i64 {
+    -i64::from(severity.max(1)).saturating_mul(CRISIS_TIMEOUT_PENALTY_PER_SEVERITY)
 }
 
 #[cfg(test)]
