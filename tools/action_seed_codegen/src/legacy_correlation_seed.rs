@@ -110,6 +110,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 Attrs {
                     default: Some(None),
                     predicate: Some("Option::is_none".into()),
+                    skip: true,
                     ..Attrs::default()
                 }
             } else {
