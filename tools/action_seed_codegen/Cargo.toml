@@ -8,7 +8,7 @@ license = "MIT"
 syn = { version = "2", features = ["full", "visit"] }
 quote = "1"
 blake3 = "1"
-toml = "=0.9.12"
+toml = "=1.1.6"
 proc-macro2 = "1"
 serde_json = "=1.0.157"
 

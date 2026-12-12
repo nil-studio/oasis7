@@ -57,7 +57,7 @@ test_tier_full = [
 oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 url = "2"
-toml = "0.9.12"
+toml = "1.1.6"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }

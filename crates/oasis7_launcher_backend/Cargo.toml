@@ -41,7 +41,7 @@ aliyun-tablestore-rs = { version = "0.1.2", default-features = false, features =
 ctrlc = { version = "3.4", features = ["termination"] }
 reqwest = { version = "0.13.4", features = ["blocking", "json", "rustls"], default-features = false }
 tokio = { version = "1", features = ["rt", "time"] }
-toml = "0.9.12"
+toml = "1.1.6"
 tracing = "0.1"
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
 
