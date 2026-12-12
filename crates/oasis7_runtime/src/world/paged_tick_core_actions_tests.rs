@@ -241,7 +241,7 @@ fn indexed_actor_bodies_share_latest_position_body_and_mailbox_without_install()
     assert!(frame.next_front(maximum).unwrap().is_none());
     control.with_io(|_, _, _, ctx| {
         let resources = std::collections::BTreeMap::new();
-        let projection = frame.agents.projection(&resources, ctx).unwrap();
+        let projection = frame.agents.projection(&resources, None, ctx).unwrap();
         let [row] = projection.rows.as_slice() else {
             panic!("one latest Actor")
         };

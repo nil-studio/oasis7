@@ -458,7 +458,23 @@ fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
 
 #[test]
 fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
+    assert_recipe_prefix(3, 1);
+}
+
+#[test]
+fn repeated_recipe_replaces_activity_path_and_quote_in_the_same_tick() {
+    assert_recipe_prefix(4, 2);
+}
+
+fn assert_recipe_prefix(quantity: i64, accepted: usize) {
     let mut source = fixture();
+    let path = source
+        .state
+        .completed_logistics_paths
+        .get_mut("path")
+        .unwrap();
+    path.settled_amount = quantity;
+    path.remaining_recipe_amount = quantity;
     source.state.material_ledgers.insert(
         MaterialLedgerId::site("input"),
         BTreeMap::from([("ore".into(), 4)]),
@@ -586,12 +602,62 @@ fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
                         Ok(())
                     })
                     .unwrap();
+                let root = frame.prefix_state_root(8 << 20).unwrap();
+                assert_eq!(
+                    &*root,
+                    &hot.current_state_root_hash().unwrap(),
+                    "recipe front {index}"
+                );
             }
-            assert_eq!(hot.state.pending_recipe_jobs.len(), 1);
+            assert_eq!(hot.state.pending_recipe_jobs.len(), accepted);
             assert_eq!(
                 hot.state.completed_logistics_paths["path"].remaining_recipe_amount,
-                1
+                quantity - 2 * accepted as i64
             );
         },
     );
+}
+
+#[test]
+fn recipe_projection_refunds_path_storage_when_quote_reservation_fails() {
+    let bytes = size_of::<(&str, &i64)>() + size_of::<(&str, &crate::MaterialMarketQuote)>();
+    for available in [bytes, bytes - 1] {
+        let mut source = fixture();
+        source.state.material_ledgers.insert(
+            MaterialLedgerId::site("input"),
+            BTreeMap::from([("ore".into(), 4)]),
+        );
+        source.submit_action(schedule(true, 2));
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let event = frame
+                    .contribute_schedule_recipe(&front, MAX, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert!(matches!(event.value(), DomainEvent::RecipeStarted { .. }));
+                let _filler = memory
+                    .reserve(POOL_SIZE - memory.used() - available, MemoryClass::Ordinary)
+                    .unwrap();
+                let before = memory.used();
+                let projected = frame.contribute(|ctx| {
+                    frame
+                        .factories
+                        .recipes
+                        .project_fields(&frame.base.state, ctx)
+                });
+                if available == bytes {
+                    let rows = projected.unwrap().unwrap();
+                    assert_eq!(rows.fields().remaining, &[("path", &1)]);
+                    assert_eq!(rows.fields().quotes[0].0, "ore");
+                    assert_eq!(memory.used() - before, bytes);
+                } else {
+                    assert!(projected.is_err());
+                }
+                assert_eq!(memory.used(), before);
+            },
+        );
+    }
 }

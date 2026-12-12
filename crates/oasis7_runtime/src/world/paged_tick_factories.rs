@@ -263,11 +263,6 @@ impl FactoryRows<'_> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
             let completed = self.built.len();
-            if completed != 0 && self.recipes.pending_len() != 0 {
-                return Err(PagedActionError::Unsupported(
-                    "paid factory completion with staged Recipe",
-                ));
-            }
             let count = self
                 .base
                 .state
