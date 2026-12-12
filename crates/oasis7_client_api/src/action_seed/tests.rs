@@ -140,10 +140,7 @@ fn actual_safe_alternative_signed_branch_covers_all_operations() {
 
 #[test]
 fn actual_legacy_game_signed_branches_roundtrip() {
-    use crate::{
-        legacy_world_service::WorldServicePayloadV1,
-        world_service::SignedReadRequest,
-    };
+    use crate::{legacy_world_service::WorldServicePayloadV1, world_service::SignedReadRequest};
     use oasis7_agent_api::game::{
         DecimalU64, GameGoalPublishV1, GameParticipantAdmissionV1, GameParticipantRegisterV1,
         GameStarterClaimV1, GameTaskCreateV1,

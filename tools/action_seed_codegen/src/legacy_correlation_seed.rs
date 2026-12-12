@@ -77,7 +77,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             "GameStarterClaimV1" => Some("crates/oasis7_agent_api/src/game/starter.rs"),
             "GameTaskCreateV1" => Some("crates/oasis7_agent_api/src/game/task.rs"),
             "GameGoalPublishV1" => Some("crates/oasis7_agent_api/src/game/goal_publish.rs"),
-            "GameParticipantRegisterV1" | "GameParticipantAdmissionV1"
+            "GameParticipantRegisterV1"
+            | "GameParticipantAdmissionV1"
             | "GameIdentityNamespaceV1" => Some("crates/oasis7_agent_api/src/game/participant.rs"),
             _ => None,
         };

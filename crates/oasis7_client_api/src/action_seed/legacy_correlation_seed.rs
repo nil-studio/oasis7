@@ -51,7 +51,11 @@ decode_struct!(
         agent_id: ("agent_id", String, required),
         owner_public_key: ("owner_public_key", String, required),
         owner_binding: ("owner_binding", String, required),
-        owner_generation: ("owner_generation", oasis7_agent_api::game::DecimalU64, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
         branch_id: ("branch_id", String, required),
         reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
         expected_task_revision: (
@@ -64,7 +68,11 @@ decode_struct!(
             oasis7_agent_api::game::DecimalU64,
             required
         ),
-        goal_revision: ("goal_revision", oasis7_agent_api::game::DecimalU64, required),
+        goal_revision: (
+            "goal_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
         client_operation_id: ("client_operation_id", String, required),
         prepare_operation_id: ("prepare_operation_id", String, required),
         goal_ref: ("goal_ref", String, required),
@@ -155,7 +163,11 @@ decode_struct!(
         reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
         agent_id: ("agent_id", String, required),
         owner_binding: ("owner_binding", String, required),
-        owner_generation: ("owner_generation", oasis7_agent_api::game::DecimalU64, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
     }
 );
 
@@ -171,7 +183,11 @@ decode_struct!(
         reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
         agent_id: ("agent_id", String, required),
         owner_binding: ("owner_binding", String, required),
-        owner_generation: ("owner_generation", oasis7_agent_api::game::DecimalU64, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
     }
 );
 
