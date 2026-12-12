@@ -1,8 +1,43 @@
 //! Economic events that qualify actor stock before journaling and install it after append.
 use super::*;
+use crate::world::paged_actions::commands::authorization::tick::data_permissions::DataPermissionPublication;
 use crate::world::paged_actions::commands::authorization::tick::resource_transfer::ResourceTransferPublication;
 
 impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn append_indexed_data_permission_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        original: DataPermissionPublication,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let charge =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(4, std::mem::size_of::<u64>() as u64));
+        if io.record(charge).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("Data permission event work"),
+            ));
+        }
+        let (action_id, event) = original.into_stage_input();
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::DataPermission(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("Data permission domain body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
     pub(in crate::world) fn append_indexed_resource_transfer_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,

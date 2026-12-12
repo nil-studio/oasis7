@@ -32,6 +32,8 @@ pub use tick_organization_membership::{
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
 pub use tick_war::TickWarFields;
+type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
+
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -42,6 +44,7 @@ pub struct WorldStateProjection<'a> {
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
     tick_contract_fields: Option<TickContractFields<'a>>,
+    tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
@@ -118,6 +121,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_overlay: None,
             tick_module_fields: None,
             tick_contract_fields: None,
+            tick_data_permissions: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
             tick_material_replay: None,
@@ -297,6 +301,11 @@ impl<'a> WorldStateProjection<'a> {
         updates: &'a BTreeMap<String, CommandAgentResourceUpdate>,
     ) -> Self {
         self.command_agent_resources = Some(updates);
+        self
+    }
+
+    pub fn with_tick_data_permissions(mut self, rows: &'a [TickDataPermissionEdit<'a>]) -> Self {
+        self.tick_data_permissions = Some(rows);
         self
     }
 

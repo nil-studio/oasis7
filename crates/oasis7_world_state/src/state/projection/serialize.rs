@@ -93,6 +93,7 @@ pub(super) fn serialize_world_state<S>(
     tick_alliances: Option<&TickAllianceRows<'_>>,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
+    tick_data_permissions: Option<&[TickDataPermissionEdit<'_>]>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -691,7 +692,17 @@ where
             overlay.projected_policy(state)
         }),
     )?;
-    if let Some(overlay) = economy_data_overlay {
+    if let Some(edits) = tick_data_permissions {
+        if !edits.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err(serde::ser::Error::custom(
+                "invalid Tick Data permission order",
+            ));
+        }
+        output.serialize_field(
+            "data_access_permissions",
+            &claims::Rows::new(&state.data_access_permissions, edits),
+        )?;
+    } else if let Some(overlay) = economy_data_overlay {
         overlay.serialize_permissions(state, &mut output)?;
     } else {
         output.serialize_field("data_access_permissions", &state.data_access_permissions)?;
