@@ -86,7 +86,8 @@ fn event(world: &World, action_id: u64, id: &str, command: Command) -> DomainEve
 }
 
 fn enable(world: &World) -> DomainEvent {
-    let charter = charter();
+    let charter: OrganizationContinuityCharterV1 =
+        serde_json::from_str(&world.state.alliances[ORG].charter).unwrap();
     event(
         world,
         1,
@@ -824,13 +825,11 @@ fn selected_registered_membership_preserves_the_hot_interval_and_controller_bind
             },
         );
     }
-    world
-        .state
-        .alliances
-        .get_mut(ORG)
-        .unwrap()
-        .members
-        .push("member".into());
+    let mut initial = charter();
+    initial.residual_share_bps = BTreeMap::from([(ACTOR.into(), 5_000), ("member".into(), 5_000)]);
+    let alliance = world.state.alliances.get_mut(ORG).unwrap();
+    alliance.members.push("member".into());
+    alliance.charter = serde_json::to_string(&initial).unwrap();
     let enabled = enable(&world);
     world
         .state
