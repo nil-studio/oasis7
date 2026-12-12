@@ -969,3 +969,51 @@ fn pos_merge_scratch_shortage_keeps_public_queue_until_admitted() {
     assert_eq!(counter.load(Ordering::Acquire), 16);
     assert_eq!(pool.used(), 0);
 }
+
+#[test]
+fn pos_partial_dequeue_admits_batch_backing_before_moving_originals() {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, requested_btree_bytes};
+
+    let first = NodeConsensusAction::from_payload(1, "player", vec![1; 16]).unwrap();
+    let second = NodeConsensusAction::from_payload(2, "player", vec![2; 16]).unwrap();
+    let first_ptr = first.payload_cbor.as_ptr();
+    let second_ptr = second.payload_cbor.as_ptr();
+    let mut public = vec![first, second];
+    let mut pending = BTreeMap::new();
+    let counter = AtomicUsize::new(32);
+    let bytes = requested_btree_bytes::<u64, &NodeConsensusAction>(1).unwrap()
+        + std::mem::size_of::<NodeConsensusAction>();
+    let pool = MemoryBudget::new(bytes, 0).unwrap();
+    let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let refused =
+        crate::consensus_support::dequeue_pending_consensus_actions(&mut public, 1, &pool);
+    assert!(refused.actions.is_empty());
+    assert!(refused.index_fee.is_none());
+    assert_eq!(public.len(), 2);
+    assert_eq!(public[0].payload_cbor.as_ptr(), first_ptr);
+    assert_eq!(public[1].payload_cbor.as_ptr(), second_ptr);
+    assert_eq!(counter.load(Ordering::Acquire), 32);
+    assert_eq!(pool.used(), 1);
+    drop(occupied);
+
+    let admitted =
+        crate::consensus_support::dequeue_pending_consensus_actions(&mut public, 1, &pool);
+    assert_eq!(public.len(), 1);
+    assert_eq!(public[0].payload_cbor.as_ptr(), second_ptr);
+    assert_eq!(admitted.actions.capacity(), 1);
+    assert_eq!(admitted.actions[0].payload_cbor.as_ptr(), first_ptr);
+    assert_eq!(pool.used(), bytes);
+    merge_pending_consensus_actions_with_budget(
+        &mut pending,
+        admitted,
+        8,
+        &counter,
+        64,
+        true,
+        &pool,
+    )
+    .unwrap();
+    assert_eq!(pending[&1].payload_cbor.as_ptr(), first_ptr);
+    assert_eq!(counter.load(Ordering::Acquire), 32);
+    assert_eq!(pool.used(), 0);
+}
