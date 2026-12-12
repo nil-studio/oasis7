@@ -57,6 +57,18 @@ impl ModuleRawOutputSinkV1 for Sink {
     }
 }
 
+struct RejectSink {
+    calls: usize,
+    failure: ModuleCallFailure,
+}
+
+impl ModuleRawOutputSinkV1 for RejectSink {
+    fn consume_output(&mut self, _bytes: &[u8]) -> Result<(), ModuleCallFailure> {
+        self.calls += 1;
+        Err(self.failure.clone())
+    }
+}
+
 fn executable() -> &'static Path {
     Path::new(env!("CARGO_BIN_EXE_oasis7-wasm-worker"))
 }
@@ -171,6 +183,42 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         worker.call_to_typed_with_usage_v1(&req, &mut refused, &mut || false, &mut |_, _| false),
         Err(WorkerExecutionErrorV1::Host(_))
     ));
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+
+    // Host sink refusal must not be returned as a successful usage receipt.
+    // Subsequent calls still start with fresh invocation resources.
+    let mut rejected = RejectSink {
+        calls: 0,
+        failure: ModuleCallFailure {
+            module_id: req.module_id.clone(),
+            trace_id: req.trace_id.clone(),
+            code: ModuleCallErrorCode::Interrupted,
+            detail: "fixture sink refusal".into(),
+        },
+    };
+    assert!(matches!(
+        worker.call_to_typed_with_usage_v1(&req, &mut rejected, &mut || false, &mut |_, _| true),
+        Err(WorkerExecutionErrorV1::Host(_))
+    ));
+    assert_eq!(rejected.calls, 1);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+
+    let mut no_fuel = req.clone();
+    no_fuel.limits.max_gas = 0;
+    assert!(matches!(
+        worker.call_to_typed_with_usage_v1(&no_fuel, &mut refused, &mut || false, &mut |_, _| true),
+        Err(WorkerExecutionErrorV1::Host(_))
+    ));
+    assert_eq!(refused.calls, 0);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+
+    let mut recovered = Sink::default();
+    let receipt = worker
+        .call_to_typed_with_usage_v1(&req, &mut recovered, &mut || false, &mut |_, _| true)
+        .unwrap();
+    assert_eq!(receipt, actual);
+    assert_eq!(recovered.calls, 1);
+    assert_eq!(recovered.bytes, first.bytes);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
 
     // The fixture executable lacks the production native verifier. Its
