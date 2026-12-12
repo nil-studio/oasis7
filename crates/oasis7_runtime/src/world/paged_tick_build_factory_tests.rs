@@ -126,18 +126,24 @@ fn world(factories: &[&str]) -> World {
     world
 }
 
-pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> T {
     with_frame_owner(world, cancelled, run).1
 }
 
-pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_frame_owner<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> (PagedActionWorld<Pages>, T) {
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
@@ -170,15 +176,20 @@ pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
     with_live_owner_frame(owner, cancelled, run)
 }
 
-pub(in super::super) fn with_live_owner_frame<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_live_owner_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     owner: PagedActionWorld<Pages>,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> (PagedActionWorld<Pages>, T) {
     let memory = owner.state().memory.clone();
     let pages = owner.state().source.clone();
     let mut sink = (*pages).clone();
     let mut io = quota();
+    // One cancellation type for every shared test driver invocation.
+    let cancelled: Box<dyn FnMut() -> bool + 'cancel> = Box::new(cancelled);
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
@@ -568,6 +579,14 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                     assert_eq!(events[actual.index].id, id);
                     assert_eq!(events, hot.journal.events.as_slice());
                 }
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let stock = StagedIndustryStock {
+                    stage,
+                    rows: stage
+                        .indexed_state_root_fields(frame.control)
+                        .unwrap()
+                        .agent_resources,
+                };
                 frame
                     .contribute(|ctx| {
                         assert_eq!(
@@ -579,7 +598,9 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                             hot.ledger_material_balance(&actor_ledger(), "ore")
                         );
                         assert_eq!(
-                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            frame
+                                .agents
+                                .industry_electricity(Some(stock), BUILDER, ctx)?,
                             hot.state.agents[BUILDER]
                                 .state
                                 .resources
@@ -1100,3 +1121,6 @@ fn factory_completion_late_cancel_does_not_change_candidate_rows() {
 
 #[path = "paged_tick_factory_build_root_tests.rs"]
 mod factory_roots;
+
+#[path = "paged_tick_industry_stock_tests.rs"]
+mod industry_stock;

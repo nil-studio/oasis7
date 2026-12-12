@@ -76,6 +76,81 @@ pub fn rule_action_len(
     add(len, row_bytes)
 }
 
+/// Measure authenticated zero-row ABI templates through the bounded
+/// streaming encoder. The caller supplies its allocator, work/cancellation
+/// context and authenticates the complete request artifact. These lengths
+/// confer no execution authority.
+pub fn measure_wire_envelope<A, C>(
+    input: &oasis7_wasm_abi::ModuleCallInput,
+    request: &oasis7_wasm_abi::ModuleCallRequest,
+    output: &oasis7_wasm_abi::ModuleOutput,
+    context: &mut oasis7_wasm_abi::CanonicalCborStreamContextV1<'_, A, C>,
+) -> Result<WireEnvelopeFixed, PortError>
+where
+    A: oasis7_wasm_abi::CanonicalCborAllocator,
+    C: FnMut() -> bool,
+{
+    use oasis7_wasm_abi::{CanonicalCborStreamError, stream_canonical_cbor_v1};
+
+    fn map_error(error: CanonicalCborStreamError) -> PortError {
+        match error {
+            CanonicalCborStreamError::ResourceLimited(_) => PortError::Limit,
+            CanonicalCborStreamError::Cancelled => PortError::Cancelled,
+            _ => PortError::InvalidData,
+        }
+    }
+
+    // Subtract precisely the one-byte header of each empty variable array.
+    if input.ctx.stage.as_deref() != Some("rule_plan_v1")
+        || input.ctx.trace_id.len() != 64
+        || !input.ctx.trace_id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || input.ctx.module_id != request.module_id
+        || input.ctx.trace_id != request.trace_id
+        || input.ctx.limits != request.limits
+        || input.event.is_some()
+        || input.state.is_some()
+        || !input.action.as_ref().is_some_and(Vec::is_empty)
+        || !request.input.is_empty()
+        || request.wasm_bytes.is_empty()
+        || request.entrypoint != "call"
+        || output.new_state.is_some()
+        || !output.effects.is_empty()
+        || output.tick_lifecycle.is_some()
+        || output.output_bytes != u64::MAX
+    {
+        return Err(PortError::InvalidData);
+    }
+    let [emit] = output.emits.as_slice() else {
+        return Err(PortError::InvalidData);
+    };
+    let payload = emit.payload.as_array().ok_or(PortError::InvalidData)?;
+    if emit.kind != "runtime.rule_result.v1"
+        || payload.len() != 3
+        || payload[0].as_u64() != Some(1)
+        || payload[1].as_str() != Some(request.trace_id.as_str())
+        || !payload[2].as_array().is_some_and(Vec::is_empty)
+    {
+        return Err(PortError::InvalidData);
+    }
+
+    // Streaming avoids materializing a second copy of the full artifact.
+    let mut sink = std::io::sink();
+    let input_len = stream_canonical_cbor_v1(input, context, &mut sink)
+        .map_err(map_error)?
+        .encoded_bytes;
+    let request_len = stream_canonical_cbor_v1(request, context, &mut sink)
+        .map_err(map_error)?
+        .encoded_bytes;
+    let output_len = stream_canonical_cbor_v1(output, context, &mut sink)
+        .map_err(map_error)?
+        .encoded_bytes;
+    Ok(WireEnvelopeFixed {
+        input: input_len.checked_sub(1).ok_or(PortError::InvalidData)?,
+        request: request_len.checked_sub(1).ok_or(PortError::InvalidData)?,
+        output: output_len.checked_sub(1).ok_or(PortError::InvalidData)?,
+    })
+}
+
 /// Fixed lengths exclude precisely the variable array (including its head).
 /// Input excludes action, request excludes input (but includes the full
 /// artifact), and output excludes the result rows array. Output's fixed part
