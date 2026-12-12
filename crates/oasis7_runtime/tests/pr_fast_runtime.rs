@@ -16,6 +16,23 @@ mod tests {
         include!("../src/tests/basic.rs");
     }
 
+    mod economy_factory_lifecycle {
+        include!("../src/tests/economy_factory_lifecycle_fixture.rs");
+        include!("../src/tests/economy_factory_lifecycle_public_cases.rs");
+
+        mod depreciation_and_maintenance {
+            include!("../src/tests/economy_factory_lifecycle/depreciation_and_maintenance.rs");
+        }
+
+        mod site_material_authority {
+            include!("../src/tests/economy_factory_lifecycle/site_material_authority.rs");
+        }
+
+        mod receipts {
+            include!("../src/tests/economy_factory_lifecycle/receipts.rs");
+        }
+    }
+
     mod audit {
         include!("suites/pr_fast_runtime/audit.rs");
     }
