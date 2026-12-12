@@ -597,6 +597,15 @@ class ArchitectureTieringTests(unittest.TestCase):
         self.assertEqual(v2_report['timings']['build_profiles'], 3)
         self.assertEqual(v2_report['timings']['deferred_build_profiles'], 2)
 
+        locked_exc = 'test execution policy changed; required tier locked and architecture profile compile retained'
+        v2_locked_ok = self.inspect(dict(v2_tier_plan, ordinary_required_tier_lock_version=1,
+                                         fast_plan_exceptions=[locked_exc]))
+        self.assertEqual(v2_locked_ok['evidence']['selection']['test_profile_tiering'], 'defer-full-tests')
+        with self.assertRaises(checker.InspectionError):
+            self.inspect(dict(v2_tier_plan, ordinary_required_tier_lock_version=1,
+                              fast_plan_exceptions=[locked_exc],
+                              test_tier_downgrade_paths=['middle/src/lib.rs']))
+
         # Direct edit on non-ordinary root under v2 keeps root's own test_full check active (catches sentinel!).
         self.command('git', 'checkout', '-q', base_v2)
         self.write(

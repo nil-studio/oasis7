@@ -9,7 +9,8 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None, None, None, None, None, None, None, serializer,
+            None, None, None, None, None, None, None, None, None, None, None, None, None,
+            serializer,
         )
     }
 }
@@ -19,6 +20,11 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
+        if self.tick_collect_data_nonces.is_some() && self.economy_data_overlay.is_some() {
+            return Err(serde::ser::Error::custom(
+                "conflicting Tick collection nonce projections",
+            ));
+        }
         if let Some(claims) = &self.tick_claim_fields
             && (!claims.ordered_keys()
                 || self.agent_claim_terminal_overlay.is_some()
@@ -183,6 +189,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.agent_intent_overlay,
             self.economy_data_overlay,
             self.tick_contract_fields.as_ref(),
+            self.tick_collect_data_nonces,
             self.economic_contract_overlay,
             self.alliance_war_overlay,
             self.governance_meta_overlay,

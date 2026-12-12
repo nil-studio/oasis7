@@ -22,6 +22,7 @@
   "ordinary_dynamic_partition_version": 1,
   "ordinary_universal_sharding_version": 1,
   "ordinary_unconditional_test_policy_version": 1,
+  "ordinary_required_tier_lock_version": 1,
   "architecture_artifact_build_policy_version": 1,
   "contract_job_consolidation_version": 6,
   "native_domain_consolidation_version": 1,
