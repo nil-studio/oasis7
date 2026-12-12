@@ -5,6 +5,7 @@ mod batch_planner;
 mod column_arena;
 mod group_preparation;
 mod ports;
+mod terminal_staging;
 mod wire_lengths;
 
 pub use oasis7_wasm_abi::rule_plan;
@@ -12,4 +13,5 @@ pub use batch_planner::*;
 pub use column_arena::*;
 pub use group_preparation::*;
 pub use ports::*;
+pub use terminal_staging::*;
 pub use wire_lengths::*;
