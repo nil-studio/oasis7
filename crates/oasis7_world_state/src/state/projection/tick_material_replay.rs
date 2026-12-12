@@ -140,9 +140,17 @@ impl TickMaterialReplayFields<'_> {
 fn visit<K: Ord, V, T, E>(
     base: &BTreeMap<K, V>,
     changes: &BTreeMap<K, T>,
-    mut emit: impl FnMut(&K, Option<&V>, Option<&T>) -> Result<(), E>,
+    emit: impl FnMut(&K, Option<&V>, Option<&T>) -> Result<(), E>,
 ) -> Result<(), E> {
-    let mut changes = changes.iter().peekable();
+    visit_sorted(base.iter(), changes.iter(), emit)
+}
+
+pub(super) fn visit_sorted<K: Copy + Ord, V, T, E>(
+    base: impl Iterator<Item = (K, V)>,
+    changes: impl Iterator<Item = (K, T)>,
+    mut emit: impl FnMut(K, Option<V>, Option<T>) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut changes = changes.peekable();
     for (key, value) in base {
         while let Some((before, update)) = changes.next_if(|(before, _)| *before < key) {
             emit(before, None, Some(update))?;

@@ -304,3 +304,141 @@ fn full_product_writes_need_exact_funding_and_late_cancellation_commits_nothing(
     assert_eq!(run(Some(exact), false), (true, exact));
     assert_eq!(run(Some(exact), true), (false, exact));
 }
+
+#[test]
+fn selected_product_delivers_once_after_accepted_and_retains_native_era() {
+    use super::super::rule_frame::TickRulePrefix;
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
+
+    let mut source = source();
+    source.next_event_id = u64::MAX - 2;
+    source.next_event_id_era = 41;
+    source.submit_action(Action::CastGovernanceVote {
+        voter_agent_id: REQUESTER.into(),
+        proposal_key: "original-proposal".into(),
+        option: "yes".into(),
+        weight: 1,
+    });
+    source.submit_action(validation("rejected", false, false));
+    let mut hot = source.clone();
+    let treasury = source.state.resources.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-product-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            for i in 0..2 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = if i == 0 {
+                    let replacement = validation("actual-product", true, true);
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: replacement.clone(),
+                        },
+                        Some(crate::CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                    frame
+                        .settle_rule_override_for_test(&front, replacement, &treasury, MAX)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native Product validation Rule admission"))
+                };
+                let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
+                let expected = hot.action_to_event(envelope).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let mut pending = Some(settled);
+                let mut actual = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
+                    .unwrap()
+                    .unwrap();
+                assert!(pending.is_none());
+                assert_eq!(actual.has_replacement(), i == 0);
+                assert!(actual.route_before_post_action());
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let events = stage.indexed_lifecycle_fields_for_test().2;
+                assert_eq!(actual.result().id, id);
+                if i == 0 {
+                    assert_eq!(id, u64::MAX);
+                    assert_eq!(stage.indexed_product_event_era(id), Some(41));
+                }
+                assert_eq!(events[actual.result().index].id, id);
+                assert_eq!(events, hot.journal.events.as_slice());
+                assert_eq!(
+                    stage.indexed_product_event_era(id),
+                    (i == 0).then(|| hot.product_validation_event_id_era_after_append(id))
+                );
+                let prefix = || TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                };
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(
+                            &front,
+                            &mut actual,
+                            prefix(),
+                            &mut worker,
+                            MAX
+                        )
+                        .unwrap_or_else(|_| panic!("native Product PostEvent dispatch")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(&front, actual, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native Product PostAction dispatch")),
+                    0
+                );
+                frame
+                    .contribute(|ctx| {
+                        let actor = frame.agents.read(REQUESTER, ctx)?.unwrap();
+                        let expected = &hot.state.agents[REQUESTER];
+                        assert_eq!(actor.mailbox().len(ctx)?, expected.mailbox.len());
+                        for (index, body) in expected.mailbox.iter().enumerate() {
+                            assert_eq!(actor.mailbox().get(index, ctx)?, Some(body));
+                        }
+                        assert_eq!(
+                            frame.products.latest(&frame.base.state, ctx)?,
+                            hot.state.latest_product_validation.as_ref()
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(hot.state.agents[REQUESTER].mailbox.len(), 3);
+        },
+    );
+}

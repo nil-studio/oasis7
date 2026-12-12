@@ -146,6 +146,7 @@ pub(in crate::world) struct IndexedCommandParts {
     pub next_intent_id: u64,
     pub next_intent_id_era: u64,
     pub events: Vec<WorldEvent>,
+    pub event_parent: crate::world::effect_event_stage::EffectEventParent,
     pub event_fee: Option<MemoryReservation>,
     pub seed_fees: CommandSeedFees,
     pub fee: MemoryReservation,
@@ -276,6 +277,7 @@ impl<'a> TrustedCommandStage<'a> {
             next_intent_id: self.next_intent_id,
             next_intent_id_era: self.next_intent_id_era,
             events: self.events,
+            event_parent: crate::world::effect_event_stage::EffectEventParent::of(self.base),
             event_fee: self.indexed_event_fee,
             seed_fees: self.indexed_seed_fees.ok_or(WorldError::JournalMismatch)?,
             fee: self

@@ -32,6 +32,10 @@ SCHEMA_VERSION = 1
 SKIP_DOC_DIR_PARTS = frozenset({"archive", "evidence", "node_modules", "target", "third_party", "vendor", ".git"})
 ACTIVE_ROOT_DOCS = frozenset({"README.md", "README.en.md", "AGENTS.md", "human.md", "testing-manual.md"})
 ACTIVE_DOC_PREFIXES = ("doc/", ".agents/", "skills/")
+DOC_PATCH_PATHSPECS = (
+    *sorted(ACTIVE_ROOT_DOCS),
+    *(f":(glob){prefix}**/*.md" for prefix in ACTIVE_DOC_PREFIXES),
+)
 
 INLINE_CODE_RE = re.compile(
     r"(?<![\\`])(?:\\\\)*(?P<ticks>`+)(?!`)(?P<code>.*?)(?<!`)(?P=ticks)(?!`)"
@@ -76,11 +80,12 @@ RUST_PUB_DIFF_RE = re.compile(
 )
 
 
-def _git(repo_root: Path, *args: str) -> str:
+def _git(repo_root: Path, *args: str, errors: str = "strict") -> str:
     proc = subprocess.run(
         ["git", "-C", str(repo_root), *args],
         capture_output=True,
         text=True,
+        errors=errors,
         check=False,
     )
     if proc.returncode != 0:
@@ -374,6 +379,8 @@ def check_diff_added_doc_paths(
             "--diff-filter=AMR",
             merge_base,
             "--",
+            *DOC_PATCH_PATHSPECS,
+            errors="surrogateescape",
         )
         effective_paths = tracked_paths if tracked_paths is not None else _collect_live_worktree_paths(repo_root)
         reader = None
@@ -389,6 +396,8 @@ def check_diff_added_doc_paths(
             merge_base,
             head_oid,
             "--",
+            *DOC_PATCH_PATHSPECS,
+            errors="surrogateescape",
         )
         effective_paths = tracked_paths if tracked_paths is not None else _collect_tree_paths_at_commit(repo_root, head_oid)
 
@@ -567,7 +576,12 @@ def analyze_semantic_impact(repo_root: Path, base_ref: str, head_ref: str) -> di
                 elif path.endswith(".rs") and not _is_rust_test_file(path):
                     entry["prod_changed"] = True
 
-    diff_text = _git(repo_root, "diff", "--unified=0", "--no-color", merge_base, head_oid, "--")
+    # Trace IDs and Rust diff symbols are ASCII, including in an otherwise
+    # non-UTF-8 patch. Active document contents are still read as strict UTF-8.
+    diff_text = _git(
+        repo_root, "diff", "--unified=0", "--no-color", merge_base, head_oid, "--",
+        errors="surrogateescape",
+    )
     touched_trace_ids: set[str] = set(TRACE_ID_RE.findall(diff_text))
 
     current_diff_file: str | None = None

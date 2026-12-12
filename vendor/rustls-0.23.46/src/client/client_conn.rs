@@ -886,6 +886,7 @@ impl ConnectionCore<ClientConnectionData> {
             data: &mut data,
             // `start_handshake` won't produce plaintext
             sendable_plaintext: None,
+            borrowed_plaintext: None,
         };
 
         let input = ClientHelloInput::new(name, &extra_exts, &mut cx, config)?;
