@@ -1071,3 +1071,56 @@ fn pos_worker_preserves_public_original_when_hook_lock_fails() {
     hook.clear_poison();
     runtime.stop().unwrap();
 }
+
+#[test]
+fn pos_proposal_selection_reuses_validated_input_height_and_original() {
+    use oasis7_consensus::replicated_execution_input::NodeReplicatedExecutionInputV1;
+
+    let config = NodeConfig::new("node-input-height", "world-input-height", NodeRole::Observer)
+        .unwrap();
+    let mut engine = PosNodeEngine::new(&config).unwrap();
+    let input = NodeConsensusAction::from_payload(
+        REPLICATED_EXECUTION_INPUT_ACTION_ID,
+        REPLICATED_EXECUTION_INPUT_SUBMITTER,
+        NodeReplicatedExecutionInputV1::new("fixture", 4, vec![1, 2, 3])
+            .encode()
+            .unwrap(),
+    )
+    .unwrap();
+    let pointer = input.payload_cbor.as_ptr();
+    let bytes = input.payload_cbor.len();
+    engine
+        .pending_consensus_action_queue_bytes
+        .store(bytes, Ordering::Release);
+    engine.pending_consensus_actions.insert(input.action_id, input);
+    engine.next_height = 3;
+    assert!(engine.drain_proposable_consensus_actions(1).unwrap().is_empty());
+    assert_eq!(
+        engine.pending_consensus_actions[&REPLICATED_EXECUTION_INPUT_ACTION_ID]
+            .payload_cbor
+            .as_ptr(),
+        pointer
+    );
+    assert_eq!(
+        engine.pending_consensus_action_queue_bytes.load(Ordering::Acquire),
+        bytes
+    );
+    engine.next_height = 4;
+    let selected = engine.drain_proposable_consensus_actions(1).unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].payload_cbor.as_ptr(), pointer);
+    assert!(engine.pending_consensus_actions.is_empty());
+    assert_eq!(
+        engine.pending_consensus_action_queue_bytes.load(Ordering::Acquire),
+        bytes
+    );
+    let input = selected.into_iter().next().unwrap();
+    engine.pending_consensus_actions.insert(input.action_id, input);
+    engine.next_height = 5;
+    assert!(engine.drain_proposable_consensus_actions(1).unwrap().is_empty());
+    assert!(engine.pending_consensus_actions.is_empty());
+    assert_eq!(
+        engine.pending_consensus_action_queue_bytes.load(Ordering::Acquire),
+        0
+    );
+}
