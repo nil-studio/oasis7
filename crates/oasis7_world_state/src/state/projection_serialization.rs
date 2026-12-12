@@ -10,7 +10,7 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, serializer,
+            None, None, None, None, None, serializer,
         )
     }
 }
@@ -46,6 +46,19 @@ impl Serialize for WorldStateProjection<'_> {
                 || !recipe.ordered())
         {
             return Err(serde::ser::Error::custom("invalid Tick recipe projections"));
+        }
+        if let Some(fields) = self.tick_gameplay_policy
+            && (self.core_policy_overlay.is_some()
+                || fields.stage.is_some()
+                    && (self.industry_overlay.is_some()
+                        || self
+                            .tick_factory_builds
+                            .as_ref()
+                            .is_some_and(|builds| builds.stage.is_some())))
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting Tick gameplay policy projections",
+            ));
         }
         if let Some(claims) = &self.tick_claim_fields
             && (!claims.ordered_keys()
@@ -275,6 +288,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_votes,
             self.tick_crises,
             self.tick_gameplay_proposals,
+            self.tick_gameplay_policy,
             serializer,
         )
     }
