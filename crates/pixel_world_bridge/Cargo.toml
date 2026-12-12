@@ -25,3 +25,10 @@ web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "Document",
 [dev-dependencies]
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 wasm-bindgen-test = "0.3.71"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["browser-dom", "pixel-webgl2"]
+forbidden_transitive_capabilities = ["host-docker"]
+required_lanes = ["scenario-regression", "clippy-strict", "unit-tests"]

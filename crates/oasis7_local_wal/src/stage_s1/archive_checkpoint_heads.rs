@@ -1,0 +1,180 @@
+//! The two checkpoint names project the committed inventory's archive suffix.
+use super::super::{
+    anchored_metadata::{WalScope, invalid, number, packet, verify},
+    anchored_writer::open_regular,
+    archive_inventory::ArchiveInventoryV2,
+    local_files,
+};
+use std::{
+    fs::OpenOptions,
+    io::{self, Read, Write},
+    path::Path,
+};
+
+const LENGTH: usize = 152;
+const DOMAIN: &[u8] = b"oasis7.stage-s1.archive-head.v1";
+pub(super) const WORK: (u64, u64) = (68, (16 * LENGTH) as u64);
+pub(super) const CHECK_WORK: (u64, u64) = (12, (4 * LENGTH) as u64);
+const HEADS: [CheckpointHead; 2] = [
+    CheckpointHead {
+        name: "ARCHIVE_HEAD",
+        temporary: "ARCHIVE_HEAD.tmp",
+        magic: b"O7AH",
+    },
+    CheckpointHead {
+        name: "LATEST_CHECKPOINT",
+        temporary: "LATEST_CHECKPOINT.tmp",
+        magic: b"O7LC",
+    },
+];
+
+struct CheckpointHead {
+    name: &'static str,
+    temporary: &'static str,
+    magic: &'static [u8; 4],
+}
+
+impl CheckpointHead {
+    fn image(&self, scope: WalScope, inventory: ArchiveInventoryV2) -> [u8; LENGTH] {
+        packet(
+            self.magic,
+            &[
+                &scope.scope_digest(),
+                &inventory.retired_up_to_index().to_le_bytes(),
+                &inventory.checkpoint_tick().to_le_bytes(),
+                &inventory.archive_manifest_digest(),
+                &inventory.latest_checkpoint_cid(),
+            ],
+            DOMAIN,
+        )
+    }
+}
+
+fn read(path: &Path) -> io::Result<Option<[u8; LENGTH]>> {
+    let mut file = match open_regular(path, false) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if file.metadata()?.len() != LENGTH as u64 {
+        return Err(invalid());
+    }
+    let mut bytes = [0; LENGTH];
+    file.read_exact(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
+pub(super) fn check(
+    parent: &Path,
+    scope: WalScope,
+    inventory: ArchiveInventoryV2,
+) -> io::Result<()> {
+    for head in HEADS {
+        if read(&parent.join(head.name))? != Some(head.image(scope, inventory)) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
+/// Bound opens, metadata and fixed packet work. Path validation can visit
+/// every prefix on Windows; charge it even on native Linux.
+pub(in super::super) fn cold_check_work(world: &Path) -> (u64, u64) {
+    let components = world.components().count() as u64 + 1;
+    let path_bytes = world.as_os_str().len() as u64 + 18;
+    (
+        20 + 4 * components,
+        6 * LENGTH as u64 + 8 * path_bytes * components,
+    )
+}
+
+/// A valid different projection or missing name is not a broken packet. It
+/// can be an interrupted publish: neither head is allowed to choose a fallback.
+pub(in super::super) fn check_cold(
+    world: &Path,
+    scope: WalScope,
+    inventory: ArchiveInventoryV2,
+) -> io::Result<()> {
+    let mut pending = false;
+    for head in HEADS {
+        let Some(bytes) = read(&world.join(head.name))? else {
+            pending = true;
+            continue;
+        };
+        if bytes != head.image(scope, inventory) {
+            verify(&bytes, head.magic, 116, DOMAIN)?;
+            let index = number(&bytes, 36);
+            if bytes[4..36] != scope.scope_digest()
+                || index == 0
+                || number(&bytes, 44) < index
+                || bytes[52..84] == [0; 32]
+                || bytes[84..116] == [0; 32]
+            {
+                return Err(invalid());
+            }
+            pending = true;
+        }
+    }
+    if pending {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "WAL checkpoint heads do not match committed inventory",
+        ));
+    }
+    Ok(())
+}
+
+/// Trial checkpoint projections can be ahead after an interruption. Admit
+/// only the current Inventory or the exact intended retry before writing.
+pub(super) fn publish(
+    parent: &Path,
+    scope: WalScope,
+    current: Option<ArchiveInventoryV2>,
+    intended: ArchiveInventoryV2,
+    hook: &mut dyn FnMut(u8) -> io::Result<()>,
+) -> io::Result<()> {
+    for head in &HEADS {
+        let next = head.image(scope, intended);
+        let previous = current.map(|inventory| head.image(scope, inventory));
+        if read(&parent.join(head.name))?
+            .is_some_and(|found| found != next && Some(found) != previous)
+            || read(&parent.join(head.temporary))?.is_some_and(|found| found != next)
+        {
+            return Err(invalid());
+        }
+    }
+    for head in &HEADS {
+        let next = head.image(scope, intended);
+        let temporary = parent.join(head.temporary);
+        let mut file = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(mut created) => {
+                created.write_all(&next)?;
+                created
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let mut existing = open_regular(&temporary, true)?;
+                let mut observed = [0; LENGTH];
+                existing.read_exact(&mut observed)?;
+                if observed != next || existing.metadata()?.len() != LENGTH as u64 {
+                    return Err(invalid());
+                }
+                existing
+            }
+            Err(error) => return Err(error),
+        };
+        file.flush()?;
+        file.sync_all()?;
+    }
+    hook(10)?;
+    for (index, head) in HEADS.iter().enumerate() {
+        let target = parent.join(head.name);
+        local_files::publish(&parent.join(head.temporary), &target)?;
+        local_files::confirm_namespace(parent, &target)?;
+        hook(11 + index as u8)?;
+    }
+    check(parent, scope, intended)
+}

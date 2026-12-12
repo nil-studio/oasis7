@@ -1,33 +1,48 @@
 #![allow(clippy::duplicate_mod)]
 
 use alloc::boxed::Box;
+use core::sync::atomic::AtomicUsize;
 
 use super::ring_like::digest;
 use crate::crypto;
 use crate::msgs::enums::HashAlgorithm;
 
-pub(crate) static SHA256: Hash = Hash(&digest::SHA256, HashAlgorithm::SHA256);
-pub(crate) static SHA384: Hash = Hash(&digest::SHA384, HashAlgorithm::SHA384);
+pub(crate) static SHA256: Hash = Hash {
+    digest: &digest::SHA256,
+    algorithm: HashAlgorithm::SHA256,
+    _address_identity: AtomicUsize::new(0),
+};
+pub(crate) static SHA384: Hash = Hash {
+    digest: &digest::SHA384,
+    algorithm: HashAlgorithm::SHA384,
+    _address_identity: AtomicUsize::new(0),
+};
 
-pub(crate) struct Hash(&'static digest::Algorithm, HashAlgorithm);
+pub(crate) struct Hash {
+    digest: &'static digest::Algorithm,
+    algorithm: HashAlgorithm,
+    // A provider's identity is its static allocation, separate from
+    // immutable promoted values with a matching byte representation.
+    _address_identity: AtomicUsize,
+}
 
 impl crypto::hash::Hash for Hash {
     fn start(&self) -> Box<dyn crypto::hash::Context> {
-        Box::new(Context(digest::Context::new(self.0)))
+        Box::new(Context(digest::Context::new(self.digest)))
     }
 
     fn hash(&self, bytes: &[u8]) -> crypto::hash::Output {
-        let mut ctx = digest::Context::new(self.0);
+        let mut ctx = digest::Context::new(self.digest);
         ctx.update(bytes);
         convert(ctx.finish())
     }
 
     fn output_len(&self) -> usize {
-        self.0.output_len()
+        self.digest.output_len()
     }
 
     fn algorithm(&self) -> HashAlgorithm {
-        self.1
+        self.algorithm
     }
 
     fn fips(&self) -> bool {

@@ -225,7 +225,7 @@ impl Worker {
             {
                 Some(original) => original,
                 None => {
-                    let actions = super::actions::select_current_paid(
+                    let Some(actions) = super::actions::select_current_paid(
                         &mut *self
                             .pending
                             .lock()
@@ -234,7 +234,10 @@ impl Worker {
                         &expected,
                         self.config.max_engine_pending_consensus_actions,
                         &self.memory_budget,
-                    )?;
+                    )?
+                    else {
+                        return Ok(());
+                    };
                     actions.build_candidate(&mut **hook, &self.schedule, &expected)?
                 }
             };
@@ -507,9 +510,11 @@ impl Worker {
                 .pending
                 .lock()
                 .map_err(|_| error("wire-3 pending queue poisoned"))?;
-            pending.retain(|a| !actions.contains(a));
-            let bytes = crate::action_payload_bytes(pending.iter());
-            self.pending_bytes.store(bytes, Ordering::Release);
+            crate::node_runtime_batch_retention::retire_completed_pending_actions(
+                &mut pending,
+                &self.pending_bytes,
+                &actions,
+            );
         }
         crate::push_committed_action_batch(
             &self.batches,

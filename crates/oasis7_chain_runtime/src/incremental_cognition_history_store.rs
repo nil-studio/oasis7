@@ -5,17 +5,33 @@ use oasis7_distfs::incremental_page_store::{
     objects::{IncrementalObjectStore, ObjectIo, ObjectStreamWriteError},
 };
 use oasis7_formal_protocol::{
+    controlled_authority::formal::{
+        bounded_cbor_data::CborDataLimitsV1, bounded_context::FormalBoundedContextV1,
+    },
     incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1},
     incremental_value::ValueTreeError,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-use oasis7_world_incremental::incremental_cognition_history::{
-    CognitionHistoryOriginalProducerV1, CognitionHistoryOriginalSinkV1, CognitionHistoryViewV1,
+use oasis7_world_incremental::{
+    incremental_cognition_history::{
+        CognitionHistoryOriginalProducerV1, CognitionHistoryOriginalSinkV1, CognitionHistoryViewV1,
+    },
+    incremental_cognition_proof_binding::{
+        CognitionProofBindingCarryRequestV1, CognitionProofBindingErrorV1,
+        prepare_cognition_proof_binding_carry_v1,
+    },
 };
+use std::convert::Infallible;
 
 #[path = "incremental_cognition_journal_frontier.rs"]
 mod journal_frontier;
 pub use journal_frontier::*;
+#[path = "incremental_cognition_journal_current.rs"]
+mod journal_current;
+pub use journal_current::*;
+#[path = "incremental_cognition_expiry_history_result.rs"]
+mod expiry_history_result;
+pub use expiry_history_result::*;
 
 /// The caller owns continuous physical/logical IO and the store cancellation
 /// callback. The producer additionally checks its own cancellation channel.
@@ -91,6 +107,40 @@ pub fn persist_cognition_history_view_result_v2(
         )?;
     publish_manifest_bytes(bytes.as_slice(), objects, io, &mut cancelled)
 }
+/// Produce a provisional Result inside a real seal callback using its actual
+/// frozen after roots and the previous signed binding. The exact returned ID
+/// has passed the physical object's existing winning-original check.
+// dark: #8600
+pub fn persist_carried_cognition_proof_binding_result_v1(
+    request: CognitionProofBindingCarryRequestV1<'_>,
+    limits: &CborDataLimitsV1,
+    common: &mut FormalBoundedContextV1<'_>,
+    objects: &IncrementalObjectStore<'_>,
+    io: &mut ObjectIo<'_>,
+) -> Result<ExecutionFactRefV1, CognitionProofBindingErrorV1<Infallible>> {
+    common.consume_steps(1)?;
+    if io.class != MemoryClass::Ordinary || !objects.uses_budget(common.memory()) {
+        return Err(
+            ValueTreeError::Invalid("Cognition ProofLedger binding store pool/class").into(),
+        );
+    }
+    let original = prepare_cognition_proof_binding_carry_v1(request, limits, common)?;
+    let fact = original.fact();
+    let bytes = original.bytes();
+    common.charge(1, bytes.len() as u64)?;
+    let (_, _, cancelled) = common.parts();
+    objects
+        .write_object_from_stream(bytes.len() as u64, fact.id, io, cancelled, |output| {
+            output.write_all(bytes)
+        })
+        .map_err(|error| match error {
+            ObjectStreamWriteError::Producer(error) => ValueTreeError::Io(error),
+            ObjectStreamWriteError::Store(error) => store_error(error),
+        })?;
+    common.consume_steps(1)?;
+    Ok(fact)
+}
+
 fn publish_manifest_bytes(
     bytes: &[u8],
     objects: &IncrementalObjectStore<'_>,

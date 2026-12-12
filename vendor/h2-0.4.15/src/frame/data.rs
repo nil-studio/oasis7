@@ -118,24 +118,16 @@ impl<T> Data<T> {
 
 impl Data<Bytes> {
     pub(crate) fn load(head: Head, mut payload: Bytes) -> Result<Self, Error> {
-        let flags = DataFlags::load(head.flag());
-
-        // The stream identifier must not be zero
-        if head.stream_id().is_zero() {
-            return Err(Error::InvalidStreamId);
-        }
-
-        let pad_len = if flags.is_padded() {
-            let len = util::strip_padding(&mut payload)?;
-            Some(len)
+        let header = DataHeader::read(head)?;
+        let pad_len = if header.is_padded() {
+            Some(util::strip_padding(&mut payload)?)
         } else {
             None
         };
-
         Ok(Data {
-            stream_id: head.stream_id(),
+            stream_id: header.stream_id,
             data: payload,
-            flags,
+            flags: header.flags,
             pad_len,
         })
     }
@@ -146,6 +138,46 @@ impl Data<Bytes> {
             self.data.len() + usize::from(pad_len) + 1
         } else {
             self.data.len()
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct DataHeader {
+    pub(crate) stream_id: StreamId,
+    flags: DataFlags,
+}
+
+impl DataHeader {
+    pub(crate) fn read(head: Head) -> Result<Self, Error> {
+        let stream_id = head.stream_id();
+        if stream_id.is_zero() {
+            return Err(Error::InvalidStreamId);
+        }
+        Ok(Self {
+            stream_id,
+            flags: DataFlags::load(head.flag()),
+        })
+    }
+
+    pub(crate) fn is_padded(self) -> bool {
+        self.flags.is_padded()
+    }
+
+    pub(crate) fn is_end_stream(self) -> bool {
+        self.flags.is_end_stream()
+    }
+
+    pub(crate) fn body_range(
+        self,
+        length: usize,
+        first: Option<u8>,
+    ) -> Result<std::ops::Range<usize>, Error> {
+        if self.is_padded() {
+            let padding = util::padding_length(length, first)?;
+            Ok(1..length - usize::from(padding))
+        } else {
+            Ok(0..length)
         }
     }
 }

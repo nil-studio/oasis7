@@ -28,9 +28,11 @@ pub struct CognitionJournalAppendParentV2<'a> {
     head: [u8; 32],
     body: [u8; 32],
     sequence: u64,
+    head_digest: Option<[u8; 32]>,
     count: u64,
     last_digest: Option<[u8; 32]>,
     frontier: &'a ReservedValue<CognitionHeadHashStateV1>,
+    lifecycle: &'a ReservedValue<CognitionLifecycleQualificationV2>,
 }
 
 impl<'a> CognitionJournalAppendParentV2<'a> {
@@ -50,6 +52,10 @@ impl<'a> CognitionJournalAppendParentV2<'a> {
         self.sequence
     }
 
+    pub fn head_digest(&self) -> Option<[u8; 32]> {
+        self.head_digest
+    }
+
     pub fn records(&self) -> u64 {
         self.count
     }
@@ -60,6 +66,11 @@ impl<'a> CognitionJournalAppendParentV2<'a> {
 
     pub fn frontier(&self) -> &'a ReservedValue<CognitionHeadHashStateV1> {
         self.frontier
+    }
+
+    /// The exact lifecycle qualification already bound to this accepted parent.
+    pub fn lifecycle(&self) -> &'a ReservedValue<CognitionLifecycleQualificationV2> {
+        self.lifecycle
     }
 }
 
@@ -168,8 +179,10 @@ pub fn bind_cognition_journal_append_parent_v2<'a>(
         head,
         body,
         sequence: declared_head.sequence,
+        head_digest: declared_head.digest,
         count,
         last_digest,
         frontier: cache.state(),
+        lifecycle,
     }))
 }

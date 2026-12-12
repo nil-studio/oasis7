@@ -134,6 +134,86 @@ reducer state/new_state、module instance/registry、scheduler wake、pending ef
 
 LLM observation/decision/provider/context/memory/goal 依赖原 cognition/harness authority，推理失败/accepted acknowledgement 不产生世界效果。消费者受 [pending](../design.md#runtime-pending-design)、[lineage](../design.md#runtime-lineage-design)、[service](../design.md#runtime-recovery-design)、[world scope](../design.md#runtime-world-scope-design) 约束，只以 committed receipt 改结论，本节不新增 DTO/UI。
 
+<a id="rule-plan-run"></a>
+### 普通 Tick 内如何串联多个 WASM 模块（目标）
+
+[调度入口](../design.md#runtime-autonomous-tick-design)固定世界版本和[计划](../wasm/wasm-interface.md#wasm-rule-plan-v1)。执行顺序以组、批次、节点、行的声明顺序为准。串行实现是等价对照，节点 ID、线程完成顺序和哈希表遍历顺序都不能改变执行次序。
+
+1. **取数。** 在当前私有候选上冻结本组视图，保留行号到对象的映射。每组只准备一次索引和顺序，按需读列，不复制整个 World。空行集不调用模块、不产生事件，仍记录计划、组和零调用结果，并检查取消。
+2. **切批。** 取所有节点按各自输入、请求、输出和行数上限都容得下的最长连续行前缀。各节点与其模块限制取严者，组批数不得超过节点批数上限的最小值。单行放不下、超批数或算术溢出即失败。不得按实际中间值、压缩率、冷热缓存或可用内存改批。
+3. **传值。** 每批按计划为每个节点发起一次[受限调用](../../../crates/oasis7_runtime/src/world/capability_authorization_module_target.rs)。调用前核对实际输入和请求，调用后核对原始输出长度。只把已验收的列按原行号交给直接消费者。共享只读列，计入每次实际编码与传输，末次读取后释放。禁止逐行调用、每节点重扫世界、在模块间转发原始 emit 或先用未验证的上游值推进。
+4. **组内归并。** 在途任务只能产生私有结果。跨批保留终端所需的列。终端按声明顺序、再按全局行序校验整组写入。宿主先应用本组全部原始事件，再按原顺序路由精确事件区间，排除之前的前缀与订阅派生事件。全部成功后才进入下一组。终端不得重入本计划。
+5. **并行等价。** 同批无依赖节点可并发，按声明顺序准入、结算和认定首错。较早调用尚未释放的预留造成不足时，先等它结算，不能提前拒绝后项。只调度依赖均已通过的节点。较后节点提前完成先暂存，首错之后的结果丢弃。更早调用仅在本机超时时，终止本次尝试，不能采纳后项错误。并发额外开销只占本机额度，资源不足以并发时按原计划串行。
+
+**字节预算。** 按固定编码版本逐层计算输入和完整请求，含数组头、上下文、行号、摘要与完整工件。原始列按实值，未知上游列按类型允许的最大编码长度。`action` 和 `input` 的 [字节数组](../../../crates/oasis7_wasm_abi/src/lib.rs)经 CBOR 逐元素编码，每层未知字节按最多 2 字节加数组头计算，不能用最大数值的一份样例代替上界。标准 SDK 返回按完整外层、各列最宽编码和 `output_bytes=u64::MAX` 计长。递增计长时修正头宽变化，避免每个前缀重新编码。覆盖 23/24、255/256 边界。额外的本机封装单独限额。
+
+<a id="rule-plan-example"></a>
+#### 四个模块如何共享数据
+
+用一行模拟供电数据验证调度，不新增玩法。输入 `[供给, 保留, 需求, 线路上限]=[10,3,6,5]`。表中每个字母对应独立模块。测试终端声明读取 A、C、D，保留 A 至核对 `C + D = A` 后，仅输出 `[C,D]`。
+
+| 节点 | 读取与计算 | 结果 | 调度条件 |
+| --- | --- | --- | --- |
+| A | `max(供给 − 保留, 0)` | 7 | 只读源列，可与 B 并行 |
+| B | `min(需求, 线路上限)` | 5 | 只读源列 |
+| C | `min(A, B)` | 5 | 两个结果都验过才调用 |
+| D | `A − C` | 2 | 复用 A，等 C 返回 |
+
+验收时让 B 先完成，结果仍为 `[5,2]`。预算为 10、A 预留 8 实耗 2、B 需 6 时，B 可等 A 释放后执行。若 B 和 A 均在获准调用后失败，首错固定为 A。若 C 少一行，D 不调用，任何行均不发布。再用第二组读取第一组已应用的候选，注入末组失败，验证第一组的状态、订阅派生、计数器和队首均未提交。环、无权传列、冒用同一实例的另一节点回包和终端重复写入分别做拒绝用例。
+
+<a id="rule-plan-performance"></a>
+#### 性能预算与激活条件
+
+**先算上界。** 设每组批数为 `Bᵢ`、节点数为 `Kᵢ`，成功路径求值调用数严格为 `Σ(Bᵢ × Kᵢ)`。发布时用最大行数及最宽合法行推得批数上界，计入深度、扇出和每条边传输成本。在同一 Tick 跨组汇总同一实例的 `max_call_rate` 用量。对 E 条原始事件、每条事件最多遍历 M 个活跃实例，[原路由](../../../crates/oasis7_runtime/src/world/module_routing_runtime.rs)另有最多 `E × M` 次候选匹配，未命中的订阅准备与过滤、实际匹配调用及派生工作单独计入整轮。若无法界定输入规模或保证所有可达状态有足够预算，先限制上游规模或优化方案，不能靠跳过尾批维持运行。
+
+**执行时硬限制。** 在 Tick 预算中先为后续 FIFO、到期处理与提交保留额度。按计划、组、实例和单次调用各自的上限同时验收，预付扫描、排序、哈希、编解码、调用、事件和订阅的工作量。每次调用按[计量表](../wasm/wasm-interface.md#sr2-metering-contract)独立向上取整后累计，显式设置正的 fuel 限额。逻辑预算按固定串行顺序和引用释放点计入同时存活的源索引、中间列、终端暂存、输入输出、在途 Worker 与事务，禁止按单批额度重复支用。沿用[资源预算](../design.md#des-runtime-resource-budget-v2)的单模块线性内存 16 MiB 和实例池预分配 64 MiB 上限，另验并行和进程树实际峰值。
+
+**区分逻辑调用和进程开销。** 当前[受限 Worker](../../../crates/oasis7_wasm_executor/src/bounded_worker.rs)逐次启动进程，[子进程](../../../crates/oasis7_wasm_executor/src/bounded_worker_child.rs)新建执行器，[该模式](../../../crates/oasis7_wasm_executor/src/lib.rs)关闭磁盘编译缓存。在各项额度允许且字节上限不先触发时，4,096 行、每批 256 行，四节点计划需 64 次调用，逐行需 16,384 次，同义单模块只需 16 次。即使四节点并行度提高，调用数仍是 64。优先合并总是一起演进的小算式，仅为需要独立治理、替换或复用的步骤拆模块。
+
+若启动、编译或工件传输占主导，另行验证有界 Worker 池及不可变编译产物复用。按工件、引擎兼容键、配置与隔离要求区分缓存。每次新建 Store、实例、内存与燃料预算，验证取消、回收和调用间隔离。现有一次一进程的成本是基线，不能预支池化收益。
+
+| 验收维度 | 方法与放行条件 |
+| --- | --- |
+| 负载与对照 | 固定 Linux Release 构建、机器、世界、工件及相同输入。比较同义原生、单模块、串行多模块和并行多模块。覆盖空、1 行、批界前后、4,096 行与目标峰值，覆盖长链、分支汇合、队首后续工作、订阅开关及大量未命中的订阅。单行、混排行和不同合法批界按原行映射比较计算结果，检查算法不依赖邻行。跨计划逐项比较业务结果，同计划还须字节级核对用量、首错、事件、回执与根。 |
+| 成本与吞吐 | 冷启动单列，不把连续启动新进程记作编译缓存命中，稳态至少 10,000 个连续普通 Tick，记录取数、编码、工件字节、进程启动、编译、实例化、IPC、计算、验收、订阅和完整 Tick 的原始耗时，以及调用、峰值存活字节、进程树 RSS 和积压。分位数用整段原始样本计算，增量取同档候选 p95 减原生 p95。对照[现有观测](../wasm/wasm-observability-timing-metrics.design.md#sr2-metrics-contract)，单次模块平均耗时不能替代整轮分位数。 |
+| 发布判据 | 试验前固定目标负载、最低吞吐、冷启动上限、整 Tick 的 p95/p99、相对同义原生的 p95 增量上限和内存上限。每档独立达标，稳态无持续积压。生产指标未给定、超限或样本缺失时不激活。 |
+
+采用[本地模拟器](../../../crates/oasis7_simulator/src/runtime_perf.rs)的默认配置时，建议以整 Tick p95 ≤ 33 ms、超 33 ms 占比 < 5% 作为[初始对照](../../testing/performance/performance-coverage-gap-matrix-2026-06-09.md)。该诊断预算不代替 Stage S1 的生产指标。Stage S1 还须保留 10,000 Tick 长稳检查（每 1,000 Tick 设一个检查点，第 3 至 10 个检查点 GC 后 RSS 均不超过第 3 个检查点加 16 MiB）、220,672 Tick 峰值 RSS ≤ 512 MiB、快照视图 < 1 ms、崩溃恢复 < 200 ms。
+
+上述时间条件用于发布评估。墙钟、轮询次数、缓存命中、机器封装与进程 RSS 不进入执行承诺。本机资源耗尽只能停止本地尝试。激活后不得动态改批、跳过模块或回退算法。
+
+<a id="rule-plan-recovery"></a>
+#### 计量、失败与恢复
+
+系统计划显式采用经济扣款系数为零的计量表，保留实际用量。[普通调用计费](../../../crates/oasis7_runtime/src/world/module_runtime_metering.rs)保持原义。新执行版本在同一执行承诺内按逻辑顺序记录计划绑定、组与批次、节点、行范围、调用及结果摘要、实际长度、fuel 和计量表引用，不占业务事件 ID。旧版本保持原编码。当前 Worker 结果不能证明实际 fuel，须由可信执行器提供与调用绑定的用量证据，不能用限额或来宾自报值代替。缺少可重放的记录格式或可信证据时不得激活。
+
+任何一组求值、验收、事件准入、订阅或取消检查失败均丢弃整个私有候选，保留原错误分类及适用失败审计，不继续 FIFO。业务动作自身的正常拒绝仍按原规则处理。提交状态未知先查原决定。产品验证中断时，[执行桥](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/driver_hook.rs)先校验世界、原记录与输入。只有[恢复判定](../../../crates/oasis7_chain_runtime/src/host/execution_bridge/product_validation_intent.rs)确认同高度的当前或前次暂存版本，才跳过推进时钟、前序及 FIFO，续接到期处理。仅有标记和匹配前一高度原状态时按原决定完整重建。权威记录已存在则核对并恢复该记录，证据矛盾则停止。
+
+<a id="factory-wear-integration"></a>
+#### 应用示例 · 厂房折旧
+
+[折旧](../prd.md#factory-wear-example)仅使用一组、一个[计算节点](../wasm/wasm-interface.md#wasm-factory-wear-v1)和一个耐久度终端。实施在 `oasis7_wasm_abi` 与 SDK 固定接口向量，在 `oasis7_builtin_wasm_modules` 放置模型。普通入口和[分页入口](../../../crates/oasis7_runtime/src/world/paged_tick_factory_depreciation.rs)共享同一适配器。
+
+沿用[原生批量准备](../../../crates/oasis7_runtime/src/world/economy.rs)的同一读点。普通入口按原逻辑将世界时间饱和加一，提交上下文与恢复入口沿用[各自时钟校验](../../../crates/oasis7_runtime/src/world/step_staged_driver.rs)。Stage S1 的 WAL 序号不代表模拟时间。到达时间上限时仍按原执行位置区别不同批次。
+
+1. 冻结前序入口的最新厂房与任务视图，不复制整个 World。按内嵌 `factory_id`、外层 map 键依次升序，等价于对有序 map 的值按内嵌 ID 稳定排序。以全局行号关联输出，同名行不能合并。分批期间不重读上一批的应用结果。
+2. 按内嵌 ID 汇总待处理配方任务条数（含本轮稍后到期项）与符合[制造订单资格](../../../crates/oasis7_runtime/src/world_rules/industrial.rs)的 `Producing` 订单条数，按 i64 饱和相加。V1 只将两类计数的合计传给模型。若需分别定价，须升级输入版本。按原规则无效、被阻塞或已达生产截止时间的订单不计入。宿主读取、计量失败则停止求值，不能视作空闲。
+3. 宿主将当前耐久度限制在 0 到 1,000,000 ppm，维护量最低为 0，槽位至少为 1。按[原生短路顺序](../../../crates/oasis7_runtime/src/world/factory_depreciation.rs)，建成时间不早于当前时刻、耐久度为零或维护量为零的行无需查询负载，将 `jobs` 置零，宿主只接受零损耗。其余行使用实际合并负载。
+4. 模块先检查 `built_at >= ctx.time`、`current_ppm == 0` 和 `maintenance == 0`。任一成立便返回零。其余行使用整数计算，乘除中间值用 i128。令 `base = min(1_000_000, maintenance × 1_000)`，`util = min(10_000, floor(jobs × 10_000 / slots))`，返回 `min(current_ppm, floor(base × (10_000 + util) / 10_000))`。两次向下取整分别执行。工业适配只接受允许区间内的结果，不截断非法返回。
+
+宿主按行序仅为非零损耗生成 `FactoryDurabilityChanged`，保留原 ID 映射、归一化的 `previous_durability_ppm`、扣减后的 `durability_ppm`、`reason=depreciation_tick` 和 `caused_by=None`。零损耗行不占事件号。整组原始事件先交给 [WorldState](../../../crates/oasis7_world_state/src/state/industry_transition/factory_lifecycle.rs) 并写入私有日志，再路由订阅。无厂房时零调用，有厂房且全零仍须逐行核对。两者均无折旧事件或折旧引起的物料归一化。
+
+应用时按事件中的厂房 ID 查外层键，缺失时不补建，也不恢复已退役的厂房。即使查不到厂房，原事件仍按[物料规则](../../../crates/oasis7_world_state/src/state/industry_transition/mod.rs)将非空 World 账本（否则取兼容物料表）同步到两处，不相加。首个 `MaintainFactory` 必须读取此最新视图。
+
+| 用例 | 构造与独立预期 |
+| --- | --- |
+| 损耗与维护 | 按[经济审计 §5.5](mature-world-economic-audit.design.md#55-独立可算的四-tick-正常例)逐轮核对 1000、1500、1000、1000 ppm，合计 4500。维护量 1、两槽时，仅一个合格制造任务损耗 1500，再加一个待处理配方为 2000。拒绝折旧漏配、双配及前组先修改厂房或负载的计划。另测新建、零耐久、零维护、超载、取整与低耐久截断。 |
+| 队首与顺序 | 三行损耗依次为非零、零、非零，下一个可用 ID 为 41，原始事件必须为 41、42，首个订阅产物必须在 42 之后。首厂 800000 先减 1500 再维修加 25000，结果 823500。仅兼容表有 3 个零件时用 1 余 2。增加重名跨批、缺失外层键、没有动作、有动作无折旧和其他 Gameplay 模块启停组合。 |
+| 接口与压力 | 在 Linux 用真实受限 Worker 覆盖一批、跨批、单行过长、后批少一字节、重复或漏行、错误摘要、缺工件、执行失败和末次取消。更换本机封装后核对批界与承诺一致。记录批次数与实际求值调用次数、总字节、工作量、fuel、峰值内存和耗时。对照相同规模原生执行，报告预算临界值及低一单位的结果。 |
+| 切换与恢复 | 在激活前、边界、之后及回滚位置注入中断，分别覆盖前身、暂存、已提交和冲突。归档前后用相同版本重执行，逐字节对照原始事件、ID、因果、费用、回执、状态根与回执根。跨版本逐项比较业务投影及后续动作，只放行事先列明的版本、工件、审计和派生哈希差异，逐项解释差异来源。 |
+
+以上为测试设计。组合、性能与生产恢复均待真实执行证明。
+
 <a id="module-tick-journal-replay"></a>
 ### 成功 module tick 的 journal 结果与恢复
 
@@ -214,6 +294,7 @@ replay 路径设置 sandbox 调用为零的断言。mock 的局部 route 测试�
 
 | 上游 requirement / acceptance | 具体 obligation 与条件 | 本设计条款 | 外部 owner / dependency | 排除或未覆盖 |
 | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](../prd.md#runtime-autonomous-tick-rule) | 独立步骤可并行，按计划验收，预算覆盖整轮，失败不交付队首。 | [计划执行](#rule-plan-run) | Runtime 调度，WASM 受限执行，领域终端与执行桥校验。 | 无跨阶段临时依赖、递归调用或生产启用。 |
 | [条款](../prd.md#runtime-deterministic-acceptance) | hash load/CBOR/limits/pure-state/output/cap/policy/instance排序，missing/mismatch零业务效果 | [设计](#integration-module-boundary) | WASM ABI/executor；runtime Kernel | cache/ModuleCallFailed不等于durable receipt |
 | [条款](../prd.md#runtime-version-acceptance) | 历史governing version/artifact输入不可由cache/client选择 | [设计](#integration-module-boundary) | WASM compatibility与P2P proof | activation历史未proved |
 | [条款](../prd.md#runtime-pending-acceptance) | LLM/effect候选不等于world effect，no recall replay及pending真实处置 | [设计](#integration-state-persistence) | Agent cognition/harness；P2P/consumer | 通用pending DTO未落地 |
@@ -227,6 +308,7 @@ replay 路径设置 sandbox 调用为零的断言。mock 的局部 route 测试�
 
 | 上游 requirement / acceptance | 本设计条款 | 独立 obligation / 条件 | 验证 source / ID、层级及候选环境 | 证据目标 | 未证明范围 |
 | --- | --- | --- | --- | --- | --- |
+| Trace refs: O7-REQ-8531ca96-5e0c-4893-b8ec-5c6ce8cd8a96 [普通 Tick 自治规则](../prd.md#runtime-autonomous-tick-rule) | [计划执行](#rule-plan-run) | [组合对照](#rule-plan-example)、[整轮容量](#rule-plan-performance)及[折旧恢复](#factory-wear-integration)同时成立。 | Linux Release 扩展[执行事务回归](../../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs)及[折旧测试](../../../crates/oasis7_runtime/src/world/paged_tick_factory_depreciation_tests.rs)，同输入用真实 Worker 做串并行、预算临界值及故障注入对照。 | 顺序、逐批用量、结果与根、整轮时延和内存峰值。 | 待实现并实测。 |
 | [条款](../prd.md#runtime-deterministic-acceptance) | [设计](#integration-module-boundary) | hash load/CBOR/limits/pure-state/output/cap/policy/instance排序，missing/mismatch零业务效果 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/modules_permissions_policy_hooks.rs)；required 局部 permit/deny/context hash；target同manifest/parent输出越限/pure-state拒绝和全部stage/default/subscription invalid，记录root/fee/event | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | cache/ModuleCallFailed不等于durable receipt |
 | [条款](../prd.md#runtime-version-acceptance) | [设计](#integration-module-boundary) | 历史governing version/artifact输入不可由cache/client选择 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/module_action_loop_release_controls.rs)；full target activation窗口+missing历史工件，局部release control定义，不执行 | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | activation历史未proved |
 | [条款](../prd.md#runtime-pending-acceptance) | [设计](#integration-state-persistence) | LLM/effect候选不等于world effect，no recall replay及pending真实处置 | [现有 test/manual](../../../crates/oasis7_runtime/src/tests/execution_transaction_regressions.rs)；required局部queue/ingest rollback；target provider outage/restart/replay无调用/费用/效果及committed-only consumer | 未运行；未来同候选 log/root/receipt/metrics或consumer artifact入task evidence，QA判定 | 通用pending DTO未落地 |

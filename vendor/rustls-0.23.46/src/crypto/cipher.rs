@@ -175,6 +175,20 @@ pub trait MessageEncrypter: Send + Sync {
         Ok(record.len())
     }
 
+    /// Seal one record with its plaintext already staged immediately after the
+    /// five-byte header. The caller supplies space for the header and all
+    /// authentication overhead. Providers without in-place sealing return an error.
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn encrypt_in_place(
+        &mut self,
+        _typ: ContentType,
+        _plain_len: usize,
+        _seq: u64,
+        _record: &mut [u8],
+    ) -> Result<usize, Error> {
+        Err(Error::EncryptError)
+    }
+
     /// Return the length of the ciphertext that results from encrypting plaintext of
     /// length `payload_len`
     fn encrypted_payload_len(&self, payload_len: usize) -> usize;

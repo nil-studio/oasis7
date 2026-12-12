@@ -1,14 +1,15 @@
 //! Native product validation preparation and its latest singleton summary.
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{PreparedAgentMailbox, PreparedBuildActor},
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     event_processing::{ProductReject, ProductResult},
     paged_actions::PagedActionError,
     paid_diagnostic,
 };
-use crate::{Action, DomainEvent, WorldState};
+use crate::{Action, ActionEnvelope, CausedBy, DomainEvent, RejectReason, WorldState};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -16,7 +17,8 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryBudget, ReservedValue};
 use oasis7_world_state::{
     control_page_cbor::{
-        ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
+        ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts,
+        TickEventMeta, TickTextList,
     },
     state::LastProductValidationState,
     world::governance_meta_publication::ProductValidationFacts,
@@ -160,10 +162,20 @@ fn reject_event<C: FnMut() -> bool>(
     )?)
 }
 
+pub(super) struct ProductValidationRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl ProductValidationRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
+
 struct PreparedProductWrites {
     summary: ReservedValue<LastProductValidationState>,
     activity: PreparedBuildActor,
-    mailbox: PreparedAgentMailbox,
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -172,33 +184,59 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    /// Prepare the actual direct result and its singleton requester delivery.
-    /// The accepting publisher receives this event, including its original
-    /// action receipt metadata through the FIFO, and does not route it twice.
+    #[cfg(test)]
     pub(super) fn contribute_product_validation(
         &mut self,
         front: &FrontData,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
-            self.products.qualify(ctx)?;
-            ctx.charge_work(1, std::mem::size_of::<crate::ActionEnvelope>() as u64)?;
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid("tick product original pool"));
             }
+            Ok(())
+        })?;
+        let Some((event, writes)) = self.prepare_product_result(&front.original, maximum)? else {
+            return Ok(None);
+        };
+        let accepted = self.contribute(|ctx| {
+            let mailbox = writes
+                .as_ref()
+                .map(|_| self.prepare_product_mailbox(event.value(), maximum, ctx))
+                .transpose()?;
+            Ok(admit(&event, ctx)?.then_some(mailbox))
+        })?;
+        let Some(mailbox) = accepted else {
+            return Ok(None);
+        };
+        if let Some((writes, mailbox)) = writes.zip(mailbox) {
+            self.install_product_result(writes, mailbox);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_product_result(
+        &self,
+        envelope: &ActionEnvelope,
+        maximum: usize,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedProductWrites>)>> {
+        let now = self.clock.time();
+        self.contribute(|ctx| {
+            self.products.qualify(ctx)?;
+            ctx.charge_work(1, std::mem::size_of::<crate::ActionEnvelope>() as u64)?;
             let Action::ValidateProduct {
                 requester_agent_id,
                 module_id,
                 stack,
                 decision,
-            } = &front.original.action
+            } = &envelope.action
             else {
                 return Ok(None);
             };
             let request = ProductResult {
-                action_id: front.original.id,
+                action_id: envelope.id,
                 requester: requester_agent_id,
                 module_id,
                 stack,
@@ -211,35 +249,112 @@ where
                 let activity = self
                     .agents
                     .prepare_build_actor(facts.requester, None, now, ctx)?;
-                let event_body = event.value();
-                // ProductValidated is a singleton in the native default route.
-                let Some(recipient) = event_body.agent_id() else {
-                    return Err(PagedActionError::Invalid("tick product recipient"));
-                };
-                let mailbox = self
-                    .agents
-                    .prepare_mailbox_data(recipient, event_body, maximum, ctx)?
-                    .ok_or(PagedActionError::Invalid("tick product recipient missing"))?;
-                Some(PreparedProductWrites {
-                    summary,
-                    activity,
-                    mailbox,
-                })
+                Some(PreparedProductWrites { summary, activity })
             } else {
                 debug_assert!(matches!(event.value(), DomainEvent::ActionRejected { .. }));
                 None
             };
-            Ok(admit(&event, ctx)?.then_some((event, writes)))
-        })?;
-        let Some((event, writes)) = prepared else {
+            Ok(Some((event, writes)))
+        })
+    }
+
+    fn prepare_product_mailbox(
+        &self,
+        body: &DomainEvent,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedAgentMailbox> {
+        let recipient = body
+            .agent_id()
+            .ok_or(PagedActionError::Invalid("tick product recipient"))?;
+        self.agents
+            .prepare_mailbox_data(recipient, body, maximum, ctx)?
+            .ok_or(PagedActionError::Invalid("tick product recipient missing"))
+    }
+
+    fn install_product_result(
+        &mut self,
+        writes: PreparedProductWrites,
+        mailbox: PreparedAgentMailbox,
+    ) {
+        writes.activity.apply(&mut self.agents);
+        self.products.latest = Some(writes.summary);
+        mailbox.apply(&mut self.agents);
+    }
+
+    // dark: #8600
+    pub(super) fn publish_product_validation<'front>(
+        &mut self,
+        front: &'front FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((body, writes)) = self.prepare_product_result(selected, maximum)? else {
             return Ok(None);
         };
-        if let Some(writes) = writes {
-            writes.activity.apply(&mut self.agents);
-            self.products.latest = Some(writes.summary);
-            writes.mailbox.apply(&mut self.agents);
+        let origin = settled.into_origin();
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
         }
-        Ok(Some(event))
+        self.ensure_tick_journal_stage()?;
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted ProductValidated Stage")
+            .private_event_count();
+        let Some(writes) = writes else {
+            let DomainEvent::ActionRejected { action_id, reason } = body.value() else {
+                return self
+                    .contribute(|_| Err(PagedActionError::Invalid("native product refusal")));
+            };
+            if *action_id != front.original.id {
+                return self.contribute(|_| {
+                    Err(PagedActionError::Invalid("native product refusal action"))
+                });
+            }
+            let refusal = ProductValidationRejection { front, reason };
+            let outcome = self.prepare_product_rejected(front, &refusal, maximum)?;
+            drop(body);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some((PublishedActionResult { id, index }, origin)));
+        };
+        // The original Accepted may already have delivered to this requester.
+        let mailbox =
+            self.contribute(|ctx| self.prepare_product_mailbox(body.value(), maximum, ctx))?;
+        let control = self.control;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted ProductValidated Stage");
+        let cause = CausedBy::Action(front.original.id);
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.wrap_tick_domain_event(
+                    TickEventMeta {
+                        caused_by: Some(&cause),
+                        ..stage.module_event_metadata()
+                    },
+                    body,
+                    maximum,
+                )
+                .map_err(PagedActionError::from)
+            })
+        })?;
+        let id = stage.append_indexed_product_validation(control, front.original.id, event)?;
+        self.contribute(|ctx| {
+            ctx.charge_work(2, (3 * std::mem::size_of::<u64>()) as u64)?;
+            self.commands
+                .stage
+                .as_ref()
+                .and_then(|stage| stage.indexed_product_event_era(id))
+                .map(|_| ())
+                .ok_or(PagedActionError::Invalid("tick ProductValidated event era"))
+        })?;
+        self.install_product_result(writes, mailbox);
+        Ok(Some((PublishedActionResult { id, index }, origin)))
     }
 }
 
