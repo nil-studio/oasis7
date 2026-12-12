@@ -10,6 +10,10 @@ pub struct WalScope {
     pub(super) wire: [u8; 16],
 }
 impl WalScope {
+    pub fn scope_digest(self) -> [u8; 32] {
+        self.digest
+    }
+
     pub fn new(world: &str, genesis: &str) -> io::Result<Self> {
         if world.is_empty() || genesis.is_empty() {
             return Err(invalid());
@@ -34,7 +38,7 @@ pub(super) fn hash(context: &[u8], bytes: &[u8]) -> [u8; 32] {
     hash.update(bytes);
     *hash.finalize().as_bytes()
 }
-fn packet<const N: usize>(magic: &[u8; 4], parts: &[&[u8]], context: &[u8]) -> [u8; N] {
+pub(super) fn packet<const N: usize>(magic: &[u8; 4], parts: &[&[u8]], context: &[u8]) -> [u8; N] {
     let mut bytes = [0; N];
     bytes[..4].copy_from_slice(magic);
     let mut at = 4;
@@ -46,7 +50,7 @@ fn packet<const N: usize>(magic: &[u8; 4], parts: &[&[u8]], context: &[u8]) -> [
     bytes[N - 32..].copy_from_slice(&digest);
     bytes
 }
-fn verify<const N: usize>(
+pub(super) fn verify<const N: usize>(
     bytes: &[u8; N],
     magic: &[u8; 4],
     used: usize,
@@ -60,7 +64,7 @@ fn verify<const N: usize>(
     }
     Ok(())
 }
-fn number(bytes: &[u8], at: usize) -> u64 {
+pub(super) fn number(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

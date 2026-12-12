@@ -204,7 +204,7 @@ case "$PLATFORM" in
 
       if [[ "$DRY_RUN" == "1" ]]; then
         echo "+ write $DEBIAN_DIR/control"
-        echo "+ write launcher symlinks under $BIN_DIR"
+        echo "+ write launcher commands under $BIN_DIR"
         echo "+ dpkg-deb --build --root-owner-group '$PACKAGE_ROOT' '$OUT_FILE'"
         exit 0
       fi
@@ -221,10 +221,20 @@ Description: oasis7 technical preview bundle
  verification.
 EOF
 
-      ln -s /opt/oasis7/run-client.sh "$BIN_DIR/oasis7-client"
-      ln -s /opt/oasis7/run-game.sh "$BIN_DIR/oasis7-game"
-      ln -s /opt/oasis7/run-web-launcher.sh "$BIN_DIR/oasis7-web-launcher"
-      ln -s /opt/oasis7/run-chain-runtime.sh "$BIN_DIR/oasis7-chain-runtime"
+      # Execute the bundle wrapper at its own path: Bash otherwise uses the
+      # usr/bin symlink as BASH_SOURCE and the wrapper cannot find its siblings.
+      # Keep the fixed usr/bin -> opt layout usable from a staged package too.
+      for entrypoint in client game web-launcher chain-runtime; do
+        command_path="$BIN_DIR/oasis7-$entrypoint"
+        {
+          cat <<'DEB_COMMAND'
+#!/bin/sh
+install_root=$(CDPATH= cd -P -- "$(dirname -- "$0")/../.." && pwd -P) || exit
+DEB_COMMAND
+          printf 'exec "$install_root/opt/oasis7/run-%s.sh" "$@"\n' "$entrypoint"
+        } > "$command_path"
+        chmod 0755 "$command_path"
+      done
 
       dpkg-deb --build --root-owner-group "$PACKAGE_ROOT" "$OUT_FILE"
     elif [[ "$ASSET_NAME" == *.AppImage ]]; then

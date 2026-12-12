@@ -15,3 +15,10 @@ oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_game_client = { path = "../oasis7_game_client", default-features = false }
 
 [features]
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["viewer-client"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

@@ -211,6 +211,7 @@ pub(super) fn start(runtime: &mut NodeRuntime) -> Result<(), NodeError> {
 
     let prepared = worker::Worker::restore(worker::WorkerSetup {
         config: runtime.config.clone(),
+        memory_budget: runtime.memory_budget.clone(),
         selected,
         set: schedule.active_set().clone(),
         schedule,

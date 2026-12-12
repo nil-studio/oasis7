@@ -419,7 +419,10 @@ class LocalCheckDriverContract(unittest.TestCase):
     def test_local_baseline_checks_each_whitespace_origin_without_mutation(self):
         # Isolate unrelated baseline checks; execute the actual Git/Python checks.
         script = '''run() {
-  if [[ "$1" == git || ( "$1" == "$ci_python" && "${2:-}" == - ) ]]; then "$@"; fi
+  if [[ "$1" == git || ( "$1" == "$ci_python" &&
+        ( "${2:-}" == - || "${3:-}" == "$driver_dir/check-governance-hygiene-whitespace.py" ) ) ]]; then
+    "$@"
+  fi
 }
 run_product_doc_governance_check() { :; }
 run_required_gate_checks
@@ -444,6 +447,7 @@ run_required_gate_checks
                                      b'\0binary  \n' if case == 'untracked-binary' else b'bad  \n')
                 before = self.identity(repo)
                 result = self.shell(script, cwd=repo, OASIS7_LOCAL_CHECK='1',
+                                    driver_dir=str(ROOT / 'scripts'),
                                     OASIS7_PRODUCT_DOC_BASE=base,
                                     OASIS7_PRODUCT_DOC_HEAD=self.git(repo, 'rev-parse', 'HEAD'))
                 passed = case in ('untracked-clean', 'untracked-binary', 'ignored')

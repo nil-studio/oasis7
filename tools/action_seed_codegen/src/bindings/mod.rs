@@ -16,6 +16,12 @@ mod locked;
 mod lookup;
 use lookup::{LookupHitCache, LookupMissDepsCache};
 mod bounded_debug;
+// dark: #8337 — concrete identity is not yet used by emitters.
+#[allow(dead_code)]
+mod concrete_arguments;
+// dark: #8337 — concrete identity is not yet used by emitters.
+#[allow(dead_code)]
+mod concrete_identity;
 mod key_sources;
 mod macro_imports;
 mod method_scope;
@@ -121,6 +127,7 @@ pub(super) struct Graph {
     verified_derives: RefCell<VerifiedDerivesCache>,
     static_attributes_audited: Cell<bool>,
     recording: Cell<bool>,
+    preserve_aliases: bool,
     loading: BTreeSet<PathBuf>,
 }
 
@@ -318,6 +325,7 @@ impl Graph {
             verified_derives: RefCell::new(BTreeMap::new()),
             static_attributes_audited: Cell::new(false),
             recording: Cell::new(true),
+            preserve_aliases: false,
             loading: BTreeSet::new(),
         };
         graph.load_dependencies()?;
@@ -867,41 +875,6 @@ impl Graph {
             format!("{} {}", module.file.display(), module.boundary),
         );
         Ok(())
-    }
-
-    fn definition_target(
-        &self,
-        key: &str,
-        definition: &Definition,
-        seen: &mut BTreeSet<String>,
-    ) -> Result<Target, String> {
-        match definition {
-            Definition::Alias(id, alias) => {
-                let visit = format!("alias:{}::{}", key, id.name);
-                self.note_lookup_visit(&visit);
-                if !seen.insert(visit.clone()) {
-                    return Err(format!("cyclic alias {visit}"));
-                }
-                self.record(
-                    format!("binding.{visit}"),
-                    alias.to_token_stream().to_string(),
-                );
-                let result = self.type_head(key, &alias.ty, seen);
-                seen.remove(&visit);
-                result
-            }
-            Definition::Const(id, value) => {
-                self.record(
-                    format!("binding.const.{key}.{}", id.name),
-                    value.to_token_stream().to_string(),
-                );
-                Ok(Target::Definition(id.clone()))
-            }
-            Definition::Type(id)
-            | Definition::Trait(id)
-            | Definition::Function(id)
-            | Definition::Macro(id, _) => Ok(Target::Definition(id.clone())),
-        }
     }
 
     fn lookup_inner(

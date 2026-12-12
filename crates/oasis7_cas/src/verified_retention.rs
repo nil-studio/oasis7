@@ -5,7 +5,7 @@ use oasis7_proto::{
     orthogonal_intent::BlobRefList,
 };
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fs::{File, OpenOptions},
     sync::{
         Arc, Mutex, MutexGuard, Weak,
@@ -44,6 +44,19 @@ pub enum RetentionError {
     RecoveryRequired,
     Storage(String),
 }
+/// Keep the caller's cancelled or exhausted Work distinct from CAS failures.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MeteredAssetLeaseError<E> {
+    Work(E),
+    Retention(RetentionError),
+}
+
+impl<E> From<RetentionError> for MeteredAssetLeaseError<E> {
+    fn from(error: RetentionError) -> Self {
+        Self::Retention(error)
+    }
+}
+
 use RetentionError as Error;
 type Result<T> = std::result::Result<T, RetentionError>;
 #[derive(Clone, Copy, Debug)]
@@ -52,7 +65,38 @@ pub struct BlobDescriptor {
     pub byte_len: u32,
     pub expiry: Option<u64>,
 }
-type Entries = HashMap<[u8; 32], BlobDescriptor>;
+type Entries = BTreeMap<[u8; 32], BlobDescriptor>;
+
+// Rust 1.96 alloc: B=6, eleven entries per node, at least five keys
+// per non-root node, and at least two children at an internal root.
+const MAX_INDEX_LOOKUP_NODES: usize = 5;
+const _: () = {
+    use std::{mem::align_of, ptr::NonNull};
+
+    assert!(MAX_VERIFIED_BLOBS < 2 * 6_usize.pow(MAX_INDEX_LOOKUP_NODES as u32) - 1);
+    let occupied_nodes = 1 + MAX_VERIFIED_BLOBS / 5;
+    let internal_nodes = (occupied_nodes + 3) / 6;
+    let ptr = size_of::<Option<NonNull<()>>>();
+    let alignment = if align_of::<BlobDescriptor>() > align_of::<usize>() {
+        align_of::<BlobDescriptor>()
+    } else {
+        align_of::<usize>()
+    };
+    // LeafNode uses Rust field layout. Allow every field and the tail
+    // its own maximum padding regardless of compiler field order.
+    let leaf = ptr
+        + 2 * size_of::<u16>()
+        + 11 * (size_of::<[u8; 32]>() + size_of::<BlobDescriptor>())
+        + 5 * (alignment - 1);
+    let leaf = leaf.div_ceil(alignment) * alignment;
+    let edges = 12 * ptr;
+    let steady = occupied_nodes * leaf + internal_nodes * edges;
+    let retirement = MAX_VERIFIED_BLOBS * size_of::<[u8; 32]>();
+    let splits = (MAX_INDEX_LOOKUP_NODES + 1) * (leaf + edges);
+    // Both operations hold the same mutex. The expiry vector and insertion
+    // split scratch cannot be outstanding together.
+    assert!(steady + retirement <= INDEX_BYTES && steady + splits <= INDEX_BYTES);
+};
 struct State {
     checkpoint: Option<RetentionCheckpoint>,
     entries: Entries,
@@ -127,7 +171,7 @@ impl VerifiedAssetScope {
                 Err(error) => return Err(storage(error)),
             }
         }
-        let entries = HashMap::with_capacity(MAX_VERIFIED_BLOBS);
+        let entries = Entries::new();
         initialize(&lease_path, &entries)?;
         owner.check()?;
         Ok(Self {
@@ -248,6 +292,94 @@ impl VerifiedAssetScope {
     }
     /// Hold verified assets across data IO; maintenance waits for every lease.
     pub fn lease_assets(&self, refs: &BlobRefList, tick: u64) -> Result<AssetLease<'_>> {
+        self.lease_assets_with(refs, tick, |bytes| {
+            reserve(&self.core.budget, bytes, MemoryClass::Ordinary)
+        })
+    }
+
+    /// Lease the signed references from an authority sharing this exact World
+    /// and Ordinary budget. The underlying lease rechecks the physical owner.
+    // dark: #8601
+    pub fn lease_assets_for_world(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        world: [u8; 16],
+        budget: &MemoryBudget,
+    ) -> Result<AssetLease<'_>> {
+        if self.core._owner.world() != world || !self.core.budget.same_pool(budget) {
+            return Err(Error::Invalid);
+        }
+        self.lease_assets(refs, tick)
+    }
+
+    /// Pay for the physical owner check and every native lookup before opening
+    /// the retained lease. An ordinary budget also backs owner-check scratch.
+    // dark: #8601
+    pub fn lease_assets_for_world_metered<E>(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        world: [u8; 16],
+        budget: &MemoryBudget,
+        mut work: impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<AssetLease<'_>, MeteredAssetLeaseError<E>> {
+        work(3, 16).map_err(MeteredAssetLeaseError::Work)?;
+        if self.core._owner.world() != world || !self.core.budget.same_pool(budget) {
+            return Err(Error::Invalid.into());
+        }
+        let owner = &self.core._owner;
+        let path_bytes = owner.lease_path_bytes()?;
+        work(2, path_bytes as u64).map_err(MeteredAssetLeaseError::Work)?;
+        let check = owner.lease_check_work(path_bytes)?;
+        work(check.visits, check.bytes).map_err(MeteredAssetLeaseError::Work)?;
+        for _ in refs.iter() {
+            // Bound the full native table search independently of mutations
+            // between Work admission and acquiring the physical owner lock.
+            let comparisons = MAX_INDEX_LOOKUP_NODES * 11;
+            let visits = comparisons + MAX_INDEX_LOOKUP_NODES + 2;
+            let bytes = 2 * comparisons * size_of::<[u8; 32]>()
+                + size_of::<oasis7_proto::orthogonal_intent::BlobRef>()
+                + size_of::<BlobDescriptor>();
+            work(visits as u64, bytes as u64).map_err(MeteredAssetLeaseError::Work)?;
+        }
+        work(2, size_of::<BlobRefList>() as u64).map_err(MeteredAssetLeaseError::Work)?;
+        let _scratch = reserve(budget, check.temporary, MemoryClass::Ordinary)?;
+        Ok(self.lease_assets_with(refs, tick, |bytes| {
+            reserve(budget, bytes, MemoryClass::Ordinary)
+        })?)
+    }
+
+    /// Take a terminal asset lease from a publication's existing Ordinary phase.
+    /// The phase funds the actual lease backing but grants no asset authority.
+    // dark: #8602, use for the native same-phase acknowledgement.
+    pub fn lease_assets_from_publication_phase(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        phase: &mut OrdinaryPhase,
+    ) -> Result<AssetLease<'_>> {
+        let guard = phase.guard.upgrade().ok_or(Error::Invalid)?;
+        if guard.ticket.input || !Arc::ptr_eq(&guard.ticket.index.core, &self.core) {
+            return Err(Error::Invalid);
+        }
+        self.lease_assets_with(refs, tick, |bytes| {
+            phase
+                .transport_credit(bytes)
+                .map(OrdinaryReservation::downgrade)
+                .map_err(|error| match error {
+                    PhaseCreditError::InvalidScope => Error::Invalid,
+                    PhaseCreditError::Capacity { .. } => Error::Backpressure,
+                })
+        })
+    }
+
+    fn lease_assets_with(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        charge: impl FnOnce(usize) -> Result<MemoryReservation>,
+    ) -> Result<AssetLease<'_>> {
         let mut state = self.lock()?;
         if state.leases == MAX_ASSET_LEASES {
             return Err(Error::Backpressure);
@@ -261,10 +393,8 @@ impl VerifiedAssetScope {
                 return Err(Error::MissingBlob);
             }
         }
-        let charge = reserve(
-            &self.core.budget,
+        let charge = charge(
             std::mem::size_of::<AssetLease<'_>>() + std::mem::size_of::<TicketCore>() + 128,
-            MemoryClass::Ordinary,
         )?;
         state.leases += 1;
         Ok(AssetLease {
@@ -287,12 +417,13 @@ impl VerifiedAssetScope {
         if state.leases != 0 || state.publications != 0 {
             return Err(Error::Backpressure);
         }
-        let expired: Vec<_> = state
+        let expired_keys = state
             .entries
             .iter()
             .filter(|(_, blob)| !blob.alive(tick))
-            .map(|(cid, _)| *cid)
-            .collect();
+            .map(|(cid, _)| *cid);
+        let mut expired = Vec::with_capacity(expired_keys.clone().count());
+        expired.extend(expired_keys);
         for cid in &expired {
             self.remove_pin(cid)
                 .inspect_err(|_| self.core.failed.store(true, Ordering::Release))?;
@@ -409,6 +540,20 @@ pub enum PhaseCreditError {
     Capacity { requested: usize, available: usize },
 }
 impl OrdinaryPhase {
+    /// Fund the carrier only for the exact storage authority issuing the phase.
+    // dark: #8602
+    pub fn transport_credit_from(
+        &mut self,
+        scope: &VerifiedAssetScope,
+        bytes: usize,
+    ) -> std::result::Result<OrdinaryReservation, PhaseCreditError> {
+        let guard = self.guard.upgrade().ok_or(PhaseCreditError::InvalidScope)?;
+        if !Arc::ptr_eq(&guard.ticket.index.core, &scope.core) {
+            return Err(PhaseCreditError::InvalidScope);
+        }
+        self.transport_credit(bytes)
+    }
+
     /// Lend from this exact scope-minted phase, preserving its real retained
     /// owner/exclusivity. No new budget, slot or publication grant is created.
     pub fn transport_credit(
@@ -509,31 +654,10 @@ impl AssetLease<'_> {
     }
 }
 
-// Persist every newly created directory, including its entry in the first
-// existing ancestor. No scope or upload receipt is returned on sync failure.
 fn create_directory_durable(path: &std::path::Path) -> Result<()> {
-    let absolute = std::env::current_dir().map_err(storage)?.join(path);
-    let path = absolute.as_path();
-    #[cfg(windows)]
-    crate::windows_local::validate_path(path).map_err(storage)?;
-    let mut ancestor = path;
-    while !ancestor.try_exists().map_err(storage)? {
-        ancestor = ancestor.parent().ok_or(Error::Invalid)?;
-    }
-    std::fs::create_dir_all(path).map_err(storage)?;
-    let mut directory = path;
-    loop {
-        #[cfg(unix)]
-        lease_store::sync_parent(&directory.join("entry"))?;
-        #[cfg(windows)]
-        crate::windows_local::confirm_directory(directory).map_err(storage)?;
-        if directory == ancestor {
-            break;
-        }
-        directory = directory.parent().ok_or(Error::Invalid)?;
-    }
-    Ok(())
+    crate::create_directory_durable(path).map_err(storage)
 }
+
 #[cfg(all(test, any(unix, windows)))]
 #[path = "verified_publication_tests.rs"]
 mod tests;
@@ -544,6 +668,7 @@ pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};
 // dark: #8601
 #[path = "verified_consumed.rs"]
 mod consumed;
+pub use consumed::{ChargedConsumedAssetLease, PreparedConsumedAssetLease};
 #[path = "verified_existing.rs"]
 mod existing;
 #[cfg(all(test, unix))]

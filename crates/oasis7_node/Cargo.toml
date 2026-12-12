@@ -21,6 +21,7 @@ oasis7_protected_bft = { version = "0.1.0", path = "../oasis7_protected_bft" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
 blake3 = "1"
 ed25519-dalek = "3"
 hex = "0.4"
@@ -37,3 +38,10 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L2"
+capabilities = ["p2p-node"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

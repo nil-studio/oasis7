@@ -50,14 +50,14 @@ fn main() {
         && pinned(
             &lock,
             "serde",
-            "1.0.229",
-            "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+            "1.0.230",
+            "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
         )
         && pinned(
             &lock,
             "serde_core",
-            "1.0.229",
-            "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+            "1.0.230",
+            "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
         )
         && pinned(
             &lock,

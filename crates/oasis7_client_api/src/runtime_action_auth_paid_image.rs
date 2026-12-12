@@ -16,6 +16,12 @@ impl<C> PaidMainTokenSigningImageV1<C> {
     }
 }
 
+impl<C> AsRef<[u8]> for PaidMainTokenSigningImageV1<C> {
+    fn as_ref(&self) -> &[u8] {
+        self.bytes()
+    }
+}
+
 // The source is a fixed borrowed signing envelope, never arbitrary caller
 // Serialize. Both JSON passes use the same codec and its original field order.
 struct Sink<'a, A> {
@@ -352,6 +358,121 @@ mod tests {
             ));
             assert_eq!(stopped.calls.get(), fail_at);
             assert_eq!(stopped.pool.used(), 0);
+        }
+    }
+
+    #[test]
+    fn paid_proof_verification_matches_all_six_and_threshold() {
+        let private = "11".repeat(32);
+        let public = hex::encode(
+            SigningKey::from_bytes(&[0x11; 32])
+                .verifying_key()
+                .to_bytes(),
+        );
+        let private2 = "22".repeat(32);
+        let public2 = hex::encode(
+            SigningKey::from_bytes(&[0x22; 32])
+                .verifying_key()
+                .to_bytes(),
+        );
+        let mut cases = Vec::new();
+        for mut action in actions() {
+            let account = if let runtime::Action::TransferMainToken {
+                from_account_id, ..
+            } = &mut action
+            {
+                *from_account_id = format!("oc:pk:{public}");
+                from_account_id.clone()
+            } else {
+                "source".to_owned()
+            };
+            let proof =
+                sign_main_token_runtime_action_auth(&action, &account, &public, &private).unwrap();
+            if matches!(&action, runtime::Action::InitializeMainTokenGenesis { .. }) {
+                let threshold = sign_threshold_main_token_runtime_action_auth(
+                    &action,
+                    &account,
+                    2,
+                    &[(&public, &private), (&public2, &private2)],
+                )
+                .unwrap();
+                cases.push((action.clone(), threshold));
+            }
+            cases.push((action, proof));
+        }
+        for (action, proof) in cases {
+            let expected = verify_main_token_runtime_action_auth(&action, &proof).unwrap();
+            let source = Meter::new(usize::MAX, usize::MAX);
+            let verified = verify_main_token_runtime_action_auth_with_work_v1(
+                &action,
+                &proof,
+                16 << 20,
+                &source,
+            )
+            .unwrap();
+            assert_eq!(verified.verified(), &expected);
+            assert!(source.pool.used() > 0);
+            let peak = source.peak.get();
+            let calls = source.calls.get();
+            drop(verified);
+            assert_eq!(source.pool.used(), 0);
+            let exact = Meter::new(peak, usize::MAX);
+            drop(
+                verify_main_token_runtime_action_auth_with_work_v1(
+                    &action,
+                    &proof,
+                    16 << 20,
+                    &exact,
+                )
+                .unwrap(),
+            );
+            assert_eq!(exact.pool.used(), 0);
+            let short = Meter::new(peak - 1, usize::MAX);
+            assert!(matches!(
+                verify_main_token_runtime_action_auth_with_work_v1(
+                    &action,
+                    &proof,
+                    16 << 20,
+                    &short,
+                ),
+                Err(PaidMainTokenAuthErrorV1::Work(Error::ResourceLimited(_)))
+            ));
+            assert_eq!(short.pool.used(), 0);
+            for fail_at in [1, calls / 2, calls] {
+                let stopped = Meter::new(usize::MAX, fail_at);
+                assert!(matches!(
+                    verify_main_token_runtime_action_auth_with_work_v1(
+                        &action,
+                        &proof,
+                        16 << 20,
+                        &stopped,
+                    ),
+                    Err(PaidMainTokenAuthErrorV1::Work(Error::Cancelled))
+                ));
+                assert_eq!(stopped.pool.used(), 0);
+            }
+            let mut bad = proof.clone();
+            if let Some(signature) = bad.signature.as_mut() {
+                signature.push('0');
+            } else {
+                bad.participant_signatures[1] = bad.participant_signatures[0].clone();
+            }
+            let expected = verify_main_token_runtime_action_auth(&action, &bad).unwrap_err();
+            let source = Meter::new(usize::MAX, usize::MAX);
+            let refusal = verify_main_token_runtime_action_auth_with_work_v1(
+                &action,
+                &bad,
+                16 << 20,
+                &source,
+            )
+            .unwrap_err();
+            let PaidMainTokenAuthErrorV1::Protocol(refusal) = refusal else {
+                panic!("expected legacy protocol refusal");
+            };
+            assert_eq!(refusal.error(), &expected);
+            assert!(source.pool.used() > 0);
+            drop(refusal);
+            assert_eq!(source.pool.used(), 0);
         }
     }
 }

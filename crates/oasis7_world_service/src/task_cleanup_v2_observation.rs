@@ -158,4 +158,4 @@ pub fn before_delivery(
 }
 #[cfg(test)]
 #[path = "task_cleanup_v2_observation_tests.rs"]
-mod tests;
+pub(crate) mod tests;

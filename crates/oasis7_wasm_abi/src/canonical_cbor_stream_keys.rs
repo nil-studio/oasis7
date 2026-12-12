@@ -86,15 +86,29 @@ fn prepare_sorted_rows<A: CanonicalCborAllocator, C: FnMut() -> bool>(
     // before entering the existing bounded standard stable sort. Never
     // change the comparator when cancellation/work admission fails.
     engine.step()?;
-    let n = rows.len() as u64;
-    let allowance = n
-        .checked_mul(n)
-        .and_then(|v| v.checked_mul(16))
-        .and_then(|v| v.checked_add(64))
-        .ok_or(Error::ResourceLimited("sort work overflow"))?;
+    let allowance = sort_allowance(rows.len())?;
     // Text/Text comparisons have no re-encoding work. Every other model retains
     // the original conservative byte bound, including compound and tagged keys.
     let bytes_per_comparison = comparison_byte_bound(engine, rows, scratch)?;
+    debit_sort(engine, allowance, bytes_per_comparison)?;
+    let _scratch = engine.allocator.reserve(scratch)?;
+    let comparisons = sort_rows(rows);
+    record_sort(engine, allowance, comparisons)
+}
+
+pub(super) fn sort_allowance(key_count: usize) -> Result<u64, Error> {
+    let n = key_count as u64;
+    n.checked_mul(n)
+        .and_then(|v| v.checked_mul(16))
+        .and_then(|v| v.checked_add(64))
+        .ok_or(Error::ResourceLimited("sort work overflow"))
+}
+
+pub(super) fn debit_sort<A: CanonicalCborAllocator, C: FnMut() -> bool>(
+    engine: &mut Engine<'_, A, C>,
+    allowance: u64,
+    bytes_per_comparison: usize,
+) -> Result<(), Error> {
     let comparison_bytes = allowance
         .checked_mul(
             u64::try_from(bytes_per_comparison)
@@ -107,8 +121,14 @@ fn prepare_sorted_rows<A: CanonicalCborAllocator, C: FnMut() -> bool>(
         .visits_remaining
         .checked_sub(allowance)
         .ok_or(Error::ResourceLimited("map sort visits"))?;
-    let _scratch = engine.allocator.reserve(scratch)?;
-    let comparisons = sort_rows(rows);
+    Ok(())
+}
+
+pub(super) fn record_sort<A: CanonicalCborAllocator, C: FnMut() -> bool>(
+    engine: &mut Engine<'_, A, C>,
+    allowance: u64,
+    comparisons: u64,
+) -> Result<(), Error> {
     engine.metrics.map_sorts = engine
         .metrics
         .map_sorts
@@ -165,7 +185,11 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> Engine<'_, A, C> {
             cap,
             limited: false,
         };
+        // A compound dynamic key stays entirely in the original admitted
+        // codec, including structs encountered during nested key encoding.
+        let static_struct_keys = std::mem::replace(&mut self.static_struct_keys, false);
         let result = self.encode(value, &mut sink);
+        self.static_struct_keys = static_struct_keys;
         if sink.limited {
             return Err(Error::ResourceLimited("encoded key bytes"));
         }
@@ -301,7 +325,7 @@ impl<'a, 'e, 'v, T: Serialize + ?Sized, A: CanonicalCborAllocator, C: FnMut() ->
                 engine: self.engine,
                 out: self.out,
                 index,
-                expected: key,
+                expected: super::replay::ExpectedKey::Encoded(key),
                 total: self.keys.len(),
                 kind: self.kind,
             })?;

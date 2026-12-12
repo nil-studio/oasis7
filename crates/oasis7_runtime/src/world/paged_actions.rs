@@ -9,6 +9,15 @@ pub use commands::{PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCom
 pub use commands::authorization::mixed::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
 #[cfg(test)]
 pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
+// dark: #8600
+#[allow(dead_code)]
+#[path = "paged_stage_s1_session_owner.rs"]
+mod stage_s1_session_owner;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "paged_stage_s1_authority_loan.rs"]
+mod stage_s1_authority_loan;
+#[cfg(not(target_arch = "wasm32"))]
+pub use stage_s1_authority_loan::StageS1SessionAuthorityLoan;
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
@@ -74,6 +83,7 @@ struct PagedOwnerState<R> {
     world: Box<World>,
     event_allocations: super::effect_event_stage::EventStageAllocations,
     receipt_allocations: effects::ReceiptAllocations,
+    stage_s1_session_allocations: stage_s1_session_owner::SessionAllocationBank,
     command_allocations: commands::authorization::CommandAllocations,
     command_fields: commands::fields::CommandFieldAllocations,
     effects: Option<EffectOwnerMetadata>,
@@ -177,6 +187,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     world,
                     event_allocations: Default::default(),
                     receipt_allocations: Default::default(),
+                    stage_s1_session_allocations: Default::default(),
                     command_allocations: Default::default(),
                     command_fields: Default::default(),
                     effects: None,
@@ -342,6 +353,17 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 .pending_actions_evicted,
         }
     }
+    /// Retain the current immutable roots and exact page source for CheckpointWorker.
+    // dark: #8601
+    pub fn capture_stage_s1_checkpoint_view<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<SnapshotView<R>, PagedActionError> {
+        let state = self.state();
+        SnapshotView::new_bounded(Arc::clone(&state.roots), Arc::clone(&state.source), ctx)
+            .map_err(PagedActionError::from)
+    }
+
     /// Complete old DTO. Cold action output is explicitly admitted; the remaining
     /// legacy Hot Snapshot's allocations retain their existing separate contract.
     pub fn snapshot<C: FnMut() -> bool>(

@@ -1,5 +1,9 @@
 //! Bounded session watermarks. Publication happens only after WAL durability.
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
+
+#[path = "dedup_checkpoint.rs"]
+mod checkpoint;
+pub use checkpoint::DedupCheckpointBinding;
 const MAX_SESSIONS: usize = 200_000;
 const BUCKETS: usize = 262_144;
 #[repr(C)]
@@ -185,7 +189,16 @@ impl DedupTable {
         }
         Ok(table)
     }
-    /// Preflight one actual ordered prefix; neither slots nor buckets change.
+    /// Pre-CAS classification uses a durable table funded by its Host pool.
+    // dark: #8601
+    pub fn uses_paid_budget(&self, budget: &MemoryBudget) -> bool {
+        self.allocation
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(budget))
+    }
+
+    /// Preflight an ordered prefix using the table's original budget. Neither
+    /// slots nor buckets change during preparation.
     // dark: #8601
     pub fn prepare_publish_batch<'a>(
         &'a mut self,
@@ -194,7 +207,7 @@ impl DedupTable {
         work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
     ) -> std::io::Result<PreparedDedupBatch<'a>> {
         use std::io;
-        if slots.len() > 128 || self.allocation.is_none() {
+        if slots.len() > 128 || !self.uses_paid_budget(memory) {
             return Err(io::Error::other("dedup preparation bound/unpaid table"));
         }
         let fee = memory

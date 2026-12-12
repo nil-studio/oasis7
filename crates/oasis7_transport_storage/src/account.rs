@@ -145,15 +145,15 @@ impl Account {
             }
         }
     }
-    pub(crate) fn same_parent(&self, other: &Self) -> bool {
-        fn parent(source: &Source) -> &MemoryBudget {
-            match source {
-                Source::Parent(parent) => parent,
-                #[cfg(target_os = "linux")]
-                Source::Prepaid(source) => &source.parent,
-            }
+    fn parent(&self) -> &MemoryBudget {
+        match &self.source {
+            Source::Parent(parent) => parent,
+            #[cfg(target_os = "linux")]
+            Source::Prepaid(source) => &source.parent,
         }
-        parent(&self.source).same_pool(parent(&other.source))
+    }
+    pub(crate) fn same_parent(&self, other: &Self) -> bool {
+        self.parent().same_pool(other.parent())
     }
     pub fn uses_parent(&self, parent: &MemoryBudget) -> bool {
         match &self.source {
@@ -183,11 +183,42 @@ impl AllocationLease {
             return_to: None,
         }
     }
+    /// Prepare the exact replacement funding for this same live allocation.
+    ///
+    /// The original lease remains charged until commit. A caller can prepare
+    /// several physical owners before committing any. Dropping a preparation
+    /// refunds the destination and leaves the original payer intact.
+    pub fn prepare_transfer<'a, E>(
+        &'a mut self,
+        destination: &Account,
+        work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<AllocationLeaseTransfer<'a>, Error<E>> {
+        if !self.uses_parent(destination.parent()) {
+            return Err(Error::ForeignPool);
+        }
+        let next = destination.acquire(self.layout, work)?;
+        Ok(AllocationLeaseTransfer {
+            current: self,
+            next,
+        })
+    }
     pub fn layout(&self) -> Layout {
         self.layout
     }
     pub fn uses_parent(&self, parent: &MemoryBudget) -> bool {
         self.fee.as_ref().is_some_and(|fee| fee.uses_budget(parent))
+    }
+}
+/// Destination credit for a live exact allocation. Both sources remain
+/// charged until this preparation is either committed or dropped.
+pub struct AllocationLeaseTransfer<'a> {
+    current: &'a mut AllocationLease,
+    next: AllocationLease,
+}
+impl AllocationLeaseTransfer<'_> {
+    /// Switches the existing owner to its admitted payer without moving bytes.
+    pub fn commit(self) {
+        *self.current = self.next;
     }
 }
 impl Drop for AllocationLease {
@@ -316,6 +347,55 @@ mod tests {
         assert_eq!(buffer.as_slice(), b"live authenticated bytes");
         drop(buffer);
         assert_eq!(pool.used(), 0);
+    }
+    #[test]
+    fn staged_owner_transfers_refund_both_sources_on_cancel_and_move_together() {
+        let metadata = Account::prepaid_control_bytes();
+        let slot = 24 * 1024;
+        let pool = MemoryBudget::new(3 * slot, 0).unwrap();
+        let header = Account::prepaid(&pool, slot, work).unwrap();
+        let source_capacity = capacity(&header);
+        let layout = Layout::new::<[u8; 40]>();
+        let mut native_lease = header.acquire(layout, work).unwrap();
+        let actual = Box::new([0_u8; 40]);
+        let native_pointer = actual.as_ptr();
+        let mut buffer = Buffer::from_account(header.try_clone(work).unwrap());
+        buffer
+            .try_extend_from_slice(b"authenticated", work)
+            .unwrap();
+        let record_pointer = buffer.as_slice().as_ptr();
+        let bytes = buffer.capacity();
+        let total = bytes + layout.size();
+        let short = Account::prepaid(&pool, metadata + total - 1, work).unwrap();
+
+        let paused = native_lease.prepare_transfer(&short, work).unwrap();
+        assert!(matches!(
+            buffer.prepare_backing_transfer(short.try_clone(work).unwrap(), work),
+            Err((Error::Capacity { .. }, _))
+        ));
+        drop(paused);
+        assert_eq!(capacity(&short), total - 1);
+        assert_eq!(capacity(&header), source_capacity - total);
+        assert_eq!(buffer.as_slice().as_ptr(), record_pointer);
+
+        let exact = Account::prepaid(&pool, metadata + total, work).unwrap();
+        let native = native_lease.prepare_transfer(&exact, work).unwrap();
+        let record = buffer
+            .prepare_backing_transfer(exact.try_clone(work).unwrap(), work)
+            .unwrap_or_else(|_| panic!("exact room for all physical owners"));
+        assert_eq!(capacity(&header), source_capacity - total);
+        assert_eq!(capacity(&exact), 0);
+        native.commit();
+        record.commit();
+        assert_eq!(capacity(&header), source_capacity);
+        assert_eq!(capacity(&exact), 0);
+        assert_eq!(buffer.as_slice().as_ptr(), record_pointer);
+        assert_eq!(actual.as_ptr(), native_pointer);
+        drop(actual);
+        drop(buffer);
+        assert_eq!(capacity(&exact), bytes);
+        drop(native_lease);
+        assert_eq!(capacity(&exact), total);
     }
     #[test]
     fn exhausted_work_cannot_split_credit_or_allocate_into_spare_source_capacity() {

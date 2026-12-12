@@ -15,3 +15,10 @@ serde_json = "1"
 serde_cbor = { package = "serde_cbor_2", version = "0.13" }
 
 [features]
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L2"
+capabilities = ["world-projection"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

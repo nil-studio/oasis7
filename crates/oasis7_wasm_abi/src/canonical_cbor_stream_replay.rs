@@ -247,11 +247,15 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SerializeTupleVariant for Co
         Ok(self.count)
     }
 }
+pub(super) enum ExpectedKey<'a> {
+    Encoded(&'a [u8]),
+    StaticText(&'static str),
+}
 pub(super) struct Select<'a, 'e, 'k, A: CanonicalCborAllocator, C: FnMut() -> bool> {
     pub engine: &'e mut Engine<'a, A, C>,
     pub out: &'e mut dyn Write,
     pub index: usize,
-    pub expected: &'k [u8],
+    pub expected: ExpectedKey<'k>,
     pub total: usize,
     pub kind: super::keys::Kind,
 }
@@ -411,14 +415,30 @@ impl<'a, 'e, 'k, A: CanonicalCborAllocator, C: FnMut() -> bool> ser::Serializer
     }
 }
 impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SelectedMap<'_, '_, '_, A, C> {
-    fn key<K: Serialize + ?Sized>(&mut self, key: &K) -> Result<(), Error> {
+    fn key_selected(&mut self) -> Result<bool, Error> {
         self.select.engine.step()?;
         if self.pending || self.count >= self.select.total {
             return Err(Error::Invalid("map changed during replay"));
         }
-        if self.count == self.select.index {
+        Ok(self.count == self.select.index)
+    }
+    fn key<K: Serialize + ?Sized>(&mut self, key: &K) -> Result<(), Error> {
+        if self.key_selected()? {
+            let ExpectedKey::Encoded(expected) = self.select.expected else {
+                return Err(Error::Invalid("map shape changed during replay"));
+            };
             let actual = self.select.engine.key(key)?;
-            if actual.bytes != self.select.expected {
+            if actual.bytes != expected {
+                return Err(Error::Invalid("map key changed during replay"));
+            }
+        }
+        self.pending = true;
+        Ok(())
+    }
+    fn static_key(&mut self, key: &'static str, expected: &'static str) -> Result<(), Error> {
+        if self.key_selected()? {
+            self.select.engine.inspect_static_text(key)?;
+            if key != expected {
                 return Err(Error::Invalid("map key changed during replay"));
             }
         }
@@ -470,7 +490,10 @@ impl<A: CanonicalCborAllocator, C: FnMut() -> bool> SerializeStruct
         key: &'static str,
         value: &V,
     ) -> Result<(), Error> {
-        self.key(key)?;
+        match self.select.expected {
+            ExpectedKey::Encoded(_) => self.key(key)?,
+            ExpectedKey::StaticText(expected) => self.static_key(key, expected)?,
+        }
         self.value(value)
     }
     fn end(self) -> Result<(), Error> {
