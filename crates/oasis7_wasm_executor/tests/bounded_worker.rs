@@ -890,40 +890,74 @@ mod baseline {
             request.wasm_hash,
             request.input.len(),
         );
-        for index in 0..iterations {
-            let mut sink = Sink {
-                bytes: Vec::new(),
-                calls: 0,
-            };
-            let mut samples = ProcessSamples::default();
-            let mut diagnostic_work_visits = 0_u64;
-            let mut diagnostic_work_bytes = 0_u64;
-            let started = Instant::now();
-            worker
-                .call_to_typed_with_work_v1(
-                    &request,
-                    &mut sink,
-                    &mut || {
-                        samples.observe(started);
-                        false
-                    },
-                    &mut |visits, bytes| {
-                        diagnostic_work_visits = diagnostic_work_visits.checked_add(visits).unwrap();
-                        diagnostic_work_bytes = diagnostic_work_bytes.checked_add(bytes).unwrap();
-                        true
-                    },
-                )
-                .unwrap();
-            assert_eq!(sink.calls, 1);
-            assert_eq!(sink.bytes, [0xa0]);
-            assert_eq!(pool.used.load(Ordering::Acquire), fee);
+        let input_sizes: &[usize] = if cfg!(debug_assertions) {
+            &[4096]
+        } else {
+            &[0, 1, 256, 4096]
+        };
+        for &input_bytes in input_sizes {
+            request.input = vec![0; input_bytes];
+            let mut observed_calls = 0_u64;
+            let mut missing_calls = 0_u64;
+            let mut incomplete_calls = 0_u64;
+            let mut observed_pair_max_kib = None;
+            for index in 0..iterations {
+                let mut sink = Sink {
+                    bytes: Vec::new(),
+                    calls: 0,
+                };
+                let mut samples = ProcessSamples::default();
+                let mut diagnostic_work_visits = 0_u64;
+                let mut diagnostic_work_bytes = 0_u64;
+                let started = Instant::now();
+                worker
+                    .call_to_typed_with_work_v1(
+                        &request,
+                        &mut sink,
+                        &mut || {
+                            samples.observe(started);
+                            false
+                        },
+                        &mut |visits, bytes| {
+                            diagnostic_work_visits = diagnostic_work_visits.checked_add(visits).unwrap();
+                            diagnostic_work_bytes = diagnostic_work_bytes.checked_add(bytes).unwrap();
+                            true
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(sink.calls, 1);
+                assert_eq!(sink.bytes, [0xa0]);
+                assert_eq!(pool.used.load(Ordering::Acquire), fee);
+                if samples.samples > 0 {
+                    observed_calls += 1;
+                } else {
+                    missing_calls += 1;
+                }
+                if samples.missing_status > 0 {
+                    incomplete_calls += 1;
+                }
+                if let Some(value) = samples.max_pair_rss_kib {
+                    retain_max(&mut observed_pair_max_kib, value);
+                }
+                eprintln!(
+                    "bounded_worker_observation_v1 input_bytes={} index={} diagnostic_total_ns={} diagnostic_work_visits={} diagnostic_work_bytes={} samples={:?}",
+                    request.input.len(),
+                    index,
+                    started.elapsed().as_nanos(),
+                    diagnostic_work_visits,
+                    diagnostic_work_bytes,
+                    samples,
+                );
+            }
+            assert_eq!(observed_calls + missing_calls, iterations as u64);
             eprintln!(
-                "bounded_worker_observation_v1 index={} diagnostic_total_ns={} diagnostic_work_visits={} diagnostic_work_bytes={} samples={:?}",
-                index,
-                started.elapsed().as_nanos(),
-                diagnostic_work_visits,
-                diagnostic_work_bytes,
-                samples,
+                "bounded_worker_observation_summary_v1 input_bytes={} calls={} observed_calls={} missing_calls={} incomplete_calls={} sampled_pair_rss_max_kib={:?} exact_peak=false",
+                input_bytes,
+                iterations,
+                observed_calls,
+                missing_calls,
+                incomplete_calls,
+                observed_pair_max_kib,
             );
         }
         // Sampling can miss a short-lived child. A missing observation stays
