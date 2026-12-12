@@ -2,7 +2,7 @@ use super::super::build_factory::tests::with_frame;
 use super::super::rule_frame::TickRulePrefix;
 use super::*;
 use crate::world::capability_authorization_command_stage::RawCommandWorker;
-use crate::{AgentCell, World, agent_state::AgentState};
+use crate::{AgentCell, World, WorldEventBody, agent_state::AgentState};
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use std::{path::Path, sync::atomic::AtomicBool};
