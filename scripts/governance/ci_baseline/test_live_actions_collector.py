@@ -32,17 +32,39 @@ def _make_ordinary_run(
     *,
     base_dt: datetime,
     duration_s: int,
-    warm: bool,
+    warm: bool | None = True,
+    pr_number: int | None = None,
+    merged: bool = False,
     conclusion: str = "success",
     title: str = "[Slice: Dark] Exercise declarative module pipeline",
     failed_job_name: str = "oasis7-required (all)",
     failed_step_name: str = "Execute selected group",
+    step_conclusion: str | None = None,
+    log_excerpt: str | None = None,
 ) -> dict[str, object]:
     created = base_dt + timedelta(minutes=run_id)
     started = created + timedelta(seconds=5)
-    cache_end = started + timedelta(seconds=6 if warm else 0)
+    cache_end = started + timedelta(seconds=2)
     exec_end = created + timedelta(seconds=max(15, duration_s - 5))
     gate_end = created + timedelta(seconds=duration_s)
+
+    restore_step: dict[str, object] = {
+        "name": "Restore compatible inline ordinary workspace cache",
+        "conclusion": "success",
+        "startedAt": _iso(started),
+        "completedAt": _iso(cache_end),
+    }
+    if warm is not None:
+        restore_step["cache-hit"] = "true" if warm else "false"
+
+    exec_step: dict[str, object] = {
+        "name": failed_step_name,
+        "conclusion": "success" if conclusion == "success" else (step_conclusion or conclusion),
+        "startedAt": _iso(cache_end),
+        "completedAt": _iso(exec_end),
+    }
+    if log_excerpt is not None:
+        exec_step["log_excerpt"] = log_excerpt
 
     jobs: list[dict[str, object]] = [
         {
@@ -54,23 +76,10 @@ def _make_ordinary_run(
         },
         {
             "name": failed_job_name,
-            "conclusion": "success" if conclusion == "success" else conclusion,
+            "conclusion": "success" if conclusion == "success" else (step_conclusion or conclusion),
             "startedAt": _iso(started),
             "completedAt": _iso(exec_end),
-            "steps": [
-                {
-                    "name": "Restore compatible inline ordinary workspace cache",
-                    "conclusion": "success",
-                    "startedAt": _iso(started),
-                    "completedAt": _iso(cache_end),
-                },
-                {
-                    "name": failed_step_name,
-                    "conclusion": "success" if conclusion == "success" else conclusion,
-                    "startedAt": _iso(cache_end),
-                    "completedAt": _iso(exec_end),
-                },
-            ],
+            "steps": [restore_step, exec_step],
         },
         {
             "name": "required-gate",
@@ -80,7 +89,7 @@ def _make_ordinary_run(
             "steps": [],
         },
     ]
-    return {
+    record: dict[str, object] = {
         "databaseId": run_id,
         "workflowName": "Rust",
         "event": "pull_request",
@@ -90,13 +99,18 @@ def _make_ordinary_run(
         "updatedAt": _iso(gate_end),
         "jobs": jobs,
     }
+    if pr_number is not None:
+        record["pr_number"] = pr_number
+    if merged:
+        record["merged_at"] = _iso(gate_end + timedelta(seconds=30))
+    return record
 
 
 class LiveActionsCollectorTests(unittest.TestCase):
     def test_converts_mixed_4_pool_runs_and_executes_real_oasis7_ci_health(self) -> None:
         base_dt = datetime(2026, 12, 12, 8, 0, 0, tzinfo=timezone.utc)
         runs: list[dict[str, object]] = []
-        # 30 ordinary PR success samples (24 warm @ 360s, 6 cold @ 540s -> P50=360s<=480s, P95=540s<=600s)
+        # 30 ordinary PR success samples across 30 distinct merged PRs
         for i in range(1, 31):
             is_warm = i <= 24
             runs.append(
@@ -105,6 +119,8 @@ class LiveActionsCollectorTests(unittest.TestCase):
                     base_dt=base_dt,
                     duration_s=360 if is_warm else 540,
                     warm=is_warm,
+                    pr_number=8000 + i,
+                    merged=True,
                 )
             )
         # 4 failed runs exercising all 4 deterministic attribution categories
@@ -128,6 +144,7 @@ class LiveActionsCollectorTests(unittest.TestCase):
                 conclusion="failure",
                 failed_job_name="full-regression",
                 failed_step_name="Run full test tier",
+                log_excerpt="quorum_heartbeat deadline exceeded under multi-node contention",
             )
         )
         runs.append(
@@ -204,6 +221,7 @@ class LiveActionsCollectorTests(unittest.TestCase):
         self.assertTrue(health["latency"]["combines_warm_and_cold"])
         self.assertTrue(health["phase3b_exit_target_met"])
         self.assertTrue(health["phase4_ready"], health["phase4_blocking_reasons"])
+        self.assertEqual(health["cost"]["merged_code_pr_count"], 30)
 
         attr = health["failure_attribution"]
         self.assertEqual(attr["total_failed_runs"], 4)
@@ -217,9 +235,40 @@ class LiveActionsCollectorTests(unittest.TestCase):
         self.assertEqual(p_eval["sample_count"], 30)
         self.assertLessEqual(p_eval["p95_seconds"], 600.0)
 
+    def test_merge_dedup_explicit_cache_evidence_and_generic_full_regression_attribution(self) -> None:
+        base_dt = datetime(2026, 12, 12, 9, 0, 0, tzinfo=timezone.utc)
+        # 1) Unmerged successful PR run + two successful runs on the same merged PR (#9100)
+        unmerged_ok = _make_ordinary_run(4001, base_dt=base_dt, duration_s=300, warm=True, pr_number=9099, merged=False)
+        merged_dup_a = _make_ordinary_run(4002, base_dt=base_dt, duration_s=310, warm=True, pr_number=9100, merged=True)
+        merged_dup_b = _make_ordinary_run(4003, base_dt=base_dt, duration_s=295, warm=True, pr_number=9100, merged=True)
+        # 2) Generic failure in full-regression WITHOUT timeout/lease signal must stay code_regression
+        generic_full_fail = _make_ordinary_run(
+            4004,
+            base_dt=base_dt,
+            duration_s=500,
+            warm=True,
+            conclusion="failure",
+            failed_job_name="full-regression",
+            failed_step_name="Run full test tier",
+        )
+        report = run_live_health_bridge(
+            REPO_ROOT,
+            [unmerged_ok, merged_dup_a, merged_dup_b, generic_full_fail],
+            window_label="review-regressions-verify",
+        )
+        self.assertEqual(report["merged_ordinary_code_prs"], 1)
+        self.assertEqual(report["oasis7_ci_health"]["cost"]["merged_code_pr_count"], 1)
+        self.assertEqual(report["oasis7_ci_health"]["failure_attribution"]["code_regression"], 1)
+        self.assertEqual(report["oasis7_ci_health"]["failure_attribution"]["timing_contention"], 0)
+
+        # 3) Missing explicit cache restore evidence on a latency-qualified PR run must fail closed
+        missing_cache_ev = _make_ordinary_run(4005, base_dt=base_dt, duration_s=320, warm=None)
+        with self.assertRaisesRegex(ValueError, "requires explicit cache_state"):
+            convert_actions_runs_to_health_and_phase4([missing_cache_ev])
+
     def test_cli_entrypoint_writes_json_report_and_rejects_duplicate_ids(self) -> None:
         base_dt = datetime(2026, 12, 12, 9, 0, 0, tzinfo=timezone.utc)
-        run1 = _make_ordinary_run(5001, base_dt=base_dt, duration_s=400, warm=True)
+        run1 = _make_ordinary_run(5001, base_dt=base_dt, duration_s=400, warm=True, pr_number=9200, merged=True)
         with self.assertRaises(ValueError):
             convert_actions_runs_to_health_and_phase4([run1, run1])
 

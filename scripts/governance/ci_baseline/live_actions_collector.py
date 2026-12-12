@@ -55,13 +55,15 @@ _CACHE_STEP_MARKERS = (
     "ordinary workspace cache",
     "ordinary workspace units",
 )
-_TIMING_JOB_MARKERS = (
-    "formal-process",
-    "full-regression",
-    "candidate-full-regression",
-    "scenario-regression",
-    "consensus",
-    "node",
+_TIMING_DIAGNOSTIC_MARKERS = (
+    "lease_timeout",
+    "lease timeout",
+    "quorum_heartbeat",
+    "quorum heartbeat",
+    "timing_window",
+    "timing contention",
+    "timed out waiting for quorum",
+    "heartbeat deadline exceeded",
 )
 
 
@@ -71,13 +73,58 @@ def _toml_quote_ascii(value: str) -> str:
     return f'"{escaped}"'
 
 
+def _has_verified_merge_evidence(run: Mapping[str, Any]) -> bool:
+    """Return True only when explicit verified PR merge metadata is present on `run`."""
+    if run.get("merged_code_pr") is True or run.get("pr_merged") is True or run.get("merged") is True:
+        return True
+    merged_at = run.get("merged_at", run.get("mergedAt"))
+    if isinstance(merged_at, str) and merged_at.strip():
+        return True
+    pr_obj = run.get("pull_request")
+    if isinstance(pr_obj, Mapping):
+        if pr_obj.get("merged") is True:
+            return True
+        pr_merged_at = pr_obj.get("merged_at", pr_obj.get("mergedAt"))
+        if isinstance(pr_merged_at, str) and pr_merged_at.strip():
+            return True
+    return False
+
+
+def _extract_pr_identity_key(run: Mapping[str, Any], fallback_run_id: str) -> str:
+    """Extract canonical PR identity key so multiple runs on the same PR count at most once."""
+    for key in ("pr_number", "pull_request_number", "prNumber", "number"):
+        val = run.get(key)
+        if type(val) is int and val > 0:
+            return f"pr:{val}"
+        if isinstance(val, str) and val.strip().isdigit():
+            return f"pr:{int(val.strip())}"
+    pr_obj = run.get("pull_request")
+    if isinstance(pr_obj, Mapping):
+        pr_num = pr_obj.get("number")
+        if type(pr_num) is int and pr_num > 0:
+            return f"pr:{pr_num}"
+    prs_list = run.get("pullRequests")
+    if isinstance(prs_list, Sequence) and not isinstance(prs_list, (str, bytes)):
+        for item in prs_list:
+            if isinstance(item, Mapping) and type(item.get("number")) is int and item["number"] > 0:
+                return f"pr:{item['number']}"
+    head_branch = run.get("headBranch", run.get("headRefName", run.get("head_branch")))
+    if isinstance(head_branch, str) and head_branch.strip():
+        return f"branch:{head_branch.strip()}"
+    head_sha = run.get("headSha", run.get("head_sha"))
+    if isinstance(head_sha, str) and head_sha.strip():
+        return f"sha:{head_sha.strip()}"
+    return f"run:{fallback_run_id}"
+
+
 def _classify_workflow_and_pool(run: Mapping[str, Any]) -> tuple[str, str, str, bool, bool]:
-    """Return `(workflow_name, pr_class, cost_pool, merged_code_pr, governance_prereq_pr)`."""
+    """Return `(workflow_name, pr_class, cost_pool, has_verified_merge, governance_prereq_pr)`."""
     wf_raw = str(run.get("workflow") or run.get("workflowName") or run.get("name") or "rust.yml").strip()
     wf_lower = wf_raw.lower()
     event = str(run.get("event") or "pull_request").strip().lower()
     title = str(run.get("displayTitle") or run.get("title") or "").strip()
     slice_type = parse_slice_from_subject(title)
+    verified_merge = _has_verified_merge_evidence(run)
 
     if "cache" in wf_lower or "ci-base-images" in wf_lower or "image" in wf_lower:
         return (wf_raw, "cache-maintenance", "image_and_cache_writer", False, False)
@@ -95,13 +142,7 @@ def _classify_workflow_and_pool(run: Mapping[str, Any]) -> tuple[str, str, str, 
         if explicit_pr_class in ("docs-only", "docs_only"):
             return (wf_raw, "docs-only", "ordinary_pr", False, False)
         if explicit_pr_class in ("cross-workspace-full-pr", "cross_workspace_full_pr"):
-            return (
-                wf_raw,
-                "cross-workspace-full-pr",
-                "ordinary_pr",
-                bool(run.get("merged_code_pr", False)),
-                False,
-            )
+            return (wf_raw, "cross-workspace-full-pr", "ordinary_pr", verified_merge, False)
 
     if slice_type == "CI-Release":
         return (wf_raw, "engine-release", "engine_release_and_replay", False, False)
@@ -110,13 +151,18 @@ def _classify_workflow_and_pool(run: Mapping[str, Any]) -> tuple[str, str, str, 
     if bool(run.get("governance_prereq_pr", False)):
         return (wf_raw, "governance-prereq-pr", "engine_release_and_replay", False, True)
 
-    merged_code = bool(run.get("merged_code_pr", str(run.get("conclusion") or "") == "success"))
-    return (wf_raw, "ordinary-code-pr", "ordinary_pr", merged_code, False)
+    return (wf_raw, "ordinary-code-pr", "ordinary_pr", verified_merge, False)
 
 
 def _detect_runner_class(run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]]) -> str:
     explicit = str(run.get("runner_class") or run.get("runner_label") or "").strip()
-    if explicit in ("priority-larger", "priority_larger", "ubuntu-24.04-larger", "larger-runner", "oasis7-priority-linux"):
+    if explicit in (
+        "priority-larger",
+        "priority_larger",
+        "ubuntu-24.04-larger",
+        "larger-runner",
+        "oasis7-priority-linux",
+    ):
         return "priority-larger"
     for job in jobs:
         labels = job.get("labels") or job.get("runs_on") or ()
@@ -129,43 +175,82 @@ def _detect_runner_class(run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any
     return "ubuntu-24.04"
 
 
-def _detect_cache_state(run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]]) -> str:
+def _parse_restore_evidence_flag(obj: Mapping[str, Any]) -> bool | None:
+    """Extract explicit boolean restore/cache-hit evidence from a run, report, or step mapping."""
+    if type(obj.get("cache_hit")) is bool:
+        return bool(obj["cache_hit"])
+    raw_hit = obj.get("cache-hit", obj.get("action_cache_hit"))
+    if type(raw_hit) is bool:
+        return bool(raw_hit)
+    if isinstance(raw_hit, str) and raw_hit.strip().lower() in ("true", "false"):
+        return raw_hit.strip().lower() == "true"
+    if type(obj.get("restored")) is bool:
+        return bool(obj["restored"])
+    matched_key = obj.get("cache_matched_key", obj.get("cache-matched-key", obj.get("matched_key")))
+    if isinstance(matched_key, str):
+        return bool(matched_key.strip())
+    return None
+
+
+def _detect_cache_state(
+    run: Mapping[str, Any],
+    jobs: Sequence[Mapping[str, Any]],
+    *,
+    require_explicit_for_latency: bool,
+    run_id: str,
+) -> str:
+    """Resolve cache state strictly from explicit annotations or restore reports (never duration)."""
     explicit = str(run.get("cache_state") or "").strip()
     if explicit in ("warm", "warm_hit", "warm-hit"):
         return "warm"
     if explicit in ("cold", "cold_miss", "cold-miss"):
         return "cold"
-    if run.get("cache_hit") is True:
-        return "warm"
-    if run.get("cache_hit") is False:
-        return "cold"
 
-    saw_compile_job = False
-    saw_warm_restore = False
+    direct_flag = _parse_restore_evidence_flag(run)
+    if direct_flag is not None:
+        return "warm" if direct_flag else "cold"
+
+    restore_report = run.get("cache_restore_report")
+    if isinstance(restore_report, Mapping):
+        rep_flag = _parse_restore_evidence_flag(restore_report)
+        if rep_flag is not None:
+            return "warm" if rep_flag else "cold"
+
+    step_flags: list[bool] = []
     for job in jobs:
         if str(job.get("conclusion") or "").lower() == "skipped":
             continue
+        job_flag = _parse_restore_evidence_flag(job)
+        if job_flag is not None:
+            step_flags.append(job_flag)
         steps = job.get("steps")
         if not isinstance(steps, Sequence):
             continue
         for step in steps:
-            if not isinstance(step, Mapping):
-                continue
-            sname = str(step.get("name") or "").lower()
-            if "rust-cache" in sname or "restore compatible" in sname:
-                saw_compile_job = True
-                s_conc = str(step.get("conclusion") or "").lower()
-                s_start = step.get("startedAt") or step.get("started_at")
-                s_end = step.get("completedAt") or step.get("completed_at")
-                if s_conc == "success" and s_start and s_end:
-                    dur = max(0.0, parse_utc_timestamp(s_end) - parse_utc_timestamp(s_start))
-                    if "restore compatible" in sname and dur >= 1.0:
-                        saw_warm_restore = True
-                    elif "rust-cache" in sname and dur >= 2.0:
-                        saw_warm_restore = True
-    if saw_compile_job:
-        return "warm" if saw_warm_restore else "cold"
-    return "warm"
+            if isinstance(step, Mapping):
+                sf = _parse_restore_evidence_flag(step)
+                if sf is not None:
+                    step_flags.append(sf)
+    if step_flags:
+        return "warm" if any(step_flags) else "cold"
+
+    if require_explicit_for_latency:
+        raise ValueError(
+            f"run {run_id!r} requires explicit cache_state, cache_hit, or restore report evidence for PR latency qualification"
+        )
+    return "cold"
+
+
+def _has_timing_contention_evidence(obj: Mapping[str, Any]) -> bool:
+    if obj.get("timed_out") is True or obj.get("timeout") is True:
+        return True
+    for text_key in ("failure_reason", "error_message", "log_excerpt", "diagnosis"):
+        raw_txt = obj.get(text_key)
+        if isinstance(raw_txt, str):
+            low = raw_txt.lower()
+            if any(marker in low for marker in _TIMING_DIAGNOSTIC_MARKERS):
+                return True
+    return False
 
 
 def _infer_failure_signal(run: Mapping[str, Any], jobs: Sequence[Mapping[str, Any]], status: str) -> str:
@@ -178,6 +263,8 @@ def _infer_failure_signal(run: Mapping[str, Any], jobs: Sequence[Mapping[str, An
     raw_conc = str(run.get("conclusion") or status).strip().lower()
     if raw_conc == "timed_out":
         return "timing_window_contention"
+    if _has_timing_contention_evidence(run):
+        return "timing_lease_timeout"
 
     for job in jobs:
         j_conc = str(job.get("conclusion") or "").strip().lower()
@@ -188,6 +275,8 @@ def _infer_failure_signal(run: Mapping[str, Any], jobs: Sequence[Mapping[str, An
             continue
         if j_conc == "timed_out":
             return "timing_window_contention"
+        if _has_timing_contention_evidence(job):
+            return "timing_lease_timeout"
 
         steps = job.get("steps")
         if isinstance(steps, Sequence):
@@ -202,8 +291,8 @@ def _infer_failure_signal(run: Mapping[str, Any], jobs: Sequence[Mapping[str, An
                     return "cache_cold_miss_timeout"
                 if any(m in s_name for m in _INFRA_STEP_MARKERS):
                     return "runner_infra_transient"
-        if any(m in j_name for m in _TIMING_JOB_MARKERS):
-            return "timing_lease_timeout"
+                if s_conc == "timed_out" or _has_timing_contention_evidence(step):
+                    return "timing_lease_timeout"
         return "compile_or_assertion"
 
     return "compile_or_assertion"
@@ -295,7 +384,7 @@ def convert_actions_runs_to_health_and_phase4(
 
     toml_lines: list[str] = [f"window_label = {_toml_quote_ascii(window_label)}", ""]
     normalized_phase4_inputs: list[dict[str, Any]] = []
-    merged_ordinary_prs = 0
+    counted_merged_pr_keys: set[str] = set()
     seen_ids: set[str] = set()
 
     for idx, run in enumerate(raw_runs):
@@ -327,17 +416,37 @@ def convert_actions_runs_to_health_and_phase4(
         else:
             raise ValueError(f"unsupported terminal conclusion {raw_conc!r} on run {run_id}")
 
-        wf_name, pr_class, pool, merged_code_pr, gov_prereq_pr = _classify_workflow_and_pool(run)
+        wf_name, pr_class, pool, verified_merge, gov_prereq_pr = _classify_workflow_and_pool(run)
+        include_latency = bool(
+            run.get(
+                "include_in_pr_latency",
+                pool == "ordinary_pr"
+                and pr_class in ("ordinary-code-pr", "docs-only", "cross-workspace-full-pr"),
+            )
+        )
         runner_class = _detect_runner_class(run, jobs)
-        cache_state = _detect_cache_state(run, jobs)
+        cache_state = _detect_cache_state(
+            run,
+            jobs,
+            require_explicit_for_latency=include_latency,
+            run_id=run_id,
+        )
         created_s, started_s, completed_s, billed_minutes, gate_iso = _compute_billed_minutes_and_timestamps(
             run,
             jobs,
         )
         failure_signal = _infer_failure_signal(run, jobs, health_status)
 
-        if pr_class == "ordinary-code-pr" and merged_code_pr and health_status == "success":
-            merged_ordinary_prs += 1
+        count_this_run_as_merged = False
+        if (
+            pr_class in ("ordinary-code-pr", "cross-workspace-full-pr")
+            and verified_merge
+            and health_status == "success"
+        ):
+            pr_identity = _extract_pr_identity_key(run, run_id)
+            if pr_identity not in counted_merged_pr_keys:
+                counted_merged_pr_keys.add(pr_identity)
+                count_this_run_as_merged = True
 
         toml_lines.extend(
             [
@@ -351,7 +460,7 @@ def convert_actions_runs_to_health_and_phase4(
                 f"run_started_at_epoch_s = {started_s}",
                 f"completed_at_epoch_s = {completed_s}",
                 f"billed_runner_minutes = {billed_minutes}",
-                f"merged_code_pr = {'true' if (merged_code_pr and health_status == 'success') else 'false'}",
+                f"merged_code_pr = {'true' if count_this_run_as_merged else 'false'}",
                 f"governance_prereq_pr = {'true' if gov_prereq_pr else 'false'}",
                 f"status = {_toml_quote_ascii(health_status)}",
                 f"failure_signal = {_toml_quote_ascii(failure_signal)}",
@@ -359,11 +468,6 @@ def convert_actions_runs_to_health_and_phase4(
             ]
         )
 
-        include_latency = pool == "ordinary_pr" and pr_class in (
-            "ordinary-code-pr",
-            "docs-only",
-            "cross-workspace-full-pr",
-        )
         change_class = {
             "ordinary-code-pr": "ordinary_code_pr",
             "docs-only": "docs_only",
@@ -391,10 +495,10 @@ def convert_actions_runs_to_health_and_phase4(
             )
         normalized_phase4_inputs.append(p4_row)
 
-    effective_merged = max(1, merged_ordinary_prs) if merged_ordinary_prs > 0 else 0
+    merged_ordinary_prs = len(counted_merged_pr_keys)
     telemetry_report = normalize_github_actions_runs(
         normalized_phase4_inputs,
-        merged_ordinary_code_prs=effective_merged,
+        merged_ordinary_code_prs=merged_ordinary_prs,
         window_label=window_label,
         min_samples=min_samples,
     )
