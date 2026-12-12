@@ -141,3 +141,10 @@ opt-level = 3
 # those checks while avoiding unoptimized curve arithmetic in debug fixtures.
 [profile.dev.package."curve25519-dalek@5.1.0"]
 opt-level = 3
+
+# #9193 E3b diagnostic only: include cargo build --tests and cargo test.
+[profile.dev.package.oasis7_runtime]
+codegen-units = 4
+
+[profile.test.package.oasis7_runtime]
+codegen-units = 4
