@@ -39,7 +39,17 @@ pub(in crate::world) struct ContractActorStockSource<'a> {
 
 enum NativeStockEvent<T> {
     Contract(T),
-    Transit { tariff: i64 },
+    Transit {
+        tariff: i64,
+    },
+    FactoryBuild {
+        debit: i64,
+        before: Option<i64>,
+        after: Option<i64>,
+    },
+    RecipeStart {
+        debit: i64,
+    },
 }
 
 pub(in crate::world) struct PreparedNativeActorStocks {
@@ -73,13 +83,23 @@ impl PreparedNativeActorStocks {
         io.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
-                    let (event_key, visits) = match &self.event {
-                        NativeStockEvent::Contract(id) => (id.as_str(), 9),
+                    let first_actor = || self.updates[0].as_ref().map_or("", |(key, _)| key);
+                    let (event_key, visits, bytes) = match &self.event {
+                        NativeStockEvent::Contract(id) => (id.as_str(), 9, id.len()),
                         NativeStockEvent::Transit { .. } => {
-                            (self.updates[0].as_ref().map_or("", |(key, _)| key), 11)
+                            (first_actor(), 11, first_actor().len())
+                        }
+                        NativeStockEvent::FactoryBuild { .. }
+                        | NativeStockEvent::RecipeStart { .. } => {
+                            let actor = first_actor();
+                            (
+                                actor,
+                                15,
+                                add(mul_action(actor.len(), 2)?, 4 * size_of::<i64>())?,
+                            )
                         }
                     };
-                    ctx.charge_work(visits, event_key.len() as u64)?;
+                    ctx.charge_work(visits, bytes as u64)?;
                     tx.validate_exact_transaction_identity(&self.guard)?;
                     let correct_event = match (&self.event, &event.body) {
                         (
@@ -101,6 +121,42 @@ impl PreparedNativeActorStocks {
                             *job_id == action_id
                                 && tariff_electricity_total == tariff
                                 && requester_agent_id == event_key
+                        }
+                        (
+                            NativeStockEvent::FactoryBuild {
+                                debit,
+                                before,
+                                after,
+                            },
+                            WorldEventBody::Domain(DomainEvent::FactoryBuildStarted {
+                                job_id,
+                                builder_agent_id,
+                                construction_power_obligation: Some(power),
+                                ..
+                            }),
+                        ) => {
+                            *job_id == action_id
+                                && builder_agent_id == event_key
+                                && power.payer_agent_id == event_key
+                                && power.electricity_amount == *debit
+                                && power.electricity_before == *before
+                                && power.electricity_after == *after
+                        }
+                        (
+                            NativeStockEvent::RecipeStart { debit },
+                            WorldEventBody::Domain(DomainEvent::RecipeStarted {
+                                job_id,
+                                requester_agent_id,
+                                power_owner_agent_id: Some(payer),
+                                power_required,
+                                emergency_power_obligation: None,
+                                ..
+                            }),
+                        ) => {
+                            *job_id == action_id
+                                && payer == event_key
+                                && requester_agent_id == event_key
+                                && power_required == debit
                         }
                         _ => false,
                     };
@@ -218,6 +274,80 @@ impl TrustedCommandStage<'_> {
         )
     }
 
+    // dark: #8600
+    pub(in crate::world) fn prepare_native_industry_stock<C: FnMut() -> bool>(
+        &self,
+        guard: PreparedGuard,
+        event: &DomainEvent,
+        available: i64,
+        stock: NativeActorStock<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        let wrong = || PagedActionError::Invalid("native industrial Actor stock source");
+        ctx.charge_work(
+            8,
+            add(mul_action(stock.id.len(), 2)?, 4 * size_of::<i64>())? as u64,
+        )?;
+        let (action_id, debit, kind) = match event {
+            DomainEvent::FactoryBuildStarted {
+                job_id,
+                builder_agent_id,
+                construction_power_obligation: Some(power),
+                ..
+            } if builder_agent_id == stock.id && power.payer_agent_id == stock.id => {
+                if power
+                    .electricity_before
+                    .is_some_and(|before| before != available)
+                    || power
+                        .electricity_after
+                        .is_some_and(|after| after != stock.amount)
+                {
+                    return Err(wrong());
+                }
+                (
+                    *job_id,
+                    power.electricity_amount,
+                    NativeStockEvent::FactoryBuild {
+                        debit: power.electricity_amount,
+                        before: power.electricity_before,
+                        after: power.electricity_after,
+                    },
+                )
+            }
+            DomainEvent::RecipeStarted {
+                job_id,
+                requester_agent_id,
+                power_owner_agent_id: Some(payer),
+                power_required,
+                emergency_power_obligation: None,
+                ..
+            } if payer == stock.id && requester_agent_id == stock.id => (
+                *job_id,
+                *power_required,
+                NativeStockEvent::RecipeStart {
+                    debit: *power_required,
+                },
+            ),
+            _ => return Err(wrong()),
+        };
+        if stock.kind != ResourceKind::Electricity
+            || debit < 0
+            || available < debit
+            || available.checked_sub(debit) != Some(stock.amount)
+        {
+            return Err(wrong());
+        }
+        pay_native_actor_stock_lookup(self.agent_resource_updates.len(), stock.id, ctx)?;
+        if let Some(row) = self.agent_resource_updates.get(stock.id) {
+            ctx.charge_work(4, (2 * size_of::<(ResourceKind, i64)>()) as u64)?;
+            if row.resources.get(ResourceKind::Electricity) != available {
+                return Err(wrong());
+            }
+        }
+        self.prepare_stock_event(action_id, guard, kind, [Some(stock), None], maximum, ctx)
+    }
+
     fn prepare_stock_event<C: FnMut() -> bool>(
         &self,
         action_id: ActionId,
@@ -283,7 +413,9 @@ impl TrustedCommandStage<'_> {
         )?;
         let event_bytes = match &event {
             NativeStockEvent::Contract(id) => id.len(),
-            NativeStockEvent::Transit { .. } => 0,
+            NativeStockEvent::Transit { .. }
+            | NativeStockEvent::FactoryBuild { .. }
+            | NativeStockEvent::RecipeStart { .. } => 0,
         };
         ctx.charge_work(1, event_bytes as u64)?;
         let temporary_bytes = add(size_of::<PreparedNativeActorStocks>(), event_bytes)?;
@@ -321,6 +453,16 @@ impl TrustedCommandStage<'_> {
             event: match event {
                 NativeStockEvent::Contract(id) => NativeStockEvent::Contract(id.to_owned()),
                 NativeStockEvent::Transit { tariff } => NativeStockEvent::Transit { tariff },
+                NativeStockEvent::FactoryBuild {
+                    debit,
+                    before,
+                    after,
+                } => NativeStockEvent::FactoryBuild {
+                    debit,
+                    before,
+                    after,
+                },
+                NativeStockEvent::RecipeStart { debit } => NativeStockEvent::RecipeStart { debit },
             },
             guard,
             before,

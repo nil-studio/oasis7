@@ -240,6 +240,10 @@ fn native_build_fifo_advances_one_real_front_after_nonempty_depreciation() {
                 (action_id, start.id, index)
             );
             let stage = frame.commands.stage.as_ref().unwrap();
+            let stocks = stage
+                .indexed_state_root_fields(control)
+                .unwrap()
+                .agent_resources;
             assert_eq!(stage.private_event_count(), index + 1);
             for (n, expected) in native[..=index].iter().enumerate() {
                 let actual = stage.clone_private_tick_event(control, n, MAX).unwrap();
@@ -266,10 +270,11 @@ fn native_build_fifo_advances_one_real_front_after_nonempty_depreciation() {
                     wear.durability_ppm(),
                     hot.state.factories[WEAR].durability_ppm
                 );
-                // `resources` borrows the unchanged cell, before native Actor edits.
+                // The retained page stays unchanged; the canonical charge is
+                // in the same Stage row later paid business and modules read.
                 let base = frame.agents.resources(BUILDER, ctx).unwrap().unwrap();
                 assert_eq!(base.get(ResourceKind::Electricity), 42);
-                let power = frame.agents.build_actor_electricity(BUILDER, ctx).unwrap();
+                let power = stocks[BUILDER].resources.get(ResourceKind::Electricity);
                 assert_eq!(power, 32);
                 let hot_power = hot.agent_resource_balance(BUILDER, ResourceKind::Electricity);
                 assert_eq!(hot_power.unwrap(), power);

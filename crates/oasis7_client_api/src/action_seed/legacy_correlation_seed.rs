@@ -2,6 +2,37 @@
 // Original declarations remain the sole wire ABI.
 use super::*;
 
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: AgentSignerDelegationChangeV1
+decode_struct!(
+    crate::world_service_wire::AgentSignerDelegationChangeV1,
+    roundtrip_agent_signer_delegation_change_v1 {
+        world_id: ("world_id", String, required),
+        branch_id: ("branch_id", String, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        agent_identity_generation: ("agent_identity_generation", u64, required),
+        generation: ("generation", u64, required),
+        delegate_public_key: ("delegate_public_key", String, required),
+        revoked: ("revoked", bool, required),
+        nonce: ("nonce", u64, required),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: FeedbackAckIntentV1
+decode_struct!(crate::world_service_wire::FeedbackAckIntentV1, roundtrip_feedback_ack_intent_v1 {
+    agent_id: ("agent_id", String, required),
+    agent_session_id: ("agent_session_id", String, required),
+    agent_turn_id: ("agent_turn_id", String, required),
+    decision_request_id: ("decision_request_id", String, required),
+    request_digest: ("request_digest", String, required),
+    feedback_id: ("feedback_id", String, required),
+    feedback_seq: ("feedback_seq", u64, required),
+    original_envelope_digest: ("original_envelope_digest", String, required),
+    private_acceptance_digest: ("private_acceptance_digest", String, required),
+    runtime_receipt_id: ("runtime_receipt_id", Option<String>, default),
+    delegation_generation: ("delegation_generation", u64, required),
+});
+
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
     crate::world_service::RequestCorrelation,
