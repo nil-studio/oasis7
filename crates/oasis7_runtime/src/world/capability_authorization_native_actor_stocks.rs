@@ -1,7 +1,6 @@
 //! Funded payer stock replacement for the exact original native result.
 use super::*;
 use crate::world::paged_actions::commands::authorization::tick::material_transit::NativeTransitTariff;
-use crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock;
 use crate::{ActionId, DomainEvent, WorldEvent};
 use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
@@ -301,7 +300,7 @@ impl TrustedCommandStage<'_> {
     // dark: #8600
     pub(in crate::world) fn prepare_native_resource_transfer_stocks<C: FnMut() -> bool>(
         &self,
-        input: NativeResourceTransferStock<'_>,
+        input: crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock<'_>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedNativeActorStocks, PagedActionError> {
