@@ -254,6 +254,11 @@ impl OutboxState {
         if self.next_sequence(record.epoch)? != Some(record.seq) {
             return Err(OutboxError::Conflict);
         }
+        // A newer certificate or a bare watermark cannot settle another
+        // epoch's retained original in this same durable partition.
+        if self.0.pending.iter().any(|old| old.epoch != record.epoch) {
+            return Err(OutboxError::RecoveryRequired);
+        }
         self.0
             .epochs
             .iter_mut()
@@ -285,13 +290,18 @@ impl OutboxState {
         {
             return Err(OutboxError::Conflict);
         }
-        let mut retained = Vec::new();
-        for record in &self.0.pending {
+        // Check every signed proof before changing metadata or moving any pending record.
+        let pending = &mut self.0.pending;
+        let mut keep = [true; MAX_PENDING];
+        let keep = keep.get_mut(..pending.len()).ok_or(OutboxError::Invalid)?;
+        let mut removed = 0;
+        for (record, keep) in pending.iter().zip(keep.iter_mut()) {
             if record.epoch != resume.session_epoch {
-                retained.push(record.clone());
                 continue;
             }
             if proof.proves(record.seq, &record.original).is_some() {
+                *keep = false;
+                removed += 1;
                 continue;
             }
             if resume
@@ -301,9 +311,7 @@ impl OutboxState {
             {
                 return Err(OutboxError::Conflict);
             }
-            retained.push(record.clone());
         }
-        let removed = self.0.pending.len() - retained.len();
         let newest = self
             .0
             .epochs
@@ -313,7 +321,11 @@ impl OutboxState {
             .max()
             .unwrap();
         self.0.epochs.retain(|row| {
-            row.epoch == newest || retained.iter().any(|record| record.epoch == row.epoch)
+            row.epoch == newest
+                || pending
+                    .iter()
+                    .zip(keep.iter())
+                    .any(|(record, &kept)| kept && record.epoch == row.epoch)
         });
         let issued = resume.last_committed_seq.map_or(0, |seq| seq.get());
         if let Some(row) = self
@@ -331,7 +343,10 @@ impl OutboxState {
                 committed,
             });
         }
-        self.0.pending = retained;
+        if removed != 0 {
+            let mut decisions = keep.iter().copied();
+            pending.retain(|_| decisions.next().expect("one decision per pending record"));
+        }
         self.0.last_tick = payload.current_tick.get();
         Ok(removed)
     }
@@ -423,4 +438,4 @@ mod tests;
 #[path = "orthogonal_outbox_native.rs"]
 mod native;
 #[cfg(any(unix, windows))]
-pub use native::{DurablePacket, NativeOutbox};
+pub use native::{DurablePacket, NativeContinueStatus, NativeOutbox};

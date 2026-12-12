@@ -73,9 +73,12 @@ impl<'a> WorldAuthority<'a> {
         epoch: u32,
         scope: u64,
     ) -> Result<SessionAuthorityView> {
-        let cert =
-            SessionDelegationCert::decode(certificate).map_err(|_| "certificate encoding")?;
+        let decoded = SessionDelegationCert::decode_borrowed(certificate)
+            .map_err(|_| "certificate encoding")?;
+        let cert = decoded.certificate();
         let view = self.view(actor)?.ok_or("unregistered actor")?;
+        // A decoded certificate has an exact domain and fixed-width fields.
+        // Its input bytes already have the canonical certificate encoding.
         if world != self.wire_id()
             || cert.world_id != world
             || cert.actor_id != actor
@@ -83,13 +86,14 @@ impl<'a> WorldAuthority<'a> {
             || !view.active
             || view.active_session_epoch != epoch
             || view.session_pubkey != cert.session_pubkey
-            || view.certificate_digest != *blake3::hash(&cert.encode()).as_bytes()
+            || view.certificate_digest != *blake3::hash(certificate).as_bytes()
             || view.allowed_scope_mask & scope != scope
             || view.cumulative_quota_spend > view.max_quota_spend
         {
             return Err("registered session differs".into());
         }
-        cert.verify(self.tick, epoch, scope, view.cumulative_quota_spend)
+        decoded
+            .verify(self.tick, epoch, scope, view.cumulative_quota_spend)
             .map_err(|_| "delegation invalid")?;
         Ok(view)
     }
@@ -99,13 +103,16 @@ impl<'a> WorldAuthority<'a> {
         path: &str,
     ) -> Result<SignedReadRequest<T>> {
         let signed = orthogonal_control::decode_control::<T>(raw)?;
+        Self::verify_control(path, &signed)?;
+        Ok(signed)
+    }
+    fn verify_control<T: Serialize>(path: &str, signed: &SignedReadRequest<T>) -> Result<()> {
         verify_owner_signature_strict(
             path,
             &signed.request,
             &signed.subject_public_key,
             &signed.signature_hex,
-        )?;
-        Ok(signed)
+        )
     }
     pub fn authority_response(
         &self,
@@ -225,10 +232,18 @@ impl WorldAuthority<'_> {
         raw: &[u8],
         certificate: &[u8],
     ) -> Result<AuthorizedBlobRead> {
-        let parsed =
+        let signed =
             orthogonal_control::decode_control::<orthogonal_control::BlobReadRequest>(raw)?;
-        let path = orthogonal_control::blob_read_path(&parsed.request.cid);
-        let signed = self.control::<orthogonal_control::BlobReadRequest>(raw, &path)?;
+        self.authorize_signed_blob_read(signed, certificate)
+    }
+
+    pub(crate) fn authorize_signed_blob_read(
+        &self,
+        signed: SignedReadRequest<orthogonal_control::BlobReadRequest>,
+        certificate: &[u8],
+    ) -> Result<AuthorizedBlobRead> {
+        let path = orthogonal_control::blob_read_path(&signed.request.cid);
+        Self::verify_control(&path, &signed)?;
         let r = signed.request;
         let view = self.session(
             certificate,

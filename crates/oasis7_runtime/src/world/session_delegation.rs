@@ -27,37 +27,9 @@ impl World {
         else {
             return Ok(None);
         };
-        let cert = SessionDelegationCert::decode(&row.certificate_bytes)
-            .map_err(|_| deny("stored session certificate encoding"))?;
-        if cert.actor_id != actor || cert.world_id != world_id {
-            return Err(deny("stored session identity binding"));
-        }
-        cert.verify(
-            row.registered_at_tick,
-            cert.session_epoch,
-            cert.allowed_scope_mask,
-            0,
-        )
-        .map_err(|_| deny("stored session certificate signature"))?;
-        Ok(Some(crate::stage_s1::host_contract::SessionAuthorityView {
-            active: row.active
-                && current_tick >= row.registered_at_tick
-                && current_tick >= cert.issued_at_tick
-                && current_tick <= cert.expires_at_tick,
-            active_session_epoch: row.active_epoch,
-            next_registration_epoch: if row.active {
-                row.active_epoch.checked_add(1)
-            } else {
-                Some(row.active_epoch)
-            },
-            next_revocation_nonce: row.last_revocation_nonce.checked_add(1),
-            session_pubkey: cert.session_pubkey,
-            certificate_digest: *blake3::hash(&row.certificate_bytes).as_bytes(),
-            allowed_scope_mask: cert.allowed_scope_mask,
-            cumulative_quota_spend: row.cumulative_quota_spend,
-            max_quota_spend: cert.max_quota_spend,
-            current_tick,
-        }))
+        session_authority_view(row.into(), world_id, actor, current_tick)
+            .map(Some)
+            .map_err(deny)
     }
 
     /// Recheck delegation against the actual next commit tick and prepared
@@ -93,15 +65,60 @@ impl World {
     }
 }
 
+pub(super) fn session_authority_view(
+    row: oasis7_world_state::session_delegation::SessionAuthorityView<'_>,
+    world_id: [u8; 16],
+    actor: [u8; 32],
+    current_tick: u64,
+) -> Result<crate::stage_s1::host_contract::SessionAuthorityView, &'static str> {
+    let borrowed = SessionDelegationCert::decode_borrowed(row.certificate_bytes)
+        .map_err(|_| "stored session certificate encoding")?;
+    let cert = borrowed.certificate();
+    if cert.actor_id != actor || cert.world_id != world_id {
+        return Err("stored session identity binding");
+    }
+    borrowed
+        .verify(
+            row.registered_at_tick,
+            cert.session_epoch,
+            cert.allowed_scope_mask,
+            0,
+        )
+        .map_err(|_| "stored session certificate signature")?;
+    Ok(crate::stage_s1::host_contract::SessionAuthorityView {
+        active: row.active
+            && current_tick >= row.registered_at_tick
+            && current_tick >= cert.issued_at_tick
+            && current_tick <= cert.expires_at_tick,
+        active_session_epoch: row.active_epoch,
+        next_registration_epoch: if row.active {
+            row.active_epoch.checked_add(1)
+        } else {
+            Some(row.active_epoch)
+        },
+        next_revocation_nonce: row.last_revocation_nonce.checked_add(1),
+        session_pubkey: cert.session_pubkey,
+        certificate_digest: *blake3::hash(row.certificate_bytes).as_bytes(),
+        allowed_scope_mask: cert.allowed_scope_mask,
+        cumulative_quota_spend: row.cumulative_quota_spend,
+        max_quota_spend: cert.max_quota_spend,
+        current_tick,
+    })
+}
+
 pub(crate) fn wire_id(world: &World) -> Result<[u8; 16], WorldError> {
+    authority_wire_id(world).map_err(deny)
+}
+
+pub(super) fn authority_wire_id(world: &World) -> Result<[u8; 16], &'static str> {
     let manifest = &world.chain_resource_manifest;
     let genesis = manifest
         .genesis_ref
         .as_deref()
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| deny("session requires canonical world genesis"))?;
+        .ok_or("session requires canonical world genesis")?;
     if manifest.world_id.is_empty() {
-        return Err(deny("session requires canonical world identity"));
+        return Err("session requires canonical world identity");
     }
     Ok(world_wire_id(&manifest.world_id, genesis))
 }

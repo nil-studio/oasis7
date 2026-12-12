@@ -342,6 +342,7 @@ pub fn same_transaction(
         incremental_cognition_family::*, incremental_cognition_json_overlay::*,
         incremental_field_overlay::WorldFieldOverlayContextV1,
     };
+    check_detached_batch(store, memory, parent, family);
     let _fixture = memory.reserve(64 << 10, MemoryClass::Ordinary).unwrap();
     let scope = PageIoBudget {
         reads_remaining: 8 * 2_500_000,
@@ -468,31 +469,35 @@ pub fn same_transaction(
             JsonPathSegmentV1::Name("dupe"),
         ];
         let appended = [serde_json::json!(u64::MAX), serde_json::json!({})];
-        current = tx_step(
-            &current,
-            &path,
-            JsonSubtreeEditV1::Append {
-                expected_len: 3,
-                values: &appended,
+        let guard = context.transaction.guard();
+        current = change_cognition_json_subtrees_v1(
+            CognitionJsonSubtreeBatchV1 {
+                field: CognitionJsonFieldV1::FeedbackOutbox,
+                qualification: &current,
+                edits: &[
+                    CognitionJsonSubtreeEditAtPathV1 {
+                        path: &path,
+                        edit: JsonSubtreeEditV1::Append {
+                            expected_len: 3,
+                            values: &appended,
+                        },
+                    },
+                    CognitionJsonSubtreeEditAtPathV1 {
+                        path: &path,
+                        edit: JsonSubtreeEditV1::Truncate {
+                            expected_len: 5,
+                            len: 2,
+                        },
+                    },
+                ],
             },
             &mut context,
             &mut write,
             &mut work,
+            &guard,
             &live,
         )
-        .unwrap();
-        current = tx_step(
-            &current,
-            &path,
-            JsonSubtreeEditV1::Truncate {
-                expected_len: 5,
-                len: 2,
-            },
-            &mut context,
-            &mut write,
-            &mut work,
-            &live,
-        )
+        .unwrap()
         .unwrap();
         assert!(
             tx_step(
@@ -647,4 +652,144 @@ pub fn same_transaction(
     eprintln!(
         "Cognition actual shared structural transaction accepted and raw verified with one outer write"
     );
+}
+
+fn check_detached_batch(
+    store: &IncrementalPageStore,
+    memory: &MemoryBudget,
+    parent: &oasis7_formal_protocol::incremental_execution::ExecutionParent,
+    family: &ReservedValue<
+        oasis7_runtime::incremental_cognition_family::CognitionCurrentStateQualificationV1,
+    >,
+) {
+    use oasis7_formal_protocol::incremental_execution::*;
+    use oasis7_runtime::{
+        incremental_cognition_json_overlay::*,
+        incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
+    };
+    let state = store
+        .state_session(physical(), MemoryClass::Ordinary)
+        .unwrap();
+    let values = store.value_session(physical());
+    let mut writer = store.value_session(physical());
+    let mut read_io = fixture::logical();
+    let mut write_io = fixture::logical();
+    let mut read_keys = SemanticKeyBudget {
+        bytes_remaining: 8 << 20,
+    };
+    let mut write_keys = SemanticKeyBudget {
+        bytes_remaining: 8 << 20,
+    };
+    let mut write = MemberRecordWriteContext {
+        sink: &mut writer,
+        memory,
+        io: &mut write_io,
+        key_work: &mut write_keys,
+        limits: MemberRecordLimitsV1 {
+            semantic_bytes: 4096,
+            payload_bytes: 4096,
+            record_bytes: 8192,
+        },
+        cancelled: || false,
+    };
+    let current = family
+        .json_entry(
+            CognitionJsonFieldV1::Continuations,
+            &parent.roots.digest().unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    let first = [serde_json::json!({"terminal": true})];
+    let live = parent.fence().unwrap();
+    for (operation, expected_len) in [(0x6a, 3), (0x6b, 2)] {
+        // The detached append changes the real child. Any intermediate
+        // outer write would fail before reaching the following edit.
+        let mut tx = ExecutionTransaction::begin(
+            parent.clone(),
+            [operation; 32],
+            &state,
+            memory,
+            TransactionLimits {
+                max_reads: 8,
+                max_writes: 0,
+                max_facts: 0,
+                max_pending_node_bytes: 2 << 20,
+            },
+        )
+        .unwrap();
+        let guard = tx.guard();
+        let result = change_cognition_json_subtrees_v1(
+            CognitionJsonSubtreeBatchV1 {
+                field: CognitionJsonFieldV1::Continuations,
+                qualification: current,
+                edits: &[
+                    CognitionJsonSubtreeEditAtPathV1 {
+                        path: &[],
+                        edit: JsonSubtreeEditV1::Append {
+                            expected_len: 2,
+                            values: &first,
+                        },
+                    },
+                    CognitionJsonSubtreeEditAtPathV1 {
+                        path: &[],
+                        edit: JsonSubtreeEditV1::Truncate {
+                            expected_len,
+                            len: 2,
+                        },
+                    },
+                ],
+            },
+            &mut WorldFieldOverlayContextV1 {
+                transaction: &mut tx,
+                values: ValueReadContext {
+                    source: &values,
+                    memory,
+                    class: MemoryClass::Ordinary,
+                    io: &mut read_io,
+                },
+                key_work: &mut read_keys,
+                semantic_bytes: 4096,
+                record_bytes: 8192,
+                take_state_error: || state.take_read_error().map(state_error),
+                cancelled: || false,
+            },
+            &mut write,
+            &mut CognitionJsonPointWorkV1 {
+                point: JsonWriteWorkV1 {
+                    cells_remaining: 4096,
+                    json_nodes_remaining: 512,
+                    max_json_depth: 8,
+                    max_pending_node_bytes: 2 << 20,
+                },
+                changed: JsonChangeWorkV1 {
+                    json: JsonReadWorkV1 {
+                        cells_remaining: 4096,
+                        json_nodes_remaining: 512,
+                        max_depth: 8,
+                        max_payload_bytes: 4096,
+                    },
+                    paths_remaining: 16_384,
+                    max_pending_pairs: 32,
+                },
+            },
+            &guard,
+            &live,
+        );
+        if expected_len == 3 {
+            assert!(result.unwrap().is_none());
+            let guard = tx.guard();
+            assert!(tx.seal(&guard, &live, 9).unwrap().record.writes.is_empty());
+        } else {
+            assert!(matches!(
+                result,
+                Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(
+                    ValueTreeError::Invalid("JSON truncate expected length")
+                )))
+            ));
+            assert!(matches!(
+                tx.contribute::<(), ExecutionError>(|_| panic!("refused batch exposed a prefix")),
+                Err(ExecutionError::Aborted)
+            ));
+        }
+    }
 }

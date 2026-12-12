@@ -1,4 +1,57 @@
 use super::*;
+use std::collections::BTreeSet;
+
+const SETTLED_INDUSTRY_HISTORY_LIMIT: usize = 64;
+
+fn is_current_factory_failure_disposition(state: &WorldState, job_id: ActionId) -> bool {
+    let Some(disposition) = state.factory_production_failure_dispositions.get(&job_id) else {
+        return false;
+    };
+    let Some(factory) = state.factories.get(&disposition.factory_id) else {
+        return false;
+    };
+    let production = &factory.production;
+    production.current_job_id.is_none()
+        && production.current_recipe_id.is_none()
+        && production
+            .current_blocker_action_id
+            .is_none_or(|id| id == job_id)
+        && production.current_blocker_kind.as_deref() == Some(&disposition.blocker_kind)
+        && production.current_blocker_detail.as_deref() == Some(&disposition.blocker_detail)
+        && !state.pending_recipe_jobs.contains_key(&job_id)
+}
+
+fn compact_settled_industry_history(state: &mut WorldState) {
+    let mut protected = BTreeSet::new();
+    let mut ordered = BTreeSet::new();
+    for job_id in state
+        .product_validation_attempts
+        .keys()
+        .chain(state.product_validation_receipts.keys())
+        .chain(state.recipe_completion_receipts.keys())
+        .chain(state.factory_production_failure_dispositions.keys())
+    {
+        if state.settled_recipe_job_ids.contains(job_id)
+            && !state.pending_recipe_jobs.contains_key(job_id)
+        {
+            if is_current_factory_failure_disposition(state, *job_id) {
+                protected.insert(*job_id);
+            } else if let Some(order) = state.industry_settlement_orders.get(job_id) {
+                ordered.insert((*order, *job_id));
+            }
+        }
+    }
+    let excess = ordered
+        .len()
+        .saturating_sub(SETTLED_INDUSTRY_HISTORY_LIMIT.saturating_sub(protected.len()));
+    for (_, job_id) in ordered.into_iter().take(excess) {
+        state.product_validation_attempts.remove(&job_id);
+        state.product_validation_receipts.remove(&job_id);
+        state.recipe_completion_receipts.remove(&job_id);
+        state.factory_production_failure_dispositions.remove(&job_id);
+        state.industry_settlement_orders.remove(&job_id);
+    }
+}
 
 fn failure_disposition(job_id: ActionId) -> FactoryProductionFailureDispositionV1 {
     FactoryProductionFailureDispositionV1 {
@@ -117,7 +170,7 @@ fn current_factory_blocker_protects_unresolved_failure_disposition() {
             .factory_production_failure_dispositions
             .insert(job_id, disposition);
     }
-    state.compact_settled_industry_history();
+    compact_settled_industry_history(&mut state);
     assert!(
         state
             .factory_production_failure_dispositions
@@ -136,7 +189,7 @@ fn current_factory_blocker_protects_unresolved_failure_disposition() {
     state
         .factory_production_failure_dispositions
         .insert(66, disposition);
-    state.compact_settled_industry_history();
+    compact_settled_industry_history(&mut state);
     assert!(
         !state
             .factory_production_failure_dispositions
@@ -164,7 +217,7 @@ fn current_factory_blocker_protects_unresolved_failure_disposition() {
     state
         .factory_production_failure_dispositions
         .insert(1, failure_disposition(1));
-    state.compact_settled_industry_history();
+    compact_settled_industry_history(&mut state);
     assert!(
         state
             .factory_production_failure_dispositions
@@ -181,7 +234,7 @@ fn settled_history_rollover_retains_newest_low_action_id() {
     }
     seed_settled_history(&mut state, 1, 65);
 
-    state.compact_settled_industry_history();
+    compact_settled_industry_history(&mut state);
 
     assert!(
         state
@@ -229,7 +282,7 @@ fn starter_milestone_survives_settled_history_compaction() {
         seed_settled_history(&mut state, job_id, job_id);
     }
 
-    state.compact_settled_industry_history();
+    compact_settled_industry_history(&mut state);
 
     assert_eq!(
         state.industry_progress.starter_industrial_milestone,
@@ -352,7 +405,7 @@ fn legacy_industry_history_without_settlement_order_is_decodable_and_retained() 
     let mut restored: WorldState = serde_json::from_value(value).expect("decode legacy state");
     assert_eq!(restored.next_industry_settlement_order, 1);
     assert!(restored.industry_settlement_orders.is_empty());
-    restored.compact_settled_industry_history();
+    compact_settled_industry_history(&mut restored);
     assert!(
         restored
             .factory_production_failure_dispositions

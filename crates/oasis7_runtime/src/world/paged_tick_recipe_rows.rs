@@ -2,9 +2,13 @@
 use super::super::{Admitted, ControlPageContext, PagedActionError, Update};
 use super::{agents::pay_lookup, build_factory::MapGrowth};
 use crate::{ActionId, AgentActivityV1, MaterialMarketQuote, WorldState, WorldTime};
-use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_proto::memory_budget::{
+    MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
+};
 use oasis7_world_state::state::{
-    RecipeJobState, industry_transition::recipe_start::RecipeStartPlan,
+    RecipeJobState, TickPendingRecipeJobs, TickRecipeFields,
+    factory_durability_projection::TickRecipeProduction,
+    industry_transition::recipe_start::RecipeStartPlan,
 };
 use std::collections::BTreeMap;
 
@@ -44,7 +48,57 @@ impl<T> Default for StringRows<T> {
     }
 }
 
+struct ProjectedStringRows<'a, T> {
+    rows: Vec<(&'a str, &'a T)>,
+    _fee: MemoryReservation,
+}
+
 impl<T> StringRows<T> {
+    fn project<C: FnMut() -> bool>(
+        &self,
+        retained: impl Iterator<Item = impl AsRef<str>>,
+        retained_count: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ProjectedStringRows<'_, T>> {
+        let count = self.values.len();
+        let bytes = count
+            .checked_mul(size_of::<(&str, &T)>())
+            .ok_or_else(invalid)?;
+        ctx.charge_work(count as u64 + 1, bytes as u64)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut rows = Vec::with_capacity(count);
+        if rows.capacity() != count {
+            return Err(invalid());
+        }
+        if count == 0 {
+            return Ok(ProjectedStringRows { rows, _fee: fee });
+        }
+        if !self
+            .nodes
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        // Pay both canonical merges and their ordered comparisons while holding
+        // only borrowed keys. Charge the quote union's retained-key probes too.
+        for id in retained {
+            ctx.charge_work(12, 12_u64.saturating_mul(id.as_ref().len() as u64))?;
+        }
+        for (id, row) in &self.values {
+            if !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(invalid());
+            }
+            ctx.charge_work(12, 12_u64.saturating_mul(id.len() as u64))?;
+            pay_lookup(retained_count, id, ctx)?;
+            pay_lookup(retained_count, id, ctx)?;
+            rows.push((id.as_str(), &row.value));
+        }
+        Ok(ProjectedStringRows { rows, _fee: fee })
+    }
+
     fn get<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -133,7 +187,111 @@ pub(super) struct RecipeRows {
     quotes: StringRows<MaterialMarketQuote>,
 }
 
+pub(super) struct PendingRecipeProjection<'a> {
+    jobs: BTreeMap<ActionId, &'a RecipeJobState>,
+    _fee: MemoryReservation,
+}
+
+impl PendingRecipeProjection<'_> {
+    pub(super) fn fields(&self) -> &TickPendingRecipeJobs<'_> {
+        &self.jobs
+    }
+}
+
+pub(super) struct RecipeFieldProjection<'a> {
+    paths: ProjectedStringRows<'a, i64>,
+    quotes: ProjectedStringRows<'a, MaterialMarketQuote>,
+}
+
+impl RecipeFieldProjection<'_> {
+    pub(super) fn fields(&self) -> TickRecipeFields<'_> {
+        TickRecipeFields {
+            remaining: &self.paths.rows,
+            quotes: &self.quotes.rows,
+        }
+    }
+}
+
 impl RecipeRows {
+    pub(super) fn project_pending<'a, C: FnMut() -> bool>(
+        &'a self,
+        base: &WorldState,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PendingRecipeProjection<'a>>> {
+        let count = self.pending.len();
+        if count == 0 {
+            return Ok(None);
+        }
+        ctx.qualify_owned_control_allocations()?;
+        if !self
+            .pending_nodes
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        let bytes = requested_btree_bytes::<ActionId, &RecipeJobState>(count)
+            .and_then(|bytes| bytes.checked_add(size_of::<PendingRecipeProjection<'_>>()))
+            .ok_or_else(invalid)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut jobs = BTreeMap::new();
+        for id in self.pending.keys().copied() {
+            let row = self.pending(id, ctx)?.ok_or_else(invalid)?;
+            pay_id_lookup(count, ctx)?;
+            // Canonical output counts inserted keys on each serialization pass.
+            pay_id_lookup(base.pending_recipe_jobs.len(), ctx)?;
+            pay_id_lookup(base.pending_recipe_jobs.len(), ctx)?;
+            jobs.insert(id, row);
+        }
+        let visits = base
+            .pending_recipe_jobs
+            .len()
+            .checked_add(count)
+            .and_then(|items| items.checked_mul(12))
+            .ok_or_else(invalid)?;
+        ctx.charge_work(
+            visits as u64,
+            (visits as u64).saturating_mul(size_of::<ActionId>() as u64),
+        )?;
+        Ok(Some(PendingRecipeProjection { jobs, _fee: fee }))
+    }
+
+    pub(super) fn project_production<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        production: RecipeProduction,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<TickRecipeProduction<'_>> {
+        let job = self.pending(production.job_id, ctx)?.ok_or_else(invalid)?;
+        ctx.charge_work(1, (id.len() + job.factory_id.len()) as u64)?;
+        if job.job_id != production.job_id || job.factory_id != id {
+            return Err(invalid());
+        }
+        Ok(TickRecipeProduction {
+            job_id: production.job_id,
+            recipe_id: &job.recipe_id,
+            active_jobs: production.active_jobs,
+            started_at: production.started_at,
+        })
+    }
+
+    pub(super) fn project_fields<C: FnMut() -> bool>(
+        &self,
+        base: &WorldState,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<RecipeFieldProjection<'_>>> {
+        if self.paths.values.is_empty() && self.quotes.values.is_empty() {
+            return Ok(None);
+        }
+        ctx.qualify_owned_control_allocations()?;
+        let paths = &base.completed_logistics_paths;
+        let quotes = &base.industry_progress.latest_market_quotes;
+        Ok(Some(RecipeFieldProjection {
+            paths: self.paths.project(paths.keys(), paths.len(), ctx)?,
+            quotes: self.quotes.project(quotes.keys(), quotes.len(), ctx)?,
+        }))
+    }
+
     pub(super) fn pending<C: FnMut() -> bool>(
         &self,
         id: ActionId,
@@ -182,6 +340,10 @@ impl RecipeRows {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<RecipeProduction>> {
         Ok(self.productions.get(id, ctx)?.copied())
+    }
+
+    pub(super) fn has_activities(&self) -> bool {
+        !self.activities.values.is_empty()
     }
 
     pub(super) fn activity<C: FnMut() -> bool>(

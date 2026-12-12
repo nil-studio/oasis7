@@ -1,0 +1,97 @@
+//! Borrow the retained Runtime session authority beside an actual WAL writer loan.
+use super::{ControlPageContext, PagedActionError, PagedActionWorld};
+use crate::stage_s1::{
+    anchored_writer::{QualifiedIntentAppend, QualifiedIntentTip},
+    host_contract::SessionAuthorityView,
+};
+use crate::world::session_delegation::{authority_wire_id, session_authority_view};
+use oasis7_formal_protocol::incremental_execution::RootSetV1;
+use std::mem::size_of;
+
+/// Canonical retained session evidence while the source root and original WAL
+/// writer remain borrowed. Before using this evidence the Host must establish
+/// that this owner came from semantic replay of the same durable originals.
+/// The root digest and WAL tip alone don't establish how the owner was restored.
+pub struct StageS1SessionAuthorityLoan<'a> {
+    _roots: &'a RootSetV1,
+    tip: &'a QualifiedIntentTip,
+    parent_root_digest: [u8; 32],
+    actor: [u8; 32],
+    view: Option<SessionAuthorityView>,
+}
+
+impl StageS1SessionAuthorityLoan<'_> {
+    pub fn tip(&self) -> &QualifiedIntentTip {
+        self.tip
+    }
+
+    pub fn parent_root_digest(&self) -> [u8; 32] {
+        self.parent_root_digest
+    }
+
+    pub fn actor(&self) -> [u8; 32] {
+        self.actor
+    }
+
+    pub fn view(&self) -> Option<&SessionAuthorityView> {
+        self.view.as_ref()
+    }
+}
+
+impl<R> PagedActionWorld<R> {
+    /// Inspect retained session state at the borrowed writer's durable tick.
+    /// A missing session is represented by an empty view within the same loan.
+    // dark: #8601
+    pub fn lend_stage_s1_session_authority<'a, C: FnMut() -> bool>(
+        &'a self,
+        writer: &'a QualifiedIntentAppend<'_>,
+        actor: [u8; 32],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<StageS1SessionAuthorityLoan<'a>, PagedActionError> {
+        ctx.contribute(|ctx| {
+            let state = self.state();
+            let world = &state.world;
+            let roots = &state.roots;
+            let tip = writer.tip();
+            ctx.qualify_owned_control_allocations()?;
+            if !state.memory.same_pool(ctx.memory_budget())
+                || !roots.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("Stage S1 authority source pool"));
+            }
+            let manifest = &world.chain_resource_manifest;
+            let wire_bytes =
+                manifest.world_id.len() + manifest.genesis_ref.as_ref().map_or(0, String::len);
+            ctx.charge_work(
+                8,
+                (size_of::<StageS1SessionAuthorityLoan<'_>>() + 2 * wire_bytes + 64) as u64,
+            )?;
+            if roots.world_id != manifest.world_id
+                || authority_wire_id(world).map_err(PagedActionError::Invalid)? != tip.world()
+            {
+                return Err(PagedActionError::Invalid("Stage S1 authority world scope"));
+            }
+            let parent_root_digest = ctx.root_digest(roots)?;
+            let view = match ctx.read_retained_stage_s1_session_authority(
+                &world.capability_revocation_state.session_delegations,
+                actor,
+            )? {
+                Some(row) => {
+                    ctx.charge_work(12, 8 * row.certificate_bytes.len() as u64 + 96)?;
+                    Some(
+                        session_authority_view(row, tip.world(), actor, tip.tick())
+                            .map_err(PagedActionError::Invalid)?,
+                    )
+                }
+                None => None,
+            };
+            Ok(StageS1SessionAuthorityLoan {
+                _roots: roots,
+                tip,
+                parent_root_digest,
+                actor,
+                view,
+            })
+        })
+    }
+}

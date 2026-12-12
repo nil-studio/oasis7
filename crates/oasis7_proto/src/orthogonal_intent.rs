@@ -10,6 +10,7 @@ pub const SCOPE_GAMEPLAY: u64 = 1;
 pub const SCOPE_BLOB_UPLOAD: u64 = 2;
 pub const SCOPE_PROJECTION_READ: u64 = 4;
 pub const KNOWN_SCOPE_MASK: u64 = SCOPE_GAMEPLAY | SCOPE_BLOB_UPLOAD | SCOPE_PROJECTION_READ;
+const SESSION_CERT_PAYLOAD_BYTES: usize = 116;
 
 /// Master-authorized revocation. The host persists a strictly increasing nonce;
 /// identical nonce+request retries return the durable original result.
@@ -53,9 +54,11 @@ impl SessionRevocation {
             signature: bytes[64..].try_into().map_err(|_| WireError::Invalid)?,
         })
     }
-    fn signing_bytes(&self) -> Vec<u8> {
-        let mut bytes = SESSION_REVOKE_DOMAIN.to_vec();
-        bytes.extend(self.payload());
+    fn signing_bytes(&self) -> [u8; SESSION_REVOKE_DOMAIN.len() + 64] {
+        let mut bytes = [0; SESSION_REVOKE_DOMAIN.len() + 64];
+        let (domain, payload) = bytes.split_at_mut(SESSION_REVOKE_DOMAIN.len());
+        domain.copy_from_slice(SESSION_REVOKE_DOMAIN);
+        payload.copy_from_slice(&self.payload());
         bytes
     }
     pub fn sign(&mut self, master: &SigningKey) -> Result<(), WireError> {
@@ -141,12 +144,23 @@ pub struct SessionDelegationCert {
 }
 impl SessionDelegationCert {
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = self.payload();
+        let payload = self.payload();
+        let mut bytes = Vec::with_capacity(payload.len() + self.master_signature.len());
+        bytes.extend_from_slice(&payload);
         bytes.extend(self.master_signature);
         bytes
     }
+    /// Decode an immutable certificate and retain its original signed span.
+    pub fn decode_borrowed(bytes: &[u8]) -> Result<BorrowedSessionDelegationCert<'_>, WireError> {
+        let certificate = Self::decode(bytes)?;
+        let signed = &bytes[..bytes.len() - certificate.master_signature.len()];
+        Ok(BorrowedSessionDelegationCert {
+            certificate,
+            signed,
+        })
+    }
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
-        if bytes.len() != SESSION_CERT_DOMAIN.len() + 180 {
+        if bytes.len() != SESSION_CERT_DOMAIN.len() + SESSION_CERT_PAYLOAD_BYTES + 64 {
             return Err(WireError::Invalid);
         }
         if !bytes.starts_with(SESSION_CERT_DOMAIN) {
@@ -173,21 +187,24 @@ impl SessionDelegationCert {
         })
     }
 
-    fn payload(&self) -> Vec<u8> {
-        let mut out = SESSION_CERT_DOMAIN.to_vec();
-        out.extend(self.world_id);
-        out.extend(self.actor_id);
-        out.extend(self.session_pubkey);
-        out.extend(self.session_epoch.to_le_bytes());
-        for n in [
+    fn payload(&self) -> [u8; SESSION_CERT_DOMAIN.len() + SESSION_CERT_PAYLOAD_BYTES] {
+        let mut bytes = [0; SESSION_CERT_DOMAIN.len() + SESSION_CERT_PAYLOAD_BYTES];
+        let (domain, payload) = bytes.split_at_mut(SESSION_CERT_DOMAIN.len());
+        domain.copy_from_slice(SESSION_CERT_DOMAIN);
+        payload[..16].copy_from_slice(&self.world_id);
+        payload[16..48].copy_from_slice(&self.actor_id);
+        payload[48..80].copy_from_slice(&self.session_pubkey);
+        payload[80..84].copy_from_slice(&self.session_epoch.to_le_bytes());
+        let fields = [
             self.issued_at_tick,
             self.expires_at_tick,
             self.allowed_scope_mask,
             self.max_quota_spend,
-        ] {
-            out.extend(n.to_le_bytes());
+        ];
+        for (field, number) in payload[84..].chunks_exact_mut(8).zip(fields) {
+            field.copy_from_slice(&number.to_le_bytes());
         }
-        out
+        bytes
     }
     pub fn sign(&mut self, key: &SigningKey) -> Result<(), WireError> {
         if key.verifying_key().to_bytes() != self.actor_id {
@@ -204,6 +221,16 @@ impl SessionDelegationCert {
         scope: u64,
         spend: u64,
     ) -> Result<(), WireError> {
+        self.check_authority(tick, current_epoch, scope, spend)?;
+        verify(self.actor_id, &self.payload(), self.master_signature)
+    }
+    fn check_authority(
+        &self,
+        tick: u64,
+        current_epoch: u32,
+        scope: u64,
+        spend: u64,
+    ) -> Result<(), WireError> {
         if tick < self.issued_at_tick
             || tick > self.expires_at_tick
             || self.session_epoch != current_epoch
@@ -213,9 +240,36 @@ impl SessionDelegationCert {
         {
             return Err(WireError::Unauthorized);
         }
-        verify(self.actor_id, &self.payload(), self.master_signature)
+        Ok(())
     }
 }
+
+/// Ties decoded fields to their exact immutable signing bytes.
+#[derive(Debug)]
+pub struct BorrowedSessionDelegationCert<'a> {
+    certificate: SessionDelegationCert,
+    signed: &'a [u8],
+}
+
+impl BorrowedSessionDelegationCert<'_> {
+    pub fn certificate(&self) -> &SessionDelegationCert {
+        &self.certificate
+    }
+
+    /// Verifies the original wire span after the shared delegation checks.
+    pub fn verify(
+        &self,
+        tick: u64,
+        current_epoch: u32,
+        scope: u64,
+        spend: u64,
+    ) -> Result<(), WireError> {
+        let cert = self.certificate();
+        cert.check_authority(tick, current_epoch, scope, spend)?;
+        verify(cert.actor_id, self.signed, cert.master_signature)
+    }
+}
+
 fn verify(key: [u8; 32], bytes: &[u8], signature: [u8; 64]) -> Result<(), WireError> {
     VerifyingKey::from_bytes(&key)
         .map_err(|_| WireError::Signature)?

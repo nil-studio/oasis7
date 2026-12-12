@@ -3,7 +3,7 @@
 use super::*;
 use crate::{Action, RuntimeCommittedTickContext};
 use ed25519_dalek::{Signer, SigningKey};
-use oasis7_formal_protocol::controlled_authority::formal::{FormalHeadRefV1, FormalWorldIdentityV1};
+use oasis7_formal_protocol::controlled_authority::formal::FormalWorldIdentityV1;
 use oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader;
 use oasis7_wasm_abi::{ModuleCallFailure, ModuleCallRequest, ModuleOutput, ModuleSandbox};
 use std::sync::Arc;
@@ -25,10 +25,10 @@ impl World {
     pub(crate) fn submit_governance_fixture_action(&mut self, action: Action) -> ActionId {
         if self.state.retained_history_root.is_none() { self.initialize_empty_formal_history().unwrap(); }
         let bytes = serde_cbor::to_vec(&self.snapshot()).unwrap();
-        let parent = crate::formal_retained_history::VerifiedFormalRetainedHistoryParentV1::for_test_governance_snapshot(
-            self.state.retained_history_root.clone().unwrap(), &bytes,
+        let parent = crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
+            &bytes,
             FormalWorldIdentityV1 { world_id: "governance.fixture".into(), chain_id: "fixture.chain".into(), genesis_digest: "a".repeat(64) },
-            FormalHeadRefV1 { position: self.state.time + 1000, record_id: "b".repeat(64) },
+            self.state.time + 1,
         );
         self.attach_verified_formal_history(parent, Arc::new(EmptyNodes)).unwrap();
         let context = RuntimeCommittedTickContext {

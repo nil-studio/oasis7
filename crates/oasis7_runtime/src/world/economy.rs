@@ -778,16 +778,10 @@ impl World {
         &self,
         job: &super::super::FactoryBuildJobState,
     ) -> ProductionQueuePriority {
-        let mut tokens = vec![
-            job.spec.factory_id.to_ascii_lowercase(),
-            job.spec.display_name.to_ascii_lowercase(),
-        ];
-        tokens.extend(job.spec.tags.iter().map(|tag| tag.to_ascii_lowercase()));
-        production_priority_from_tokens(
-            &tokens,
-            self.is_electricity_critical(),
-            self.is_hardware_parts_critical(),
-            ProductionQueuePriority::Expansion,
+        factory_build_priority(
+            &job.spec,
+            self.resource_balance(ResourceKind::Electricity),
+            self.material_balance("hardware_part"),
         )
     }
 
@@ -1067,28 +1061,101 @@ impl World {
     }
 }
 
+pub(super) fn factory_build_priority(
+    spec: &oasis7_wasm_abi::FactoryModuleSpec,
+    electricity: i64,
+    hardware: i64,
+) -> ProductionQueuePriority {
+    production_priority_from_keywords(
+        |keyword| {
+            factory_priority_tokens(spec).any(|token| {
+                token
+                    .as_bytes()
+                    .windows(keyword.len())
+                    .any(|window| window.eq_ignore_ascii_case(keyword.as_bytes()))
+            })
+        },
+        electricity <= CRITICAL_ELECTRICITY_FLOOR,
+        hardware <= CRITICAL_HARDWARE_PART_FLOOR,
+        ProductionQueuePriority::Expansion,
+    )
+}
+
+fn factory_priority_tokens(
+    spec: &oasis7_wasm_abi::FactoryModuleSpec,
+) -> impl Iterator<Item = &str> {
+    [spec.factory_id.as_str(), spec.display_name.as_str()]
+        .into_iter()
+        .chain(spec.tags.iter().map(String::as_str))
+}
+
+pub(super) fn charge_factory_build_priority<C: FnMut() -> bool>(
+    spec: &oasis7_wasm_abi::FactoryModuleSpec,
+    ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+) -> Result<(), oasis7_world_state::control_page_cbor::ControlPageError> {
+    // A keyword try can scan all tokens and every possible start byte. Charge
+    // all branches even when a preceding match takes the short path.
+    const KEYWORDS: usize = SURVIVAL_KEYWORDS.len()
+        + ENERGY_KEYWORDS.len()
+        + SCALE_KEYWORDS.len()
+        + EXPANSION_KEYWORDS.len()
+        + 1;
+    ctx.charge_work(KEYWORDS as u64, 0)?;
+    let keyword_bytes: u64 = SURVIVAL_KEYWORDS
+        .iter()
+        .chain(ENERGY_KEYWORDS)
+        .chain(SCALE_KEYWORDS)
+        .chain(EXPANSION_KEYWORDS)
+        .chain(std::iter::once(&"repair"))
+        .map(|keyword| keyword.len() as u64)
+        .sum();
+    ctx.charge_work(spec.tags.len() as u64 + 2, 0)?;
+    for token in factory_priority_tokens(spec) {
+        let starts = (token.len() as u64).saturating_add(1);
+        ctx.charge_work(
+            starts.saturating_mul(KEYWORDS as u64),
+            starts.saturating_mul(keyword_bytes).saturating_mul(2),
+        )?;
+    }
+    Ok(())
+}
+
 fn production_priority_from_tokens(
     tokens: &[String],
     electricity_critical: bool,
     hardware_critical: bool,
     default_priority: ProductionQueuePriority,
 ) -> ProductionQueuePriority {
-    if has_any_keyword(tokens, SURVIVAL_KEYWORDS) {
+    production_priority_from_keywords(
+        |keyword| tokens.iter().any(|token| token.contains(keyword)),
+        electricity_critical,
+        hardware_critical,
+        default_priority,
+    )
+}
+
+fn production_priority_from_keywords(
+    contains: impl Fn(&str) -> bool,
+    electricity_critical: bool,
+    hardware_critical: bool,
+    default_priority: ProductionQueuePriority,
+) -> ProductionQueuePriority {
+    if SURVIVAL_KEYWORDS.iter().any(|keyword| contains(keyword)) {
         return ProductionQueuePriority::Survival;
     }
-    if hardware_critical && has_keyword(tokens, "repair") {
+    if hardware_critical && contains("repair") {
         return ProductionQueuePriority::Survival;
     }
-    if has_any_keyword(tokens, ENERGY_KEYWORDS) {
+    if ENERGY_KEYWORDS.iter().any(|keyword| contains(keyword)) {
         if electricity_critical {
             return ProductionQueuePriority::Survival;
         }
         return ProductionQueuePriority::Energy;
     }
-    if has_any_keyword(tokens, SCALE_KEYWORDS) {
+    if SCALE_KEYWORDS.iter().any(|keyword| contains(keyword)) {
         return ProductionQueuePriority::Scale;
     }
-    if has_any_keyword(tokens, EXPANSION_KEYWORDS) {
+    if EXPANSION_KEYWORDS.iter().any(|keyword| contains(keyword)) {
         return ProductionQueuePriority::Expansion;
     }
     default_priority
@@ -1110,14 +1177,6 @@ fn bottleneck_low_stock_threshold(tag: &str) -> i64 {
         .iter()
         .find_map(|(kind, threshold)| (*kind == tag).then_some(*threshold))
         .unwrap_or(4)
-}
-
-fn has_any_keyword(tokens: &[String], keywords: &[&str]) -> bool {
-    keywords.iter().any(|keyword| has_keyword(tokens, keyword))
-}
-
-fn has_keyword(tokens: &[String], keyword: &str) -> bool {
-    tokens.iter().any(|token| token.contains(keyword))
 }
 
 fn production_priority_from_role_tag(role_tag: &str) -> Option<ProductionQueuePriority> {

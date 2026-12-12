@@ -21,9 +21,10 @@ use crate::msgs::enums::{Compression, ExtensionType, NamedGroup};
 #[cfg(feature = "tls12")]
 use crate::msgs::handshake::SessionId;
 use crate::msgs::handshake::{
-    ClientHelloPayload, HandshakePayload, KeyExchangeAlgorithm, ProtocolName, Random,
+    ClientHelloCertificateTypes, ClientHelloPayload, HandshakePayload, KeyExchangeAlgorithm,
+    ProtocolName, Random,
     ServerExtensions, ServerExtensionsInput, ServerNamePayload, SingleProtocolName,
-    TransportParameters,
+    TransportParameters, check_client_hello_server_name_on_retry,
 };
 use crate::msgs::message::{Message, MessagePayload};
 use crate::msgs::persist;
@@ -65,6 +66,61 @@ pub(super) struct ExtensionProcessing {
     pub(super) send_ticket: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct ClientHelloExtensionOffers<'a> {
+    // None means the client omitted ALPN; Some(None) means no mutual protocol.
+    pub(super) alpn: Option<Option<&'a [u8]>>,
+    pub(super) quic_parameters: Option<&'a [u8]>,
+    pub(super) dns_name_offered: bool,
+    pub(super) certificate_status_requested: bool,
+    pub(super) server_certificate_types: ClientHelloCertificateTypes,
+    pub(super) client_certificate_types: ClientHelloCertificateTypes,
+}
+
+impl<'a> ClientHelloExtensionOffers<'a> {
+    pub(super) fn from_handshake(config: &ServerConfig, hello: &'a ClientHelloPayload) -> Self {
+        let alpn = hello.protocols.as_ref().map(|peer_protocols| {
+            config
+                .alpn_protocols
+                .iter()
+                .find_map(|protocol| {
+                    peer_protocols
+                        .iter()
+                        .find(|offered| offered.as_ref() == protocol.as_slice())
+                        .map(AsRef::as_ref)
+                })
+        });
+        let dns_name_offered = ::core::matches!(
+            &hello.server_name,
+            Some(ServerNamePayload::SingleDnsName(_))
+        );
+        Self {
+            alpn,
+            quic_parameters: hello
+                .transport_parameters
+                .as_ref()
+                .or(hello.transport_parameters_draft.as_ref())
+                .map(|payload| payload.bytes()),
+            dns_name_offered,
+            certificate_status_requested: hello.certificate_status_request.is_some(),
+            server_certificate_types: hello
+                .server_certificate_types
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .collect(),
+            client_certificate_types: hello
+                .client_certificate_types
+                .as_deref()
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .collect(),
+        }
+    }
+}
+
 impl ExtensionProcessing {
     pub(super) fn new(extra_exts: ServerExtensionsInput<'static>) -> Self {
         let ServerExtensionsInput {
@@ -87,6 +143,50 @@ impl ExtensionProcessing {
         }
     }
 
+    /// Applies the peer's ALPN offer after preference selection.
+    /// `None` means no offer; `Some(None)` means no mutual protocol.
+    pub(super) fn process_alpn(
+        &mut self,
+        cx: &mut ServerContext<'_>,
+        server_expects_alpn: bool,
+        alpn: Option<Option<&[u8]>>,
+    ) -> Result<(), Error> {
+        if let Some(selected) = alpn {
+            cx.common.alpn_protocol = selected.map(|bytes| ProtocolName::from(bytes.to_vec()));
+            if let Some(selected_protocol) = &cx.common.alpn_protocol {
+                debug!("Chosen ALPN protocol {selected_protocol:?}");
+
+                self.extensions.selected_protocol =
+                    Some(SingleProtocolName::new(selected_protocol.clone()));
+            } else if server_expects_alpn {
+                return Err(cx.common.send_fatal_alert(
+                    AlertDescription::NoApplicationProtocol,
+                    Error::NoApplicationProtocol,
+                ));
+            }
+        }
+
+        // QUIC has strict ALPN, unlike TLS's more backwards-compatible behavior. RFC 9001
+        // says: "The server MUST treat the inability to select a compatible application
+        // protocol as a connection error of type 0x0178". We judge that ALPN was desired
+        // (rather than some out-of-band protocol negotiation mechanism) if and only if any ALPN
+        // protocols were configured locally or offered by the client. This helps prevent
+        // successful establishment of connections between peers that can't understand
+        // each other.
+        if cx.common.is_quic()
+            && cx.common.alpn_protocol.is_none()
+            && (server_expects_alpn || alpn.is_some())
+        {
+            return Err(cx.common.send_fatal_alert(
+                AlertDescription::NoApplicationProtocol,
+                Error::NoApplicationProtocol,
+            ));
+        }
+
+        Ok(())
+    }
+
+    #[cfg(any(feature = "tls12", test))]
     pub(super) fn process_common(
         &mut self,
         config: &ServerConfig,
@@ -95,55 +195,29 @@ impl ExtensionProcessing {
         hello: &ClientHelloPayload,
         resumedata: Option<&persist::ServerSessionValue>,
     ) -> Result<(), Error> {
-        // ALPN
-        let our_protocols = &config.alpn_protocols;
-        if let Some(their_protocols) = &hello.protocols {
-            cx.common.alpn_protocol = our_protocols
-                .iter()
-                .find(|ours| {
-                    their_protocols
-                        .iter()
-                        .any(|theirs| theirs.as_ref() == ours.as_slice())
-                })
-                .map(|bytes| ProtocolName::from(bytes.clone()));
-            if let Some(selected_protocol) = &cx.common.alpn_protocol {
-                debug!("Chosen ALPN protocol {selected_protocol:?}");
+        self.process_offers(
+            config,
+            cx,
+            ocsp_response,
+            ClientHelloExtensionOffers::from_handshake(config, hello),
+            resumedata.is_some(),
+        )
+    }
 
-                self.extensions.selected_protocol =
-                    Some(SingleProtocolName::new(selected_protocol.clone()));
-            } else if !our_protocols.is_empty() {
-                return Err(cx.common.send_fatal_alert(
-                    AlertDescription::NoApplicationProtocol,
-                    Error::NoApplicationProtocol,
-                ));
-            }
-        }
+    /// Apply the common server policy using the facts used by the handshake.
+    pub(super) fn process_offers(
+        &mut self,
+        config: &ServerConfig,
+        cx: &mut ServerContext<'_>,
+        ocsp_response: &mut Option<&[u8]>,
+        offers: ClientHelloExtensionOffers<'_>,
+        for_resume: bool,
+    ) -> Result<(), Error> {
+        self.process_alpn(cx, !config.alpn_protocols.is_empty(), offers.alpn)?;
 
         if cx.common.is_quic() {
-            // QUIC has strict ALPN, unlike TLS's more backwards-compatible behavior. RFC 9001
-            // says: "The server MUST treat the inability to select a compatible application
-            // protocol as a connection error of type 0x0178". We judge that ALPN was desired
-            // (rather than some out-of-band protocol negotiation mechanism) if and only if any ALPN
-            // protocols were configured locally or offered by the client. This helps prevent
-            // successful establishment of connections between peers that can't understand
-            // each other.
-            if cx.common.alpn_protocol.is_none()
-                && (!our_protocols.is_empty() || hello.protocols.is_some())
-            {
-                return Err(cx.common.send_fatal_alert(
-                    AlertDescription::NoApplicationProtocol,
-                    Error::NoApplicationProtocol,
-                ));
-            }
-
-            let transport_params = hello
-                .transport_parameters
-                .as_ref()
-                .or(hello
-                    .transport_parameters_draft
-                    .as_ref());
-            match transport_params {
-                Some(params) => cx.common.quic.params = Some(params.to_owned().into_vec()),
+            match offers.quic_parameters {
+                Some(params) => cx.common.quic.params = Some(params.to_vec()),
                 None => {
                     return Err(cx
                         .common
@@ -152,21 +226,15 @@ impl ExtensionProcessing {
             }
         }
 
-        let for_resume = resumedata.is_some();
         // SNI
-        if let (false, Some(ServerNamePayload::SingleDnsName(_))) = (for_resume, &hello.server_name)
-        {
+        if !for_resume && offers.dns_name_offered {
             self.extensions.server_name_ack = Some(());
         }
 
         // Send status_request response if we have one.  This is not allowed
         // if we're resuming, and is only triggered if we have an OCSP response
         // to send.
-        if !for_resume
-            && hello
-                .certificate_status_request
-                .is_some()
-        {
+        if !for_resume && offers.certificate_status_requested {
             if ocsp_response.is_some() && !cx.common.is_tls13() {
                 // Only TLS1.2 sends confirmation in ServerHello
                 self.extensions
@@ -177,8 +245,18 @@ impl ExtensionProcessing {
             ocsp_response.take();
         }
 
-        self.validate_server_cert_type_extension(hello, config, cx)?;
-        self.validate_client_cert_type_extension(hello, config, cx)?;
+        self.process_cert_type_extension(
+            offers.server_certificate_types,
+            config.cert_resolver.only_raw_public_keys(),
+            ExtensionType::ServerCertificateType,
+            cx,
+        )?;
+        self.process_cert_type_extension(
+            offers.client_certificate_types,
+            config.verifier.requires_raw_public_keys(),
+            ExtensionType::ClientCertificateType,
+            cx,
+        )?;
 
         Ok(())
     }
@@ -218,51 +296,9 @@ impl ExtensionProcessing {
         }
     }
 
-    fn validate_server_cert_type_extension(
-        &mut self,
-        hello: &ClientHelloPayload,
-        config: &ServerConfig,
-        cx: &mut ServerContext<'_>,
-    ) -> Result<(), Error> {
-        let client_supports = hello
-            .server_certificate_types
-            .as_deref()
-            .unwrap_or_default();
-
-        self.process_cert_type_extension(
-            client_supports,
-            config
-                .cert_resolver
-                .only_raw_public_keys(),
-            ExtensionType::ServerCertificateType,
-            cx,
-        )
-    }
-
-    fn validate_client_cert_type_extension(
-        &mut self,
-        hello: &ClientHelloPayload,
-        config: &ServerConfig,
-        cx: &mut ServerContext<'_>,
-    ) -> Result<(), Error> {
-        let client_supports = hello
-            .client_certificate_types
-            .as_deref()
-            .unwrap_or_default();
-
-        self.process_cert_type_extension(
-            client_supports,
-            config
-                .verifier
-                .requires_raw_public_keys(),
-            ExtensionType::ClientCertificateType,
-            cx,
-        )
-    }
-
     fn process_cert_type_extension(
         &mut self,
-        client_supports: &[CertificateType],
+        client_supports: ClientHelloCertificateTypes,
         requires_raw_keys: bool,
         extension_type: ExtensionType,
         cx: &mut ServerContext<'_>,
@@ -273,8 +309,8 @@ impl ExtensionProcessing {
         );
         let raw_key_negotation_result = match (
             requires_raw_keys,
-            client_supports.contains(&CertificateType::RawPublicKey),
-            client_supports.contains(&CertificateType::X509),
+            client_supports.raw_public_key,
+            client_supports.x509,
         ) {
             (true, true, _) => Ok((extension_type, CertificateType::RawPublicKey)),
             (false, _, true) => Ok((extension_type, CertificateType::X509)),
@@ -306,6 +342,7 @@ impl ExtensionProcessing {
 }
 
 pub(super) struct ExpectClientHello {
+    pub(super) native_generation: Option<u64>,
     pub(super) config: Arc<ServerConfig>,
     pub(super) extra_exts: ServerExtensionsInput<'static>,
     pub(super) transcript: HandshakeHashOrBuffer,
@@ -329,6 +366,7 @@ impl ExpectClientHello {
         }
 
         Self {
+            native_generation: None,
             config,
             extra_exts,
             transcript: HandshakeHashOrBuffer::Buffer(transcript_buffer),
@@ -473,18 +511,14 @@ impl ExpectClientHello {
 
         // RFC 9846 section 4.2.4: the server must negotiate the same cipher suite it
         // named in its HelloRetryRequest
-        if let Some(PreviousClientHello {
-            suite: before_retry,
-            ..
-        }) = self.previous_hello
-        {
-            if before_retry != suite.suite() {
-                return Err(cx.common.send_fatal_alert(
-                    AlertDescription::IllegalParameter,
-                    PeerMisbehaved::CipherSuiteDifferedOnRetry,
-                ));
-            }
-        }
+        check_retry_suite(
+            suite.suite(),
+            self.previous_hello.as_ref().map(|hello| hello.suite),
+        )
+        .map_err(|error| {
+            cx.common
+                .send_fatal_alert(AlertDescription::IllegalParameter, error)
+        })?;
 
         debug!("decided upon suite {suite:?}");
         cx.common.suite = Some(suite);
@@ -554,42 +588,71 @@ impl ExpectClientHello {
         client_groups: &[NamedGroup],
         client_suites: &[CipherSuite],
     ) -> Result<(SupportedCipherSuite, &'static dyn SupportedKxGroup), PeerIncompatible> {
-        // Determine which `KeyExchangeAlgorithm`s are theoretically possible, based
-        // on the offered and supported groups.
-        let mut ecdhe_possible = false;
-        let mut ffdhe_possible = false;
-        let mut ffdhe_offered = false;
-        let mut supported_groups = Vec::with_capacity(client_groups.len());
+        ServerSuiteSelector {
+            suites: &self.config.provider.cipher_suites,
+            groups: &self.config.provider.kx_groups,
+            ignore_client_order: self.config.ignore_client_order,
+        }
+        .choose(
+            selected_version,
+            sig_key_algorithm,
+            protocol,
+            client_groups.iter().copied().enumerate(),
+            |suite| client_suites.iter().position(|offered| *offered == suite),
+        )
+    }
+}
 
-        for offered_group in client_groups {
+struct ServerSuiteSelector<'a> {
+    suites: &'a [SupportedCipherSuite],
+    groups: &'a [&'static dyn SupportedKxGroup],
+    ignore_client_order: bool,
+}
+
+impl ServerSuiteSelector<'_> {
+    fn choose(
+        &self,
+        selected_version: ProtocolVersion,
+        sig_key_algorithm: SignatureAlgorithm,
+        protocol: Protocol,
+        offered_groups: impl Iterator<Item = (usize, NamedGroup)>,
+        suite_position: impl Fn(CipherSuite) -> Option<usize>,
+    ) -> Result<(SupportedCipherSuite, &'static dyn SupportedKxGroup), PeerIncompatible> {
+        // A suite selects key exchange by algorithm. Keep only the first
+        // supported group of each algorithm and its position in the offer.
+        let mut first_ecdhe = None;
+        let mut first_ffdhe = None;
+        let mut ffdhe_offered = false;
+        for (position, offered_group) in offered_groups {
             let supported = self
-                .config
-                .provider
-                .kx_groups
+                .groups
                 .iter()
                 .find(|skxg| {
-                    skxg.usable_for_version(selected_version) && skxg.name() == *offered_group
-                });
+                    skxg.usable_for_version(selected_version) && skxg.name() == offered_group
+                })
+                .copied()
+                .map(|group| (position, group));
 
-            match offered_group.key_exchange_algorithm() {
+            let first = match offered_group.key_exchange_algorithm() {
                 KeyExchangeAlgorithm::DHE => {
-                    ffdhe_possible |= supported.is_some();
                     ffdhe_offered = true;
+                    &mut first_ffdhe
                 }
-                KeyExchangeAlgorithm::ECDHE => {
-                    ecdhe_possible |= supported.is_some();
-                }
+                KeyExchangeAlgorithm::ECDHE => &mut first_ecdhe,
+            };
+            if let Some(group) =
+                supported.filter(|_| first.map_or(true, |(previous, _)| position < previous))
+            {
+                *first = Some(group);
             }
-
-            supported_groups.push(supported);
         }
 
+        let ecdhe_possible = first_ecdhe.is_some();
+        let mut ffdhe_possible = first_ffdhe.is_some();
         let first_supported_dhe_kxg = if selected_version == ProtocolVersion::TLSv1_2 {
             // https://datatracker.ietf.org/doc/html/rfc7919#section-4 (paragraph 2)
             let first_supported_dhe_kxg = self
-                .config
-                .provider
-                .kx_groups
+                .groups
                 .iter()
                 .find(|skxg| skxg.name().key_exchange_algorithm() == KeyExchangeAlgorithm::DHE);
             ffdhe_possible |= !ffdhe_offered && first_supported_dhe_kxg.is_some();
@@ -603,14 +666,9 @@ impl ExpectClientHello {
             return Err(PeerIncompatible::NoKxGroupsInCommon);
         }
 
-        let mut suitable_suites_iter = self
-            .config
-            .provider
-            .cipher_suites
-            .iter()
-            .filter(|suite| {
-                // Reduce our supported ciphersuites by the certified key's algorithm.
-                suite.usable_for_signature_algorithm(sig_key_algorithm)
+        let mut suitable_suites_iter = self.suites.iter().filter(|suite| {
+            // Reduce our supported ciphersuites by the certified key's algorithm.
+            suite.usable_for_signature_algorithm(sig_key_algorithm)
                 // And version
                 && suite.version().version == selected_version
                 // And protocol
@@ -618,7 +676,7 @@ impl ExpectClientHello {
                 // And support one of key exchange groups
                 && (ecdhe_possible && suite.usable_for_kx_algorithm(KeyExchangeAlgorithm::ECDHE)
                 || ffdhe_possible && suite.usable_for_kx_algorithm(KeyExchangeAlgorithm::DHE))
-            });
+        });
 
         // RFC 7919 (https://datatracker.ietf.org/doc/html/rfc7919#section-4) requires us to send
         // the InsufficientSecurity alert in case we don't recognize client's FFDHE groups (i.e.,
@@ -626,41 +684,37 @@ impl ExpectClientHello {
         // proposes FFDHE4096 and we only support FFDHE2048), so we ignore that requirement here,
         // and continue to send HandshakeFailure.
 
-        let suite = if self.config.ignore_client_order {
-            suitable_suites_iter.find(|suite| client_suites.contains(&suite.suite()))
+        let suite = if self.ignore_client_order {
+            suitable_suites_iter.find(|suite| suite_position(suite.suite()).is_some())
         } else {
-            let suitable_suites = suitable_suites_iter.collect::<Vec<_>>();
-            client_suites
-                .iter()
-                .find_map(|client_suite| {
-                    suitable_suites
-                        .iter()
-                        .find(|x| *client_suite == x.suite())
-                })
-                .copied()
+            // Preserve the client's order, using provider order to break ties.
+            suitable_suites_iter
+                .filter_map(|suite| suite_position(suite.suite()).map(|position| (position, suite)))
+                .min_by_key(|(position, _)| *position)
+                .map(|(_, suite)| suite)
         }
         .ok_or(PeerIncompatible::NoCipherSuitesInCommon)?;
 
         // Finally, choose a key exchange group that is compatible with the selected cipher
         // suite.
-        let maybe_skxg = supported_groups
-            .iter()
-            .find_map(|maybe_skxg| match maybe_skxg {
-                Some(skxg) => suite
-                    .usable_for_kx_algorithm(skxg.name().key_exchange_algorithm())
-                    .then_some(*skxg),
-                None => None,
-            });
+        let maybe_skxg = [first_ecdhe, first_ffdhe]
+            .into_iter()
+            .flatten()
+            .filter(|(_, group)| {
+                suite.usable_for_kx_algorithm(group.name().key_exchange_algorithm())
+            })
+            .min_by_key(|(position, _)| *position)
+            .map(|(_, group)| group);
 
         if selected_version == ProtocolVersion::TLSv1_3 {
             // This unwrap is structurally guaranteed by the early return for `!ffdhe_possible && !ecdhe_possible`
-            return Ok((*suite, *maybe_skxg.unwrap()));
+            return Ok((*suite, maybe_skxg.unwrap()));
         }
 
         // For TLS1.2, the server can unilaterally choose a DHE group if it has one and
         // there was no better option.
         match maybe_skxg {
-            Some(skxg) => Ok((*suite, *skxg)),
+            Some(skxg) => Ok((*suite, skxg)),
             None if suite.usable_for_kx_algorithm(KeyExchangeAlgorithm::DHE) => {
                 // If kx for the selected cipher suite is DHE and no DHE groups are specified in the extension,
                 // the server is free to choose DHE params, we choose the first DHE kx group of the provider.
@@ -675,12 +729,91 @@ impl ExpectClientHello {
     }
 }
 
+fn check_retry_suite(
+    selected: CipherSuite,
+    first: Option<CipherSuite>,
+) -> Result<(), PeerMisbehaved> {
+    if first.is_some_and(|suite| suite != selected) {
+        return Err(PeerMisbehaved::CipherSuiteDifferedOnRetry);
+    }
+    Ok(())
+}
+
+/// Cipher suite and group selected from a validated ClientHello for stock Ring TLS 1.3.
+#[cfg(feature = "ring")]
+pub struct RingTls13ServerSelection {
+    pub(crate) suite: &'static crate::Tls13CipherSuite,
+    pub(crate) group: &'static dyn SupportedKxGroup,
+}
+
+#[cfg(feature = "ring")]
+impl RingTls13ServerSelection {
+    /// Applies the ordinary server selection to compact offers and the certified key's algorithm.
+    ///
+    /// This is the TLS 1.3 TCP checkpoint after version negotiation and certificate
+    /// resolution, using Ring's default suites and groups and the client's suite order.
+    /// The caller validates ClientHello syntax and applies any retry checks.
+    pub fn choose(
+        prefix: &crate::unbuffered::RingClientHelloPrefixFields,
+        offered_groups: Option<&crate::unbuffered::RingClientHelloGroups>,
+        certified_key_algorithm: SignatureAlgorithm,
+    ) -> Result<Self, PeerIncompatible> {
+        use crate::crypto::ring::{DEFAULT_CIPHER_SUITES, DEFAULT_KX_GROUPS};
+        let groups = DEFAULT_KX_GROUPS.iter().filter_map(|group| {
+            let name = group.name();
+            offered_groups?
+                .first_offer(name)
+                .map(|position| (position, name))
+        });
+        let (suite, group) = ServerSuiteSelector {
+            suites: DEFAULT_CIPHER_SUITES,
+            groups: DEFAULT_KX_GROUPS,
+            ignore_client_order: false,
+        }
+        .choose(
+            ProtocolVersion::TLSv1_3,
+            certified_key_algorithm,
+            Protocol::Tcp,
+            groups,
+            |suite| prefix.first_suite_offer(suite),
+        )?;
+        match suite {
+            SupportedCipherSuite::Tls13(suite) => Ok(Self { suite, group }),
+            #[cfg(feature = "tls12")]
+            SupportedCipherSuite::Tls12(_) => Err(PeerIncompatible::NoCipherSuitesInCommon),
+        }
+    }
+
+    /// The negotiated cipher suite's wire identifier.
+    pub fn cipher_suite(&self) -> CipherSuite {
+        self.suite.common.suite
+    }
+
+    /// The group that a ServerHello or HelloRetryRequest uses at this checkpoint.
+    pub fn key_exchange_group(&self) -> NamedGroup {
+        self.group.name()
+    }
+
+    /// Checks that a second ClientHello selects the cipher suite sent in HelloRetryRequest.
+    pub fn check_retry_suite(&self, first: CipherSuite) -> Result<(), PeerMisbehaved> {
+        check_retry_suite(self.cipher_suite(), Some(first))
+    }
+}
+
 pub(super) struct PreviousClientHello {
     pub(super) offered_psk: bool,
     pub(super) suite: CipherSuite,
 }
 
 impl State<ServerConnectionData> for ExpectClientHello {
+    fn requires_streamed_client_hello(&self) -> bool {
+        self.native_generation.is_some()
+    }
+
+    fn native_generation(&self) -> Option<u64> {
+        self.native_generation
+    }
+
     fn handle<'m>(
         self: Box<Self>,
         cx: &mut ServerContext<'_>,
@@ -692,6 +825,121 @@ impl State<ServerConnectionData> for ExpectClientHello {
         let (client_hello, sig_schemes) =
             process_client_hello(&m, self.previous_hello.is_some(), cx)?;
         self.with_certified_key(sig_schemes, client_hello, &m, cx)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn start_ring_client_hello(
+        &self,
+        header: &[u8; 4],
+    ) -> Result<crate::hash_hs::RingClientHelloHashes, Error> {
+        let retry = match &self.transcript {
+            HandshakeHashOrBuffer::Hash(hash) => Some(hash),
+            HandshakeHashOrBuffer::Buffer(_) => None,
+        };
+        crate::hash_hs::RingClientHelloHashes::begin(retry, header)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn handle_ring_client_hello(
+        self: Box<Self>,
+        cx: &mut ServerContext<'_>,
+        hello: crate::unbuffered::RingClientHello<'_>,
+        hashes: crate::hash_hs::RingClientHelloHashes,
+        key: &crate::sign::CertifiedKey,
+        output: Option<&mut crate::server::RingHandshakeOutput<'_>>,
+    ) -> NextStateOrError<'static> {
+        if !hello.prefix().offers_null_compression() {
+            return Err(cx.common.send_fatal_alert(
+                AlertDescription::IllegalParameter,
+                PeerIncompatible::NullCompressionRequired,
+            ));
+        }
+        cx.common.check_aligned_handshake()?;
+
+        let extensions = hello.extensions();
+        let name = extensions
+            .server_name
+            .as_ref()
+            .map(|name| name.session_dns_name())
+            .transpose()
+            .map(Option::flatten);
+        let has_dns_name = check_client_hello_sni(name, self.previous_hello.is_some(), cx)?;
+        let signatures = extensions.signatures.as_ref().ok_or_else(|| {
+            cx.common.send_fatal_alert(
+                AlertDescription::HandshakeFailure,
+                PeerIncompatible::SignatureAlgorithmsExtensionRequired,
+            )
+        })?;
+
+        match extensions.versions {
+            Some((_, true)) => {}
+            Some((_, false)) => {
+                return Err(cx.common.send_fatal_alert(
+                    AlertDescription::ProtocolVersion,
+                    PeerIncompatible::Tls12NotOfferedOrEnabled,
+                ));
+            }
+            None => {
+                let error = if u16::from(hello.prefix().legacy_version())
+                    < u16::from(ProtocolVersion::TLSv1_2)
+                {
+                    PeerIncompatible::Tls12NotOffered
+                } else {
+                    PeerIncompatible::SupportedVersionsExtensionRequired
+                };
+                return Err(cx.common.send_fatal_alert(AlertDescription::ProtocolVersion, error));
+            }
+        }
+        cx.common.negotiated_version = Some(ProtocolVersion::TLSv1_3);
+        let key = ActiveCertifiedKey::from_certified_key(key);
+        let selected = RingTls13ServerSelection::choose(
+            hello.prefix(),
+            extensions.groups.as_ref(),
+            key.get_key().algorithm(),
+        )
+        .map_err(|error| cx.common.send_fatal_alert(AlertDescription::HandshakeFailure, error))?;
+        check_retry_suite(
+            selected.cipher_suite(),
+            self.previous_hello.as_ref().map(|hello| hello.suite),
+        )
+        .map_err(|error| cx.common.send_fatal_alert(AlertDescription::IllegalParameter, error))?;
+        cx.common.suite = Some(selected.suite.into());
+        cx.common.kx_state = KxState::Start(selected.group);
+
+        let transcript = hashes.finish(selected.suite.common.hash_provider.algorithm())
+            .map_err(|error| cx.common.send_fatal_alert(AlertDescription::IllegalParameter, error))?;
+        let randoms = ConnectionRandoms::new(
+            Random(*hello.prefix().random()),
+            Random::new(self.config.provider.secure_random)?,
+        );
+        use crate::crypto::ring::sign::TLS13_SIGNING_SCHEMES;
+        let mut schemes = TLS13_SIGNING_SCHEMES;
+        let mut count = 0;
+        for scheme in TLS13_SIGNING_SCHEMES {
+            if signatures.offered(scheme) {
+                schemes[count] = scheme;
+                count += 1;
+            }
+        }
+
+        tls13::CompleteClientHelloHandling {
+            config: self.config,
+            transcript,
+            suite: selected.suite,
+            randoms,
+            previous_hello: self.previous_hello,
+            send_tickets: self.send_tickets,
+            extra_exts: self.extra_exts,
+        }
+        .handle_streamed_client_hello(
+            cx,
+            key,
+            &hello,
+            selected.group,
+            &schemes[..count],
+            has_dns_name,
+            output,
+        )
     }
 
     fn into_owned(self: Box<Self>) -> NextState<'static> {
@@ -744,27 +992,13 @@ pub(super) fn process_client_hello<'m>(
     // but then act like the client sent no `server_name` extension.
     //
     // [RFC6066]: https://datatracker.ietf.org/doc/html/rfc6066#section-3
-    let sni = match &client_hello.server_name {
-        Some(ServerNamePayload::SingleDnsName(dns_name)) => Some(dns_name.to_lowercase_owned()),
-        Some(ServerNamePayload::IpAddress) => None,
-        Some(ServerNamePayload::Invalid) => {
-            return Err(cx.common.send_fatal_alert(
-                AlertDescription::IllegalParameter,
-                PeerMisbehaved::ServerNameMustContainOneHostName,
-            ));
-        }
-        None => None,
-    };
-
-    // save only the first SNI
-    if let (Some(sni), false) = (&sni, done_retry) {
-        // Save the SNI into the session.
-        // The SNI hostname is immutable once set.
-        assert!(cx.data.sni.is_none());
-        cx.data.sni = Some(sni.clone());
-    } else if cx.data.sni != sni {
-        return Err(PeerMisbehaved::ServerNameDifferedOnRetry.into());
-    }
+    let name = client_hello
+        .server_name
+        .as_ref()
+        .map(ServerNamePayload::client_hello_dns_name)
+        .transpose()
+        .map(Option::flatten);
+    check_client_hello_sni(name, done_retry, cx)?;
 
     let sig_schemes = client_hello
         .signature_schemes
@@ -777,6 +1011,29 @@ pub(super) fn process_client_hello<'m>(
         })?;
 
     Ok((client_hello, sig_schemes.to_owned()))
+}
+
+/// Installs the first validated DNS name, or checks it against the original on retry.
+pub(super) fn check_client_hello_sni(
+    name: Result<Option<DnsName<'_>>, PeerMisbehaved>,
+    done_retry: bool,
+    cx: &mut ServerContext<'_>,
+) -> Result<bool, Error> {
+    let sni = name.map_err(|error| {
+        cx.common
+            .send_fatal_alert(AlertDescription::IllegalParameter, error)
+    })?;
+
+    if let (Some(sni), false) = (&sni, done_retry) {
+        // Save the SNI into the session.
+        // The SNI hostname is immutable once set.
+        assert!(cx.data.sni.is_none());
+        cx.data.sni = Some(sni.to_lowercase_owned());
+    } else {
+        check_client_hello_server_name_on_retry(sni.as_ref(), cx.data.sni.as_ref())?;
+    }
+
+    Ok(sni.is_some())
 }
 
 pub(crate) enum HandshakeHashOrBuffer {

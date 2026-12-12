@@ -41,3 +41,10 @@ sync-builtin-wasm-identity = ["dep:oasis7_wasm_build"]
 name = "sync_builtin_wasm_identity"
 path = "src/bin/sync_builtin_wasm_identity.rs"
 required-features = ["sync-builtin-wasm-identity"]
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L2"
+capabilities = ["distfs-storage"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["distfs", "clippy-strict", "unit-tests"]

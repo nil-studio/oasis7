@@ -206,9 +206,15 @@ mod tests {
     use crate::incremental_semantic_key::SemanticKeyBudget;
     use oasis7_formal_protocol::incremental_value::{ValueIoBudget, ValueReadContext};
     use oasis7_proto::memory_budget::MemoryBudget;
-    use std::{cell::RefCell, collections::BTreeMap, sync::Arc};
+    use std::{
+        cell::{Cell, RefCell},
+        collections::BTreeMap,
+        rc::Rc,
+        sync::Arc,
+    };
     type PageMap = BTreeMap<[u8; 32], Arc<ReservedValue<Vec<u8>>>>;
-    struct Pages(RefCell<PageMap>);
+    #[derive(Clone, Default)]
+    struct Pages(Rc<RefCell<PageMap>>);
     impl ValueNodeWriter for Pages {
         fn put_node(
             &mut self,
@@ -258,7 +264,7 @@ mod tests {
     #[test]
     fn selected_json_materialization_matches_original_and_preserves_sha_json_bytes() {
         let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
-        let mut pages = Pages(RefCell::new(BTreeMap::new()));
+        let mut pages = Pages::default();
         let profile = JsonRecordProfileV1 {
             field: FieldDescriptor {
                 owner: FieldOwner::Runtime,
@@ -330,5 +336,197 @@ mod tests {
             materialize_records(profile, &proof, &mut records, &mut short, 1 << 20),
             Err(ValueTreeError::ResourceLimited(_))
         ));
+    }
+    #[test]
+    fn authenticated_array_removal_reuses_survivor_roots_and_checks_each_selected_member() {
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let mut pages = Pages::default();
+        let source = pages.clone();
+        let profile = JsonRecordProfileV1 {
+            field: FieldDescriptor {
+                owner: FieldOwner::Runtime,
+                name: "array.removal.fixture",
+                shape: FieldShape::Map,
+                destination: FieldDestination::State(StateNamespaceV1::Artifacts),
+            },
+            schema: [29; 32],
+        };
+        let original =
+            serde_json::json!({"members": ["lead", "one", {"keep":[1,"text"]}, "two", null]});
+        let limits = MemberRecordLimitsV1 {
+            semantic_bytes: 4096,
+            payload_bytes: 4096,
+            record_bytes: 8192,
+        };
+        let write_work = || JsonWriteWorkV1 {
+            cells_remaining: 100_000,
+            json_nodes_remaining: 1000,
+            max_json_depth: 16,
+            max_pending_node_bytes: 1 << 20,
+        };
+        let mut write_io = io();
+        let mut write_keys = SemanticKeyBudget {
+            bytes_remaining: 16 << 20,
+        };
+        let mut write = MemberRecordWriteContext {
+            sink: &mut pages,
+            memory: &memory,
+            io: &mut write_io,
+            key_work: &mut write_keys,
+            limits,
+            cancelled: || false,
+        };
+        let root =
+            prepare_json_subtree_v1(profile, &original, &mut write, &mut write_work()).unwrap();
+        let mut quota = io();
+        let mut read_keys = SemanticKeyBudget {
+            bytes_remaining: 16 << 20,
+        };
+        let cancel = Cell::new(false);
+        let mut read = InventoryValueReader {
+            values: &mut ValueReadContext {
+                source: &source,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut quota,
+            },
+            key_work: &mut read_keys,
+            semantic_bytes: 4096,
+            record_bytes: 8192,
+            cancelled: &mut || cancel.get(),
+        };
+        let proof =
+            qualify_json_subtree_records_v1(profile, &root, &mut read, &mut work()).unwrap();
+        let path_work = || JsonScalarPathReadWorkV1 {
+            cells_remaining: 1024,
+            json_nodes_remaining: 32,
+            max_depth: 16,
+        };
+        let [one, survivor, two] = [1, 2, 3].map(|index| {
+            qualify_json_path_records_v1(
+                profile,
+                &proof,
+                &[
+                    JsonPathSegmentV1::Name("members"),
+                    JsonPathSegmentV1::Index(index),
+                ],
+                &mut read,
+                &mut path_work(),
+            )
+            .unwrap()
+        });
+        let members = [(1, one.root()), (3, two.root())];
+        let path = [JsonPathSegmentV1::Name("members")];
+        let mut spent = write_work();
+        let changed = prepare_json_subtree_change_records_v1(
+            profile,
+            &proof,
+            &path,
+            JsonSubtreeEditV1::RemoveArrayMembers {
+                expected_len: 5,
+                members: &members,
+            },
+            &mut read,
+            &mut write,
+            &mut spent,
+        )
+        .unwrap();
+        let next = advance_json_subtree_records_v1(
+            profile,
+            &proof,
+            changed.after(),
+            &mut read,
+            &mut JsonChangeWorkV1 {
+                json: work(),
+                paths_remaining: 10_000,
+                max_pending_pairs: 64,
+            },
+            None,
+        )
+        .unwrap();
+        let (loaded, _fee) =
+            materialize_records(profile, &next, &mut read, &mut work(), 64 << 10).unwrap();
+        assert_eq!(
+            loaded,
+            serde_json::json!({"members":["lead", {"keep":[1,"text"]}, null]})
+        );
+        let moved = qualify_json_path_records_v1(
+            profile,
+            &next,
+            &[
+                JsonPathSegmentV1::Name("members"),
+                JsonPathSegmentV1::Index(1),
+            ],
+            &mut read,
+            &mut path_work(),
+        )
+        .unwrap();
+        assert_eq!(moved.root(), survivor.root());
+
+        let no_change = prepare_json_subtree_change_records_v1(
+            profile,
+            &proof,
+            &path,
+            JsonSubtreeEditV1::RemoveArrayMembers {
+                expected_len: 5,
+                members: &[],
+            },
+            &mut read,
+            &mut write,
+            &mut write_work(),
+        )
+        .unwrap();
+        assert!(!no_change.changed());
+        assert_eq!(no_change.after(), &root);
+        for (invalid, expected_error) in [
+            (
+                [(1, two.root()), (3, two.root())],
+                "JSON array member expected root",
+            ),
+            (
+                [(1, one.root()), (1, one.root())],
+                "JSON array removal ordinals",
+            ),
+        ] {
+            assert!(matches!(prepare_json_subtree_change_records_v1(
+                profile, &proof, &path,
+                JsonSubtreeEditV1::RemoveArrayMembers { expected_len: 5, members: &invalid },
+                &mut read, &mut write, &mut write_work(),
+            ), Err(MemberRecordError::Value(ValueTreeError::Invalid(label))) if label == expected_error));
+        }
+        let mut short = write_work();
+        short.cells_remaining -= spent.cells_remaining + 1;
+        assert!(matches!(
+            prepare_json_subtree_change_records_v1(
+                profile,
+                &proof,
+                &path,
+                JsonSubtreeEditV1::RemoveArrayMembers {
+                    expected_len: 5,
+                    members: &members
+                },
+                &mut read,
+                &mut write,
+                &mut short,
+            ),
+            Err(MemberRecordError::Value(ValueTreeError::ResourceLimited(_)))
+        ));
+        cancel.set(true);
+        assert!(matches!(
+            prepare_json_subtree_change_records_v1(
+                profile,
+                &proof,
+                &path,
+                JsonSubtreeEditV1::RemoveArrayMembers {
+                    expected_len: 5,
+                    members: &members
+                },
+                &mut read,
+                &mut write,
+                &mut write_work(),
+            ),
+            Err(MemberRecordError::Value(ValueTreeError::Cancelled))
+        ));
+        assert_eq!(proof.root(), &root);
     }
 }

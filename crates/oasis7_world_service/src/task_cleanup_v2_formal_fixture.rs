@@ -16,12 +16,8 @@ impl oasis7_formal_protocol::controlled_authority::formal::business_index::Busin
 pub(super) fn begin(world: &mut World, at: i64) -> oasis7_runtime::RuntimeCommittedTickContext {
     let snapshot = world.snapshot();
     let bytes = oasis7_world_state::codec::snapshot_cbor(&snapshot).unwrap();
-    let root = world.state().retained_history_root.clone().unwrap();
-    let parent = oasis7_runtime::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot_at_tick(
-        root,
-        &bytes,
-        world.state().time,
-    );
+    let parent =
+        crate::task_cleanup_v2_observation::tests::fixture::verified_parent_for_snapshot(&bytes);
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(Empty))
         .unwrap();

@@ -552,6 +552,43 @@ mod tests {
         check(br#"{"$serde_json::private::RawValue":"{\"entity_id\":\"inner\"}"}"#);
     }
     #[test]
+    fn qualified_cbor_retained_charge_is_exact_and_releases_on_refusal() {
+        use oasis7_formal_protocol::incremental_value::ValueTreeError;
+        use oasis7_world_state::control_page_cbor::ControlPageError;
+
+        // Indefinite CBOR text exercises the real scratch path rather than a
+        // JSON-compatible scalar. The retained result is one Value and its text.
+        let bytes = [0x7f, 0x61, b'a', 0x62, b'b', b'c', 0xff];
+        assert!(serde_json::from_slice::<Value>(&bytes).is_err());
+        let expected: Value = serde_cbor::from_slice(&bytes).unwrap();
+        assert_eq!(expected, Value::String("abc".into()));
+        let cap = size_of::<Value>() + 3;
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        for limit in [cap - 1, cap] {
+            let mut q = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+            let baseline = memory.used();
+            if limit == cap {
+                let owner = read(&bytes, &mut ctx, limit).unwrap();
+                assert_eq!(&*owner, &expected);
+                assert_eq!(memory.used(), baseline + cap);
+                drop(owner);
+            } else {
+                assert!(matches!(
+                    read(&bytes, &mut ctx, limit),
+                    Err(StageError::Control(ControlPageError::Value(
+                        ValueTreeError::ResourceLimited("scope payload allocation")
+                    )))
+                ));
+            }
+            assert_eq!(memory.used(), baseline);
+            drop(ctx);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+
+    #[test]
     fn effective_raw_value_keeps_only_target_dom_charge() {
         let memory = MemoryBudget::new(32 << 20, 0).unwrap();
         let mut q = quota();

@@ -389,8 +389,96 @@ fn validate_immutable(
     }
 }
 impl World {
+    /// Use the exact accepted archive count and its retained hot parent.
+    // dark: #8600 supplies this context to the formal Tick producer.
+    pub(in crate::world) fn qualify_archived_tick_append(
+        &self,
+        expected_parent_snapshot: &str,
+        tick: WorldTime,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<EventTickContext<'_>, WorldError> {
+        let missing = || WorldError::DistributedValidationFailed {
+            reason: "paid Tick archive parent is unavailable or does not match".into(),
+        };
+        let parent = self
+            .formal_history_reader
+            .as_ref()
+            .and_then(|attached| attached.parent.as_ref())
+            .ok_or_else(missing)?;
+        let snapshot = parent.after_snapshot_root();
+        work(
+            7,
+            snapshot
+                .len()
+                .saturating_add(expected_parent_snapshot.len()) as u64,
+        )?;
+        work(8, 768)?;
+        let (index, _) = self.attached_formal_history().map_err(|_| missing())?;
+        let archived = parent.tick_consensus_archived_count();
+        let parent_tick = parent.logical_tick().ok_or_else(missing)?;
+        if parent.head().is_none()
+            || snapshot != expected_parent_snapshot
+            || index.root() != parent.root()
+            || archived != self.formal_archived_tick_consensus_count
+            || parent_tick != self.state.time
+            || tick <= parent_tick
+        {
+            return Err(missing());
+        }
+        let records = parent.tick_consensus_records();
+        let original = records.last().ok_or_else(missing)?;
+        let current = self.tick_consensus_records.last().ok_or_else(missing)?;
+        let height = archived
+            .checked_add(u64::try_from(records.len()).map_err(|_| missing())?)
+            .ok_or_else(missing)?;
+        let parent_hash = &original.certificate.block_hash;
+        let current_hash = &current.certificate.block_hash;
+        work(
+            6,
+            parent_hash.len().saturating_add(current_hash.len()) as u64,
+        )?;
+        if self.tick_consensus_records.len() != records.len()
+            || original.certificate.consensus_height != height
+            || current.certificate.consensus_height != height
+            || original.block.header.tick > parent_tick
+            || current.block.header.tick != original.block.header.tick
+            || current_hash != parent_hash
+        {
+            return Err(missing());
+        }
+        self.check_paid_tick_certificate(original, work)?;
+        Ok(EventTickContext {
+            parent_hash,
+            height: height.checked_add(1).ok_or_else(missing)?,
+            immutable: None,
+        })
+    }
+
+    fn check_paid_tick_certificate(
+        &self,
+        record: &TickConsensusRecord,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<(), WorldError> {
+        charge_block(&record.block, work)?;
+        charge_lookup(
+            record.certificate.signatures.len(),
+            record.certificate.authority_source.len(),
+            work,
+        )?;
+        let bytes = record
+            .certificate
+            .authority_source
+            .len()
+            .checked_add(record.certificate.block_hash.len())
+            .and_then(|n| n.checked_add(32))
+            .ok_or(WorldError::SignatureKeyInvalid)?;
+        work(1 + (bytes as u64).div_ceil(64), bytes as u64)?;
+        self.validate_tick_consensus_record_integrity(record)
+    }
+
     pub(in crate::world) fn prepare_event_tick_context(
         &self,
+        tick: WorldTime,
         work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<EventTickContext<'_>, WorldError> {
         let missing = || WorldError::DistributedValidationFailed {
@@ -400,37 +488,28 @@ impl World {
         let existing = self
             .tick_consensus_records
             .iter()
-            .find(|r| r.block.header.tick == self.state.time);
+            .find(|r| r.block.header.tick == tick);
         let height = if let Some(r) = existing {
-            charge_block(&r.block, work)?;
-            charge_lookup(
-                r.certificate.signatures.len(),
-                r.certificate.authority_source.len(),
-                work,
-            )?;
-            let bytes = r
-                .certificate
-                .authority_source
-                .len()
-                .checked_add(r.certificate.block_hash.len())
-                .and_then(|n| n.checked_add(32))
-                .ok_or(WorldError::SignatureKeyInvalid)?;
-            work(1 + (bytes as u64).div_ceil(64), bytes as u64)?;
-            self.validate_tick_consensus_record_integrity(r)?;
+            self.check_paid_tick_certificate(r, work)?;
             r.certificate.consensus_height
         } else if self.formal_archived_tick_consensus_count == 0 {
             (self.tick_consensus_records.len() as u64)
                 .checked_add(1)
                 .ok_or_else(missing)?
         } else {
-            return Err(missing());
+            let parent = self
+                .formal_history_reader
+                .as_ref()
+                .and_then(|attached| attached.parent.as_ref())
+                .ok_or_else(missing)?;
+            return self.qualify_archived_tick_append(parent.after_snapshot_root(), tick, work);
         };
         work(self.tick_consensus_records.len() as u64, 0)?;
         let parent_hash = if let Some(r) = self
             .tick_consensus_records
             .iter()
             .rev()
-            .find(|r| r.block.header.tick < self.state.time)
+            .find(|r| r.block.header.tick < tick)
         {
             r.certificate.block_hash.as_str()
         } else if self.formal_archived_tick_consensus_count == 0 {
@@ -443,13 +522,13 @@ impl World {
             .as_ref()
             .and_then(|h| h.parent.as_ref())
         {
-            if parent.logical_tick().is_some_and(|t| self.state.time <= t) {
+            if parent.logical_tick().is_some_and(|t| tick <= t) {
                 work(parent.tick_consensus_records().len() as u64, 0)?;
                 Some(
                     parent
                         .tick_consensus_records()
                         .iter()
-                        .find(|r| r.block.header.tick == self.state.time)
+                        .find(|r| r.block.header.tick == tick)
                         .ok_or_else(missing)?,
                 )
             } else {
