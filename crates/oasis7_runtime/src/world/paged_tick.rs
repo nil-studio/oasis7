@@ -40,6 +40,8 @@ mod claim_acquisition;
 mod claim_due;
 #[path = "paged_tick_claims.rs"]
 mod claims;
+#[path = "paged_tick_collect_data.rs"]
+pub(in crate::world) mod collect_data;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
 #[path = "paged_tick_economic_contracts.rs"]
