@@ -8,9 +8,8 @@ pub fn is_canonical_identifier(value: &str, max_bytes: usize) -> bool {
 pub use oasis7_agent_api::world_cognition::finality_binding_is_legal;
 
 use crate::control_page_cbor::{ControlPageContext, ControlPageError};
-use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+use oasis7_proto::memory_budget::ReservedValue;
 use serde::Serialize;
-use std::fmt::Write;
 const WORLD_STATE_HASH_DOMAIN_V1: &str = "oasis7.runtime.world-state.v1";
 #[derive(Debug, Serialize)]
 pub struct WorldStateHashInput<'a> {
@@ -48,17 +47,7 @@ pub fn cognition_digest_with_control<T: Serialize + ?Sized, C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<String>, ControlPageError> {
-    ctx.contribute(|ctx| {
-        let bytes = ctx.canonical_bytes(&(domain, value), maximum)?;
-        const DIGEST_BYTES: usize = "blake3:".len() + 64;
-        ctx.charge_work(1, (bytes.len() + DIGEST_BYTES) as u64)?;
-        let fee = ctx
-            .memory_budget()
-            .reserve(size_of::<String>() + DIGEST_BYTES, MemoryClass::Ordinary)?;
-        let mut digest = String::with_capacity(DIGEST_BYTES);
-        write!(&mut digest, "blake3:{}", blake3::hash(&bytes)).expect("String writes cannot fail");
-        Ok(fee.retain(digest))
-    })
+    ctx.canonical_blake3(&(domain, value), Some(maximum))
 }
 
 #[expect(
@@ -137,6 +126,30 @@ fn controlled_state_binding_matches_native_and_releases_its_budget() {
         assert_eq!(memory.used(), baseline);
     }
     assert!(input.hash_with_control(1, &mut ctx).is_err());
+    assert!(ctx.is_poisoned());
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+
+    // The wire fits and can be encoded twice. A 32 KiB input still needs
+    // at least 512 BLAKE3 block visits, independently of CBOR encoding.
+    let payload = "x".repeat(32 * 1024);
+    let small_work = || CanonicalCborWorkV1 {
+        visits_remaining: 256,
+        bytes_remaining: 1 << 20,
+        max_depth: 64,
+        max_map_keys: 1024,
+        max_key_bytes: 1 << 16,
+    };
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut io, small_work(), 100_000, || false).unwrap();
+    drop(
+        ctx.canonical_bytes(&("test", payload.as_str()), 65536)
+            .unwrap(),
+    );
+    drop(ctx);
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut io, small_work(), 100_000, || false).unwrap();
+    assert!(cognition_digest_with_control("test", payload.as_str(), 65536, &mut ctx).is_err());
     assert!(ctx.is_poisoned());
     drop(ctx);
     assert_eq!(memory.used(), 0);
