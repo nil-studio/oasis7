@@ -1017,3 +1017,57 @@ fn pos_partial_dequeue_admits_batch_backing_before_moving_originals() {
     assert_eq!(counter.load(Ordering::Acquire), 32);
     assert_eq!(pool.used(), 0);
 }
+
+#[test]
+fn pos_worker_preserves_public_original_when_hook_lock_fails() {
+    let config = NodeConfig::new("node-hook-poison", "world-hook-poison", NodeRole::Observer)
+        .unwrap()
+        .with_tick_interval(Duration::from_millis(10))
+        .unwrap();
+    let mut runtime = NodeRuntime::new(config).with_execution_hook(ByteBudgetExecutionHook);
+    runtime.start().unwrap();
+    let hook = Arc::clone(runtime.execution_hook.as_ref().unwrap());
+    let raw = accepted_action_payload();
+    let pointer = raw.as_ptr();
+    let used = runtime.memory_budget.used();
+    let poison = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _held = hook.lock().unwrap();
+        // Ordinary legacy ingress does not require governance hook preflight.
+        runtime.submit_consensus_action_payload(1, raw).unwrap();
+        panic!("poison execution hook after accepting the action");
+    }));
+    assert!(poison.is_err());
+    assert!(hook.is_poisoned());
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !runtime
+        .snapshot()
+        .last_error
+        .as_deref()
+        .is_some_and(|error| error.contains("execution hook lock poisoned"))
+        && Instant::now() < deadline
+    {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        runtime
+            .snapshot()
+            .last_error
+            .as_deref()
+            .is_some_and(|error| error.contains("execution hook lock poisoned"))
+    );
+    {
+        let pending = runtime.pending_consensus_actions.lock().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].payload_cbor.as_ptr(), pointer);
+    }
+    assert_eq!(
+        runtime
+            .pending_consensus_action_queue_bytes
+            .load(Ordering::Acquire),
+        16
+    );
+    assert_eq!(runtime.memory_budget.used(), used);
+    hook.clear_poison();
+    runtime.stop().unwrap();
+}
