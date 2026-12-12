@@ -712,3 +712,5 @@ mod intent_session_recheck {
         });
     }
 }
+
+// #9193: paired compile experiment; keep the same candidate path selection.
