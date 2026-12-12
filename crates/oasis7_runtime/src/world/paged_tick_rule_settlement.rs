@@ -201,7 +201,12 @@ where
             Action::GrantMetaProgress { .. } => {
                 self.publish_meta_progress(front, settled, maximum)?
             }
-            Action::FormAlliance { .. } => self.publish_form_alliance(front, settled, maximum)?,
+            Action::JoinAlliance { .. }
+            | Action::LeaveAlliance { .. }
+            | Action::DissolveAlliance { .. }
+            | Action::FormAlliance { .. } => {
+                self.publish_alliance_action(front, settled, maximum)?
+            }
             Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
                 self.publish_data_permission(front, settled, maximum)?
             }

@@ -212,7 +212,7 @@ impl<'world> AllianceRows<'world> {
     }
 
     // dark: #8600
-    fn prepare_membership_edit<C: FnMut() -> bool>(
+    pub(super) fn prepare_membership_edit<C: FnMut() -> bool>(
         &self,
         event: &DomainEvent,
         maximum: usize,

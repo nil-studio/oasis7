@@ -1,5 +1,14 @@
 //! Paid admission on the selected alliance action before event preflight.
+use super::super::{agents::PreparedActivityBatch, alliance_rows::PreparedAlliance};
 use super::*;
+use crate::world::{effect_event_stage::StageError, event_processing::WAR_MIN_ALLIANCE_MEMBERS};
+use oasis7_proto::memory_budget::MemoryClass;
+type MembershipWrites = (
+    PreparedAlliance,
+    PreparedActivityBatch,
+    Option<history::MembershipAppend>,
+);
+
 use crate::{Action, WorldError};
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_world_state::world_rules::{
@@ -51,6 +60,100 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    pub(super) fn prepare_membership(
+        &self,
+        envelope: &ActionEnvelope,
+        maximum: usize,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<MembershipWrites>)>> {
+        let prior =
+            self.contribute(|ctx| self.alliance_history.prior(&self.base.state, maximum, ctx))?;
+        let Some(checked) =
+            self.prepare_checked_alliance_membership(envelope, &prior.rows, maximum)?
+        else {
+            return Ok(None);
+        };
+        drop(prior);
+        self.contribute(|ctx| {
+            ctx.charge_work(4, 0)?;
+            let checked = match checked {
+                Ok(checked) => checked,
+                Err(error) => {
+                    let WorldError::ResourceBalanceInvalid { reason } = &*error else {
+                        return Err(PagedActionError::Invalid("alliance membership error type"));
+                    };
+                    let (reason, fee) = paid_diagnostic::prepare(
+                        format_args!("{reason}"),
+                        size_of::<WorldError>(),
+                        maximum,
+                        "alliance membership diagnostic",
+                        ctx,
+                    )?;
+                    return Err(StageError::PaidWorld {
+                        error: WorldError::ResourceBalanceInvalid { reason },
+                        _fee: fee,
+                    }
+                    .into());
+                }
+            };
+            let original = checked.original;
+            let (actor, member, former) = match original.value() {
+                DomainEvent::ActionRejected { .. } => return Ok(Some((original, None))),
+                DomainEvent::AllianceJoined {
+                    operator_agent_id,
+                    member_agent_id,
+                    ..
+                } => (operator_agent_id, Some(member_agent_id.as_str()), &[][..]),
+                DomainEvent::AllianceLeft {
+                    operator_agent_id,
+                    alliance_id,
+                    member_agent_id,
+                } => {
+                    let current = self
+                        .alliances
+                        .get(alliance_id, ctx)?
+                        .ok_or(PagedActionError::Invalid("alliance leave lost row"))?;
+                    check_remaining_members(
+                        alliance_id,
+                        &current.members,
+                        member_agent_id,
+                        maximum,
+                        ctx,
+                    )?;
+                    (operator_agent_id, Some(member_agent_id.as_str()), &[][..])
+                }
+                DomainEvent::AllianceDissolved {
+                    operator_agent_id,
+                    former_members,
+                    ..
+                } => (operator_agent_id, None, former_members.as_slice()),
+                _ => return Err(PagedActionError::Invalid("alliance membership body")),
+            };
+            let alliance =
+                self.alliances
+                    .prepare_membership_edit(original.value(), maximum, ctx)?;
+            let participants = std::iter::once(actor.as_str())
+                .chain(member)
+                .chain(former.iter().map(String::as_str));
+            let activity = self.agents.prepare_activity_batch(
+                participants,
+                self.clock.time(),
+                maximum,
+                ctx,
+            )?;
+            let history = if let Some(delta) = checked.organization {
+                // The checked owner was built above on this context. Retain a pool witness alongside it.
+                let row = ctx
+                    .memory_budget()
+                    .reserve(0, MemoryClass::Ordinary)?
+                    .retain(delta);
+                Some(self.alliance_history.prepare_append(row, maximum, ctx)?)
+            } else {
+                None
+            };
+            Ok(Some((original, Some((alliance, activity, history)))))
+        })
+    }
+
     // dark: #8600 preflight after the original business decision and before journal append.
     pub(in super::super) fn prepare_checked_alliance_membership(
         &self,
@@ -225,6 +328,37 @@ where
             Ok(Some(ctx.construct_tick_domain_event_body(parts, maximum)?))
         })
     }
+}
+
+fn check_remaining_members<C: FnMut() -> bool>(
+    key: &str,
+    members: &[String],
+    leaving: &str,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let mut remaining = 0;
+    for member in members {
+        ctx.charge_work(1, leaving.len().min(member.len()) as u64)?;
+        if member != leaving {
+            remaining += 1;
+        }
+    }
+    if remaining >= WAR_MIN_ALLIANCE_MEMBERS {
+        return Ok(());
+    }
+    let (reason, fee) = paid_diagnostic::prepare(
+        format_args!("alliance {key} member count below minimum {WAR_MIN_ALLIANCE_MEMBERS}"),
+        size_of::<WorldError>(),
+        maximum,
+        "ordinary alliance membership preflight",
+        ctx,
+    )?;
+    Err(StageError::PaidWorld {
+        error: WorldError::ResourceBalanceInvalid { reason },
+        _fee: fee,
+    }
+    .into())
 }
 
 #[cfg(test)]
@@ -434,6 +568,170 @@ mod tests {
                         .is_err()
                 );
                 assert_eq!(memory.used(), before);
+            },
+        );
+    }
+    use super::super::super::rule_frame::TickRulePrefix;
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
+    fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
+        RawCommandWorker {
+            executable: WorkerExecutableV1::FixturePath(Path::new("no-alliance-rule-module")),
+            limits: WorkerLimitsV1 {
+                address_space_bytes: MAX as u64,
+                max_request_bytes: MAX as u64,
+                max_output_bytes: MAX as u64,
+                wall_time_ms: 1000,
+            },
+            cancelled,
+            maximum_owned: MAX,
+        }
+    }
+
+    #[test]
+    fn paid_leave_preserves_the_hot_preflight_failure_for_duplicate_legacy_members() {
+        let mut source = source(&["a", "b", "b"]);
+        source.submit_action(Action::LeaveAlliance {
+            operator_agent_id: "a".into(),
+            alliance_id: "prior".into(),
+            member_agent_id: "b".into(),
+        });
+        let hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let event = hot.action_to_event(&front.original).unwrap();
+                assert!(matches!(
+                    event,
+                    WorldEventBody::Domain(DomainEvent::AllianceLeft { .. })
+                ));
+                let Err(WorldError::ResourceBalanceInvalid { reason: expected }) =
+                    hot.preflight_domain_event(&event)
+                else {
+                    panic!("original preflight rejects all duplicate member removals");
+                };
+                assert!(matches!(
+                    frame.prepare_membership(&front.original, MAX),
+                Err(PagedActionError::Effects(failure))
+                    if matches!(failure.world_error(), Some(WorldError::ResourceBalanceInvalid { reason })
+                        if reason == &expected)
+                ));
+                assert!(frame.commands.stage.is_none());
+            },
+        );
+    }
+
+    #[test]
+    fn paid_alliance_membership_and_same_key_refounding_follow_hot_fifo() {
+        let mut source = source(&["b", "a", "c"]);
+        source.chain_resource_manifest.world_id = "alliance-world".into();
+        source.chain_resource_manifest.chain_id = "alliance-chain".into();
+        source.chain_resource_manifest.genesis_ref = Some("d".repeat(64));
+        for action in [
+            Action::JoinAlliance {
+                operator_agent_id: "a".into(),
+                alliance_id: " prior ".into(),
+                member_agent_id: "d".into(),
+            },
+            Action::LeaveAlliance {
+                operator_agent_id: "d".into(),
+                alliance_id: "prior".into(),
+                member_agent_id: "c".into(),
+            },
+            Action::DissolveAlliance {
+                operator_agent_id: "b".into(),
+                alliance_id: " prior ".into(),
+                reason: "  voted  ".into(),
+            },
+            Action::JoinAlliance {
+                operator_agent_id: "a".into(),
+                alliance_id: "prior".into(),
+                member_agent_id: "c".into(),
+            },
+            Action::FormAlliance {
+                proposer_agent_id: "c".into(),
+                alliance_id: "prior".into(),
+                members: vec![" d ".into()],
+                charter: "  new charter  ".into(),
+            },
+        ] {
+            source.submit_action(action);
+        }
+        let treasury = source.state.resources.clone();
+        let mut hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+                let cancelled = AtomicBool::new(false);
+                let mut worker = worker(&cancelled);
+                for ordinal in 0..5 {
+                    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                    let expected = hot.action_to_event(&front.original).unwrap();
+                    if ordinal == 2 {
+                        assert!(
+                            matches!(&expected, WorldEventBody::Domain(DomainEvent::AllianceDissolved {
+                        former_members, reason, ..
+                    }) if former_members.iter().map(String::as_str).eq(["a", "b", "d"]) && reason == "voted")
+                        );
+                    }
+                    hot.preflight_domain_event(&expected).unwrap();
+                    hot.append_action_accepted_event(&front.original).unwrap();
+                    let id = hot
+                        .append_event(expected, Some(CausedBy::Action(front.original.id)))
+                        .unwrap();
+                    let settled = frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("membership Rule admission"));
+                    let published = frame
+                        .dispatch_settled_action(&front, &mut Some(settled), MAX)
+                        .unwrap()
+                        .unwrap();
+                    let result = published.result();
+                    let stage = frame.commands.stage.as_ref().unwrap();
+                    assert_eq!(result.id, id);
+                    assert_eq!(hot.journal.events[result.index].id, id);
+                    assert_eq!(stage.private_event_count(), hot.journal.events.len());
+                    for (index, expected) in hot.journal.events.iter().enumerate() {
+                        assert_eq!(
+                            stage
+                                .clone_private_tick_event(frame.control, index, MAX)
+                                .unwrap()
+                                .value(),
+                            expected
+                        );
+                    }
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
+                    frame
+                        .contribute(|ctx| {
+                            for (actor, cell) in &hot.state.agents {
+                                let actual = frame.agents.read(actor, ctx)?.unwrap();
+                                assert_eq!(actual.mailbox().len(ctx)?, cell.mailbox.len());
+                                for (index, event) in cell.mailbox.iter().enumerate() {
+                                    assert_eq!(actual.mailbox().get(index, ctx)?, Some(event));
+                                }
+                            }
+                            Ok(())
+                        })
+                        .unwrap();
+                }
             },
         );
     }

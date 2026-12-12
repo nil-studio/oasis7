@@ -22,12 +22,29 @@ use oasis7_world_state::control_page_cbor::{
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 
-pub(super) struct AllianceFoundingRejection<'a> {
+#[path = "paged_tick_alliance_history.rs"]
+mod history;
+pub(super) use history::MembershipHistory;
+
+pub(in crate::world) struct AlliancePublication(
+    u64,
+    oasis7_world_state::control_page_cbor::OwnedTickEvent,
+);
+
+impl AlliancePublication {
+    pub(in crate::world) fn into_stage_input(
+        self,
+    ) -> (u64, oasis7_world_state::control_page_cbor::OwnedTickEvent) {
+        (self.0, self.1)
+    }
+}
+
+pub(super) struct AllianceActionRejection<'a> {
     front: &'a FrontData,
     reason: &'a RejectReason,
 }
 
-impl AllianceFoundingRejection<'_> {
+impl AllianceActionRejection<'_> {
     pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
         std::ptr::eq(self.front, front).then_some(self.reason)
     }
@@ -101,16 +118,47 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_form_alliance<'front>(
+    pub(super) fn publish_alliance_action<'front>(
         &mut self,
         front: &FrontData,
         settled: SettledRuleAction<'front>,
         maximum: usize,
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
-        let Some(original) = self.prepare_form_alliance(selected, maximum)? else {
-            return Ok(None);
-        };
+        let (original, writes) =
+            if let Some(event) = self.prepare_form_alliance(selected, maximum)? {
+                let writes = if let DomainEvent::AllianceFormed {
+                    alliance_id,
+                    proposer_agent_id,
+                    members,
+                    charter,
+                } = event.value()
+                {
+                    let now = self.clock.time();
+                    Some(self.contribute(|ctx| {
+                        let alliance = self.alliances.prepare_founding(
+                            (alliance_id, proposer_agent_id, members, charter),
+                            now,
+                            maximum,
+                            ctx,
+                        )?;
+                        let participants = std::iter::once(proposer_agent_id.as_str())
+                            .chain(members.iter().map(String::as_str));
+                        let activity =
+                            self.agents
+                                .prepare_activity_batch(participants, now, maximum, ctx)?;
+                        Ok((alliance, activity, None))
+                    })?)
+                } else {
+                    None
+                };
+                (event, writes)
+            } else {
+                let Some(prepared) = self.prepare_membership(selected, maximum)? else {
+                    return Ok(None);
+                };
+                prepared
+            };
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -121,25 +169,16 @@ where
             .as_ref()
             .expect("admitted alliance Stage");
         let index = stage.private_event_count();
-        let now = self.clock.time();
-        let DomainEvent::AllianceFormed {
-            alliance_id,
-            proposer_agent_id,
-            members,
-            charter,
-        } = original.value()
-        else {
+        let Some((alliance, activity, history)) = writes else {
             let DomainEvent::ActionRejected { action_id, reason } = original.value() else {
-                return self
-                    .contribute(|_| Err(PagedActionError::Invalid("alliance founding body")));
+                return self.contribute(|_| Err(PagedActionError::Invalid("alliance action body")));
             };
             if *action_id != front.original.id {
-                return self.contribute(|_| {
-                    Err(PagedActionError::Invalid("alliance founding original ID"))
-                });
+                return self
+                    .contribute(|_| Err(PagedActionError::Invalid("alliance action original ID")));
             }
-            let refusal = AllianceFoundingRejection { front, reason };
-            let outcome = self.prepare_alliance_founding_rejected(front, &refusal, maximum)?;
+            let refusal = AllianceActionRejection { front, reason };
+            let outcome = self.prepare_alliance_action_rejected(front, &refusal, maximum)?;
             drop(original);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
             return Ok(Some((
@@ -147,20 +186,6 @@ where
                 settled.into_origin(),
             )));
         };
-        let (alliance, activity) = self.contribute(|ctx| {
-            let alliance = self.alliances.prepare_founding(
-                (alliance_id, proposer_agent_id, members, charter),
-                now,
-                maximum,
-                ctx,
-            )?;
-            let participants = std::iter::once(proposer_agent_id.as_str())
-                .chain(members.iter().map(String::as_str));
-            let activity = self
-                .agents
-                .prepare_activity_batch(participants, now, maximum, ctx)?;
-            Ok((alliance, activity))
-        })?;
         let cause = CausedBy::Action(front.original.id);
         let meta = TickEventMeta {
             caused_by: Some(&cause),
@@ -181,16 +206,23 @@ where
             .stage
             .as_mut()
             .expect("admitted alliance Stage")
-            .append_indexed_alliance_founding_using(control, front.original.id, event, |body| {
-                control.with_io(|tx, _, _, ctx| {
-                    tx.contribute(|_| {
-                        ctx.contribute(|ctx| agents.route_mailbox_data(body, maximum, ctx))
+            .append_indexed_alliance_using(
+                control,
+                AlliancePublication(front.original.id, event),
+                |body| {
+                    control.with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| {
+                            ctx.contribute(|ctx| agents.route_mailbox_data(body, maximum, ctx))
+                        })
                     })
-                })
-            })?;
+                },
+            )?;
         materials.apply();
         activity.apply(agents);
         alliance.apply(&mut self.alliances);
+        if let Some(history) = history {
+            history.apply(&mut self.alliance_history);
+        }
         Ok(Some((
             PublishedActionResult { id, index },
             settled.into_origin(),

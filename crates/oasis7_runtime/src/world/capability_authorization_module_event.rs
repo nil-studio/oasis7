@@ -8,7 +8,7 @@ use crate::world::{
     paged_actions::{
         PagedActionError,
         commands::authorization::tick::{
-            NativeFactoryBuiltEvent, NativeFactoryDepreciationEvent,
+            AlliancePublication, NativeFactoryBuiltEvent, NativeFactoryDepreciationEvent,
             action_outcome::PreparedActionOutcome, collect_data::CollectDataPublication,
         },
     },
@@ -74,7 +74,7 @@ enum Domain {
     Rule(u64),
     ActionOverride(u64),
     OrganizationActivityClose,
-    AllianceFounding(u64),
+    AllianceAction(u64),
     StageS1Authority(u64),
     GovernedRegistry,
     GovernedProposal,
@@ -132,9 +132,7 @@ impl Domain {
             | Self::GovernedRegistry
             | Self::GovernedProposal
             | Self::GovernedManifest => event.caused_by.is_none(),
-            Self::AllianceFounding(action_id) => {
-                event.caused_by == Some(CausedBy::Action(action_id))
-            }
+            Self::AllianceAction(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
         }
     }
 
@@ -148,9 +146,14 @@ impl Domain {
                     | WorldEventBody::EffectQueued(_)
                     | WorldEventBody::ModuleCallFailed(_)
             ),
-            Self::AllianceFounding(_) => matches!(
+            Self::AllianceAction(_) => matches!(
                 body,
-                WorldEventBody::Domain(crate::DomainEvent::AllianceFormed { .. })
+                WorldEventBody::Domain(
+                    crate::DomainEvent::AllianceFormed { .. }
+                        | crate::DomainEvent::AllianceJoined { .. }
+                        | crate::DomainEvent::AllianceLeft { .. }
+                        | crate::DomainEvent::AllianceDissolved { .. }
+                )
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
@@ -724,11 +727,10 @@ impl TrustedCommandStage<'_> {
         )
     }
 
-    pub(in crate::world) fn append_indexed_alliance_founding_using<R, W, C>(
+    pub(in crate::world) fn append_indexed_alliance_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
+        publication: AlliancePublication,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -736,14 +738,15 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        let (action_id, event) = publication.into_stage_input();
         self.append_owned_module_event(
             io,
             event,
-            Domain::AllianceFounding(action_id),
+            Domain::AllianceAction(action_id),
             |_, _| Ok(()),
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("ordinary alliance founding body"));
+                    return Err(PagedActionError::Invalid("ordinary alliance action body"));
                 };
                 apply(body)
             },
