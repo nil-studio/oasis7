@@ -10,7 +10,10 @@ use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_cell::AgentCell,
     agent_state::AgentState,
-    state::{FactoryProductionState, FactoryState},
+    state::{
+        FactoryProductionSnapshot, FactoryProductionState, FactoryState, TickStateOverlay,
+        WorldStateProjection,
+    },
 };
 use std::{cell::Cell, collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
@@ -100,6 +103,20 @@ fn schedule(path: bool, power: i64) -> Action {
 #[test]
 fn native_recipe_reads_latest_transfer_path_power_and_factory_status() {
     let mut source = fixture();
+    let production = &mut source.state.factories.get_mut(FACTORY).unwrap().production;
+    production.last_completed_at = Some(7);
+    production.last_blocked_at = Some(8);
+    production.last_resumed_at = Some(9);
+    production.current_blocker_kind = Some("power".into());
+    production.current_blocker_detail = Some("retained evidence".into());
+    production.current_blocker_action_id = Some(50);
+    production.completed_jobs = 5;
+    production.last_completed_recipe_id = Some("earlier-recipe".into());
+    production.same_recipe_repeat_count = 3;
+    production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
+        recipe_id: "earlier-recipe".into(),
+        ..Default::default()
+    });
     source.submit_action(Action::TransferMaterial {
         requester_agent_id: BUILDER.into(),
         from_ledger: MaterialLedgerId::site("source"),
@@ -220,6 +237,48 @@ fn native_recipe_reads_latest_transfer_path_power_and_factory_status() {
                     assert_eq!(
                         recipe.quote("ore", ctx)?,
                         hot.state.industry_progress.latest_market_quotes.get("ore")
+                    );
+                    let pending = recipe.project_pending(&frame.base.state, ctx)?.unwrap();
+                    let factories = frame.factories.projection(ctx)?;
+                    let projected = WorldStateProjection::borrowed(&frame.base.state)
+                        .with_tick_overlay(TickStateOverlay {
+                            time: frame.clock.time(),
+                            agents: &[],
+                            materials: None,
+                            factories: Some(&factories.rows),
+                        })
+                        .with_tick_pending_recipe_jobs(pending.fields());
+                    let projected = serde_json::to_string(&projected).unwrap();
+                    let hot_wire = serde_json::to_string(&hot.state).unwrap();
+                    let factory_wire = serde_json::to_string(&hot.state.factories).unwrap();
+                    let pending_wire =
+                        serde_json::to_string(&hot.state.pending_recipe_jobs).unwrap();
+                    for entry in [
+                        format!("\"factories\":{factory_wire}"),
+                        format!("\"pending_recipe_jobs\":{pending_wire}"),
+                    ] {
+                        assert!(hot_wire.contains(&entry));
+                        assert!(
+                            projected.contains(&entry),
+                            "missing canonical section {entry}"
+                        );
+                    }
+                    let mut retained = frame.base.state.clone();
+                    let mut expected = hot.state.pending_recipe_jobs.clone();
+                    for id in [0, 10] {
+                        let mut job = hot.state.pending_recipe_jobs[&job_id].clone();
+                        job.job_id = id;
+                        retained.pending_recipe_jobs.insert(id, job.clone());
+                        expected.insert(id, job);
+                    }
+                    assert!(0 < job_id && job_id < 10);
+                    let projected = WorldStateProjection::borrowed(&retained)
+                        .with_tick_pending_recipe_jobs(pending.fields());
+                    let pending_wire = serde_json::to_string(&expected).unwrap();
+                    assert!(
+                        serde_json::to_string(&projected)
+                            .unwrap()
+                            .contains(&format!("\"pending_recipe_jobs\":{pending_wire}"))
                     );
                     Ok(())
                 })

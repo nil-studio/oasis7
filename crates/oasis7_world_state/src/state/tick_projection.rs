@@ -33,6 +33,7 @@ pub struct TickFactoryFields<'a> {
     pub factory: &'a FactoryState,
     pub durability_ppm: i64,
     pub paused: bool,
+    pub recipe_start: Option<super::factory_durability_projection::TickRecipeProduction<'a>>,
 }
 impl Serialize for TickFactoryFields<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -41,6 +42,7 @@ impl Serialize for TickFactoryFields<'_> {
             self.durability_ppm,
         )
         .with_paused_production(self.paused)
+        .with_recipe_start(self.recipe_start)
         .serialize(serializer)
     }
 }

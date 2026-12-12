@@ -23,6 +23,7 @@ pub use claims::{TickClaimFields, TickClaimTokenFields};
 pub use tick_alliances::TickAllianceRows;
 pub use tick_contracts::TickContractFields;
 pub use tick_factory_builds::TickFactoryBuildFields;
+pub type TickPendingRecipeJobs<'a> = BTreeMap<ActionId, &'a RecipeJobState>;
 pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
 };
@@ -59,6 +60,7 @@ pub struct WorldStateProjection<'a> {
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
+    tick_pending_recipe_jobs: Option<&'a TickPendingRecipeJobs<'a>>,
     tick_wars: Option<TickWarFields<'a>>,
     tick_alliances: Option<TickAllianceRows<'a>>,
     tick_product_validation: Option<&'a LastProductValidationState>,
@@ -137,6 +139,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_claim_tokens: None,
             tick_material_replay: None,
             tick_factory_builds: None,
+            tick_pending_recipe_jobs: None,
             tick_wars: None,
             tick_alliances: None,
             tick_product_validation: None,
@@ -367,6 +370,11 @@ impl<'a> WorldStateProjection<'a> {
     }
 
     /// Merge the original Tick build fields in native key order.
+    pub fn with_tick_pending_recipe_jobs(mut self, jobs: &'a TickPendingRecipeJobs<'a>) -> Self {
+        self.tick_pending_recipe_jobs = Some(jobs);
+        self
+    }
+
     pub fn with_tick_factory_builds(mut self, fields: TickFactoryBuildFields<'a>) -> Self {
         self.tick_factory_builds = Some(fields);
         self

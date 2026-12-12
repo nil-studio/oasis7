@@ -88,6 +88,7 @@ pub(super) fn serialize_world_state<S>(
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_factory_builds: Option<&TickFactoryBuildFields<'_>>,
+    tick_pending_recipe_jobs: Option<&TickPendingRecipeJobs<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
     tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
     tick_wars: Option<&TickWarFields<'_>>,
@@ -608,7 +609,17 @@ where
             )?;
             output.serialize_field("pending_factory_builds", &state.pending_factory_builds)?;
         }
-        output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
+        if let Some(jobs) = tick_pending_recipe_jobs {
+            output.serialize_field(
+                "pending_recipe_jobs",
+                &tick_material_replay::PatchedRows {
+                    base: &state.pending_recipe_jobs,
+                    changes: jobs,
+                },
+            )?;
+        } else {
+            output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
+        }
         output.serialize_field("settled_recipe_job_ids", &state.settled_recipe_job_ids)?;
     }
     if let Some(overlay) = industry_overlay {
