@@ -106,6 +106,17 @@ impl<'a, B: LogicalBudgetPort> ReservedTerminalGroup<'a, B> {
         self.reserved_bytes
     }
 
+    /// Temporarily reborrow the same host ledger while the terminal live
+    /// reservation remains held. The caller can admit and settle a batch's
+    /// other work without accidentally using a second independent ledger.
+    /// A failed operation must abort the enclosing candidate.
+    pub fn with_budget<R>(
+        &mut self,
+        operation: impl FnOnce(&mut B) -> Result<R, PortError>,
+    ) -> Result<R, PortError> {
+        operation(&mut *self.budget)
+    }
+
     pub fn append(
         &mut self,
         terminal: usize,
@@ -163,19 +174,19 @@ mod tests {
     impl LogicalBudgetPort for Budget {
         type Reservation = u64;
         fn reserve(&mut self, upper: LogicalUsage) -> Result<u64, PortError> {
-            if self.live != 0 || upper.live_bytes > self.max {
+            let next = self.live.checked_add(upper.live_bytes).ok_or(PortError::Limit)?;
+            if next > self.max {
                 return Err(PortError::Limit);
             }
-            self.live = upper.live_bytes;
+            self.live = next;
             self.reserves += 1;
-            Ok(self.live)
+            Ok(upper.live_bytes)
         }
         fn settle(&mut self, _: u64, _: LogicalUsage) -> Result<(), PortError> {
             panic!("live reservation must be released after staging drops");
         }
         fn release(&mut self, reservation: u64) {
-            assert_eq!(self.live, reservation);
-            self.live = 0;
+            self.live = self.live.checked_sub(reservation).unwrap();
             self.releases += 1;
         }
     }
@@ -248,5 +259,27 @@ mod tests {
             assert_eq!(budget.live, 0);
         }
         assert_eq!((budget.reserves, budget.releases), (3, 3));
+        // Other live work must fit on the same ledger while terminal
+        // staging stays reserved. Reborrowing cannot reset that charge.
+        budget.max = 128;
+        let mut group = ReservedTerminalGroup::new(
+            &mut budget, binding, &specs, 1, limits, &mut cancel,
+        ).unwrap();
+        group.with_budget(|ledger| {
+            assert_eq!(ledger.live, 112);
+            assert_eq!(ledger.reserve(LogicalUsage {
+                live_bytes: 17, ..Default::default()
+            }), Err(PortError::Limit));
+            let extra = ledger.reserve(LogicalUsage {
+                live_bytes: 16, ..Default::default()
+            })?;
+            assert_eq!(ledger.live, 128);
+            ledger.release(extra);
+            assert_eq!(ledger.live, 112);
+            Ok(())
+        }).unwrap();
+        drop(group);
+        assert_eq!(budget.live, 0);
+        assert_eq!((budget.reserves, budget.releases), (5, 5));
     }
 }
