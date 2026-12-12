@@ -10,7 +10,7 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            serializer,
+            None, serializer,
         )
     }
 }
@@ -73,6 +73,16 @@ impl Serialize for WorldStateProjection<'_> {
         {
             return Err(serde::ser::Error::custom(
                 "conflicting tick contract field projections",
+            ));
+        }
+        if self.tick_organization_membership.is_some()
+            && (self.world_rule_overlay.is_some()
+                || self.industry_overlay.is_some()
+                || self.alliance_war_overlay.is_some()
+                || self.economic_contract_overlay.is_some())
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting tick organization membership projections",
             ));
         }
         if let Some(modules) = self.tick_module_fields.as_ref() {
@@ -227,6 +237,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_alliances.as_ref(),
             self.tick_claim_fields.as_ref(),
             self.tick_claim_tokens.as_ref(),
+            self.tick_organization_membership,
             serializer,
         )
     }
