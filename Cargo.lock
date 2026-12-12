@@ -6583,6 +6583,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_wasm_rule_sdk"
+version = "0.1.0"
+dependencies = [
+ "oasis7_wasm_abi",
+ "oasis7_wasm_sdk",
+ "serde_json",
+]
+
+[[package]]
 name = "oasis7_wasm_sdk"
 version = "0.1.0"
 dependencies = [
