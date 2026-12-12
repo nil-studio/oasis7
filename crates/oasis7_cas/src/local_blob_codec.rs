@@ -1,13 +1,195 @@
 use std::{
-    cell::Cell,
-    io::{BufReader, Read, Write},
+    cell::{Cell, RefCell},
+    fs::File,
+    io::{self, BufReader, Read, Write},
 };
 #[path = "local_blob_decode_operation.rs"]
 mod operation;
 
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use sha2::{Digest, Sha256};
+use zstd::stream::raw::{InBuffer, Operation, OutBuffer, WriteBuf};
 
-use crate::{HashAlgorithm, WorldError, validate_hash};
+const ONLINE_IO_BYTES: usize = 8192;
+
+use crate::{
+    COMPRESSED_BLOB_HEADER_LEN, COMPRESSED_BLOB_MAGIC, HashAlgorithm, WorldError, validate_hash,
+};
+
+fn is_compressed_header(prefix: &[u8], expected_hash: &str) -> bool {
+    prefix.len() == COMPRESSED_BLOB_HEADER_LEN
+        && prefix.starts_with(COMPRESSED_BLOB_MAGIC)
+        && &prefix[16..] == expected_hash.as_bytes()
+}
+
+/// Read one admitted native file and charge the original bytes, including a
+/// single growth probe. Pass the already-read magic to the codec unchanged.
+pub(super) fn read_paid_blake3_file<T>(
+    mut file: File,
+    hash: &str,
+    maximum: usize,
+    memory: &MemoryBudget,
+    physical_bytes: &mut u64,
+    decoder_budget_error: &'static str,
+    consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+) -> Result<(T, BlobReadReceipt), WorldError> {
+    let mut prefix = [0; COMPRESSED_BLOB_HEADER_LEN];
+    let length = file.metadata()?.len();
+    let maximum_wrapped = crate::COMPRESSED_BLOB_HEADER_LEN
+        .checked_add(zstd::zstd_safe::compress_bound(maximum))
+        .ok_or_else(|| invalid("retained local blob physical length"))?
+        as u64;
+    if length == 0 || length > maximum_wrapped {
+        return Err(invalid("retained local blob physical length"));
+    }
+    let with_probe = length
+        .checked_add(1)
+        .ok_or_else(|| invalid("retained local blob physical length"))?;
+    *physical_bytes = physical_bytes
+        .checked_sub(with_probe)
+        .ok_or_else(|| invalid("retained local blob physical read budget"))?;
+    let prefix_len = length.min(prefix.len() as u64) as usize;
+    let prefix = &mut prefix[..prefix_len];
+    file.read_exact(prefix)?;
+    let _decoder = if is_compressed_header(prefix, hash) {
+        Some(
+            memory
+                .reserve(
+                    crate::verified_retention::PREPARATION_BYTES,
+                    MemoryClass::Ordinary,
+                )
+                .map_err(|_| invalid(decoder_budget_error))?,
+        )
+    } else {
+        if length > maximum as u64 {
+            return Err(invalid("retained raw blob physical length"));
+        }
+        None
+    };
+    let mut bounded = (&mut file).take(length - prefix_len as u64);
+    let result = decode_local_blob_with(
+        HashAlgorithm::Blake3,
+        hash,
+        io::Cursor::new(&*prefix).chain(&mut bounded),
+        maximum,
+        Some(23),
+        consume,
+    )?;
+    if bounded.limit() != 0 || file.read(&mut [0])? != 0 {
+        return Err(invalid("retained local blob length changed"));
+    }
+    Ok(result)
+}
+
+type WorkCallback<'a> = dyn FnMut(u64, u64) -> io::Result<()> + 'a;
+struct VerifyWork<'a>(RefCell<&'a mut WorkCallback<'a>>);
+impl VerifyWork<'_> {
+    fn pay(&self, bytes: usize) -> io::Result<()> {
+        // Do not let the Read adapters retry a cancellation reported as EINTR.
+        (self.0.borrow_mut())(1 + (bytes as u64).div_ceil(64), bytes as u64)
+            .map_err(io::Error::other)
+    }
+}
+
+struct PaidInput<'a, 'budget, R> {
+    source: R,
+    work: &'a VerifyWork<'budget>,
+}
+impl<R: Read> Read for PaidInput<'_, '_, R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let len = out.len().min(ONLINE_IO_BYTES);
+        self.work.pay(len)?;
+        self.source.read(&mut out[..len])
+    }
+}
+
+/// The caller already holds the only retention guard and reserved the complete
+/// online decoder workspace. Limit the wire extent, authenticated content and
+/// every native decode step independently before minting a retry proof.
+pub(super) fn verify_paid_online_file(
+    hash: &str,
+    mut file: File,
+    expected: usize,
+    physical_bytes: &mut u64,
+    work: &mut dyn FnMut(u64, u64) -> io::Result<()>,
+) -> Result<(), WorldError> {
+    let length = file.metadata()?.len();
+    let bound = zstd::zstd_safe::compress_bound(expected);
+    let limit = COMPRESSED_BLOB_HEADER_LEN
+        .checked_add(bound)
+        .ok_or_else(|| invalid("paid CAS physical blob size"))?;
+    if length == 0 || bound == 0 || length > limit as u64 {
+        return Err(invalid("paid CAS physical blob size"));
+    }
+    *physical_bytes = length
+        .checked_add(1)
+        .and_then(|bytes| physical_bytes.checked_sub(bytes))
+        .ok_or_else(|| invalid("paid CAS physical read budget"))?;
+    let work = VerifyWork(RefCell::new(work));
+    let mut input = (&mut file).take(length);
+    let (_, receipt) = decode_observed(
+        HashAlgorithm::Blake3,
+        hash,
+        PaidInput {
+            source: &mut input,
+            work: &work,
+        },
+        expected,
+        Some(ONLINE_WINDOW_LOG),
+        DecodeObservation {
+            context: &mut None,
+            exceeded: &Cell::new(false),
+            work: Some(&work),
+        },
+        |reader| {
+            let mut out = [0; ONLINE_IO_BYTES];
+            while reader.read(&mut out)? != 0 {}
+            Ok(())
+        },
+    )?;
+    work.pay(1)?;
+    if input.limit() != 0 || file.read(&mut [0])? != 0 || receipt.decoded_bytes != expected {
+        return Err(invalid("paid CAS exact blob length"));
+    }
+    Ok(())
+}
+
+// The pinned zstd buffered decoder has a bounded block/window and bounded
+// offered input/output. Include one native block even when a small output
+// slice only drains part of the block. Also poll between buffered frames.
+struct PaidDecoder<'a, 'budget, D> {
+    decoder: D,
+    work: &'a VerifyWork<'budget>,
+}
+impl<D: Operation> Operation for PaidDecoder<'_, '_, D> {
+    fn run<C: WriteBuf + ?Sized>(
+        &mut self,
+        input: &mut InBuffer<'_>,
+        output: &mut OutBuffer<'_, C>,
+    ) -> io::Result<usize> {
+        self.work
+            .pay((1 << ONLINE_WINDOW_LOG) + input.src.len() + output.capacity())?;
+        self.decoder.run(input, output)
+    }
+    fn reinit(&mut self) -> io::Result<()> {
+        self.work.pay(0)?;
+        self.decoder.reinit()
+    }
+    fn finish<C: WriteBuf + ?Sized>(
+        &mut self,
+        output: &mut OutBuffer<'_, C>,
+        finished: bool,
+    ) -> io::Result<usize> {
+        self.work.pay(0)?;
+        self.decoder.finish(output, finished)
+    }
+}
+
+struct DecodeObservation<'a, 'budget> {
+    context: &'a mut Option<zstd::zstd_safe::DCtx<'static>>,
+    exceeded: &'a Cell<bool>,
+    work: Option<&'a VerifyWork<'budget>>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobReadReceipt {
@@ -74,7 +256,11 @@ fn decode_with_context<R: Read, T>(
         input,
         max_decoded_bytes,
         max_window_log,
-        (context, &Cell::new(false)),
+        DecodeObservation {
+            context,
+            exceeded: &Cell::new(false),
+            work: None,
+        },
         consume,
     )
 }
@@ -105,7 +291,11 @@ pub(super) fn verify_online_with<R: Read, T>(
         input,
         length as usize,
         Some(ONLINE_WINDOW_LOG),
-        (&mut None, &exceeded),
+        DecodeObservation {
+            context: &mut None,
+            exceeded: &exceeded,
+            work: None,
+        },
         consume,
     )
     .map_err(|error| {
@@ -122,21 +312,22 @@ fn decode_observed<R: Read, T>(
     mut input: R,
     max_decoded_bytes: usize,
     max_window_log: Option<u32>,
-    (context, exceeded): (&mut Option<zstd::zstd_safe::DCtx<'static>>, &Cell<bool>),
+    DecodeObservation {
+        context,
+        exceeded,
+        work,
+    }: DecodeObservation<'_, '_>,
     consume: impl FnOnce(&mut dyn Read) -> std::io::Result<T>,
 ) -> Result<(T, BlobReadReceipt), WorldError> {
     validate_hash(expected_hash)?;
-    let mut prefix = Vec::with_capacity(80);
-    input.by_ref().take(80).read_to_end(&mut prefix)?;
+    let mut prefix = Vec::with_capacity(COMPRESSED_BLOB_HEADER_LEN);
+    input
+        .by_ref()
+        .take(COMPRESSED_BLOB_HEADER_LEN as u64)
+        .read_to_end(&mut prefix)?;
     // A raw blob may share the magic prefix; only the complete CID-bound
     // header selects compression. Every raw fallback still checks final CID.
-    let compressed = prefix.starts_with(b"O7CBLOB1")
-        && prefix.len() == 80
-        && &prefix[16..80] == expected_hash.as_bytes();
-    let expected_len = if compressed {
-        if prefix.len() != 80 || &prefix[16..80] != expected_hash.as_bytes() {
-            return Err(invalid("invalid compressed blob header"));
-        }
+    let expected_len = if is_compressed_header(&prefix, expected_hash) {
         let length = u64::from_le_bytes(prefix[8..16].try_into().expect("fixed header"));
         if length > max_decoded_bytes as u64 {
             return Err(invalid(
@@ -148,10 +339,13 @@ fn decode_observed<R: Read, T>(
         None
     };
     let raw = std::io::Cursor::new(prefix).chain(input);
-    let reader: Box<dyn Read + '_> = if compressed {
+    let reader: Box<dyn Read + '_> = if expected_len.is_some() {
         // Drop the consumed header; the remainder is the zstd stream.
         let mut raw = raw;
-        std::io::copy(&mut raw.by_ref().take(80), &mut std::io::sink())?;
+        std::io::copy(
+            &mut raw.by_ref().take(COMPRESSED_BLOB_HEADER_LEN as u64),
+            &mut std::io::sink(),
+        )?;
         let capacity = decoder_input_capacity(max_window_log);
         let context = match context {
             Some(context) => context,
@@ -164,10 +358,16 @@ fn decode_observed<R: Read, T>(
             context
                 .set_parameter(zstd::zstd_safe::DParameter::WindowLogMax(log))
                 .map_err(|code| std::io::Error::other(zstd::zstd_safe::get_error_name(code)))?;
-            Box::new(zstd::stream::zio::Reader::new(
-                BufReader::with_capacity(capacity, raw),
-                operation::WindowObserved { context, exceeded },
-            ))
+            let input = BufReader::with_capacity(capacity, raw);
+            let decoder = operation::WindowObserved { context, exceeded };
+            if let Some(work) = work {
+                Box::new(zstd::stream::zio::Reader::new(
+                    input,
+                    PaidDecoder { decoder, work },
+                ))
+            } else {
+                Box::new(zstd::stream::zio::Reader::new(input, decoder))
+            }
         } else {
             Box::new(zstd::stream::read::Decoder::with_context(
                 BufReader::with_capacity(capacity, raw),
@@ -184,6 +384,7 @@ fn decode_observed<R: Read, T>(
         count: 0,
         limit: max_decoded_bytes,
         failed: false,
+        work,
     };
     let value = consume(&mut reader)?;
     if reader.failed || reader.read(&mut [0])? != 0 {
@@ -211,15 +412,16 @@ fn decode_observed<R: Read, T>(
     ))
 }
 
-struct CheckedReader<'a> {
+struct CheckedReader<'a, 'budget> {
     reader: Box<dyn Read + 'a>,
     blake3: blake3::Hasher,
     sha256: Sha256,
     count: usize,
     limit: usize,
     failed: bool,
+    work: Option<&'a VerifyWork<'budget>>,
 }
-impl Read for CheckedReader<'_> {
+impl Read for CheckedReader<'_, '_> {
     fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
         if self.failed {
             return Err(std::io::Error::other("blob stream already failed"));
@@ -235,6 +437,9 @@ impl Read for CheckedReader<'_> {
                 self.failed = true;
                 std::io::Error::other("ResourceLimited: decoded blob exceeds budget")
             })?;
+        if let Some(work) = self.work {
+            work.pay(length).inspect_err(|_| self.failed = true)?;
+        }
         self.blake3.update(&bytes[..length]);
         self.sha256.update(&bytes[..length]);
         Ok(length)
@@ -401,7 +606,7 @@ mod tests {
 pub(crate) const ONLINE_WINDOW_LOG: u32 = 16;
 fn decoder_input_capacity(window: Option<u32>) -> usize {
     if window.is_some() {
-        8192
+        ONLINE_IO_BYTES
     } else {
         zstd::zstd_safe::DCtx::in_size()
     }

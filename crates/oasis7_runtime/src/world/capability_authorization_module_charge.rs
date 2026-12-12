@@ -1024,6 +1024,12 @@ fn reject_module_action_fee<T, C: FnMut() -> bool>(
     Err(crate::world::effect_event_stage::StageError::PaidWorld { error, _fee: fee }.into())
 }
 
+#[path = "capability_authorization_native_actor_stocks.rs"]
+mod native_actor_stocks;
+pub(in crate::world) use native_actor_stocks::{
+    ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks, PreparedWarStock,
+};
+
 #[cfg(test)]
 #[path = "capability_authorization_module_charge_tests.rs"]
 mod tests;

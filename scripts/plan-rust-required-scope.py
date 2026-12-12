@@ -143,6 +143,22 @@ ADDITIVE_GOVERNANCE_REGISTRATION_VERSION = 1
 ORDINARY_DYNAMIC_PARTITION_VERSION = 1
 ORDINARY_UNIVERSAL_SHARDING_VERSION = 1
 ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION = 1
+ORDINARY_REQUIRED_TIER_LOCK_VERSION = 1
+_LEGACY_TEST_POLICY_EXCEPTION = (
+    'test execution policy changed; full features and independent retirement review required'
+)
+REQUIRED_TIER_POLICY_EXCEPTION = (
+    'test execution policy changed; required tier locked and architecture profile compile retained'
+)
+REQUIRED_TIER_DOWNGRADE_EXCEPTION = (
+    'test execution policy downgraded required test to full tier; required tier locked, '
+    'architecture full-tier compile check and independent retirement review required'
+)
+_STANDALONE_NON_ROOT_WORKSPACE_PREFIXES = (
+    'tools/oasis7-ci/',
+    'third_party/oasis7-ci/',
+    'tools/oasis7-command-center/',
+)
 CONTRACT_JOB_CONSOLIDATION_VERSION = 5
 CONTRACT_JOB_CONSOLIDATION_VERSIONS = (1, 2, 3, 4, 5, 6)
 ORDINARY_SCOPE_CONFIG_SLICE_VERSION = 2
@@ -1411,6 +1427,65 @@ def extract_candidate_added_rules(config, comparisons, paths, *, repo=None):
         return ()
 
 
+_ALLOWED_STANDALONE_WORKSPACE_EXCLUDES = frozenset({'tools/oasis7-ci', 'third_party/oasis7-ci'})
+
+
+def _strict_toml_equal(left, right):
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return (left.keys() == right.keys()
+                and all(_strict_toml_equal(left[key], right[key]) for key in left))
+    if isinstance(left, list):
+        return (len(left) == len(right)
+                and all(_strict_toml_equal(a, b) for a, b in zip(left, right)))
+    return left == right
+
+
+def _is_scoped_root_cargo_exclude_addition(comparisons, root_dirs, *, repo=None):
+    if not comparisons or any(
+        d == item or d.startswith(item + '/') or item.startswith(d + '/')
+        for d in root_dirs if d
+        for item in _ALLOWED_STANDALONE_WORKSPACE_EXCLUDES
+    ):
+        return False
+    saw_addition = False
+    for before, after in comparisons:
+        old_raw = _git_regular_blob_bytes(before, 'Cargo.toml', repo=repo)
+        new_raw = _git_regular_blob_bytes(after, 'Cargo.toml', repo=repo)
+        if old_raw is None or new_raw is None:
+            return False
+        if old_raw == new_raw:
+            continue
+        old_toml = tomllib.loads(old_raw.decode('utf-8'))
+        new_toml = tomllib.loads(new_raw.decode('utf-8'))
+        old_ws = old_toml.get('workspace')
+        new_ws = new_toml.get('workspace')
+        if not isinstance(old_ws, dict) or not isinstance(new_ws, dict) or 'exclude' not in new_ws:
+            return False
+        old_exclude = old_ws.get('exclude', [])
+        new_exclude = new_ws['exclude']
+        if (not isinstance(old_exclude, list) or not isinstance(new_exclude, list)
+                or not all(type(item) is str for item in old_exclude)
+                or not all(type(item) is str for item in new_exclude)
+                or len(old_exclude) != len(set(old_exclude))
+                or len(new_exclude) != len(set(new_exclude))):
+            return False
+        old_set = set(old_exclude)
+        new_set = set(new_exclude)
+        if not old_set.issubset(new_set):
+            return False
+        added = new_set - old_set
+        if not added or not added.issubset(_ALLOWED_STANDALONE_WORKSPACE_EXCLUDES):
+            return False
+        old_rest = dict(old_toml, workspace={k: v for k, v in old_ws.items() if k != 'exclude'})
+        new_rest = dict(new_toml, workspace={k: v for k, v in new_ws.items() if k != 'exclude'})
+        if not _strict_toml_equal(old_rest, new_rest):
+            return False
+        saw_addition = True
+    return saw_addition
+
+
 def _classify_standalone_cargo_path(path, config=None):
     if (not isinstance(path, str) or posixpath.normpath(path) != path
             or path.startswith('/') or '..' in path.split('/')
@@ -1433,6 +1508,18 @@ def _classify_standalone_cargo_path(path, config=None):
     }:
         return {'rust_baseline', 'cargo_tooling_contracts'}, set()
     if path in {
+        'tools/oasis7-ci/Cargo.toml',
+        'tools/oasis7-ci/Cargo.lock',
+        'third_party/oasis7-ci/Cargo.toml',
+        'third_party/oasis7-ci/Cargo.lock',
+    } or (
+        len(parts) == 5
+        and path.startswith('third_party/oasis7-ci/vendor/')
+        and parts[3]
+        and parts[4] == 'Cargo.toml'
+    ):
+        return {'rust_baseline', 'cargo_tooling_contracts', 'workflow_governance'}, set()
+    if path in {
         'tools/wasm_build_suite/templates/minimal_module/Cargo.toml',
         'tools/wasm_build_suite/templates/minimal_module/Cargo.lock',
     }:
@@ -1453,7 +1540,8 @@ def standalone_cargo_manifest_selection(config, graphs, graph_refs, comparisons,
             entry = _classify_standalone_cargo_path(path, config)
             if entry is not None:
                 classified[path] = entry
-    if not classified:
+    has_root_manifest = 'Cargo.toml' in paths
+    if not classified and not has_root_manifest:
         return {}
     try:
         root_dirs = {directory for manifests, _, _ in graphs for directory, _ in manifests.values()}
@@ -1471,7 +1559,16 @@ def standalone_cargo_manifest_selection(config, graphs, graph_refs, comparisons,
                     for dep in registry.values():
                         if isinstance(dep, dict) and isinstance(dep.get('path'), str):
                             root_dirs.add(posixpath.normpath(dep['path']))
+        if has_root_manifest:
+            if not _is_scoped_root_cargo_exclude_addition(comparisons, root_dirs, repo=repo):
+                return {}
+            classified['Cargo.toml'] = (
+                {'rust_baseline', 'cargo_tooling_contracts', 'workflow_governance'},
+                set(),
+            )
         for path in classified:
+            if path == 'Cargo.toml':
+                continue
             directory = posixpath.dirname(path)
             if directory in root_dirs:
                 return {}
@@ -2145,13 +2242,14 @@ class GitSourceCache:
         return self.rust_inputs[oid]
 
 
-def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None, repo=None):
+def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None, repo=None, vendor_only=False):
     """Resolve workspace path edges including dev/build/target and renamed dependencies.
 
     Optional dependencies are included conservatively, so no feature combination is lost.
     Unsupported/ambiguous workspace relationships widen selection rather than reject work.
     """
-    records = git('ls-tree', '-r', '-z', ref, repo=repo).split(b'\0')
+    ls_paths = ('--', 'Cargo.toml', 'vendor') if vendor_only else ()
+    records = git('ls-tree', '-r', '-z', ref, *ls_paths, repo=repo).split(b'\0')
     entries = []
     blob_modes = {}
     tracked_paths = set()
@@ -2176,9 +2274,13 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None,
     workspace = root.get('workspace', {})
     members = workspace.get('members', [])
     excludes = workspace.get('exclude', [])
+    if any(path == _PRISTINE_RING or path.startswith(_PRISTINE_RING + '/') for path in tracked_paths):
+        _verify_pristine_ring(ref, root, policy_ref or ref, source_cache)
     manifests = {}
     for path in paths:
         if not path.endswith('Cargo.toml'):
+            continue
+        if vendor_only and path == 'Cargo.toml':
             continue
         directory = posixpath.dirname(path)
         if directory == _SCOPED_RUSTLS:
@@ -2212,7 +2314,7 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None,
         if name in manifests:
             raise ValueError('duplicate package name')
         manifests[name] = (directory, manifest)
-    if not manifests:
+    if not manifests and not vendor_only:
         raise ValueError('no workspace packages')
     # Trust only reviewed, self-contained producers whose repository inputs are
     # covered by CONTROL. Check the actual build entry and bytes at every ref;
@@ -2925,6 +3027,11 @@ def validate_config(config):
                 or config['ordinary_unconditional_test_policy_version'] != ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION
                 or config.get('fast_scope_version') != FAST_PLAN_VERSION):
             raise ValueError('invalid ordinary unconditional test policy capability')
+    if 'ordinary_required_tier_lock_version' in config:
+        if (type(config['ordinary_required_tier_lock_version']) is not int
+                or config['ordinary_required_tier_lock_version'] != ORDINARY_REQUIRED_TIER_LOCK_VERSION
+                or config.get('fast_scope_version') != FAST_PLAN_VERSION):
+            raise ValueError('invalid ordinary required tier lock capability')
     if 'contract_job_consolidation_version' in config or 'group_jobs' in config:
         overrides = config.get('group_jobs')
         if (type(config.get('contract_job_consolidation_version')) is not int
@@ -3875,6 +3982,38 @@ def worker_exact_signer_guard(source, attribute, owner):
 
 _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 
+_PRISTINE_RING = 'vendor/ring-0.17.14'
+_PRISTINE_RING_PIN = 'scripts/ci-ring-0.17.14-originals.json'
+_PRISTINE_RING_PIN_SHA256 = 'a5da5028b83f4e0d5c88403607c8329cc02ad55d1a07401d1a209a799754dc46'
+_PRISTINE_RING_NAMESPACE_PIN = 'scripts/ci-ring-0.17.14-linux-namespace.json'
+_PRISTINE_RING_NAMESPACE_PIN_SHA256 = '70ad3dce771db7fdf2b442c95a065b62eba48a5418fed93bc6d90f7946571d78'
+_PRISTINE_RING_FIXTURES = 'scripts/ci-prepare-linux-gateway-ring-fixtures.py'
+_PRISTINE_RING_FIXTURES_SHA256 = '89d376ad2e7ad40760ba26d82370365bedaba7c30ff938fe997486c4b71e1e4b'
+_PRISTINE_RING_DRIVER = """  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN RING_PREGENERATE_ASM RUSTC_WRAPPER
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-ring-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$stage/target"
+      cd "$stage"
+      cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
+      cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
+      cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+      if [[ -f ./dual-link/Cargo.toml ]]; then
+        cargo fetch --locked --manifest-path ./dual-link/Cargo.toml
+        cargo run --locked --offline --release --manifest-path ./dual-link/Cargo.toml
+        binary="$CARGO_TARGET_DIR/release/gateway-ring-dual-link-proof"
+        readelf -h "$binary"
+        nm --defined-only "$binary" > "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]ring_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]oasis7_ring_rsa_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+      fi
+    )
+  fi
+"""
+
 _SCOPED_H2 = 'vendor/h2-0.4.15'
 _SCOPED_H2_PIN = 'scripts/ci-h2-0.4.15-originals.json'
 _SCOPED_H2_PIN_SHA256 = '2554e7c99c20254480beeaa3249f9be8b053a6cc2798979f35dfd4316d37c443'
@@ -3902,6 +4041,7 @@ _SCOPED_H2_DEPENDENCY = {
 }
 _SCOPED_RUSTLS = 'vendor/rustls-0.23.46'
 _SCOPED_RUSTLS_PIN = 'scripts/ci-rustls-0.23.46-originals.json'
+_SCOPED_RUSTLS_PIN_SHA256 = 'f62044d70464bcdf7e1a4283e9f1736d95dd22a20176c2242140f77207bcd1cf'
 _SCOPED_RUSTLS_CRATE_SHA256 = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
 # Canonical JSON of the audited workspace [profile] table. There are no
 # release or Rustls/dependency overrides in this snapshot: packaging and ecs
@@ -4202,12 +4342,20 @@ def _scoped_vendor_consumer(source, root_manifest, policy_ref, *,
             or not all(isinstance(value, str) and value for value in consumer.values())):
         raise ScopedVendorTopologyError(f'missing trusted scoped {label} consumer declaration')
 
+    matches = _scoped_vendor_path_consumers(source, root_manifest, package, directory, label, repo=repo)
+    if matches != [(consumer['manifest'], consumer['package'], _SCOPED_VENDOR_TARGET,
+                    'dependencies', alias, dependency)]:
+        raise ScopedVendorTopologyError(f'scoped {label} requires the sole Linux WorldService path dependency')
+
+
+def _scoped_vendor_path_consumers(source, root_manifest, package, directory, label, *, repo=None):
+    packages = (package,) if isinstance(package, str) else package
     if root_manifest.get('replace'):
         raise ScopedVendorTopologyError(f'scoped {label} cannot coexist with root Cargo replacements')
     for registry in root_manifest.get('patch', {}).values():
         for name, spec in registry.items():
             dep_path = spec.get('path') if isinstance(spec, dict) else None
-            if (name == package or (isinstance(spec, dict) and spec.get('package') == package)
+            if (name in packages or (isinstance(spec, dict) and spec.get('package') in packages)
                     or (isinstance(dep_path, str) and posixpath.normpath(dep_path) == directory)):
                 raise ScopedVendorTopologyError(f'scoped {label} cannot override the root registry package')
 
@@ -4241,18 +4389,165 @@ def _scoped_vendor_consumer(source, root_manifest, policy_ref, *,
                     if not isinstance(dep_path, str):
                         continue
                     normalized = posixpath.normpath(posixpath.join(posixpath.dirname(path), dep_path))
-                    if normalized == directory or spec.get('package', name) == package:
+                    if normalized == directory or spec.get('package', name) in packages:
                         matches.append((path, manifest.get('package', {}).get('name'),
                                         target, kind, name, spec))
-    if matches != [(consumer['manifest'], consumer['package'], _SCOPED_VENDOR_TARGET,
-                    'dependencies', alias, dependency)]:
-        raise ScopedVendorTopologyError(f'scoped {label} requires the sole Linux WorldService path dependency')
+    return matches
 
 
 def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
     return _scoped_vendor_consumer(
         source, root_manifest, policy_ref, package='rustls', directory=_SCOPED_RUSTLS,
         alias=_SCOPED_RUSTLS_ALIAS, dependency=_SCOPED_RUSTLS_DEPENDENCY, label='Rustls', repo=repo)
+
+
+def _pristine_ring_namespace(policy_ref, *, repo=None):
+    pin = _git_regular_blob_bytes(policy_ref, _PRISTINE_RING_NAMESPACE_PIN, repo=repo)
+    if pin is None or hashlib.sha256(pin).hexdigest() != _PRISTINE_RING_NAMESPACE_PIN_SHA256:
+        raise ScopedVendorTopologyError('missing or drifted trusted Ring namespace pin')
+    return _strict_json_object(pin)
+
+
+def _verify_pristine_ring(source, root_manifest, policy_ref, source_cache):
+    repo = source_cache.repo
+    try:
+        pin = _git_regular_blob_bytes(policy_ref, _PRISTINE_RING_PIN, repo=repo)
+        if pin is None or hashlib.sha256(pin).hexdigest() != _PRISTINE_RING_PIN_SHA256:
+            raise ScopedVendorTopologyError('missing or drifted trusted Ring archive pin')
+        expected = _strict_json_object(pin)
+        workspace = root_manifest['workspace']
+        if (_PRISTINE_RING not in {posixpath.normpath(item) for item in workspace.get('exclude', ())}
+                or any(fnmatch.fnmatchcase(_PRISTINE_RING, member.rstrip('/'))
+                       for member in workspace.get('members', ()))):
+            raise ScopedVendorTopologyError('pristine Ring must be an excluded standalone package')
+        if _scoped_vendor_path_consumers(source, root_manifest, ('ring', 'oasis7_ring_rsa'),
+                                         _PRISTINE_RING, 'Ring', repo=repo):
+            raise ScopedVendorTopologyError('pristine Ring cannot have a workspace path consumer')
+        config_root = git('ls-tree', '-z', source, '--', '.cargo', repo=repo)
+        if config_root and not config_root.startswith(b'040000 tree '):
+            raise ScopedVendorTopologyError('pristine Ring requires a regular repository Cargo config directory')
+        for path in ('.cargo/config', '.cargo/config.toml'):
+            entry = git('ls-tree', '-z', source, '--', path, repo=repo)
+            if not entry:
+                continue
+            if not entry.startswith((b'100644 blob ', b'100755 blob ')):
+                raise ScopedVendorTopologyError('pristine Ring requires regular repository Cargo config files')
+            raw = _git_regular_blob_bytes(source, path, repo=repo)
+            config = tomllib.loads(raw.decode())
+            if (config.get('paths') or config.get('patch') or 'include' in config
+                    or config.get('source', {}).get('crates-io')
+                    or config.get('registries', {}).get('crates-io', {}).get('index')):
+                raise ScopedVendorTopologyError('pristine Ring cannot coexist with Cargo config overrides')
+        lock = _git_regular_blob_bytes(source, 'Cargo.lock', repo=repo)
+        packages = tomllib.loads((lock or b'').decode())['package']
+        ring_entries = [entry for entry in packages if entry.get('name') == 'ring']
+        original = [entry for entry in ring_entries if entry.get('version') == '0.17.14']
+        if (len(original) != 1 or any('source' not in entry for entry in ring_entries)
+                or any(entry.get('name') == 'oasis7_ring_rsa' for entry in packages)
+                or original[0].get('source') != 'registry+https://github.com/rust-lang/crates.io-index'
+                or original[0].get('checksum') != expected['crate_archive_sha256']):
+            raise ScopedVendorTopologyError('pristine Ring requires the original Registry lock source')
+        inventory = {}
+        prefix = _PRISTINE_RING.encode() + b'/'
+        tree = git('ls-tree', '-rz', source, '--', _PRISTINE_RING, repo=repo)
+        for record in filter(None, tree.split(b'\0')):
+            metadata, path = record.split(b'\t', 1)
+            mode, kind, oid = metadata.split()
+            if mode != b'100644' or kind != b'blob' or not path.startswith(prefix):
+                raise ScopedVendorTopologyError(f'unqualified pristine Ring tree entry: {path!r}')
+            inventory[path[len(prefix):]] = oid
+        if len(inventory) != expected['archive_file_count']:
+            raise ScopedVendorTopologyError('pristine Ring archive file count differs from the trusted pin')
+        source_cache.load(inventory.values())
+        fingerprint = hashlib.sha256()
+        for name, oid in sorted(inventory.items()):
+            digest = hashlib.sha256(source_cache.blobs[oid]).hexdigest().encode()
+            fingerprint.update(name + b'\0' + digest + b'\n')
+        digest = fingerprint.hexdigest()
+        variant = 'stock'
+        if digest != expected['archive_tree_sha256']:
+            namespace = _pristine_ring_namespace(policy_ref, repo=repo)
+            if digest != namespace['namespaced_tree_sha256']:
+                raise ScopedVendorTopologyError('pristine Ring archive content differs from the trusted pin')
+            variant = 'namespaced'
+        return variant, {_PRISTINE_RING + '/' + name.decode() for name in inventory if name.endswith(b'.rs')}
+    except ScopedVendorTopologyError:
+        raise
+    except (OSError, subprocess.CalledProcessError, KeyError, ValueError, TypeError, AttributeError) as error:
+        raise ScopedVendorTopologyError('cannot verify the pristine Ring archive and lock') from error
+
+
+def _require_pristine_ring_harness(source, policy_ref, *, repo=None, historical_step=False):
+    path = 'scripts/ci-tests.sh'
+    trusted = _git_regular_blob_bytes(policy_ref, path, repo=repo)
+    driver = _git_regular_blob_bytes(source, path, repo=repo)
+    mode = git('ls-tree', '-z', source, '--', path, repo=repo)
+    preparer = _git_regular_blob_bytes(source, _PRISTINE_RING_FIXTURES, repo=repo)
+    pin = _git_regular_blob_bytes(source, _PRISTINE_RING_PIN, repo=repo)
+    trusted_pin = _git_regular_blob_bytes(policy_ref, _PRISTINE_RING_PIN, repo=repo)
+    pin_ok = (pin is not None and trusted_pin == pin
+              and hashlib.sha256(pin).hexdigest() == _PRISTINE_RING_PIN_SHA256)
+    if historical_step:
+        driver_ok = trusted is not None and _driver_executes_vendor_manifest_tests(
+            trusted.decode('utf-8', 'replace'), _PRISTINE_RING)
+        preparer_ok = preparer is not None and preparer == _git_regular_blob_bytes(
+            policy_ref, _PRISTINE_RING_FIXTURES, repo=repo)
+    else:
+        driver_ok = trusted is not None and trusted.count(_PRISTINE_RING_DRIVER.encode()) == 1
+        preparer_ok = preparer is not None and hashlib.sha256(preparer).hexdigest() == _PRISTINE_RING_FIXTURES_SHA256
+    if (trusted is None or driver != trusted
+            or not mode.startswith(b'100755 blob ')
+            or not driver_ok
+            or not _scoped_rustls_workflow_inputs_match(policy_ref, source, repo=repo)
+            or not preparer_ok
+            or not pin_ok):
+        raise ScopedVendorTopologyError('pristine Ring requires the trusted native test and release harness')
+
+
+def _require_pristine_ring_namespace_inputs(source, namespace, *, repo=None):
+    _pristine_ring_namespace(source, repo=repo)
+    for path, expected in namespace['probe_inputs'].items():
+        mode = git('ls-tree', '-z', source, '--', path, repo=repo)
+        blob = _git_regular_blob_bytes(source, path, repo=repo)
+        if (not mode.startswith(b'100644 blob ') or blob is None
+                or hashlib.sha256(blob).hexdigest() != expected['sha256']):
+            raise ScopedVendorTopologyError(f'pristine Ring namespace probe input differs from the pin: {path}')
+
+
+def _verify_ring_transition(base, source, policy_ref, source_cache, *, historical_step=False):
+    repo = source_cache.repo
+    changed = set(filter(None, git('diff', '--name-only', '--no-renames', '-z',
+                                   base, source, '--', _PRISTINE_RING, repo=repo).split(b'\0')))
+    if not changed:
+        return
+
+    def variant(ref):
+        if not git('ls-tree', '-z', ref, '--', _PRISTINE_RING, repo=repo):
+            return None
+        raw = _git_regular_blob_bytes(ref, 'Cargo.toml', repo=repo)
+        if raw is None:
+            raise ScopedVendorTopologyError('pristine Ring requires a regular workspace manifest')
+        return _verify_pristine_ring(ref, tomllib.loads(raw.decode()), policy_ref, source_cache)[0]
+
+    before, after = variant(base), variant(source)
+    if (before, after) == (None, 'stock'):
+        _require_pristine_ring_harness(source, policy_ref, repo=repo, historical_step=historical_step)
+        return
+    if (before, after) != ('stock', 'namespaced'):
+        raise ScopedVendorTopologyError('Ring archive must import stock and can only transition from stock to its Linux namespace')
+    namespace = _pristine_ring_namespace(policy_ref, repo=repo)
+    expected = {_PRISTINE_RING.encode() + b'/' + path.encode() for path in namespace['package_overrides']}
+    if changed != expected:
+        raise ScopedVendorTopologyError('pristine Ring namespace transition must change exactly four pinned packaging files')
+    for ref, form in ((base, 'stock'), (source, 'namespaced')):
+        for path, overrides in namespace['package_overrides'].items():
+            blob = _git_regular_blob_bytes(ref, f'{_PRISTINE_RING}/{path}', repo=repo)
+            if blob is None or hashlib.sha256(blob).hexdigest() != overrides[form + '_sha256']:
+                raise ScopedVendorTopologyError(f'pristine Ring {form} packaging input differs from the pin: {path}')
+    # Historical replay is available for original imports only. Qualification
+    # of the namespaced package always requires the exact dual-link driver.
+    _require_pristine_ring_harness(source, policy_ref, repo=repo)
+    _require_pristine_ring_namespace_inputs(source, namespace, repo=repo)
 
 
 def _verify_scoped_h2(source, root_manifest, policy_ref, source_cache, *, importing=False):
@@ -4335,7 +4630,7 @@ def _verify_scoped_h2(source, root_manifest, policy_ref, source_cache, *, import
         raise ScopedVendorTopologyError('cannot verify the exact pristine h2 archive and lock') from error
 
 
-def _require_scoped_h2_harness(base, source, policy_ref, *, repo=None):
+def _require_scoped_h2_harness(base, source, policy_ref, *, repo=None, historical_step=False):
     for ref in (base, source):
         _require_scoped_rustls_workspace_profiles(ref, repo=repo, label='h2')
     if not _scoped_rustls_workflow_inputs_match(policy_ref, source, repo=repo):
@@ -4343,16 +4638,29 @@ def _require_scoped_h2_harness(base, source, policy_ref, *, repo=None):
     driver_path = 'scripts/ci-tests.sh'
     trusted = _git_regular_blob_bytes(policy_ref, driver_path, repo=repo)
     driver = _git_regular_blob_bytes(source, driver_path, repo=repo)
+    mode = git('ls-tree', '-z', source, '--', driver_path, repo=repo)
     preparer = _git_regular_blob_bytes(source, _SCOPED_H2_FIXTURES, repo=repo)
     pin = _git_regular_blob_bytes(source, _SCOPED_H2_PIN, repo=repo)
+    trusted_pin = _git_regular_blob_bytes(policy_ref, _SCOPED_H2_PIN, repo=repo)
+    pin_ok = (pin is not None and trusted_pin == pin
+              and hashlib.sha256(pin).hexdigest() == _SCOPED_H2_PIN_SHA256)
+    if historical_step:
+        driver_ok = trusted is not None and _driver_executes_vendor_manifest_tests(
+            trusted.decode('utf-8', 'replace'), _SCOPED_H2)
+        preparer_ok = preparer is not None and preparer == _git_regular_blob_bytes(
+            policy_ref, _SCOPED_H2_FIXTURES, repo=repo)
+    else:
+        driver_ok = trusted is not None and trusted.count(_SCOPED_H2_DRIVER.encode()) == 1
+        preparer_ok = preparer is not None and hashlib.sha256(preparer).hexdigest() == _SCOPED_H2_FIXTURES_SHA256
     if (trusted is None or driver != trusted
-            or trusted.count(_SCOPED_H2_DRIVER.encode()) != 1
-            or preparer is None or hashlib.sha256(preparer).hexdigest() != _SCOPED_H2_FIXTURES_SHA256
-            or pin is None or hashlib.sha256(pin).hexdigest() != _SCOPED_H2_PIN_SHA256):
+            or not mode.startswith(b'100755 blob ')
+            or not driver_ok
+            or not preparer_ok
+            or not pin_ok):
         raise ScopedVendorTopologyError('scoped h2 requires the trusted baseline driver and pinned fixture preparer')
 
 
-def _scoped_h2_patch_profiles(base, policy_ref, source):
+def _scoped_h2_patch_profiles(base, policy_ref, source, *, historical_step=False):
     manifest = f'{_SCOPED_H2}/Cargo.toml'
     manifests = [_git_regular_blob_bytes(ref, manifest) for ref in (base, source)]
     if any(blob is None for blob in manifests):
@@ -4363,7 +4671,7 @@ def _scoped_h2_patch_profiles(base, policy_ref, source):
     expected = _strict_json_object(pin)['files_sha256']['Cargo.toml']
     if any(hashlib.sha256(blob).hexdigest() != expected for blob in manifests):
         return ()
-    _require_scoped_h2_harness(base, source, policy_ref)
+    _require_scoped_h2_harness(base, source, policy_ref, historical_step=historical_step)
     # The pinned Linux driver executes the default-off library unit harness
     # and builds the same library without tests in the release context.
     return ((True, ()), (False, ()))
@@ -4411,7 +4719,15 @@ def _require_scoped_rustls_workspace_profiles(ref, *, repo=None, label='Rustls')
         if hashlib.sha256(encoded).hexdigest() != _SCOPED_RUSTLS_WORKSPACE_PROFILES_SHA256:
             raise ScopedVendorTopologyError(f'scoped {label} workspace profiles differ from the audited release profile')
 
+        config_root = git('ls-tree', '-z', ref, '--', '.cargo', repo=repo)
+        if config_root and not config_root.startswith(b'040000 tree '):
+            raise ScopedVendorTopologyError(f'scoped {label} requires a regular repository Cargo config directory')
         for path in ('.cargo/config', '.cargo/config.toml'):
+            entry = git('ls-tree', '-z', ref, '--', path, repo=repo)
+            if not entry:
+                continue
+            if not entry.startswith((b'100644 blob ', b'100755 blob ')):
+                raise ScopedVendorTopologyError(f'scoped {label} requires regular repository Cargo config files')
             raw = _git_regular_blob_bytes(ref, path, repo=repo)
             if raw is None:
                 continue
@@ -4420,6 +4736,10 @@ def _require_scoped_rustls_workspace_profiles(ref, *, repo=None, label='Rustls')
             if ('profile' in config or 'include' in config
                     or any(name.startswith('CARGO_PROFILE_') for name in env_names)):
                 raise ScopedVendorTopologyError(f'scoped {label} cannot qualify a Cargo profile override in {path}')
+            if (config.get('paths') or config.get('patch')
+                    or config.get('source', {}).get('crates-io')
+                    or config.get('registries', {}).get('crates-io', {}).get('index')):
+                raise ScopedVendorTopologyError(f'scoped {label} cannot qualify a Cargo source override in {path}')
             # Even without a profile table, -C options can alter release cfg
             # values. The baseline has no repository-level Rust flag override.
             if ('rustflags' in config.get('build', {})
@@ -4444,8 +4764,12 @@ def _verify_scoped_rustls_file_inventory(source, policy_ref, source_cache):
     # upstream blob fixed and disallow extra compile/data inputs outside it.
     try:
         pin = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN, repo=source_cache.repo)
-        inventory = _strict_json_object(pin) if pin is not None else {}
+        if pin is None or hashlib.sha256(pin).hexdigest() != _SCOPED_RUSTLS_PIN_SHA256:
+            raise ScopedVendorTopologyError('missing or drifted trusted Rustls archive inventory')
+        inventory = _strict_json_object(pin)
         files = inventory.get('files_sha256')
+    except ScopedVendorTopologyError:
+        raise
     except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
         raise ScopedVendorTopologyError('invalid trusted Rustls archive inventory') from error
     if (not isinstance(files, dict)
@@ -4477,21 +4801,28 @@ def _verify_scoped_rustls_file_inventory(source, policy_ref, source_cache):
             raise ScopedVendorTopologyError(f'scoped Rustls archive input differs from the trusted pin: {path}')
 
 
-def _scoped_rustls_patch_profiles(base, policy_ref, source):
+def _scoped_rustls_patch_profiles(base, policy_ref, source, *, historical_step=False):
     """Return executed test/check tuples for an already-imported vendor crate."""
-    if not (_scoped_rustls_fixtures_are_pinned(base) and _scoped_rustls_fixtures_are_pinned(source)):
+    if historical_step:
+        trusted_prep = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_FIXTURES)
+        if not trusted_prep or any(_git_regular_blob_bytes(ref, _SCOPED_RUSTLS_FIXTURES) != trusted_prep
+                                   for ref in (base, source)):
+            return ()
+    elif not (_scoped_rustls_fixtures_are_pinned(base) and _scoped_rustls_fixtures_are_pinned(source)):
         return ()
     if not _scoped_rustls_workflow_inputs_match(policy_ref, source):
         return ()
     for ref in (base, source):
         _require_scoped_rustls_workspace_profiles(ref)
+        if not git('ls-tree', '-z', ref, '--', 'scripts/ci-tests.sh').startswith(b'100755 blob '):
+            return ()
     base_driver = _git_regular_blob_bytes(base, 'scripts/ci-tests.sh')
     driver = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh')
     if any(not blob or not _driver_executes_scoped_rustls_tests(policy_ref, blob.decode())
            for blob in (base_driver, driver)):
         return ()
     pin = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN)
-    if not pin:
+    if not pin or hashlib.sha256(pin).hexdigest() != _SCOPED_RUSTLS_PIN_SHA256:
         return ()
     inventory = _strict_json_object(pin)
     files = inventory.get('files_sha256')
@@ -4512,7 +4843,11 @@ def _scoped_rustls_patch_profiles(base, policy_ref, source):
 def _scoped_rustls_pinned_sources(policy_ref, source, manifest_raw, provenance, unchanged, patched, *, repo=None):
     try:
         raw = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN, repo=repo)
-        inventory = _strict_json_object(raw) if raw is not None else {}
+        if raw is None or hashlib.sha256(raw).hexdigest() != _SCOPED_RUSTLS_PIN_SHA256:
+            raise TestPolicyError('missing or drifted trusted Rustls archive inventory')
+        inventory = _strict_json_object(raw)
+    except TestPolicyError:
+        raise
     except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
         raise TestPolicyError('invalid trusted Rustls archive inventory') from error
 
@@ -4537,7 +4872,8 @@ def _scoped_rustls_pinned_sources(policy_ref, source, manifest_raw, provenance, 
             raise TestPolicyError(f'scoped Rustls {path} differs from the trusted pin')
 
 
-def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, scoped_rustls=False, repo=None):
+def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, scoped_rustls=False,
+                                     repo=None, historical_step=False):
     """Admit unchanged upstream `.rs` files for newly introduced `[patch]` vendor crates.
 
     Requires an explicit root `[patch.*]` or the trusted scoped vendor
@@ -4602,6 +4938,15 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
                     if sp[1] in patched_by_dir and patched_by_dir[sp[1]] != pkg_name:
                         raise TestPolicyError(f'conflicting [patch] package bindings for vendor/{sp[1]}')
                     patched_by_dir[sp[1]] = pkg_name
+    admitted = set()
+    ring_paths = new_dirs.pop(posixpath.basename(_PRISTINE_RING), ())
+    if ring_paths:
+        policy = policy_ref or base
+        variant, original = _verify_pristine_ring(source, root_toml, policy, GitSourceCache(repo=repo))
+        if variant != 'stock':
+            raise ScopedVendorTopologyError('Ring archive must import stock before its Linux namespace')
+        _require_pristine_ring_harness(source, policy, repo=repo, historical_step=historical_step)
+        admitted.update(original.intersection(ring_paths))
     scoped_dir = posixpath.basename(_SCOPED_RUSTLS)
     if scoped_dir in new_dirs:
         if scoped_dir in patched_by_dir:
@@ -4615,11 +4960,11 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
             raise ScopedVendorTopologyError('scoped h2 cannot be a root Cargo patch')
         policy = policy_ref or base
         _verify_scoped_h2(source, root_toml, policy, GitSourceCache(repo=repo), importing=True)
-        _require_scoped_h2_harness(base, source, policy, repo=repo)
+        _require_scoped_h2_harness(base, source, policy, repo=repo, historical_step=historical_step)
         patched_by_dir[h2_dir] = 'h2'
     bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
     if not bound_dirs:
-        return set()
+        return admitted
 
     try:
         driver_ls = git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh', repo=repo)
@@ -4633,7 +4978,6 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
     except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
         raise TestPolicyError('unreadable scripts/ci-tests.sh during vendor bootstrap check') from error
 
-    admitted = set()
     for dir_name, dir_paths in sorted(bound_dirs.items()):
         vendor_prefix = f'vendor/{dir_name}'
         if vendor_prefix not in ws_exclude:
@@ -4731,7 +5075,16 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
             executes_tests = _driver_executes_scoped_rustls_tests(policy_ref or base, driver_text, repo=repo)
             if not executes_tests:
                 raise TestPolicyError('scoped Rustls tests are absent from the Linux Rust baseline driver')
-            if not _scoped_rustls_fixtures_are_pinned(source, repo=repo):
+            if historical_step:
+                trusted_prep = _git_regular_blob_bytes(policy_ref or base, _SCOPED_RUSTLS_FIXTURES, repo=repo)
+                prep_ok = (
+                    (trusted_prep is not None
+                     and _git_regular_blob_bytes(source, _SCOPED_RUSTLS_FIXTURES, repo=repo) == trusted_prep)
+                    or _scoped_rustls_fixtures_are_pinned(source, repo=repo)
+                )
+            else:
+                prep_ok = _scoped_rustls_fixtures_are_pinned(source, repo=repo)
+            if not prep_ok:
                 raise TestPolicyError('scoped Rustls fixture preparer differs from the trusted pin')
         else:
             executes_tests = _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix)
@@ -4756,7 +5109,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         production_proof_paths=None, default_production_binary=None,
                         default_production_proof_paths=None, default_lib_compile_packages=(),
                         scoped_vendor_policy_ref=None, previous_source_inputs=None,
-                        scoped_vendor_removed_profiles=None):
+                        scoped_vendor_removed_profiles=None, historical_vendor_step=False,
+                        *, required_unproven_unavailable=None, downgrade_paths=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -5346,7 +5700,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if (f'{directory}/src/lib.rs' in sources
                     and directories.get(package) == directory
                     and any(path.startswith(directory + '/src/') for path in rust_paths)):
-                profiles = proof(base, scoped_vendor_policy_ref, source)
+                profiles = proof(base, scoped_vendor_policy_ref, source,
+                                 historical_step=historical_vendor_step)
                 if profiles:
                     scoped_vendor_profiles[package] = profiles
     production_roots = production_target_roots(sources, directories, source_inputs.get('manifests', {}))
@@ -6716,7 +7071,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
 
     bootstrap = patched_vendor_bootstrap_sources(
         base, source, rust_paths, policy_ref=scoped_vendor_policy_ref,
-        scoped_rustls=scoped_vendor_policy_ref is not None)
+        scoped_rustls=scoped_vendor_policy_ref is not None,
+        historical_step=historical_vendor_step)
     analyses = []
     for path in rust_paths:
         if path in bootstrap:
@@ -6734,6 +7090,67 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
     # Keep both rename endpoints and removals in the review evidence. A new
     # marker is exempt only when this change contains no retiring test owner.
     has_removed_tests = any(before[2] - after[2] for _, before, after in analyses)
+
+    def _package_required_tier_features(package):
+        defaults = set(source_inputs.get('default_features', {}).get(package, ()))
+        if 'test_tier_required' in available_features.get(package, ()):
+            manifest = source_inputs.get('manifests', {}).get(package)
+            if isinstance(manifest, dict):
+                initial = []
+                if 'default' in manifest.get('features', {}):
+                    initial.append('default')
+                initial.append('test_tier_required')
+                try:
+                    return frozenset(local_feature_closure(
+                        manifest, initial, include_dev=True, allow_enabled_optional=True))
+                except TestPolicyError:
+                    pass
+            return frozenset(defaults | {'test_tier_required'})
+        return frozenset(defaults)
+
+    def _proven_under_package_required_tier(target_path, native_flag, after_attr_set, test_owner_set, before_attr_set):
+        if not ordinary_source_structure(target_path, native_flag):
+            return False
+        routes = inherited_paths(target_path, native_flag)
+        if not routes:
+            return False
+        route_ok = False
+        route_feature_sets = []
+        for route_gates, proven, opaque, packages in routes:
+            if not proven or opaque or not packages:
+                return False
+            feats = set.intersection(*(set(_package_required_tier_features(pkg)) for pkg in packages))
+            vals = [gate_value(g, native_flag, feats) for g in route_gates]
+            if any(v is None for v in vals):
+                return False
+            if all(vals):
+                route_ok = True
+                route_feature_sets.append(feats)
+        if not route_ok:
+            return False
+        local_gates = {
+            attribute
+            for attribute, owner in after_attr_set
+            if attribute[0] in ('cfg', 'cfg_attr')
+            and not (
+                (attribute, owner) in (after_attr_set - before_attr_set)
+                and not test_related((attribute, owner), test_owner_set, target_path)
+                and 'feature' not in attribute
+            )
+        }
+        return any(all(enabled_gate(attribute, True, feats) for attribute in local_gates)
+                   for feats in route_feature_sets)
+
+    def _gate_requires_full_tier(attribute, native_flag, req_features):
+        if attribute[0] not in ('cfg', 'cfg_attr'):
+            return False
+        if not any(tok.strip('"') == 'test_tier_full' for tok in attribute):
+            return False
+        return (not enabled_gate(attribute, native_flag, req_features)
+                and enabled_gate(attribute, native_flag, set(req_features) | {'test_tier_full'}))
+
+    removed_required_paths = set()
+    added_full_paths = set()
     for path, before, after in analyses:
         before_attrs, old_ignored, old_test_owners, old_items, _ = before[:5]
         after_attrs, new_ignored, new_test_owners, _, ordinary_owners = after[:5]
@@ -6789,6 +7206,44 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if (filtered_targets and not ordinary_source and narrow_unavailable is not None
                     and (before[14] is None or after[14] is None or before[14] != after[14])):
                 narrow_unavailable.add(path)
+        if (required_unproven_unavailable is not None
+                and narrow_unavailable is not None
+                and path in narrow_unavailable):
+            if _proven_under_package_required_tier(path, native, after_attrs, test_owners, before_attrs):
+                ordinary_source = True
+            else:
+                required_unproven_unavailable.add(path)
+        if downgrade_paths is not None:
+            owners_here = source_owners(path) if has_source_graph else frozenset(feature_owners.get(path, ()))
+            req_feats_here = (
+                set.intersection(*(set(_package_required_tier_features(pkg)) for pkg in owners_here))
+                if owners_here else {'test_tier_required'}
+            )
+            for common_owner in old_test_owners & new_test_owners:
+                was_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in before_attrs if applies_to(ao, common_owner))
+                now_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in after_attrs if applies_to(ao, common_owner))
+                if not was_full and now_full:
+                    downgrade_paths.add(path)
+            for removed_owner in old_test_owners - new_test_owners:
+                was_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in before_attrs if applies_to(ao, removed_owner))
+                if not was_full:
+                    removed_required_paths.add(path)
+            for added_owner in new_test_owners - old_test_owners:
+                now_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in after_attrs if applies_to(ao, added_owner))
+                if now_full:
+                    added_full_paths.add(path)
+            for attr, ao in after_attrs - before_attrs:
+                if ao[0] in ('mod', 'module') and _gate_requires_full_tier(attr, native, req_feats_here):
+                    added_full_paths.add(path)
+                    if ao in old_items:
+                        was_mod_full = any(_gate_requires_full_tier(old_attr, native, req_feats_here)
+                                           for old_attr, old_ao in before_attrs if old_ao == ao)
+                        if not was_mod_full:
+                            downgrade_paths.add(path)
         new_ordinary = ordinary_owners - old_items if ordinary_source and not has_removed_tests else set()
         benign_additions = {item for item in after_attrs - before_attrs if item[1] in new_ordinary}
         production_additions = {item for item in after_attrs - before_attrs
@@ -6926,6 +7381,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
             if not ordinary_gate and not enabled_gate(attribute, native, inherited_expanded):
                 raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
+    if downgrade_paths is not None and removed_required_paths and added_full_paths:
+        downgrade_paths.update(removed_required_paths | added_full_paths)
     return sorted(policy_paths), False, sorted(production_cfg_paths)
 
 
@@ -6946,10 +7403,23 @@ def _has_unconditional_ordinary_test_policy(plan):
     )
 
 
+def _has_ordinary_required_tier_lock(plan):
+    return (
+        isinstance(plan, dict)
+        and type(plan.get('ordinary_required_tier_lock_version')) is int
+        and plan['ordinary_required_tier_lock_version'] == ORDINARY_REQUIRED_TIER_LOCK_VERSION
+        and plan.get('execution_profile') in ('pr-fast', 'main-fast')
+    )
+
+
+def _policy_stays_in_required_tier(plan):
+    return _has_ordinary_required_tier_lock(plan) or _has_unconditional_ordinary_test_policy(plan)
+
+
 def targeted_ordinary_artifact_partitions(plan, config=None):
     dynamic = (plan.get('ordinary_dynamic_partition_version') == ORDINARY_DYNAMIC_PARTITION_VERSION
                and plan.get('scope') == 'targeted'
-               and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
+               and (plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan))
                and isinstance(plan.get('ordinary_harness_costs'), dict)
                and isinstance(plan.get('oasis7_required_packages'), list))
     caps = _effective_caps(config)
@@ -6981,7 +7451,7 @@ def _ordinary_runtime_full_requires_host_docker(plan, config=None):
     risk_targets = plan.get('ordinary_risk_targets')
     effective_policy_full = (
         plan.get('test_policy_changed') is True
-        and not _has_unconditional_ordinary_test_policy(plan)
+        and not _policy_stays_in_required_tier(plan)
     )
     if caps is None:
         return bool(
@@ -7370,9 +7840,10 @@ def add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons,
     if (plan['scope'] == 'targeted'
             and ((not plan['test_policy_changed'] and not plan.get('fast_plan_exceptions'))
                  or (_has_unconditional_ordinary_test_policy(plan)
-                     and plan.get('fast_plan_exceptions') == [
-                         'test execution policy changed; full features and independent retirement review required'
-                     ]))):
+                     and plan.get('fast_plan_exceptions') in (
+                         [_LEGACY_TEST_POLICY_EXCEPTION],
+                         [REQUIRED_TIER_POLICY_EXCEPTION],
+                     )))):
         effective_relevant = [
             path for path in relevant
             if not scale_path_unrelated_to_targets(path, targets, comparisons, source_inputs)
@@ -7394,13 +7865,13 @@ def _ordinary_host_docker_wasm_fixture_needs(config, plan):
     risk_targets = plan.get('ordinary_risk_targets')
     if caps is None:
         policy_changed = (plan.get('test_policy_changed') is not False
-                          and not _has_unconditional_ordinary_test_policy(plan))
+                          and not _policy_stays_in_required_tier(plan))
         has_risk = risk_targets is not None
         return (policy_changed or has_risk, policy_changed or has_risk)
     builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
     preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
     selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-    if plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan):
+    if plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan):
         policy_needs_builtin = False
         policy_needs_preview = False
     elif plan.get('test_policy_changed') is True:
@@ -7495,7 +7966,7 @@ def complete_ordinary_partitions(config, plan):
                 plan['ordinary_universal_sharding_version'] = ORDINARY_UNIVERSAL_SHARDING_VERSION
             if (config.get('ordinary_dynamic_partition_version') == ORDINARY_DYNAMIC_PARTITION_VERSION
                     and plan['scope'] == 'targeted'
-                    and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
+                    and (plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan))
                     and 'ordinary_harness_costs' in plan
                     and tested_source_supports_capability(plan, 'ordinary_dynamic_partition_version',
                                                           ORDINARY_DYNAMIC_PARTITION_VERSION)):
@@ -7567,6 +8038,21 @@ def complete_ordinary_partitions(config, plan):
             ordinary_partitions=[partition for partition in plan['ordinary_partitions']
                                  if partition != 'controls'],
         )
+
+
+def _tested_supports_optional_repo_capability(plan, field, expected_version):
+    tested, policy = plan.get('tested_sha'), plan.get('policy_sha')
+    if not tested or not policy or tested == policy:
+        return True
+    try:
+        policy_tracked = bool(git('ls-tree', policy, '--', 'scripts/ci-required-scope.json').strip())
+        tested_tracked = bool(git('ls-tree', tested, '--', 'scripts/ci-required-scope.json').strip())
+    except subprocess.CalledProcessError:
+        policy_tracked = True
+        tested_tracked = True
+    if not policy_tracked and not tested_tracked:
+        return True
+    return tested_source_supports_capability(plan, field, expected_version)
 
 
 def tested_source_supports_capability(plan, field, expected_version):
@@ -7705,7 +8191,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
         preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
         selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-        if plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan):
+        if plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan):
             policy_needs_builtin = False
             policy_needs_preview = False
             policy_needs_docker_fixture = False
@@ -7775,7 +8261,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
             not unregistered_added
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
+            and (plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan))
             and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
@@ -7835,7 +8321,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         fx for pkg in selected_ord
         for fx in ((caps or {}).get(pkg, {}).get('host_docker_wasm_fixtures') or ())
     }) if (not engine_eligible or plan.get('scope') in ('full', 'explicit-full')
-           or (plan.get('test_policy_changed') and not _has_unconditional_ordinary_test_policy(plan))) else []
+           or (plan.get('test_policy_changed') and not _policy_stays_in_required_tier(plan))) else []
     if caps is not None and build_eligible and not inline_build_eligible:
         needed_deferred = set()
         if policy_needs_builtin or risk_needs_builtin:
@@ -7932,6 +8418,340 @@ def full_plan(config, profile, source_head, test_head=None, policy_ref=None, for
     return materialize_execution_contracts(config, plan)
 
 
+def _record_ref_graph_inputs(config, ref_oid, graph, sources, ord_pkg_set,
+                             feature_manifests, test_target_roots, source_inputs):
+    feature_manifests[ref_oid] = {
+        package: manifest.get('features', {})
+        for package, (_, manifest) in graph[0].items()}
+    integration_targets = {package: integration_test_targets(sources, directory, manifest)
+                           for package, (directory, manifest) in graph[0].items()}
+    industry_target = config.get('distfs_industry_target') or _DEFAULT_SCOPE_CONFIG.get('distfs_industry_target', {})
+    industry_pkg = industry_target.get('package')
+    industry_name = industry_target.get('target_name')
+    pixel_pkg = config.get('pixel_platform_package') or _PIXEL_PLATFORM_PACKAGE
+    native_default_pkgs = (
+        set(config.get('native_default_test_packages', ())) or set(NATIVE_DEFAULT_TEST_PACKAGES)
+    )
+    test_target_roots[ref_oid] = {
+        path for path in sources for package, (directory, manifest) in graph[0].items()
+        if known_test_target_root(path, directory, manifest, integration_targets[package])
+        and (package in ord_pkg_set
+             or (industry_pkg and package == industry_pkg
+                 and 'distfs' in config['package_groups'].get(package, ()) and any(
+                 name == industry_name and path == root
+                 and posixpath.relpath(path, directory or '.') == f'tests/{industry_name}.rs'
+                 and declaration.get('test', True) and declaration.get('harness', True)
+                 and not declaration.get('required-features')
+                 for name, (root, declaration) in integration_targets[package].items()))
+             or (set(config['package_groups'].get(package, ()))
+                 & ({'consensus', 'distfs', 'node', 'net'}
+                    | ({pixel_pkg} if pixel_pkg and package == pixel_pkg else set()))
+                 and posixpath.relpath(path, directory or '.')
+                 == manifest.get('lib', {}).get('path', 'src/lib.rs')))}
+    source_inputs[ref_oid] = {
+        'sources': sources,
+        'reverse': graph[1],
+        'directories': {package: directory for package, (directory, _) in graph[0].items()},
+        'manifests': {package: manifest for package, (_, manifest) in graph[0].items()},
+        'default_features': {package: default_feature_closure(manifest)
+                             for package, (_, manifest) in graph[0].items()
+                             if package in ord_pkg_set
+                             or package in native_default_pkgs
+                             or (pixel_pkg and package == pixel_pkg)},
+        'library_readers': graph[2].get('__library_readers__', {}),
+        'includes': graph[2].get('__rust_include_targets__', ()),
+        'unresolved_includes': graph[2].get('__unresolved_rust_include_owners__', ()),
+        'uncertain_modules': graph[2].get('__uncertain_module_sources__', ()),
+        'data_readers': graph[2].get('__rust_data_readers__', {}),
+        'private_test_data_readers': graph[2].get('__private_test_data_readers__', {}),
+        'unresolved_data_readers': graph[2].get('__unresolved_rust_data_readers__', ()),
+        'host_execution_inputs': graph[2].get('__host_execution_inputs__', ()),
+        'opaque_test_modules': graph[2].get('__opaque_test_module_sources__', ()),
+        'trusted_generated_producers': graph[2].get('__trusted_generated_producers__', ()),
+        'symlink_sources': graph[2].get('__symlink_sources__', ()),
+        'private_test_input_inventory': graph[2].get('__private_test_input_inventory__', False),
+        'all_cargo_dirs': graph[2].get('__all_cargo_manifest_dirs__', ()),
+    }
+
+
+def _widened_main_fast_vendor_steps(base, policy_ref, source, tested, *, max_commits=256, repo=None):
+    if _LOCAL_INPUT_TREES.get() or policy_ref is None:
+        return None
+    try:
+        base_oid = resolve_commit(base)
+        policy_oid = resolve_commit(policy_ref)
+        source_oid = resolve_commit(source)
+        tested_oid = resolve_commit(tested or source)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None
+    if tested_oid != source_oid or base_oid == policy_oid or base_oid == source_oid:
+        return None
+    try:
+        first_parents = git(
+            'rev-list', '--first-parent', f'--max-count={max_commits + 1}', source_oid, repo=repo
+        ).decode('ascii', 'replace').splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    if not first_parents or first_parents[0] != source_oid or base_oid not in first_parents[1:]:
+        return None
+    chain = list(reversed(first_parents[:first_parents.index(base_oid) + 1]))
+    if policy_oid not in chain[1:]:
+        return None
+    policy_idx = chain.index(policy_oid)
+    try:
+        probe = subprocess.run(
+            ['git', *(['-C', str(repo)] if repo is not None else []),
+             'cat-file', '--batch-check=%(objecttype) %(objectname)'],
+            input=''.join(f'{oid}:vendor\n' for oid in chain).encode('ascii'),
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+        ).stdout.decode('ascii', 'replace').splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    if len(probe) != len(chain):
+        return None
+    vendor_trees = [None if line.endswith(' missing') else line for line in probe]
+    steps = []
+    # Only merged historical steps in base..policy_ref are split at their C^1 anchor.
+    for idx in range(1, policy_idx + 1):
+        if vendor_trees[idx - 1] != vendor_trees[idx]:
+            prev_oid, curr_oid = chain[idx - 1], chain[idx]
+            steps.append((prev_oid, curr_oid, prev_oid, True))
+    # Never split commits past policy_ref: evaluate policy_ref..source as one atomic untrusted range.
+    if policy_idx < len(chain) - 1 and any(tree != vendor_trees[policy_idx] for tree in vendor_trees[policy_idx + 1:]):
+        steps.append((policy_oid, source_oid, policy_oid, False))
+    return base_oid, policy_oid, source_oid, steps
+
+
+def _manifest_targets_reference_vendor(manifest, *, is_root=False):
+    if not isinstance(manifest, dict):
+        return True
+    if is_root:
+        members = manifest.get('workspace', {}).get('members', ())
+        if not isinstance(members, list) or any(
+                not isinstance(m, str) or 'vendor' in m.replace('\\', '/').split('/')
+                for m in members):
+            return True
+    pkg = manifest.get('package')
+    if isinstance(pkg, dict) and isinstance(pkg.get('build'), str):
+        if 'vendor' in pkg['build'].replace('\\', '/').split('/'):
+            return True
+    lib = manifest.get('lib')
+    if isinstance(lib, dict) and isinstance(lib.get('path'), str):
+        if 'vendor' in lib['path'].replace('\\', '/').split('/'):
+            return True
+    for section in ('bin', 'test', 'example', 'bench'):
+        entries = manifest.get(section, ())
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict) and isinstance(entry.get('path'), str):
+                    if 'vendor' in entry['path'].replace('\\', '/').split('/'):
+                        return True
+    return False
+
+
+def _rs_blob_may_mount_vendor(raw, *, check_intermediate_uncertainty=False):
+    if b'vendor/' in raw or b'vendor\\' in raw:
+        return True
+    needs_parse = (
+        ((b'path' in raw or b'include' in raw) and (b'\\x' in raw or b'\\u' in raw))
+        or (check_intermediate_uncertainty and (b'include!' in raw or b'include !' in raw))
+    )
+    if not needs_parse:
+        return False
+    try:
+        literals, calls, uncertain = rust_source_inputs(raw.decode('utf-8'), with_module_paths=True)[:3]
+    except (UnicodeDecodeError, ValueError):
+        return True
+    if check_intermediate_uncertainty and uncertain:
+        return True
+    if any('vendor/' in lit or 'vendor\\' in lit for lit in literals):
+        return True
+    for call in calls:
+        call_path = call.get('path') or ''
+        if 'vendor/' in call_path or 'vendor\\' in call_path:
+            return True
+        if check_intermediate_uncertainty and call.get('macro') == 'include' and call.get('kind') == 'unknown':
+            return True
+    return False
+
+
+def _can_use_isolated_vendor_step_graphs(base_oid, source_oid, full_source_inputs, *, repo=None):
+    if not full_source_inputs or base_oid not in full_source_inputs or source_oid not in full_source_inputs:
+        return False
+    for oid in (base_oid, source_oid):
+        info = full_source_inputs[oid]
+        if (info.get('uncertain_modules')
+                or info.get('symlink_sources')
+                or '' in info.get('directories', {}).values()
+                or any(p == 'vendor' or p.startswith('vendor/') for p in info.get('includes', ()))):
+            return False
+        dirs = info.get('directories', {})
+        for pkg, manifest in info.get('manifests', {}).items():
+            pkg_dir = dirs.get(pkg, '')
+            if not pkg_dir.startswith('vendor/') and _manifest_targets_reference_vendor(manifest):
+                return False
+        for path, raw in info.get('sources', {}).items():
+            if not path.startswith('vendor/') and _rs_blob_may_mount_vendor(raw):
+                return False
+    try:
+        raw_log = git(
+            'log', '--first-parent', '--raw', '--no-abbrev', '-z', '--format=',
+            f'{base_oid}..{source_oid}', '--', '*.rs', 'Cargo.toml', '*/Cargo.toml',
+            ':(exclude)vendor/**', repo=repo,
+        )
+        tokens = raw_log.split(b'\0')
+        rs_oids, toml_oids = set(), set()
+        idx = 0
+        while idx < len(tokens):
+            token = tokens[idx]
+            idx += 1
+            if not token:
+                continue
+            if not token.startswith(b':'):
+                return False
+            parts = token[1:].split()
+            if len(parts) != 5:
+                return False
+            old_mode, new_mode, old_oid, new_oid, status = parts
+            if old_mode == b'120000' or new_mode == b'120000':
+                return False
+            if idx >= len(tokens):
+                return False
+            path1 = tokens[idx].decode('utf-8', 'surrogateescape')
+            idx += 1
+            path2 = path1
+            if status.startswith((b'R', b'C')):
+                if idx >= len(tokens):
+                    return False
+                path2 = tokens[idx].decode('utf-8', 'surrogateescape')
+                idx += 1
+            for oid, p in ((old_oid, path1), (new_oid, path2)):
+                if set(oid) == {ord('0')}:
+                    continue
+                if p == 'Cargo.toml' or p.endswith('/Cargo.toml'):
+                    toml_oids.add((oid, p == 'Cargo.toml'))
+                else:
+                    rs_oids.add(oid)
+        cache = GitSourceCache(repo=repo)
+        cache.load(rs_oids | {oid for oid, _ in toml_oids})
+        for oid in rs_oids:
+            if _rs_blob_may_mount_vendor(cache.blobs[oid], check_intermediate_uncertainty=True):
+                return False
+        for oid, is_root in toml_oids:
+            manifest = tomllib.loads(cache.blobs[oid].decode('utf-8'))
+            if _manifest_targets_reference_vendor(manifest, is_root=is_root):
+                return False
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError, KeyError, TypeError):
+        return False
+    return True
+
+
+def _final_scoped_rustls_profiles(source_oid, *, repo=None):
+    _require_scoped_rustls_workspace_profiles(source_oid, repo=repo)
+    if not _scoped_rustls_fixtures_are_pinned(source_oid, repo=repo):
+        return ()
+    if not git('ls-tree', '-z', source_oid, '--', 'scripts/ci-tests.sh', repo=repo).startswith(b'100755 blob '):
+        return ()
+    driver_raw = _git_regular_blob_bytes(source_oid, 'scripts/ci-tests.sh', repo=repo)
+    if not driver_raw:
+        return ()
+    driver_text = driver_raw.decode('utf-8')
+    if (driver_text.count(_SCOPED_RUSTLS_ENTRY) != 1
+            or not _driver_executes_vendor_manifest_tests(driver_text, _SCOPED_RUSTLS)):
+        return ()
+    checks_block = ''.join('  ' + line for line in _SCOPED_RUSTLS_CHECKS_DRIVER.splitlines(keepends=True))
+    base_block = ''.join('  ' + line for line in _SCOPED_RUSTLS_DRIVER.splitlines(keepends=True))
+    has_checks = driver_text.count(checks_block) == 1 and driver_text.count(base_block) == 0
+    has_base = driver_text.count(base_block) == 1 and driver_text.count(checks_block) == 0
+    if not (has_checks or has_base):
+        return ()
+    active_block = checks_block if has_checks else base_block
+    if driver_text.find(active_block) < driver_text.find(_SCOPED_RUSTLS_ENTRY):
+        return ()
+    pin = _git_regular_blob_bytes(source_oid, _SCOPED_RUSTLS_PIN, repo=repo)
+    if not pin or hashlib.sha256(pin).hexdigest() != _SCOPED_RUSTLS_PIN_SHA256:
+        return ()
+    inventory = _strict_json_object(pin)
+    files = inventory.get('files_sha256')
+    if not isinstance(files, dict) or inventory.get('crate_archive_sha256') != _SCOPED_RUSTLS_CRATE_SHA256:
+        return ()
+    for path in ('Cargo.toml', 'Cargo.lock', 'build.rs', 'src/test_macros.rs'):
+        blob = _git_regular_blob_bytes(source_oid, f'{_SCOPED_RUSTLS}/{path}', repo=repo)
+        if blob is None or hashlib.sha256(blob).hexdigest() != files.get(path):
+            return ()
+    profiles = [(True, _SCOPED_RUSTLS_UNIT_FEATURES), (False, _SCOPED_RUSTLS_RELEASE_FEATURES)]
+    if has_checks:
+        profiles.extend((False, features) for features in _SCOPED_RUSTLS_DEV_CHECK_FEATURES
+                        if features != _SCOPED_RUSTLS_RELEASE_FEATURES)
+    return profiles
+
+
+def _verify_main_fast_final_vendor_harnesses(source_oid, touched_vendor_paths,
+                                             bootstrapped_patch_dirs, required_rustls_profiles,
+                                             *, has_scoped_vendor_groups):
+    touched_scoped = any(
+        p == prefix or p.startswith(prefix + '/')
+        for p in touched_vendor_paths
+        for prefix in (_SCOPED_RUSTLS, _SCOPED_H2, _PRISTINE_RING)
+    )
+    if touched_scoped and not has_scoped_vendor_groups:
+        raise ScopedVendorTopologyError('scoped vendor changes require rust_baseline and oasis7_required selection')
+    if (any(p == _SCOPED_RUSTLS or p.startswith(_SCOPED_RUSTLS + '/') for p in touched_vendor_paths)
+            and _git_regular_blob_bytes(source_oid, f'{_SCOPED_RUSTLS}/Cargo.toml') is not None):
+        final_profiles = _final_scoped_rustls_profiles(source_oid)
+        if not final_profiles or not set(required_rustls_profiles).issubset(final_profiles):
+            sample = next((p for p in touched_vendor_paths if p.startswith(_SCOPED_RUSTLS + '/src/')),
+                          f'{_SCOPED_RUSTLS}/src/lib.rs')
+            raise TestPolicyError('scoped Rustls patch requires the prior pristine import and Linux harness: ' + sample)
+    if (any(p == _SCOPED_H2 or p.startswith(_SCOPED_H2 + '/') for p in touched_vendor_paths)
+            and _git_regular_blob_bytes(source_oid, f'{_SCOPED_H2}/Cargo.toml') is not None):
+        _require_scoped_rustls_workspace_profiles(source_oid, label='h2')
+        driver_mode = git('ls-tree', '-z', source_oid, '--', 'scripts/ci-tests.sh')
+        driver_raw = _git_regular_blob_bytes(source_oid, 'scripts/ci-tests.sh')
+        preparer = _git_regular_blob_bytes(source_oid, _SCOPED_H2_FIXTURES)
+        pin = _git_regular_blob_bytes(source_oid, _SCOPED_H2_PIN)
+        manifest = _git_regular_blob_bytes(source_oid, f'{_SCOPED_H2}/Cargo.toml')
+        if (not driver_mode.startswith(b'100755 blob ')
+                or driver_raw is None
+                or driver_raw.count(_SCOPED_H2_DRIVER.encode()) != 1
+                or not _driver_executes_vendor_manifest_tests(driver_raw.decode('utf-8'), _SCOPED_H2)
+                or preparer is None or hashlib.sha256(preparer).hexdigest() != _SCOPED_H2_FIXTURES_SHA256
+                or pin is None or hashlib.sha256(pin).hexdigest() != _SCOPED_H2_PIN_SHA256):
+            raise ScopedVendorTopologyError('scoped h2 requires the trusted baseline driver and pinned fixture preparer')
+        expected_manifest = _strict_json_object(pin)['files_sha256']['Cargo.toml']
+        if manifest is None or hashlib.sha256(manifest).hexdigest() != expected_manifest:
+            sample = next((p for p in touched_vendor_paths if p.startswith(_SCOPED_H2 + '/src/')),
+                          f'{_SCOPED_H2}/src/lib.rs')
+            raise TestPolicyError('scoped h2 patch requires the prior pristine import and Linux harness: ' + sample)
+    if (any(p == _PRISTINE_RING or p.startswith(_PRISTINE_RING + '/') for p in touched_vendor_paths)
+            and _git_regular_blob_bytes(source_oid, f'{_PRISTINE_RING}/Cargo.toml') is not None):
+        driver_mode = git('ls-tree', '-z', source_oid, '--', 'scripts/ci-tests.sh')
+        driver_raw = _git_regular_blob_bytes(source_oid, 'scripts/ci-tests.sh')
+        preparer = _git_regular_blob_bytes(source_oid, _PRISTINE_RING_FIXTURES)
+        pin = _git_regular_blob_bytes(source_oid, _PRISTINE_RING_PIN)
+        if (not driver_mode.startswith(b'100755 blob ')
+                or driver_raw is None
+                or driver_raw.count(_PRISTINE_RING_DRIVER.encode()) != 1
+                or not _driver_executes_vendor_manifest_tests(driver_raw.decode('utf-8'), _PRISTINE_RING)
+                or preparer is None or hashlib.sha256(preparer).hexdigest() != _PRISTINE_RING_FIXTURES_SHA256
+                or pin is None or hashlib.sha256(pin).hexdigest() != _PRISTINE_RING_PIN_SHA256):
+            raise ScopedVendorTopologyError('pristine Ring requires the trusted native test and release harness')
+        manifest = _git_regular_blob_bytes(source_oid, f'{_PRISTINE_RING}/Cargo.toml')
+        if tomllib.loads(manifest.decode())['package']['name'] == 'oasis7_ring_rsa':
+            _require_pristine_ring_namespace_inputs(source_oid, _pristine_ring_namespace(source_oid))
+    if bootstrapped_patch_dirs:
+        driver_ls = git('ls-tree', '-z', source_oid, '--', 'scripts/ci-tests.sh')
+        driver_raw = _git_regular_blob_bytes(source_oid, 'scripts/ci-tests.sh')
+        if not driver_ls.startswith(b'100755 blob ') or driver_raw is None:
+            raise TestPolicyError('patched vendor bootstrap requires executable 100755 scripts/ci-tests.sh')
+        driver_text = driver_raw.decode('utf-8')
+        for dir_name in sorted(bootstrapped_patch_dirs):
+            vendor_prefix = f'vendor/{dir_name}'
+            if (_git_regular_blob_bytes(source_oid, f'{vendor_prefix}/Cargo.toml') is not None
+                    and not _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix)):
+                raise TestPolicyError(f'patched vendor tests absent from scripts/ci-tests.sh: {vendor_prefix}')
+
+
 def fast_plan(config, plan, base, source, tested, paths, affected, path_affected,
               path_rules, additions, profile, formal_inventory=None, policy_ref=None,
               comparisons=None, feature_owners=None, feature_manifests=None, test_target_roots=None,
@@ -7993,7 +8813,171 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                  and entry.get('ordinary_package')
                  and 'oasis7_required' in chosen))
     }
-    for before, after in comparisons or [(base, source)]:
+    effective_comparisons = comparisons or [(base, source)]
+    widened_vendor_info = (
+        _widened_main_fast_vendor_steps(base, policy_ref, source, tested)
+        if (profile == 'main-fast'
+            and len(effective_comparisons) == 1
+            and any(p.startswith('vendor/') for p in paths))
+        else None
+    )
+    has_scoped_vendor_groups = {'rust_baseline', 'oasis7_required'}.issubset(chosen)
+    default_lib_pkgs = {
+        package for group, package in group_libs.items()
+        if group in chosen and group in config['package_groups'].get(package, ())
+        and package in config.get('native_default_test_packages', ())
+    }
+    pixel_driver_value = (
+        pixel_pkg if (pixel_pkg := config.get('pixel_platform_package') or _PIXEL_PLATFORM_PACKAGE)
+        and pixel_pkg in chosen
+        and pixel_pkg in config['package_groups'].get(pixel_pkg, ()) else False
+    )
+    registered_ignored_value = postgres_test_contract(config) if 'distfs' in chosen else None
+    comparison_paths = paths
+    if widened_vendor_info and widened_vendor_info[3]:
+        base_oid, policy_oid, source_oid, widened_vendor_steps = widened_vendor_info
+        policy_delta_paths = changed_paths(policy_oid, source_oid) if policy_oid != source_oid else []
+        active_vendor_top_dirs = {
+            p.split('/')[1] for p in (*paths, *policy_delta_paths)
+            if p.startswith('vendor/') and len(p.split('/')) >= 2 and p.split('/')[1] not in ('', '.', '..')
+        }
+        use_vendor_only = _can_use_isolated_vendor_step_graphs(base_oid, source_oid, source_inputs)
+        step_feature_manifests = {} if use_vendor_only else dict(feature_manifests or {})
+        step_test_target_roots = {} if use_vendor_only else dict(test_target_roots or {})
+        step_source_inputs = {} if use_vendor_only else dict(source_inputs or {})
+        step_cache = GitSourceCache()
+        touched_vendor_paths = [
+            p for p in paths
+            if p.startswith('vendor/') and len(p.split('/')) >= 2 and p.split('/')[1] in active_vendor_top_dirs
+        ]
+        bootstrapped_patch_dirs = set()
+        required_rustls_profiles = set()
+
+        def ensure_step_graph(oid, ref_policy):
+            nonlocal conservative, native_fast_candidate, chosen, has_scoped_vendor_groups
+            if oid in step_source_inputs:
+                return
+            try:
+                step_graph = cargo_graph(
+                    oid, config.get('generated_inputs', []),
+                    source_cache=step_cache, policy_ref=ref_policy, vendor_only=use_vendor_only,
+                )
+                step_sources = step_graph[2].pop('__rust_sources__', {})
+                if step_graph[2].get('__uncertain_module_sources__'):
+                    conservative = True
+                    native_fast_candidate = None
+                    chosen = set(config['groups'])
+                    has_scoped_vendor_groups = {'rust_baseline', 'oasis7_required'}.issubset(chosen)
+                    plan['scope'] = 'full'
+                    plan['architecture']['mode'] = 'full'
+                    plan['workspace_support_profiles'] = sorted(sup_pkgs)
+                    plan['reasons'].extend('uncertain Rust module input: ' + p
+                                           for p in sorted(step_graph[2]['__uncertain_module_sources__']))
+                _record_ref_graph_inputs(
+                    config, oid, step_graph, step_sources, ord_pkgs,
+                    step_feature_manifests, step_test_target_roots, step_source_inputs,
+                )
+            except ScopedVendorTopologyError:
+                raise
+            except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+                conservative = True
+                native_fast_candidate = None
+                chosen = set(config['groups'])
+                has_scoped_vendor_groups = {'rust_baseline', 'oasis7_required'}.issubset(chosen)
+                plan['scope'] = 'full'
+                plan['architecture']['mode'] = 'full'
+                plan['workspace_support_profiles'] = sorted(sup_pkgs)
+                plan['reasons'].append('uncertain Git/dependency inputs: ' + str(error))
+
+        for prev_oid, curr_oid, step_policy, is_historical_step in widened_vendor_steps:
+            step_vendor_paths = [
+                p for p in changed_paths(prev_oid, curr_oid)
+                if p.startswith('vendor/') and len(p.split('/')) >= 2 and p.split('/')[1] in active_vendor_top_dirs
+            ]
+            if not step_vendor_paths:
+                continue
+            touched_vendor_paths.extend(step_vendor_paths)
+            ensure_step_graph(curr_oid, step_policy)
+            step_rs_dirs = {
+                p.split('/')[1] for p in step_vendor_paths
+                if p.endswith('.rs') and len(p.split('/')) >= 3
+            }
+            if not step_rs_dirs:
+                continue
+            for dir_name in sorted(step_rs_dirs):
+                vendor_prefix = f'vendor/{dir_name}'
+                if (vendor_prefix not in (_SCOPED_RUSTLS, _SCOPED_H2, _PRISTINE_RING)
+                        and not git('ls-tree', '-z', prev_oid, '--', vendor_prefix)
+                        and git('ls-tree', '-z', curr_oid, '--', vendor_prefix)):
+                    bootstrapped_patch_dirs.add(dir_name)
+            ensure_step_graph(prev_oid, prev_oid)
+            if any(p.startswith(_SCOPED_RUSTLS + '/src/') and p.endswith('.rs') for p in step_vendor_paths):
+                if git('ls-tree', '-z', prev_oid, '--', _SCOPED_RUSTLS):
+                    required_rustls_profiles.update(
+                        _scoped_rustls_patch_profiles(prev_oid, step_policy, curr_oid,
+                                                      historical_step=is_historical_step)
+                    )
+                else:
+                    required_rustls_profiles.update((
+                        (True, _SCOPED_RUSTLS_UNIT_FEATURES),
+                        (False, _SCOPED_RUSTLS_RELEASE_FEATURES),
+                    ))
+            step_policy_paths, step_ignored, step_prod_cfg = changed_test_policy(
+                prev_oid, curr_oid, step_vendor_paths, feature_owners or {},
+                ord_pkgs | sup_pkgs,
+                step_feature_manifests.get(curr_oid, {}),
+                step_test_target_roots.get(curr_oid, set()),
+                step_source_inputs.get(curr_oid, {}),
+                narrow_features_by_path, narrow_unavailable,
+                proof_targets,
+                (),
+                None,
+                worker_wasm_compile=(conservative or 'oasis7_custody_worker'
+                                     in plan.get('workspace_support_profiles', ())),
+                native_root_deltas=None,
+                pixel_platform_driver=pixel_driver_value,
+                required_group_source_targets=group_source_targets,
+                registered_ignored=registered_ignored_value,
+                no_default_compile_packages=no_default_compile_packages,
+                scoped_vendor_policy_ref=(step_policy if has_scoped_vendor_groups else None),
+                previous_source_inputs=step_source_inputs.get(prev_oid, {}),
+                default_lib_compile_packages=default_lib_pkgs,
+                historical_vendor_step=is_historical_step,
+            )
+            policy_paths.update(step_policy_paths)
+            ignored_risk |= step_ignored
+            production_cfg_paths.update(step_prod_cfg)
+        _verify_main_fast_final_vendor_harnesses(
+            source_oid, touched_vendor_paths, bootstrapped_patch_dirs, required_rustls_profiles,
+            has_scoped_vendor_groups=has_scoped_vendor_groups,
+        )
+        comparison_paths = [
+            p for p in paths
+            if not (p.startswith('vendor/') and len(p.split('/')) >= 2 and p.split('/')[1] in active_vendor_top_dirs)
+        ]
+
+    resolved_identity = {
+        'source_sha': resolve_commit(source),
+        'tested_sha': resolve_commit(tested or source),
+        'policy_sha': resolve_commit(policy_ref or base),
+    }
+    lock_required_tier_active = (
+        config.get('ordinary_required_tier_lock_version') == ORDINARY_REQUIRED_TIER_LOCK_VERSION
+        and profile in ('pr-fast', 'main-fast')
+        and _tested_supports_optional_repo_capability(
+            resolved_identity,
+            'ordinary_required_tier_lock_version',
+            ORDINARY_REQUIRED_TIER_LOCK_VERSION,
+        )
+    )
+    if lock_required_tier_active:
+        comparison_paths = [
+            p for p in comparison_paths
+            if not (p.startswith(_STANDALONE_NON_ROOT_WORKSPACE_PREFIXES) and not path_affected.get(p))
+        ]
+    required_unproven_unavailable = set()
+    downgrade_paths = set()
+    for before, after in effective_comparisons:
         comparison_native_roots = set()
         production_proof_paths, default_production_proof_paths = set(), set()
         default_production_binary = (scheduled_viewer_default_production_binary(
@@ -8003,7 +8987,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             config, (source_inputs or {}).get(resolve_commit(after), {}))
             if 'oasis7_required' in chosen else None)
         changed_policy, changed_ignored, production_cfg = changed_test_policy(
-            before, after, paths, feature_owners or {},
+            before, after, comparison_paths, feature_owners or {},
             ord_pkgs | sup_pkgs,
             (feature_manifests or {}).get(resolve_commit(after), {}),
             (test_target_roots or {}).get(resolve_commit(after), set()),
@@ -8015,26 +8999,21 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             worker_wasm_compile=(conservative or 'oasis7_custody_worker'
                                  in plan.get('workspace_support_profiles', ())),
             native_root_deltas=comparison_native_roots,
-            pixel_platform_driver=(pixel_pkg if (pixel_pkg := config.get('pixel_platform_package') or _PIXEL_PLATFORM_PACKAGE)
-                                   and pixel_pkg in chosen
-                                   and pixel_pkg in config['package_groups'].get(pixel_pkg, ()) else False),
+            pixel_platform_driver=pixel_driver_value,
             required_group_source_targets=group_source_targets,
-            registered_ignored=(postgres_test_contract(config)
-                                if 'distfs' in chosen else None),
+            registered_ignored=registered_ignored_value,
             no_default_compile_packages=no_default_compile_packages,
             production_binary=production_binary, production_proof_paths=production_proof_paths,
             default_production_binary=default_production_binary,
             default_production_proof_paths=default_production_proof_paths,
             scoped_vendor_policy_ref=(policy_ref or base
-                                      if {'rust_baseline', 'oasis7_required'}.issubset(chosen) else None),
+                                      if has_scoped_vendor_groups else None),
             previous_source_inputs=(source_inputs or {}).get(resolve_commit(before), {}),
             # Only registered independent groups with complete default lib
             # tests AND production Clippy supply this proof.
-            default_lib_compile_packages={
-                package for group, package in group_libs.items()
-                if group in chosen and group in config['package_groups'].get(package, ())
-                and package in config.get('native_default_test_packages', ())
-            })
+            default_lib_compile_packages=default_lib_pkgs,
+            required_unproven_unavailable=required_unproven_unavailable if lock_required_tier_active else None,
+            downgrade_paths=downgrade_paths if lock_required_tier_active else None)
         if production_proof_paths:
             previous = plan.setdefault('ordinary_production_binary', production_binary)
             if previous != production_binary:
@@ -8102,13 +9081,27 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     if narrow_unavailable and native_fast_candidate is not None:
         plan['reasons'].extend('changed source is not proven executable by the selected fast target/features; expanded coverage: ' + path
                                for path in sorted(narrow_unavailable))
-        policy_paths = sorted(set(policy_paths) | narrow_unavailable)
+        if lock_required_tier_active:
+            policy_paths = sorted(set(policy_paths) | required_unproven_unavailable)
+        else:
+            policy_paths = sorted(set(policy_paths) | narrow_unavailable)
     if conservative:
         exceptions.append('shared control or uncertain impact; original necessary groups retained')
+    if lock_required_tier_active:
+        plan['ordinary_required_tier_lock_version'] = ORDINARY_REQUIRED_TIER_LOCK_VERSION
     if policy_paths:
-        exceptions.append('test execution policy changed; full features and independent retirement review required')
+        if lock_required_tier_active and downgrade_paths:
+            plan['test_tier_downgrade_paths'] = sorted(downgrade_paths)
+            exceptions.append(REQUIRED_TIER_DOWNGRADE_EXCEPTION)
+            plan['reasons'].extend('test tier downgraded from required to full: ' + path
+                                   for path in sorted(downgrade_paths))
+        elif lock_required_tier_active:
+            exceptions.append(REQUIRED_TIER_POLICY_EXCEPTION)
+        else:
+            exceptions.append(_LEGACY_TEST_POLICY_EXCEPTION)
         plan['reasons'].extend('test execution policy changed: ' + path for path in policy_paths)
-    if native_fast_candidate is not None and execution_capable and not conservative and not policy_paths and not ignored_risk:
+    if (native_fast_candidate is not None and execution_capable and not conservative
+            and not policy_paths and not narrow_unavailable and not ignored_risk):
         # Independent integration inputs may originally select only support.
         # Promotion follows the same source/target/policy proof as library edits.
         chosen.update(('rust_baseline', 'oasis7_required'))
@@ -8142,7 +9135,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             if added_cand:
                 plan['unregistered_candidate_packages'] = sorted(added_cand)
 
-    native_fast = native_fast_candidate if not core_fallback and not policy_paths and not ignored_risk else None
+    native_fast = (native_fast_candidate
+                   if not core_fallback and not policy_paths and not narrow_unavailable and not ignored_risk
+                   else None)
     if native_fast is not None:
         plan['fast_test_inventory_version'] = FAST_TEST_INVENTORY_VERSION
         plan['ordinary_fast_targets'] = native_fast[0]
@@ -8492,7 +9487,8 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and fast_source_paths_clean
             and not scope_config_policy_changed
             and plan.get('test_policy_changed') is True
-            and plan.get('fast_plan_exceptions') == [test_policy_only_exc]
+            and not plan.get('test_tier_downgrade_paths')
+            and plan.get('fast_plan_exceptions') in ([test_policy_only_exc], [REQUIRED_TIER_POLICY_EXCEPTION])
             and isinstance(plan.get('test_policy_paths'), list)
             and bool(plan['test_policy_paths'])
             and set(plan['test_policy_paths']) <= set(arch_all_paths)
@@ -8969,6 +9965,18 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                             and not any(fnmatch.fnmatchcase(path, pattern) for pattern in rule['exclude'])
                             for rule in private_rules) for path in paths))
         source_cache = GitSourceCache(private_test_contract=private_scan)
+        if any(path == _PRISTINE_RING or path.startswith(_PRISTINE_RING + '/') for path in paths):
+            widened_ring = (
+                _widened_main_fast_vendor_steps(base, policy_ref, source_head, test_head)
+                if profile == 'main-fast' and len(policy_comparisons) == 1 else None
+            )
+            if widened_ring and widened_ring[3]:
+                for previous, candidate, step_policy, historical in widened_ring[3]:
+                    _verify_ring_transition(previous, candidate, step_policy, source_cache,
+                                            historical_step=historical)
+            else:
+                for previous, candidate in policy_comparisons:
+                    _verify_ring_transition(previous, candidate, policy_ref or base, source_cache)
         for ref in dict.fromkeys(graph_refs):
             try:
                 graph = cargo_graph(ref, config.get('generated_inputs', []), source_cache=source_cache,
@@ -8980,58 +9988,10 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                         full = True
                         reasons.extend('uncertain Rust module input: ' + path
                                        for path in sorted(graph[2]['__uncertain_module_sources__']))
-                    feature_manifests[resolve_commit(ref)] = {
-                        package: manifest.get('features', {})
-                        for package, (_, manifest) in graph[0].items()}
-                    integration_targets = {package: integration_test_targets(sources, directory, manifest)
-                                           for package, (directory, manifest) in graph[0].items()}
-                    industry_target = config.get('distfs_industry_target') or _DEFAULT_SCOPE_CONFIG.get('distfs_industry_target', {})
-                    industry_pkg = industry_target.get('package')
-                    industry_name = industry_target.get('target_name')
-                    pixel_pkg = config.get('pixel_platform_package') or _PIXEL_PLATFORM_PACKAGE
-                    native_default_pkgs = (
-                        set(config.get('native_default_test_packages', ())) or set(NATIVE_DEFAULT_TEST_PACKAGES)
+                    _record_ref_graph_inputs(
+                        config, resolve_commit(ref), graph, sources, ord_pkg_set,
+                        feature_manifests, test_target_roots, source_inputs,
                     )
-                    test_target_roots[resolve_commit(ref)] = {
-                        path for path in sources for package, (directory, manifest) in graph[0].items()
-                        if known_test_target_root(path, directory, manifest, integration_targets[package])
-                        and (package in ord_pkg_set
-                             or (industry_pkg and package == industry_pkg
-                                 and 'distfs' in config['package_groups'].get(package, ()) and any(
-                                 name == industry_name and path == root
-                                 and posixpath.relpath(path, directory or '.') == f'tests/{industry_name}.rs'
-                                 and declaration.get('test', True) and declaration.get('harness', True)
-                                 and not declaration.get('required-features')
-                                 for name, (root, declaration) in integration_targets[package].items()))
-                             or (set(config['package_groups'].get(package, ()))
-                                 & ({'consensus', 'distfs', 'node', 'net'}
-                                    | ({pixel_pkg} if pixel_pkg and package == pixel_pkg else set()))
-                                 and posixpath.relpath(path, directory or '.')
-                                 == manifest.get('lib', {}).get('path', 'src/lib.rs')))}
-                    source_inputs[resolve_commit(ref)] = {
-                        'sources': sources,
-                        'reverse': graph[1],
-                        'directories': {package: directory for package, (directory, _) in graph[0].items()},
-                        'manifests': {package: manifest for package, (_, manifest) in graph[0].items()},
-                        'default_features': {package: default_feature_closure(manifest)
-                                             for package, (_, manifest) in graph[0].items()
-                                             if package in ord_pkg_set
-                                             or package in native_default_pkgs
-                                             or (pixel_pkg and package == pixel_pkg)},
-                        'library_readers': graph[2].get('__library_readers__', {}),
-                        'includes': graph[2].get('__rust_include_targets__', ()),
-                        'unresolved_includes': graph[2].get('__unresolved_rust_include_owners__', ()),
-                        'uncertain_modules': graph[2].get('__uncertain_module_sources__', ()),
-                        'data_readers': graph[2].get('__rust_data_readers__', {}),
-                        'private_test_data_readers': graph[2].get('__private_test_data_readers__', {}),
-                        'unresolved_data_readers': graph[2].get('__unresolved_rust_data_readers__', ()),
-                        'host_execution_inputs': graph[2].get('__host_execution_inputs__', ()),
-                        'opaque_test_modules': graph[2].get('__opaque_test_module_sources__', ()),
-                        'trusted_generated_producers': graph[2].get('__trusted_generated_producers__', ()),
-                        'symlink_sources': graph[2].get('__symlink_sources__', ()),
-                        'private_test_input_inventory': graph[2].get('__private_test_input_inventory__', False),
-                        'all_cargo_dirs': graph[2].get('__all_cargo_manifest_dirs__', ()),
-                    }
             except ScopedVendorTopologyError:
                 raise
             except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
@@ -9180,11 +10140,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                             reasons.append('same-PR controlled rule registration (' + rule['reason'] + '): ' + path)
             # Add an audited cross-package test consumer without flattening the
             # support group. This does not register ownership for unknown paths.
-            for support_profile, patterns in config.get('workspace_support_profile_paths', {}).items():
-                if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns):
-                    chosen.add('workspace_support')
-                    path_support_profiles.add(support_profile)
-                    reasons.append('workspace support profile consumer ' + support_profile + ': ' + path)
+            if not (path == 'Cargo.toml' and path in standalone_manifests):
+                for support_profile, patterns in config.get('workspace_support_profile_paths', {}).items():
+                    if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns):
+                        chosen.add('workspace_support')
+                        path_support_profiles.add(support_profile)
+                        reasons.append('workspace support profile consumer ' + support_profile + ': ' + path)
             for support_profile in non_cargo_support_profiles:
                 matched = True
                 chosen.add('workspace_support')

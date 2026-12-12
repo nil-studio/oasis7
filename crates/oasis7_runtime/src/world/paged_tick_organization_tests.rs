@@ -673,3 +673,129 @@ fn transient_rule_receipt_uses_accepted_position_and_pool() {
     assert_eq!(organization.input_position(), after);
     assert!(world.state.agents[ACTOR].mailbox.is_empty());
 }
+
+#[test]
+fn alliance_preflight_uses_registered_history_and_preserves_business_refusals() {
+    use super::super::build_factory::tests::with_frame;
+    use crate::{Action, WorldEventBody};
+    use oasis7_world_state::world_rules::OrganizationMembershipChange;
+    let mut source = setup();
+    let enabled = enable(&source);
+    source
+        .state
+        .governance_proposals
+        .insert("approval".into(), approved(&enabled));
+    hot(&mut source.state, &enabled, 4);
+    source.state.time = 4;
+    for id in ["b", "c", "unbound"] {
+        source.state.agents.insert(
+            id.into(),
+            AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 1),
+        );
+        if id != "unbound" {
+            source.state.starter_oc_claims.insert(
+                id.into(),
+                StarterOcClaimState {
+                    agent_id: id.into(),
+                    player_id: format!("player-{id}"),
+                    claimed_at: 1,
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    let join = |id: &str| Action::JoinAlliance {
+        operator_agent_id: ACTOR.into(),
+        alliance_id: ORG.into(),
+        member_agent_id: id.into(),
+    };
+    for action in [
+        join("b"),
+        join("c"),
+        join("c"),
+        Action::LeaveAlliance {
+            operator_agent_id: ACTOR.into(),
+            alliance_id: ORG.into(),
+            member_agent_id: "b".into(),
+        },
+        join("unbound"),
+    ] {
+        source.submit_action(action);
+    }
+    let mut native = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            native.state.time = frame.clock.time();
+            let mut history = Vec::new();
+            for index in 0..5 {
+                let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
+                let expected = native.action_to_event(&front.original).unwrap();
+                let prior = history.iter().collect::<Vec<_>>();
+                let prepared = frame
+                    .prepare_checked_alliance_membership(&front.original, &prior, CAP)
+                    .unwrap()
+                    .unwrap();
+                if index == 4 {
+                    let Err(error) = prepared else {
+                        panic!("missing player binding must fail at preflight")
+                    };
+                    assert_eq!(
+                        &*error,
+                        &native.preflight_domain_event(&expected).unwrap_err()
+                    );
+                    continue;
+                }
+                let checked = prepared.unwrap();
+                assert_eq!(
+                    WorldEventBody::Domain(checked.original.value().clone()),
+                    expected
+                );
+                if index == 2 {
+                    assert!(matches!(
+                        checked.original.value(),
+                        DomainEvent::ActionRejected { .. }
+                    ));
+                    assert!(checked.organization.is_none());
+                    continue;
+                }
+                let delta = checked.organization.unwrap();
+                match &delta.change().change {
+                    OrganizationMembershipChange::Join {
+                        joined, event_ref, ..
+                    } => {
+                        assert!(index < 2);
+                        assert_eq!(*joined, 5);
+                        assert_eq!(
+                            event_ref,
+                            &crate::util::hash_json(checked.original.value()).unwrap()
+                        );
+                    }
+                    OrganizationMembershipChange::Leave { left } => {
+                        assert_eq!((index, *left), (3, 5));
+                    }
+                    _ => panic!("missing accepted membership interval"),
+                }
+                native
+                    .state
+                    .apply_domain_event(checked.original.value(), 5)
+                    .unwrap();
+                let rows = &mut frame.alliances;
+                frame
+                    .control
+                    .with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| {
+                            ctx.contribute(|ctx| {
+                                rows.prepare_membership(checked.original.value(), CAP, ctx)
+                            })
+                        })
+                    })
+                    .unwrap()
+                    .apply();
+                history.push(delta);
+            }
+            assert_eq!(history.len(), 3);
+        },
+    );
+}

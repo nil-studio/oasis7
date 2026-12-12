@@ -3,10 +3,7 @@ use super::{
     ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
     runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
 };
-use crate::{
-    action_seed::ActionSeedDecode,
-    world_service::{SignedReadRequest, WorldIdentity, task_cleanup_v2::TaskCleanupSubmitV2},
-};
+use crate::{action_seed::ActionSeedDecode, world_service::task_cleanup_v2::TaskCleanupSubmitV2};
 use oasis7_proto::{
     budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, DecodeResult, decode_budgeted_cbor_root},
     memory_budget::{MemoryBudget, PaidValue, ReservedValue},
@@ -61,29 +58,10 @@ fn cleanup_root(
         None,
         depth + 1,
     )?;
-    let [world_id, genesis_digest] = frame.fields(
-        expected_world.ok_or(DecodeError::Invalid)?,
-        ["world_id", "genesis_digest"],
-        None,
-        depth + 2,
-    )?;
-    let [request, subject_public_key, signature_hex] = frame.fields(
-        original.ok_or(DecodeError::Invalid)?,
-        ["request", "subject_public_key", "signature_hex"],
-        None,
-        depth + 2,
-    )?;
     let request = TaskCleanupSubmitV2 {
         api_revision: required(frame, api_revision, depth + 2)?,
-        expected_world: WorldIdentity {
-            world_id: required(frame, world_id, depth + 3)?,
-            genesis_digest: required(frame, genesis_digest, depth + 3)?,
-        },
-        original: SignedReadRequest {
-            request: required(frame, request, depth + 3)?,
-            subject_public_key: required(frame, subject_public_key, depth + 3)?,
-            signature_hex: required(frame, signature_hex, depth + 3)?,
-        },
+        expected_world: required(frame, expected_world, depth + 2)?,
+        original: required(frame, original, depth + 2)?,
     };
     Ok(ConsensusActionPayloadEnvelope {
         version,

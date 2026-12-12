@@ -18,6 +18,9 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "organization_continuity_commands.rs"]
 mod commands;
 
+#[path = "organization_alliance_protection.rs"]
+mod alliance_protection;
+
 #[path = "organization_availability.rs"]
 mod availability;
 #[path = "organization_availability_manifest.rs"]

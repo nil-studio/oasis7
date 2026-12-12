@@ -6,6 +6,8 @@ use http::header::{HeaderName, HeaderValue};
 use http::{Method, StatusCode};
 use std::fmt;
 
+pub(crate) const ENTRY_OVERHEAD: usize = 32;
+
 /// HTTP/2 Header
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Header<T = HeaderName> {
@@ -37,7 +39,7 @@ pub struct BytesStr(Bytes);
 
 pub fn len(name: &HeaderName, value: &HeaderValue) -> usize {
     let n: &str = name.as_ref();
-    32 + n.len() + value.len()
+    ENTRY_OVERHEAD + n.len() + value.len()
 }
 
 impl Header<Option<HeaderName>> {
@@ -60,45 +62,51 @@ impl Header<Option<HeaderName>> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HeaderKind {
+    Ordinary,
+    Authority,
+    Method,
+    Scheme,
+    Path,
+    Protocol,
+    Status,
+}
+
+pub(crate) const MAX_PSEUDO_NAME_LEN: usize = b":authority".len();
+
+pub(crate) fn classify_name(name: &[u8]) -> Result<HeaderKind, DecoderError> {
+    let (first, remaining) = name
+        .split_first()
+        .ok_or(DecoderError::NeedMore(NeedMore::UnexpectedEndOfStream))?;
+    if *first != b':' {
+        return Ok(HeaderKind::Ordinary);
+    }
+    match remaining {
+        b"authority" => Ok(HeaderKind::Authority),
+        b"method" => Ok(HeaderKind::Method),
+        b"scheme" => Ok(HeaderKind::Scheme),
+        b"path" => Ok(HeaderKind::Path),
+        b"protocol" => Ok(HeaderKind::Protocol),
+        b"status" => Ok(HeaderKind::Status),
+        _ => Err(DecoderError::InvalidPseudoheader),
+    }
+}
+
 impl Header {
     pub fn new(name: Bytes, value: Bytes) -> Result<Header, DecoderError> {
-        if name.is_empty() {
-            return Err(DecoderError::NeedMore(NeedMore::UnexpectedEndOfStream));
-        }
-        if name[0] == b':' {
-            match &name[1..] {
-                b"authority" => {
-                    let value = BytesStr::try_from(value)?;
-                    Ok(Header::Authority(value))
-                }
-                b"method" => {
-                    let method = Method::from_bytes(&value)?;
-                    Ok(Header::Method(method))
-                }
-                b"scheme" => {
-                    let value = BytesStr::try_from(value)?;
-                    Ok(Header::Scheme(value))
-                }
-                b"path" => {
-                    let value = BytesStr::try_from(value)?;
-                    Ok(Header::Path(value))
-                }
-                b"protocol" => {
-                    let value = Protocol::try_from(value)?;
-                    Ok(Header::Protocol(value))
-                }
-                b"status" => {
-                    let status = StatusCode::from_bytes(&value)?;
-                    Ok(Header::Status(status))
-                }
-                _ => Err(DecoderError::InvalidPseudoheader),
-            }
-        } else {
-            // HTTP/2 requires lower case header names
-            let name = HeaderName::from_lowercase(&name)?;
-            let value = HeaderValue::from_maybe_shared(value)?;
-
-            Ok(Header::Field { name, value })
+        match classify_name(&name)? {
+            HeaderKind::Ordinary => Ok(Header::Field {
+                // HTTP/2 requires lower case header names.
+                name: HeaderName::from_lowercase(&name)?,
+                value: HeaderValue::from_maybe_shared(value)?,
+            }),
+            HeaderKind::Authority => Ok(Header::Authority(BytesStr::try_from(value)?)),
+            HeaderKind::Method => Ok(Header::Method(Method::from_bytes(&value)?)),
+            HeaderKind::Scheme => Ok(Header::Scheme(BytesStr::try_from(value)?)),
+            HeaderKind::Path => Ok(Header::Path(BytesStr::try_from(value)?)),
+            HeaderKind::Protocol => Ok(Header::Protocol(Protocol::try_from(value)?)),
+            HeaderKind::Status => Ok(Header::Status(StatusCode::from_bytes(&value)?)),
         }
     }
 
@@ -108,12 +116,12 @@ impl Header {
                 ref name,
                 ref value,
             } => len(name, value),
-            Header::Authority(ref v) => 32 + 10 + v.len(),
-            Header::Method(ref v) => 32 + 7 + v.as_ref().len(),
-            Header::Scheme(ref v) => 32 + 7 + v.len(),
-            Header::Path(ref v) => 32 + 5 + v.len(),
-            Header::Protocol(ref v) => 32 + 9 + v.as_str().len(),
-            Header::Status(_) => 32 + 7 + 3,
+            Header::Authority(ref v) => ENTRY_OVERHEAD + 10 + v.len(),
+            Header::Method(ref v) => ENTRY_OVERHEAD + 7 + v.as_ref().len(),
+            Header::Scheme(ref v) => ENTRY_OVERHEAD + 7 + v.len(),
+            Header::Path(ref v) => ENTRY_OVERHEAD + 5 + v.len(),
+            Header::Protocol(ref v) => ENTRY_OVERHEAD + 9 + v.as_str().len(),
+            Header::Status(_) => ENTRY_OVERHEAD + 7 + 3,
         }
     }
 

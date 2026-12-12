@@ -1,9 +1,17 @@
 //! Concrete borrowed fields of the current native Tick candidate.
 //! These views serialize DATA and confer no source or execution qualification.
 use super::*;
+use oasis7_agent_api::world_resource::{ResourceKind, ResourceStock};
 use serde::ser::{SerializeMap, SerializeSeq, SerializeStruct};
 use serde::{Serialize, Serializer};
 use std::collections::VecDeque;
+
+/// Absolute updates from the current Actor row. Zero removes a stock key.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TickAgentResourceEdits {
+    pub electricity: Option<i64>,
+    pub data: Option<i64>,
+}
 
 #[derive(Debug)]
 pub struct TickAgentFields<'a> {
@@ -11,7 +19,8 @@ pub struct TickAgentFields<'a> {
     pub cell: &'a AgentCell,
     pub pos: oasis7_agent_api::world_action::GeoPos,
     pub last_active: u64,
-    pub resources: &'a oasis7_agent_api::world_resource::ResourceStock,
+    pub resources: &'a ResourceStock,
+    pub resource_edits: TickAgentResourceEdits,
     pub body_view: &'a crate::agent_state::BodyKernelView,
     pub body_state: &'a crate::agent_state::AgentBodyState,
     pub mailbox: &'a VecDeque<DomainEvent>,
@@ -23,6 +32,8 @@ pub struct TickFactoryFields<'a> {
     pub id: &'a str,
     pub factory: &'a FactoryState,
     pub durability_ppm: i64,
+    pub paused: bool,
+    pub recipe_start: Option<super::factory_durability_projection::TickRecipeProduction<'a>>,
 }
 impl Serialize for TickFactoryFields<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -30,6 +41,8 @@ impl Serialize for TickFactoryFields<'_> {
             self.factory,
             self.durability_ppm,
         )
+        .with_paused_production(self.paused)
+        .with_recipe_start(self.recipe_start)
         .serialize(serializer)
     }
 }
@@ -137,12 +150,52 @@ impl Serialize for State<'_, '_> {
         out.serialize_field("agent_id", agent_id)?;
         out.serialize_field("pos", &self.0.pos)?;
         out.serialize_field("body", body)?;
-        out.serialize_field("resources", self.0.resources)?;
+        let edits = self.0.resource_edits;
+        if edits.electricity.is_none() && edits.data.is_none() {
+            out.serialize_field("resources", self.0.resources)?;
+        } else {
+            out.serialize_field("resources", &Stock(self.0.resources, edits))?;
+        }
         out.serialize_field("body_view", self.0.body_view)?;
         out.serialize_field("body_state", self.0.body_state)?;
         out.end()
     }
 }
+struct Stock<'a>(&'a ResourceStock, TickAgentResourceEdits);
+impl Serialize for Stock<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let base = &self.0.amounts;
+        let select = |kind, change: Option<i64>| match change {
+            Some(next) => (next != 0).then_some(next),
+            None => base.get(&kind).copied(),
+        };
+        let entries = [
+            (
+                ResourceKind::Electricity,
+                select(ResourceKind::Electricity, self.1.electricity),
+            ),
+            (ResourceKind::Data, select(ResourceKind::Data, self.1.data)),
+        ];
+        let mut out = serializer.serialize_struct("ResourceStock", 1)?;
+        out.serialize_field("amounts", &StockAmounts(entries))?;
+        out.end()
+    }
+}
+struct StockAmounts([(ResourceKind, Option<i64>); 2]);
+impl Serialize for StockAmounts {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = serializer.serialize_map(Some(
+            self.0.iter().filter(|(_, amount)| amount.is_some()).count(),
+        ))?;
+        for (kind, amount) in &self.0 {
+            if let Some(amount) = amount {
+                out.serialize_entry(kind, amount)?;
+            }
+        }
+        out.end()
+    }
+}
+
 struct Mailbox<'a, 'b>(&'a TickAgentFields<'b>);
 impl Serialize for Mailbox<'_, '_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

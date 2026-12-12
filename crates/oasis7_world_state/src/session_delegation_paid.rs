@@ -79,6 +79,19 @@ pub struct SessionAuthorityView<'a> {
     pub last_revocation_nonce: u64,
 }
 
+impl<'a> From<&'a SessionDelegationRow> for SessionAuthorityView<'a> {
+    fn from(row: &'a SessionDelegationRow) -> Self {
+        Self {
+            certificate_bytes: &row.certificate_bytes,
+            active_epoch: row.active_epoch,
+            active: row.active,
+            registered_at_tick: row.registered_at_tick,
+            cumulative_quota_spend: row.cumulative_quota_spend,
+            last_revocation_nonce: row.last_revocation_nonce,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum SessionAuthorityError {
     Rule(&'static str),
@@ -86,6 +99,19 @@ pub enum SessionAuthorityError {
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Read a retained session directly, with the native paid key lookup.
+    // dark: #8601
+    pub fn read_retained_stage_s1_session_authority<'a>(
+        &mut self,
+        registry: &'a SessionDelegationRegistry,
+        actor: [u8; 32],
+    ) -> Result<Option<SessionAuthorityView<'a>>, ControlPageError> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            Ok(retained_row(registry, actor, ctx)?.map(SessionAuthorityView::from))
+        })
+    }
+
     /// Lend the state the next paid operation sees, including quota resets and
     /// revocations. The caller verifies the current business authorization.
     // dark: #8600
@@ -365,16 +391,24 @@ fn retired(row: Option<&SessionDelegationRow>) -> Option<&BTreeMap<u64, SessionR
     row.map(|row| &row.revocation_history)
 }
 
+fn retained_row<'a>(
+    registry: &'a SessionDelegationRegistry,
+    actor: [u8; 32],
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<Option<&'a SessionDelegationRow>, ControlPageError> {
+    let mut key = [0; 64];
+    hex::encode_to_slice(actor, &mut key).expect("fixed session actor hex");
+    let key = std::str::from_utf8(&key).expect("hex session actor");
+    lookup(ctx, registry.rows.len(), key.len())?;
+    Ok(registry.rows.get(key))
+}
+
 fn effective<'a>(
     prefix: &SessionAuthorityPrefix<'a, 'a>,
     actor: [u8; 32],
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<(Option<&'a SessionDelegationRow>, Option<SessionFields<'a>>), ControlPageError> {
-    let mut key = [0; 64];
-    hex::encode_to_slice(actor, &mut key).expect("fixed session actor hex");
-    let key = std::str::from_utf8(&key).expect("hex session actor");
-    lookup(ctx, prefix.registry.rows.len(), key.len())?;
-    let base = prefix.registry.rows.get(key);
+    let base = retained_row(prefix.registry, actor, ctx)?;
     let mut old = base.map(SessionFields::from);
     for step in prefix.earlier {
         ctx.charge_work(1, actor.len() as u64)?;

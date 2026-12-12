@@ -32,6 +32,7 @@ pub struct OrganizationAvailabilityRead<'a> {
     registrations: &'a [&'a OrganizationRegistrationDelta],
     pub(super) activity: &'a [OrganizationActivityStage<'a>],
     proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
+    pub(super) settlement_alliances: &'a [(&'a str, Option<&'a crate::AllianceState>)],
     material_edits: Option<&'a TickMaterialLedgerEdits>,
 }
 
@@ -49,7 +50,19 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             activity: &[],
             proposals: &[],
             material_edits: None,
+            settlement_alliances: &[],
         }
+    }
+
+    /// Borrow strictly sorted edits for settlement counterparty checks.
+    /// A removed alliance must not fall back to its retained membership.
+    // dark: #8600
+    pub fn with_settlement_alliances(
+        mut self,
+        edits: &'a [(&'a str, Option<&'a crate::AllianceState>)],
+    ) -> Self {
+        self.settlement_alliances = edits;
+        self
     }
 
     /// Read earlier availability changes in application order without
