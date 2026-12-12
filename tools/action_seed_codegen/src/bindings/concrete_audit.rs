@@ -75,6 +75,16 @@ impl Graph {
                 syn::parse_quote!(SignedReadRequest<oasis7_agent_api::game::GameTaskCreateV1>),
             ),
             (
+                "GameExecutorControl",
+                syn::parse_quote!(SignedReadRequest<oasis7_agent_api::game::GameExecutorControlV1>),
+            ),
+            (
+                "GameNativeDelegation",
+                syn::parse_quote!(
+                    SignedReadRequest<oasis7_agent_api::game::GameNativeDelegationControlV1>
+                ),
+            ),
+            (
                 "GameGoalPublish",
                 syn::parse_quote!(SignedReadRequest<oasis7_agent_api::game::GameGoalPublishV1>),
             ),

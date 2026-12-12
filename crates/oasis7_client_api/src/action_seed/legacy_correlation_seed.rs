@@ -40,6 +40,35 @@ decode_struct!(crate::safe_alternative::FineGrainedMoveRequestV1, roundtrip_fine
     arrival_tick: ("arrival_tick", Option<u64>, default),
 });
 
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorControlV1
+decode_struct!(
+    oasis7_agent_api::game::GameExecutorControlV1,
+    roundtrip_game_executor_control_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        fence: ("fence", oasis7_agent_api::game::GameTaskFenceV1, required),
+        operation: (
+            "operation",
+            oasis7_agent_api::game::GameExecutorOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorOperationV1
+decode_enum!(oasis7_agent_api::game::GameExecutorOperationV1, roundtrip_game_executor_operation_v1, internal, "operation", "", {
+    "bind" => Bind {
+        executor_id: ("executor_id", String, required),
+        executor_public_key: ("executor_public_key", String, required),
+        delegation_generation: (
+            "delegation_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    },
+    "stop" => Stop,
+});
+
 // Source: crates/oasis7_agent_api/src/game/goal_publish.rs :: GameGoalPublishV1
 decode_struct!(
     oasis7_agent_api::game::GameGoalPublishV1,
@@ -92,6 +121,42 @@ decode_struct!(
         ),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/game/native_delegation.rs :: GameNativeDelegationControlV1
+decode_struct!(
+    oasis7_agent_api::game::GameNativeDelegationControlV1,
+    roundtrip_game_native_delegation_control_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        fence: ("fence", oasis7_agent_api::game::GameTaskFenceV1, required),
+        operation: (
+            "operation",
+            oasis7_agent_api::game::GameNativeDelegationOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/native_delegation.rs :: GameNativeDelegationOperationV1
+decode_enum!(oasis7_agent_api::game::GameNativeDelegationOperationV1, roundtrip_game_native_delegation_operation_v1, internal, "operation", "", {
+    "install" => Install {
+        grant_id: ("grant_id", String, required),
+        object_id: ("object_id", String, required),
+        action_kinds: ("action_kinds", Vec<String>, required),
+        period_id: ("period_id", String, required),
+        valid_from_tick: ("valid_from_tick", oasis7_agent_api::game::DecimalU64, required),
+        valid_until_tick: ("valid_until_tick", oasis7_agent_api::game::DecimalU64, required),
+        limit_units: ("limit_units", oasis7_agent_api::game::DecimalU64, required),
+    },
+    "revoke" => Revoke {
+        grant_id: ("grant_id", String, required),
+        expected_revision: (
+            "expected_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    },
+});
 
 // Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantAdmissionV1
 decode_struct!(

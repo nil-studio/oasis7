@@ -35,6 +35,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "GameStarterClaimV1",
         "GameTaskCreateV1",
         "GameGoalPublishV1",
+        "GameExecutorControlV1",
+        "GameNativeDelegationControlV1",
         "GameParticipantRegisterV1",
         "GameParticipantAdmissionV1",
     ])?;
@@ -62,6 +64,24 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "oasis7_agent_api::game::DecimalU64",
         Path::new(OUTLET),
     )?;
+    // The shared Action support already owns the complete task fence subtree.
+    for name in [
+        "GameTaskFenceV1",
+        "GameExecutorBindingV1",
+        "GameGoalReferenceV1",
+        "GameTaskStatusV1",
+    ] {
+        if !closure.remove(name) {
+            return Err(format!("missing Game fence dependency {name}"));
+        }
+        let (file, _) = &model.types[name];
+        model.graph.verify_seed_export(
+            file,
+            name,
+            &format!("oasis7_agent_api::game::{name}"),
+            Path::new(OUTLET),
+        )?;
+    }
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
@@ -74,6 +94,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         ]
         .contains(&name.as_str());
         let game_owner = match name.as_str() {
+            "GameExecutorControlV1" | "GameExecutorOperationV1" => {
+                Some("crates/oasis7_agent_api/src/game/executor.rs")
+            }
+            "GameNativeDelegationControlV1" | "GameNativeDelegationOperationV1" => {
+                Some("crates/oasis7_agent_api/src/game/native_delegation.rs")
+            }
             "GameStarterClaimV1" => Some("crates/oasis7_agent_api/src/game/starter.rs"),
             "GameTaskCreateV1" => Some("crates/oasis7_agent_api/src/game/task.rs"),
             "GameGoalPublishV1" => Some("crates/oasis7_agent_api/src/game/goal_publish.rs"),
@@ -100,6 +126,21 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 Attrs {
                     tag: Some("operation".into()),
                     content: Some("data".into()),
+                    rename_all: Some("snake_case".into()),
+                    deny_unknown: true,
+                    ..Attrs::default()
+                },
+            )
+        } else if ["GameExecutorOperationV1", "GameNativeDelegationOperationV1"]
+            .contains(&name.as_str())
+        {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err(format!("Game control operation shape changed: {name}"));
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("operation".into()),
                     rename_all: Some("snake_case".into()),
                     deny_unknown: true,
                     ..Attrs::default()
