@@ -1080,3 +1080,55 @@ fn paid_finished_releases_each_wire_slot_and_leaves_the_first_application_record
         );
     }
 }
+
+#[test]
+fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use bounded_rustls::server::RingApplicationRecord;
+    const FIRST: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    with_slot(|_, slot| {
+        let capacity = slot.test_buffer_capacity();
+        for complete in [false, true] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            {
+                let held = slot.buffer(capacity).unwrap();
+                assert!(matches!(
+                    SlotHandshake::start(&mut transport, slot, &profile),
+                    Err(crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotError::Storage)
+                ));
+                drop(held);
+            }
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            assert!(slot.buffer(capacity).is_err());
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            if complete {
+                client.writer().write_all(FIRST).unwrap();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            socket.shutdown(Shutdown::Write).unwrap();
+            if complete {
+                let mut traffic = pending.finish().unwrap();
+                assert!(slot.buffer(capacity).is_err());
+                let (wire, record) = traffic.read_record().unwrap();
+                let RingApplicationRecord::Plaintext(range) = record else {
+                    panic!("expected authenticated preface");
+                };
+                assert_eq!(&wire[range], FIRST);
+            } else {
+                assert!(pending.finish().is_err());
+            }
+            assert!(slot.buffer(capacity).is_ok());
+        }
+    });
+}
