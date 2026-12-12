@@ -399,8 +399,16 @@ where
             ctx.charge_work(2, size_of::<ActionEnvelope>() as u64)?;
             Ok(())
         })?;
+        let mut policy = None;
         let mut crisis = None;
         let event = match &selected.action {
+            Action::UpdateGameplayPolicy { .. } => {
+                let event = self.prepare_gameplay_policy(selected, maximum)?;
+                if let Some(body) = &event {
+                    policy = self.prepare_gameplay_policy_writes(body, maximum)?;
+                }
+                event
+            }
             Action::ResolveCrisis { .. } => {
                 let (event, writes) = self.prepare_crisis(selected, maximum)?;
                 crisis = writes;
@@ -424,6 +432,7 @@ where
             Ok(())
         })?;
         let (proposal, votes) = match event.value() {
+            DomainEvent::GameplayPolicyUpdated { .. } if policy.is_some() => (None, None),
             DomainEvent::CrisisResolved { .. } if crisis.is_some() => (None, None),
             DomainEvent::GovernanceProposalOpened { .. } => {
                 (self.prepare_proposal_writes(&event, maximum)?, None)
@@ -459,10 +468,17 @@ where
             caused_by: Some(&cause),
             ..stage.module_event_metadata()
         };
-        let event = control.with_io(|tx, _, _, ctx| {
+        let materials = &mut self.materials;
+        let (event, normalization) = control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 ctx.contribute(|ctx| {
-                    Ok::<_, PagedActionError>(ctx.wrap_tick_domain_event(meta, event, maximum)?)
+                    let wrapped = ctx.wrap_tick_domain_event(meta, event, maximum)?;
+                    // An override may have no ActionAccepted normalization.
+                    let normalization = policy
+                        .is_some()
+                        .then(|| materials.prepare_normalization(maximum, ctx))
+                        .transpose()?;
+                    Ok::<_, PagedActionError>((wrapped, normalization))
                 })
             })
         })?;
@@ -471,6 +487,12 @@ where
             event,
         };
         let id = stage.append_indexed_gameplay_governance_action(control, original)?;
+        if let Some(materials) = normalization {
+            materials.apply();
+        }
+        if let Some(writes) = policy {
+            self.install_gameplay_policy(writes);
+        }
         if let Some(writes) = crisis {
             self.install_crisis(writes);
         }

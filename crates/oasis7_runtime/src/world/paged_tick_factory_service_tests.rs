@@ -295,6 +295,7 @@ fn retired_replay_only_prepares_world_normalization() {
                 .unwrap();
             frame
                 .contribute(|ctx| {
+                    let policy = frame.latest_gameplay_policy(ctx)?;
                     let clone = prepare_writes(
                         event.value(),
                         frame.clock.time() + 1,
@@ -303,6 +304,7 @@ fn retired_replay_only_prepares_world_normalization() {
                             actors: &frame.agents,
                             factories: &frame.factories,
                             materials: &frame.materials,
+                            governed: policy.electricity_tax_bps > 0 || policy.data_tax_bps > 0,
                             ctx,
                         },
                     )?

@@ -118,7 +118,7 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
 
     fn market_tax_bps(&mut self) -> Result<u16> {
         self.ctx.charge_work(1, (2 * size_of::<u16>()) as u64)?;
-        Ok(governance_tax_bps_for_material_quotes(self.factories.base))
+        Ok(governance_tax_bps_for_material_quotes(self.policy))
     }
 
     fn product_stage(&mut self, id: &str) -> Result<Option<(&'rows str, &'rows str)>> {

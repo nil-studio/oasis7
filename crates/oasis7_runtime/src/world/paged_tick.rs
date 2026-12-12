@@ -155,6 +155,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
     pending_builds: build_factory::PendingBuildRows<'frame>,
+    gameplay_policy: Option<oasis7_proto::memory_budget::ReservedValue<crate::GameplayPolicyState>>,
     crises: gameplay_crisis::CrisisRows<'frame>,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     war_declarations: war_declarations::WarDeclarations,
@@ -262,6 +263,7 @@ where
             wars: gameplay_war_publication::WarRows::default(),
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
             alliance_history: gameplay_alliance::MembershipHistory::new(&state.world.state),
+            gameplay_policy: None,
             crises: gameplay_crisis::CrisisRows::new(&state.world.state, &state.memory),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
                 &state.world.state,

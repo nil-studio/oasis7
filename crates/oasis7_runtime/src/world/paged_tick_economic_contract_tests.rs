@@ -506,7 +506,7 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
             assert!(matches!(staged.as_slice(), [OrganizationActivityStage::EconomicContract {
                 key: ID, row,
             }] if *row == &hot.state.economic_contracts[ID]));
-            let mut read = ContractSource { contracts: &frame.contracts, permissions: &frame.data_permissions, actors: &frame.agents, stage: None, ctx };
+            let mut read = ContractSource { contracts: &frame.contracts, permissions: &frame.data_permissions, policy: frame.latest_gameplay_policy(ctx)?, actors: &frame.agents, stage: None, ctx };
             assert_eq!(read.active_count(CREATOR)?, 0);
             for id in [CREATOR, PEER] {
                 assert_eq!(read.balance(id, ResourceKind::Data)?, Some(hot.state.agents[id].state.resources.get(ResourceKind::Data)));

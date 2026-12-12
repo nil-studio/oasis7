@@ -99,6 +99,7 @@ pub(super) fn serialize_world_state<S>(
     tick_votes: Option<&[TickVoteRow<'_>]>,
     tick_crises: Option<&[CrisisEdit<'_>]>,
     tick_gameplay_proposals: Option<TickGameplayProposals<'_>>,
+    tick_gameplay_policy: Option<TickGameplayPolicy<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -689,7 +690,9 @@ where
                 &state.pending_material_transits,
             )?;
         }
-        let stage = tick_factory_builds.and_then(|builds| builds.stage);
+        let stage = tick_factory_builds
+            .and_then(|builds| builds.stage)
+            .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
         if stage.is_some() || tick_recipe_fields.is_some() {
             tick_factory_builds::serialize_progress(
                 &state.industry_progress,
@@ -717,9 +720,13 @@ where
     }
     output.serialize_field(
         "gameplay_policy",
-        core_policy_overlay.map_or(&state.gameplay_policy, |overlay| {
-            overlay.projected_policy(state)
-        }),
+        tick_gameplay_policy
+            .map(|fields| fields.policy)
+            .unwrap_or_else(|| {
+                core_policy_overlay.map_or(&state.gameplay_policy, |overlay| {
+                    overlay.projected_policy(state)
+                })
+            }),
     )?;
     if let Some(edits) = tick_data_permissions {
         if !edits.windows(2).all(|pair| pair[0].0 < pair[1].0) {
