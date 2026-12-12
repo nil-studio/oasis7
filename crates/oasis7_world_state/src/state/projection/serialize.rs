@@ -43,7 +43,7 @@ pub(super) fn serialize_world_state<S>(
     agent_intent_overlay: Option<&crate::world::agent_intent_publication::PreparedAgentIntent>,
     economy_data_overlay: Option<&crate::world::economy_data_publication::PreparedEconomyDataEvent>,
     tick_contract_fields: Option<&TickContractFields<'_>>,
-    tick_collect_data_nonces: Option<&[TickCollectDataNonceEdit<'_>]>,
+    tick_data_fields: Option<TickDataFields<'_>>,
     economic_contract_overlay: Option<
         &crate::world::economic_contract_publication::PreparedEconomicContractEvent,
     >,
@@ -94,12 +94,13 @@ pub(super) fn serialize_world_state<S>(
     tick_alliances: Option<&TickAllianceRows<'_>>,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
-    tick_data_permissions: Option<&[TickDataPermissionEdit<'_>]>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
+    let tick_collect_data_nonces = tick_data_fields.and_then(|fields| fields.nonces);
+    let tick_data_permissions = tick_data_fields.and_then(|fields| fields.permissions);
     if tick_factory_builds.is_some_and(|builds| {
         industry_overlay.is_some()
             || (builds.settled.is_empty()

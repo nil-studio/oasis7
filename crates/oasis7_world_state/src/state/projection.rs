@@ -35,6 +35,14 @@ pub use tick_war::TickWarFields;
 type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
 
 type TickCollectDataNonceEdit<'a> = (&'a str, Option<&'a BTreeMap<String, u64>>);
+
+/// Independent edits to the two maps shared with the economy data overlay.
+#[derive(Clone, Copy)]
+pub(super) struct TickDataFields<'a> {
+    nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
+    permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
+}
+
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -305,6 +313,16 @@ impl<'a> WorldStateProjection<'a> {
     ) -> Self {
         self.command_agent_resources = Some(updates);
         self
+    }
+
+    fn tick_data_fields(&self) -> Option<TickDataFields<'a>> {
+        if self.tick_collect_data_nonces.is_none() && self.tick_data_permissions.is_none() {
+            return None;
+        }
+        Some(TickDataFields {
+            nonces: self.tick_collect_data_nonces,
+            permissions: self.tick_data_permissions,
+        })
     }
 
     pub fn with_tick_data_permissions(mut self, rows: &'a [TickDataPermissionEdit<'a>]) -> Self {

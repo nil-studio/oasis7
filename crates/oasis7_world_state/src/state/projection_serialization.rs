@@ -10,7 +10,6 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, // Tick Data permission rows
             serializer,
         )
     }
@@ -21,14 +20,14 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
-        if self.tick_data_permissions.is_some() && self.economy_data_overlay.is_some() {
-            return Err(serde::ser::Error::custom(
-                "conflicting Tick Data permission projections",
-            ));
-        }
         if self.tick_collect_data_nonces.is_some() && self.economy_data_overlay.is_some() {
             return Err(serde::ser::Error::custom(
                 "conflicting Tick collection nonce projections",
+            ));
+        }
+        if self.tick_data_permissions.is_some() && self.economy_data_overlay.is_some() {
+            return Err(serde::ser::Error::custom(
+                "conflicting Tick Data permission projections",
             ));
         }
         if let Some(claims) = &self.tick_claim_fields
@@ -195,7 +194,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.agent_intent_overlay,
             self.economy_data_overlay,
             self.tick_contract_fields.as_ref(),
-            self.tick_collect_data_nonces,
+            self.tick_data_fields(),
             self.economic_contract_overlay,
             self.alliance_war_overlay,
             self.governance_meta_overlay,
@@ -222,7 +221,6 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_alliances.as_ref(),
             self.tick_claim_fields.as_ref(),
             self.tick_claim_tokens.as_ref(),
-            self.tick_data_permissions,
             serializer,
         )
     }
@@ -233,6 +231,39 @@ mod tests {
     use super::*;
     use crate::{agent_cell::AgentCell, agent_state::AgentState};
     use oasis7_agent_api::world_action::GeoPos;
+
+    #[test]
+    fn permissions_and_signed_collection_nonces_compose_in_either_order() {
+        let state = WorldState::default();
+        let permissions = BTreeSet::from([String::from("collector")]);
+        let nonces = BTreeMap::from([(String::from("collector"), 7_u64)]);
+        let mut expected = state.clone();
+        expected
+            .data_access_permissions
+            .insert("owner".into(), permissions.clone());
+        expected
+            .authenticated_collect_data_last_nonces
+            .insert("owner".into(), nonces.clone());
+        let grants = [("owner", Some(&permissions))];
+        let signed = [("owner", Some(&nonces))];
+        for projected in [
+            WorldStateProjection::borrowed(&state)
+                .with_tick_data_permissions(&grants)
+                .with_tick_collect_data_nonces(&signed),
+            WorldStateProjection::borrowed(&state)
+                .with_tick_collect_data_nonces(&signed)
+                .with_tick_data_permissions(&grants),
+        ] {
+            assert_eq!(
+                serde_cbor::to_vec(&projected).unwrap(),
+                serde_cbor::to_vec(&expected).unwrap()
+            );
+            assert_eq!(
+                serde_json::to_vec(&projected).unwrap(),
+                serde_json::to_vec(&expected).unwrap()
+            );
+        }
+    }
 
     #[test]
     fn native_tick_permissions_refuse_an_unordered_economy_data_overlay() {
