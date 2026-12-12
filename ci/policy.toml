@@ -24,7 +24,7 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "71ad76d92455993cfbd1e482c5cd1392f020ed04d722e3507df31fd7c8acce7f"
+rust_template_sha256 = "05900e3d5d5942cedf486b6ec87cc5423a2257952b6b1f3e344bafadac710dd0"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
 rust_full_template_sha256 = "d11a8f50fad5eb74ec516a853d0eb830db12927116a4f02748d2ca341d6aa033"
 
@@ -102,7 +102,7 @@ max_shard_slots = 4
 shadow_reconcile = true
 active_reconcile = true
 compile_unit_dedup = false
-enable_inline_container_cache = false
+enable_inline_container_cache = true
 enable_rust_planner = false
 enable_evidence_compile_dedup = false
 enable_tier2_dual_pool = false
@@ -118,3 +118,9 @@ flag = "active_reconcile"
 target_version = "0.2.0"
 retire_by_version = "1.0.0"
 introduced_pr = 9195
+
+[[transition_flags]]
+flag = "enable_inline_container_cache"
+target_version = "0.2.0"
+retire_by_version = "1.0.0"
+introduced_pr = 9196
