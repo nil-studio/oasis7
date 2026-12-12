@@ -843,7 +843,7 @@ where
         };
         let Some((event, mut writes)) = self.prepare_contract_result(
             envelope,
-            ContractOrganizationSource::Current(&self.organization),
+            ContractOrganizationSource::Current(&self.organization, &self.alliances),
             Some(source),
             maximum,
             |_, _| Ok(true),

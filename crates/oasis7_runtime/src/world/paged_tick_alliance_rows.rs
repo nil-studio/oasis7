@@ -26,6 +26,14 @@ pub(super) struct ProjectedAlliances<'a> {
 }
 
 impl ProjectedAlliances<'_> {
+    pub(super) fn settlement_edits(&self) -> &[(&str, Option<&AllianceState>)] {
+        &self.edits
+    }
+
+    pub(super) fn bytes(&self) -> usize {
+        self._fee.bytes()
+    }
+
     pub(super) fn fields(&self) -> TickAllianceRows<'_> {
         TickAllianceRows::new(&self.edits)
     }
@@ -50,6 +58,28 @@ impl<'world> AllianceRows<'world> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<ProjectedAlliances<'_>>> {
+        let projection = self.settlement_rows(base, maximum, ctx)?;
+        if projection.is_some() {
+            for key in base.alliances.keys().chain(self.rows.keys()) {
+                // Both serialization passes compare the sorted retained and edited keys.
+                ctx.charge_work(6, (key.len() as u64).saturating_mul(6))?;
+            }
+            for key in self.rows.keys() {
+                // Each pass also calculates the final map length.
+                pay_lookup(base.alliances.len(), key, ctx)?;
+                pay_lookup(base.alliances.len(), key, ctx)?;
+            }
+        }
+        Ok(projection)
+    }
+
+    // Settlement only needs the paid edits, never a walk over retained alliances.
+    pub(super) fn settlement_rows<C: FnMut() -> bool>(
+        &self,
+        base: &WorldState,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<ProjectedAlliances<'_>>> {
         if !std::ptr::eq(base, self.base) {
             return Err(invalid());
         }
@@ -68,14 +98,7 @@ impl<'world> AllianceRows<'world> {
         if edits.capacity() != count {
             return Err(invalid());
         }
-        for key in base.alliances.keys().chain(self.rows.keys()) {
-            // Both serialization passes compare the sorted retained and edited keys.
-            ctx.charge_work(6, (key.len() as u64).saturating_mul(6))?;
-        }
         for (key, row) in &self.rows {
-            // Each pass also calculates the final map length.
-            pay_lookup(base.alliances.len(), key, ctx)?;
-            pay_lookup(base.alliances.len(), key, ctx)?;
             edits.push((key.as_str(), self.qualify_row(row, ctx)?));
         }
         Ok(Some(ProjectedAlliances { edits, _fee: fee }))

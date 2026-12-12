@@ -1,11 +1,11 @@
 //! Lend the native Tick's actual Organization prefix to Contract settlement.
-use super::super::organization::OrganizationRows;
+use super::super::{alliance_rows::AllianceRows, organization::OrganizationRows};
 use super::*;
 use oasis7_world_state::world_rules::OrganizationAvailabilityRead;
 
 pub(super) enum ContractOrganizationSource<'a> {
     Detached(&'a [OrganizationActivityStage<'a>]),
-    Current(&'a OrganizationRows<'a>),
+    Current(&'a OrganizationRows<'a>, &'a AllianceRows<'a>),
 }
 
 pub(super) struct PriorObservations<'a> {
@@ -99,13 +99,16 @@ impl<C: FnMut() -> bool> ContractSource<'_, '_, '_, '_, C> {
                 )?,
                 !earlier.is_empty(),
             ),
-            ContractOrganizationSource::Current(organization) => {
+            ContractOrganizationSource::Current(organization, alliances) => {
                 let prior = self.contracts.prior_observations(maximum, self.ctx)?;
+                let remaining = maximum.checked_sub(prior.fee.bytes()).ok_or_else(invalid)?;
+                let rows = alliances.settlement_rows(base, remaining, self.ctx)?;
+                let bytes = rows.as_ref().map_or(0, |rows| rows.bytes());
                 let mut view = organization.contract_views(
                     base,
                     self.actors,
                     prior.stage_count,
-                    maximum.checked_sub(prior.fee.bytes()).ok_or_else(invalid)?,
+                    remaining.checked_sub(bytes).ok_or_else(invalid)?,
                     self.ctx,
                 )?;
                 for observation in prior.ordered() {
@@ -113,7 +116,9 @@ impl<C: FnMut() -> bool> ContractSource<'_, '_, '_, '_, C> {
                 }
                 (
                     self.ctx.prepare_atomic_settlement_observation(
-                        view.contract_read(base),
+                        view.contract_read(base).with_settlement_alliances(
+                            rows.as_ref().map_or(&[], |rows| rows.settlement_edits()),
+                        ),
                         settled,
                         now,
                         world_binding,
