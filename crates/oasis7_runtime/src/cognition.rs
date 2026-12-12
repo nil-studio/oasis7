@@ -129,9 +129,26 @@ pub(crate) fn finality_binding_digest_v1(
     finality_status: &str,
     reorg_epoch: u64,
 ) -> String {
-    h_v1(
+    let (domain, input) = finality_binding_digest_input_v1(
+        branch_id,
+        finality_epoch,
+        finality_block_hash,
+        finality_status,
+        reorg_epoch,
+    );
+    h_v1(domain, &input)
+}
+
+pub(crate) fn finality_binding_digest_input_v1<'a>(
+    branch_id: &'a str,
+    finality_epoch: u64,
+    finality_block_hash: Option<&'a str>,
+    finality_status: &'a str,
+    reorg_epoch: u64,
+) -> (&'static str, impl Serialize + use<'a>) {
+    (
         "oasis7.runtime.finality-binding.v1",
-        &FinalityBindingInput {
+        FinalityBindingInput {
             schema_version: 1,
             branch_id,
             finality_epoch,

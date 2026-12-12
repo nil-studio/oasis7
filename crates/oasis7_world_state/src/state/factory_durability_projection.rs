@@ -16,6 +16,7 @@ pub fn normalized_factory_durability_ppm(durability_ppm: i64) -> i64 {
 pub struct FactoryDurabilityProjection<'a> {
     factory: &'a FactoryState,
     durability_ppm: i64,
+    paused: bool,
 }
 
 impl<'a> FactoryDurabilityProjection<'a> {
@@ -23,7 +24,13 @@ impl<'a> FactoryDurabilityProjection<'a> {
         Self {
             factory,
             durability_ppm,
+            paused: false,
         }
+    }
+
+    pub(super) fn with_paused_production(mut self, paused: bool) -> Self {
+        self.paused = paused;
+        self
     }
 }
 
@@ -73,7 +80,14 @@ impl Serialize for FactoryDurabilityProjection<'_> {
         state.serialize_field("input_ledger", input_ledger)?;
         state.serialize_field("output_ledger", output_ledger)?;
         state.serialize_field("durability_ppm", &self.durability_ppm)?;
-        state.serialize_field("production", production)?;
+        if self.paused {
+            state.serialize_field(
+                "production",
+                &super::industry_transition::paused_factory_production(production),
+            )?;
+        } else {
+            state.serialize_field("production", production)?;
+        }
         if let Some(value) = site_authority_revision {
             state.serialize_field("site_authority_revision", value)?;
         }

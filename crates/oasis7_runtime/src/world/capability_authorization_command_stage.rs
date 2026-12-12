@@ -41,6 +41,7 @@ mod indexed_sandbox;
 // dark: #8600
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
+// dark: #8600 — ordinary Tick raw module worker integration.
 #[allow(dead_code)]
 #[path = "capability_authorization_module_raw.rs"]
 pub(in crate::world) mod module_raw;
@@ -67,13 +68,24 @@ pub(super) use module_call_ports::{
 
 // dark: #8600
 #[allow(dead_code)]
+#[path = "capability_authorization_module_rule_input.rs"]
+pub(in crate::world) mod module_rule_input;
+
+// dark: #8600
+#[allow(dead_code)]
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
+pub(in crate::world) use module_event::MaterialTransferEventKind;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_instance_schedule.rs"]
+pub(in crate::world) mod module_instance_schedule;
 
 // dark: #8600
 #[allow(dead_code)]
 #[path = "capability_authorization_module_charge.rs"]
-mod module_charge;
+pub(in crate::world) mod module_charge;
 
 // dark: #8600
 #[allow(dead_code)]
@@ -93,6 +105,40 @@ mod module_hot_target;
 #[path = "capability_authorization_rule_output.rs"]
 pub(in crate::world) mod rule_output;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_rule_phase.rs"]
+pub(in crate::world) mod rule_phase;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_event_input.rs"]
+mod event_input;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_event_route.rs"]
+pub(in crate::world) mod event_route;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_rule_override.rs"]
+mod rule_override;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_rule_fee.rs"]
+pub(in crate::world) mod rule_fee;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_tick_event_prefix.rs"]
+mod tick_event_prefix;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_state_root.rs"]
+mod state_root;
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
     pub(super) capability_nonce_records:

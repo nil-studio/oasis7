@@ -3,9 +3,12 @@
 use super::*;
 use crate::world_service::authority::work::{
     PaidServiceProtocolRefusalV1, ServiceAuthorityWorkErrorV1, refusal, signing_bytes_with_work_v1,
+    signing_image,
 };
-use oasis7_wasm_abi::{CanonicalCborStreamError, CapabilityCanonicalWorkV1};
-use std::mem::size_of;
+use oasis7_wasm_abi::{
+    CanonicalCborStreamError, CapabilityCanonicalWorkV1, stream_canonical_cbor_with_work_v1,
+};
+use std::{io::Cursor, mem::size_of};
 pub struct PaidPreparedOwnerSignatureV1<C> {
     prepared: PreparedOwnerSignature,
     _image: Option<C>,
@@ -67,13 +70,11 @@ fn clone_text<A: CapabilityCanonicalWorkV1>(
     }
     Ok(String::from_utf8(bytes).expect("original UTF-8"))
 }
-pub fn prepare_owner_signature_strict_with_work_v1<T: Serialize, A: CapabilityCanonicalWorkV1>(
-    domain: &str,
-    request: &T,
+fn parse_owner_proof<A: CapabilityCanonicalWorkV1>(
     subject_public_key: &str,
     signature_hex: &str,
     source: &A,
-) -> Result<PaidPreparedOwnerSignatureV1<A::Charge>, ServiceAuthorityWorkErrorV1<A::Charge>> {
+) -> Result<(VerifyingKey, [u8; 64]), ServiceAuthorityWorkErrorV1<A::Charge>> {
     if !canonical(source, subject_public_key, 64)? || !canonical(source, signature_hex, 128)? {
         return fail(source, "invalid owner signature encoding");
     }
@@ -122,6 +123,17 @@ pub fn prepare_owner_signature_strict_with_work_v1<T: Serialize, A: CapabilityCa
             Err(_) => return fail(source, "invalid private goal signature"),
         }
     };
+    Ok((key, signature))
+}
+
+pub fn prepare_owner_signature_strict_with_work_v1<T: Serialize, A: CapabilityCanonicalWorkV1>(
+    domain: &str,
+    request: &T,
+    subject_public_key: &str,
+    signature_hex: &str,
+    source: &A,
+) -> Result<PaidPreparedOwnerSignatureV1<A::Charge>, ServiceAuthorityWorkErrorV1<A::Charge>> {
+    let (key, signature) = parse_owner_proof(subject_public_key, signature_hex, source)?;
     let image = signing_bytes_with_work_v1(domain, request, source)?;
     let size = size_of::<PaidPreparedOwnerSignatureV1<A::Charge>>()
         .checked_add(domain.len())
@@ -162,47 +174,58 @@ impl<C> PaidPreparedOwnerSignatureV1<C> {
         &self,
         source: &A,
     ) -> Result<(), ServiceAuthorityWorkErrorV1<A::Charge>> {
-        let n = self.prepared.canonical_bytes.len();
-        let bytes = u64::try_from(n)
-            .ok()
-            .and_then(|v| v.checked_add(96))
-            .ok_or(ServiceAuthorityWorkErrorV1::Work(
-                CanonicalCborStreamError::ResourceLimited("owner signature verify work"),
-            ))?;
-        source
-            .charge_work(1 + (n as u64).div_ceil(128), bytes)
-            .map_err(ServiceAuthorityWorkErrorV1::Work)?;
-        let reason = "invalid private goal owner signature";
-        let fee = if source.is_metered() {
-            Some(
-                source
-                    .reserve(
-                        size_of::<ServiceAuthorityWorkErrorV1<A::Charge>>()
-                            .max(size_of::<PaidServiceProtocolRefusalV1<A::Charge>>())
-                            + reason.len(),
-                    )
-                    .map_err(ServiceAuthorityWorkErrorV1::Work)?,
-            )
-        } else {
-            None
-        };
-        match super::verify_owner_signature_bytes_strict_v1(
+        verify_parsed_owner_proof(
             &self.prepared.key,
             &self.prepared.signature,
             &self.prepared.canonical_bytes,
-        ) {
-            Ok(()) => Ok(()),
-            Err(message) => {
-                source
-                    .charge_work(1, message.len() as u64)
-                    .map_err(ServiceAuthorityWorkErrorV1::Work)?;
-                Err(ServiceAuthorityWorkErrorV1::Protocol(
-                    PaidServiceProtocolRefusalV1::owned(message.to_owned(), fee),
-                ))
-            }
+            source,
+        )
+    }
+}
+
+fn verify_parsed_owner_proof<A: CapabilityCanonicalWorkV1>(
+    key: &VerifyingKey,
+    signature: &[u8; 64],
+    image: &[u8],
+    source: &A,
+) -> Result<(), ServiceAuthorityWorkErrorV1<A::Charge>> {
+    let n = image.len();
+    let bytes = u64::try_from(n)
+        .ok()
+        .and_then(|v| v.checked_add(96))
+        .ok_or(ServiceAuthorityWorkErrorV1::Work(
+            CanonicalCborStreamError::ResourceLimited("owner signature verify work"),
+        ))?;
+    source
+        .charge_work(1 + (n as u64).div_ceil(128), bytes)
+        .map_err(ServiceAuthorityWorkErrorV1::Work)?;
+    let reason = "invalid private goal owner signature";
+    let fee = if source.is_metered() {
+        Some(
+            source
+                .reserve(
+                    size_of::<ServiceAuthorityWorkErrorV1<A::Charge>>()
+                        .max(size_of::<PaidServiceProtocolRefusalV1<A::Charge>>())
+                        + reason.len(),
+                )
+                .map_err(ServiceAuthorityWorkErrorV1::Work)?,
+        )
+    } else {
+        None
+    };
+    match super::verify_owner_signature_bytes_strict_v1(key, signature, image) {
+        Ok(()) => Ok(()),
+        Err(message) => {
+            source
+                .charge_work(1, message.len() as u64)
+                .map_err(ServiceAuthorityWorkErrorV1::Work)?;
+            Err(ServiceAuthorityWorkErrorV1::Protocol(
+                PaidServiceProtocolRefusalV1::owned(message.to_owned(), fee),
+            ))
         }
     }
 }
+
 pub fn verify_owner_signature_strict_with_work_v1<T: Serialize, A: CapabilityCanonicalWorkV1>(
     domain: &str,
     request: &T,
@@ -212,4 +235,33 @@ pub fn verify_owner_signature_strict_with_work_v1<T: Serialize, A: CapabilityCan
 ) -> Result<(), ServiceAuthorityWorkErrorV1<A::Charge>> {
     prepare_owner_signature_strict_with_work_v1(domain, request, key, signature, source)?
         .verify_strict_with_work_v1(source)
+}
+
+/// Verify a strict owner signature using the caller's canonical image backing.
+/// The caller admits `output` and supplies continuing metered work.
+/// It may reuse the backing after this returns.
+/// Partial output on refusal does not constitute a signing image.
+// dark: #8602, use the native signed read's occupied header backing.
+pub fn verify_owner_signature_into_with_work_v1<T: Serialize, A: CapabilityCanonicalWorkV1>(
+    domain: &str,
+    request: &T,
+    key: &str,
+    signature: &str,
+    output: &mut [u8],
+    source: &A,
+) -> Result<(), ServiceAuthorityWorkErrorV1<A::Charge>> {
+    if !source.is_metered() {
+        return Err(ServiceAuthorityWorkErrorV1::Work(
+            CanonicalCborStreamError::Invalid("owner signing image requires metered work"),
+        ));
+    }
+    let (key, signature) = parse_owner_proof(key, signature, source)?;
+    let mut output = Cursor::new(output);
+    stream_canonical_cbor_with_work_v1(&signing_image(domain, request), source, &mut output)
+        .map_err(ServiceAuthorityWorkErrorV1::Work)?;
+    source
+        .charge_work(0, 0)
+        .map_err(ServiceAuthorityWorkErrorV1::Work)?;
+    let written = output.position() as usize;
+    verify_parsed_owner_proof(&key, &signature, &output.get_ref()[..written], source)
 }
