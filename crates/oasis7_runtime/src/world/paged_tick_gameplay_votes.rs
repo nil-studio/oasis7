@@ -88,6 +88,33 @@ impl<'a> GameplayVoteRows<'a> {
         }
     }
 
+    pub(super) fn prepare_empty<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        now: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PreparedEmptyVote>> {
+        pay_lookup(self.base.governance_votes.len(), key, ctx)?;
+        if self.row(key, ctx)?.is_some() || self.base.governance_votes.contains_key(key) {
+            return Ok(None);
+        }
+        let count = self.rows.len().checked_add(1).ok_or_else(invalid)?;
+        pay_lookup(count, key, ctx)?;
+        ctx.charge_work(1, key.len() as u64)?;
+        let fee = ctx
+            .memory_budget()
+            .reserve(key.len(), MemoryClass::Ordinary)?;
+        let growth =
+            MapGrowth::prepare::<String, ProposalVotes, _>(count, self.nodes.as_ref(), ctx)?;
+        let mut row = ProposalVotes::new(fee);
+        row.updated_at = now;
+        Ok(Some(PreparedEmptyVote {
+            key: key.to_owned(),
+            row,
+            growth,
+        }))
+    }
+
     fn row<C: FnMut() -> bool>(
         &self,
         key: &str,
@@ -210,6 +237,20 @@ impl<'a> GameplayVoteRows<'a> {
     }
 }
 
+pub(super) struct PreparedEmptyVote {
+    key: String,
+    row: ProposalVotes,
+    growth: MapGrowth,
+}
+
+impl PreparedEmptyVote {
+    pub(super) fn apply(self, votes: &mut GameplayVoteRows<'_>) {
+        self.growth.apply(&mut votes.nodes);
+        let prior = votes.rows.insert(self.key, self.row);
+        debug_assert!(prior.is_none());
+    }
+}
+
 struct PreparedGameplayVote {
     proposal_key: String,
     ballot: Update<GovernanceVoteBallotState>,
@@ -254,6 +295,7 @@ impl PreparedGameplayVote {
 struct VoteRead<'row, 'world> {
     agents: &'row AgentRows<'world>,
     votes: &'row GameplayVoteRows<'world>,
+    proposals: &'row super::gameplay_proposal::GameplayProposalRows<'world>,
     proposal: Option<&'row ReservedValue<GameplayProposalEvidence<'row>>>,
 }
 
@@ -280,12 +322,11 @@ impl<'row> PaidVoteAdmissionRows<'row> for VoteRead<'row, '_> {
                 return Err(invalid());
             }
             if hint.outer_key == key {
-                return Ok(Some(hint.proposal));
+                let candidate = self.proposals.latest_candidate(key, ctx)?;
+                return Ok(candidate.or(Some(hint.proposal)));
             }
         }
-        let source = &self.votes.base.governance_proposals;
-        pay_lookup(source.len(), key, ctx)?;
-        Ok(source.get(key))
+        self.proposals.latest(key, ctx)
     }
 }
 
@@ -387,6 +428,7 @@ where
         let latest = VoteRead {
             agents: &self.agents,
             votes: &self.gameplay_votes,
+            proposals: &self.gameplay_proposals,
             proposal: proposal.as_ref(),
         };
         let staged = self.control.with_io(|transaction, _, _, ctx| {

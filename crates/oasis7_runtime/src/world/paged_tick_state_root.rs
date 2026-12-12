@@ -189,6 +189,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
     pub(super) gameplay_votes: &'a super::gameplay_votes::GameplayVoteRows<'base>,
+    pub(super) gameplay_proposals: &'a super::gameplay_proposal::GameplayProposalRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) transit: &'a TransitRows<'base>,
@@ -224,6 +225,7 @@ where
         claims,
         claim_tokens,
         gameplay_votes,
+        gameplay_proposals,
         agents,
         materials,
         transit,
@@ -298,6 +300,8 @@ where
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
+                let gameplay_proposals =
+                    gameplay_proposals.project(&world.state, maximum_projection, ctx)?;
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
                 let factories = factories.projection(ctx)?;
@@ -480,6 +484,9 @@ where
                 if let Some(votes) = &gameplay_votes {
                     projection = projection.with_tick_vote_rows(&votes.rows);
                 }
+                if let Some(proposals) = &gameplay_proposals {
+                    projection = projection.with_tick_gameplay_proposals(proposals);
+                }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
                 }
@@ -534,6 +541,7 @@ where
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
                 gameplay_votes: &self.gameplay_votes,
+                gameplay_proposals: &self.gameplay_proposals,
                 agents: &self.agents,
                 materials: &self.materials,
                 transit: &self.transit,
