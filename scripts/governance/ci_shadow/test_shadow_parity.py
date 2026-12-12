@@ -700,6 +700,69 @@ class FullTenSubcommandShadowParityTests(unittest.TestCase):
         self.assertEqual(health["failure_attribution"]["total_failed_runs"], 4)
 
 
+    def test_git_ref_trusted_reconcile_shadow_vs_enforce_modes(self) -> None:
+        from ci_shadow import (
+            extract_trusted_baseline_graph_from_git_ref,
+            resolve_effective_reconcile_mode,
+            run_git_ref_reconcile,
+        )
+
+        _, binary_path, _, _ = _SharedRealOasis7CiSession.ensure_ready()
+        self.assertEqual(resolve_effective_reconcile_mode(REPO_ROOT, "policy"), "shadow")
+
+        trusted = extract_trusted_baseline_graph_from_git_ref(REPO_ROOT, "HEAD")
+        self.assertEqual(len(trusted["policy_sha"]), 40)
+        self.assertGreaterEqual(trusted["member_count"], 60)
+        self.assertEqual(trusted["migrated_member_count"], trusted["member_count"])
+
+        ok_rep = run_git_ref_reconcile(
+            REPO_ROOT,
+            policy_ref="HEAD",
+            mode="enforce",
+            binary_path=binary_path,
+        )
+        self.assertTrue(ok_rep["passed"])
+        self.assertFalse(ok_rep["blocking"])
+        self.assertEqual(ok_rep["effective_mode"], "enforce")
+
+        # Downgraded candidate: shadow mode reports passed=False & blocking=False; enforce mode sets blocking=True
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-gitref-bridge-") as tmp_str:
+            cand_ws = Path(tmp_str) / "cand_ws"
+            members_info = _stage_lightweight_workspace_manifests(REPO_ROOT, cand_ws)
+            rel0, _, doc0 = next(
+                (r, p, d)
+                for r, p, d in members_info
+                if len(((d.get("package") or {}).get("metadata") or {}).get("ci", {}).get("required_lanes") or ()) >= 2
+            )
+            ci0 = doc0["package"]["metadata"]["ci"]
+            _rewrite_ci_metadata_block(
+                cand_ws / rel0 / "Cargo.toml",
+                ring=str(ci0["ring"]),
+                capabilities=list(ci0.get("capabilities") or ()),
+                forbidden=list(ci0.get("forbidden_transitive_capabilities") or ()),
+                required_lanes=list(ci0["required_lanes"])[:1],
+            )
+            shadow_rep = run_git_ref_reconcile(
+                REPO_ROOT,
+                policy_ref="HEAD",
+                candidate_root=cand_ws,
+                mode="shadow",
+                binary_path=binary_path,
+            )
+            self.assertFalse(shadow_rep["passed"])
+            self.assertFalse(shadow_rep["blocking"])
+
+            enforce_rep = run_git_ref_reconcile(
+                REPO_ROOT,
+                policy_ref="HEAD",
+                candidate_root=cand_ws,
+                mode="enforce",
+                binary_path=binary_path,
+            )
+            self.assertFalse(enforce_rep["passed"])
+            self.assertTrue(enforce_rep["blocking"])
+
+
 class RealEngineBidirectionalAdmissionDrillTests(unittest.TestCase):
     def test_steps_a_through_d_upgrade_rollback_negative_rejections_and_cli(self) -> None:
         preboot = _SharedRealOasis7CiSession.ensure_ready()
@@ -876,7 +939,7 @@ class ZeroBusinessLiteralAstAuditTests(unittest.TestCase):
             + r")(?![A-Za-z0-9_])"
         )
 
-        for filename in ("__init__.py", "shadow_parity.py"):
+        for filename in ("__init__.py", "git_ref_reconcile.py", "shadow_parity.py"):
             target = CI_SHADOW_DIR / filename
             source = target.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=filename)
