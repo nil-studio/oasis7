@@ -60,7 +60,7 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         run_child(&dir, mode.to_str().unwrap());
         return;
     }
-    for mode in ["commit", "installed"] {
+    for mode in ["commit", "installed", "after-expired"] {
         exercise_crash_window(mode);
     }
 }
@@ -119,7 +119,11 @@ fn exercise_crash_window(mode: &str) {
     assert_eq!(first.0.wait().unwrap().signal(), Some(9));
     assert!(!dir.0.join("ack").exists());
 
-    let mut restarted = child("recover");
+    let mut restarted = child(if mode == "after-expired" {
+        "recover-expired"
+    } else {
+        "recover"
+    });
     assert_ne!(restarted.0.id(), original_pid);
     // The caller owns the retry. Close the pipe to delimit the exact original.
     restarted.0.stdin.take().unwrap().write_all(&wire).unwrap();
@@ -142,7 +146,7 @@ fn exercise_crash_window(mode: &str) {
         "retry must not append another paid frame"
     );
     eprintln!(
-        "paid Smelter original at tick {COMMIT}: PID {original_pid} killed at {mode} before ACK; PID {} returned the same receipt with one build and one debit",
+        "paid Smelter original for {mode}: PID {original_pid} killed at {mode} before ACK; PID {} returned the same receipt with one build and one debit",
         restarted.0.id(),
     );
 }
@@ -165,7 +169,13 @@ fn wait_for_kill(dir: &Path) -> ! {
 }
 
 fn run_child(dir: &Path, mode: &str) {
-    let commit = matches!(mode, "commit" | "installed");
+    let commit = matches!(mode, "commit" | "installed" | "after-expired");
+    let with_expired = matches!(mode, "after-expired" | "recover-expired");
+    let paid_tick = COMMIT + u64::from(with_expired);
+    let projections = paid_tick + 1;
+    // Each additional original needs its own 256-level sparse tree,
+    // leaf and two value pages, within the existing byte and memory caps.
+    const PAGES_PER_PROJECTION: u64 = 256 + 1 + 2;
     let snapshot = dir.join("genesis-snapshot");
     let journal = dir.join("genesis-journal");
     let world = if commit {
@@ -188,10 +198,29 @@ fn run_child(dir: &Path, mode: &str) {
     };
     let manifest = world.chain_resource_manifest();
     let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
-    let (certificate, request) = sign_original(world_id);
+    let (certificate, mut request) = sign_original(world_id);
+    let expired_wire = with_expired.then(|| {
+        use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+        let session = SigningKey::from_bytes(&[90; 32]);
+        let mut expired = request.clone();
+        expired.max_tick_expiry = COMMIT - 1;
+        expired
+            .blob_refs
+            .push(BlobRef {
+                cid: [7; 32],
+                byte_len: 20,
+                kind: BlobKind::Blueprint,
+            })
+            .unwrap();
+        expired.sign(&session).unwrap();
+        request.client_seq += 1;
+        request.max_tick_expiry = paid_tick;
+        request.sign(&session).unwrap();
+        expired.encode().unwrap()
+    });
     let memory = MemoryBudget::new(96 << 20, 24 << 20).unwrap();
     let mut values = ValueIoBudget {
-        nodes_remaining: 1000,
+        nodes_remaining: 1000 + u64::from(with_expired) * PAGES_PER_PROJECTION,
         read_bytes_remaining: 16 << 20,
         write_bytes_remaining: 16 << 20,
     };
@@ -244,11 +273,9 @@ fn run_child(dir: &Path, mode: &str) {
     // probe: 2 * (2 * 256 + 2) reads, before the final small batch.
     // Reopen validates the retained recipe and frame of each existing page.
     // Budget the bounded pack lookups as well as new pack publication.
-    const PROJECTIONS: u64 = COMMIT + 1;
-    const PAGES_PER_PROJECTION: u64 = 256 + 1 + 2;
     let publication_io = PageIoBudget {
-        reads_remaining: PROJECTIONS * (24 * PAGES_PER_PROJECTION + 32),
-        writes_remaining: PROJECTIONS * (3 * PAGES_PER_PROJECTION + 32),
+        reads_remaining: projections * (24 * PAGES_PER_PROJECTION + 32),
+        writes_remaining: projections * (3 * PAGES_PER_PROJECTION + 32),
         ..allowance()
     };
     let pages = GameplayPages::new(Arc::new(store), allowance(), publication_io).unwrap();
@@ -272,19 +299,57 @@ fn run_child(dir: &Path, mode: &str) {
         let scope = VerifiedAssetScope::create_new(cas, &memory, world_id).unwrap();
         host.register_session(&certificate.encode(), limits, &mut ctx)
             .unwrap();
+        if let Some(wire) = &expired_wire {
+            let expired = IntentEnvelope::decode(wire).unwrap();
+            let before = host
+                .world
+                .as_ref()
+                .unwrap()
+                .commitment_envelope_v2()
+                .unwrap();
+            let receipt = host
+                .submit(
+                    verified(&expired, wire, &certificate),
+                    &scope,
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx,
+                )
+                .unwrap();
+            assert_eq!(receipt.commit_tick.get(), COMMIT);
+            assert_eq!(receipt.outcome_code, 1);
+            assert_eq!(
+                receipt.original_intent_digest,
+                *blake3::hash(wire).as_bytes()
+            );
+            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(
+                before,
+                host.world
+                    .as_ref()
+                    .unwrap()
+                    .commitment_envelope_v2()
+                    .unwrap()
+            );
+            fs::write(
+                dir.join("expired-receipt"),
+                ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
+            )
+            .unwrap();
+        }
         let wire = request.encode().unwrap();
         fs::write(&request_path, &wire).unwrap();
         let intent = verified(&request, &wire, &certificate);
-        if mode == "installed" {
+        if mode != "commit" {
             // Exercise normal submission through installation before the caller
             // receives anything. The expected receipt is test evidence only.
             let receipt = host
                 .submit(intent, &scope, &mut anchor_work, limits, &mut ctx)
                 .unwrap();
-            assert_eq!(receipt.commit_tick.get(), COMMIT);
+            assert_eq!(receipt.commit_tick.get(), paid_tick);
             assert_eq!(receipt.outcome_code, 0);
-            assert_eq!(host.owner.writer.last_tick(), COMMIT);
-            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(host.owner.writer.last_tick(), paid_tick);
+            assert_eq!(host.owner.watermark_tick, paid_tick);
             assert_paid_once(
                 host.world.as_deref().unwrap(),
                 &initial_material,
@@ -306,7 +371,7 @@ fn run_child(dir: &Path, mode: &str) {
             &mut ctx,
             |durable, ctx| {
                 assert_eq!(durable.receipt.outcome_code, 0);
-                assert_eq!(durable.receipt.commit_tick.get(), COMMIT);
+                assert_eq!(durable.receipt.commit_tick.get(), paid_tick);
                 assert_paid_once(
                     durable.pending.world(),
                     &initial_material,
@@ -337,7 +402,7 @@ fn run_child(dir: &Path, mode: &str) {
             &mut ctx,
         )
         .unwrap();
-        assert_eq!(host.owner.writer.last_tick(), COMMIT);
+        assert_eq!(host.owner.writer.last_tick(), paid_tick);
         assert_paid_once(
             host.world.as_deref().unwrap(),
             &initial_material,
@@ -351,12 +416,12 @@ fn run_child(dir: &Path, mode: &str) {
             world_id,
             Some(Recovery {
                 checkpoint: RetentionCheckpoint {
-                    commit_tick: COMMIT,
+                    commit_tick: paid_tick,
                     root_digest: digest,
                 },
                 references: std::iter::empty::<BlobDescriptor>(),
             }),
-            COMMIT,
+            paid_tick,
         )
         .unwrap();
         let mut wire = Vec::new();
@@ -366,6 +431,24 @@ fn run_child(dir: &Path, mode: &str) {
             .unwrap();
         assert!(wire.len() <= MAX_INTENT_BYTES);
         let original = IntentEnvelope::decode(&wire).unwrap();
+        if let Some(bytes) = &expired_wire {
+            let expired = IntentEnvelope::decode(bytes).unwrap();
+            let receipt = host
+                .submit(
+                    verified(&expired, bytes, &certificate),
+                    &scope,
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx,
+                )
+                .unwrap();
+            assert_eq!(
+                ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
+                fs::read(dir.join("expired-receipt")).unwrap()
+            );
+            assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+            assert_eq!(host.owner.watermark_tick, paid_tick);
+        }
         let mut first_reply = None;
         for _ in 0..2 {
             let receipt = host
@@ -381,8 +464,8 @@ fn run_child(dir: &Path, mode: &str) {
                 receipt.original_intent_digest,
                 *blake3::hash(&wire).as_bytes()
             );
-            assert_eq!(host.owner.writer.last_tick(), COMMIT);
-            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(host.owner.writer.last_tick(), paid_tick);
+            assert_eq!(host.owner.watermark_tick, paid_tick);
             assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
             assert_paid_once(
                 host.world.as_deref().unwrap(),
@@ -518,7 +601,7 @@ fn assert_paid_once(
         spend += u64::try_from(stack.amount).unwrap();
     }
     let authority = world
-        .stage_s1_session_authority(request.world_id, request.actor_id, COMMIT)
+        .stage_s1_session_authority(request.world_id, request.actor_id, request.max_tick_expiry)
         .unwrap()
         .unwrap();
     assert_eq!(authority.cumulative_quota_spend, spend);
