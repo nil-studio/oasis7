@@ -505,7 +505,7 @@ impl PosNodeEngine {
         &mut self,
         now_ms: i64,
     ) -> Result<Vec<NodeConsensusAction>, NodeError> {
-        let queued = drain_ordered_consensus_actions(&mut self.pending_consensus_actions);
+        let mut queued = drain_ordered_consensus_actions(&mut self.pending_consensus_actions);
         let queued_payload_bytes = queued.iter().fold(0usize, |total, action| {
             total.saturating_add(action.payload_cbor.len())
         });
@@ -521,38 +521,48 @@ impl PosNodeEngine {
                 });
             }
         };
-        let mut filtered = Vec::with_capacity(queued.len());
         let mut future_input = None;
         let mut dropped_payload_bytes = 0usize;
-        for action in queued {
-            if action.action_id == REPLICATED_EXECUTION_INPUT_ACTION_ID {
-                // The common validator has established exact reserved identity,
-                // uniqueness and nonzero height before the originals move.
-                let height = input_height.expect("validated reserved input height");
-                if height > self.next_height {
-                    future_input = Some(action);
-                } else if height < self.next_height {
-                    dropped_payload_bytes =
-                        dropped_payload_bytes.saturating_add(action.payload_cbor.len());
-                } else {
-                    filtered.push(action);
-                }
-                continue;
+        // The validated reserved ID is unique and u64::MAX. The ordered
+        // drain puts it last, so move it out without a replacement Vec.
+        if let Some(height) = input_height
+            && height != self.next_height
+        {
+            let input = queued.pop().expect("validated reserved input");
+            debug_assert_eq!(input.action_id, REPLICATED_EXECUTION_INPUT_ACTION_ID);
+            if height > self.next_height {
+                future_input = Some(input);
+            } else {
+                dropped_payload_bytes = input.payload_cbor.len();
             }
-            match should_drop_transfer_action_before_proposal(&action, now_ms) {
+        }
+        let mut filter_error = None;
+        // Keep the original allocation and stable action order. On the
+        // first legacy filter error, retain the remainder only until drop;
+        // the entire batch is rejected and refunded exactly as before.
+        queued.retain(|action| {
+            if filter_error.is_some() || action.action_id == REPLICATED_EXECUTION_INPUT_ACTION_ID {
+                return true;
+            }
+            match should_drop_transfer_action_before_proposal(action, now_ms) {
                 Ok(true) => {
                     dropped_payload_bytes =
                         dropped_payload_bytes.saturating_add(action.payload_cbor.len());
+                    false
                 }
-                Ok(false) => filtered.push(action),
+                Ok(false) => true,
                 Err(err) => {
-                    release_action_payload_bytes(
-                        &self.pending_consensus_action_queue_bytes,
-                        queued_payload_bytes,
-                    );
-                    return Err(err);
+                    filter_error = Some(err);
+                    true
                 }
             }
+        });
+        if let Some(err) = filter_error {
+            release_action_payload_bytes(
+                &self.pending_consensus_action_queue_bytes,
+                queued_payload_bytes,
+            );
+            return Err(err);
         }
         release_action_payload_bytes(
             &self.pending_consensus_action_queue_bytes,
@@ -562,7 +572,7 @@ impl PosNodeEngine {
             self.pending_consensus_actions
                 .insert(action.action_id, action);
         }
-        Ok(filtered)
+        Ok(queued)
     }
 
     pub(super) fn advance_pending_attestations(
