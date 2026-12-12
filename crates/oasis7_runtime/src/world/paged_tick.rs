@@ -92,6 +92,9 @@ pub(in crate::world) mod module_selection;
 #[path = "paged_tick_consensus.rs"]
 mod tick_consensus;
 // dark: #8600
+#[path = "paged_tick_resource_transfer.rs"]
+pub(in crate::world) mod resource_transfer;
+// dark: #8600
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;
 #[path = "paged_tick_policy_input.rs"]

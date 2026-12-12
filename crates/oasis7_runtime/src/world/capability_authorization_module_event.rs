@@ -25,6 +25,9 @@ use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, OwnedTickEvent, TickEventMeta,
 };
 
+#[path = "capability_authorization_economic_events.rs"]
+mod economic_events;
+
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     fallback: PagedActionError,
@@ -85,6 +88,7 @@ enum Domain {
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
+    ResourceTransfer(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RecipeStart(u64),
@@ -107,6 +111,7 @@ impl Domain {
             | Self::CollectData(action_id)
             | Self::FactoryService(action_id)
             | Self::EconomicContract(action_id)
+            | Self::ResourceTransfer(action_id)
             | Self::MaterialTransferResult(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
@@ -191,6 +196,13 @@ impl Domain {
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
             ),
+            Self::ResourceTransfer(original) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::EconomicContract(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -942,49 +954,6 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("material transfer domain body"));
-                };
-                apply(body)
-            },
-        )?;
-        if let Some(stocks) = stocks {
-            stocks.install(self);
-        }
-        Ok(id)
-    }
-
-    pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        stocks: Option<PreparedNativeActorStocks>,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let charge = io.with_control(|_, _, _, ctx| ctx.charge_work(1, 0));
-        if io.record(charge).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("economic contract event work"),
-            ));
-        }
-        let id = self.append_owned_module_event(
-            io,
-            event,
-            Domain::EconomicContract(action_id),
-            |stage, event| {
-                if let Some(stocks) = &stocks {
-                    stocks.qualify(stage, io, action_id, event)?;
-                }
-                Ok(())
-            },
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("economic contract domain body"));
                 };
                 apply(body)
             },
