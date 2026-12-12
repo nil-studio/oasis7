@@ -308,3 +308,5 @@ fn gameplay_vote_uses_one_latest_new_proposal_for_admission_and_replay() {
         },
     );
 }
+
+// #9193 E1c: matched candidate path selection for compile measurement.
