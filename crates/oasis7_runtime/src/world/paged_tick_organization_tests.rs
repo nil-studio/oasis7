@@ -86,7 +86,8 @@ fn event(world: &World, action_id: u64, id: &str, command: Command) -> DomainEve
 }
 
 fn enable(world: &World) -> DomainEvent {
-    let charter = charter();
+    let charter: OrganizationContinuityCharterV1 =
+        serde_json::from_str(&world.state.alliances[ORG].charter).unwrap();
     event(
         world,
         1,
@@ -796,6 +797,167 @@ fn alliance_preflight_uses_registered_history_and_preserves_business_refusals() 
                 history.push(delta);
             }
             assert_eq!(history.len(), 3);
+        },
+    );
+}
+
+#[test]
+fn selected_registered_membership_preserves_the_hot_interval_and_controller_binding() {
+    use super::super::{build_factory::tests::with_frame, rule_frame::TickRulePrefix};
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
+    use crate::{Action, CausedBy, WorldEventBody};
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
+
+    let mut world = setup();
+    for (id, player) in [("member", "member-player"), ("external", "external-player")] {
+        world.state.agents.insert(
+            id.into(),
+            AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 1),
+        );
+        world.state.starter_oc_claims.insert(
+            id.into(),
+            StarterOcClaimState {
+                agent_id: id.into(),
+                player_id: player.into(),
+                claimed_at: 1,
+                ..Default::default()
+            },
+        );
+    }
+    let mut initial = charter();
+    initial.residual_share_bps = BTreeMap::from([(ACTOR.into(), 5_000), ("member".into(), 5_000)]);
+    let alliance = world.state.alliances.get_mut(ORG).unwrap();
+    alliance.members.push("member".into());
+    alliance.charter = serde_json::to_string(&initial).unwrap();
+    let enabled = enable(&world);
+    world
+        .state
+        .governance_proposals
+        .insert("approval".into(), approved(&enabled));
+    hot(&mut world.state, &enabled, 4);
+    world.state.time = 4;
+    world.submit_action(Action::JoinAlliance {
+        operator_agent_id: ACTOR.into(),
+        alliance_id: ORG.into(),
+        member_agent_id: "external".into(),
+    });
+    world.submit_action(Action::LeaveAlliance {
+        operator_agent_id: ACTOR.into(),
+        alliance_id: ORG.into(),
+        member_agent_id: "external".into(),
+    });
+    let treasury = world.state.resources.clone();
+    let mut expected = world.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            expected.state.time = now;
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-membership-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: CAP as u64,
+                    max_request_bytes: CAP as u64,
+                    max_output_bytes: CAP as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: CAP,
+            };
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let mut joined_reference = None;
+            for step in 0..2 {
+                let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
+                let event = expected.action_to_event(&front.original).unwrap();
+                let WorldEventBody::Domain(body) = &event else {
+                    panic!("original membership body")
+                };
+                if step == 0 {
+                    assert!(matches!(body, DomainEvent::AllianceJoined { .. }));
+                    joined_reference = Some(crate::util::hash_json(body).unwrap());
+                } else {
+                    assert!(matches!(body, DomainEvent::AllianceLeft { .. }));
+                }
+                expected.preflight_domain_event(&event).unwrap();
+                expected
+                    .append_action_accepted_event(&front.original)
+                    .unwrap();
+                let id = expected
+                    .append_event(event, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let settled = frame
+                    .run_and_settle_front_rule(
+                        &front,
+                        TickRulePrefix {
+                            treasury: &treasury,
+                            read_reducer_state: &no_reducer,
+                        },
+                        &mut worker,
+                        &[],
+                        CAP,
+                    )
+                    .unwrap_or_else(|_| panic!("admit original membership"));
+                let result = frame
+                    .dispatch_settled_action(&front, &mut Some(settled), CAP)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(result.result().id, id);
+                let rules = &expected
+                    .state
+                    .world_rules
+                    .as_ref()
+                    .unwrap()
+                    .organization_continuity;
+                assert_eq!(
+                    rules.membership_history[ORG]["external"],
+                    [(
+                        now,
+                        (step == 1).then_some(now),
+                        joined_reference.clone().unwrap()
+                    ),]
+                );
+                assert_eq!(
+                    rules.registrations[ORG]
+                        .membership_controller_bindings
+                        .contains_key("external"),
+                    step == 0
+                );
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(stage.private_event_count(), expected.journal.events.len());
+                for (i, row) in expected.journal.events.iter().enumerate() {
+                    assert_eq!(
+                        stage
+                            .clone_private_tick_event(frame.control, i, CAP)
+                            .unwrap()
+                            .value(),
+                        row
+                    );
+                }
+                assert_eq!(
+                    &*frame.prefix_state_root(CAP).unwrap(),
+                    &expected.current_state_root_hash().unwrap()
+                );
+            }
+
+            let projected = frame
+                .contribute(|ctx| frame.alliance_history.project(&frame.base.state, CAP, ctx))
+                .unwrap()
+                .unwrap();
+            let foreign = MemoryBudget::new(CAP, 0).unwrap();
+            let mut foreign_quota = quota();
+            let mut foreign_ctx =
+                ControlPageContext::new(&foreign, &mut foreign_quota, work(), CAP as u64, || false)
+                    .unwrap();
+            assert!(projected.lend_members(CAP, &mut foreign_ctx).is_err());
+            let different_base = frame.base.state.clone();
+            assert!(
+                frame
+                    .contribute(|ctx| projected.pay_serialization(&different_base, ctx))
+                    .is_err()
+            );
         },
     );
 }
