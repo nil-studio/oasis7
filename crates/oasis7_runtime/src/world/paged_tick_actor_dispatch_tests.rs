@@ -105,7 +105,8 @@ fn actual_actor_branch_preserves_original_accepted_and_latest_cross_family_resul
     let mut hot = owner_world(&owner).clone();
     hot.pending_actions = hot_pending;
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
@@ -227,8 +228,8 @@ fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result()
             .push_back(original(7, accepted_original()));
         let owner = owner(world, &p);
         let mut io = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
         let mut tx = ExecutionTransaction::begin(
             parent(owner.roots().clone()),
             [8; 32],
