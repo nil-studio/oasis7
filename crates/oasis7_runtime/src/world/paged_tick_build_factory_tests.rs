@@ -1100,3 +1100,5 @@ fn factory_completion_late_cancel_does_not_change_candidate_rows() {
 
 #[path = "paged_tick_factory_build_root_tests.rs"]
 mod factory_roots;
+
+// #9193: paired compile experiment; keep the same candidate path selection.
