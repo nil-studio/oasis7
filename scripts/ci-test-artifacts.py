@@ -2540,16 +2540,10 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
                         or (args[0] == 'test' and '--lib' in args)):
         return False
     limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
-    # Targeted fast plans also emit the standalone Runtime harness without
-    # features. Match the exact generated invocation, not Full's ordinary
-    # variants or an arbitrary featureless Cargo command.
-    if is_featureless_ordinary_libtest(args, features, variant, limited):
-        return True
-    return any(
-        flag in ('-p', '--package') and package in limited
-        and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
-        for flag, package in zip(args, args[1:])
-    )
+    # The selected targets determine whether rustc builds a libtest. Tier
+    # features and variant names vary across full, fast and batched plans.
+    return any(flag in ('-p', '--package') and package in limited
+               for flag, package in zip(args, args[1:]))
 
 
 _STANDARD_CONTAINER_EVENT_PATH = Path('/github/workflow/event.json')
@@ -2694,14 +2688,14 @@ exec "$compiler" "$@"
 def ordinary_memory_log(variant, env, policy):
     started = time.monotonic()
     fields = dict(variant=variant, compiler_scheduling=policy,
-                  cargo_build_jobs=int(env['CARGO_BUILD_JOBS']))
+                  cargo_build_jobs=int(env['CARGO_BUILD_JOBS']) if env.get('CARGO_BUILD_JOBS', '').isdecimal() else None)
 
     def emit(phase, **extra):
         print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
             **fields, phase=phase, visible_cgroup=visible_build_memory(), **extra)), flush=True)
 
     emit('before')
-    result = {}
+    result = {'exit_code': None}
     try:
         yield result
     finally:
@@ -2719,6 +2713,21 @@ def run_trusted_prewarm(variant, args, env):
         process = subprocess.run(command, env=child_env, cwd=ROOT)
         result['exit_code'] = process.returncode
         process.check_returncode()
+
+
+def warm_ordinary_dependencies(plan):
+    """Build only the non-heavy required roots in the independent cache job."""
+    validate_plan_identity(plan)
+    variants = isolate_ordinary_builds(build_variants('ordinary', plan),
+                                       load_ordinary_artifact_isolated_packages())
+    for name, args, _ in variants:
+        if name == 'required':
+            warm = trusted_non_runtime_prewarm_args(args)
+            if warm:
+                run_trusted_prewarm(name, warm, build_environment('ordinary'))
+                return
+    # A successful empty run would reserve the immutable dependency key.
+    raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
 
 
 def trusted_non_runtime_prewarm_args(args):
@@ -3458,6 +3467,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                                 if policy == 'serial_trusted_cache_writer' else None)
                 if prewarm_args is not None:
                     run_trusted_prewarm(variant, prewarm_args, base_variant_env)
+            else:
+                policy = 'cargo_default'
+            if scope == 'ordinary':
                 memory_result = resources.enter_context(ordinary_memory_log(variant, variant_env, policy))
             if unit_profile is not None:
                 unit_profile.begin(variant, command, env=variant_env)
@@ -3555,7 +3567,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             shutil.copy2(library, bundle / 'lib' / library.name)
                             binaries[logical]['libraries'].append('lib/' + library.name)
             exit_code = process.wait()
-            if limit_runtime_jobs:
+            if scope == 'ordinary':
                 memory_result.update(exit_code=exit_code,
                                      exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy))
             if unit_profile is not None:
@@ -3738,10 +3750,12 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
     started = time.monotonic()
     local_units = local_fresh = dependency_units = dependency_fresh = 0
     print('+ ' + ' '.join(command), flush=True)
+    env = {**env, 'CARGO_BUILD_JOBS': '1'}
     if unit_profile is not None:
         unit_profile.begin('targeted-cache-warmup', command, warmup=True, env=env)
     try:
-        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
+        with (ordinary_memory_log('targeted-cache-warmup', env, 'serial_trusted_cache_writer') as memory,
+              subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process):
             for line in process.stdout:
                 try:
                     artifact = json.loads(line)
@@ -3764,6 +3778,7 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
                         dependency_units += 1
                         dependency_fresh += bool(artifact['fresh'])
             exit_code = process.wait()
+            memory['exit_code'] = exit_code
             if unit_profile is not None:
                 unit_profile.end(exit_code)
             if exit_code != 0:
@@ -6707,7 +6722,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
 def main():
     global ROOT, CONFIG, FORMAL_AUTHORITY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare-test-worker', 'ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
+    parser.add_argument('action', choices=['prepare-test-worker', 'warm-ordinary-dependencies', 'ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
                         'merge-formal', 'run', 'pack', 'unpack-ordinary', 'shards', 'required-args',
                         'cache-build', 'cache-budget', 'cache-stage', 'cache-restore'])
     parser.add_argument('--worker-env-file', type=Path)
@@ -6775,6 +6790,11 @@ def main():
         parser.error('--forbid-docker and --expected-selection-sha256 require ordinary-image-preflight')
     if args.expected_selection_sha256 is not None and not args.forbid_docker:
         parser.error('--expected-selection-sha256 requires --forbid-docker')
+    if args.action == 'warm-ordinary-dependencies':
+        if not args.plan:
+            parser.error('warm-ordinary-dependencies requires --plan')
+        warm_ordinary_dependencies(plan)
+        return
     if args.action == 'ordinary-image-preflight':
         report = ordinary_image_preflight()
         if args.forbid_docker:

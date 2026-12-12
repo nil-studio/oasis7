@@ -522,13 +522,15 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'sha256|corrupt|invalid|digest'):
                     artifacts.load(consumer, 'ordinary', plan=selected)
 
-    def test_only_explicit_required_runtime_libtest_on_standard_candidate_is_limited(self):
+    def test_heavy_libtest_limit_follows_targets_not_tier_features(self):
         required = ['oasis7_runtime/test_tier_required']
         runtime = ['-p', 'oasis7_runtime']
         batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_viewer_live']
         select = artifacts.limit_ordinary_runtime_libtest_jobs
         for args, features in (
             (batch, required),
+            (batch, ['oasis7_node/test_tier_required']),
+            (batch, ['oasis7_runtime/test_tier_full']),
             (['test', *runtime, '--lib', '--no-run'], ['test_tier_required']),
             (['test', *runtime, '--test', 'pr_fast_runtime', '--lib', '--no-run'], required),
         ):
@@ -537,8 +539,6 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             (['test', *runtime, '--test', 'incremental_full_scales', '--no-run'], required),
             (['build', *runtime, '--lib'], required),
             (['test', '-p', 'oasis7_node', '--tests'], required),
-            (batch, ['oasis7_node/test_tier_required']),
-            (batch, ['oasis7_runtime/test_tier_full']),
             ([*batch, '-j', '4'], required),
             ([*batch, '-j4'], required),
             ([*batch, '--jobs', '4'], required),
@@ -651,42 +651,34 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             self.assertEqual(rows[1]['exit_code'], 101)
             self.assertEqual(rows[1]['visible_cgroup']['oom_kill'], 1)
 
-    def test_exact_featureless_fast_runtime_libtest_on_standard_candidate_is_limited(self):
-        select = artifacts.limit_ordinary_runtime_libtest_jobs
-        target = fast_target(package='oasis7_runtime', target_kind='lib',
-                             target_name='oasis7_runtime', features=[])
-        (variant, args, features), = artifacts.target_build_variants([target], 'required-fast-')
-        self.assertEqual(args, ['test', '-p', 'oasis7_runtime', '--lib',
-                                '--no-default-features', '--no-run'])
-        self.assertTrue(select('ordinary', args, features, self.standard_candidate,
-                               variant=variant))
-        for scope, name, candidate, requested, env in (
-            ('ordinary', 'required-full-fast-0', args, features, self.standard_candidate),
-            ('ordinary', 'required-risk-0', args, features, self.standard_candidate),
-            ('ordinary', 'required', args, features, self.standard_candidate),
-            ('all', variant, args, features, self.standard_candidate),
-            ('formal', variant, args, features, self.standard_candidate),
-            ('ordinary', variant, [*args[:2], 'oasis7_node', *args[3:]], features,
-             self.standard_candidate),
-            ('ordinary', variant, args, ['oasis7_runtime/test_tier_full'], self.standard_candidate),
-            ('ordinary', variant, [*args, '--features', 'extra'], features,
-             self.standard_candidate),
-            ('ordinary', variant, args, features,
-             self.standard_candidate | {'GITHUB_JOB': 'oasis7-test-build-trusted'}),
-            ('ordinary', variant, args, features,
-             self.standard_candidate | {'ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER': 'false'}),
-        ):
-            with self.subTest(scope=scope, variant=name, args=candidate, features=requested,
-                              job=env['GITHUB_JOB']):
-                self.assertFalse(select(scope, candidate, requested, env, variant=name))
-        for flag in ('--lib', '--no-default-features', '--no-run'):
-            with self.subTest(missing=flag):
-                self.assertFalse(select('ordinary', [arg for arg in args if arg != flag],
-                                        features, self.standard_candidate, variant=variant))
-        for jobs in (['-j', '4'], ['-j4'], ['--jobs', '4'], ['--jobs=4']):
-            with self.subTest(jobs=jobs):
-                self.assertFalse(select('ordinary', [*args, *jobs], features,
-                                        self.standard_candidate, variant=variant))
+    def test_full_mixed_libtest_and_fast_targets_are_bounded(self):
+        mixed = ['test', '-p', 'oasis7_runtime', '--test', 'pr_fast_runtime',
+                 '--test', 'pr_fast_incremental', '--lib', '--no-default-features', '--no-run']
+        for env in (self.standard_candidate, self.standard_trusted):
+            for variant in ('required-fast-0', 'required-full-fast-8', 'required-risk-0'):
+                for args in (mixed, mixed[:3] + mixed[7:]):
+                    self.assertTrue(artifacts.limit_ordinary_runtime_libtest_jobs(
+                        'ordinary', args, [], env, variant=variant))
+                self.assertFalse(artifacts.limit_ordinary_runtime_libtest_jobs(
+                    'ordinary', mixed[:7] + mixed[8:], [], env, variant=variant))
+
+    def test_dependency_job_reuses_required_graph_without_heavy_targets(self):
+        args = ['test', '-p', 'oasis7_runtime', '-p', 'oasis7_node', '--tests',
+                '--features', 'oasis7_runtime/test_tier_required', '--no-run']
+        with patch.object(artifacts, 'validate_plan_identity') as validate, \
+             patch.object(artifacts, 'build_variants', return_value=[
+                 ('required', args, ['oasis7_runtime/test_tier_required']),
+                 ('required-full-fast-8', ['test', '--lib'], [])]) as variants, \
+             patch.object(artifacts, 'load_ordinary_artifact_isolated_packages', return_value=[]), \
+             patch.object(artifacts, 'run_trusted_prewarm') as warm:
+            artifacts.warm_ordinary_dependencies({})
+            validate.assert_called_once_with({})
+            self.assertEqual(warm.call_args.args[:2],
+                             ('required', ['test', '-p', 'oasis7_node', '--tests', '--no-run']))
+            variants.return_value = []
+            with self.assertRaisesRegex(ValueError, 'non-empty'):
+                artifacts.warm_ordinary_dependencies({})
+            warm.assert_called_once()
 
     def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
         required = ['oasis7_runtime/test_tier_required']
@@ -695,6 +687,8 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             ('required', ['--tests', '-j2'], required, '4'),
             ('required', ['--test', 'incremental_full_scales'], required, '4'),
             ('required-fast-0', ['--lib', '--no-default-features'], [], '2'),
+            ('required-full-fast-8', ['--test', 'pr_fast_runtime', '--test', 'pr_fast_incremental',
+                                      '--lib', '--no-default-features'], [], '2'),
         ):
             args = ['test', '-p', 'oasis7_runtime', *selector]
             if features:
@@ -734,7 +728,9 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 self.assertEqual(receipts[1]['exclusive_compiler_starts'], 0)
                 self.assertGreaterEqual(receipts[1]['elapsed_seconds'], 0)
             else:
-                self.assertEqual(receipts, [])
+                self.assertEqual([row['phase'] for row in receipts], ['before', 'after'])
+                self.assertEqual(receipts[-1]['compiler_scheduling'], 'cargo_default')
+                self.assertEqual(receipts[-1]['exit_code'], 73)
 
     def test_runtime_observer_requires_exact_standalone_command_same_repo_and_policy(self):
         pick = artifacts.ordinary_runtime_observation_policy
@@ -1412,7 +1408,16 @@ class FullFastBatchTests(unittest.TestCase):
                 serial, batched = root / 'serial', root / 'batched'
                 with patch.object(artifacts, 'batch_full_fast', side_effect=lambda v, s: (v, {})):
                     artifacts.build(serial, 'ordinary', plan=plan)
-                artifacts.build(batched, 'ordinary', plan=plan)
+                trusted = artifacts.build_environment('ordinary') | OrdinaryRuntimeLibtestBuildTests.standard_trusted
+                with patch.object(artifacts, 'build_environment', return_value=trusted), \
+                     redirect_stdout(io.StringIO()) as log:
+                    artifacts.build(batched, 'ordinary', plan=plan)
+                rows = [json.loads(line.split('=', 1)[1]) for line in log.getvalue().splitlines()
+                        if line.startswith('ordinary_runtime_libtest_memory=')]
+                mixed = [row for row in rows if row['variant'] == 'required-full-fast-0']
+                self.assertEqual([row['phase'] for row in mixed], ['before', 'after'])
+                self.assertEqual(mixed[-1]['cargo_build_jobs'], 1)
+                self.assertEqual(mixed[-1]['exit_code'], 0)
                 before, after = [json.loads((bundle / 'manifest.json').read_text())
                                  for bundle in (serial, batched)]
                 fields = ('package', 'target_kind', 'target', 'variant', 'features',

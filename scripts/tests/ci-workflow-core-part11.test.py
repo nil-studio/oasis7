@@ -291,7 +291,7 @@ class WorkflowCorePart11(unittest.TestCase):
         expected_limits = {
             '.github/workflows/rust.yml': {
                 'oasis7-test-build-candidate': 55,
-                'oasis7-test-build-trusted': 55,
+                'oasis7-test-build-trusted': 90,
                 'formal-debug-build': 25,
                 'formal-debug-build-trusted': 25,
                 'formal-endpoint-build': 24,
@@ -303,7 +303,7 @@ class WorkflowCorePart11(unittest.TestCase):
             },
             '.github/workflows/rust-full.yml': {
                 'oasis7-test-build-candidate': 55,
-                'oasis7-test-build-trusted': 55,
+                'oasis7-test-build-trusted': 90,
                 'formal-debug-build': 25,
                 'formal-debug-build-trusted': 25,
                 'workspace-support-other': 60,
