@@ -3,11 +3,11 @@
 //! all resolved inputs and independently derives resource bounds.
 
 use crate::{
-    ColumnError, GraphError, GroupColumns, GroupResourceBound, LogicalUsage,
+    ColumnError, ConsumerSchedule, GraphError, GroupColumns, GroupResourceBound, LogicalUsage,
     OrderedWrite, PortError, RequiredSettlement, SettlementError, SettlementGroup,
     SettlementLimits, TypedStructure,
     columns::validate_columns_decoded, graph::compile_decoded,
-    resources::bound_decoded, settlements::validate_decoded,
+    resources::bound_decoded, settlements::validate_decoded, schedule::build_schedule,
     rule_plan::{RulePlanLimitsV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1},
 };
 
@@ -38,6 +38,7 @@ pub enum CompileError {
 pub struct CompiledCandidate {
     plan: RulePlanV1,
     typed: TypedStructure,
+    schedules: Vec<ConsumerSchedule>,
     usage: LogicalUsage,
 }
 
@@ -47,6 +48,9 @@ impl CompiledCandidate {
     }
     pub fn typed(&self) -> &TypedStructure {
         &self.typed
+    }
+    pub fn schedules(&self) -> &[ConsumerSchedule] {
+        &self.schedules
     }
     pub fn usage(&self) -> LogicalUsage {
         self.usage
@@ -74,7 +78,13 @@ pub fn compile_candidate(
     let usage = bound_decoded(
         &plan, host_usage, contracts.resources, contracts.persistent_live_bytes,
     ).map_err(CompileError::Resources)?;
-    Ok(CompiledCandidate { plan, typed, usage })
+    let mut schedules = Vec::new();
+    schedules.try_reserve_exact(plan.groups.len())
+        .map_err(|_| CompileError::Columns(ColumnError::Limit))?;
+    for ((group, counts), structure) in plan.groups.iter().zip(&typed.references).zip(&typed.graph.groups) {
+        schedules.push(build_schedule(group, counts, structure.edges).map_err(CompileError::Columns)?);
+    }
+    Ok(CompiledCandidate { plan, typed, schedules, usage })
 }
 
 #[cfg(test)]
@@ -159,6 +169,8 @@ mod tests {
         assert_eq!(compiled.plan(), &plan);
         assert_eq!(compiled.usage(), host);
         assert_eq!(compiled.typed().references[0].outputs, vec![vec![1]]);
+        assert_eq!(compiled.schedules()[0].source(0), Some(&[0][..]));
+        assert_eq!(compiled.schedules()[0].output(0, 0), Some(&[1][..]));
         let mut invalid = contracts();
         invalid.max_columns = 3;
         assert!(matches!(compile_candidate(&wire, bounds, &limits, host, invalid),
