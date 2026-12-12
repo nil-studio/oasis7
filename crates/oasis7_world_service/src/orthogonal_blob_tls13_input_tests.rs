@@ -1180,7 +1180,8 @@ fn prepaid_application_response_round_trips_multiple_records_and_authenticated_e
                 let mut received = Vec::new();
                 client.reader().read_to_end(&mut received).unwrap();
                 assert_eq!(received, response);
-                assert_eq!(client.read_tls(&mut socket).unwrap(), 0);
+                // Rustls can report EOF from close_notify alone. Check TCP independently.
+                assert_eq!(socket.read(&mut [0; 1]).unwrap(), 0);
             }
             assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
         }
