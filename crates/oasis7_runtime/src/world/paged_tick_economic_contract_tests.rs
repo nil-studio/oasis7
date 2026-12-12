@@ -545,6 +545,10 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
 const ORG: &str = "seller-alliance";
 
 fn bound_source(invalid_terms: bool) -> World {
+    bound_source_with_prefix(invalid_terms, None)
+}
+
+fn bound_source_with_prefix(invalid_terms: bool, earlier: Option<Action>) -> World {
     use oasis7_world_state::world_rules::{
         OrganizationActivityContractSourceV1, OrganizationControllerBindingV1,
         OrganizationRegistrationV1, economic_contract_terms_hash,
@@ -620,6 +624,9 @@ fn bound_source(invalid_terms: bool) -> World {
     world.state.world_rules.get_or_insert_with(Default::default)
         .organization_continuity.registrations.insert(ORG.into(), row);
     world.state.materials.insert("legacy-copper".into(), 4);
+    if let Some(action) = earlier {
+        world.submit_action(action);
+    }
     world.submit_action(settle());
     world
 }
