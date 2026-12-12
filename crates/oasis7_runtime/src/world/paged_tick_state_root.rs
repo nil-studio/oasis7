@@ -183,6 +183,7 @@ fn pay_material_replay<C: FnMut() -> bool>(
 pub(super) struct TickRootRows<'a, 'base> {
     pub(super) contracts: &'a ContractRows<'base>,
     pub(super) data_permissions: &'a super::data_permissions::PermissionRows<'base>,
+    pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
@@ -213,6 +214,7 @@ where
     let TickRootRows {
         contracts,
         data_permissions,
+        collect_data_nonces,
         claims,
         claim_tokens,
         agents,
@@ -274,6 +276,7 @@ where
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let permissions =
                     data_permissions.project(&world.state, maximum_projection, ctx)?;
+                let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
                 let factories = factories.projection(ctx)?;
@@ -403,6 +406,9 @@ where
                 if let Some(permissions) = &permissions {
                     projection = projection.with_tick_data_permissions(permissions);
                 }
+                if let Some(nonces) = &nonces {
+                    projection = projection.with_tick_collect_data_nonces(nonces);
+                }
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
                 }
@@ -457,6 +463,7 @@ where
             TickRootRows {
                 contracts: &self.contracts,
                 data_permissions: &self.data_permissions,
+                collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
                 agents: &self.agents,

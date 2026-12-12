@@ -60,7 +60,46 @@ enum NativeStockEvent<T> {
     CollectData {
         electricity_cost: i64,
         data_amount: i64,
+        nonce: Option<u64>,
     },
+}
+
+struct CollectionStockFields<'a> {
+    collector: &'a str,
+    electricity_cost: i64,
+    data_amount: i64,
+    nonce: Option<u64>,
+}
+
+impl CollectionStockFields<'_> {
+    fn from_event(event: &DomainEvent) -> Option<CollectionStockFields<'_>> {
+        let (collector, electricity_cost, data_amount, nonce) = match event {
+            DomainEvent::DataCollected {
+                collector_agent_id,
+                electricity_cost,
+                data_amount,
+            } => (collector_agent_id, *electricity_cost, *data_amount, None),
+            DomainEvent::DataCollectedAuthenticated {
+                collector_agent_id,
+                electricity_cost,
+                data_amount,
+                nonce,
+                ..
+            } => (
+                collector_agent_id,
+                *electricity_cost,
+                *data_amount,
+                Some(*nonce),
+            ),
+            _ => return None,
+        };
+        Some(CollectionStockFields {
+            collector,
+            electricity_cost,
+            data_amount,
+            nonce,
+        })
+    }
 }
 
 pub(in crate::world) struct PreparedNativeActorStocks {
@@ -193,17 +232,15 @@ impl PreparedNativeActorStocks {
                             NativeStockEvent::CollectData {
                                 electricity_cost,
                                 data_amount,
+                                nonce,
                             },
-                            WorldEventBody::Domain(DomainEvent::DataCollected {
-                                collector_agent_id,
-                                electricity_cost: cost,
-                                data_amount: amount,
-                            }),
-                        ) => {
-                            collector_agent_id == event_key
-                                && cost == electricity_cost
-                                && amount == data_amount
-                        }
+                            WorldEventBody::Domain(body),
+                        ) => CollectionStockFields::from_event(body).is_some_and(|value| {
+                            value.collector == event_key
+                                && value.electricity_cost == *electricity_cost
+                                && value.data_amount == *data_amount
+                                && value.nonce == *nonce
+                        }),
                         _ => false,
                     };
                     if self.action_id != action_id || !correct_event {
@@ -459,29 +496,23 @@ impl TrustedCommandStage<'_> {
             12,
             add(mul_action(stock.id.len(), 2)?, 6 * size_of::<i64>())? as u64,
         )?;
-        let DomainEvent::DataCollected {
-            collector_agent_id,
-            electricity_cost,
-            data_amount,
-        } = event
-        else {
-            return Err(wrong());
-        };
+        let fields = CollectionStockFields::from_event(event).ok_or_else(wrong)?;
         let Some((ResourceKind::Data, data_after)) = stock.other_edit else {
             return Err(wrong());
         };
-        if collector_agent_id != stock.id
+        if fields.collector != stock.id
             || stock.kind != ResourceKind::Electricity
-            || *electricity_cost <= 0
-            || *data_amount <= 0
+            || fields.electricity_cost <= 0
+            || fields.data_amount <= 0
+            || fields.nonce == Some(0)
             || checked_resource_remove_v1(
                 ResourceKind::Electricity,
                 electricity_before,
-                *electricity_cost,
+                fields.electricity_cost,
             )
             .ok()
                 != Some(stock.amount)
-            || checked_resource_add_v1(ResourceKind::Data, data_before, *data_amount).ok()
+            || checked_resource_add_v1(ResourceKind::Data, data_before, fields.data_amount).ok()
                 != Some(data_after)
         {
             return Err(wrong());
@@ -499,8 +530,9 @@ impl TrustedCommandStage<'_> {
             action_id,
             guard,
             NativeStockEvent::CollectData {
-                electricity_cost: *electricity_cost,
-                data_amount: *data_amount,
+                electricity_cost: fields.electricity_cost,
+                data_amount: fields.data_amount,
+                nonce: fields.nonce,
             },
             [Some(stock), None],
             maximum,
@@ -633,9 +665,11 @@ impl TrustedCommandStage<'_> {
                 NativeStockEvent::CollectData {
                     electricity_cost,
                     data_amount,
+                    nonce,
                 } => NativeStockEvent::CollectData {
                     electricity_cost,
                     data_amount,
+                    nonce,
                 },
             },
             guard,

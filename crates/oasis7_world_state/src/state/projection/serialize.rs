@@ -43,6 +43,7 @@ pub(super) fn serialize_world_state<S>(
     agent_intent_overlay: Option<&crate::world::agent_intent_publication::PreparedAgentIntent>,
     economy_data_overlay: Option<&crate::world::economy_data_publication::PreparedEconomyDataEvent>,
     tick_contract_fields: Option<&TickContractFields<'_>>,
+    tick_collect_data_nonces: Option<&[TickCollectDataNonceEdit<'_>]>,
     economic_contract_overlay: Option<
         &crate::world::economic_contract_publication::PreparedEconomicContractEvent,
     >,
@@ -267,6 +268,7 @@ where
         )
         - usize::from(
             state.authenticated_collect_data_last_nonces.is_empty()
+                && tick_collect_data_nonces.is_none_or(|rows| rows.is_empty())
                 && economy_data_overlay.is_none_or(|overlay| !overlay.has_projected_nonces(state)),
         )
         - usize::from(
@@ -729,7 +731,21 @@ where
     } else if !state.starter_oc_claims.is_empty() {
         output.serialize_field("starter_oc_claims", &state.starter_oc_claims)?;
     }
-    if let Some(overlay) = economy_data_overlay
+    if let Some(edits) = tick_collect_data_nonces.filter(|rows| !rows.is_empty()) {
+        if !edits.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            || edits
+                .iter()
+                .any(|(_, row)| row.is_none_or(|row| row.is_empty()))
+        {
+            return Err(serde::ser::Error::custom(
+                "invalid Tick collection nonce rows",
+            ));
+        }
+        output.serialize_field(
+            "authenticated_collect_data_last_nonces",
+            &claims::Rows::new(&state.authenticated_collect_data_last_nonces, edits),
+        )?;
+    } else if let Some(overlay) = economy_data_overlay
         && overlay.has_projected_nonces(state)
     {
         overlay.serialize_nonces(state, &mut output)?;
