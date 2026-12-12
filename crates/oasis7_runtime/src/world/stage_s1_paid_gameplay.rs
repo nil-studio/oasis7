@@ -1,4 +1,4 @@
-//! One successful native Smelter start held privately until Stage S1 durability.
+//! A native Smelter start or expired intent held privately until Stage S1 durability.
 use super::World;
 use crate::{
     Action, CapabilityAuthorizationEvent, CausedBy, DomainEvent, FactoryModuleSpec, WorldError,
@@ -146,18 +146,65 @@ impl World {
         action: Action,
         commit_tick: u64,
     ) -> Result<PreparedPaidGameplay, WorldError> {
-        let original = decode_intent(intent.signed_bytes)?;
-        if original.world_id != intent.world_wire_id
-            || original.actor_id != intent.actor_pubkey
-            || original.session_epoch != intent.session_epoch
-            || original.client_seq != intent.client_seq
-            || original.max_tick_expiry != intent.max_tick_expiry
-            || original.action.player_id != verified_player_id
-            || smelter_action(&original)? != action
-        {
+        let original = verified_original(intent)?;
+        if original.action.player_id != verified_player_id || smelter_action(&original)? != action {
             return Err(invalid("verified action differs from original gameplay"));
         }
         self.prepare_native_gameplay(&original, intent, action, commit_tick)
+    }
+
+    /// Commit only the signed identity and outcome. An expired request has
+    /// no simulation step, asset dependencies, events or delegation spend.
+    pub fn prepare_stage_s1_expired_gameplay(
+        self: Box<Self>,
+        intent: &VerifiedIntent<'_>,
+        commit_tick: u64,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
+        let original = verified_original(intent)?;
+        self.prepare_expired_original(&original, intent, commit_tick)
+    }
+
+    fn prepare_expired_original(
+        self: Box<Self>,
+        original: &IntentEnvelope,
+        intent: &VerifiedIntent<'_>,
+        commit_tick: u64,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
+        self.check_stage_s1_gameplay_predecessor()?;
+        if self.pending_actions_len() != 0 || commit_tick <= original.max_tick_expiry {
+            return Err(invalid("expected expired gameplay on idle predecessor"));
+        }
+        let view = self
+            .stage_s1_session_authority(original.world_id, original.actor_id, commit_tick)?
+            .ok_or_else(|| invalid("missing expired gameplay session"))?;
+        self.validate_stage_s1_prepared_delegation(
+            intent,
+            commit_tick,
+            SCOPE_GAMEPLAY,
+            view.cumulative_quota_spend,
+        )?;
+        original
+            .verify_session_signature_with_key(view.session_pubkey)
+            .map_err(|_| invalid("expired gameplay session signature"))?;
+        let digest = *blake3::hash(intent.signed_bytes).as_bytes();
+        let mut hash =
+            blake3::Hasher::new_derive_key("oasis7.stage-s1.expired-gameplay-receipt.v1");
+        hash.update(&digest);
+        hash.update(&commit_tick.to_le_bytes());
+        Ok(PreparedPaidGameplay {
+            journal_start: self.journal.len(),
+            world: self,
+            receipt: IntentReceipt {
+                actor_pubkey: original.actor_id,
+                session_epoch: original.session_epoch,
+                client_seq: original.client_seq.into(),
+                commit_tick: commit_tick.into(),
+                original_intent_digest: digest,
+                receipt_hash: *hash.finalize().as_bytes(),
+                outcome_code: 1, // OUTCOME_EXPIRED_NOOP in the WAL watermark.
+            },
+            spend: 0,
+        })
     }
 
     /// Restore the exact accepted effect from a physically selected original.
@@ -196,8 +243,12 @@ impl World {
                 max_quota_spend: view.max_quota_spend,
             },
         };
-        let action = smelter_action(&original)?;
-        let prepared = self.prepare_native_gameplay(&original, &intent, action, metadata.tick)?;
+        let prepared = if metadata.tick > original.max_tick_expiry {
+            self.prepare_expired_original(&original, &intent, metadata.tick)?
+        } else {
+            let action = smelter_action(&original)?;
+            self.prepare_native_gameplay(&original, &intent, action, metadata.tick)?
+        };
         if prepared.events() != record.events()
             || prepared.spend() != operation.spend
             || prepared.receipt() != receipt
@@ -353,6 +404,19 @@ fn single_original_operation(
         return Err(invalid("unexpected original operation shape"));
     }
     Ok(operation)
+}
+
+fn verified_original(intent: &VerifiedIntent<'_>) -> Result<IntentEnvelope, WorldError> {
+    let original = decode_intent(intent.signed_bytes)?;
+    if original.world_id != intent.world_wire_id
+        || original.actor_id != intent.actor_pubkey
+        || original.session_epoch != intent.session_epoch
+        || original.client_seq != intent.client_seq
+        || original.max_tick_expiry != intent.max_tick_expiry
+    {
+        return Err(invalid("verified identity differs from original gameplay"));
+    }
+    Ok(original)
 }
 
 fn decode_intent(bytes: &[u8]) -> Result<IntentEnvelope, WorldError> {
