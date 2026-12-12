@@ -1,6 +1,17 @@
 //! Paid admission on the selected alliance action before event preflight.
 use super::*;
-use crate::Action;
+use crate::{Action, WorldError};
+use oasis7_proto::memory_budget::ReservedValue;
+use oasis7_world_state::world_rules::{
+    OrganizationAvailabilityError, OwnedOrganizationMembershipDelta,
+};
+
+pub(in super::super) struct CheckedMembership {
+    pub(in super::super) original: OwnedTickDomainEvent,
+    pub(in super::super) organization: Option<OwnedOrganizationMembershipDelta>,
+}
+
+type CheckedResult = std::result::Result<CheckedMembership, ReservedValue<WorldError>>;
 use crate::world::{
     event_processing::canonical_alliance_id,
     gameplay_alliance_admission::{
@@ -40,6 +51,61 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    // dark: #8600 preflight after the original business decision and before journal append.
+    pub(in super::super) fn prepare_checked_alliance_membership(
+        &self,
+        envelope: &ActionEnvelope,
+        prior: &[&OwnedOrganizationMembershipDelta],
+        maximum: usize,
+    ) -> Result<Option<CheckedResult>> {
+        let Some(original) = self.prepare_alliance_membership(envelope, maximum)? else {
+            return Ok(None);
+        };
+        self.contribute(|ctx| {
+            ctx.charge_work(2, 0)?;
+            if matches!(original.value(), DomainEvent::ActionRejected { .. }) {
+                return Ok(Some(Ok(CheckedMembership {
+                    original,
+                    organization: None,
+                })));
+            }
+            self.contracts.with_alliance_read(
+                &self.organization,
+                &self.agents,
+                maximum,
+                ctx,
+                |read, ctx| {
+                    if ctx.paid_alliance_membership_protected(read, original.value())? {
+                        let (reason, fee) = paid_diagnostic::prepare(
+                            format_args!("organization_case_required"),
+                            size_of::<WorldError>(),
+                            maximum,
+                            "ordinary alliance organization protection",
+                            ctx,
+                        )?;
+                        return Ok(Some(Err(
+                            fee.retain(WorldError::ResourceBalanceInvalid { reason })
+                        )));
+                    }
+                    match ctx.prepare_organization_membership(
+                        read,
+                        prior,
+                        original.value(),
+                        self.clock.time(),
+                        maximum,
+                    ) {
+                        Ok(organization) => Ok(Some(Ok(CheckedMembership {
+                            original,
+                            organization,
+                        }))),
+                        Err(OrganizationAvailabilityError::Rejected(error)) => Ok(Some(Err(error))),
+                        Err(OrganizationAvailabilityError::Control(error)) => Err(error.into()),
+                    }
+                },
+            )
+        })
+    }
+
     // dark: #8600 the ordinary publisher supplies its selected envelope.
     pub(in super::super) fn prepare_alliance_membership(
         &self,
@@ -77,13 +143,18 @@ where
             };
             ctx.charge_work(1, key.len() as u64)?;
             let action_id = envelope.id;
-            if self.contracts.alliance_action_protected(
+            if self.contracts.with_alliance_read(
                 &self.organization,
                 &self.agents,
-                canonical_alliance_id(key),
-                matches!(change, Change::Dissolve(_)),
                 maximum,
                 ctx,
+                |read, ctx| {
+                    Ok(ctx.paid_alliance_action_protected(
+                        read,
+                        canonical_alliance_id(key),
+                        matches!(change, Change::Dissolve(_)),
+                    )?)
+                },
             )? {
                 return Ok(Some(ctx.construct_tick_domain_event_body(
                     DomainEventParts::ActionRejected {

@@ -129,15 +129,17 @@ impl<C: FnMut() -> bool> ContractSource<'_, '_, '_, '_, C> {
 
 // dark: #8600 reuse the same paid contract observations for early alliance policy.
 impl ContractRows<'_> {
-    pub(in super::super) fn alliance_action_protected<C: FnMut() -> bool>(
+    pub(in super::super) fn with_alliance_read<T, C: FnMut() -> bool>(
         &self,
         organization: &OrganizationRows<'_>,
         actors: &AgentRows<'_>,
-        key: &str,
-        dissolving: bool,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<bool> {
+        check: impl FnOnce(
+            OrganizationAvailabilityRead<'_>,
+            &mut ControlPageContext<'_, C>,
+        ) -> Result<T>,
+    ) -> Result<T> {
         let prior = self.prior_observations(maximum, ctx)?;
         let mut view = organization.contract_views(
             self.base,
@@ -149,6 +151,6 @@ impl ContractRows<'_> {
         for observation in prior.ordered() {
             view.append_contract_observations(observation.change().stages(), ctx)?;
         }
-        Ok(ctx.paid_alliance_action_protected(view.contract_read(self.base), key, dissolving)?)
+        check(view.contract_read(self.base), ctx)
     }
 }
