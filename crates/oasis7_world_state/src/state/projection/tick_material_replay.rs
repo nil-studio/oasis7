@@ -42,6 +42,7 @@ pub struct TickMaterialReplayFields<'a> {
     pub normalized_world: Option<&'a Amounts>,
     pub material_balances: &'a TickMaterialLedgerEdits,
     pub route_reservations: &'a BTreeMap<String, i64>,
+    pub route_availability: &'a BTreeMap<String, bool>,
     pub completed_routes: &'a BTreeSet<String>,
     pub direct_receipts: &'a BTreeMap<ActionId, MaterialTransferReceiptV1>,
     pub pending_transits: &'a BTreeMap<ActionId, MaterialTransitJobState>,
@@ -51,6 +52,7 @@ impl TickMaterialReplayFields<'_> {
     pub(super) fn matches_routes(&self, state: &WorldState) -> bool {
         self.route_reservations
             .keys()
+            .chain(self.route_availability.keys())
             .all(|key| state.logistics_routes.contains_key(key))
     }
 
@@ -91,6 +93,7 @@ impl TickMaterialReplayFields<'_> {
             &PatchedRoutes {
                 base: &state.logistics_routes,
                 reservations: self.route_reservations,
+                availability: self.route_availability,
             },
         )?;
         out.serialize_field(
@@ -259,12 +262,15 @@ impl Serialize for PatchedLedgers<'_> {
 struct PatchedRoutes<'a> {
     base: &'a BTreeMap<String, LogisticsRouteV1>,
     reservations: &'a BTreeMap<String, i64>,
+    availability: &'a BTreeMap<String, bool>,
 }
 impl Serialize for PatchedRoutes<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_map(Some(self.base.len()))?;
         for (key, route) in self.base {
-            if let Some(&reserved_capacity_units) = self.reservations.get(key) {
+            let reserved = self.reservations.get(key).copied();
+            let available = self.availability.get(key).copied();
+            if reserved.is_some() || available.is_some() {
                 output.serialize_entry(
                     key,
                     &RouteReservation {
@@ -275,9 +281,9 @@ impl Serialize for PatchedRoutes<'_> {
                         distance_km: route.distance_km,
                         priority: route.priority,
                         owner_agent_id: &route.owner_agent_id,
-                        available: route.available,
+                        available: available.unwrap_or(route.available),
                         capacity_units: route.capacity_units,
-                        reserved_capacity_units,
+                        reserved_capacity_units: reserved.unwrap_or(route.reserved_capacity_units),
                         tariff_electricity_per_unit: route.tariff_electricity_per_unit,
                     },
                 )?;
