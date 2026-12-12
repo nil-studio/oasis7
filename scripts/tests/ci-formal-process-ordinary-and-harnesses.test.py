@@ -525,7 +525,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_only_explicit_required_runtime_libtest_on_standard_candidate_is_limited(self):
         required = ['oasis7_runtime/test_tier_required']
         runtime = ['-p', 'oasis7_runtime']
-        batch = ['build', '-p', 'oasis7_node', *runtime, '--tests', '--bin', 'oasis7_viewer_live']
+        batch = ['build', '-p', 'oasis7_node', *runtime, '--package', 'oasis7_chain_runtime', '--tests', '--bin', 'oasis7_viewer_live']
         select = artifacts.limit_ordinary_runtime_libtest_jobs
         for args, features in (
             (batch, required),
@@ -578,7 +578,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, \
              patch.dict(os.environ, self.standard_trusted | {'CARGO_BUILD_JOBS': '4'}), \
              patch.object(artifacts, 'build_variants', return_value=[('required', [*batch, '--features', ','.join(required)], required)]), \
-             patch.object(artifacts.subprocess, 'run') as run_prewarm, \
+             patch.object(artifacts.subprocess, 'run', return_value=subprocess.CompletedProcess(['cargo'], 0)) as run_prewarm, \
              patch.object(artifacts.subprocess, 'Popen') as popen, \
              redirect_stdout(io.StringIO()):
             child = popen.return_value.__enter__.return_value
@@ -592,9 +592,28 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 run_prewarm.call_args.args[0],
                 ['cargo', 'build', '-p', 'oasis7_node', '--tests', '--bin', 'oasis7_viewer_live', '--features', ','.join(required), '--locked'],
             )
-            self.assertNotIn('CARGO_BUILD_JOBS', run_prewarm.call_args.kwargs['env'])
+            self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '2')
             self.assertNotIn('RUSTC_WRAPPER', run_prewarm.call_args.kwargs['env'])
             self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
+
+    def test_chain_runtime_and_failed_trusted_prewarm(self):
+        args = ['build', '-p', 'oasis7_chain_runtime', '--tests']
+        for env in (self.standard_candidate, self.standard_trusted):
+            self.assertTrue(artifacts.limit_ordinary_runtime_libtest_jobs(
+                'ordinary', args, ['oasis7_chain_runtime/test_tier_required'], env))
+        self.assertIsNone(artifacts.trusted_non_runtime_prewarm_args(args))
+        for env, jobs in (({}, '2'), ({'CARGO_BUILD_JOBS': '1'}, '1')):
+            with redirect_stdout(io.StringIO()) as out, patch.object(
+                    artifacts, 'visible_build_memory', side_effect=[{'oom_kill': 0}, {'oom_kill': 1}]), patch.object(
+                    artifacts.subprocess, 'run', return_value=subprocess.CompletedProcess(['cargo'], 101)) as run:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    artifacts.run_trusted_prewarm('required', ['build'], env)
+            self.assertEqual(run.call_args.kwargs['env']['CARGO_BUILD_JOBS'], jobs)
+            rows = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
+                    if line.startswith('ordinary_runtime_libtest_memory=')]
+            self.assertEqual([row['phase'] for row in rows], ['before', 'after'])
+            self.assertEqual(rows[1]['exit_code'], 101)
+            self.assertEqual(rows[1]['visible_cgroup']['oom_kill'], 1)
 
     def test_exact_featureless_fast_runtime_libtest_on_standard_candidate_is_limited(self):
         select = artifacts.limit_ordinary_runtime_libtest_jobs
@@ -744,7 +763,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                     self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
                     path.write_bytes(original)
                 with patch.dict(artifacts._DEFAULT_SCOPE_CONFIG,
-                                ordinary_standard_candidate_single_job_libtest_packages=['oasis7_runtime','foreign']):
+                                ordinary_standard_candidate_single_job_libtest_packages=['oasis7_chain_runtime','foreign']):
                     self.assertIsNone(pick('ordinary', args, [], env, plan, 'required-fast-0'))
                 real_event = policy_event.rename(root / 'elsewhere.json')
                 policy_event.symlink_to(real_event)
@@ -969,7 +988,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 wait_for(lambda: started('later'))
                 release('later')
                 self.assertEqual(jobs['later'].wait(timeout=5), 0)
-                self.assertEqual(artifacts.ordinary_runtime_exclusive_starts(env, scheduling), 1)
+                self.assertEqual(artifacts.ordinary_runtime_exclusive_starts(env, scheduling), 2)
             finally:
                 for name in jobs:
                     release(name)

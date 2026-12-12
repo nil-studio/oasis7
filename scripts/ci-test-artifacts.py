@@ -3,7 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import errno
 import gzip
 import hashlib
@@ -2564,8 +2564,8 @@ def ordinary_runtime_observation_policy(scope, args, features, env, plan, varian
             or env.get('GITHUB_EVENT_NAME') != 'pull_request'
             or not isinstance(plan, dict) or plan.get('execution_profile') != 'pr-fast'
             or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-            or not isinstance(limited, list) or len(limited) != 1
-            or not is_featureless_ordinary_libtest(args, features, variant, limited)
+            or not isinstance(limited, list) or "oasis7_runtime" not in limited
+            or not is_featureless_ordinary_libtest(args, features, variant, ("oasis7_runtime",))
             or not limit_ordinary_runtime_libtest_jobs(scope, args, features, env, variant=variant)):
         return None
     policy = env.get('UNIT_PROFILE_POLICY_SHA', '')
@@ -2687,6 +2687,37 @@ fi
 # Keep the compiler lock across exec, including the link it drives.
 exec "$compiler" "$@"
 """
+
+
+@contextmanager
+def ordinary_memory_log(variant, env, policy):
+    started = time.monotonic()
+    fields = dict(variant=variant, compiler_scheduling=policy,
+                  cargo_build_jobs=int(env['CARGO_BUILD_JOBS']))
+
+    def emit(phase, **extra):
+        print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+            **fields, phase=phase, visible_cgroup=visible_build_memory(), **extra)), flush=True)
+
+    emit('before')
+    result = {}
+    try:
+        yield result
+    finally:
+        emit('after', elapsed_seconds=round(time.monotonic() - started, 3), **result)
+
+
+def run_trusted_prewarm(variant, args, env):
+    # Respect a serial caller, including relative or unknown Cargo job settings.
+    requested = env.get('CARGO_BUILD_JOBS', '2')
+    jobs = '2' if requested.isdecimal() and int(requested) >= 2 else '1'
+    child_env = {**env, 'CARGO_BUILD_JOBS': jobs}
+    command = ['cargo', *args, '--locked']
+    print('+ ' + ' '.join(command), flush=True)
+    with ordinary_memory_log(variant, child_env, 'trusted_prewarm') as result:
+        process = subprocess.run(command, env=child_env, cwd=ROOT)
+        result['exit_code'] = process.returncode
+        process.check_returncode()
 
 
 def trusted_non_runtime_prewarm_args(args):
@@ -3407,15 +3438,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 prewarm_args = (trusted_non_runtime_prewarm_args(args)
                                 if policy == 'serial_trusted_cache_writer' else None)
                 if prewarm_args is not None:
-                    prewarm_env = {key: value for key, value in base_variant_env.items()
-                                   if key != 'CARGO_BUILD_JOBS'}
-                    prewarm_cmd = ['cargo', *prewarm_args, '--locked']
-                    print('+ ' + ' '.join(prewarm_cmd), flush=True)
-                    subprocess.run(prewarm_cmd, env=prewarm_env, cwd=ROOT, check=True)
-                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
-                    variant=variant, phase='before', compiler_scheduling=policy,
-                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
-                    visible_cgroup=visible_build_memory())), flush=True)
+                    run_trusted_prewarm(variant, prewarm_args, base_variant_env)
+                memory_result = resources.enter_context(ordinary_memory_log(variant, variant_env, policy))
             if unit_profile is not None:
                 unit_profile.begin(variant, command, env=variant_env)
             runtime_directory = None
@@ -3513,12 +3537,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             binaries[logical]['libraries'].append('lib/' + library.name)
             exit_code = process.wait()
             if limit_runtime_jobs:
-                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
-                    variant=variant, phase='after', compiler_scheduling=policy,
-                    cargo_build_jobs=int(variant_env['CARGO_BUILD_JOBS']),
-                    exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy),
-                    elapsed_seconds=round(time.monotonic() - started, 3), exit_code=exit_code,
-                    visible_cgroup=visible_build_memory())), flush=True)
+                memory_result.update(exit_code=exit_code,
+                                     exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy))
             if unit_profile is not None:
                 unit_profile.end(exit_code)
             if exit_code != 0:
