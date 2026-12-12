@@ -3,6 +3,7 @@ use super::{
     CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage,
     module_charge::PreparedNativeActorStocks,
 };
+use crate::world::paged_actions::commands::authorization::tick::resource_transfer::ResourceTransferPublication;
 use crate::world::{
     effect_event_stage::StageError,
     paged_actions::{
@@ -84,6 +85,7 @@ enum Domain {
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
+    ResourceTransfer(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RecipeStart(u64),
@@ -105,6 +107,7 @@ impl Domain {
             | Self::ActorAction(action_id)
             | Self::FactoryService(action_id)
             | Self::EconomicContract(action_id)
+            | Self::ResourceTransfer(action_id)
             | Self::MaterialTransferResult(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
@@ -182,6 +185,13 @@ impl Domain {
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
             ),
+            Self::ResourceTransfer(original) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::EconomicContract(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -933,6 +943,51 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("material transfer domain body"));
+                };
+                apply(body)
+            },
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
+    }
+
+    pub(in crate::world) fn append_indexed_resource_transfer_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        original: ResourceTransferPublication,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let charge =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(4, std::mem::size_of::<u64>() as u64));
+        if io.record(charge).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("resource transfer event work"),
+            ));
+        }
+        let (action_id, event, stocks) = original.into_stage_input();
+        let id = self.append_owned_module_event(
+            io,
+            event,
+            Domain::ResourceTransfer(action_id),
+            |stage, event| match (&stocks, &event.body) {
+                (
+                    Some(stocks),
+                    WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }),
+                ) => stocks.qualify(stage, io, action_id, event),
+                (None, WorldEventBody::Domain(crate::DomainEvent::ActionRejected { .. })) => Ok(()),
+                _ => Err(PagedActionError::Invalid("resource transfer stock outcome")),
+            },
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("resource transfer domain body"));
                 };
                 apply(body)
             },
