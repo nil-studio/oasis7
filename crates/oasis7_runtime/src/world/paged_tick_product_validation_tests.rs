@@ -442,3 +442,5 @@ fn selected_product_delivers_once_after_accepted_and_retains_native_era() {
         },
     );
 }
+
+// #9193 E1c: matched candidate path selection for compile measurement.
