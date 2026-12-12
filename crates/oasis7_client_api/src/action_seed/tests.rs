@@ -91,6 +91,53 @@ fn actual_legacy_signed_feedback_and_delegation_subtrees_roundtrip() {
     }
 }
 
+#[test]
+fn actual_safe_alternative_signed_branch_covers_all_operations() {
+    use crate::{
+        legacy_world_service::WorldServicePayloadV1,
+        safe_alternative::{SafeAlternativeCommandV1, SafeAlternativeOperationV1},
+        world_service::SignedReadRequest,
+    };
+    type Signed = SignedReadRequest<SafeAlternativeCommandV1>;
+    let mut cases = 0;
+    <SafeAlternativeOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Signed as Fixture>::fixture();
+        signed.request.operation = operation;
+        if let SafeAlternativeOperationV1::Propose { original, .. } = &mut signed.request.operation
+        {
+            original.waypoints = vec![GeoPos::new(1, 2, 3), GeoPos::new(4, 5, 6)];
+            original.arrival_tick = Some(12);
+        }
+        roundtrip(signed.clone());
+        let value = WorldServicePayloadV1::SafeAlternative(signed);
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(1, tag.0.len())?;
+                if tag.0 != "safe_alternative" {
+                    return Err(DecodeError::Invalid);
+                }
+                Signed::read_in_frame(frame, payload.ok_or(DecodeError::Invalid)?, depth)
+                    .map(WorldServicePayloadV1::SafeAlternative)
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+        cases += 1;
+    });
+    assert_eq!(cases, 6);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

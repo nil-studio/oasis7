@@ -33,6 +33,13 @@ decode_struct!(crate::world_service_wire::FeedbackAckIntentV1, roundtrip_feedbac
     delegation_generation: ("delegation_generation", u64, required),
 });
 
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: FineGrainedMoveRequestV1
+decode_struct!(crate::safe_alternative::FineGrainedMoveRequestV1, roundtrip_fine_grained_move_request_v1 {
+    goal: ("goal", String, required),
+    waypoints: ("waypoints", Vec<oasis7_agent_api::world_action::GeoPos>, required),
+    arrival_tick: ("arrival_tick", Option<u64>, default),
+});
+
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
     crate::world_service::RequestCorrelation,
@@ -53,6 +60,64 @@ decode_struct!(
         request_id_or_nonce: ("request_id_or_nonce", String, required),
     }
 );
+
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeCommandV1
+decode_struct!(
+    crate::safe_alternative::SafeAlternativeCommandV1,
+    roundtrip_safe_alternative_command_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", u64, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: ("owner_generation", u64, required),
+        operation: (
+            "operation",
+            crate::safe_alternative::SafeAlternativeOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeOperationV1
+decode_enum!(crate::safe_alternative::SafeAlternativeOperationV1, roundtrip_safe_alternative_operation_v1, adjacent, "operation", "data", {
+    "propose" => Propose {
+        request_id: ("request_id", String, required),
+        original: (
+            "original",
+            crate::safe_alternative::FineGrainedMoveRequestV1,
+            required
+        ),
+        valid_until_tick: ("valid_until_tick", u64, required),
+        predecessor_request_id: ("predecessor_request_id", Option<String>, default),
+    },
+    "reevaluate" => Reevaluate {
+        request_id: ("request_id", String, required),
+        valid_until_tick: ("valid_until_tick", u64, required),
+    },
+    "confirm" => Confirm {
+        request_id: ("request_id", String, required),
+        generation: ("generation", u64, required),
+        candidate_id: ("candidate_id", String, required),
+        candidate_digest: ("candidate_digest", String, required),
+        confirmation_id: ("confirmation_id", String, required),
+        valid_until_tick: ("valid_until_tick", u64, required),
+    },
+    "execute" => Execute {
+        request_id: ("request_id", String, required),
+        authorization_id: ("authorization_id", String, required),
+        execution_id: ("execution_id", String, required),
+    },
+    "cancel" => Cancel {
+        request_id: ("request_id", String, required),
+    },
+    "read" => Read {
+        request_id: ("request_id", String, required),
+    },
+});
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: SignedReadRequest
 decode_generic_struct!(

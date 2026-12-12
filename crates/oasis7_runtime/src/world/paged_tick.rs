@@ -40,6 +40,8 @@ mod claim_acquisition;
 mod claim_due;
 #[path = "paged_tick_claims.rs"]
 mod claims;
+#[path = "paged_tick_collect_data.rs"]
+pub(in crate::world) mod collect_data;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
 #[path = "paged_tick_economic_contracts.rs"]
@@ -89,6 +91,9 @@ mod module_registry;
 pub(in crate::world) mod module_selection;
 #[path = "paged_tick_consensus.rs"]
 mod tick_consensus;
+// dark: #8600
+#[path = "paged_tick_resource_transfer.rs"]
+pub(in crate::world) mod resource_transfer;
 // dark: #8600
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;
