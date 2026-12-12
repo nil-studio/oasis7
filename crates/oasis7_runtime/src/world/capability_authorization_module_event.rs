@@ -63,6 +63,7 @@ where
 pub(in crate::world) enum MaterialTransferEventKind {
     Result,
     Reroute,
+    Availability,
 }
 
 #[derive(Clone, Copy)]
@@ -91,6 +92,7 @@ enum Domain {
     ResourceTransfer(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
+    RouteAvailability(u64),
     RecipeStart(u64),
     ClaimRelease(u64),
     StarterClaim(u64),
@@ -113,6 +115,7 @@ impl Domain {
             | Self::EconomicContract(action_id)
             | Self::ResourceTransfer(action_id)
             | Self::MaterialTransferResult(action_id)
+            | Self::RouteAvailability(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
             | Self::RecipeStart(action_id)
@@ -230,6 +233,12 @@ impl Domain {
                 }) => *job_id == id,
                 _ => false,
             },
+            Self::RouteAvailability(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::LogisticsRouteAvailabilityChanged { .. }
+                )
+            ),
             Self::MaterialTransferReroute(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::LogisticsPathRerouted {
@@ -939,6 +948,7 @@ impl TrustedCommandStage<'_> {
         }
         let domain = match kind {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
+            MaterialTransferEventKind::Availability => Domain::RouteAvailability(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
         };
         let id = self.append_owned_module_event(

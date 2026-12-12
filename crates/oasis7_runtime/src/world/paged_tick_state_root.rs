@@ -144,6 +144,9 @@ fn pay_material_replay<C: FnMut() -> bool>(
         pay_ledger(id, replay.material_balances.len(), ctx)?;
     }
     pay_string_map(&base.logistics_routes, replay.route_reservations, ctx)?;
+    if !replay.route_availability.is_empty() {
+        pay_string_map(&base.logistics_routes, replay.route_availability, ctx)?;
+    }
     for id in &base.completed_logistics_route_ids {
         pay_lookup(replay.completed_routes.len(), id, 4, ctx)?;
     }
@@ -240,10 +243,10 @@ where
                     return Err(PagedActionError::Invalid("tick root source fields differ"));
                 }
                 let agents = agents.projection(fields.agent_resources, ctx)?;
-                let replay = materials
-                    .uses_sparse_projection(ctx)?
-                    .then(|| transit.projection(materials, ctx))
-                    .transpose()?;
+                let replay = (materials.uses_sparse_projection(ctx)?
+                    || transit.has_route_availability())
+                .then(|| transit.projection(materials, ctx))
+                .transpose()?;
                 let material_view = materials.projection(ctx)?;
                 ctx.charge_work(2, 2 * std::mem::size_of::<i64>() as u64)?;
                 let contract_treasury = contracts.treasury_updates();
