@@ -674,6 +674,33 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             self.assertEqual(trusted_policy, 'serial_trusted_cache_writer')
             self.assertEqual(trusted_env['CARGO_BUILD_JOBS'], '1')
             self.assertNotIn('RUSTC_WRAPPER', trusted_env)
+        self.assertEqual(
+            artifacts.trusted_non_runtime_prewarm_args(batch),
+            ['build', '-p', 'oasis7_node', '--tests', '--bin', 'oasis7_viewer_live'],
+        )
+        self.assertIsNone(
+            artifacts.trusted_non_runtime_prewarm_args(['test', '-p', 'oasis7_runtime', '--tests', '--no-run'])
+        )
+        with tempfile.TemporaryDirectory() as work, \
+             patch.dict(os.environ, self.standard_trusted | {'CARGO_BUILD_JOBS': '4'}), \
+             patch.object(artifacts, 'build_variants', return_value=[('required', [*batch, '--features', ','.join(required)], required)]), \
+             patch.object(artifacts.subprocess, 'run') as run_prewarm, \
+             patch.object(artifacts.subprocess, 'Popen') as popen, \
+             redirect_stdout(io.StringIO()):
+            child = popen.return_value.__enter__.return_value
+            child.stdout = ()
+            child.wait.return_value = 73
+            child.returncode = 73
+            with self.assertRaisesRegex(RuntimeError, 'build failed: required'):
+                artifacts.build(Path(work) / 'bundle', 'ordinary')
+            run_prewarm.assert_called_once()
+            self.assertEqual(
+                run_prewarm.call_args.args[0],
+                ['cargo', 'build', '-p', 'oasis7_node', '--tests', '--bin', 'oasis7_viewer_live', '--features', ','.join(required), '--locked'],
+            )
+            self.assertNotIn('CARGO_BUILD_JOBS', run_prewarm.call_args.kwargs['env'])
+            self.assertNotIn('RUSTC_WRAPPER', run_prewarm.call_args.kwargs['env'])
+            self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
 
     def test_exact_featureless_fast_runtime_libtest_on_standard_candidate_is_limited(self):
         select = artifacts.limit_ordinary_runtime_libtest_jobs

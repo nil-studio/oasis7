@@ -169,6 +169,7 @@ mod power_publication_transaction_regressions;
 #[path = "prepared_base_head_transaction_regressions.rs"]
 mod prepared_base_head_transaction_regressions;
 mod war_declaration_quote;
+mod war_settlement;
 pub use war_declaration_quote::WarDeclarationQuote;
 pub(crate) mod logistics;
 mod material_transfer_admission;
