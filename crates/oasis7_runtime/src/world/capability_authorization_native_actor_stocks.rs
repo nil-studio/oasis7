@@ -90,7 +90,7 @@ impl PreparedNativeActorStocks {
                     let first_actor = || self.updates[0].as_ref().map_or("", |(key, _)| key);
                     let (event_key, visits, bytes) = match &self.event {
                         NativeStockEvent::Contract(id) => (id.as_str(), 9, id.len()),
-                        NativeStockEvent::ResourceTransfer { .. } => ("", 13),
+                        NativeStockEvent::ResourceTransfer { .. } => ("", 13, 0),
                         NativeStockEvent::Transit { .. } => {
                             (first_actor(), 11, first_actor().len())
                         }
