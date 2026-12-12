@@ -1,6 +1,6 @@
 //! Guest-only rule batch helpers. Host validation remains authoritative.
-use oasis7_wasm_sdk::wire::{ModuleCallInput, ModuleEmit, ModuleOutput};
 use alloc::{string::String, vec, vec::Vec};
+use oasis7_wasm_sdk::wire::{ModuleCallInput, ModuleEmit, ModuleOutput};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleBatchError {

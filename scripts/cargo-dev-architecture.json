@@ -1384,6 +1384,9 @@
           "name": "oasis7_wasm_materializer"
         },
         {
+          "name": "oasis7_wasm_rule_sdk"
+        },
+        {
           "name": "oasis7_wasm_router"
         },
         {
@@ -1598,6 +1601,9 @@
         },
         {
           "name": "oasis7_wasm_materializer"
+        },
+        {
+          "name": "oasis7_wasm_rule_sdk"
         },
         {
           "name": "oasis7_wasm_router"
@@ -1823,6 +1829,9 @@
         },
         {
           "name": "oasis7_wasm_materializer"
+        },
+        {
+          "name": "oasis7_wasm_rule_sdk"
         },
         {
           "name": "oasis7_wasm_router"
