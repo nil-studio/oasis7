@@ -104,7 +104,8 @@ pub use projection::{
     TickFactoryBuildFields, TickMaterialCellEdit, TickMaterialLedgerEdits,
     TickMaterialReplayFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow,
-    TickOrganizationSettlement, TickPendingRecipeJobs, TickWarFields, WorldStateProjection,
+    TickOrganizationSettlement, TickPendingRecipeJobs, TickRecipeFields, TickWarFields,
+    WorldStateProjection,
 };
 pub use tick_projection::{
     TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,

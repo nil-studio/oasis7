@@ -31,6 +31,7 @@ fn tick_actor_stock_edits_match_native_cell_cbor() {
             cell: &cell,
             pos: cell.state.pos,
             last_active: cell.last_active,
+            activity: cell.activity.as_ref(),
             resources: &cell.state.resources,
             resource_edits,
             body_view: &cell.state.body_view,
@@ -104,6 +105,7 @@ fn tick_body_fields_match_cloned_agent_cell_json_and_cbor_oracles() {
         cell: source,
         pos: source.state.pos,
         last_active: source.last_active,
+        activity: source.activity.as_ref(),
         resources: &source.state.resources,
         resource_edits: Default::default(),
         body_view: &candidate_body_view,
@@ -145,4 +147,82 @@ fn tick_body_fields_match_cloned_agent_cell_json_and_cbor_oracles() {
         serde_cbor::to_vec(&projected_world).unwrap(),
         serde_cbor::to_vec(&expected_world).unwrap()
     );
+}
+
+#[test]
+fn tick_recipe_paths_and_market_quotes_match_retained_and_replaced_rows() {
+    use crate::events::MaterialMarketQuote;
+    let mut base = WorldState::default();
+    let quote = |kind: &str, amount| MaterialMarketQuote {
+        kind: kind.into(),
+        requested_amount: amount,
+        local_available_amount: 5,
+        world_available_amount: 7,
+        local_deficit_amount: 0,
+        transit_loss_bps: 30,
+        governance_tax_bps: 11,
+        effective_cost_index_ppm: 1_000_000,
+    };
+    for id in ["a", "m", "z"] {
+        base.completed_logistics_paths.insert(
+            id.into(),
+            LogisticsPathAuthorityV1 {
+                path_id: id.into(),
+                route_ids: vec!["route".into()],
+                from_ledger: MaterialLedgerId::site("source"),
+                to_ledger: MaterialLedgerId::site("input"),
+                kind: "ore".into(),
+                settled_amount: 9,
+                remaining_recipe_amount: 7,
+            },
+        );
+        base.industry_progress
+            .latest_market_quotes
+            .insert(id.into(), quote(id, 1));
+    }
+    let mut expected = base.clone();
+    expected
+        .completed_logistics_paths
+        .get_mut("m")
+        .unwrap()
+        .remaining_recipe_amount = 0;
+    let inserted = quote("b", 2);
+    let replaced = quote("m", 3);
+    let quotes = [("b", &inserted), ("m", &replaced)];
+    for (key, value) in quotes {
+        expected
+            .industry_progress
+            .latest_market_quotes
+            .insert(key.into(), value.clone());
+    }
+    let projected =
+        WorldStateProjection::borrowed(&base).with_tick_recipe_fields(TickRecipeFields {
+            remaining: &[("m", &0)],
+            quotes: &quotes,
+        });
+    assert_eq!(
+        serde_cbor::to_vec(&projected).unwrap(),
+        serde_cbor::to_vec(&expected).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_vec(&projected).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+    for fields in [
+        TickRecipeFields {
+            remaining: &[("absent", &1)],
+            quotes: &[],
+        },
+        TickRecipeFields {
+            remaining: &[("m", &2), ("m", &1)],
+            quotes: &[],
+        },
+        TickRecipeFields {
+            remaining: &[],
+            quotes: &[("m", &replaced), ("b", &inserted)],
+        },
+    ] {
+        let invalid = WorldStateProjection::borrowed(&base).with_tick_recipe_fields(fields);
+        assert!(serde_cbor::to_vec(&invalid).is_err());
+    }
 }
