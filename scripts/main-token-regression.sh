@@ -19,6 +19,11 @@ run() (
   local tier_feature="$1" selector="$2" log
   local -a cmd=(oasis7_cargo_dev test -p oasis7_runtime --lib --features "$tier_feature"
     "$selector" -- --format pretty --color never)
+  if [[ "${GITHUB_ACTIONS:-}" == true &&
+        ( "${GITHUB_JOB:-}" == candidate-full-regression || "${GITHUB_JOB:-}" == full-regression ) &&
+        "${TIER}" == full ]]; then
+    export CARGO_BUILD_JOBS=1
+  fi
   log="$(mktemp)" || exit 1
   trap 'rm -f -- "$log"' EXIT
   echo "+ ${cmd[*]}"

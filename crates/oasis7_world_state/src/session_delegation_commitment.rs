@@ -46,9 +46,9 @@ struct HistoryView<'a> {
     _fee: MemoryReservation,
 }
 
-struct PaidIndex<T> {
-    values: Vec<T>,
-    fee: MemoryReservation,
+pub(super) struct PaidIndex<T> {
+    pub(super) values: Vec<T>,
+    pub(super) fee: MemoryReservation,
 }
 
 impl HistoryView<'_> {
@@ -69,26 +69,10 @@ pub(crate) fn prepare_registry_commitment<'a, C: FnMut() -> bool>(
         ));
     }
     qualify_prefix(prefix, ctx)?;
-    let step_count = prefix.earlier.len();
-    ctx.charge_work(step_count as u64, 0)?;
-    let changed_steps = prefix.earlier.iter().filter(|step| !step.outcome.repeated);
-    let count = changed_steps.clone().count();
-    if count == 0 {
-        return Ok(None);
-    }
     let mut remaining = maximum;
-    let mut actors = storage::<[u8; 32]>(count, &mut remaining, ctx)?;
-    // At most 128 authenticated operations. In-place order groups actor-local
-    // changes while the original prefix retains signed temporal order.
-    ctx.charge_work(
-        (count * (count + 2)) as u64,
-        (count * (count + 2) * 64) as u64,
-    )?;
-    for step in changed_steps {
-        actors.values.push(step.outcome.actor);
-    }
-    actors.values.sort_unstable();
-    actors.values.dedup();
+    let Some(actors) = changed_actors(prefix, &mut remaining, ctx)? else {
+        return Ok(None);
+    };
     let distinct = actors.values.len();
     let mut changed = storage::<ChangedRow<'_>>(distinct, &mut remaining, ctx)?;
     let mut merged_count = retained.rows.len();
@@ -126,7 +110,34 @@ pub(crate) fn prepare_registry_commitment<'a, C: FnMut() -> bool>(
     }))
 }
 
-fn new_history<'a>(
+pub(super) fn changed_actors<C: FnMut() -> bool>(
+    prefix: &SessionAuthorityPrefix<'_, '_>,
+    remaining: &mut usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<PaidIndex<[u8; 32]>>, ControlPageError> {
+    let step_count = prefix.earlier.len();
+    ctx.charge_work(step_count as u64, 0)?;
+    let changed_steps = prefix.earlier.iter().filter(|step| !step.outcome.repeated);
+    let count = changed_steps.clone().count();
+    if count == 0 {
+        return Ok(None);
+    }
+    let mut actors = storage::<[u8; 32]>(count, remaining, ctx)?;
+    // At most 128 authenticated operations. In-place order groups actor-local
+    // changes while the original prefix retains signed temporal order.
+    ctx.charge_work(
+        (count * (count + 2)) as u64,
+        (count * (count + 2) * 64) as u64,
+    )?;
+    for step in changed_steps {
+        actors.values.push(step.outcome.actor);
+    }
+    actors.values.sort_unstable();
+    actors.values.dedup();
+    Ok(Some(actors))
+}
+
+pub(super) fn new_history<'a>(
     prefix: &SessionAuthorityPrefix<'a, 'a>,
     actor: [u8; 32],
 ) -> impl Iterator<Item = (u64, &'a SessionRevocationRecord)> + 'a {
@@ -193,7 +204,7 @@ fn prepare_history<'a, C: FnMut() -> bool>(
     })
 }
 
-fn storage<T>(
+pub(super) fn storage<T>(
     entries: usize,
     remaining: &mut usize,
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,

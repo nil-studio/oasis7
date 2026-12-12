@@ -19,11 +19,7 @@ fn parent_world() -> World {
     world.initialize_empty_formal_history().unwrap();
     world.step().unwrap();
     let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    let parent = VerifiedFormalRetainedHistoryParentV1::for_test_snapshot_at_tick(
-        world.state.retained_history_root.clone().unwrap(),
-        &bytes,
-        world.state.time,
-    );
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     world
         .attach_verified_formal_history(parent, Arc::new(SharedMemoryNodes::default()))
         .unwrap();

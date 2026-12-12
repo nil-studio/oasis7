@@ -16,7 +16,8 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, ManifestParts, OwnedTickProposal, ProposalParts, ProposalStatusParts,
+    ControlPageContext, GovernanceEventParts, ManifestParts, OwnedTickEvent, OwnedTickProposal,
+    ProposalParts, ProposalStatusParts, WorldEventBodyParts,
 };
 use std::mem::size_of;
 
@@ -24,6 +25,12 @@ pub(super) struct PreparedProposalUpdate {
     id: crate::ProposalId,
     proposal: OwnedTickProposal,
     allocator: Option<ProposalAllocatorUpdate>,
+}
+
+/// The paid journal entry and latest proposal are built from one event.
+pub(super) struct PreparedGovernanceTransition {
+    event: OwnedTickEvent,
+    proposal: PreparedProposalUpdate,
 }
 
 impl PreparedProposalUpdate {
@@ -53,6 +60,52 @@ where
     ) -> Result<Result<PreparedProposalUpdate, ProposalTransitionFailure<'a>>, PagedActionError>
     {
         self.contribute(|ctx| prepare(&self.governance, event, maximum, ctx))
+    }
+
+    pub(super) fn prepare_governed_proposal<'a>(
+        &'a self,
+        event: &'a crate::GovernanceEvent,
+        maximum: usize,
+    ) -> Result<Result<PreparedGovernanceTransition, ProposalTransitionFailure<'a>>, PagedActionError>
+    {
+        self.contribute(|ctx| {
+            let stage = self
+                .commands
+                .stage
+                .as_ref()
+                .ok_or(PagedActionError::Invalid("governed proposal Stage missing"))?;
+            let proposal = match prepare(&self.governance, event, maximum, ctx)? {
+                Ok(proposal) => proposal,
+                Err(rejected) => return Ok(Err(rejected)),
+            };
+            let event = ctx.construct_tick_event_parts(
+                stage.module_event_metadata(),
+                WorldEventBodyParts::Governance(GovernanceEventParts::borrow_fields(event)),
+                maximum,
+            )?;
+            Ok(Ok(PreparedGovernanceTransition { event, proposal }))
+        })
+    }
+
+    pub(super) fn publish_governed_proposal(
+        &mut self,
+        prepared: PreparedGovernanceTransition,
+    ) -> Result<u64, PagedActionError> {
+        let Self {
+            control,
+            commands,
+            governance,
+            ..
+        } = self;
+        let stage = commands
+            .stage
+            .as_mut()
+            .ok_or(PagedActionError::Invalid("governed proposal Stage missing"))?;
+        stage.append_indexed_governed_proposal_using(control, prepared.event, || {
+            control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| prepared.proposal.contribute(governance, ctx))
+            })
+        })
     }
 
     pub(super) fn contribute_proposal(

@@ -3,10 +3,59 @@ use alloc::vec::Vec;
 use core::mem;
 
 use crate::crypto::hash;
+use crate::enums::HandshakeType;
 use crate::msgs::codec::Codec;
 use crate::msgs::enums::HashAlgorithm;
 use crate::msgs::handshake::HandshakeMessagePayload;
 use crate::msgs::message::{Message, MessagePayload};
+
+enum TranscriptContext {
+    #[cfg(feature = "ring")]
+    Ring(::ring::digest::Context),
+    Provider(Box<dyn hash::Context>),
+}
+
+impl TranscriptContext {
+    fn start(provider: &'static dyn hash::Hash) -> Self {
+        #[cfg(feature = "ring")]
+        if let Some(context) = crate::crypto::ring::inline_transcript_hash(provider) {
+            return Self::Ring(context);
+        }
+        Self::Provider(provider.start())
+    }
+
+    fn update(&mut self, bytes: &[u8]) {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => context.update(bytes),
+            Self::Provider(context) => context.update(bytes),
+        }
+    }
+
+    fn finish(self) -> hash::Output {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => hash::Output::new(context.finish().as_ref()),
+            Self::Provider(context) => context.finish(),
+        }
+    }
+
+    fn fork_finish(&self) -> hash::Output {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => hash::Output::new(context.clone().finish().as_ref()),
+            Self::Provider(context) => context.fork_finish(),
+        }
+    }
+
+    fn fork(&self) -> Self {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => Self::Ring(context.clone()),
+            Self::Provider(context) => Self::Provider(context.fork()),
+        }
+    }
+}
 
 /// Early stage buffering of handshake payloads.
 ///
@@ -53,7 +102,7 @@ impl HandshakeHashBuffer {
         provider: &'static dyn hash::Hash,
         extra: &[u8],
     ) -> hash::Output {
-        let mut ctx = provider.start();
+        let mut ctx = TranscriptContext::start(provider);
         ctx.update(&self.buffer);
         ctx.update(extra);
         ctx.finish()
@@ -61,7 +110,7 @@ impl HandshakeHashBuffer {
 
     /// We now know what hash function the verify_data will use.
     pub(crate) fn start_hash(self, provider: &'static dyn hash::Hash) -> HandshakeHash {
-        let mut ctx = provider.start();
+        let mut ctx = TranscriptContext::start(provider);
         ctx.update(&self.buffer);
         HandshakeHash {
             provider,
@@ -83,7 +132,7 @@ impl HandshakeHashBuffer {
 /// This is disabled in cases where client auth is not possible.
 pub(crate) struct HandshakeHash {
     provider: &'static dyn hash::Hash,
-    ctx: Box<dyn hash::Context>,
+    ctx: TranscriptContext,
 
     /// buffer for client-auth.
     client_auth: Option<Vec<u8>>,
@@ -146,12 +195,17 @@ impl HandshakeHash {
     pub(crate) fn rollup_for_hrr(&mut self) {
         let ctx = &mut self.ctx;
 
-        let old_ctx = mem::replace(ctx, self.provider.start());
+        let old_ctx = mem::replace(ctx, TranscriptContext::start(self.provider));
         let old_hash = old_ctx.finish();
-        let old_handshake_hash_msg =
-            HandshakeMessagePayload::build_handshake_hash(old_hash.as_ref());
-
-        self.add_raw(&old_handshake_hash_msg.get_encoding());
+        let digest = old_hash.as_ref();
+        let mut message = [0; 4 + hash::Output::MAX_LEN];
+        message[0] = HandshakeType::MessageHash.into();
+        // Hash outputs are at most 64 bytes, so only the low byte of the
+        // three-byte handshake payload length is nonzero.
+        message[3] = digest.len() as u8;
+        let used = 4 + digest.len();
+        message[4..used].copy_from_slice(digest);
+        self.add_raw(&message[..used]);
     }
 
     /// Get the current hash value.
@@ -173,6 +227,110 @@ impl HandshakeHash {
     }
 }
 
+/// Live selected Ring context covering exactly one encoded ClientHello.
+///
+/// The base is either empty or the state's synthetic MessageHash plus HRR.
+#[cfg(all(feature = "ring", feature = "std"))]
+struct RingClientHelloDigest {
+    transcript: HandshakeHash,
+    remaining: usize,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+impl RingClientHelloDigest {
+    fn begin(base: &HandshakeHash, header: &[u8; 4]) -> Result<Option<Self>, crate::InvalidMessage> {
+        let TranscriptContext::Ring(context) = &base.ctx else {
+            return Ok(None);
+        };
+        if base.client_auth.is_some() {
+            return Ok(None);
+        }
+        if HandshakeType::from(header[0]) != HandshakeType::ClientHello {
+            return Err(crate::InvalidMessage::UnexpectedMessage("ClientHello"));
+        }
+        if header[1] != 0 {
+            return Err(crate::InvalidMessage::HandshakePayloadTooLarge);
+        }
+        let mut transcript = HandshakeHash {
+            provider: base.provider,
+            ctx: TranscriptContext::Ring(context.clone()),
+            client_auth: None,
+        };
+        transcript.add_raw(header);
+        Ok(Some(Self {
+            transcript,
+            remaining: usize::from(u16::from_be_bytes([header[2], header[3]])),
+        }))
+    }
+
+    fn push(&mut self, fragment: &[u8]) -> Result<(), crate::InvalidMessage> {
+        self.remaining = self
+            .remaining
+            .checked_sub(fragment.len())
+            .ok_or(crate::InvalidMessage::TrailingData("ClientHelloPayload"))?;
+        self.transcript.add_raw(fragment);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<HandshakeHash, crate::InvalidMessage> {
+        if self.remaining != 0 {
+            return Err(crate::InvalidMessage::MessageTooShort);
+        }
+        Ok(self.transcript)
+    }
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) struct RingClientHelloHashes {
+    first: RingClientHelloDigest,
+    second: Option<RingClientHelloDigest>,
+}
+
+#[cfg(all(feature = "ring", feature = "std"))]
+impl RingClientHelloHashes {
+    pub(crate) fn begin(
+        retry: Option<&HandshakeHash>,
+        header: &[u8; 4],
+    ) -> Result<Self, crate::Error> {
+        use crate::crypto::ring::hash::{SHA256, SHA384};
+
+        let capture = |base: &HandshakeHash| {
+            RingClientHelloDigest::begin(base, header)?.ok_or(crate::Error::HandshakeNotComplete)
+        };
+        if let Some(base) = retry {
+            return Ok(Self {
+                first: capture(base)?,
+                second: None,
+            });
+        }
+        let initial = |provider| HandshakeHashBuffer::new().start_hash(provider);
+        Ok(Self {
+            first: capture(&initial(&SHA256))?,
+            second: Some(capture(&initial(&SHA384))?),
+        })
+    }
+
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> Result<(), crate::InvalidMessage> {
+        self.first.push(bytes)?;
+        if let Some(second) = &mut self.second {
+            second.push(bytes)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self, algorithm: HashAlgorithm) -> Result<HandshakeHash, crate::Error> {
+        if self.first.transcript.algorithm() == algorithm {
+            return Ok(self.first.finish()?);
+        }
+        if let Some(second) = self.second {
+            if second.transcript.algorithm() == algorithm {
+                return Ok(second.finish()?);
+            }
+        }
+        Err(crate::PeerMisbehaved::HandshakeHashVariedAfterRetry.into())
+    }
+}
+
 impl Clone for HandshakeHash {
     fn clone(&self) -> Self {
         Self {
@@ -180,6 +338,95 @@ impl Clone for HandshakeHash {
             ctx: self.ctx.fork(),
             client_auth: self.client_auth.clone(),
         }
+    }
+}
+
+#[cfg(all(test, feature = "ring"))]
+#[test]
+fn rolling_up_the_retry_transcript_matches_the_message_hash_codec() {
+    use crate::crypto::hash::Hash;
+    use crate::crypto::ring::hash::{SHA256, SHA384};
+
+    for algorithm in [&SHA256, &SHA384] {
+        let first_hello = b"first ClientHello";
+        let old_hash = algorithm.hash(first_hello);
+        let expected =
+            HandshakeMessagePayload::build_handshake_hash(old_hash.as_ref()).get_encoding();
+
+        let mut buffer = HandshakeHashBuffer::new();
+        buffer.set_client_auth_enabled();
+        let mut transcript = buffer.start_hash(algorithm);
+        transcript.add(first_hello);
+        transcript.rollup_for_hrr();
+
+        ::core::assert_eq!(
+            transcript.current_hash().as_ref(),
+            algorithm.hash(&expected).as_ref()
+        );
+        let retained = transcript.client_auth.unwrap();
+        ::core::assert_eq!(&retained[..first_hello.len()], first_hello);
+        ::core::assert_eq!(&retained[first_hello.len()..], &expected);
+    }
+}
+
+#[cfg(all(test, feature = "ring"))]
+#[test]
+fn inline_ring_transcripts_preserve_provider_identity_and_independent_forks() {
+    use crate::crypto::hash::Hash;
+    use crate::crypto::ring::hash::{SHA256, SHA384};
+
+    struct CustomHash(u8);
+
+    impl Hash for CustomHash {
+        fn start(&self) -> Box<dyn hash::Context> {
+            let mut context = SHA256.start();
+            context.update(&[self.0]);
+            context
+        }
+
+        fn hash(&self, bytes: &[u8]) -> hash::Output {
+            let mut context = self.start();
+            context.update(bytes);
+            context.finish()
+        }
+
+        fn output_len(&self) -> usize {
+            SHA256.output_len()
+        }
+
+        fn algorithm(&self) -> HashAlgorithm {
+            SHA256.algorithm()
+        }
+    }
+
+    for provider in [&SHA256, &SHA384] {
+        let mut transcript = HandshakeHashBuffer::new().start_hash(provider);
+        ::core::assert!(::core::matches!(transcript.ctx, TranscriptContext::Ring(_)));
+        transcript.add(b"first");
+        ::core::assert_eq!(
+            transcript
+                .hash_given(b"second")
+                .as_ref(),
+            provider.hash(b"firstsecond").as_ref()
+        );
+        ::core::assert_eq!(
+            transcript.current_hash().as_ref(),
+            provider.hash(b"first").as_ref()
+        );
+    }
+
+    static CUSTOM: CustomHash = CustomHash(7);
+    const PROMOTED_CUSTOM: &CustomHash = &CustomHash(8);
+    for provider in [&CUSTOM, PROMOTED_CUSTOM] {
+        let mut transcript = HandshakeHashBuffer::new().start_hash(provider);
+        ::core::assert!(::core::matches!(transcript.ctx, TranscriptContext::Provider(_)));
+        transcript.add(b"first");
+        ::core::assert_eq!(
+            transcript
+                .hash_given(b"second")
+                .as_ref(),
+            provider.hash(b"firstsecond").as_ref()
+        );
     }
 }
 

@@ -46,3 +46,10 @@ protected-bft-luna-key = ["dep:cryptoki"]
 name = "qualify_luna_bft_key"
 required-features = ["protected-bft-luna-key"]
 test = false
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["protected-bft"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["distfs", "clippy-strict", "unit-tests"]

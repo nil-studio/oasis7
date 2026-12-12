@@ -1,5 +1,10 @@
 //! Actual local service process, persisted world and authenticated client seam.
 #![cfg(all(unix, feature = "node-libp2p"))]
+use oasis7_client_api::world_service::WorldIdentity;
+use oasis7_game_client::{
+    read_projection::WorldReadProjectionV1,
+    remote_world_service::{RemoteWorldServiceReader, WorldServiceClientConfig},
+};
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader},
@@ -120,25 +125,49 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         "127.0.0.1:7319".into(),
     ])
     .unwrap();
+    #[derive(serde::Deserialize)]
+    struct PublicPins {
+        world: WorldIdentity,
+        service_public_key: String,
+    }
+    // The initialized preview pins the authority; Ready supplies only the listener address.
+    let pins: PublicPins =
+        serde_json::from_slice(&std::fs::read(world.join("viewer.public.json")).unwrap()).unwrap();
+    assert_eq!(pins.world.world_id, "local-process");
+    let reader_for_ready = |frame: &Value| {
+        assert_eq!(frame["type"], "LocalServerReadyFrame");
+        assert_eq!(frame["world_id"], pins.world.world_id.as_str());
+        assert_eq!(
+            serde_json::from_value::<WorldIdentity>(frame["world"].clone()).unwrap(),
+            pins.world,
+        );
+        assert_eq!(
+            frame["service_public_key"],
+            pins.service_public_key.as_str(),
+        );
+        let endpoint = frame["endpoint"].as_str().unwrap();
+        assert!(
+            endpoint
+                .strip_prefix("http://127.0.0.1:")
+                .and_then(|port| port.parse::<u16>().ok())
+                .is_some_and(|port| port != 0),
+            "expected a numeric loopback Ready endpoint"
+        );
+        RemoteWorldServiceReader::<WorldReadProjectionV1>::new(WorldServiceClientConfig {
+            formal_read_trust: None,
+            endpoint: endpoint.into(),
+            trusted_service_public_key: pins.service_public_key.clone(),
+            expected_world: pins.world.clone(),
+            scope_id: "public".into(),
+            read_private_key_hex: "03".repeat(32),
+            timeout: Duration::from_secs(3),
+            max_response_bytes: 1024 * 1024,
+        })
+        .unwrap()
+    };
     let key = keys.join("node-keypair.toml");
     let (process, ready) = spawn(&world, &key);
-    assert_eq!(ready["type"], "LocalServerReadyFrame");
-    let endpoint = ready["endpoint"].as_str().unwrap();
-    assert!(endpoint.starts_with("http://127.0.0.1:"));
-    let config = oasis7_game_client::remote_world_service::WorldServiceClientConfig {
-        formal_read_trust: None,
-        endpoint: endpoint.into(),
-        trusted_service_public_key: ready["service_public_key"].as_str().unwrap().into(),
-        expected_world: serde_json::from_value(ready["world"].clone()).unwrap(),
-        scope_id: "public".into(),
-        read_private_key_hex: "03".repeat(32),
-        timeout: Duration::from_secs(3),
-        max_response_bytes: 1024 * 1024,
-    };
-    let client = oasis7_game_client::remote_world_service::RemoteWorldServiceReader::<
-        oasis7_game_client::read_projection::WorldReadProjectionV1,
-    >::new(config)
-    .unwrap();
+    let client = reader_for_ready(&ready);
     client.describe().expect("actual signed world service read");
     let mut duplicate = Running(
         local_command(&world, &key)
@@ -206,7 +235,9 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         drop(again);
     }
     let (resumed, after) = spawn(&world, &key);
-    assert_eq!(after["world"], ready["world"]);
+    reader_for_ready(&after)
+        .describe()
+        .expect("reopened process serves an actual signed read for the original world");
     orderly_stop(resumed);
     std::fs::remove_dir_all(root).unwrap();
 }

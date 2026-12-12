@@ -1160,3 +1160,7 @@ fn perf_probe_executor_call_and_watchdog_overhead() {
 #[cfg(feature = "wasmtime")]
 #[path = "tests/raw_output.rs"]
 mod raw_output;
+
+#[cfg(feature = "wasmtime")]
+#[path = "tests/trusted_usage.rs"]
+mod trusted_usage;

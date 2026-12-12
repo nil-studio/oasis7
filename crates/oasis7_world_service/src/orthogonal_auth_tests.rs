@@ -1,13 +1,11 @@
 use crate::orthogonal_auth::*;
+use crate::orthogonal_world_fixture::{self as fixture_world, replay};
 use ed25519_dalek::SigningKey;
 use oasis7_client_api::{
     orthogonal_control::*, orthogonal_response::*, world_service::sign_read_request,
 };
 use oasis7_proto::orthogonal_intent::*;
 use oasis7_runtime::{CapabilityAuthorizationEvent, World};
-#[path = "../tests/support/orthogonal_world.rs"]
-mod fixture_world;
-use fixture_world::replay;
 fn raw<T: serde::Serialize>(path: &str, request: T, seed: u8) -> Vec<u8> {
     serde_json::to_vec(&sign_read_request(path, request, &hex::encode([seed; 32])).unwrap())
         .unwrap()
