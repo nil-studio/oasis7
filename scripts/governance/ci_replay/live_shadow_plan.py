@@ -411,18 +411,19 @@ def _resolve_frozen_binary(
     *,
     binary_path: Path | None = None,
     cache_root: Path | None = None,
+    prebuilt_bin_dir: Path | None = Path("/opt/oasis7-ci"),
 ) -> Path:
     if binary_path is not None:
         return binary_path.resolve()
     bundle_dir = repo_root / "third_party" / "oasis7-ci"
     eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-plan-bridge-cache")
-    prebuilt = Path("/opt/oasis7-ci")
+    eff_prebuilt = prebuilt_bin_dir if (prebuilt_bin_dir is not None and prebuilt_bin_dir.is_dir()) else None
     if (bundle_dir / "RELEASE_MANIFEST.json").is_file():
         try:
             res = resolve_or_bootstrap_binary(
                 bundle_dir,
                 cache_root=eff_cache,
-                prebuilt_bin_dir=prebuilt if prebuilt.is_dir() else None,
+                prebuilt_bin_dir=eff_prebuilt,
                 max_bootstrap_seconds=30.0,
                 verify_manifest_bin_sha=True,
             )
@@ -431,16 +432,31 @@ def _resolve_frozen_binary(
             pass
     staged_bundle = eff_cache / "staged_bundle"
     if not (staged_bundle / "RELEASE_MANIFEST.json").is_file():
+        tool_src = repo_root / "tools" / "oasis7-ci"
         ci_ver = str(
-            tomllib.loads((repo_root / "tools" / "oasis7-ci" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+            tomllib.loads((tool_src / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
         )
-        package_frozen_rust_bundle(
-            repo_root / "tools" / "oasis7-ci",
-            staged_bundle,
-            ci_version=ci_ver,
-            measure_host_binary=True,
-            overwrite=True,
-        )
+        with tempfile.TemporaryDirectory(prefix="oasis7-ci-clean-src-") as clean_tmp:
+            import shutil as _shutil
+            clean_src = Path(clean_tmp) / "oasis7-ci"
+            clean_src.mkdir(parents=True, exist_ok=True)
+            for entry in sorted(tool_src.iterdir(), key=lambda p: p.name):
+                if entry.name in {"target", ".git"}:
+                    continue
+                if entry.is_symlink():
+                    raise RuntimeError(f"symlink forbidden in tools/oasis7-ci: {entry}")
+                dst_entry = clean_src / entry.name
+                if entry.is_dir():
+                    _shutil.copytree(entry, dst_entry, symlinks=True)
+                else:
+                    _shutil.copy2(entry, dst_entry, follow_symlinks=False)
+            package_frozen_rust_bundle(
+                clean_src,
+                staged_bundle,
+                ci_version=ci_ver,
+                measure_host_binary=True,
+                overwrite=True,
+            )
     res = resolve_or_bootstrap_binary(
         staged_bundle,
         cache_root=eff_cache,
