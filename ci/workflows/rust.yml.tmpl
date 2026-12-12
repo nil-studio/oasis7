@@ -1499,7 +1499,7 @@ jobs:
           authority="$(mktemp -d "$RUNNER_TEMP/oasis7-ci-reconcile.XXXXXX")"
           trap 'rm -rf -- "$authority"' EXIT
           if git cat-file -e "${POLICY_SHA}:scripts/governance/ci_shadow/git_ref_reconcile.py" 2>/dev/null; then
-            git archive "$POLICY_SHA" scripts/governance ci/policy.toml | tar -x -C "$authority"
+            git archive "$POLICY_SHA" scripts/governance scripts/ci_engine ci/policy.toml | tar -x -C "$authority"
             reconcile_mode="$(python3 -I - "$authority/ci/policy.toml" "$GITHUB_WORKSPACE/ci/policy.toml" <<'PY_MODE'
           import sys, tomllib
           from pathlib import Path
