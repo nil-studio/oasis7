@@ -1578,18 +1578,6 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
         self.assertEqual(compact_plan.get('ordinary_dynamic_partition_version'), 1)
         self.assertEqual(compact_plan['ordinary_partitions'], ['native-0', 'native-1'])
 
-    def test_legacy_unversioned_test_tier_downgrade_transitional_fallback(self):
-        legacy_config = self.fast_config()
-        path = 'crates/core/src/lib.rs'
-        self.write(path, '#[cfg(feature = "test_tier_required")]\n#[test]\nfn regression() {}\n')
-        base = self.commit()
-        self.write(path, '#[cfg(feature = "test_tier_full")]\n#[test]\nfn regression() {}\n')
-        legacy_plan = selector.select(legacy_config, base, self.commit(), profile='pr-fast')
-        self.assertTrue(legacy_plan['test_policy_changed'])
-        self.assertEqual(legacy_plan['test_policy_paths'], [path])
-        self.assertIn('core', legacy_plan['oasis7_required_packages'])
-        self.assertTrue(any('full features' in reason for reason in legacy_plan['fast_plan_exceptions']))
-
     def test_ordinary_required_tier_lock_decouples_standalone_narrow_and_downgrade_inputs(self):
         for bad_ver in (0, 2, True, '1', None):
             bad_cfg = dict(self.fast_config(), ordinary_required_tier_lock_version=bad_ver)

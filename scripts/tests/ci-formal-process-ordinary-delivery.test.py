@@ -1529,16 +1529,6 @@ class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
             architecture=dict(source='source', tested='tested'),
         )
 
-    def test_legacy_unversioned_policy_expansion_transitional_fallback(self):
-        legacy_plan = self.selection(('oasis7_runtime', 'oasis7_viewer_codec'))
-        legacy_plan['test_policy_changed'] = True
-        manifests = {'oasis7_runtime': {'features': {'test_tier_required': [], 'test_tier_full': ['test_tier_required']}},
-                     'oasis7_viewer_codec': {'features': {'test_tier_required': []}}}
-        with patch.object(artifacts, 'workspace_package_manifests', return_value=manifests):
-            legacy_features = artifacts.package_features(legacy_plan['oasis7_required_packages'], legacy_plan)
-            self.assertIn('oasis7_runtime/test_tier_full', legacy_features)
-            self.assertIn('oasis7_runtime/test_tier_required', legacy_features)
-
     def test_ordinary_required_tier_lock_rejects_direct_and_transitive_test_tier_full_artifacts(self):
         plan = dict(self.selection(('oasis7_runtime',)), ordinary_required_tier_lock_version=1,
                     test_policy_changed=True, test_policy_paths=['crates/oasis7_runtime/src/lib.rs'],

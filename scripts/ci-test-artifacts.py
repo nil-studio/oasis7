@@ -1511,11 +1511,6 @@ def required_native_commands(plan=None):
         return commands
     arguments = required_arguments(plan)
     native = [arguments]
-    if policy_isolation_contract(plan) is not None:
-        features = arguments[arguments.index('--features') + 1].split(',') if '--features' in arguments else []
-        variants = [('required', ['test', *arguments, '--no-run'], features)]
-        isolated = load_ordinary_artifact_isolated_packages() | policy_isolated_roots(variants, plan)
-        native = [args[1:-1] for _, args, _ in isolate_ordinary_builds(variants, isolated)]
     return native + [target_native_arguments(target)
         for target in [*(ordinary_full_fast_targets(plan) or []), *ordinary_risk_supplements(plan)]]
 
@@ -2094,7 +2089,6 @@ def validate_ordinary_selection(manifest):
     if manifest.get('scope') != 'ordinary' and not (manifest.get('scope') == 'all' and supplements is not None):
         return
     binaries = [entry for entry in manifest['binaries'].values() if entry.get('ordinary')]
-    validate_policy_isolation_inventory(plan, binaries)
     if risk:
         supplements_risk = ordinary_risk_supplements(plan)
         supplement_ids = {(t['package'], t['target_kind'], t['target_name']) for t in supplements_risk}
@@ -2440,155 +2434,6 @@ def isolate_ordinary_builds(variants, isolated_packages):
                 options[index:index + 2] = ['--features', ','.join(selected)] if selected else []
             yield name, [*args[:first_package], *(arg for package in roots for arg in ('-p', package)),
                          *options], selected
-
-
-def policy_isolation_shadow(variants, plan):
-    """Diagnostic only: isolate explicit policy-owner roots, never authorize omitted tests."""
-    if (not isinstance(plan, dict) or plan.get('scope') != 'targeted'
-            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
-            or plan.get('test_policy_changed') is not True):
-        return None
-    expanded = _policy_expanded_packages(plan)
-    if not expanded:
-        return None
-    required = [v for v in variants if v[0] == 'required']
-    if len(required) != 1:
-        return None
-    _, args, features = required[0]
-    roots = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == '-p']
-    if not roots or len(roots) != len(set(roots)) or any('/' not in f for f in features):
-        return None
-    owners = sorted(set(roots) & expanded)
-    if not owners or len(owners) == len(roots):
-        return None
-    if any(f.split('/', 1)[0] not in roots for f in features):
-        return None
-    if not any(f.endswith('/test_tier_full') for f in features):
-        return None
-    proposed = list(isolate_ordinary_builds(required, set(owners)))
-    # Check exact root and requested-feature conservation. Actual Cargo feature
-    # closure and test inventory equivalence are deliberately NOT inferred.
-    proposed_roots = [cmd[i + 1] for _, cmd, _ in proposed
-                      for i, arg in enumerate(cmd[:-1]) if arg == '-p']
-    proposed_features = [feature for _, _, flags in proposed for feature in flags]
-    if sorted(proposed_roots) != sorted(roots) or sorted(proposed_features) != sorted(features):
-        raise ValueError('policy isolation shadow lost a root or requested feature')
-    return dict(version=1, mode='shadow', policy_owners=owners,
-                original_roots=roots, original_features=features,
-                proposed=[dict(variant=name, args=cmd, features=flags)
-                          for name, cmd, flags in proposed],
-                coverage_proven=False)
-
-
-def policy_isolation_contract(plan):
-    """An opt-in trusted-plan contract; absence retains the legacy mixed build."""
-    if not isinstance(plan, dict) or 'ordinary_policy_isolation' not in plan:
-        return None
-    raw = plan['ordinary_policy_isolation']
-    if (not isinstance(raw, dict) or set(raw) != {'version', 'owners', 'inventory'}
-            or type(raw['version']) is not int or raw['version'] != 1
-            or type(plan.get('fast_plan_version')) is not int or plan['fast_plan_version'] != 1
-            or plan.get('scope') != 'targeted'
-            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
-            or plan.get('test_policy_changed') is not True
-            or plan.get('ordinary_artifact_delivery_version') != 2
-            or plan.get('ordinary_execution') == 'inline'
-            or 'ordinary_fast_targets' in plan or 'ordinary_full_fast_targets' in plan
-            or _required_tier_only_policy_plan(plan)):
-        raise ValueError('invalid ordinary policy isolation contract')
-    roots = plan.get('oasis7_required_packages')
-    owners = raw['owners']
-    if (not isinstance(roots, list) or not roots
-            or any(not isinstance(root, str) or not root for root in roots)
-            or len(roots) != len(set(roots))
-            or not isinstance(owners, list) or not owners
-            or any(not isinstance(owner, str) or not owner for owner in owners)
-            or owners != sorted(set(owners)) or not set(owners) < set(roots)):
-        raise ValueError('invalid policy isolation owners')
-    if not isinstance(raw['inventory'], list) or not raw['inventory']:
-        raise ValueError('missing policy isolation inventory')
-    identities = set()
-    packages = set()
-    executable = False
-    for row in raw['inventory']:
-        if (not isinstance(row, dict)
-                or set(row) != {'package', 'target_kind', 'target_name', 'features', 'tests', 'ignored_tests'}
-                or not isinstance(row['package'], str) or row['package'] not in roots
-                or row['target_kind'] not in ('lib', 'bin', 'test', 'example', 'bench')
-                or not isinstance(row['target_name'], str) or not row['target_name']):
-            raise ValueError('invalid policy isolation inventory row')
-        for key in ('features', 'tests', 'ignored_tests'):
-            values = row[key]
-            if (not isinstance(values, list)
-                    or any(not isinstance(value, str) or not value for value in values)
-                    or values != sorted(set(values))):
-                raise ValueError('invalid policy isolation inventory ' + key)
-        if (not set(row['ignored_tests']) <= set(row['tests'])
-                or (row['package'] not in owners and 'test_tier_full' in row['features'])):
-            raise ValueError('policy isolation inventory has unexpected full tier or ignored case')
-        identity = (row['package'], row['target_kind'], row['target_name'])
-        if identity in identities:
-            raise ValueError('duplicate policy isolation target')
-        identities.add(identity)
-        packages.add(row['package'])
-        executable |= bool(set(row['tests']) - set(row['ignored_tests']))
-    if packages != set(roots) or not executable:
-        raise ValueError('incomplete policy isolation inventory')
-    return raw
-
-
-def policy_isolated_roots(variants, plan):
-    contract = policy_isolation_contract(plan)
-    if contract is None:
-        return frozenset()
-    shadow = policy_isolation_shadow(variants, plan)
-    if (shadow is None or shadow['policy_owners'] != contract['owners']
-            or set(shadow['original_roots']) != set(plan['oasis7_required_packages'])):
-        raise ValueError('policy isolation owner proof disagrees with requested build')
-    full_owners = {feature.split('/', 1)[0] for feature in shadow['original_features']
-                   if feature.endswith('/test_tier_full')}
-    if not full_owners <= set(contract['owners']):
-        raise ValueError('policy isolation has an unisolated full feature request')
-    if any('test_tier_full' not in row['features'] for row in contract['inventory']
-           if row['package'] in full_owners):
-        raise ValueError('policy isolation inventory loses owner full feature')
-    return frozenset(contract['owners'])
-
-
-def validate_policy_isolation_inventory(plan, binaries):
-    contract = policy_isolation_contract(plan)
-    if contract is None:
-        return
-    expected = {(r['package'], r['target_kind'], r['target_name']): r for r in contract['inventory']}
-    observed = {}
-    supplements = ordinary_risk_supplements(plan) if 'risk_test_inventory_version' in plan else []
-    expected_risk = {'required-risk-' + str(index): target for index, target in enumerate(supplements)}
-    observed_risk = set()
-    for binary in binaries:
-        if binary.get('variant') != 'required':
-            variant = binary.get('variant')
-            target = expected_risk.get(variant) if isinstance(variant, str) else None
-            if target is None or variant in observed_risk:
-                raise ValueError('unexpected policy isolation artifact variant')
-            validate_target_inventory([target], [binary])
-            observed_risk.add(variant)
-            continue
-        kinds = binary.get('target_kind')
-        if (not isinstance(kinds, list) or len(kinds) != 1 or binary.get('test') is not True
-                or binary.get('default_features') is not True):
-            raise ValueError('invalid policy isolation test artifact')
-        identity = (binary['package'], kinds[0], binary['target'])
-        if identity in observed or identity not in expected:
-            raise ValueError('unexpected policy isolation target')
-        row = expected[identity]
-        for key in ('features', 'tests', 'ignored_tests'):
-            values = binary.get(key)
-            if (not isinstance(values, list) or any(not isinstance(v, str) for v in values)
-                    or sorted(values) != row[key]):
-                raise ValueError('policy isolation artifact differs from trusted inventory: ' + key)
-        observed[identity] = binary
-    if set(observed) != set(expected) or observed_risk != set(expected_risk):
-        raise ValueError('missing policy isolation target')
 
 
 def batch_ordinary_viewer_build(variants):
@@ -3510,10 +3355,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 else build_variants(scope, plan) if plan is not None else build_variants(scope))
     viewer_batched = False
     if scope == 'ordinary':
-        shadow = policy_isolation_shadow(variants, plan)
-        if shadow is not None:
-            print('ordinary_policy_isolation_shadow=' + json.dumps(shadow, sort_keys=True), flush=True)
-        isolated = load_ordinary_artifact_isolated_packages() | policy_isolated_roots(variants, plan)
+        isolated = load_ordinary_artifact_isolated_packages()
         variants = list(isolate_ordinary_builds(variants, isolated))
         previous_variant_count = len(variants)
         if production_binary_contract(plan) is None:
@@ -6010,27 +5852,15 @@ def ordinary_entries(manifest):
         excluded = ordinary.intersection(deferred_cases)
         if excluded and not runtime_library:
             raise ValueError('deferred Formal case has a different target identity')
-        # Policy changes deliberately compile Full features for coverage. Feature
-        # presence is not permission to run this end-to-end package transaction
-        # in fast profiles. Filter before partitioning/export so every consumer
-        # shares the same inventory; Full and legacy local runs retain it.
-        full_only = set()
-        runtime_package = _DEFAULT_SCOPE_CONFIG.get('artifact_build_contracts', {}).get('runtime_binary', {}).get('package')
-        if (plan and plan['execution_profile'] in ('pr-fast', 'main-fast')
-                and runtime_package is not None
-                and binary.get('package') == binary.get('target') == runtime_package
-                and binary.get('target_kind') == ['lib']):
-            full_only = ordinary.intersection({FULL_ONLY_PACKAGE_ROLLBACK_CASE})
-        excluded.update(full_only)
         kinds = binary.get('target_kind', [])
         target = prefix_targets.get((binary.get('package'), kinds[0], binary.get('target'),
                                      binary.get('variant'))) if len(kinds) == 1 else None
         selected = target_case_inventory(target, ordinary - excluded) if target is not None else ordinary - excluded
         if ordinary - excluded:
             entry = dict(binary=name, batch=True)
-            if excluded - full_only:
-                entry['skip'] = sorted(excluded - full_only)
-            remainder = (ordinary - excluded - selected) | full_only
+            if excluded:
+                entry['skip'] = sorted(excluded)
+            remainder = ordinary - excluded - selected
             if remainder:
                 entry['skip_exact'] = sorted(remainder)
             entries.append(entry)
@@ -6083,12 +5913,6 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
         'rotation_cases::bootstrap_rotation_live_cases::'
         'wire3_four_live_bootstrap_nodes_install_new_key_and_require_its_quorum_vote',
     )
-)
-
-
-FULL_ONLY_PACKAGE_ROLLBACK_CASE = (
-    'node_lifecycle::process::package_failed_start_tests::'
-    'package_failed_candidate_start_rolls_back_and_restarts_exact_prior_image'
 )
 
 
