@@ -742,11 +742,226 @@ mod baseline {
             measure(1, 2, false);
             measure(1, 2, true);
         } else {
-            for bytes in [1, 256, 4096] {
+            for bytes in [0, 1, 256, 4096] {
                 measure(bytes, 128, false);
                 measure(bytes, 128, true);
             }
         }
+    }
+
+    fn status_kib(status: &str, key: &str) -> Option<u64> {
+        let value = status.lines().find_map(|line| line.strip_prefix(key))?;
+        let mut fields = value.split_whitespace();
+        let kib = fields.next()?.parse().ok()?;
+        if fields.next()? != "kB" || fields.next().is_some() {
+            return None;
+        }
+        Some(kib)
+    }
+
+    #[derive(Debug, Default)]
+    struct ProcessSamples {
+        polls: u64,
+        samples: u64,
+        missing_status: u64,
+        child_pid: Option<u32>,
+        first_child_ns: Option<u128>,
+        last_child_ns: Option<u128>,
+        max_parent_rss_kib: Option<u64>,
+        max_child_rss_kib: Option<u64>,
+        max_child_hwm_kib: Option<u64>,
+        max_pair_rss_kib: Option<u64>,
+    }
+
+    fn retain_max(slot: &mut Option<u64>, value: u64) {
+        *slot = Some(slot.map_or(value, |old| old.max(value)));
+    }
+
+    impl ProcessSamples {
+        fn observe(&mut self, started: Instant) {
+            self.polls += 1;
+            // Only observe children of this exact test thread. This polling
+            // probe is deliberately separate from the latency benchmark.
+            let Ok(children) = std::fs::read_to_string("/proc/thread-self/children") else {
+                return;
+            };
+            let mut pids = children.split_whitespace();
+            let Some(pid) = pids.next().and_then(|pid| pid.parse::<u32>().ok()) else {
+                return;
+            };
+            if pids.next().is_some() {
+                return;
+            }
+            if self.child_pid.is_some_and(|previous| previous != pid) {
+                self.missing_status += 1;
+                return;
+            }
+            self.child_pid = Some(pid);
+            let elapsed = started.elapsed().as_nanos();
+            self.first_child_ns.get_or_insert(elapsed);
+            self.last_child_ns = Some(elapsed);
+            // An exited child can disappear between these reads; do not
+            // fabricate a zero sample or claim a lifetime peak.
+            let Ok(child) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
+                self.missing_status += 1;
+                return;
+            };
+            let Ok(parent) = std::fs::read_to_string("/proc/self/status") else {
+                self.missing_status += 1;
+                return;
+            };
+            let (Some(child_rss), Some(parent_rss)) =
+                (status_kib(&child, "VmRSS:"), status_kib(&parent, "VmRSS:"))
+            else {
+                self.missing_status += 1;
+                return;
+            };
+            self.samples += 1;
+            retain_max(&mut self.max_child_rss_kib, child_rss);
+            retain_max(&mut self.max_parent_rss_kib, parent_rss);
+            if let Some(hwm) = status_kib(&child, "VmHWM:") {
+                retain_max(&mut self.max_child_hwm_kib, hwm);
+            }
+            if let Some(pair) = child_rss.checked_add(parent_rss) {
+                retain_max(&mut self.max_pair_rss_kib, pair);
+            }
+        }
+    }
+
+    #[test]
+    fn sampled_status_rejects_missing_or_wrong_units() {
+        assert_eq!(status_kib("VmRSS: 123 kB\nVmHWM: 456 kB", "VmRSS:"), Some(123));
+        assert_eq!(status_kib("VmRSS: 123 bytes", "VmRSS:"), None);
+        assert_eq!(status_kib("VmHWM: 456 kB", "VmRSS:"), None);
+    }
+
+    #[test]
+    fn sample_worker_process_costs() {
+        let source = File::open(executable()).unwrap();
+        let fee = usize::try_from(source.metadata().unwrap().len())
+            .unwrap()
+            .checked_add(4096)
+            .unwrap();
+        let pool = Pool {
+            used: AtomicUsize::new(0),
+            limit: fee.checked_add(600 << 20).unwrap(),
+        };
+        let allocator = Allocator(&pool);
+        let _charge = allocator.reserve(fee).unwrap();
+        let sealed = sealed_fixture(&source);
+        let stop = AtomicBool::new(false);
+        let mut worker = BoundedWorkerSandboxV1 {
+            executable: WorkerExecutableV1::SealedFd(&sealed),
+            allocator: &allocator,
+            limits: limits(512 << 20),
+            cancelled: &stop,
+        };
+        let mut request = request(false);
+        request.limits.max_gas = 1024;
+        request.input = vec![0; 4096];
+        worker.verify_native_protocol_v1(&request).unwrap();
+        let iterations = if cfg!(debug_assertions) { 2 } else { 16 };
+        use sha2::{Digest, Sha256};
+        // Hash the very same sealed file supplied to the typed Worker.
+        // Positioned reads neither reopen a mutable path nor alter its offset.
+        use std::os::unix::fs::FileExt;
+        let mut digest = Sha256::new();
+        let mut buffer = [0_u8; 64 << 10];
+        let mut offset = 0_u64;
+        let sealed_len = sealed.metadata().unwrap().len();
+        while offset < sealed_len {
+            let count = sealed.read_at(&mut buffer, offset).unwrap();
+            assert!(count > 0, "sealed executable truncated");
+            digest.update(&buffer[..count]);
+            offset = offset.checked_add(count as u64).unwrap();
+        }
+        assert_eq!(offset, sealed_len);
+        let executable_digest: String = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        eprintln!(
+            "bounded_worker_observation_environment_v1 os={} arch={} debug_assertions={} executable_sha256={} wasm_hash={} input_bytes={} fixture=true",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            cfg!(debug_assertions),
+            executable_digest,
+            request.wasm_hash,
+            request.input.len(),
+        );
+        let input_sizes: &[usize] = if cfg!(debug_assertions) {
+            &[4096]
+        } else {
+            &[0, 1, 256, 4096]
+        };
+        for &input_bytes in input_sizes {
+            request.input = vec![0; input_bytes];
+            let mut observed_calls = 0_u64;
+            let mut missing_calls = 0_u64;
+            let mut incomplete_calls = 0_u64;
+            let mut observed_pair_max_kib = None;
+            for index in 0..iterations {
+                let mut sink = Sink {
+                    bytes: Vec::new(),
+                    calls: 0,
+                };
+                let mut samples = ProcessSamples::default();
+                let mut diagnostic_work_visits = 0_u64;
+                let mut diagnostic_work_bytes = 0_u64;
+                let started = Instant::now();
+                worker
+                    .call_to_typed_with_work_v1(
+                        &request,
+                        &mut sink,
+                        &mut || {
+                            samples.observe(started);
+                            false
+                        },
+                        &mut |visits, bytes| {
+                            diagnostic_work_visits = diagnostic_work_visits.checked_add(visits).unwrap();
+                            diagnostic_work_bytes = diagnostic_work_bytes.checked_add(bytes).unwrap();
+                            true
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(sink.calls, 1);
+                assert_eq!(sink.bytes, [0xa0]);
+                assert_eq!(pool.used.load(Ordering::Acquire), fee);
+                if samples.samples > 0 {
+                    observed_calls += 1;
+                } else {
+                    missing_calls += 1;
+                }
+                if samples.missing_status > 0 {
+                    incomplete_calls += 1;
+                }
+                if let Some(value) = samples.max_pair_rss_kib {
+                    retain_max(&mut observed_pair_max_kib, value);
+                }
+                eprintln!(
+                    "bounded_worker_observation_v1 input_bytes={} index={} diagnostic_total_ns={} diagnostic_work_visits={} diagnostic_work_bytes={} samples={:?}",
+                    request.input.len(),
+                    index,
+                    started.elapsed().as_nanos(),
+                    diagnostic_work_visits,
+                    diagnostic_work_bytes,
+                    samples,
+                );
+            }
+            assert_eq!(observed_calls + missing_calls, iterations as u64);
+            eprintln!(
+                "bounded_worker_observation_summary_v1 input_bytes={} calls={} observed_calls={} missing_calls={} incomplete_calls={} sampled_pair_rss_max_kib={:?} exact_peak=false",
+                input_bytes,
+                iterations,
+                observed_calls,
+                missing_calls,
+                incomplete_calls,
+                observed_pair_max_kib,
+            );
+        }
+        // Sampling can miss a short-lived child. A missing observation stays
+        // None; this test proves execution, not a production RSS threshold.
     }
 
     #[test]
