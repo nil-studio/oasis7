@@ -83,7 +83,7 @@ pub fn validate_settlements(
     validate_decoded(&plan, required, resolved, allowed, limits)
 }
 
-fn validate_decoded(
+pub(crate) fn validate_decoded(
     plan: &RulePlanV1,
     required: &[RequiredSettlement<'_>],
     resolved: &[SettlementGroup<'_>],

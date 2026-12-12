@@ -173,6 +173,15 @@ pub fn compile_typed_structure(
     let plan = decode_rule_plan_v1(bytes, wire_bounds)
         .map_err(|_| ColumnError::Graph(GraphError::Wire))?;
     let graph = compile_decoded(&plan, host).map_err(ColumnError::Graph)?;
+    validate_columns_decoded(&plan, graph, resolved, max_columns)
+}
+
+pub(crate) fn validate_columns_decoded(
+    plan: &crate::rule_plan::RulePlanV1,
+    graph: StructuralPlan,
+    resolved: &[GroupColumns<'_>],
+    max_columns: usize,
+) -> Result<TypedStructure, ColumnError> {
     if resolved.len() != plan.groups.len() {
         return Err(ColumnError::DescriptorMismatch);
     }

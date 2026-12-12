@@ -72,7 +72,7 @@ pub fn bound_plan_resources(
     bound_decoded(&plan, host, resolved, persistent_live_bytes)
 }
 
-fn bound_decoded(
+pub(crate) fn bound_decoded(
     plan: &RulePlanV1,
     host: LogicalUsage,
     resolved: &[GroupResourceBound<'_>],
