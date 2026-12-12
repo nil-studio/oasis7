@@ -298,6 +298,39 @@ describe("viewer claim and recovery flows", () => {
     expect(within(recommendedCard).getByText(/Refresh the snapshot to confirm whether the blocker is still present/i)).toBeInTheDocument();
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
+  it("disposes a pending snapshot retry and reconnect before resetting the test clock", async () => {
+    vi.useFakeTimers();
+    const { sockets, sentMessages } = installMockWebSocket();
+    const { core, cleanup } = await renderViewerApp({
+      search: "/software_safe.html?test_api=1&connect=1&hosted_bootstrap=0&locale=en&ws=ws://127.0.0.1:5011",
+      autoBindSnapshotAgent: false,
+    });
+    expect(sockets.length).toBe(1);
+    sockets[0].open();
+    sockets[0].receive({ type: "hello_ack", server: "test-live", world_id: "test-world" });
+    const before = sentMessages.length;
+    cleanup();
+    expect(sockets[0].readyState).toBe(sockets[0].constructor.CLOSED);
+    vi.advanceTimersByTime(10000);
+    await Promise.resolve();
+    expect(sockets.length).toBe(1);
+    expect(sentMessages.filter(message => message.type === "request_snapshot").length)
+      .toBe(sentMessages.slice(0, before).filter(message => message.type === "request_snapshot").length);
+    // Dispose after a close has already scheduled a reconnect as well.
+    const next = await renderViewerApp({
+      search: "/software_safe.html?test_api=1&connect=1&hosted_bootstrap=0&locale=en&ws=ws://127.0.0.1:5011",
+      autoBindSnapshotAgent: false,
+    });
+    expect(sockets.length).toBe(2);
+    sockets[1].open();
+    sockets[1].receive({ type: "hello_ack", server: "test-live", world_id: "test-world" });
+    sockets[1].close();
+    next.cleanup();
+    vi.advanceTimersByTime(10000);
+    await Promise.resolve();
+    expect(sockets.length).toBe(2);
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
   it("auto-refreshes empty-entity recovery snapshots until first-agent claim appears", async () => {
     vi.useFakeTimers();
     vi.resetModules();
@@ -311,6 +344,7 @@ describe("viewer claim and recovery flows", () => {
     document.body.innerHTML = "";
 
     const core = await import("./legacy_core.js");
+    setActiveCleanup(() => core.disposeViewerTransportForTest());
     await core.initializeSoftwareSafeCore();
     expect(sockets.length).toBe(1);
     sockets[0].open();

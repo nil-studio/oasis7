@@ -882,7 +882,7 @@ export const requestScopeSnapshot = () => scopeSnapshotTransport.request();
 // Host authorizes the captured scope before this existing adopter triggers render.
 export const acceptScopeSnapshot = snapshot => handleSnapshot(snapshot);
 const {
-  clearInitialSnapshotRetryTimer, markSnapshotReceived, getInitialSnapshotState, handleViewerMessage, connect,
+  clearInitialSnapshotRetryTimer, markSnapshotReceived, getInitialSnapshotState, handleViewerMessage, connect, dispose: disposeViewerWsTransport,
 } = createViewerWsTransportModule({
   state, getSocket: () => socket, setSocket: (ws) => { socket = ws; },
   getViewerPromptControlModule: () => viewerPromptControlModule,
@@ -1110,6 +1110,14 @@ function updatePixelWorldRuntimeMeta(meta = {}) {
     state.pixelWorldFatal = clone(meta.fatal || null);
   }
   return getState();
+}
+
+// Test harnesses own a core instance and must tear down its transport before
+// module reset, mock restoration or destruction of their browser environment.
+export function disposeViewerTransportForTest() {
+  if (!isTestApiEnabled()) throw new Error("Viewer test teardown requires test_api=1");
+  disposeViewerWsTransport();
+  clearEmptyEntitySnapshotRefreshTimer();
 }
 
 export function initializeSoftwareSafeCore() {

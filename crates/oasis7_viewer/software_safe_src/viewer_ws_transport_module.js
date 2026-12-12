@@ -224,6 +224,24 @@ export function createViewerWsTransportModule({
     });
   }
 
+  // Explicit owner teardown: detach before close so the close listener
+  // cannot start a replacement connection. Cancel while the timer owner
+  // (including a test's fake clock) is still alive.
+  function dispose() {
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    clearHelloAckTimer();
+    clearInitialSnapshotRetryTimer();
+    const currentSocket = getSocket();
+    setSocket(null);
+    closeSocketForReconnect(currentSocket);
+    stopHostedSessionRefreshLoop();
+    cancelHostedLeaseRefresh();
+    clearHostedRuntimeSyncTimer();
+  }
+
   function connect() {
     invalidateAuthConnection();
     const currentSocket = getSocket();
@@ -243,5 +261,6 @@ export function createViewerWsTransportModule({
     getInitialSnapshotState,
     handleViewerMessage,
     connect,
+    dispose,
   };
 }
