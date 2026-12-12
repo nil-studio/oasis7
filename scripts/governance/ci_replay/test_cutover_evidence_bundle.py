@@ -24,7 +24,7 @@ from ci_replay.cutover_evidence_bundle import (  # noqa: E402
     evaluate_flag3_dedup_fail_closed,
     main as evidence_cli_main,
 )
-from ci_replay.live_shadow_plan import _resolve_frozen_binary  # noqa: E402
+from ci_replay.live_shadow_plan import _resolve_frozen_binary, _rust_test_policy_signature, build_live_plan_request_toml  # noqa: E402
 
 
 REPO_ROOT = _THIS_FILE.parents[3]
@@ -59,6 +59,16 @@ class CutoverEvidenceBundleTests(unittest.TestCase):
 
             bin_tier2 = _resolve_tier2_oasis7_ci_binary(fake_repo, cache_root=c_tier2, prebuilt_bin_dir=None)
             self.assertTrue(bin_tier2.is_file(), f"expected resolved tier2 binary at {bin_tier2}")
+
+    def test_rust_test_policy_signature_detects_new_test_and_ignores_plain_body_edits(self) -> None:
+        sig1, cfg1 = _rust_test_policy_signature("pub fn compute(x: u32) -> u32 { x + 1 }\n")
+        sig2, cfg2 = _rust_test_policy_signature("pub fn compute(x: u32) -> u32 { x + 2 }\n")
+        self.assertEqual(sig1, sig2)
+        self.assertFalse(cfg1)
+        self.assertFalse(cfg2)
+
+        sig3, _ = _rust_test_policy_signature("#[test]\nfn added_case() { assert!(true); }\n")
+        self.assertNotEqual(sig1, sig3)
 
     def test_flag2_and_flag3_negative_fail_closed_predicates(self) -> None:
         good_curated = {
