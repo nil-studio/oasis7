@@ -10,8 +10,8 @@ use std::{convert::Infallible, fmt};
 pub(super) struct Request<'a> {
     pub(super) initiator: &'a str,
     id: &'a str,
-    aggressor: &'a str,
-    defender: &'a str,
+    pub(super) aggressor: &'a str,
+    pub(super) defender: &'a str,
     objective: &'a str,
     intensity: u32,
 }
