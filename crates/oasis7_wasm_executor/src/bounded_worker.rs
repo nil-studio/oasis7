@@ -212,6 +212,30 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         }
     }
 }
+#[cfg(all(
+    feature = "wasmtime",
+    not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))
+))]
+impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
+    /// Unsupported platforms cannot produce bounded-process usage evidence.
+    pub fn call_to_typed_with_usage_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        _sink: &mut dyn ModuleRawOutputSinkV1,
+        _cancelled: &mut impl FnMut() -> bool,
+        _work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<crate::WasmExecutionUsageV1, WorkerExecutionErrorV1> {
+        Err(host_failure(failure(
+            request,
+            ModuleCallErrorCode::SandboxUnavailable,
+            "usage worker unsupported on this platform",
+        )))
+    }
+}
+
 impl<A: CanonicalCborAllocator> ModuleSandboxRawOutputV1 for BoundedWorkerSandboxV1<'_, A> {
     fn call_to(
         &mut self,
