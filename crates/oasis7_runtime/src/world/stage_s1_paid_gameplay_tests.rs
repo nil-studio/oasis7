@@ -14,11 +14,36 @@ const LOCATION: &str = "native-smelter-location";
 const COMMIT_TICK: u64 = 2;
 
 fn funded_smelter() -> (World, IntentEnvelope) {
-    funded_factory(ACTION_BUILD_SMELTER_MK1, FACTORY_SMELTER_MK1, SMELTER_SITE)
+    funded_factory(
+        ACTION_BUILD_SMELTER_MK1,
+        FACTORY_SMELTER_MK1,
+        SMELTER_SITE,
+        false,
+    )
 }
 
-fn funded_factory(action: &str, factory: &str, site: &str) -> (World, IntentEnvelope) {
+fn funded_factory(
+    action: &str,
+    factory: &str,
+    site: &str,
+    settled: bool,
+) -> (World, IntentEnvelope) {
     let mut world = super::super::participant_tests::fixture();
+    if settled {
+        // Model a retained starter settlement after its original line was retired.
+        world.state.industry_progress.starter_industrial_milestone =
+            Some(crate::StarterIndustrialMilestoneV1 {
+                settlement_summary: None,
+                committed_recipe_origin: None,
+                profile_id: crate::STARTER_INDUSTRIAL_PROFILE_ID.into(),
+                profile_revision: crate::STARTER_INDUSTRIAL_PROFILE_REVISION,
+                factory_id: crate::STARTER_SMELTER_FACTORY_ID.into(),
+                recipe_id: crate::STARTER_SMELTER_RECIPE_ID.into(),
+                output_ledger: MaterialLedgerId::site("site-smelter"),
+                settlement_job_id: 1,
+                settled_at: 0,
+            });
+    }
     world
         .install_private_participant_fixture_policy(super::super::participant_tests::policy())
         .unwrap();
@@ -159,10 +184,11 @@ fn native_signed_smelter_commits_actual_debit_and_deterministic_receipt() {
 
 #[test]
 fn native_signed_assembler_commits_only_at_its_own_site() {
-    let (mut world, original) = funded_factory(
+    let (world, original) = funded_factory(
         ACTION_BUILD_ASSEMBLER_MK1,
         FACTORY_ASSEMBLER_MK1,
         ASSEMBLER_SITE,
+        false,
     );
     // Supply and power alone cannot unlock the second factory.
     let wire = original.encode().unwrap();
@@ -184,19 +210,12 @@ fn native_signed_assembler_commits_only_at_its_own_site() {
             )
             .is_err()
     );
-    // Model a retained starter settlement after its original line was retired.
-    world.state.industry_progress.starter_industrial_milestone =
-        Some(crate::StarterIndustrialMilestoneV1 {
-            settlement_summary: None,
-            committed_recipe_origin: None,
-            profile_id: crate::STARTER_INDUSTRIAL_PROFILE_ID.into(),
-            profile_revision: crate::STARTER_INDUSTRIAL_PROFILE_REVISION,
-            factory_id: crate::STARTER_SMELTER_FACTORY_ID.into(),
-            recipe_id: crate::STARTER_SMELTER_RECIPE_ID.into(),
-            output_ledger: MaterialLedgerId::site("site-smelter"),
-            settlement_job_id: 1,
-            settled_at: 0,
-        });
+    let (world, original) = funded_factory(
+        ACTION_BUILD_ASSEMBLER_MK1,
+        FACTORY_ASSEMBLER_MK1,
+        ASSEMBLER_SITE,
+        true,
+    );
     assert!(
         world
             .state
