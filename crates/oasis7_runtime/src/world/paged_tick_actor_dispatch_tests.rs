@@ -850,3 +850,5 @@ fn selected_observation_budget_and_cancellation_preserve_owner_and_original_fifo
         );
     }
 }
+
+// #9193 E1d: paired direct TickFrame compile measurement.
