@@ -1,12 +1,17 @@
 //! Latest ordinary economic contracts and detached settlement preparation.
 use super::super::{Admitted, Update};
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
     materials::PreparedBuildMaterials,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
+    capability_authorization_command_stage::{
+        TrustedCommandStage,
+        module_charge::{ContractActorStockSource, NativeActorStock, PreparedNativeActorStocks},
+    },
     economic_contract_admission::{
         self as admission, ContractRead, ContractView, Decision, Denial, OpenContract,
         RewardWindow, Rule, SettleContract,
@@ -17,26 +22,32 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    Action, EconomicContractState, EconomicContractStatus, MaterialLedgerId, WorldError,
-    WorldState, WorldTime,
+    Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, EconomicContractState, EconomicContractStatus,
+    MaterialLedgerId, RejectReason, WorldError, WorldState, WorldTime,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_formal_protocol::{
+    incremental_execution::PreparedGuard,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
+    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickEventMeta,
+    TickTextList,
 };
+use oasis7_world_state::state::CommandAgentResourceUpdate;
 use oasis7_world_state::world_rules::{
-    OrganizationActivityStage, OrganizationAvailabilityRead, OwnedOrganizationAtomicSettlementDelta,
+    OrganizationActivityStage, OwnedOrganizationAtomicSettlementDelta,
 };
 use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_tick_contract_economy.rs"]
 mod economy;
 use economy::{ContractEconomy, PreparedEconomy, pair_key};
+#[path = "paged_tick_contract_organization.rs"]
+mod contract_organization;
+use contract_organization::ContractOrganizationSource;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick economic contract capacity or source pool";
@@ -44,16 +55,28 @@ fn invalid() -> PagedActionError {
     PagedActionError::Invalid(CAPACITY)
 }
 
+pub(super) struct EconomicContractRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl<'a> EconomicContractRejection<'a> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&'a RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
+
 #[derive(Default)]
 struct ContractPatch {
-    opened: Option<ReservedValue<EconomicContractState>>,
-    accepted_at: Option<WorldTime>,
+    open_or_accepted: Option<ReservedValue<EconomicContractState>>,
     terminal: Option<TerminalContract>,
 }
 
 struct TerminalContract {
     row: ReservedValue<EconomicContractState>,
     evidence: Option<OwnedOrganizationAtomicSettlementDelta>,
+    observation_ordinal: Option<usize>,
+    prior_organization_edits: bool,
 }
 
 pub(super) struct ContractRows<'a> {
@@ -61,6 +84,7 @@ pub(super) struct ContractRows<'a> {
     patches: BTreeMap<String, Update<ContractPatch>>,
     nodes: Option<MemoryReservation>,
     economy: ContractEconomy,
+    observation_count: usize,
     pool: MemoryBudget,
 }
 
@@ -71,6 +95,7 @@ impl<'a> ContractRows<'a> {
             patches: BTreeMap::new(),
             nodes: None,
             economy: ContractEconomy::default(),
+            observation_count: 0,
             pool: pool.clone(),
         }
     }
@@ -82,6 +107,19 @@ impl<'a> ContractRows<'a> {
             return Err(invalid());
         }
         Ok(())
+    }
+
+    pub(super) fn current_reputation<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64> {
+        if let Some(latest) = self.economy.score(id, ctx)? {
+            return Ok(latest);
+        }
+        let scores = &self.base.reputation_scores;
+        pay_lookup(scores.len(), id, ctx)?;
+        Ok(scores.get(id).copied().unwrap_or_default())
     }
 
     fn patch<C: FnMut() -> bool>(
@@ -96,7 +134,7 @@ impl<'a> ContractRows<'a> {
                 || !row._key_fee.uses_budget(ctx.memory_budget())
                 || row
                     .value
-                    .opened
+                    .open_or_accepted
                     .as_ref()
                     .is_some_and(|open| !open.uses_budget(ctx.memory_budget()))
                 || row.value.terminal.as_ref()
@@ -117,7 +155,7 @@ impl<'a> ContractRows<'a> {
         if let Some(terminal) = patch.and_then(|patch| patch.terminal.as_ref()) {
             return Ok(Some(ContractView { terms: &terminal.row, status: terminal.row.status }));
         }
-        let terms = if let Some(terms) = patch.and_then(|patch| patch.opened.as_deref()) {
+        let terms = if let Some(terms) = patch.and_then(|patch| patch.open_or_accepted.as_deref()) {
             Some(terms)
         } else {
             pay_lookup(self.base.economic_contracts.len(), id, ctx)?;
@@ -125,11 +163,7 @@ impl<'a> ContractRows<'a> {
         };
         Ok(terms.map(|terms| ContractView {
             terms,
-            status: if patch.is_some_and(|patch| patch.accepted_at.is_some()) {
-                EconomicContractStatus::Accepted
-            } else {
-                terms.status
-            },
+            status: terms.status,
         }))
     }
 
@@ -192,6 +226,15 @@ impl PreparedContract {
             growth,
             present,
         } = self;
+        if let Some(ordinal) = change
+            .value
+            .terminal
+            .as_ref()
+            .and_then(|row| row.observation_ordinal)
+        {
+            debug_assert_eq!(rows.observation_count, ordinal);
+            rows.observation_count = ordinal + 1;
+        }
         growth.apply(&mut rows.nodes);
         if present {
             let prior = rows
@@ -201,7 +244,7 @@ impl PreparedContract {
             if change.value.terminal.is_some() {
                 prior.value = change.value;
             } else {
-                prior.value.accepted_at = change.value.accepted_at;
+                prior.value.open_or_accepted = change.value.open_or_accepted;
             }
         } else {
             let key = std::mem::take(&mut change.key);
@@ -210,10 +253,29 @@ impl PreparedContract {
     }
 }
 
+struct ContractStage<'a, 'base> {
+    stage: &'a TrustedCommandStage<'base>,
+    stock_guard: PreparedGuard,
+    action_id: ActionId,
+    treasury: &'a BTreeMap<ResourceKind, i64>,
+    stocks: &'a BTreeMap<String, CommandAgentResourceUpdate>,
+}
+
 struct ContractSource<'a, 'base, 'c, 'tx, C> {
     contracts: &'a ContractRows<'base>,
     actors: &'a AgentRows<'base>,
+    stage: Option<ContractStage<'a, 'base>>,
     ctx: &'c mut ControlPageContext<'tx, C>,
+}
+
+impl<'a, C: FnMut() -> bool> ContractSource<'a, '_, '_, '_, C> {
+    fn stage_stock(&mut self, id: &str) -> Result<Option<&'a CommandAgentResourceUpdate>> {
+        let Some(stage) = &self.stage else {
+            return Ok(None);
+        };
+        pay_lookup(stage.stocks.len(), id, self.ctx)?;
+        Ok(stage.stocks.get(id))
+    }
 }
 
 impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_, C> {
@@ -254,10 +316,13 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
             self.work(1, creator.len())?;
             if let Some(row) = self.contracts.patch(key, self.ctx)?
                 .filter(|patch| patch.terminal.is_none())
-                .and_then(|patch| patch.opened.as_ref())
+                .and_then(|patch| patch.open_or_accepted.as_ref())
                 && row.creator_agent_id == creator
             {
-                count = count.checked_add(1).ok_or_else(invalid)?;
+                pay_lookup(retained.len(), key, self.ctx)?;
+                if !retained.contains_key(key) {
+                    count = count.checked_add(1).ok_or_else(invalid)?;
+                }
             }
         }
         Ok(count)
@@ -299,6 +364,10 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
         admission::tax_bps(self.contracts.base, kind)
     }
     fn balance(&mut self, id: &str, kind: ResourceKind) -> Result<Option<i64>> {
+        if let Some(stock) = self.stage_stock(id)? {
+            self.work(4, 2 * size_of::<(ResourceKind, i64)>())?;
+            return Ok(Some(stock.resources.get(kind)));
+        }
         self.actors.latest_actor_stock(id, kind, self.ctx)
     }
     fn reward_window(&mut self, id: &str) -> Result<RewardWindow> {
@@ -321,7 +390,12 @@ impl<'a, C: FnMut() -> bool> ContractRead<'a> for ContractSource<'a, '_, '_, '_,
 }
 impl<'a, C: FnMut() -> bool> SettlementRead<'a> for ContractSource<'a, '_, '_, '_, C> {
     fn treasury(&mut self, kind: ResourceKind) -> Result<i64> {
-        if let Some(latest) = self.contracts.economy.treasury(kind) {
+        if let Some(treasury) = self.stage.as_ref().map(|stage| stage.treasury) {
+            self.work(3, size_of::<i64>())?;
+            if let Some(balance) = treasury.get(&kind) {
+                return Ok(*balance);
+            }
+        } else if let Some(latest) = self.contracts.economy.treasury(kind) {
             self.work(1, size_of::<i64>())?;
             return Ok(latest);
         }
@@ -335,12 +409,7 @@ impl<'a, C: FnMut() -> bool> SettlementRead<'a> for ContractSource<'a, '_, '_, '
             .unwrap_or_default())
     }
     fn reputation(&mut self, id: &str) -> Result<i64> {
-        if let Some(latest) = self.contracts.economy.score(id, self.ctx)? {
-            return Ok(latest);
-        }
-        let scores = &self.contracts.base.reputation_scores;
-        pay_lookup(scores.len(), id, self.ctx)?;
-        Ok(scores.get(id).copied().unwrap_or_default())
+        self.contracts.current_reputation(id, self.ctx)
     }
 }
 
@@ -442,8 +511,7 @@ fn prepare_open<C: FnMut() -> bool>(
     Ok((
         event,
         ContractPatch {
-            opened: Some(fee.retain(input.state())),
-            accepted_at: None,
+            open_or_accepted: Some(fee.retain(input.state())),
             terminal: None,
         },
     ))
@@ -548,14 +616,27 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
+        self.require_original_contract_front(front)?;
+        let Some((event, writes)) = self.prepare_contract_admission(&front.original, maximum, admit)? else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            self.install_contract_admission(writes);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_contract_admission(
+        &self,
+        envelope: &ActionEnvelope,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedContractWrites>)>> {
         let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
+        self.contribute(|ctx| {
             self.contracts.qualify(ctx)?;
-            if !front.original.uses_budget(ctx.memory_budget()) {
-                return Err(invalid());
-            }
             if !matches!(
-                &front.original.action,
+                &envelope.action,
                 Action::OpenEconomicContract { .. } | Action::AcceptEconomicContract { .. }
             ) {
                 return Ok(None);
@@ -563,14 +644,33 @@ where
             let mut read = ContractSource {
                 contracts: &self.contracts,
                 actors: &self.agents,
+                stage: None,
                 ctx,
             };
-            let (event, writes) = match admission::decide(&front.original.action, now, &mut read)? {
+            let (event, writes) = match admission::decide(&envelope.action, now, &mut read)? {
                 Some(Decision::Open(input)) => {
                     let (event, patch) = prepare_open(input, maximum, read.ctx)?;
                     (event, Some((input.id, input.creator, patch)))
                 }
                 Some(Decision::Accept { id, accepter }) => {
+                    let terms = self.contracts.current(id, read.ctx)?.ok_or_else(invalid)?.terms;
+                    let mut bytes = size_of::<EconomicContractState>();
+                    for field in [
+                        &terms.contract_id,
+                        &terms.creator_agent_id,
+                        &terms.counterparty_agent_id,
+                        &terms.description,
+                    ].into_iter().chain(terms.settlement_notes.iter()) {
+                        read.ctx.charge_work(1, (field.len() as u64).saturating_mul(2))?;
+                        bytes = bytes.checked_add(field.len()).ok_or_else(invalid)?;
+                    }
+                    if bytes > maximum {
+                        return Err(invalid());
+                    }
+                    let fee = read.ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                    let mut accepted = terms.clone();
+                    accepted.status = EconomicContractStatus::Accepted;
+                    accepted.accepted_at = Some(now);
                     let event = read.ctx.construct_tick_domain_event_body(
                         DomainEventParts::EconomicContractAccepted {
                             accepter_agent_id: accepter,
@@ -584,15 +684,14 @@ where
                             id,
                             accepter,
                             ContractPatch {
-                                opened: None,
-                                accepted_at: Some(now),
+                                open_or_accepted: Some(fee.retain(accepted)),
                                 terminal: None,
                             },
                         )),
                     )
                 }
                 Some(Decision::Reject(reason)) => (
-                    reject_event(front.original.id, reason, maximum, read.ctx)?,
+                    reject_event(envelope.id, reason, maximum, read.ctx)?,
                     None,
                 ),
                 _ => return Err(invalid()),
@@ -615,16 +714,13 @@ where
                 })
                 .transpose()?;
             Ok(admit(&event, read.ctx)?.then_some((event, writes)))
-        })?;
-        let Some((event, writes)) = prepared else {
-            return Ok(None);
-        };
-        if let Some(writes) = writes {
-            writes.contract.apply(&mut self.contracts);
-            writes.actor.apply(&mut self.agents);
-            writes.materials.apply(&mut self.materials);
-        }
-        Ok(Some(event))
+        })
+    }
+
+    fn install_contract_admission(&mut self, writes: PreparedContractWrites) {
+        writes.contract.apply(&mut self.contracts);
+        writes.actor.apply(&mut self.agents);
+        writes.materials.apply(&mut self.materials);
     }
 
     /// Carry the finished action body and all paid state effects through one
@@ -637,40 +733,207 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
+        self.require_original_contract_front(front)?;
+        let Some((event, writes)) = self.prepare_contract_result(
+            &front.original,
+            ContractOrganizationSource::Detached(earlier_organization),
+            None,
+            maximum,
+            admit,
+        )?
+        else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            self.install_contract_settlement(writes, true);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_contract_result(
+        &self,
+        envelope: &ActionEnvelope,
+        organization: ContractOrganizationSource<'_>,
+        stage: Option<ContractStage<'_, '_>>,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedAtomicWrites>)>> {
         let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
+        self.contribute(|ctx| {
             let mut read = ContractSource {
                 contracts: &self.contracts,
                 actors: &self.agents,
+                stage,
                 ctx,
             };
-            let Some(DetachedSettlement { event, writes }) = prepare_native_settlement(front, now, maximum, &mut read)? else {
+            let Some(DetachedSettlement { event, writes }) = prepare_native_settlement(envelope, now, maximum, &mut read)? else {
                 return Ok(None);
             };
-            let prepared = writes.as_ref().map(|writes| {
-                prepare_atomic_writes(
-                    &mut read,
-                    &self.materials,
-                    event.value(),
-                    (writes, earlier_organization),
-                    now,
-                    maximum,
-                )
-            }).transpose()?;
+            let prepared = writes
+                .as_ref()
+                .map(|writes| {
+                    prepare_atomic_writes(
+                        &mut read,
+                        &self.materials,
+                        event.value(),
+                        (writes, organization),
+                        now,
+                        maximum,
+                    )
+                })
+                .transpose()?;
             Ok(admit(&event, read.ctx)?.then_some((event, prepared)))
+        })
+    }
+
+    fn install_contract_settlement(&mut self, writes: PreparedAtomicWrites, detached_treasury: bool) {
+        writes.contract.apply(&mut self.contracts);
+        writes.economy.apply(&mut self.contracts.economy, detached_treasury);
+        for actor in writes.actors.into_iter().flatten() {
+            actor.apply(&mut self.agents);
+        }
+        writes.materials.apply(&mut self.materials);
+    }
+
+    // dark: #8600
+    pub(super) fn publish_economic_contract<'front>(
+        &mut self,
+        front: &'front FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
+        let envelope = self.admitted_rule_action(front, &settled)?;
+        if let Some((event, writes)) =
+            self.prepare_contract_admission(envelope, maximum, |_, _| Ok(true))?
+        {
+            let published =
+                self.append_contract_result(front, event, writes.is_some(), None, maximum)?;
+            if let Some(writes) = writes {
+                self.install_contract_admission(writes);
+            }
+            return Ok(Some((published, settled.into_origin())));
+        }
+        if !matches!(&envelope.action, Action::SettleEconomicContract { .. }) {
+            return Ok(None);
+        }
+        self.contribute(|ctx| {
+            ctx.charge_work(2, 0)?;
+            if self.contracts.treasury_updates().iter().any(Option::is_some) {
+                return Err(PagedActionError::Invalid("unordered detached contract treasury"));
+            }
+            Ok(())
         })?;
-        let Some((event, prepared)) = prepared else {
+        self.ensure_tick_journal_stage()?;
+        let stage = self.commands.stage.as_ref().expect("admitted economic contract Stage");
+        let fields = stage.indexed_state_root_fields(self.control)?;
+        let stock_guard = self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(1, size_of::<PreparedGuard>() as u64)?;
+                    Ok::<_, PagedActionError>(tx.guard())
+                })
+            })
+        })?;
+        let source = ContractStage {
+            stage,
+            stock_guard,
+            action_id: envelope.id,
+            stocks: fields.agent_resources,
+            treasury: fields.treasury,
+        };
+        let Some((event, mut writes)) = self.prepare_contract_result(
+            envelope,
+            ContractOrganizationSource::Current(&self.organization),
+            Some(source),
+            maximum,
+            |_, _| Ok(true),
+        )?
+        else {
             return Ok(None);
         };
-        if let Some(prepared) = prepared {
-            prepared.contract.apply(&mut self.contracts);
-            prepared.economy.apply(&mut self.contracts.economy);
-            for actor in prepared.actors.into_iter().flatten() {
-                actor.apply(&mut self.agents);
-            }
-            prepared.materials.apply(&mut self.materials);
+        let treasury = writes.as_ref().map(|writes| {
+            stage.prepare_indexed_contract_treasury(self.control, writes.economy.treasury_update())
+        }).transpose()?;
+        if let Some(treasury) = &treasury {
+            treasury.qualify(stage, self.control)?;
         }
-        Ok(Some(event))
+        let stocks = writes
+            .as_mut()
+            .and_then(|writes| writes.stage_stocks.take());
+        let published =
+            self.append_contract_result(front, event, writes.is_some(), stocks, maximum)?;
+        if let Some(treasury) = treasury {
+            treasury.install(self.commands.stage.as_mut().expect("published economic contract Stage"));
+        }
+        if let Some(writes) = writes {
+            self.install_contract_settlement(writes, false);
+        }
+        Ok(Some((published, settled.into_origin())))
+    }
+
+    fn append_contract_result(
+        &mut self,
+        front: &FrontData,
+        body: OwnedTickDomainEvent,
+        writes: bool,
+        stocks: Option<PreparedNativeActorStocks>,
+        maximum: usize,
+    ) -> Result<PublishedActionResult> {
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
+        }
+        self.ensure_tick_journal_stage()?;
+        let index = self.commands.stage.as_ref().expect("admitted economic contract Stage").private_event_count();
+        if !writes {
+            if stocks.is_some() {
+                return self.contribute(|_| Err(invalid()));
+            }
+            let rejection = self.contribute(|ctx| {
+                ctx.charge_work(2, 0)?;
+                let DomainEvent::ActionRejected { action_id, reason } = body.value() else {
+                    return Err(invalid());
+                };
+                if *action_id != front.original.id {
+                    return Err(invalid());
+                }
+                Ok(EconomicContractRejection { front, reason })
+            })?;
+            let outcome = self.prepare_economic_contract_rejected(front, &rejection, maximum)?;
+            drop(body);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(PublishedActionResult { id, index });
+        }
+
+        let stage = self.commands.stage.as_mut().expect("admitted economic contract Stage");
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta { caused_by: Some(&cause), ..stage.module_event_metadata() };
+        let control = self.control;
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| ctx.wrap_tick_domain_event(meta, body, maximum).map_err(PagedActionError::from))
+        })?;
+        let agents = &mut self.agents;
+        let id = stage.append_indexed_economic_contract_using(
+            control,
+            front.original.id,
+            event,
+            stocks,
+            |result| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(result, maximum, ctx))
+                })
+            },
+        )?;
+        Ok(PublishedActionResult { id, index })
+    }
+
+    fn require_original_contract_front(&self, front: &FrontData) -> Result<()> {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            Ok(())
+        })
     }
 
     #[cfg(test)]
@@ -679,35 +942,34 @@ where
         front: &'row FrontData,
         maximum: usize,
     ) -> Result<Option<DetachedSettlement<'row>>> {
+        self.require_original_contract_front(front)?;
         self.contribute(|ctx| {
             let mut read = ContractSource {
                 contracts: &self.contracts,
                 actors: &self.agents,
+                stage: None,
                 ctx,
             };
-            prepare_native_settlement(front, self.clock.time(), maximum, &mut read)
+            prepare_native_settlement(&front.original, self.clock.time(), maximum, &mut read)
         })
     }
 }
 
 fn prepare_native_settlement<'row, C: FnMut() -> bool>(
-    front: &'row FrontData,
+    envelope: &'row ActionEnvelope,
     now: WorldTime,
     maximum: usize,
     read: &mut ContractSource<'row, '_, '_, '_, C>,
 ) -> Result<Option<DetachedSettlement<'row>>> {
     read.contracts.qualify(read.ctx)?;
-    if !front.original.uses_budget(read.ctx.memory_budget()) {
-        return Err(invalid());
-    }
-    if !matches!(&front.original.action, Action::SettleEconomicContract { .. }) {
+    if !matches!(&envelope.action, Action::SettleEconomicContract { .. }) {
         return Ok(None);
     }
-    let input = match admission::decide(&front.original.action, now, read)? {
+    let input = match admission::decide(&envelope.action, now, read)? {
         Some(Decision::Settle(input)) => input,
         Some(Decision::Reject(reason)) => {
             return Ok(Some(DetachedSettlement {
-                event: reject_event(front.original.id, reason, maximum, read.ctx)?,
+                event: reject_event(envelope.id, reason, maximum, read.ctx)?,
                 writes: None,
             }));
         }
@@ -727,6 +989,7 @@ struct PreparedAtomicWrites {
     contract: PreparedContract,
     economy: PreparedEconomy,
     actors: [Option<PreparedBuildActor>; 2],
+    stage_stocks: Option<PreparedNativeActorStocks>,
     materials: PreparedBuildMaterials,
 }
 
@@ -734,7 +997,7 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
     read: &mut ContractSource<'_, '_, '_, '_, C>,
     materials: &super::materials::MaterialRows<'_>,
     event: &crate::DomainEvent,
-    (writes, earlier_organization): (&SettlementWrites<'_>, &[OrganizationActivityStage<'_>]),
+    (writes, organization): (&SettlementWrites<'_>, ContractOrganizationSource<'_>),
     now: WorldTime,
     maximum: usize,
 ) -> Result<PreparedAtomicWrites> {
@@ -745,8 +1008,6 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
     };
     let row = read.contracts.current(contract_id, read.ctx)?.ok_or_else(invalid)?;
     let terms = row.terms;
-    let accepted_at = read.contracts.patch(contract_id, read.ctx)?
-        .and_then(|patch| patch.accepted_at).or(terms.accepted_at);
     let mut bytes = size_of::<EconomicContractState>();
     for text in [&terms.contract_id, &terms.creator_agent_id, &terms.counterparty_agent_id, &terms.description, notes] {
         read.ctx.charge_work(1, text.len() as u64)?;
@@ -767,7 +1028,7 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
         expires_at: terms.expires_at,
         description: terms.description.clone(),
         status: EconomicContractStatus::Settled,
-        accepted_at,
+        accepted_at: terms.accepted_at,
         settled_at: Some(now),
         settlement_success: Some(*success),
         transfer_amount: *transfer_amount,
@@ -776,9 +1037,44 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
     });
     let economy = read.contracts.economy.prepare(writes, read.ctx)?;
     let mut actors = [None, None];
+    let mut stage_stocks = [None, None];
     for (index, (party, slot)) in [&writes.creator, &writes.counterparty].into_iter().zip(&mut actors).enumerate() {
         if index == 1 && party.id == writes.creator.id {
             continue;
+        }
+        if let (Some(_), Some(amount)) = (&read.stage, party.balance) {
+            let current = read.stage_stock(party.id)?;
+            let actor = read.actors.read(party.id, read.ctx)?.ok_or_else(invalid)?;
+            let other_kind = match writes.kind {
+                ResourceKind::Electricity => ResourceKind::Data,
+                ResourceKind::Data => ResourceKind::Electricity,
+            };
+            let (stock, other_edit) = if let Some(current) = current {
+                (&current.resources, None)
+            } else {
+                let stock = read
+                    .actors
+                    .resources(party.id, read.ctx)?
+                    .ok_or_else(invalid)?;
+                let other_edit = read
+                    .actors
+                    .actor_stock_override(party.id, other_kind, read.ctx)?
+                    .map(|value| (other_kind, value));
+                (stock, other_edit)
+            };
+            read.ctx.charge_work(4, size_of::<u64>() as u64)?;
+            stage_stocks[index] = Some(NativeActorStock {
+                id: party.id,
+                stock,
+                kind: writes.kind,
+                amount,
+                other_edit,
+                last_active: if party.id == operator_agent_id {
+                    now
+                } else {
+                    actor.last_active_with_stock(current.map(|stock| stock.last_active))
+                },
+            });
         }
         *slot = Some(read.actors.prepare_actor_stock(
             party.id,
@@ -787,6 +1083,23 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
             read.ctx,
         )?);
     }
+    let stage_stocks = read
+        .stage
+        .take()
+        .filter(|_| stage_stocks.iter().any(Option::is_some))
+        .map(|source| {
+            source.stage.prepare_native_actor_stocks(
+                ContractActorStockSource {
+                    action_id: source.action_id,
+                    contract_id,
+                    guard: source.stock_guard,
+                },
+                stage_stocks,
+                maximum,
+                read.ctx,
+            )
+        })
+        .transpose()?;
     let materials = materials.prepare_ledger_writes(
         &MaterialLedgerId::World,
         std::iter::empty,
@@ -794,24 +1107,40 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
         maximum,
         read.ctx,
     )?;
-    let evidence = read.ctx.prepare_atomic_settlement_observation(
-        OrganizationAvailabilityRead::from_world(read.contracts.base)
-            .with_staged_activity(earlier_organization),
+    let (evidence, prior_organization_edits) = read.observe_settlement(
+        organization,
         &settled,
         now,
         world_binding.as_deref(),
         maximum,
     )?;
+    let observation_ordinal = if evidence.is_some() {
+        let ordinal = read.contracts.observation_count;
+        ordinal.checked_add(1).ok_or_else(invalid)?;
+        Some(ordinal)
+    } else {
+        None
+    };
     let contract = read.contracts.prepare(
         contract_id,
         ContractPatch {
-            opened: None,
-            accepted_at: None,
-            terminal: Some(TerminalContract { row: settled, evidence }),
+            open_or_accepted: None,
+            terminal: Some(TerminalContract {
+                row: settled,
+                evidence,
+                observation_ordinal,
+                prior_organization_edits,
+            }),
         },
         read.ctx,
     )?;
-    Ok(PreparedAtomicWrites { contract, economy, actors, materials })
+    Ok(PreparedAtomicWrites {
+        contract,
+        economy,
+        actors,
+        stage_stocks,
+        materials,
+    })
 }
 
 #[cfg(test)]

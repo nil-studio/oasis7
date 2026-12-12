@@ -7,9 +7,14 @@ use super::super::{
 use super::build_factory::MapGrowth;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
+use crate::world::capability_authorization_command_stage::{
+    TrustedCommandStage,
+    module_charge::{NativeActorStock, PreparedNativeActorStocks},
+};
 use crate::world::movement_plan::{MovementPlan, plan_movement};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_resource::ResourceStock;
+use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{OwnedRegisteredAgent, OwnedTickBodyState};
 use oasis7_world_state::state::core_policy_transition::PreparedBodyScalarFields;
@@ -65,16 +70,18 @@ impl<'a> AgentRead<'a> {
     }
 
     pub(super) fn last_active(&self) -> u64 {
-        if let Some(activity) = self.construction.and_then(|fields| fields.last_active) {
-            return activity;
-        }
-        self.body.map_or_else(
-            || {
-                self.movement
-                    .map_or(self.cell.last_active, |m| m.last_active)
-            },
-            |body| body.last_active(),
-        )
+        self.last_active_with_stock(None)
+    }
+
+    /// Stock can carry an activity touch, but a passive stock write cannot
+    /// shadow a native activity edit. All explicit touches are for this Tick.
+    pub(super) fn last_active_with_stock(&self, stock: Option<u64>) -> u64 {
+        self.construction
+            .and_then(|fields| fields.last_active)
+            .or_else(|| self.body.map(PreparedBodyScalarFields::last_active))
+            .or_else(|| self.movement.map(|movement| movement.last_active))
+            .or(stock)
+            .unwrap_or(self.cell.last_active)
     }
 
     pub(super) fn body_view(&self) -> &'a oasis7_agent_api::world_action::BodyKernelView {
@@ -145,6 +152,18 @@ impl<'a> AgentRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
         mut visit: impl FnMut(&'loan str, &'loan AgentCell) -> Result<(), PagedActionError>,
     ) -> Result<(), PagedActionError> {
+        self.visit_registered_actors(ctx, |key, row, _| visit(key, row))
+    }
+
+    pub(super) fn visit_registered_actors<'loan, C: FnMut() -> bool>(
+        &'loan self,
+        ctx: &mut ControlPageContext<'_, C>,
+        mut visit: impl FnMut(
+            &'loan str,
+            &'loan AgentCell,
+            &mut ControlPageContext<'_, C>,
+        ) -> Result<(), PagedActionError>,
+    ) -> Result<(), PagedActionError> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, 0)?;
         for (key, row) in &self.registered {
@@ -154,7 +173,7 @@ impl<'a> AgentRows<'a> {
             {
                 return Err(PagedActionError::Invalid("tick organization Actor source"));
             }
-            visit(key, row.value.cell())?;
+            visit(key, row.value.cell(), ctx)?;
         }
         Ok(())
     }
@@ -544,6 +563,15 @@ impl AgentRows<'_> {
                 ))?;
                 pay_lookup(resources.len(), id, ctx)?;
                 let stock = resources.get(id);
+                let mut resource_edits =
+                    oasis7_world_state::state::TickAgentResourceEdits::default();
+                if let (None, Some(fields)) = (stock, read.construction) {
+                    ctx.charge_work(64, 4 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
+                    resource_edits.electricity = fields.electricity;
+                    resource_edits.data = fields.data;
+                }
+                ctx.charge_work(4, std::mem::size_of::<u64>() as u64)?;
+                let last_active = read.last_active_with_stock(stock.map(|stock| stock.last_active));
                 let (mailbox, appended) = read.mailbox.projection_parts(ctx)?;
                 ctx.charge_work(
                     1,
@@ -553,8 +581,9 @@ impl AgentRows<'_> {
                     id,
                     cell: read.cell,
                     pos: read.position(),
-                    last_active: stock.map_or(read.last_active(), |stock| stock.last_active),
+                    last_active,
                     resources: stock.map_or(&read.cell.state.resources, |stock| &stock.resources),
+                    resource_edits,
                     body_view: read.body_view(),
                     body_state: read.body_state(),
                     mailbox,
@@ -654,7 +683,9 @@ impl AgentRows<'_> {
         id: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<i64, PagedActionError> {
-        Ok(self.latest_actor_stock(id, ResourceKind::Electricity, ctx)?.unwrap_or_default())
+        Ok(self
+            .latest_actor_stock(id, ResourceKind::Electricity, ctx)?
+            .unwrap_or_default())
     }
 
     pub(super) fn latest_actor_stock<C: FnMut() -> bool>(
@@ -666,14 +697,24 @@ impl AgentRows<'_> {
         let Some(stock) = self.resources(id, ctx)? else {
             return Ok(None);
         };
-        if let Some(value) = self.build_fields(id, ctx)?.and_then(|fields| match kind {
-            ResourceKind::Electricity => fields.electricity,
-            ResourceKind::Data => fields.data,
-        }) {
+        if let Some(value) = self.actor_stock_override(id, kind, ctx)? {
             return Ok(Some(value));
         }
         ctx.charge_work(4, 2 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
         Ok(Some(stock.get(kind)))
+    }
+
+    pub(super) fn actor_stock_override<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        kind: ResourceKind,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<i64>, PagedActionError> {
+        ctx.charge_work(2, 0)?;
+        Ok(self.build_fields(id, ctx)?.and_then(|fields| match kind {
+            ResourceKind::Electricity => fields.electricity,
+            ResourceKind::Data => fields.data,
+        }))
     }
 
     pub(super) fn prepare_build_actor<C: FnMut() -> bool>(
@@ -725,5 +766,307 @@ impl AgentRows<'_> {
         let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
         let update = Update::new(actor, Admitted::new(fields, marker), ctx)?;
         Ok(PreparedBuildActor { update, growth })
+    }
+}
+
+// dark: #8600
+#[derive(Clone, Copy)]
+pub(super) struct StagedIndustryStock<'row, 'world> {
+    pub(super) stage: &'row TrustedCommandStage<'world>,
+    pub(super) rows: &'row BTreeMap<String, crate::state::CommandAgentResourceUpdate>,
+}
+
+pub(super) struct IndustryPower<'a> {
+    pub(super) payer: &'a str,
+    pub(super) after: Option<i64>,
+    pub(super) now: u64,
+    pub(super) event: &'a crate::DomainEvent,
+}
+
+pub(super) struct PreparedIndustryActor {
+    pub(super) activity: PreparedBuildActor,
+    pub(super) stock: Option<PreparedNativeActorStocks>,
+}
+
+impl AgentRows<'_> {
+    pub(super) fn industry_electricity<C: FnMut() -> bool>(
+        &self,
+        stage: Option<StagedIndustryStock<'_, '_>>,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64, PagedActionError> {
+        if let Some(stage) = stage {
+            pay_lookup(stage.rows.len(), id, ctx)?;
+            if let Some(current) = stage.rows.get(id) {
+                ctx.charge_work(4, (2 * size_of::<(ResourceKind, i64)>()) as u64)?;
+                return Ok(current.resources.get(ResourceKind::Electricity));
+            }
+        }
+        self.build_actor_electricity(id, ctx)
+    }
+
+    /// Detached fixture reducers retain their old Actor-row ledger. Indexed
+    /// ordinary events write only the shared Stage stock and keep the original
+    /// Actor activity update distinct from electricity.
+    pub(super) fn prepare_industry_actor<C: FnMut() -> bool>(
+        &self,
+        stage: Option<StagedIndustryStock<'_, '_>>,
+        guard: PreparedGuard,
+        power: IndustryPower<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedIndustryActor, PagedActionError> {
+        let IndustryPower {
+            payer,
+            after,
+            now,
+            event,
+        } = power;
+        let stock = if let (Some(stage), Some(after)) = (stage, after) {
+            let available = self.industry_electricity(Some(stage), payer, ctx)?;
+            pay_lookup(stage.rows.len(), payer, ctx)?;
+            let (source, data) = if let Some(row) = stage.rows.get(payer) {
+                (&row.resources, None)
+            } else {
+                let source = self
+                    .resources(payer, ctx)?
+                    .ok_or(PagedActionError::Invalid("native industrial Actor missing"))?;
+                (
+                    source,
+                    self.actor_stock_override(payer, ResourceKind::Data, ctx)?,
+                )
+            };
+            Some(stage.stage.prepare_native_industry_stock(
+                guard,
+                event,
+                available,
+                NativeActorStock {
+                    id: payer,
+                    stock: source,
+                    kind: ResourceKind::Electricity,
+                    amount: after,
+                    other_edit: data.map(|data| (ResourceKind::Data, data)),
+                    last_active: now,
+                },
+                maximum,
+                ctx,
+            )?)
+        } else {
+            None
+        };
+        let detached = if stage.is_none() { after } else { None };
+        let activity = self.prepare_build_actor(payer, detached, now, ctx)?;
+        Ok(PreparedIndustryActor { activity, stock })
+    }
+}
+
+/// One paid private edit for all extant participants of the original event.
+pub(super) struct PreparedActivityBatch {
+    updates: Vec<Update<BuildActorFields>>,
+    growth: MapGrowth,
+    _storage: MemoryReservation,
+}
+
+impl PreparedActivityBatch {
+    pub(super) fn apply(self, rows: &mut AgentRows<'_>) {
+        self.growth.apply(&mut rows.construction_nodes);
+        for mut update in self.updates {
+            drop(rows.construction.remove_entry(&update.key));
+            let key = std::mem::take(&mut update.key);
+            rows.construction.insert(key, update);
+        }
+    }
+}
+
+impl AgentRows<'_> {
+    /// Retained legacy membership can mention an actor already absent from the world.
+    /// Apply the native optional touch only once per live Actor.
+    pub(super) fn prepare_activity_batch<'id, C: FnMut() -> bool>(
+        &self,
+        participants: impl Iterator<Item = &'id str> + Clone,
+        now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedActivityBatch, PagedActionError> {
+        use oasis7_proto::memory_budget::requested_btree_bytes;
+        use std::mem::size_of;
+
+        let invalid = || PagedActionError::Invalid("tick Actor activity batch allocation");
+        ctx.qualify_owned_control_allocations()?;
+        let mut count = 0usize;
+        let mut longest = 0usize;
+        for id in participants.clone() {
+            ctx.charge_work(1, id.len() as u64)?;
+            count = count.checked_add(1).ok_or_else(invalid)?;
+            longest = longest.max(id.len());
+        }
+        let order_bytes = count.checked_mul(size_of::<&str>()).ok_or_else(invalid)?;
+        if order_bytes > maximum {
+            return Err(invalid());
+        }
+        let _ordering = ctx
+            .memory_budget()
+            .reserve(order_bytes, MemoryClass::Ordinary)?;
+        let mut ordered = Vec::with_capacity(count);
+        if ordered.capacity() != count {
+            return Err(invalid());
+        }
+        for id in participants {
+            if ordered.len() == count {
+                return Err(invalid());
+            }
+            ordered.push(id);
+        }
+        if ordered.len() != count {
+            return Err(invalid());
+        }
+        let height = (usize::BITS - count.max(1).leading_zeros()) as u64;
+        let comparisons = 32_u64.saturating_mul(count as u64).saturating_mul(height);
+        ctx.charge_work(comparisons, comparisons.saturating_mul(longest as u64))?;
+        ordered.sort_unstable();
+        ordered.dedup();
+
+        let mut new_count = self.construction.len();
+        let mut keys = 0usize;
+        let mut live = 0usize;
+        for id in ordered.iter().copied() {
+            if self.build_actor_exists(id, ctx)? {
+                let fields = self.build_fields(id, ctx)?;
+                new_count = new_count
+                    .checked_add(usize::from(fields.is_none()))
+                    .ok_or_else(invalid)?;
+                keys = keys.checked_add(id.len()).ok_or_else(invalid)?;
+                live = live.checked_add(1).ok_or_else(invalid)?;
+            }
+        }
+
+        let updates_bytes = live
+            .checked_mul(size_of::<Update<BuildActorFields>>())
+            .and_then(|bytes| bytes.checked_add(size_of::<PreparedActivityBatch>()))
+            .ok_or_else(invalid)?;
+        let tree_bytes = requested_btree_bytes::<String, Update<BuildActorFields>>(new_count)
+            .ok_or_else(invalid)?;
+        let extra_tree = tree_bytes.saturating_sub(
+            self.construction_nodes
+                .as_ref()
+                .map_or(0, MemoryReservation::bytes),
+        );
+        if order_bytes
+            .checked_add(updates_bytes)
+            .and_then(|bytes| bytes.checked_add(keys))
+            .and_then(|bytes| bytes.checked_add(extra_tree))
+            .is_none_or(|bytes| bytes > maximum)
+        {
+            return Err(invalid());
+        }
+        let storage = ctx
+            .memory_budget()
+            .reserve(updates_bytes, MemoryClass::Ordinary)?;
+        let growth = MapGrowth::prepare::<String, Update<BuildActorFields>, _>(
+            new_count,
+            self.construction_nodes.as_ref(),
+            ctx,
+        )?;
+        let mut updates = Vec::with_capacity(live);
+        if updates.capacity() != live {
+            return Err(invalid());
+        }
+        for id in ordered {
+            if self.build_actor_exists(id, ctx)? {
+                let previous = self.build_fields(id, ctx)?;
+                let fields = BuildActorFields {
+                    electricity: previous.and_then(|fields| fields.electricity),
+                    data: previous.and_then(|fields| fields.data),
+                    last_active: Some(now),
+                };
+                // The later replacement uses a sized-key lookup and insertion.
+                pay_lookup(new_count, id, ctx)?;
+                pay_lookup(new_count, id, ctx)?;
+                let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+                updates.push(Update::new(id, Admitted::new(fields, marker), ctx)?);
+            }
+        }
+        Ok(PreparedActivityBatch {
+            updates,
+            growth,
+            _storage: storage,
+        })
+    }
+}
+
+#[cfg(test)]
+mod activity_batch_tests {
+    use super::super::build_factory::tests::with_frame;
+    use crate::{AgentCell, World, agent_state::AgentState};
+    use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+
+    #[test]
+    fn activity_batch_is_funded_before_touch_and_preserves_latest_stock() {
+        const MAXIMUM: usize = 1 << 20;
+        let mut source = World::new();
+        for id in ["a", "b", "c"] {
+            source.state.agents.insert(
+                id.into(),
+                AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 1),
+            );
+        }
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                let stock = frame
+                    .contribute(|ctx| {
+                        frame.agents.prepare_actor_stock(
+                            "a",
+                            Some((ResourceKind::Data, 17)),
+                            Some(1),
+                            ctx,
+                        )
+                    })
+                    .unwrap();
+                stock.apply(&mut frame.agents);
+                let participants = ["b", "a", "b", "missing"];
+                let planned = frame
+                    .contribute(|ctx| {
+                        assert!(
+                            frame
+                                .agents
+                                .prepare_activity_batch(participants.into_iter(), 3, 1, ctx,)
+                                .is_err()
+                        );
+                        assert_eq!(frame.agents.read("b", ctx)?.unwrap().last_active(), 1);
+                        frame.agents.prepare_activity_batch(
+                            participants.into_iter(),
+                            3,
+                            MAXIMUM,
+                            ctx,
+                        )
+                    })
+                    .unwrap();
+                assert_eq!(planned.updates.len(), 2);
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(frame.agents.read("a", ctx)?.unwrap().last_active(), 1);
+                        assert_eq!(frame.agents.read("b", ctx)?.unwrap().last_active(), 1);
+                        Ok(())
+                    })
+                    .unwrap();
+                planned.apply(&mut frame.agents);
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(frame.agents.read("a", ctx)?.unwrap().last_active(), 3);
+                        assert_eq!(frame.agents.read("b", ctx)?.unwrap().last_active(), 3);
+                        assert_eq!(frame.agents.read("c", ctx)?.unwrap().last_active(), 1);
+                        assert_eq!(
+                            frame
+                                .agents
+                                .latest_actor_stock("a", ResourceKind::Data, ctx)?,
+                            Some(17)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            },
+        );
     }
 }

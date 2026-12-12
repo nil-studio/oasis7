@@ -72,6 +72,8 @@ use crate::{CommonState, ConnectionTrafficSecrets, Error, ProtocolVersion, Suppo
 /// See the [`crate::kernel`] module docs for more details.
 pub struct KernelConnection<Data> {
     state: Box<dyn KernelState>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    _native_state_credit: Option<crate::common_state::NativeServerStateCredit>,
 
     peer_certificates: Option<CertificateChain<'static>>,
     quic: Quic,
@@ -85,18 +87,20 @@ pub struct KernelConnection<Data> {
 
 impl<Data> KernelConnection<Data> {
     pub(crate) fn new(state: Box<dyn KernelState>, common: CommonState) -> Result<Self, Error> {
+        let (Some(negotiated_version), Some(suite)) = (common.negotiated_version, common.suite) else {
+            drop(state);
+            return Err(Error::HandshakeNotComplete);
+        };
         Ok(Self {
             state,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            _native_state_credit: common.native_state_credit,
 
             peer_certificates: common.peer_certificates,
             quic: common.quic,
-            negotiated_version: common
-                .negotiated_version
-                .ok_or(Error::HandshakeNotComplete)?,
+            negotiated_version,
             protocol: common.protocol,
-            suite: common
-                .suite
-                .ok_or(Error::HandshakeNotComplete)?,
+            suite,
 
             _data: PhantomData,
         })
