@@ -54,6 +54,10 @@ impl<'a> TerminalStaging<'a> {
         Ok(Self { specs, columns, total_rows, next_row: 0, logical_bytes })
     }
 
+    pub(crate) fn is_complete(&self) -> bool {
+        self.next_row == self.total_rows
+    }
+
     pub fn logical_bytes(&self) -> u64 {
         self.logical_bytes
     }
