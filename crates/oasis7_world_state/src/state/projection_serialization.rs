@@ -10,7 +10,7 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, serializer,
+            None, None, None, serializer,
         )
     }
 }
@@ -60,7 +60,7 @@ impl Serialize for WorldStateProjection<'_> {
                 "invalid Tick claim token field projection",
             ));
         }
-        if self.tick_votes.is_some()
+        if (self.tick_votes.is_some() || self.tick_gameplay_proposals.is_some())
             && matches!(
                 self.governance_meta_overlay,
                 Some(crate::world::governance_meta_publication::PreparedGovernanceMetaEvent::Proposal(_))
@@ -247,6 +247,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_claim_tokens.as_ref(),
             self.tick_organization_membership,
             self.tick_votes,
+            self.tick_gameplay_proposals,
             serializer,
         )
     }

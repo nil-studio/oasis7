@@ -33,6 +33,11 @@ pub struct OwnedTickDomainEvent {
 }
 
 impl OwnedTickDomainEvent {
+    /// Whether this event is funded by the given memory pool.
+    pub fn uses_budget(&self, budget: &MemoryBudget) -> bool {
+        self.fee.uses_budget(budget)
+    }
+
     pub fn value(&self) -> &DomainEvent {
         self.value.as_ref().expect("owned tick domain event")
     }

@@ -156,6 +156,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     war_declarations: war_declarations::WarDeclarations,
     wars: gameplay_war_publication::WarRows,
+    gameplay_proposals: gameplay_proposal::GameplayProposalRows<'frame>,
     alliances: alliance_rows::AllianceRows<'frame>,
     alliance_history: gameplay_alliance::MembershipHistory<'frame>,
     materials: materials::MaterialRows<'frame>,
@@ -259,6 +260,10 @@ where
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
             alliance_history: gameplay_alliance::MembershipHistory::new(&state.world.state),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
+                &state.world.state,
+                &state.memory,
+            ),
+            gameplay_proposals: gameplay_proposal::GameplayProposalRows::new(
                 &state.world.state,
                 &state.memory,
             ),

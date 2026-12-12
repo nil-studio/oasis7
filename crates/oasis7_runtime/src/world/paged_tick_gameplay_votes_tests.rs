@@ -147,6 +147,7 @@ fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
                         let latest = VoteRead {
                             agents: &frame.agents,
                             votes: &frame.gameplay_votes,
+                            proposals: &frame.gameplay_proposals,
                             proposal: None,
                         };
                         let mut read = ReplayRead {
