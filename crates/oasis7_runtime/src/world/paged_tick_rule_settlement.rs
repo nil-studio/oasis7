@@ -203,6 +203,9 @@ where
             Action::SetLogisticsRouteAvailability { .. } => {
                 self.publish_logistics_route_availability(front, settled, maximum)?
             }
+            Action::TransferResource { .. } | Action::EmitResourceTransfer { .. } => {
+                self.publish_resource_transfer(front, settled, maximum)?
+            }
             Action::TransferMaterial { .. } => self
                 .publish_material_transfer(front, settled, maximum)?
                 .map(|published| {
