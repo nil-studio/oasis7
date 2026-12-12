@@ -217,7 +217,9 @@ where
             Action::TransferResource { .. } | Action::EmitResourceTransfer { .. } => {
                 self.publish_resource_transfer(front, settled, maximum)?
             }
-            Action::OpenGovernanceProposal { .. } | Action::CastGovernanceVote { .. } => {
+            Action::ResolveCrisis { .. }
+            | Action::OpenGovernanceProposal { .. }
+            | Action::CastGovernanceVote { .. } => {
                 self.publish_gameplay_governance_action(front, settled, maximum)?
             }
             Action::TransferMaterial { .. } => self

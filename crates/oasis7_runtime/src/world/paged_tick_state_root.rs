@@ -188,6 +188,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
+    pub(super) crises: &'a super::gameplay_crisis::CrisisRows<'base>,
     pub(super) gameplay_votes: &'a super::gameplay_votes::GameplayVoteRows<'base>,
     pub(super) gameplay_proposals: &'a super::gameplay_proposal::GameplayProposalRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
@@ -224,6 +225,7 @@ where
         collect_data_nonces,
         claims,
         claim_tokens,
+        crises,
         gameplay_votes,
         gameplay_proposals,
         agents,
@@ -298,6 +300,7 @@ where
                 let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
+                let crises = crises.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_proposals =
@@ -481,6 +484,9 @@ where
                 if let Some(claim_tokens) = &claim_tokens {
                     projection = projection.with_tick_claim_tokens(claim_tokens.fields());
                 }
+                if let Some(rows) = &crises {
+                    projection = projection.with_tick_crises(rows);
+                }
                 if let Some(votes) = &gameplay_votes {
                     projection = projection.with_tick_vote_rows(&votes.rows);
                 }
@@ -540,6 +546,7 @@ where
                 collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
+                crises: &self.crises,
                 gameplay_votes: &self.gameplay_votes,
                 gameplay_proposals: &self.gameplay_proposals,
                 agents: &self.agents,

@@ -97,6 +97,7 @@ pub(super) fn serialize_world_state<S>(
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     tick_votes: Option<&[TickVoteRow<'_>]>,
+    tick_crises: Option<&[CrisisEdit<'_>]>,
     tick_gameplay_proposals: Option<TickGameplayProposals<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
@@ -869,7 +870,12 @@ where
             &state.governance_identity_profiles,
         )?;
     }
-    if let Some(overlay) = governance_meta_overlay {
+    if let Some(rows) = tick_crises {
+        if !rows.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err(serde::ser::Error::custom("invalid Tick crisis order"));
+        }
+        output.serialize_field("crises", &claims::Rows::new(&state.crises, rows))?;
+    } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_crises(state, &mut output)?;
     } else {
         output.serialize_field("crises", &state.crises)?;
