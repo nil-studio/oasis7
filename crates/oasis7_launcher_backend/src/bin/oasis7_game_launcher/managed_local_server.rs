@@ -1,33 +1,87 @@
 //! Managed local service adapter. The existing launcher path remains the default.
+use oasis7_client_api::world_service::WorldIdentity;
+use serde::Deserialize;
 use std::{
+    fmt,
     io::{BufRead, BufReader, Read},
     net::SocketAddr,
     path::Path,
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
     sync::mpsc,
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+const READY_FRAME_LIMIT: usize = 4096;
+const FAILED_START_GRACE: Duration = Duration::from_millis(100);
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+const WRITER_CONFLICT: i32 = 75;
+
+pub(super) struct ManagedLocalOrigin {
+    pub endpoint: String,
+    pub world: WorldIdentity,
+    pub service_public_key: [u8; 32],
+}
+
+/// Independently verified launcher configuration, never derived from child stdout.
+/// The eventual caller must obtain these values before spawning, for example
+/// from a verified local preview provisioning receipt.
+/// Dark: #8603 tracks wiring the provisioned pin into the active Launcher.
+pub(super) struct ManagedLocalPin {
+    world: WorldIdentity,
+    service_public_key: ed25519_dalek::VerifyingKey,
+}
+
+impl ManagedLocalPin {
+    pub(super) fn new(
+        world: WorldIdentity,
+        service_public_key: ed25519_dalek::VerifyingKey,
+    ) -> Result<Self, String> {
+        world.validate().map_err(|e| e.to_string())?;
+        if service_public_key.is_weak() {
+            return Err("local service verification key invalid".into());
+        }
+        Ok(Self {
+            world,
+            service_public_key,
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ManagedLocalError {
+    WriterBusy,
+    Startup(String),
+}
+
+impl fmt::Display for ManagedLocalError {
+    fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WriterBusy => output.write_str("local world is open in another writer"),
+            Self::Startup(message) => output.write_str(message),
+        }
+    }
+}
 
 pub(super) struct ManagedLocalServer {
     child: Child,
     parent_pipe: Option<ChildStdin>,
-    pub endpoint: String,
+    pub origin: ManagedLocalOrigin,
 }
 
 impl ManagedLocalServer {
     pub(super) fn spawn(
         binary: &Path,
         world_dir: &Path,
-        world_id: &str,
+        pin: &ManagedLocalPin,
         node_id: &str,
         node_config: &Path,
         timeout: Duration,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, ManagedLocalError> {
         let mut child = Command::new(binary)
             .arg("--world-dir")
             .arg(world_dir)
             .arg("--world-id")
-            .arg(world_id)
+            .arg(&pin.world.world_id)
             .arg("--node-id")
             .arg(node_id)
             .arg("--node-config")
@@ -36,57 +90,88 @@ impl ManagedLocalServer {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
-            .map_err(|e| format!("start local service: {e}"))?;
+            .map_err(|e| ManagedLocalError::Startup(format!("start local service: {e}")))?;
         let parent_pipe = child.stdin.take();
-        let output = child
-            .stdout
-            .take()
-            .ok_or("local service stdout unavailable")?;
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            let mut reader = BufReader::new(output);
-            let result = reader
-                .by_ref()
-                .take(4097)
-                .read_line(&mut line)
-                .map_err(|e| e.to_string())
-                .and_then(|_| {
-                    if line.len() > 4096 || !line.ends_with('\n') {
-                        return Err("invalid local ready frame length".into());
-                    }
-                    serde_json::from_str::<serde_json::Value>(&line).map_err(|e| e.to_string())
-                });
-            let _ = tx.send(result);
-            let _ = std::io::copy(&mut reader, &mut std::io::sink());
-        });
-        let ready = rx
-            .recv_timeout(timeout)
-            .map_err(|e| format!("local ready handshake: {e}"))
-            .and_then(|r| r)
-            .and_then(|frame| validate_ready(&frame, world_id));
+        let ready = (|| {
+            if parent_pipe.is_none() {
+                return Err("local service stdin unavailable".into());
+            }
+            let output = child
+                .stdout
+                .take()
+                .ok_or("local service stdout unavailable")?;
+            let (tx, rx) = mpsc::sync_channel(1);
+            std::thread::Builder::new()
+                .spawn(move || {
+                    let mut reader = BufReader::new(output);
+                    let _ = tx.send(read_ready(&mut reader));
+                    let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                })
+                .map_err(|e| format!("start local ready receiver: {e}"))?;
+            let frame = rx
+                .recv_timeout(timeout)
+                .map_err(|e| format!("local ready handshake: {e}"))??;
+            let origin = validate_ready(frame, pin)?;
+            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                return Err(format!("local service exited during startup: {status}"));
+            }
+            Ok(origin)
+        })();
         match ready {
-            Ok(endpoint) => Ok(Self {
+            Ok(origin) => Ok(Self {
                 child,
                 parent_pipe,
-                endpoint,
+                origin,
             }),
             Err(error) => {
                 drop(parent_pipe);
-                let _ = child.kill();
-                let _ = child.wait();
-                Err(error)
+                match reap(&mut child, FAILED_START_GRACE).and_then(|status| status.code()) {
+                    Some(WRITER_CONFLICT) => Err(ManagedLocalError::WriterBusy),
+                    _ => Err(ManagedLocalError::Startup(error)),
+                }
             }
         }
     }
 }
 
-fn validate_ready(frame: &serde_json::Value, world_id: &str) -> Result<String, String> {
-    if frame["type"] != "LocalServerReadyFrame" || frame["world_id"] != world_id {
-        return Err("local ready identity mismatch".into());
+#[derive(Deserialize)]
+enum LocalReadyKind {
+    LocalServerReadyFrame,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocalReadyFrame {
+    #[serde(rename = "type")]
+    _kind: LocalReadyKind,
+    endpoint: String,
+    world_id: String,
+    world: WorldIdentity,
+    service_public_key: String,
+}
+
+fn read_ready(reader: &mut impl BufRead) -> Result<LocalReadyFrame, String> {
+    let mut line = Vec::new();
+    reader
+        .take((READY_FRAME_LIMIT + 1) as u64)
+        .read_until(b'\n', &mut line)
+        .map_err(|e| e.to_string())?;
+    if line.len() > READY_FRAME_LIMIT || !line.ends_with(b"\n") {
+        return Err("invalid local ready frame length".into());
     }
-    let endpoint = frame["endpoint"].as_str().ok_or("local endpoint missing")?;
-    let address: SocketAddr = endpoint
+    serde_json::from_slice(&line).map_err(|_| "invalid local ready frame".into())
+}
+
+fn validate_ready(
+    frame: LocalReadyFrame,
+    pin: &ManagedLocalPin,
+) -> Result<ManagedLocalOrigin, String> {
+    if frame.world_id != pin.world.world_id || frame.world != pin.world {
+        return Err("local ready world identity mismatch".into());
+    }
+    frame.world.validate().map_err(|e| e.to_string())?;
+    let address: SocketAddr = frame
+        .endpoint
         .strip_prefix("http://")
         .ok_or("local endpoint scheme invalid")?
         .parse()
@@ -94,41 +179,151 @@ fn validate_ready(frame: &serde_json::Value, world_id: &str) -> Result<String, S
     if address.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) || address.port() == 0 {
         return Err("local endpoint must bind 127.0.0.1 on a nonzero port".into());
     }
-    Ok(endpoint.to_owned())
+    let encoded_key = frame.service_public_key.as_bytes();
+    let mut service_public_key = [0; 32];
+    if encoded_key.len() != 64
+        || !encoded_key
+            .iter()
+            .all(|&byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        || hex::decode_to_slice(encoded_key, &mut service_public_key).is_err()
+    {
+        return Err("local service key encoding invalid".into());
+    }
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&service_public_key)
+        .map_err(|_| "local service verification key invalid")?;
+    if key.is_weak() {
+        return Err("local service verification key invalid".into());
+    }
+    if key != pin.service_public_key {
+        return Err("local ready service key mismatch".into());
+    }
+    Ok(ManagedLocalOrigin {
+        endpoint: frame.endpoint,
+        world: frame.world,
+        service_public_key,
+    })
+}
+
+fn reap(child: &mut Child, grace: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => break,
+        }
+    }
+    let _ = child.kill();
+    child.wait().ok()
 }
 
 impl Drop for ManagedLocalServer {
     fn drop(&mut self) {
         drop(self.parent_pipe.take());
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
-        loop {
-            match self.child.try_wait() {
-                Ok(Some(_)) => return,
-                _ if std::time::Instant::now() >= deadline => break,
-                _ => std::thread::sleep(Duration::from_millis(10)),
-            }
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = reap(&mut self.child, SHUTDOWN_GRACE);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    pub(super) fn service_key() -> [u8; 32] {
+        ed25519_dalek::SigningKey::from_bytes(&[7; 32])
+            .verifying_key()
+            .to_bytes()
+    }
+
+    pub(super) fn pin(world: &str) -> ManagedLocalPin {
+        ManagedLocalPin::new(
+            WorldIdentity {
+                world_id: world.into(),
+                genesis_digest: "genesis-digest".into(),
+            },
+            ed25519_dalek::VerifyingKey::from_bytes(&service_key()).unwrap(),
+        )
+        .unwrap()
+    }
+
+    pub(super) fn frame(endpoint: &str, world: &str) -> serde_json::Value {
+        serde_json::json!({
+            "type": "LocalServerReadyFrame",
+            "endpoint": endpoint,
+            "world_id": world,
+            "world": { "world_id": world, "genesis_digest": "genesis-digest" },
+            "service_public_key": hex::encode(service_key()),
+        })
+    }
+
+    fn validate(frame: serde_json::Value) -> Result<ManagedLocalOrigin, String> {
+        let line = format!("{frame}\n");
+        validate_ready(read_ready(&mut line.as_bytes())?, &pin("world"))
+    }
+
     #[test]
     fn handshake_rejects_remote_endpoints_and_wrong_world() {
-        let frame = |endpoint, id| serde_json::json!({"type":"LocalServerReadyFrame", "endpoint":endpoint, "world_id":id});
-        assert!(validate_ready(&frame("http://127.0.0.1:1234", "world"), "world").is_ok());
+        let valid = frame("http://127.0.0.1:1234", "world");
+        let origin = validate(valid.clone()).unwrap();
+        assert_eq!(origin.endpoint, "http://127.0.0.1:1234");
+        assert_eq!(origin.world.world_id, "world");
+        assert_eq!(origin.world.genesis_digest, "genesis-digest");
+        assert_eq!(origin.service_public_key, service_key());
         for endpoint in [
             "http://0.0.0.0:1234",
             "http://127.0.0.2:1234",
             "http://127.0.0.1:0",
             "https://127.0.0.1:1234",
         ] {
-            assert!(validate_ready(&frame(endpoint, "world"), "world").is_err());
+            assert!(validate(frame(endpoint, "world")).is_err());
         }
-        assert!(validate_ready(&frame("http://127.0.0.1:1234", "other"), "world").is_err());
+        assert!(validate(frame("http://127.0.0.1:1234", "other")).is_err());
+        for (field, value) in [
+            (
+                "world",
+                serde_json::json!({ "world_id": "other", "genesis_digest": "genesis" }),
+            ),
+            (
+                "world",
+                serde_json::json!({ "world_id": "world", "genesis_digest": "" }),
+            ),
+            (
+                "world",
+                serde_json::json!({ "world_id": "world", "genesis_digest": "other-genesis" }),
+            ),
+            ("service_public_key", serde_json::json!("a1".repeat(31))),
+            ("service_public_key", serde_json::json!("A1".repeat(32))),
+            ("service_public_key", serde_json::json!("00".repeat(32))),
+            (
+                "service_public_key",
+                serde_json::json!(hex::encode(
+                    ed25519_dalek::SigningKey::from_bytes(&[8; 32])
+                        .verifying_key()
+                        .to_bytes()
+                )),
+            ),
+        ] {
+            let mut bad = valid.clone();
+            bad[field] = value;
+            assert!(validate(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn ready_frame_is_closed_and_requires_bounded_complete_line() {
+        let valid = frame("http://127.0.0.1:1234", "world");
+        let mut extra = valid.clone();
+        extra["extra"] = serde_json::json!(true);
+        assert!(validate(extra).is_err());
+        let duplicate = format!("{{\"world_id\":\"world\",{}\n", &valid.to_string()[1..]);
+        assert!(read_ready(&mut duplicate.as_bytes()).is_err());
+
+        let mut line = valid.to_string().into_bytes();
+        assert!(read_ready(&mut line.as_slice()).is_err());
+        line.resize(READY_FRAME_LIMIT - 1, b' ');
+        line.push(b'\n');
+        assert!(read_ready(&mut line.as_slice()).is_ok());
+        line.insert(READY_FRAME_LIMIT - 1, b' ');
+        assert!(read_ready(&mut line.as_slice()).is_err());
     }
 }
 
@@ -149,27 +344,67 @@ mod process_tests {
         ));
         std::fs::create_dir_all(&root).unwrap();
         let binary = root.join("child");
-        std::fs::write(&binary, "#!/bin/sh\nprintf '%s\\n' '{\"type\":\"LocalServerReadyFrame\",\"endpoint\":\"http://127.0.0.1:9000\",\"world_id\":\"w\"}'\nwhile IFS= read -r line; do :; done\nprintf closed > \"$2/closed\"\n").unwrap();
+        let expected = super::tests::pin("w");
+        let ready = super::tests::frame("http://127.0.0.1:9000", "w");
+        std::fs::write(&binary, format!("#!/bin/sh\nprintf '%s\\n' '{ready}'\nwhile IFS= read -r line; do :; done\nprintf closed > \"$2/closed\"\n")).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let child = ManagedLocalServer::spawn(
             &binary,
             &root,
-            "w",
+            &expected,
             "node",
             &root.join("node.toml"),
             Duration::from_secs(2),
         )
         .unwrap();
-        assert_eq!(child.endpoint, "http://127.0.0.1:9000");
+        assert_eq!(child.origin.endpoint, "http://127.0.0.1:9000");
+        assert_eq!(child.origin.world.world_id, "w");
+        assert_eq!(child.origin.service_public_key, super::tests::service_key());
         drop(child);
         assert_eq!(std::fs::read(root.join("closed")).unwrap(), b"closed");
+        let same_name_other_genesis = ManagedLocalPin::new(
+            WorldIdentity {
+                world_id: "w".into(),
+                genesis_digest: "another-genesis".into(),
+            },
+            ed25519_dalek::VerifyingKey::from_bytes(&super::tests::service_key()).unwrap(),
+        )
+        .unwrap();
+        let same_world_other_key = ManagedLocalPin::new(
+            expected.world.clone(),
+            ed25519_dalek::SigningKey::from_bytes(&[8; 32]).verifying_key(),
+        )
+        .unwrap();
+        // The same child sends the same valid frame. Only the independent pin
+        // changes, and a refused child must still see EOF and be reaped.
+        for (pin, reason) in [
+            (
+                &same_name_other_genesis,
+                "local ready world identity mismatch",
+            ),
+            (&same_world_other_key, "local ready service key mismatch"),
+        ] {
+            std::fs::remove_file(root.join("closed")).unwrap();
+            assert!(matches!(
+                ManagedLocalServer::spawn(
+                    &binary,
+                    &root,
+                    pin,
+                    "node",
+                    &root.join("node.toml"),
+                    Duration::from_secs(2),
+                ),
+                Err(ManagedLocalError::Startup(message)) if message == reason
+            ));
+            assert_eq!(std::fs::read(root.join("closed")).unwrap(), b"closed");
+        }
         std::fs::write(&binary, "#!/bin/sh\nwhile IFS= read -r line; do :; done\n").unwrap();
         let start = std::time::Instant::now();
         assert!(
             ManagedLocalServer::spawn(
                 &binary,
                 &root,
-                "w",
+                &expected,
                 "node",
                 &root.join("node.toml"),
                 Duration::from_millis(50)
@@ -177,6 +412,18 @@ mod process_tests {
             .is_err()
         );
         assert!(start.elapsed() < Duration::from_secs(2));
+        std::fs::write(&binary, "#!/bin/sh\nexit 75\n").unwrap();
+        assert!(matches!(
+            ManagedLocalServer::spawn(
+                &binary,
+                &root,
+                &expected,
+                "node",
+                &root.join("node.toml"),
+                Duration::from_secs(2)
+            ),
+            Err(ManagedLocalError::WriterBusy),
+        ));
         std::fs::remove_dir_all(root).unwrap();
     }
 }

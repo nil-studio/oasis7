@@ -1,0 +1,128 @@
+//! Dark Native control reader: one admitted master-signed authority query.
+//! It does not own a socket, activate a route, or issue any write authority.
+
+use super::{
+    Admission, BlobMethod, HeaderBytes, Result,
+    head_fields::{AuthorityEvent, AuthorityField},
+    head_hex::HexPayload,
+    head_semantics::HeadScan,
+    header_framing::HeaderProgress,
+    read_header_into, storage,
+};
+use crate::orthogonal_blob::{BlobError, CurrentWorld};
+use oasis7_client_api::orthogonal_control::{AuthorityRequest, MAX_CONTROL_BYTES, decode_control};
+use std::io::{self, Cursor, Read, Write};
+
+const AUTHORITY_GET: &[u8] = b"GET /v1/sessions/authority HTTP/1.1\r\n";
+const AUTHORITY_RESPONSE_BYTES: usize = 8 * 1024;
+
+pub(super) struct AuthorityQuery<'slot, 'pool> {
+    original: HeaderBytes<'slot>,
+    admission: &'slot Admission<'pool>,
+}
+
+pub(super) struct AuthorityReply<'slot> {
+    bytes: HeaderBytes<'slot>,
+    len: usize,
+}
+
+impl AuthorityReply<'_> {
+    /// Keep the paid reply live until the one response has been written.
+    pub(super) fn write_to(self, output: &mut impl Write) -> io::Result<()> {
+        write!(
+            output,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.len,
+        )?;
+        output.write_all(&self.bytes[..self.len])
+    }
+}
+
+/// Frame and preparse one Native authority GET. The caller may now release
+/// any inbound record backing before the reply is admitted. Trailing bytes
+/// are never treated here as another request; the transport closes the stream.
+pub(super) fn read_authority_get<'slot, 'pool>(
+    input: &mut impl Read,
+    admission: &'slot Admission<'pool>,
+) -> Result<AuthorityQuery<'slot, 'pool>> {
+    let mut scan = HeadScan::new(&[]);
+    let mut exact_line = AUTHORITY_GET;
+    let mut signed = HexPayload::new(MAX_CONTROL_BYTES);
+    let mut has_certificate = false;
+    read_header_into(input, |byte| {
+        if let Some((&expected, rest)) = exact_line.split_first() {
+            if byte != expected {
+                return HeaderProgress::InvalidUtf8;
+            }
+            exact_line = rest;
+        }
+        scan.feed(&[byte], |_, _, event| match event {
+            AuthorityEvent::Value(AuthorityField::SignedRequest, byte) => {
+                signed.feed(byte, admission);
+            }
+            AuthorityEvent::Value(AuthorityField::Certificate, _)
+            | AuthorityEvent::End(AuthorityField::Certificate) => has_certificate = true,
+            AuthorityEvent::End(AuthorityField::SignedRequest) => {}
+        })
+        .1
+    })?;
+    // The private dark route is bound by the exact line above. The generic
+    // scanner still rejects duplicate/invalid framing and non-Native origins.
+    let head = scan.finish(true, |_| {})?;
+    if !exact_line.is_empty()
+        || head.method != BlobMethod::Get
+        || !head.fields.has_signed_request
+        || !head.fields.content_length_is_zero_or_missing()
+        || head.fields.has_upload_token()
+        || has_certificate
+    {
+        return Err(400);
+    }
+    let original = signed.finish(admission)?;
+    // Reject structural errors before acquiring the current World. The
+    // canonical kernel below independently binds the exact original and
+    // remains the only authority/signature policy.
+    decode_control::<AuthorityRequest>(&original).map_err(|_| 400_u16)?;
+    Ok(AuthorityQuery {
+        original,
+        admission,
+    })
+}
+
+impl<'slot> AuthorityQuery<'slot, '_> {
+    /// The original carries its actual admission; the reply must use the same
+    /// slot. Borrow existing signing configuration, never the request's key.
+    pub(super) fn prepare_reply(
+        self,
+        current: &impl CurrentWorld,
+        service_public_key: &str,
+        service_secret: &str,
+    ) -> Result<AuthorityReply<'slot>> {
+        let AuthorityQuery {
+            original,
+            admission,
+        } = self;
+        // For complete admission, reserve the entire reply before borrowing
+        // the current World. On refusal we cannot issue any signed proof.
+        let mut bytes = admission.buffer(AUTHORITY_RESPONSE_BYTES)?;
+        bytes.extend_zeroed(AUTHORITY_RESPONSE_BYTES)?;
+        let response = current
+            .with_current(|authority| {
+                authority
+                    .authority_response(&original, service_public_key, service_secret)
+                    .map_err(|_| BlobError::Authority("authority query refused".into()))
+            })
+            .map_err(storage)?;
+        drop(original);
+        // Encode directly into the prepaid cap. No transport writes occur if
+        // the complete signed response cannot be encoded. The snapshot is gone.
+        let mut encoded = Cursor::new(&mut *bytes);
+        serde_json::to_writer(&mut encoded, &response).map_err(|_| 503_u16)?;
+        let len = usize::try_from(encoded.position()).map_err(|_| 503_u16)?;
+        Ok(AuthorityReply { bytes, len })
+    }
+}
+
+#[cfg(test)]
+#[path = "orthogonal_authority_read_http_tests.rs"]
+mod tests;

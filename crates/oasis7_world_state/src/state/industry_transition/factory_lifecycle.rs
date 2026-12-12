@@ -1,3 +1,7 @@
+use super::factory_build_completion::{
+    FactoryBuildCompletion, FactoryBuildCompletionDecision, FactoryBuildCompletionError,
+    HotFactoryBuildCompletionSource, decide_factory_build_completion,
+};
 use super::factory_build_start::{
     FactoryBuildStart, FactoryBuildStartError, HotFactoryBuildSource, plan_factory_build_start,
 };
@@ -44,12 +48,7 @@ impl PreparedFactoryLifecycle {
     ) -> Result<Self, WorldError> {
         match event {
             DomainEvent::FactoryBuildStarted { .. } => Self::prepare_started(state, event, now),
-            DomainEvent::FactoryBuilt {
-                job_id,
-                builder_agent_id,
-                site_id,
-                spec,
-            } => Self::prepare_built(state, event, now, *job_id, builder_agent_id, site_id, spec),
+            DomainEvent::FactoryBuilt { .. } => Self::prepare_built(state, event, now),
             DomainEvent::FactoryDurabilityChanged {
                 factory_id,
                 durability_ppm,
@@ -149,82 +148,30 @@ impl PreparedFactoryLifecycle {
         state: &WorldState,
         event: &DomainEvent,
         now: WorldTime,
-        job_id: ActionId,
-        builder: &str,
-        site_id: &str,
-        spec: &FactoryModuleSpec,
     ) -> Result<Self, WorldError> {
         let (materials, world) = normalized_materials(state);
-        if state.settled_factory_build_ids.contains(&job_id) {
-            if state
-                .factories
-                .get(&spec.factory_id)
-                .is_some_and(|factory| {
-                    factory.builder_agent_id == builder
-                        && factory.site_id == site_id
-                        && factory.spec == *spec
-                })
-            {
+        let input = FactoryBuildCompletion::from_event(event).expect("factory completion event");
+        let FactoryBuildCompletion {
+            job_id,
+            builder,
+            spec,
+            ..
+        } = input;
+        let built = match decide_factory_build_completion(
+            input,
+            now,
+            &mut HotFactoryBuildCompletionSource(state),
+        )
+        .map_err(|error| match error {
+            FactoryBuildCompletionError::Source(never) => match never {},
+            FactoryBuildCompletionError::Rejected(reason) => invalid(reason.to_string()),
+        })? {
+            FactoryBuildCompletionDecision::MatchingReplay => {
                 return Ok(Self::no_op(state, event, builder, materials, world));
             }
-            return Err(invalid(format!(
-                "settled factory build completion does not match receipt: job_id={job_id}"
-            )));
-        }
-        let pending = state.pending_factory_builds.get(&job_id).ok_or_else(|| {
-            invalid(format!(
-                "factory build completion has no pending job: job_id={job_id}"
-            ))
-        })?;
-        if state.retired_factory_ids.contains(&spec.factory_id) {
-            return Err(invalid(format!(
-                "factory built for retired identity: factory_id={}",
-                spec.factory_id
-            )));
-        }
-        if pending.builder_agent_id != builder
-            || pending.site_id != site_id
-            || pending.spec != *spec
-        {
-            return Err(invalid(format!(
-                "factory build completion does not match pending commitment: job_id={job_id}"
-            )));
-        }
-        if now < pending.ready_at {
-            return Err(invalid(format!(
-                "factory build completion is early: job_id={job_id} ready_at={} now={now}",
-                pending.ready_at
-            )));
-        }
-        if state.factories.contains_key(&spec.factory_id) {
-            return Err(invalid(format!(
-                "factory build completion would overwrite active factory: factory_id={}",
-                spec.factory_id
-            )));
-        }
-        let site_ledger = MaterialLedgerId::site(site_id.to_string());
-        let factory = FactoryState {
-            factory_id: spec.factory_id.clone(),
-            site_id: site_id.into(),
-            builder_agent_id: builder.into(),
-            spec: spec.clone(),
-            input_ledger: site_ledger.clone(),
-            output_ledger: site_ledger,
-            durability_ppm: 1_000_000,
-            production: FactoryProductionState::default(),
-            site_authority_revision: pending.site_authority_revision,
-            site_location_id: pending.site_location_id.clone(),
-            location_anchor_revision: pending.location_anchor_revision,
-            construction_power_profile_key: pending
-                .construction_power_obligation
-                .as_ref()
-                .map(|value| value.profile_key.clone()),
-            construction_power_profile_revision: pending
-                .construction_power_obligation
-                .as_ref()
-                .map(|value| value.profile_revision),
-            built_at: now,
+            FactoryBuildCompletionDecision::Complete(built) => built,
         };
+        let factory = built.factory();
         let agent = state.agents.get(builder).cloned().map(|mut cell| {
             cell.last_active = now;
             (builder.to_string(), cell)
@@ -242,9 +189,9 @@ impl PreparedFactoryLifecycle {
             materials,
             agent,
             progress: Some(progress),
-            construction_receipt: pending
-                .construction_power_obligation
-                .clone()
+            construction_receipt: built
+                .construction_receipt()
+                .cloned()
                 .map(|value| (spec.factory_id.clone(), value)),
             recycle_receipt: None,
         })

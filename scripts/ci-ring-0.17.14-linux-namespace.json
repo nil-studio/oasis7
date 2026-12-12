@@ -1,0 +1,35 @@
+{
+  "namespaced_tree_sha256": "df06415bd91f7443e57394c7adac9e6a3e9e2fbb0c786ee5c2cae93d35ce4ebb",
+  "package_overrides": {
+    "Cargo.lock": {
+      "stock_sha256": "04cb4d37c89afc375a41b990813dd1bc2f89dd6ffb4509f02894245160ac2d23",
+      "namespaced_sha256": "62eb68eb1e2da103634b0d0af971bb799a442cb7dccf92c74883903e9ddb092b"
+    },
+    "Cargo.toml": {
+      "stock_sha256": "b81a19b27cc744410b056eb1d1195ecd41e25a163acadfca3c6457e96b797d3f",
+      "namespaced_sha256": "045881f48daff76603b003ce702b2566d04da28d3f7fe40c72b5af3398ab7653"
+    },
+    "pregenerated/ring_core_generated/prefix_symbols.h": {
+      "stock_sha256": "7b9595d8bf93565ff8f756ec2e87c3066c1758a2af5bc16069bd64356b7a6359",
+      "namespaced_sha256": "7d944b8cd04fb852c2e32244f0499c4a2b55e0e37ebfa90aa6c8c2d73fe3d569"
+    },
+    "pregenerated/ring_core_generated/prefix_symbols_asm.h": {
+      "stock_sha256": "208692521d54d5c6b9cb58fde17bcd6ae7e5eafa36062724d89230aaf3419457",
+      "namespaced_sha256": "68b19f2d56aed8744607f24ade3efeb13ff78533f378b194daea9f525a8f77df"
+    }
+  },
+  "probe_inputs": {
+    "scripts/fixtures/gateway-ring-namespace/probe-lock.toml.in": {
+      "path": "dual-link/Cargo.lock",
+      "sha256": "dac820ceeb9564bb2ee11a0a8ac3993aea2ada14142de9d3988219143494c4e3"
+    },
+    "scripts/fixtures/gateway-ring-namespace/probe-main.rs.in": {
+      "path": "dual-link/src/main.rs",
+      "sha256": "f0d06abbd60d467be0ffa361fbd3022da39981d2f00173bf8021f2479e7dca58"
+    },
+    "scripts/fixtures/gateway-ring-namespace/probe-manifest.toml.in": {
+      "path": "dual-link/Cargo.toml",
+      "sha256": "6bf7540ca24c27d5e3950bd6e4613117ee7cb768830c1c3d59d9c321f7dbd825"
+    }
+  }
+}

@@ -4,6 +4,55 @@ use crate::agent_state::{
     CargoEntityKind,
 };
 use oasis7_agent_api::world_action::GeoPos;
+use oasis7_agent_api::world_resource::ResourceKind::{Data, Electricity};
+
+#[test]
+fn tick_actor_stock_edits_match_native_cell_cbor() {
+    let mut cell = AgentCell::new(AgentState::new("actor", GeoPos::new(0, 0, 0)), 14);
+    cell.state.resources.set(Electricity, 8).unwrap();
+    cell.state.resources.amounts.insert(Data, 0);
+
+    for resource_edits in [
+        TickAgentResourceEdits {
+            electricity: Some(3),
+            data: Some(7),
+        },
+        TickAgentResourceEdits {
+            electricity: Some(0),
+            data: None,
+        },
+        TickAgentResourceEdits {
+            electricity: None,
+            data: Some(0),
+        },
+    ] {
+        let row = TickAgentFields {
+            id: "actor",
+            cell: &cell,
+            pos: cell.state.pos,
+            last_active: cell.last_active,
+            resources: &cell.state.resources,
+            resource_edits,
+            body_view: &cell.state.body_view,
+            body_state: &cell.state.body_state,
+            mailbox: &cell.mailbox,
+            appended: (&[], &[]),
+        };
+        let mut expected = cell.clone();
+        for (kind, amount) in [
+            (Electricity, resource_edits.electricity),
+            (Data, resource_edits.data),
+        ] {
+            if let Some(amount) = amount {
+                expected.state.resources.set(kind, amount).unwrap();
+            }
+        }
+        assert_eq!(
+            serde_cbor::to_vec(&row).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
+    }
+}
 
 #[test]
 fn tick_body_fields_match_cloned_agent_cell_json_and_cbor_oracles() {
@@ -56,6 +105,7 @@ fn tick_body_fields_match_cloned_agent_cell_json_and_cbor_oracles() {
         pos: source.state.pos,
         last_active: source.last_active,
         resources: &source.state.resources,
+        resource_edits: Default::default(),
         body_view: &candidate_body_view,
         body_state: &candidate_body_state,
         mailbox: &source.mailbox,

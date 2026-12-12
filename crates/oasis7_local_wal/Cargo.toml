@@ -17,3 +17,10 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 hex = "0.4"
 oasis7_cas = { path = "../oasis7_cas" }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["local-wal-storage"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]
