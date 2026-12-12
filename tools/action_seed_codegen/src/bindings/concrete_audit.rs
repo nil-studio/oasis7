@@ -66,6 +66,10 @@ impl Graph {
                 "FeedbackAck",
                 syn::parse_quote!(SignedReadRequest<FeedbackAckIntentV1>),
             ),
+            (
+                "SafeAlternative",
+                syn::parse_quote!(SignedReadRequest<crate::safe_alternative::SafeAlternativeCommandV1>),
+            ),
         ] {
             let expected = session.resolve("oasis7_client_api::world_service_wire", &ty)?;
             let actual = variants

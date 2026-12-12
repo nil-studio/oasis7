@@ -5,6 +5,7 @@ use super::*;
 const OUTLET: &str = "crates/oasis7_client_api/src/action_seed/legacy_correlation_seed.rs";
 const OWNER: &str = "crates/oasis7_client_api/src/world_service.rs";
 const WIRE_OWNER: &str = "crates/oasis7_client_api/src/world_service_wire.rs";
+const SAFE_OWNER: &str = "crates/oasis7_client_api/src/safe_alternative.rs";
 
 fn owner_path(path: &str) -> String {
     path.replace(
@@ -16,30 +17,77 @@ fn owner_path(path: &str) -> String {
         "crate::world_service_wire::FeedbackAckIntentV1",
     )
     .replace("crate::service_admission::", "crate::world_service::")
+    .replace("oasis7_client_api::safe_alternative::", "crate::safe_alternative::")
 }
 
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let model = Model::load(root)?;
     model.graph.verify_legacy_signed_leaf_instances()?;
-    let closure = model.closure_from(&[
+    let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
         "AgentSignerDelegationChangeV1",
         "FeedbackAckIntentV1",
+        "SafeAlternativeCommandV1",
     ])?;
+    // GeoPos already has a generated sealed seed in the shared Action outlet.
+    // Verify its original identity rather than generating a competing impl.
+    if !closure.remove("GeoPos") {
+        return Err("missing SafeAlternative position dependency".into());
+    }
+    let (file, _) = &model.types["GeoPos"];
+    model.graph.verify_seed_export(
+        file,
+        "GeoPos",
+        "oasis7_agent_api::world_action::GeoPos",
+        Path::new(OUTLET),
+    )?;
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
         let signed_leaf =
             ["AgentSignerDelegationChangeV1", "FeedbackAckIntentV1"].contains(&name.as_str());
-        let owner = if signed_leaf { WIRE_OWNER } else { OWNER };
-        let expected_attrs = Attrs {
-            deny_unknown: name == "FeedbackAckIntentV1",
-            ..Attrs::default()
+        let safe = [
+            "FineGrainedMoveRequestV1",
+            "SafeAlternativeCommandV1",
+            "SafeAlternativeOperationV1",
+        ]
+        .contains(&name.as_str());
+        let owner = if safe {
+            SAFE_OWNER
+        } else if signed_leaf {
+            WIRE_OWNER
+        } else {
+            OWNER
+        };
+        let (site, expected_attrs) = if name == "SafeAlternativeOperationV1" {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err("SafeAlternative operation shape changed".into());
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("operation".into()),
+                    content: Some("data".into()),
+                    rename_all: Some("snake_case".into()),
+                    deny_unknown: true,
+                    ..Attrs::default()
+                },
+            )
+        } else {
+            if !matches!(decl, Decl::Struct(_)) {
+                return Err(format!("unreviewed legacy declaration shape {name}"));
+            }
+            (
+                Site::Struct,
+                Attrs {
+                    deny_unknown: safe || name == "FeedbackAckIntentV1",
+                    ..Attrs::default()
+                },
+            )
         };
         if file != Path::new(owner)
-            || !matches!(decl, Decl::Struct(_))
-            || site_attrs(decl.attributes(), Site::Struct)? != expected_attrs
+            || site_attrs(decl.attributes(), site)? != expected_attrs
         {
             return Err(format!("unreviewed legacy correlation declaration {name}"));
         }
@@ -52,7 +100,18 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             Path::new(OUTLET),
         )?);
         for field in decl.fields() {
-            if site_attrs(&field.attrs, Site::Field)? != Attrs::default() {
+            let expected_field = if name == "SafeAlternativeOperationV1"
+                && field.ident.as_ref().is_some_and(|id| id == "predecessor_request_id")
+            {
+                Attrs {
+                    default: Some(None),
+                    predicate: Some("Option::is_none".into()),
+                    ..Attrs::default()
+                }
+            } else {
+                Attrs::default()
+            };
+            if site_attrs(&field.attrs, Site::Field)? != expected_field {
                 return Err(format!("unreviewed legacy correlation field {name}"));
             }
             // The only admitted generic parameter is the exact owner-local T.
