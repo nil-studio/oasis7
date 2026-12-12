@@ -98,6 +98,7 @@ pub use logistics_path_authority::{
     LogisticsPathAuthorityV1, RecipePathError, RecipePathPlan, RecipePathRejection,
     RecipePathSource, plan_recipe_path_amounts,
 };
+pub use projection::TickVoteRow;
 pub use projection::{
     BodyOverlay, TickAllianceRows, TickClaimFields, TickClaimTokenFields, TickContractFields,
     TickFactoryBuildFields, TickMaterialCellEdit, TickMaterialLedgerEdits,

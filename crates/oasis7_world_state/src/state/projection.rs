@@ -5,6 +5,7 @@ mod tick_factory_builds;
 mod tick_material_replay;
 mod tick_modules;
 mod tick_organization_membership;
+mod tick_vote_projection;
 mod tick_war;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
@@ -32,6 +33,7 @@ pub use tick_organization_membership::{
     TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
+pub use tick_vote_projection::TickVoteRow;
 pub use tick_war::TickWarFields;
 type TickDataPermissionEdit<'a> = (&'a str, Option<&'a BTreeSet<String>>);
 
@@ -59,6 +61,7 @@ pub struct WorldStateProjection<'a> {
     tick_organization_membership: Option<&'a TickOrganizationMembership<'a>>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
+    tick_votes: Option<&'a [TickVoteRow<'a>]>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
     tick_pending_recipe_jobs: Option<&'a TickPendingRecipeJobs<'a>>,
@@ -139,6 +142,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_organization_membership: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
+            tick_votes: None,
             tick_material_replay: None,
             tick_factory_builds: None,
             tick_pending_recipe_jobs: None,
@@ -366,6 +370,11 @@ impl<'a> WorldStateProjection<'a> {
 
     pub fn with_tick_claim_tokens(mut self, fields: TickClaimTokenFields<'a>) -> Self {
         self.tick_claim_tokens = Some(fields);
+        self
+    }
+
+    pub fn with_tick_vote_rows(mut self, rows: &'a [TickVoteRow<'a>]) -> Self {
+        self.tick_votes = Some(rows);
         self
     }
 

@@ -30,6 +30,9 @@ use std::{
     mem::size_of,
 };
 
+#[path = "paged_tick_gameplay_vote_root.rs"]
+mod root;
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 
 fn invalid() -> PagedActionError {
