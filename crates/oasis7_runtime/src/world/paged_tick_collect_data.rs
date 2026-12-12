@@ -20,10 +20,15 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
+use oasis7_proto::collect_data_auth::{COLLECT_DATA_SUBMIT_OPERATION, CollectDataAuthorizationV1};
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEvent, RejectReasonParts,
     TickEventMeta,
 };
+
+#[path = "paged_tick_collect_data_nonces.rs"]
+mod nonces;
+pub(super) use nonces::NonceRows;
 
 /// The native two-currency change calculated for the selected collector.
 pub(in crate::world) struct NativeCollectDataStock<'a> {
@@ -72,6 +77,7 @@ impl CollectDataPublication {
 struct CollectDataWrites {
     stock: PreparedNativeActorStocks,
     activity: PreparedBuildActor,
+    nonce: Option<nonces::PreparedNonce>,
 }
 
 fn rejection<C: FnMut() -> bool>(
@@ -126,16 +132,41 @@ where
             ctx.charge_work(3, size_of::<crate::ActionEnvelope>() as u64)?;
             Ok(())
         })?;
-        let Action::CollectData {
-            collector_agent_id,
-            electricity_cost,
-            data_amount,
-        } = &selected.action
-        else {
-            return Ok(None);
+        let (collector, electricity_cost, data_amount, authorization) = match &selected.action {
+            Action::CollectData {
+                collector_agent_id,
+                electricity_cost,
+                data_amount,
+            } => (
+                collector_agent_id.as_str(),
+                *electricity_cost,
+                *data_amount,
+                None,
+            ),
+            Action::CollectDataAuthenticated {
+                collector_agent_id,
+                electricity_cost,
+                data_amount,
+                player_id,
+                public_key,
+                nonce,
+                signature,
+            } => (
+                collector_agent_id.as_str(),
+                *electricity_cost,
+                *data_amount,
+                Some(CollectDataAuthorizationV1 {
+                    operation: COLLECT_DATA_SUBMIT_OPERATION,
+                    electricity_cost: *electricity_cost,
+                    data_amount: *data_amount,
+                    player_id,
+                    public_key,
+                    nonce: *nonce,
+                    signature,
+                }),
+            ),
+            _ => return Ok(None),
         };
-        let collector = collector_agent_id.as_str();
-        let (electricity_cost, data_amount) = (*electricity_cost, *data_amount);
         self.ensure_tick_journal_stage()?;
         let stage = self.commands.stage.as_ref().expect("Data collection Stage");
         let stocks = stage
@@ -152,6 +183,12 @@ where
         })?;
         let now = self.clock.time();
         let (event, writes) = self.contribute(|ctx| {
+            if let Some(request) = authorization
+                && let Some(event) =
+                    self.collect_data_auth_rejection(id, collector, request, maximum, ctx)?
+            {
+                return Ok((event, None));
+            }
             let Some(retained) = self.agents.resources(collector, ctx)? else {
                 let reason = RejectReasonParts::AgentNotFound {
                     agent_id: collector,
@@ -204,14 +241,35 @@ where
                     .map_err(|error| invalid_balance("electricity debit", error, maximum, ctx))?;
             let data = checked_resource_add_v1(ResourceKind::Data, data_before, data_amount)
                 .map_err(|error| invalid_balance("data credit", error, maximum, ctx))?;
-            let event = ctx.construct_tick_domain_event_body(
+            let body = if let Some(request) = authorization {
+                DomainEventParts::DataCollectedAuthenticated {
+                    collector_agent_id: collector,
+                    electricity_cost,
+                    data_amount,
+                    player_id: request.player_id,
+                    public_key: request.public_key,
+                    nonce: request.nonce,
+                    signature: request.signature,
+                }
+            } else {
                 DomainEventParts::DataCollected {
                     collector_agent_id: collector,
                     electricity_cost,
                     data_amount,
-                },
-                maximum,
-            )?;
+                }
+            };
+            let event = ctx.construct_tick_domain_event_body(body, maximum)?;
+            let nonce = authorization
+                .map(|request| {
+                    self.collect_data_nonces.prepare(
+                        request.player_id,
+                        request.public_key,
+                        request.nonce,
+                        maximum,
+                        ctx,
+                    )
+                })
+                .transpose()?;
             let stock = NativeCollectDataStock {
                 guard,
                 action: id,
@@ -229,7 +287,14 @@ where
             };
             let stock = stage.prepare_native_collect_data_stock(stock, maximum, ctx)?;
             let activity = self.agents.prepare_build_actor(collector, None, now, ctx)?;
-            Ok((event, Some(CollectDataWrites { stock, activity })))
+            Ok((
+                event,
+                Some(CollectDataWrites {
+                    stock,
+                    activity,
+                    nonce,
+                }),
+            ))
         })?;
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
@@ -259,9 +324,13 @@ where
                 })
             })
         })?;
-        let (stocks, activity) = match writes {
-            Some(CollectDataWrites { stock, activity }) => (Some(stock), Some(activity)),
-            None => (None, None),
+        let (stocks, activity, nonce) = match writes {
+            Some(CollectDataWrites {
+                stock,
+                activity,
+                nonce,
+            }) => (Some(stock), Some(activity), nonce),
+            None => (None, None, None),
         };
         let original = CollectDataPublication {
             action_id: id,
@@ -280,11 +349,87 @@ where
         if let Some(materials) = materials {
             materials.apply();
         }
+        if let Some(nonce) = nonce {
+            nonce.install(&mut self.collect_data_nonces);
+        }
         Ok(Some((
             PublishedActionResult { id, index },
             settled.into_origin(),
         )))
     }
+    fn collect_data_auth_rejection(
+        &self,
+        id: u64,
+        collector: &str,
+        request: CollectDataAuthorizationV1<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<OwnedTickDomainEvent>, PagedActionError> {
+        if let Some(refusal) = ctx.verify_tick_collect_data_signature(request)? {
+            return collect_data_denied(
+                id,
+                format_args!(
+                    "authenticated collect_data signature invalid: {}",
+                    refusal.message()
+                ),
+                maximum,
+                ctx,
+            )
+            .map(Some);
+        }
+        let (matches, correct_actor) = self.starter_claims.collect_data_binding(
+            request.player_id,
+            request.public_key,
+            collector,
+            ctx,
+        )?;
+        if matches != 1 || !correct_actor {
+            return collect_data_denied(
+                id,
+                format_args!("authenticated collect_data requires exactly one starter OC player/key binding for collector {collector}; found {matches}"),
+                maximum, ctx,
+            ).map(Some);
+        }
+        let last = self
+            .collect_data_nonces
+            .last(request.player_id, request.public_key, ctx)?;
+        if request.nonce <= last {
+            return collect_data_denied(
+                id,
+                format_args!(
+                    "authenticated collect_data nonce replay: expected nonce > {last}, received {}",
+                    request.nonce
+                ),
+                maximum,
+                ctx,
+            )
+            .map(Some);
+        }
+        Ok(None)
+    }
+}
+
+fn collect_data_denied<C: FnMut() -> bool>(
+    id: u64,
+    message: std::fmt::Arguments<'_>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<OwnedTickDomainEvent, PagedActionError> {
+    let (note, _fee) = paid_diagnostic::prepare(
+        message,
+        0,
+        maximum,
+        "authenticated Data collection diagnostic",
+        ctx,
+    )?;
+    rejection(
+        id,
+        RejectReasonParts::RuleDenied {
+            notes: oasis7_world_state::control_page_cbor::TickTextList::Texts(&[&note]),
+        },
+        maximum,
+        ctx,
+    )
 }
 
 #[cfg(test)]

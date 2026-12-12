@@ -92,6 +92,9 @@ pub(in crate::world) mod module_selection;
 #[path = "paged_tick_consensus.rs"]
 mod tick_consensus;
 // dark: #8600
+#[path = "paged_tick_resource_transfer.rs"]
+pub(in crate::world) mod resource_transfer;
+// dark: #8600
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;
 #[path = "paged_tick_policy_input.rs"]
@@ -146,6 +149,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     meta_progress: gameplay_meta::MetaProgressRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
+    collect_data_nonces: collect_data::NonceRows<'frame>,
     modules: module_read_view::ModuleRows<'frame>,
     organization: organization::OrganizationRows<'frame>,
     claims: claims::ClaimRows<'frame>,
@@ -245,6 +249,7 @@ where
             meta_progress: gameplay_meta::MetaProgressRows::new(&state.world.state),
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
+            collect_data_nonces: collect_data::NonceRows::new(&state.world.state, &state.memory),
             modules,
             organization,
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),

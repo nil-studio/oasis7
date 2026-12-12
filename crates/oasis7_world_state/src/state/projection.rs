@@ -32,6 +32,7 @@ pub use tick_organization_membership::{
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
 pub use tick_war::TickWarFields;
+type TickCollectDataNonceEdit<'a> = (&'a str, Option<&'a BTreeMap<String, u64>>);
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -42,6 +43,7 @@ pub struct WorldStateProjection<'a> {
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
     tick_contract_fields: Option<TickContractFields<'a>>,
+    tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
@@ -118,6 +120,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_overlay: None,
             tick_module_fields: None,
             tick_contract_fields: None,
+            tick_collect_data_nonces: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
             tick_material_replay: None,
@@ -297,6 +300,15 @@ impl<'a> WorldStateProjection<'a> {
         updates: &'a BTreeMap<String, CommandAgentResourceUpdate>,
     ) -> Self {
         self.command_agent_resources = Some(updates);
+        self
+    }
+
+    /// Borrow paid signed collection nonce updates in canonical player order.
+    pub fn with_tick_collect_data_nonces(
+        mut self,
+        rows: &'a [TickCollectDataNonceEdit<'a>],
+    ) -> Self {
+        self.tick_collect_data_nonces = Some(rows);
         self
     }
 
