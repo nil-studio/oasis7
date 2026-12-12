@@ -27,6 +27,8 @@ use oasis7_world_state::control_page_cbor::{
 
 #[path = "capability_authorization_economic_events.rs"]
 mod economic_events;
+#[path = "capability_authorization_gameplay_events.rs"]
+mod gameplay_events;
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -81,6 +83,7 @@ enum Domain {
     GovernedProposal,
     MetaProgress(u64),
     WarConclusion,
+    GameplayGovernanceAction(u64),
     GovernedManifest,
     ProductValidation(u64),
     ActionOutcome(u64),
@@ -111,6 +114,7 @@ impl Domain {
             Self::ModuleInstance(action_id)
             | Self::Rule(action_id)
             | Self::ActionOverride(action_id)
+            | Self::GameplayGovernanceAction(action_id)
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
             | Self::CollectData(action_id)
@@ -293,6 +297,13 @@ impl Domain {
                         | GovernanceEvent::Applied { .. }
                 )
             ),
+            Self::GameplayGovernanceAction(original) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::GovernanceVoteCast { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::MetaProgress(_) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
@@ -734,32 +745,6 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary action outcome body"));
-                };
-                apply(body)
-            },
-        )
-    }
-
-    pub(in crate::world) fn append_indexed_alliance_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        publication: AlliancePublication,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let (action_id, event) = publication.into_stage_input();
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::AllianceAction(action_id),
-            |_, _| Ok(()),
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("ordinary alliance action body"));
                 };
                 apply(body)
             },
