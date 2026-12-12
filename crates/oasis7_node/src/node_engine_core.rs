@@ -13,6 +13,47 @@ pub(super) type PosDecision = NodePosDecision<NodeConsensusAction, PosConsensusS
 
 const GOSSIP_REVERSE_PATH_SEED_INTERVAL_MS: i64 = 5_000;
 
+// Capture the scalar from the existing validated decode. Do not re-decode
+// the opaque input bytes during proposal classification.
+#[derive(Default)]
+struct QueuedInputHeight {
+    height: Option<u64>,
+}
+
+impl oasis7_consensus::replicated_execution_input::ReplicatedExecutionInputValidationOpsV1
+    for QueuedInputHeight
+{
+    type Owner = oasis7_consensus::replicated_execution_input::NodeReplicatedExecutionInputV1;
+    type Fatal = std::convert::Infallible;
+
+    fn before_action(&mut self, _: &NodeConsensusAction) -> Result<(), Self::Fatal> {
+        Ok(())
+    }
+
+    fn decode_action(
+        &mut self,
+        action: &NodeConsensusAction,
+    ) -> Result<Result<Option<Self::Owner>, String>, Self::Fatal> {
+        let result = decode_replicated_execution_input_action(action);
+        if let Ok(Some(input)) = &result {
+            self.height = Some(input.target_height);
+        }
+        Ok(result)
+    }
+}
+
+fn validated_queued_input_height(actions: &[NodeConsensusAction]) -> Result<Option<u64>, String> {
+    let mut probe = QueuedInputHeight::default();
+    match oasis7_consensus::replicated_execution_input::validate_replicated_execution_input_actions_with(
+        actions,
+        0,
+        &mut probe,
+    ) {
+        Ok(result) => result.map(|()| probe.height),
+        Err(never) => match never {},
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum InboundSlotWindow {
     Accept,
@@ -468,48 +509,35 @@ impl PosNodeEngine {
         let queued_payload_bytes = queued.iter().fold(0usize, |total, action| {
             total.saturating_add(action.payload_cbor.len())
         });
-        if let Err(reason) = validate_replicated_execution_input_actions(queued.as_slice(), 0) {
-            release_action_payload_bytes(
-                &self.pending_consensus_action_queue_bytes,
-                queued_payload_bytes,
-            );
-            return Err(NodeError::Consensus {
-                reason: format!("validate queued replicated execution inputs failed: {reason}"),
-            });
-        }
+        let input_height = match validated_queued_input_height(&queued) {
+            Ok(height) => height,
+            Err(reason) => {
+                release_action_payload_bytes(
+                    &self.pending_consensus_action_queue_bytes,
+                    queued_payload_bytes,
+                );
+                return Err(NodeError::Consensus {
+                    reason: format!("validate queued replicated execution inputs failed: {reason}"),
+                });
+            }
+        };
         let mut filtered = Vec::with_capacity(queued.len());
-        let mut future_inputs = Vec::new();
+        let mut future_input = None;
         let mut dropped_payload_bytes = 0usize;
         for action in queued {
-            if let Some(input) = decode_replicated_execution_input_action(&action).map_err(
-                |reason| NodeError::Consensus {
-                    reason: format!(
-                        "decode queued replicated execution input failed action_id={}: {reason}",
-                        action.action_id
-                    ),
-                },
-            )? {
-                if input.target_height == 0 {
-                    release_action_payload_bytes(
-                        &self.pending_consensus_action_queue_bytes,
-                        queued_payload_bytes,
-                    );
-                    return Err(NodeError::Consensus {
-                        reason: format!(
-                            "queued replicated execution input is not height-bound before proposal height {}",
-                            self.next_height
-                        ),
-                    });
-                }
-                if input.target_height > self.next_height {
-                    future_inputs.push(action);
-                    continue;
-                }
-                if input.target_height < self.next_height {
+            if action.action_id == REPLICATED_EXECUTION_INPUT_ACTION_ID {
+                // The common validator has established exact reserved identity,
+                // uniqueness and nonzero height before the originals move.
+                let height = input_height.expect("validated reserved input height");
+                if height > self.next_height {
+                    future_input = Some(action);
+                } else if height < self.next_height {
                     dropped_payload_bytes =
                         dropped_payload_bytes.saturating_add(action.payload_cbor.len());
-                    continue;
+                } else {
+                    filtered.push(action);
                 }
+                continue;
             }
             match should_drop_transfer_action_before_proposal(&action, now_ms) {
                 Ok(true) => {
@@ -530,7 +558,7 @@ impl PosNodeEngine {
             &self.pending_consensus_action_queue_bytes,
             dropped_payload_bytes,
         );
-        for action in future_inputs {
+        if let Some(action) = future_input {
             self.pending_consensus_actions
                 .insert(action.action_id, action);
         }
