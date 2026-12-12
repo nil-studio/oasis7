@@ -15,7 +15,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-const ROW_BYTES: usize = 32 + 8 + 8 + 8;
+pub(super) const ROW_BYTES: usize = 32 + 8 + 8 + 8;
 const LABELS: tree::RecordTreeLabelsV1 = tree::RecordTreeLabelsV1 {
     read: "Cognition History index read",
     pending: "Cognition History index pending",
@@ -51,7 +51,7 @@ pub struct CognitionHistoryIndexRowV1 {
     pub encoded_bytes: u64,
 }
 impl CognitionHistoryIndexRowV1 {
-    fn bytes(self) -> [u8; ROW_BYTES] {
+    pub(super) fn bytes(self) -> [u8; ROW_BYTES] {
         let mut out = [0; ROW_BYTES];
         out[..32].copy_from_slice(&self.location.original);
         out[32..40].copy_from_slice(&self.encoded_bytes.to_be_bytes());
@@ -59,7 +59,7 @@ impl CognitionHistoryIndexRowV1 {
         out[48..56].copy_from_slice(&self.location.ordinal.to_be_bytes());
         out
     }
-    fn decode(bytes: &[u8; ROW_BYTES]) -> Self {
+    pub(super) fn decode(bytes: &[u8; ROW_BYTES]) -> Self {
         Self {
             location: FactLocationV1 {
                 original: bytes[..32].try_into().expect("fixed row"),

@@ -563,3 +563,88 @@ fn registration_budget_short_midstream_cancel_and_wrong_pool_are_atomic() {
         assert_eq!(serde_cbor::to_vec(&base).unwrap(), original);
     }
 }
+
+#[test]
+fn tick_membership_serializes_the_same_native_world_rules() {
+    use crate::state::{
+        TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+        TickOrganizationMembership, TickOrganizationMembershipRow,
+    };
+
+    let mut base = fixture();
+    attach_estate(&mut base);
+    let approve_enablement = enable(&base);
+    approve(&mut base, &approve_enablement);
+    hot_install(&mut base, &approve_enablement, 4);
+    let base_rules = base.world_rules.as_ref().unwrap();
+    let mut expected = base_rules.clone();
+    let continuity = &mut expected.organization_continuity;
+    continuity
+        .record_membership_from_event(&base, "org", "external", 5, "ref-join", true)
+        .unwrap();
+    continuity
+        .record_membership_from_event(&base, "org", "member", 6, "ref-leave", false)
+        .unwrap();
+    continuity
+        .record_membership_from_event(&base, "org", "unknown", 7, "ref-empty", false)
+        .unwrap();
+    let continuity = &expected.organization_continuity;
+    let histories = &continuity.membership_history["org"];
+    let (then, until, reference) = &histories["member"][0];
+    let intervals = [TickMembershipInterval(*then, *until, reference.as_str())];
+    let external_intervals = [TickMembershipInterval(5, None, "ref-join")];
+    let members = [
+        TickMembershipMember {
+            member_id: "external",
+            intervals: &external_intervals,
+            binding: TickMembershipBinding::Replace(
+                &continuity.registrations["org"].membership_controller_bindings["external"],
+            ),
+        },
+        TickMembershipMember {
+            member_id: "member",
+            intervals: &intervals,
+            binding: TickMembershipBinding::Remove,
+        },
+        TickMembershipMember {
+            member_id: "unknown",
+            intervals: &[],
+            binding: TickMembershipBinding::Retain,
+        },
+    ];
+    let changes = [TickOrganizationMembershipRow {
+        organization_id: "org",
+        members: &members,
+    }];
+    let projection = TickOrganizationMembership::new(&changes);
+    assert_eq!(
+        serde_cbor::to_vec(&projection.project(base_rules)).unwrap(),
+        serde_cbor::to_vec(&expected).unwrap(),
+    );
+
+    let invalid = [TickOrganizationMembershipRow {
+        organization_id: "absent",
+        members: &members,
+    }];
+    let projection = TickOrganizationMembership::new(&invalid);
+    assert!(serde_cbor::to_vec(&projection.project(base_rules)).is_err());
+
+    let duplicate = [
+        TickMembershipMember {
+            member_id: "member",
+            intervals: &intervals,
+            binding: TickMembershipBinding::Remove,
+        },
+        TickMembershipMember {
+            member_id: "member",
+            intervals: &[],
+            binding: TickMembershipBinding::Retain,
+        },
+    ];
+    let invalid = [TickOrganizationMembershipRow {
+        organization_id: "org",
+        members: &duplicate,
+    }];
+    let projection = TickOrganizationMembership::new(&invalid);
+    assert!(serde_cbor::to_vec(&projection.project(base_rules)).is_err());
+}

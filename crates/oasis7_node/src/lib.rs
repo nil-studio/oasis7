@@ -68,6 +68,7 @@ mod node_bft_v3_observation_validation;
 mod node_bft_v3_runtime;
 mod node_bft_wal;
 mod node_engine_core;
+use node_engine_core::{PendingProposal, PosDecision};
 mod node_engine_execution;
 mod node_engine_gap_sync_outcome;
 mod node_engine_guarded_local;
@@ -111,11 +112,12 @@ mod types;
 mod types_action_budgets;
 mod types_consensus;
 pub use consensus_support::compute_consensus_action_root;
+#[cfg(test)]
+use consensus_support::reserve_action_payload_bytes;
 use consensus_support::{
-    checked_consensus_successor, checked_replication_successor, dequeue_pending_consensus_actions,
-    drain_ordered_consensus_actions, merge_pending_consensus_actions_with_budget,
-    node_consensus_error, node_pos_error, release_action_payload_bytes,
-    reserve_action_payload_bytes, sign_attestation_message, sign_commit_message,
+    checked_consensus_successor, checked_replication_successor, drain_ordered_consensus_actions,
+    merge_pending_consensus_actions_with_budget, node_consensus_error, node_pos_error,
+    release_action_payload_bytes, sign_attestation_message, sign_commit_message,
     sign_proposal_message, validate_consensus_action_root, verify_attestation_message_signature,
     verify_commit_message_signature, verify_proposal_message_signature,
 };
@@ -313,6 +315,7 @@ impl NodeRuntime {
         let mut engine = match PosNodeEngine::new_with_pending_consensus_action_queue_bytes(
             &self.config,
             Arc::clone(&self.pending_consensus_action_queue_bytes),
+            self.memory_budget.clone(),
         ) {
             Ok(engine) => engine,
             Err(err) => {
@@ -581,14 +584,11 @@ impl NodeRuntime {
                                 current.replica_maintenance_last_polled_at_ms
                             };
 
-                            let queued_actions = {
+                            let dequeue = |engine: &PosNodeEngine| {
                                 let mut pending = pending_consensus_actions
                                     .lock()
                                     .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                dequeue_pending_consensus_actions(
-                                    &mut pending,
-                                    engine.pending_consensus_action_capacity(),
-                                )
+                                engine.dequeue_paid_pending(&mut pending)
                             };
                             let feedback_publish_result = maybe_publish_runtime_feedback_announces(
                                 feedback_p2p.as_ref(),
@@ -607,6 +607,7 @@ impl NodeRuntime {
                             {
                                 match execution_hook.lock() {
                                     Ok(mut hook) => {
+                                        let queued_actions = dequeue(&engine);
                                         let progress_state = Arc::clone(&state);
                                         let mut publish_progress =
                                             |snapshot: NodeConsensusSnapshot| {
@@ -636,6 +637,7 @@ impl NodeRuntime {
                                     }),
                                 }
                             } else {
+                                let queued_actions = dequeue(&engine);
                                 let progress_state = Arc::clone(&state);
                                 let mut publish_progress = |snapshot: NodeConsensusSnapshot| {
                                     publish_runtime_progress_snapshot(
@@ -1178,6 +1180,7 @@ struct PosNodeEngine {
     recent_finality_latency_ms: VecDeque<i64>,
     execution_bindings: BTreeMap<u64, (String, String)>,
     pending_consensus_actions: BTreeMap<u64, NodeConsensusAction>,
+    action_merge_memory: oasis7_proto::memory_budget::MemoryBudget,
     max_pending_consensus_actions: usize,
     max_consensus_action_payload_bytes: usize,
     pending_consensus_action_queue_bytes: Arc<AtomicUsize>,
@@ -1185,9 +1188,6 @@ struct PosNodeEngine {
     pending_consensus_action_reservation_bytes: usize,
     pending_consensus_action_reservation_owned: bool,
 }
-
-type PendingProposal = NodePosPendingProposal<NodeConsensusAction, PosConsensusStatus>;
-type PosDecision = NodePosDecision<NodeConsensusAction, PosConsensusStatus>;
 
 #[cfg(test)]
 include!("tests_modules.rs");

@@ -1,6 +1,10 @@
 mod governance;
+mod tick_alliances;
+mod tick_contracts;
+mod tick_factory_builds;
 mod tick_material_replay;
 mod tick_modules;
+mod tick_organization_membership;
 mod tick_war;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
@@ -15,10 +19,18 @@ use oasis7_agent_api::world_entity::ModuleVisualEntity;
 use serde::Serialize;
 use serde::ser::SerializeStruct;
 // dark: #8600 supplies selected native module maps.
+pub use claims::{TickClaimFields, TickClaimTokenFields};
+pub use tick_alliances::TickAllianceRows;
+pub use tick_contracts::TickContractFields;
+pub use tick_factory_builds::TickFactoryBuildFields;
 pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
 };
 pub use tick_modules::TickModuleStateFields;
+pub use tick_organization_membership::{
+    TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
+};
 pub use tick_war::TickWarFields;
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
@@ -29,9 +41,15 @@ pub struct WorldStateProjection<'a> {
     command_overlay: Option<CommandStateOverlay<'a>>,
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
+    tick_contract_fields: Option<TickContractFields<'a>>,
+    tick_claim_fields: Option<TickClaimFields<'a>>,
+    tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
+    tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
     tick_wars: Option<TickWarFields<'a>>,
+    tick_alliances: Option<TickAllianceRows<'a>>,
     tick_product_validation: Option<&'a LastProductValidationState>,
+    tick_meta_progress: Option<&'a [(&'a str, &'a MetaProgressState)]>,
     command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
         Option<&'a BTreeMap<String, ModuleVisualEntity>>,
@@ -99,9 +117,15 @@ impl<'a> WorldStateProjection<'a> {
             command_overlay: None,
             tick_overlay: None,
             tick_module_fields: None,
+            tick_contract_fields: None,
+            tick_claim_fields: None,
+            tick_claim_tokens: None,
             tick_material_replay: None,
+            tick_factory_builds: None,
             tick_wars: None,
+            tick_alliances: None,
             tick_product_validation: None,
+            tick_meta_progress: None,
             command_agent_resources: None,
             module_visual_entities_overlay: None,
             module_instance_overlay: None,
@@ -276,6 +300,22 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 
+    pub fn with_tick_contract_fields(mut self, fields: TickContractFields<'a>) -> Self {
+        self.tick_contract_fields = Some(fields);
+        self
+    }
+
+    // dark: #8600
+    pub fn with_tick_claim_fields(mut self, fields: TickClaimFields<'a>) -> Self {
+        self.tick_claim_fields = Some(fields);
+        self
+    }
+
+    pub fn with_tick_claim_tokens(mut self, fields: TickClaimTokenFields<'a>) -> Self {
+        self.tick_claim_tokens = Some(fields);
+        self
+    }
+
     pub fn with_tick_module_fields(mut self, fields: TickModuleStateFields<'a>) -> Self {
         self.tick_module_fields = Some(fields);
         self
@@ -287,14 +327,33 @@ impl<'a> WorldStateProjection<'a> {
         self
     }
 
+    /// Merge the original Tick build fields in native key order.
+    pub fn with_tick_factory_builds(mut self, fields: TickFactoryBuildFields<'a>) -> Self {
+        self.tick_factory_builds = Some(fields);
+        self
+    }
+
     /// Project a funded private Tick summary in the native singleton field.
     pub fn with_tick_wars(mut self, fields: TickWarFields<'a>) -> Self {
         self.tick_wars = Some(fields);
         self
     }
 
+    /// Project the latest alliance insertions, replacements and removals.
+    pub fn with_tick_alliances(mut self, rows: TickAllianceRows<'a>) -> Self {
+        self.tick_alliances = Some(rows);
+        self
+    }
+
     pub fn with_tick_product_validation(mut self, product: &'a LastProductValidationState) -> Self {
         self.tick_product_validation = Some(product);
+        self
+    }
+
+    /// Project the latest paid outer keys, preserving each row's embedded identity.
+    // dark: #8600
+    pub fn with_tick_meta_progress(mut self, rows: &'a [(&'a str, &'a MetaProgressState)]) -> Self {
+        self.tick_meta_progress = Some(rows);
         self
     }
 
