@@ -86,7 +86,7 @@ pub(super) trait SafeAlternativeWork {
     ) -> Result<oasis7_agent_api::world_action::GeoPos, Self::Error>;
     fn missing(&mut self) -> Self::Error;
 }
-struct HotSafeAlternativeWork;
+pub(super) struct HotSafeAlternativeWork;
 impl SafeAlternativeWork for HotSafeAlternativeWork {
     type Error = WorldError;
     fn field<'a>(
