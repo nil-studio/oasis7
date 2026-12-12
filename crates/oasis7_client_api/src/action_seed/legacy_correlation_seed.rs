@@ -150,11 +150,7 @@ decode_enum!(oasis7_agent_api::game::GameNativeDelegationOperationV1, roundtrip_
     },
     "revoke" => Revoke {
         grant_id: ("grant_id", String, required),
-        expected_revision: (
-            "expected_revision",
-            oasis7_agent_api::game::DecimalU64,
-            required
-        ),
+        expected_revision: ("expected_revision", oasis7_agent_api::game::DecimalU64, required),
     },
 });
 
