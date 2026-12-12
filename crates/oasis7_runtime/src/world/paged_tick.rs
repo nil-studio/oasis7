@@ -83,6 +83,8 @@ pub(in crate::world) mod module_failure;
 mod module_instance_prepare;
 #[path = "paged_tick_gameplay_war.rs"]
 mod gameplay_war;
+#[path = "paged_tick_war_declaration.rs"]
+mod war_declaration;
 #[path = "paged_tick_gameplay_war_publication.rs"]
 mod gameplay_war_publication;
 #[path = "paged_tick_module_instance_publication.rs"]
