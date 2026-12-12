@@ -45,6 +45,7 @@ pub struct ReservedTerminalGroup<'a, B: LogicalBudgetPort> {
     terminals: Vec<TerminalStaging<'a>>,
     total_rows: usize,
     reserved_bytes: u64,
+    failed: bool,
 }
 
 impl<'a, B: LogicalBudgetPort> ReservedTerminalGroup<'a, B> {
@@ -88,7 +89,7 @@ impl<'a, B: LogicalBudgetPort> ReservedTerminalGroup<'a, B> {
         // Build the RAII owner before any staging allocation.
         let mut group = Self {
             budget, reservation: Some(reservation), binding, specs,
-            terminals: Vec::new(), total_rows, reserved_bytes,
+            terminals: Vec::new(), total_rows, reserved_bytes, failed: false,
         };
         group.terminals.try_reserve_exact(specs.len()).map_err(|_| PortError::Limit)?;
         for spec in specs {
@@ -114,7 +115,14 @@ impl<'a, B: LogicalBudgetPort> ReservedTerminalGroup<'a, B> {
         &mut self,
         operation: impl FnOnce(&mut B) -> Result<R, PortError>,
     ) -> Result<R, PortError> {
-        operation(&mut *self.budget)
+        if self.failed {
+            return Err(PortError::Refused);
+        }
+        let result = operation(&mut *self.budget);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
     }
 
     pub fn append(
@@ -124,8 +132,15 @@ impl<'a, B: LogicalBudgetPort> ReservedTerminalGroup<'a, B> {
         columns: &[&[u64]],
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(), PortError> {
-        self.terminals.get_mut(terminal).ok_or(PortError::InvalidData)?
-            .append(batch, columns, cancellation)
+        if self.failed {
+            return Err(PortError::Refused);
+        }
+        let result = self.terminals.get_mut(terminal).ok_or(PortError::InvalidData)
+            .and_then(|staging| staging.append(batch, columns, cancellation));
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
     }
 
     /// Check every terminal's completeness before the first SinkPort call.
@@ -137,7 +152,7 @@ impl<'a, B: LogicalBudgetPort> ReservedTerminalGroup<'a, B> {
         cancellation: &mut dyn CancellationPort,
     ) -> Result<(), PortError> {
         cancellation.check()?;
-        if self.terminals.iter().any(|terminal| !terminal.is_complete()) {
+        if self.failed || self.terminals.iter().any(|terminal| !terminal.is_complete()) {
             return Err(PortError::InvalidData);
         }
         if self.total_rows == 0 {
@@ -281,5 +296,25 @@ mod tests {
         drop(group);
         assert_eq!(budget.live, 0);
         assert_eq!((budget.reserves, budget.releases), (5, 5));
+
+        let mut group = ReservedTerminalGroup::new(
+            &mut budget, binding, &specs, 1, limits, &mut cancel,
+        ).unwrap();
+        group.append(0, batch, &[&[7]], &mut cancel).unwrap();
+        assert_eq!(group.append(1, batch, &[&[11]], &mut cancel), Err(PortError::InvalidData));
+        assert_eq!(group.append(1, batch, &[&[7]], &mut cancel), Err(PortError::Refused));
+        assert_eq!(group.with_budget(|_| Ok(())), Err(PortError::Refused));
+        let mut sink = Sink::default();
+        assert_eq!(group.stage_all(&mut sink, &mut cancel), Err(PortError::InvalidData));
+        assert!(sink.order.is_empty());
+        assert_eq!((budget.live, budget.reserves, budget.releases), (0, 6, 6));
+
+        let mut group = ReservedTerminalGroup::new(
+            &mut budget, binding, &specs, 1, limits, &mut cancel,
+        ).unwrap();
+        assert_eq!(group.with_budget(|_| Err::<(), _>(PortError::Cancelled)), Err(PortError::Cancelled));
+        assert_eq!(group.append(0, batch, &[&[7]], &mut cancel), Err(PortError::Refused));
+        drop(group);
+        assert_eq!((budget.live, budget.reserves, budget.releases), (0, 7, 7));
     }
 }
