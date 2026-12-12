@@ -46,6 +46,40 @@ impl ConcreteSerdeReport {
 }
 
 impl Graph {
+    // Qualify only the concrete signed branches emitted by the owner-local
+    // seed profile. Alias/default resolution comes from the same Graph.
+    pub(crate) fn verify_legacy_signed_leaf_instances(&self) -> Result<(), String> {
+        let session = self.concrete_session();
+        let payload = session.resolve(
+            "oasis7_client_api::legacy_world_service",
+            &syn::parse_quote!(WorldServicePayloadV1),
+        )?;
+        let ConcreteFields::Enum(variants) = session.fields(&payload)? else {
+            return Err("legacy payload is not an enum".into());
+        };
+        for (variant, ty) in [
+            (
+                "Delegation",
+                syn::parse_quote!(SignedReadRequest<AgentSignerDelegationChangeV1>),
+            ),
+            (
+                "FeedbackAck",
+                syn::parse_quote!(SignedReadRequest<FeedbackAckIntentV1>),
+            ),
+        ] {
+            let expected = session.resolve("oasis7_client_api::world_service_wire", &ty)?;
+            let actual = variants
+                .iter()
+                .find(|item| item.name == variant)
+                .ok_or_else(|| format!("missing legacy signed branch {variant}"))?;
+            if !matches!(actual.fields.as_slice(), [field] if field.name.is_none() && field.ty == expected)
+            {
+                return Err(format!("legacy signed branch changed: {variant}"));
+            }
+        }
+        Ok(())
+    }
+
     // A fixed diagnostic root, not a new admission or generation mode.
     pub(crate) fn inspect_legacy_concrete_serde(root: &Path) -> Result<(), String> {
         let graph = Self::load(root)?;

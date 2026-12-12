@@ -106,7 +106,8 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     }
 
     fn electricity(&mut self, actor: &str) -> Result<i64> {
-        self.agents.build_actor_electricity(actor, self.ctx)
+        self.agents
+            .industry_electricity(self.stock, actor, self.ctx)
     }
 
     fn market_loss_bps(&mut self, kind: &str) -> Result<i64> {
