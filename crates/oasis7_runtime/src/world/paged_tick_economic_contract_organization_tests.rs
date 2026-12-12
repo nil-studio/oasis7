@@ -347,3 +347,93 @@ fn accepted_contract_observations_lend_the_actual_order_before_id_order() {
         },
     );
 }
+
+#[test]
+fn paid_settlement_uses_membership_at_the_contract_front() {
+    for joined in [false, true] {
+        let source = bound_source(false);
+        let mut hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                let now = frame.clock.time();
+                hot.state.time = now;
+                if joined {
+                    let join = DomainEvent::AllianceJoined {
+                        alliance_id: ORG.into(),
+                        operator_agent_id: CREATOR.into(),
+                        member_agent_id: PEER.into(),
+                    };
+                    frame
+                        .control
+                        .with_io(|tx, _, _, ctx| {
+                            tx.contribute(|_| {
+                                frame.alliances.prepare_membership(&join, MAX, ctx)?.apply();
+                                Ok::<_, PagedActionError>(())
+                            })
+                        })
+                        .unwrap();
+                    // Isolate the roster read from publication of membership history.
+                    let members = &mut hot.state.alliances.get_mut(ORG).unwrap().members;
+                    members.push(PEER.into());
+                    members.sort();
+                }
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let (event, writes) = frame
+                    .prepare_contract_result(
+                        &front.original,
+                        ContractOrganizationSource::Current(&frame.organization, &frame.alliances),
+                        None,
+                        MAX,
+                        |_, _| Ok(true),
+                    )
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    hot.action_to_event(&front.original).unwrap(),
+                    WorldEventBody::Domain(event.value().clone())
+                );
+                hot.state.apply_domain_event(event.value(), now).unwrap();
+                frame.install_contract_settlement(writes.unwrap(), true);
+                let continuity = &hot
+                    .state
+                    .world_rules
+                    .as_ref()
+                    .unwrap()
+                    .organization_continuity;
+                frame
+                    .contribute(|ctx| {
+                        let stages = frame.contracts.settled_stages(ID, ctx)?.collect::<Vec<_>>();
+                        let [
+                            OrganizationActivityStage::EconomicContract { .. },
+                            OrganizationActivityStage::Settlement {
+                                organization_id,
+                                receipt,
+                                paused_reason,
+                            },
+                        ] = stages.as_slice()
+                        else {
+                            panic!("missing settlement evidence")
+                        };
+                        assert_eq!(*organization_id, ORG);
+                        assert_eq!(
+                            *paused_reason,
+                            continuity.registrations[ORG]
+                                .activity_evidence_paused_reason
+                                .as_deref()
+                        );
+                        if joined {
+                            assert_eq!(*paused_reason, Some("activity_source_integrity_failed"));
+                            assert!(receipt.is_none());
+                        } else {
+                            let (key, receipt) = receipt.unwrap();
+                            assert_eq!(receipt, &continuity.activity_receipts[ORG][key]);
+                        }
+                        Ok(())
+                    })
+                    .unwrap();
+            },
+        );
+    }
+}
