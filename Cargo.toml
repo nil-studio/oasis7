@@ -141,3 +141,7 @@ opt-level = 3
 # those checks while avoiding unoptimized curve arithmetic in debug fixtures.
 [profile.dev.package."curve25519-dalek@5.1.0"]
 opt-level = 3
+
+# #9193 E3 diagnostic only: Runtime package test-profile codegen partition count.
+[profile.test.package.oasis7_runtime]
+codegen-units = 4
