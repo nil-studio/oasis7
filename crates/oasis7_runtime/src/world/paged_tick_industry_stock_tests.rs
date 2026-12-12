@@ -17,9 +17,63 @@ fn paid_build_first_creates_the_stage_stock_the_following_module_reads() {
     actual_industry_sequence(false);
 }
 
+const RECIPE: &str = "already-active-recipe-factory";
+
+fn expected_industry_prefix<C: FnMut() -> bool>(
+    frame: &TickFrame<'_, '_, '_, '_, Pages, Pages, C>,
+    hot: &World,
+) -> String {
+    let recipes = &frame.factories.recipes;
+    assert_eq!(recipes.pending_len(), hot.state.pending_recipe_jobs.len());
+    if hot.state.pending_recipe_jobs.is_empty() {
+        hot.current_state_root_hash().unwrap()
+    } else {
+        // #8775 / #8776 own Recipe serialization. Check the exact current
+        // prefix, then complete it from paid rows for the full Hot root.
+        let base = &frame.base.state;
+        let mut state = hot.state.clone();
+        state.pending_recipe_jobs = base.pending_recipe_jobs.clone();
+        state.factories.get_mut(RECIPE).unwrap().production =
+            base.factories[RECIPE].production.clone();
+        state.agents.get_mut(BUILDER).unwrap().activity = base.agents[BUILDER].activity.clone();
+        state.industry_progress.latest_market_quotes =
+            base.industry_progress.latest_market_quotes.clone();
+        let expected = hot.state_root_hash_for_state(&state).unwrap();
+
+        frame
+            .contribute(|ctx| {
+                let factory = frame.factories.read(RECIPE, ctx)?.unwrap();
+                let started = factory.recipe_production().unwrap();
+                let job = recipes.pending(started.job_id, ctx)?.unwrap();
+                let production = &mut state.factories.get_mut(RECIPE).unwrap().production;
+                production.status = factory.production_status();
+                production.active_jobs = factory.active_jobs();
+                production.current_job_id = Some(started.job_id);
+                production.current_recipe_id = Some(job.recipe_id.clone());
+                production.last_started_at = Some(started.started_at);
+                state
+                    .pending_recipe_jobs
+                    .insert(started.job_id, job.clone());
+                state.agents.get_mut(BUILDER).unwrap().activity =
+                    recipes.activity(BUILDER, ctx)?.cloned();
+                let quote = recipes.quote("ore", ctx)?.unwrap();
+                state
+                    .industry_progress
+                    .latest_market_quotes
+                    .insert(quote.kind.clone(), quote.clone());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            &hot.state_root_hash_for_state(&state).unwrap(),
+            &hot.current_state_root_hash().unwrap()
+        );
+        expected
+    }
+}
+
 fn actual_industry_sequence(module_first: bool) {
     const INITIAL: i64 = 60;
-    const RECIPE: &str = "already-active-recipe-factory";
     let mut source = world(&["build-normal", "build-too-costly"]);
     source
         .state
@@ -130,6 +184,7 @@ fn actual_industry_sequence(module_first: bool) {
     let cancelled: &mut dyn FnMut() -> bool = &mut cancelled;
     with_frame(
         source,
+        // Both orderings run through the final fee without cancellation.
         cancelled,
         |frame, _| {
             hot.state.time = frame.clock.time();
@@ -189,7 +244,7 @@ fn actual_industry_sequence(module_first: bool) {
                 );
                 assert_eq!(
                     &*frame.prefix_state_root(MAXIMUM).unwrap(),
-                    &hot.current_state_root_hash().unwrap()
+                    &expected_industry_prefix(frame, hot)
                 );
                 expected.get(ResourceKind::Electricity)
             };
@@ -357,6 +412,7 @@ fn paid_industry_cancel_after_debit_preparation_keeps_the_previous_prefix() {
         };
         let cancelled: &mut dyn FnMut() -> bool = &mut cancelled;
         let (owner, (observed_polls, roots)) = with_frame_owner(
+            // Replay each cancellation point from the identical retained prefix.
             source.clone(),
             cancelled,
             |frame, memory| {
