@@ -267,6 +267,9 @@ fn receiver_overflow_leaves_both_paid_actors_and_the_journal_untouched() {
             assert!(frame.prefix_state_root(MAX).is_err());
         },
     );
-    assert_eq!(owner.state().world.current_state_root_hash().unwrap(), retained);
+    assert_eq!(
+        owner.state().world.current_state_root_hash().unwrap(),
+        retained
+    );
     assert!(owner.state().world.journal.events.is_empty());
 }

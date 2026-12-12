@@ -1,10 +1,10 @@
 //! Funded payer stock replacement for the exact original native result.
 use super::*;
 use crate::world::paged_actions::commands::authorization::tick::material_transit::NativeTransitTariff;
+use crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock;
 use crate::{ActionId, DomainEvent, WorldEvent};
 use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
-use crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock;
 
 /// An ordinary producer's absolute stock after its native transition.
 pub(in crate::world) struct NativeActorStock<'a> {
