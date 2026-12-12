@@ -1,6 +1,7 @@
 //! Borrowed Tick logistics and material rows in canonical native field order.
 use super::*;
 use serde::ser::{SerializeMap, SerializeSeq};
+use std::borrow::Borrow;
 
 type Amounts = BTreeMap<String, i64>;
 type Ledgers = BTreeMap<MaterialLedgerId, Amounts>;
@@ -166,11 +167,11 @@ pub(super) fn visit_sorted<K: Copy + Ord, V, T, E>(
     Ok(())
 }
 
-struct PatchedRows<'a, K, V> {
-    base: &'a BTreeMap<K, V>,
-    changes: &'a BTreeMap<K, V>,
+pub(super) struct PatchedRows<'a, K, V, U = V> {
+    pub(super) base: &'a BTreeMap<K, V>,
+    pub(super) changes: &'a BTreeMap<K, U>,
 }
-impl<K: Ord + Serialize, V: Serialize> Serialize for PatchedRows<'_, K, V> {
+impl<K: Ord + Serialize, V: Serialize, U: Borrow<V>> Serialize for PatchedRows<'_, K, V, U> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let new_count = self
             .changes
@@ -179,7 +180,7 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for PatchedRows<'_, K, V> {
             .count();
         let mut output = serializer.serialize_map(Some(self.base.len() + new_count))?;
         visit(self.base, self.changes, |key, base, update| {
-            output.serialize_entry(key, update.or(base).expect("union map entry"))
+            output.serialize_entry(key, update.map(Borrow::borrow).or(base).expect("union map entry"))
         })?;
         output.end()
     }

@@ -28,13 +28,10 @@ fn expected_industry_prefix<C: FnMut() -> bool>(
     if hot.state.pending_recipe_jobs.is_empty() {
         hot.current_state_root_hash().unwrap()
     } else {
-        // #8775 / #8776 own Recipe serialization. Check the exact current
+        // #8776 owns the remaining Recipe serialization. Check the exact current
         // prefix, then complete it from paid rows for the full Hot root.
         let base = &frame.base.state;
         let mut state = hot.state.clone();
-        state.pending_recipe_jobs = base.pending_recipe_jobs.clone();
-        state.factories.get_mut(RECIPE).unwrap().production =
-            base.factories[RECIPE].production.clone();
         state.agents.get_mut(BUILDER).unwrap().activity = base.agents[BUILDER].activity.clone();
         state.industry_progress.latest_market_quotes =
             base.industry_progress.latest_market_quotes.clone();
@@ -42,18 +39,6 @@ fn expected_industry_prefix<C: FnMut() -> bool>(
 
         frame
             .contribute(|ctx| {
-                let factory = frame.factories.read(RECIPE, ctx)?.unwrap();
-                let started = factory.recipe_production().unwrap();
-                let job = recipes.pending(started.job_id, ctx)?.unwrap();
-                let production = &mut state.factories.get_mut(RECIPE).unwrap().production;
-                production.status = factory.production_status();
-                production.active_jobs = factory.active_jobs();
-                production.current_job_id = Some(started.job_id);
-                production.current_recipe_id = Some(job.recipe_id.clone());
-                production.last_started_at = Some(started.started_at);
-                state
-                    .pending_recipe_jobs
-                    .insert(started.job_id, job.clone());
                 state.agents.get_mut(BUILDER).unwrap().activity =
                     recipes.activity(BUILDER, ctx)?.cloned();
                 let quote = recipes.quote("ore", ctx)?.unwrap();

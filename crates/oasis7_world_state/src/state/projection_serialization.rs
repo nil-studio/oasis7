@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None, None, None, None, None, None, None, serializer,
+            None, None, None, None, None, None, None, None, None, None, None, None, None, serializer,
         )
     }
 }
@@ -19,6 +19,9 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
+        if self.tick_pending_recipe_jobs.is_some() && self.industry_overlay.is_some() {
+            return Err(serde::ser::Error::custom("conflicting pending recipe projections"));
+        }
         if let Some(claims) = &self.tick_claim_fields
             && (!claims.ordered_keys()
                 || self.agent_claim_terminal_overlay.is_some()
@@ -203,6 +206,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_module_fields.as_ref(),
             self.tick_material_replay.as_ref(),
             self.tick_factory_builds.as_ref(),
+            self.tick_pending_recipe_jobs,
             self.tick_product_validation,
             self.tick_meta_progress,
             self.tick_wars.as_ref(),

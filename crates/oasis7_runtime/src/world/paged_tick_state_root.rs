@@ -269,6 +269,7 @@ where
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
+                let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let pending_builds = pending_builds.project(&world.state, ctx)?;
                 ctx.charge_work(1, 0)?;
@@ -388,6 +389,9 @@ where
                         receipts: &factories.receipts,
                         stage: factories.progress,
                     });
+                }
+                if let Some(recipes) = &pending_recipes {
+                    projection = projection.with_tick_pending_recipe_jobs(recipes.fields());
                 }
                 if let Some(replay) = replay {
                     pay_material_replay(&world.state, &replay, ctx)?;
