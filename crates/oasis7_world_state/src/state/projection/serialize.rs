@@ -96,6 +96,7 @@ pub(super) fn serialize_world_state<S>(
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
+    tick_votes: Option<&[TickVoteRow<'_>]>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -818,7 +819,13 @@ where
     } else {
         output.serialize_field("wars", &state.wars)?;
     }
-    if let Some(overlay) = governance_meta_overlay {
+    if let Some(votes) = tick_votes {
+        output.serialize_field(
+            "governance_votes",
+            &super::tick_governance_votes::TickVoteProjection(&state.governance_votes, votes),
+        )?;
+        output.serialize_field("governance_proposals", &state.governance_proposals)?;
+    } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_governance(state, &mut output)?;
     } else {
         output.serialize_field("governance_votes", &state.governance_votes)?;

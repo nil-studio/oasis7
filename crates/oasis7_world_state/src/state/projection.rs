@@ -2,6 +2,7 @@ mod governance;
 mod tick_alliances;
 mod tick_contracts;
 mod tick_factory_builds;
+mod tick_governance_votes;
 mod tick_material_replay;
 mod tick_modules;
 mod tick_organization_membership;
@@ -23,6 +24,7 @@ pub use claims::{TickClaimFields, TickClaimTokenFields};
 pub use tick_alliances::TickAllianceRows;
 pub use tick_contracts::TickContractFields;
 pub use tick_factory_builds::TickFactoryBuildFields;
+pub use tick_governance_votes::TickVoteRow;
 pub type TickPendingRecipeJobs<'a> = BTreeMap<ActionId, &'a RecipeJobState>;
 pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
@@ -59,6 +61,7 @@ pub struct WorldStateProjection<'a> {
     tick_organization_membership: Option<&'a TickOrganizationMembership<'a>>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
+    tick_votes: Option<&'a [TickVoteRow<'a>]>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_factory_builds: Option<TickFactoryBuildFields<'a>>,
     tick_pending_recipe_jobs: Option<&'a TickPendingRecipeJobs<'a>>,
@@ -139,6 +142,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_organization_membership: None,
             tick_claim_fields: None,
             tick_claim_tokens: None,
+            tick_votes: None,
             tick_material_replay: None,
             tick_factory_builds: None,
             tick_pending_recipe_jobs: None,
@@ -366,6 +370,11 @@ impl<'a> WorldStateProjection<'a> {
 
     pub fn with_tick_claim_tokens(mut self, fields: TickClaimTokenFields<'a>) -> Self {
         self.tick_claim_tokens = Some(fields);
+        self
+    }
+
+    pub fn with_tick_vote_rows(mut self, rows: &'a [TickVoteRow<'a>]) -> Self {
+        self.tick_votes = Some(rows);
         self
     }
 
