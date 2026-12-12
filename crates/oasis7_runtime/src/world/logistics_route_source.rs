@@ -40,6 +40,12 @@ pub(in crate::world) trait RouteSource {
     ) -> Result<(), E> {
         charge_lookup(self.route_count(), key, meter)
     }
+    fn charge_route_scan<E>(
+        &self,
+        _meter: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), E> {
+        Ok(())
+    }
     fn routes(&self) -> impl Iterator<Item = Route<'_>>;
     fn profile_count(&self) -> usize;
     fn loss_bps(&self, kind: &str) -> i64;
@@ -404,6 +410,7 @@ impl<'a> Search<'a, '_> {
         if self.searches >= MAX_PATH_SEARCHES || path.len >= MAX_HOPS {
             return Ok(());
         }
+        source.charge_route_scan(meter)?;
         for edge in source.routes() {
             charge_edge(edge, current, self.kind, meter)?;
             if edge.row.from_ledger != *current

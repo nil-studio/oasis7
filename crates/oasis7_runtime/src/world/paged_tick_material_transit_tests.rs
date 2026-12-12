@@ -1117,6 +1117,9 @@ fn paid_route_availability_is_visible_to_the_next_transfer_and_prefix() {
                     &hot.current_state_root_hash().unwrap(),
                     "route front {ordinal}"
                 );
+                if ordinal == 3 {
+                    assert_metered_route_fallback(&frame.transit);
+                }
             }
             let edge = frame.transit.route("a-route").unwrap();
             assert!(!edge.available);
@@ -1124,5 +1127,53 @@ fn paid_route_availability_is_visible_to_the_next_transfer_and_prefix() {
             assert_eq!(edge.row.route_id, "embedded-a-route");
             assert!(frame.transit.route("b-route").unwrap().available);
         },
+    );
+}
+
+fn assert_metered_route_fallback(rows: &TransitRows<'_>) {
+    use crate::world::logistics::route_source::{PathInput, resolve};
+    let input = PathInput {
+        from: &MaterialLedgerId::site("source"),
+        to: &MaterialLedgerId::site("target"),
+        kind: "ore",
+        amount: 6,
+        distance_km: 100,
+        priority: None,
+        legacy_id: None,
+        route_ids: &["a-route".into()],
+        auto_reroute: true,
+    };
+    let mut cost = 0;
+    rows.charge_route_scan(&mut |_, bytes| {
+        cost += bytes;
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert!(cost > 0);
+    let mut short = cost - 1;
+    assert!(
+        rows.charge_route_scan(&mut |_, bytes| {
+            short = short.checked_sub(bytes).ok_or(())?;
+            Ok(())
+        })
+        .is_err()
+    );
+    let mut total = 0;
+    let plan = resolve(rows, &input, |_, bytes| {
+        total += bytes;
+        Ok::<_, ()>(())
+    })
+    .unwrap()
+    .ok()
+    .unwrap();
+    assert_eq!(plan.reroute_count, 1);
+    assert_eq!(plan.route_ids().collect::<Vec<_>>(), ["b-route"]);
+    let mut remaining = total - 1;
+    assert!(
+        resolve(rows, &input, |_, bytes| {
+            remaining = remaining.checked_sub(bytes).ok_or(())?;
+            Ok(())
+        })
+        .is_err()
     );
 }

@@ -136,12 +136,8 @@ impl<'a> TransitRows<'a> {
         Ok(committed.contains(id))
     }
 
-    pub(super) fn has_route_availability<C: FnMut() -> bool>(
-        &self,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<bool> {
-        self.qualify(ctx)?;
-        Ok(!self.route_availability.is_empty())
+    pub(super) fn has_route_availability(&self) -> bool {
+        !self.route_availability.is_empty()
     }
 
     pub(super) fn projection_base_matches(&self, state: &WorldState) -> bool {
@@ -197,8 +193,29 @@ impl RouteSource for TransitRows<'_> {
     ) -> std::result::Result<(), E> {
         use crate::world::logistics::route_source::charge_lookup;
         charge_lookup(self.base.logistics_routes.len(), key, meter)?;
-        charge_lookup(self.route_reservations.len(), key, meter)?;
-        charge_lookup(self.route_availability.len(), key, meter)
+        for count in [self.route_reservations.len(), self.route_availability.len()] {
+            if count != 0 {
+                charge_lookup(count, key, meter)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn charge_route_scan<E>(
+        &self,
+        meter: &mut impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        // Each merge cursor compares at most once per retained edge, even
+        // when a later overlay key stays at the head for multiple edges.
+        let cursors = u64::from(!self.route_reservations.is_empty())
+            + u64::from(self.has_route_availability());
+        if cursors != 0 {
+            for id in self.base.logistics_routes.keys() {
+                let bytes = (id.len() as u64).saturating_mul(2).saturating_add(8);
+                meter(1 + cursors, bytes.saturating_mul(cursors))?;
+            }
+        }
+        Ok(())
     }
 
     fn routes(&self) -> impl Iterator<Item = Route<'_>> {
@@ -365,7 +382,9 @@ impl<'r, C: FnMut() -> bool> MaterialReplaySource<'r> for TransferView<'r, '_, '
     fn route(&mut self, key: &str) -> Result<Option<MaterialReplayRoute>> {
         pay_lookup(self.logistics.route_count(), key, self.ctx)?;
         pay_lookup(self.logistics.route_reservations.len(), key, self.ctx)?;
-        pay_lookup(self.logistics.route_availability.len(), key, self.ctx)?;
+        if self.logistics.has_route_availability() {
+            pay_lookup(self.logistics.route_availability.len(), key, self.ctx)?;
+        }
         Ok(self.logistics.route(key).map(|route| MaterialReplayRoute {
             available: route.available,
             capacity: route.row.capacity_units,

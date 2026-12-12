@@ -244,7 +244,7 @@ where
                 }
                 let agents = agents.projection(fields.agent_resources, ctx)?;
                 let replay = (materials.uses_sparse_projection(ctx)?
-                    || transit.has_route_availability(ctx)?)
+                    || transit.has_route_availability())
                 .then(|| transit.projection(materials, ctx))
                 .transpose()?;
                 let material_view = materials.projection(ctx)?;
