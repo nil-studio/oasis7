@@ -24,9 +24,9 @@ default_runner = "ubuntu-24.04"
 candidate_cache_mode = "read-only"
 full_schedule_cron = "17,37,57 * * * *"
 rust_template_path = "ci/workflows/rust.yml.tmpl"
-rust_template_sha256 = "abc6b1b4a848a6c8cfef472725c066299db4155d331d4d8742e76c86b1bcbdac"
+rust_template_sha256 = "b3ed9d76981400bb51289942e5d68ccdfcedb317f851d975d5eaf47fdcb1c6e8"
 rust_full_template_path = "ci/workflows/rust-full.yml.tmpl"
-rust_full_template_sha256 = "6f8ff5c2089dd3ad1233ae7f1e957bc7e5e98e2e1638c48b56ea0787da9994c4"
+rust_full_template_sha256 = "7bc70846e7c94034f8c653d827c5884d8558a540c74ca86061cf216f49b552e8"
 
 [static_topology_projection.select]
 runner = "ubuntu-24.04"
@@ -99,11 +99,22 @@ docs_only_fast_exit = true
 max_shard_slots = 4
 
 [feature_flags]
-shadow_reconcile = false
+shadow_reconcile = true
+active_reconcile = true
 compile_unit_dedup = false
+enable_inline_container_cache = false
+enable_rust_planner = false
+enable_evidence_compile_dedup = false
+enable_tier2_dual_pool = false
 
 [[transition_flags]]
 flag = "topology_shadow_v1"
 target_version = "0.2.0"
 retire_by_version = "0.4.0"
 introduced_pr = 8985
+
+[[transition_flags]]
+flag = "active_reconcile"
+target_version = "0.2.0"
+retire_by_version = "1.0.0"
+introduced_pr = 9195
