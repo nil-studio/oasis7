@@ -362,6 +362,46 @@ impl<'a> CaseRequest<'a> {
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Check the original war risk freeze with current paid organization cases.
+    pub fn paid_organization_risk_frozen(
+        &mut self,
+        read: OrganizationAvailabilityRead<'_>,
+        id: &str,
+    ) -> Result<bool, ControlPageError> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let mut work = |visits, bytes| ctx.charge_work(visits, bytes);
+            let mut meter = Meter {
+                work: &mut work,
+                memory: None,
+            };
+            let continuity = read.rules.map(|rules| &rules.organization_continuity);
+            let has_open =
+                facts::has_open_case(read, continuity, id, &mut meter).map_err(|failure| {
+                    match failure {
+                        Failure::Control(error) => error,
+                        Failure::Rule(_) => {
+                            ControlPageError::Invalid("paid organization risk case")
+                        }
+                    }
+                })?;
+            if has_open {
+                return Ok(true);
+            }
+            if let Some(rules) = read.rules {
+                for case in rules.organization_cases.values() {
+                    meter.charge(1, case.organization_id.len().min(id.len()))?;
+                    if case.organization_id == id
+                        && crate::world_rules::legacy_organization_risk_frozen(case)
+                    {
+                        return Ok(true);
+                    }
+                }
+            }
+            Ok(false)
+        })
+    }
+
     /// Prepare one case transition using the same authoritative facts and
     /// decision as the live event reducer.
     // dark: #8600

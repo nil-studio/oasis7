@@ -12,7 +12,7 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StatePageWriter},
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
-use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 
 pub struct CognitionResponseAppendRequestV1<'a> {
     pub record: CognitionHistoryRecordRefV1<'a>,
@@ -45,43 +45,28 @@ where
     transaction.contribute(|tx| {
         tx.validate_guard(request.guard, request.live)?;
         read.check()?;
-        let memory = read.values.memory;
-        let fence = tx.parent_fence();
-        if read.values.class != MemoryClass::Ordinary
-            || request.parent_view.class() != MemoryClass::Ordinary
-            || request.parent_current.class() != MemoryClass::Ordinary
-            || request.parent_index.class() != MemoryClass::Ordinary
-            || !tx.uses_budget(memory)
-            || !write.memory.same_pool(memory)
-            || !originals.memory.same_pool(memory)
-            || !request.parent_view.uses_budget(memory)
-            || !request.parent_current.uses_budget(memory)
-            || !request.parent_index.uses_budget(memory)
-            || request.record.field() != CognitionHistoryFieldV1::Responses
+        if request.record.field() != CognitionHistoryFieldV1::Responses
             || request.record.ordinal() != request.parent_index.record_count()
-            || !request.parent_current.enabled()
-            || request.parent_current.roots_id() != fence.parent_roots
-            || request.parent_current.head_record_id()
-                != request.parent_view.occurrence().head_record_id()
-            || request.parent_view.occurrence().head_body_id() != fence.parent_commit
-            || request.parent_view.manifest().roots != fence.parent_roots
         {
             return Err(ValueTreeError::Invalid("Cognition response append parent").into());
         }
-        request.parent_index.validate_binding(
+        let height = OrdinaryAppendParent {
+            view: request.parent_view,
+            current: request.parent_current,
+            index: request.parent_index,
+        }
+        .validate(
             CognitionHistoryFieldV1::Responses,
-            request
-                .parent_view
-                .manifest()
-                .index_ref(CognitionHistoryFieldV1::Responses),
+            tx,
+            AppendPools {
+                memory: read.values.memory,
+                class: read.values.class,
+                write: write.memory,
+                originals: originals.memory,
+            },
+            "Cognition response append parent",
+            "Cognition response append height",
         )?;
-        let height = request
-            .parent_view
-            .occurrence()
-            .location()
-            .height
-            .checked_add(1)
-            .ok_or(ValueTreeError::Invalid("Cognition response append height"))?;
         let ordinal = u64::try_from(tx.ordered_fact_count())
             .map_err(|_| ValueTreeError::Invalid("Cognition response append fact ordinal"))?;
         let original = contribute_cognition_history_original_v1(
@@ -112,4 +97,58 @@ where
         read.check()?;
         Ok(index)
     })
+}
+
+/// The accepted source shared by ordinary History original contributors.
+pub(super) struct OrdinaryAppendParent<'a> {
+    pub(super) view: &'a ReservedValue<AcceptedCognitionHistoryViewV1>,
+    pub(super) current: &'a ReservedValue<CognitionHistoryCurrentBindingV1>,
+    pub(super) index: &'a ReservedValue<CognitionHistoryIndexQualificationV1>,
+}
+
+pub(super) struct AppendPools<'a> {
+    pub(super) memory: &'a MemoryBudget,
+    pub(super) class: MemoryClass,
+    pub(super) write: &'a MemoryBudget,
+    pub(super) originals: &'a MemoryBudget,
+}
+
+impl OrdinaryAppendParent<'_> {
+    pub(super) fn validate<K: MerkleNodeReader>(
+        self,
+        field: CognitionHistoryFieldV1,
+        tx: &ExecutionTransaction<'_, K>,
+        pools: AppendPools<'_>,
+        parent_error: &'static str,
+        height_error: &'static str,
+    ) -> Result<u64, ValueTreeError> {
+        let memory = pools.memory;
+        let fence = tx.parent_fence();
+        if pools.class != MemoryClass::Ordinary
+            || self.view.class() != MemoryClass::Ordinary
+            || self.current.class() != MemoryClass::Ordinary
+            || self.index.class() != MemoryClass::Ordinary
+            || !tx.uses_budget(memory)
+            || !pools.write.same_pool(memory)
+            || !pools.originals.same_pool(memory)
+            || !self.view.uses_budget(memory)
+            || !self.current.uses_budget(memory)
+            || !self.index.uses_budget(memory)
+            || !self.current.enabled()
+            || self.current.roots_id() != fence.parent_roots
+            || self.current.head_record_id() != self.view.occurrence().head_record_id()
+            || self.view.occurrence().head_body_id() != fence.parent_commit
+            || self.view.manifest().roots != fence.parent_roots
+        {
+            return Err(ValueTreeError::Invalid(parent_error));
+        }
+        self.index
+            .validate_binding(field, self.view.manifest().index_ref(field))?;
+        self.view
+            .occurrence()
+            .location()
+            .height
+            .checked_add(1)
+            .ok_or(ValueTreeError::Invalid(height_error))
+    }
 }

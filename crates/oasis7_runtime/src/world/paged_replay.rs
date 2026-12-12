@@ -19,6 +19,8 @@ use commands::{
     fields::CommandFieldAllocations,
 };
 use effects::ReceiptAllocations;
+use oasis7_formal_protocol::incremental_execution::{ExecutionFence, SealedExecutionTransitionV1};
+use oasis7_world_state::control_page_cbor::StageS1OriginalRecord;
 
 #[derive(Clone, Copy)]
 pub struct PagedReplayLimits {
@@ -29,23 +31,96 @@ pub struct PagedReplayLimits {
 pub struct PreparedPagedReplay<R> {
     candidate: PagedActionWorld<R>,
     guard: PreparedGuard,
+    original_next_root: Option<[u8; 32]>,
 }
 pub struct ReadyPagedReplay<R> {
     candidate: PagedActionWorld<R>,
     roots: Arc<ReservedValue<RootSetV1>>,
 }
+#[derive(Clone, Copy)]
+enum OriginalReplayInput<'a> {
+    CompleteJournal(&'a Journal),
+    StageS1(&'a StageS1OriginalRecord),
+    StageS1Authority {
+        original: &'a StageS1OriginalRecord,
+        maximum_authority_bytes: usize,
+    },
+}
+
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// Consume this existing opaque baseline. Any failure destroys the sole
     /// candidate; no partially restored World or replacement IDs can escape.
     pub fn prepare_replay<W: ValueNodeWriter, C: FnMut() -> bool>(
-        mut self,
+        self,
         tx: &mut ExecutionTransaction<'_, R>,
         sink: &mut W,
         ctx: &mut ControlPageContext<'_, C>,
         journal: &Journal,
         limits: PagedReplayLimits,
     ) -> Result<PreparedPagedReplay<R>, PagedActionError> {
-        tx.contribute(|tx| {
+        self.prepare_original_replay(
+            tx,
+            sink,
+            ctx,
+            OriginalReplayInput::CompleteJournal(journal),
+            limits,
+        )
+    }
+
+    /// Replay a paid enqueue-only WAL event suffix on a private Runtime owner.
+    /// Other Stage S1 event and operation kinds require their paid replay owners.
+    // dark: #8601
+    pub fn prepare_stage_s1_original_replay<W: ValueNodeWriter, C: FnMut() -> bool>(
+        self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        original: &StageS1OriginalRecord,
+        limits: PagedReplayLimits,
+    ) -> Result<PreparedPagedReplay<R>, PagedActionError> {
+        self.prepare_original_replay(
+            tx,
+            sink,
+            ctx,
+            OriginalReplayInput::StageS1(original),
+            limits,
+        )
+    }
+
+    /// Rebuild a retained authority-only original from its signed operations.
+    /// Only the consumed cold candidate may install the prepared registry, and
+    /// only its exact original authorization and after roots can qualify.
+    // dark: #8601
+    pub fn prepare_stage_s1_authority_original_replay<W: ValueNodeWriter, C: FnMut() -> bool>(
+        self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        original: &StageS1OriginalRecord,
+        limits: PagedReplayLimits,
+        maximum_authority_bytes: usize,
+    ) -> Result<PreparedPagedReplay<R>, PagedActionError> {
+        self.prepare_original_replay(
+            tx,
+            sink,
+            ctx,
+            OriginalReplayInput::StageS1Authority {
+                original,
+                maximum_authority_bytes,
+            },
+            limits,
+        )
+    }
+
+    fn prepare_original_replay<W: ValueNodeWriter, C: FnMut() -> bool>(
+        mut self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        input: OriginalReplayInput<'_>,
+        limits: PagedReplayLimits,
+    ) -> Result<PreparedPagedReplay<R>, PagedActionError> {
+        let original_next_root = tx.contribute(|tx| {
             ctx.contribute(|ctx| {
                 EffectEventStage::validate_profile(&self.state().world)?;
                 tx.claim_world_event_counter()?;
@@ -70,33 +145,49 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 {
                     return Err(PagedActionError::Invalid("replay allocator/cache"));
                 }
-                ctx.charge_work(journal.events.len() as u64, 0)?;
-                let prefix = crate::world::persistence::validate_recovery_journal_structure(
-                    journal,
-                    self.state().world.journal.events.len(),
-                    self.state().world.journal.events.last().map_or(0, |v| v.id),
+                let (tail, original_next_root) = replay_suffix(
+                    &self.state().world,
+                    tx.parent_fence().parent_roots,
+                    input,
+                    ctx,
                 )?;
-                let retained = prefix_hash(&self.state().world.journal.events, ctx)?;
-                let incoming = prefix_hash(&journal.events[..prefix.prefix_len()], ctx)?;
-                ctx.charge_work(1, 128)?;
-                if *retained != *incoming {
-                    return Err(PagedActionError::World(WorldError::JournalMismatch));
-                }
-                drop((retained, incoming));
+                let total = self
+                    .state()
+                    .world
+                    .journal
+                    .events
+                    .len()
+                    .checked_add(tail.len())
+                    .ok_or(PagedActionError::Invalid("original replay journal extent"))?;
+                let authorization_root = if let OriginalReplayInput::StageS1Authority {
+                    original,
+                    maximum_authority_bytes,
+                } = input
+                {
+                    let prepared = self.prepare_recovered_stage_s1_authority(
+                        original,
+                        maximum_authority_bytes,
+                        ctx,
+                    )?;
+                    self.bind_stage_s1_session_write(prepared, ctx)?.install();
+                    Some(original.metadata().authorization_root)
+                } else {
+                    None
+                };
                 let source = self.state().source.clone();
                 let state = self.state_mut();
                 let adopter = ReplayJournal::begin(
                     &mut state.world,
                     &mut state.event_allocations,
                     &state.memory,
-                    journal.events.len(),
+                    total,
                     OriginalLimits {
                         encoded: limits.maximum_event_encoded_bytes,
                         owned: limits.maximum_event_owned_bytes,
                     },
                     ctx,
                 )?;
-                for original in prefix.tail() {
+                for original in tail {
                     ctx.charge_work(1, 0)?;
                     let encoded =
                         ctx.canonical_bytes(original, limits.maximum_event_encoded_bytes)?;
@@ -125,11 +216,21 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         fields: &mut state.command_fields,
                         limits,
                         actions,
+                        signed_authority_only: authorization_root.is_some(),
                         failure: None,
                     };
-                    let result = state
-                        .world
-                        .replay_original_events(prefix.tail(), &mut control);
+                    if let Some(expected_root) = authorization_root {
+                        control.refresh_root(&mut state.world)?;
+                        backend.with_io(|_, _, _, ctx| {
+                            ctx.charge_work(2, (expected_root.len() + 64) as u64)
+                        })?;
+                        if state.world.capability_authorization_root != expected_root {
+                            return Err(PagedActionError::Invalid(
+                                "original replay authorization root",
+                            ));
+                        }
+                    }
+                    let result = state.world.replay_original_events(tail, &mut control);
                     if let Some(error) = control.failure.take() {
                         return Err(error);
                     }
@@ -140,7 +241,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         return Err(error.into());
                     }
                     result?;
-                    if !prefix.tail().is_empty() {
+                    if !tail.is_empty() {
                         control.history(&state.world)?;
                     }
                 }
@@ -195,12 +296,13 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 write_action_owner_metadata(tx, &*source, sink, ctx, actions)?;
                 write_effect_owner_metadata(tx, &*source, sink, ctx, metadata)?;
                 state.effects = Some(metadata);
-                Ok(())
+                Ok(original_next_root)
             })
         })?;
         Ok(PreparedPagedReplay {
             candidate: self,
             guard: tx.guard(),
+            original_next_root,
         })
     }
 }
@@ -209,6 +311,54 @@ impl<R> PreparedPagedReplay<R> {
     pub fn simulation_tick(&self) -> u64 {
         self.candidate.state().world.state.time
     }
+
+    /// Seal one original and keep its transition with the qualified private owner.
+    // dark: #8601
+    pub fn seal_stage_s1_original<C: FnMut() -> bool>(
+        self,
+        transaction: ExecutionTransaction<'_, R>,
+        live: &ExecutionFence,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(ReadyPagedReplay<R>, SealedExecutionTransitionV1), PagedActionError>
+    where
+        R: MerkleNodeReader,
+    {
+        ctx.contribute(|ctx| {
+            if self.original_next_root.is_none() {
+                return Err(PagedActionError::Invalid("Stage S1 original replay seal"));
+            }
+            if !transaction.uses_budget(ctx.memory_budget())
+                || !self.candidate.state().memory.same_pool(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("replay seal pool"));
+            }
+            let guard = transaction.guard();
+            ctx.charge_work(1, 0)?;
+            if !self.guard.same_cut(&guard) {
+                return Err(ExecutionError::StaleGuard.into());
+            }
+            let mut stopped = None;
+            let sealed = transaction.seal_with_binding_with_work(
+                &guard,
+                live,
+                self.simulation_tick(),
+                &mut |visits, bytes| {
+                    ctx.charge_work(visits, bytes).map_err(|error| {
+                        stopped = Some(error);
+                        ExecutionError::Aborted
+                    })
+                },
+            );
+            if let Some(error) = stopped {
+                return Err(error.into());
+            }
+            let sealed = sealed?;
+            let ready = self.qualify(sealed.binding(), &sealed.transition().record.after, ctx)?;
+            ctx.charge_work(1, 0)?;
+            Ok((ready, sealed))
+        })
+    }
+
     pub fn qualify<C: FnMut() -> bool>(
         self,
         binding: &SealedExecutionBindingV1,
@@ -217,13 +367,24 @@ impl<R> PreparedPagedReplay<R> {
     ) -> Result<ReadyPagedReplay<R>, PagedActionError> {
         ctx.contribute(|ctx| {
             binding.validate_source_guard(&self.guard, &self.candidate.state().memory)?;
-            binding.validate_after_roots(after, &self.candidate.state().memory)?;
             if !self.candidate.state().memory.same_pool(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid("replay qualify pool"));
             }
             ctx.charge_work(1, 2 * std::mem::size_of::<u64>() as u64)?;
             if after.simulation_tick != self.simulation_tick() {
                 return Err(PagedActionError::Invalid("replay simulation tick"));
+            }
+            if let Some(expected) = self.original_next_root {
+                ctx.charge_work(2, 128)?;
+                let actual = ctx.root_digest(after)?;
+                if actual != binding.after_roots_digest() {
+                    return Err(ExecutionError::Invalid("sealed binding after roots").into());
+                }
+                if actual != expected {
+                    return Err(PagedActionError::Invalid("original replay after RootSet"));
+                }
+            } else {
+                binding.validate_after_roots(after, &self.candidate.state().memory)?;
             }
             let RootSetV1 {
                 world_id,
@@ -267,6 +428,78 @@ impl<R> ReadyPagedReplay<R> {
         self.candidate
     }
 }
+
+fn replay_suffix<'a, C: FnMut() -> bool>(
+    world: &World,
+    parent_root: [u8; 32],
+    input: OriginalReplayInput<'a>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(&'a [WorldEvent], Option<[u8; 32]>), PagedActionError> {
+    let (original, signed_authority_only) = match input {
+        OriginalReplayInput::CompleteJournal(journal) => {
+            ctx.charge_work(journal.events.len() as u64, 0)?;
+            let retained_events = &world.journal.events;
+            let prefix = crate::world::persistence::validate_recovery_journal_structure(
+                journal,
+                retained_events.len(),
+                retained_events.last().map_or(0, |event| event.id),
+            )?;
+            let retained = prefix_hash(retained_events, ctx)?;
+            let incoming = prefix_hash(&journal.events[..prefix.prefix_len()], ctx)?;
+            ctx.charge_work(1, 128)?;
+            if *retained != *incoming {
+                return Err(PagedActionError::World(WorldError::JournalMismatch));
+            }
+            return Ok((prefix.tail(), None));
+        }
+        OriginalReplayInput::StageS1(original) => (original, false),
+        OriginalReplayInput::StageS1Authority { original, .. } => (original, true),
+    };
+    if !original.uses_budget(ctx.memory_budget()) {
+        return Err(PagedActionError::Invalid("original replay record pool"));
+    }
+    let meta = original.metadata();
+    let digest = |bytes: &[u8], ctx: &mut ControlPageContext<'_, C>| {
+        let compressions = bytes.len().div_ceil(64) + bytes.len().div_ceil(1024);
+        ctx.charge_work(1 + compressions as u64, bytes.len() as u64)?;
+        Ok::<_, ControlPageError>(*blake3::hash(bytes).as_bytes())
+    };
+    if digest(meta.parent_roots, ctx)? != parent_root {
+        return Err(PagedActionError::Invalid("original replay parent RootSet"));
+    }
+    if (!signed_authority_only && !meta.operations.is_empty())
+        || meta.consumed.iter().next().is_some()
+    {
+        return Err(PagedActionError::Unsupported(
+            "Stage S1 original operation replay",
+        ));
+    }
+    let events = original.events();
+    let mut allocator = (world.next_event_id, world.next_event_id_era);
+    for event in events {
+        ctx.charge_work(1, 0)?;
+        let (expected, next, era) = World::preview_next_event_id(allocator.0, allocator.1);
+        if event.id != expected {
+            return Err(PagedActionError::World(WorldError::JournalMismatch));
+        }
+        let supported = match event.body {
+            WorldEventBody::EffectQueued(_) => !signed_authority_only,
+            WorldEventBody::CapabilityAuthorization(
+                AuthEvent::SessionDelegationRegistered { .. }
+                | AuthEvent::SessionDelegationRevoked { .. },
+            ) => signed_authority_only,
+            _ => false,
+        };
+        if !supported {
+            return Err(PagedActionError::Unsupported(
+                "Stage S1 original event replay",
+            ));
+        }
+        allocator = (next, era);
+    }
+    Ok((events, Some(digest(meta.next_roots, ctx)?)))
+}
+
 fn prefix_hash<C: FnMut() -> bool>(
     events: &[WorldEvent],
     ctx: &mut ControlPageContext<'_, C>,
@@ -296,6 +529,7 @@ struct ColdReplay<'b, 'a, 'tx, 'io, R: MerkleNodeReader, W, C> {
     fields: &'b mut CommandFieldAllocations,
     limits: PagedReplayLimits,
     actions: ActionOwnerMetadata,
+    signed_authority_only: bool,
     failure: Option<PagedActionError>,
 }
 impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
@@ -620,6 +854,9 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             WorldEventBody::EffectQueued(intent) => self.backend.push_effect(intent)?,
             WorldEventBody::ReceiptAppended(receipt) => self.acknowledgement(world, receipt)?,
             WorldEventBody::CapabilityAuthorization(auth) => match auth {
+                AuthEvent::SessionDelegationRegistered { .. }
+                | AuthEvent::SessionDelegationRevoked { .. }
+                    if self.signed_authority_only => {}
                 AuthEvent::GrantRegistered { .. }
                 | AuthEvent::BudgetAccountInstalled { .. }
                 | AuthEvent::InvocationContextInstalled { .. } => {

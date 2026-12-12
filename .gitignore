@@ -27,6 +27,8 @@ output/
 # Local runtime config
 config.toml
 !.codex/config.toml
+!third_party/oasis7-ci/.cargo/
+!third_party/oasis7-ci/.cargo/config.toml
 
 # Legacy local env file (deprecated)
 .env

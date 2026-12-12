@@ -379,11 +379,7 @@ fn authenticated_cognition_material_source_formal_sequence_guard_is_separate() {
     let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
     // Test-only qualified parent exercises the sequencing guard, not production
     // finality or remote profile reachability.
-    let parent = VerifiedFormalRetainedHistoryParentV1::for_test_snapshot_at_tick(
-        world.state().retained_history_root.clone().unwrap(),
-        &bytes,
-        world.state().time,
-    );
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(EmptyNodes))
         .unwrap();

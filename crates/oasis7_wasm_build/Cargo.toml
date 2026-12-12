@@ -12,3 +12,10 @@ sha2 = "0.11"
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = "1"
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L0"
+capabilities = ["wasm-build"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

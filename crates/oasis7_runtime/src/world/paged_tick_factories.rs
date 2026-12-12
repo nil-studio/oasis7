@@ -11,11 +11,16 @@ use super::recipe_rows::{RecipeProduction, RecipeRows};
 use crate::world::World;
 use crate::{DomainEvent, WorldState};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
-use oasis7_world_state::state::FactoryState;
 use oasis7_world_state::state::factory_durability_projection::{
     FactoryDurabilityProjection, normalized_factory_durability_ppm,
 };
+use oasis7_world_state::state::{FactoryBuildPowerObligationV1, FactoryState, TickFactoryFields};
 use std::collections::BTreeMap;
+
+// dark: #8600
+#[path = "paged_tick_factory_built_rows.rs"]
+mod built_rows;
+pub(super) use built_rows::{FactoryBuiltRows, PreparedFactoryBuiltRows};
 
 pub(super) struct FactoryRows<'a> {
     pub(super) base: &'a World,
@@ -23,6 +28,7 @@ pub(super) struct FactoryRows<'a> {
     durability: BTreeMap<String, Update<i64>>,
     pub(super) service: ServiceRows,
     pub(super) recipes: RecipeRows,
+    pub(super) built: FactoryBuiltRows,
     // The update keys/values above must drop before their physical BTree nodes.
     structure: Option<MemoryReservation>,
 }
@@ -53,6 +59,10 @@ impl<'a> FactoryRead<'a> {
         }
     }
 
+    pub(super) fn stable_history_cleared(&self) -> bool {
+        self.paused
+    }
+
     pub(super) fn recipe_production(&self) -> Option<RecipeProduction> {
         self.recipe
     }
@@ -81,6 +91,7 @@ impl<'a> FactoryRows<'a> {
             durability: BTreeMap::new(),
             service: ServiceRows::default(),
             recipes: RecipeRows::default(),
+            built: FactoryBuiltRows::default(),
             structure: None,
         }
     }
@@ -115,9 +126,14 @@ impl<'a> FactoryRows<'a> {
 
             // Match the native reducer's outer-key lookup first. Durability
             // overlays cannot create a Factory or repair a mismatched ID.
-            pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
-            let Some(factory) = self.base.state.factories.get(factory_id) else {
-                return Ok(None);
+            let factory = if let Some(row) = self.built.factory(factory_id, ctx)? {
+                row
+            } else {
+                pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
+                let Some(factory) = self.base.state.factories.get(factory_id) else {
+                    return Ok(None);
+                };
+                factory
             };
 
             pay_lookup(self.durability.len(), factory_id, ctx)?;
@@ -233,7 +249,10 @@ impl PreparedFactoryDurability {
 
 /// Borrowed rows for the paid batch and the eventual Tick projection.
 pub(super) struct BorrowedTickFactories<'a> {
-    pub(super) rows: Vec<oasis7_world_state::state::TickFactoryFields<'a>>,
+    pub(super) rows: Vec<TickFactoryFields<'a>>,
+    pub(super) receipts: Vec<(&'a str, &'a FactoryBuildPowerObligationV1)>,
+    pub(super) completed: usize,
+    pub(super) progress: Option<(crate::IndustryStage, u64)>,
     _fee: MemoryReservation,
 }
 impl FactoryRows<'_> {
@@ -243,37 +262,100 @@ impl FactoryRows<'_> {
     ) -> Result<BorrowedTickFactories<'_>, PagedActionError> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
-            let count = self.base.state.factories.len();
-            let bytes = count
-                .checked_mul(std::mem::size_of::<
-                    oasis7_world_state::state::TickFactoryFields<'_>,
-                >())
+            let completed = self.built.len();
+            if completed != 0 && self.recipes.pending_len() != 0 {
+                return Err(PagedActionError::Unsupported(
+                    "paid factory completion with staged Recipe",
+                ));
+            }
+            let count = self
+                .base
+                .state
+                .factories
+                .len()
+                .checked_add(completed)
                 .ok_or_else(invalid)?;
+            let bytes =
+                count
+                    .checked_mul(std::mem::size_of::<TickFactoryFields<'_>>())
+                    .and_then(|bytes| {
+                        bytes.checked_add(completed.checked_mul(std::mem::size_of::<(
+                            &str,
+                            &FactoryBuildPowerObligationV1,
+                        )>())?)
+                    })
+                    .ok_or_else(invalid)?;
             let total = bytes
                 .checked_add(std::mem::size_of::<BorrowedTickFactories<'_>>())
                 .ok_or_else(invalid)?;
             ctx.charge_work(count as u64 + 2, total as u64)?;
             let fee = ctx.memory_budget().reserve(total, MemoryClass::Ordinary)?;
             let mut rows = Vec::with_capacity(count);
-            if rows.capacity() != count {
+            let mut receipts = Vec::with_capacity(completed);
+            if rows.capacity() != count || receipts.capacity() != completed {
                 return Err(invalid());
             }
-            for id in self.base.state.factories.keys() {
+            let mut retained = self.base.state.factories.keys().peekable();
+            let mut built = self.built.projection_keys(ctx)?.peekable();
+            while let Some((id, newly_built)) = next_factory(&mut retained, &mut built, ctx)? {
                 let Some(read) = self.read(id, ctx)? else {
+                    if completed != 0 {
+                        return Err(PagedActionError::Unsupported(
+                            "paid factory completion with staged retirement",
+                        ));
+                    }
                     continue;
                 };
-                ctx.charge_work(
-                    1,
-                    std::mem::size_of::<oasis7_world_state::state::TickFactoryFields<'_>>() as u64,
-                )?;
-                rows.push(oasis7_world_state::state::TickFactoryFields {
+                ctx.charge_work(1, std::mem::size_of::<TickFactoryFields<'_>>() as u64)?;
+                let recipe_start = read
+                    .recipe_production()
+                    .map(|production| self.recipes.project_production(id, production, ctx))
+                    .transpose()?;
+                rows.push(TickFactoryFields {
                     id,
                     factory: read.factory,
                     durability_ppm: read.durability_ppm,
+                    paused: read.paused && (completed != 0 || recipe_start.is_some()),
+                    recipe_start,
                 });
+                if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
+                    receipts.push((id.as_str(), receipt));
+                }
             }
-            Ok(BorrowedTickFactories { rows, _fee: fee })
+            Ok(BorrowedTickFactories {
+                rows,
+                receipts,
+                completed,
+                progress: (completed != 0)
+                    .then(|| self.industry_stage_update())
+                    .flatten(),
+                _fee: fee,
+            })
         })
+    }
+}
+
+fn next_factory<'a, C: FnMut() -> bool>(
+    retained: &mut std::iter::Peekable<impl Iterator<Item = &'a String>>,
+    built: &mut std::iter::Peekable<impl Iterator<Item = &'a String>>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<(&'a String, bool)>, PagedActionError> {
+    let Some(after) = built.peek() else {
+        return Ok(retained.next().map(|id| (id, false)));
+    };
+    let Some(before) = retained.peek() else {
+        return Ok(built.next().map(|id| (id, true)));
+    };
+    ctx.charge_work(
+        1,
+        (before.len() as u64)
+            .checked_add(after.len() as u64)
+            .ok_or_else(invalid)?,
+    )?;
+    match before.cmp(after) {
+        std::cmp::Ordering::Less => Ok(retained.next().map(|id| (id, false))),
+        std::cmp::Ordering::Greater => Ok(built.next().map(|id| (id, true))),
+        std::cmp::Ordering::Equal => Err(PagedActionError::Invalid("duplicate Tick Factory key")),
     }
 }
 

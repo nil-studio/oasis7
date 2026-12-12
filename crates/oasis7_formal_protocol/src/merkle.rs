@@ -191,6 +191,17 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
     ) -> Result<u64, VisitError<E>> {
         self.visit_key_range(root, &[0; 32], &[255; 32], visit)
     }
+    /// Only the opt-in paid State walk pays the additional DFS charges.
+    pub(crate) fn visit_leaves_paid<E>(
+        &mut self,
+        root: &str,
+        visit: impl FnMut(&C::Leaf) -> Result<(), E>,
+    ) -> Result<u64, VisitError<E>> {
+        if self.meter.is_none() {
+            return Err(VisitError::Tree("paid Merkle walk requires work".into()));
+        }
+        self.visit_key_range_using(root, &[0; 32], &[255; 32], visit, true)
+    }
 
     /// Inclusive authenticated key range. Prune by the path prefix before
     /// reading a child; a missing requested node remains an error. The caller
@@ -200,15 +211,34 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
         root: &str,
         lower: &[u8; 32],
         upper: &[u8; 32],
+        visit: impl FnMut(&C::Leaf) -> Result<(), E>,
+    ) -> Result<u64, VisitError<E>> {
+        self.visit_key_range_using(root, lower, upper, visit, false)
+    }
+
+    fn visit_key_range_using<E>(
+        &mut self,
+        root: &str,
+        lower: &[u8; 32],
+        upper: &[u8; 32],
         mut visit: impl FnMut(&C::Leaf) -> Result<(), E>,
+        paid_walk: bool,
     ) -> Result<u64, VisitError<E>> {
         if lower > upper {
             return Err(VisitError::Tree("Merkle range boundaries".into()));
         }
-        let mut stack = Vec::with_capacity(DEPTH + 1);
+        type PathFrame = (String, usize, [u8; 32]);
+        let dfs_work = |meter, bytes| charge(meter, bytes).map_err(VisitError::Tree);
+        let dfs_meter = if paid_walk { self.meter } else { None };
+        dfs_work(
+            dfs_meter,
+            root.len() + (DEPTH + 1) * std::mem::size_of::<PathFrame>(),
+        )?;
+        let mut stack: Vec<PathFrame> = Vec::with_capacity(DEPTH + 1);
         stack.push((root.to_owned(), 0usize, [0u8; 32]));
         let mut count = 0u64;
         while let Some((id, depth, path)) = stack.pop() {
+            dfs_work(dfs_meter, id.len() + 3 * 32)?;
             let mut last = path;
             let byte = depth / 8;
             if byte < 32 {
@@ -223,12 +253,14 @@ impl<'a, C: Codec, R: MerkleNodeReader> Updater<'a, C, R> {
             };
             match node {
                 Node::Branch { left, right, .. } => {
+                    dfs_work(dfs_meter, 2 * std::mem::size_of::<PathFrame>())?;
                     let mut right_path = path;
                     right_path[depth / 8] |= 0x80 >> (depth % 8);
                     stack.push((right, depth + 1, right_path));
                     stack.push((left, depth + 1, path));
                 }
                 Node::Leaf(leaf) => {
+                    dfs_work(dfs_meter, self.leaf_work(&leaf))?;
                     if C::key(&leaf).map_err(VisitError::Tree)? != path {
                         return Err(VisitError::Tree("Merkle scan key/path mismatch".into()));
                     }
