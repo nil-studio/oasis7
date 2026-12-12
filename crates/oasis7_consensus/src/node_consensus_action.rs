@@ -354,7 +354,9 @@ mod tests {
         let error = validate_consensus_action_root(&root, &[action]).unwrap_err();
         assert_eq!(
             error.reason,
-            format!("consensus action payload hash mismatch action_id=1 expected={original} actual=wrong")
+            format!(
+                "consensus action payload hash mismatch action_id=1 expected={original} actual=wrong"
+            )
         );
     }
 }
