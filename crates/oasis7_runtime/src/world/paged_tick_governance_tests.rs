@@ -493,3 +493,5 @@ fn governed_proposal_with_stale_event_metadata_keeps_journal_prefix_private() {
     drop(p);
     assert_eq!(memory.used(), 0);
 }
+
+// #9193 E1d: paired direct TickFrame compile measurement.
