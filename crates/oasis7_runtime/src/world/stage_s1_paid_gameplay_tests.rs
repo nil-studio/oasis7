@@ -159,15 +159,52 @@ fn native_signed_smelter_commits_actual_debit_and_deterministic_receipt() {
 
 #[test]
 fn native_signed_assembler_commits_only_at_its_own_site() {
-    assert_native_build(
-        funded_factory(
-            ACTION_BUILD_ASSEMBLER_MK1,
-            FACTORY_ASSEMBLER_MK1,
-            ASSEMBLER_SITE,
-        ),
+    let (mut world, original) = funded_factory(
+        ACTION_BUILD_ASSEMBLER_MK1,
         FACTORY_ASSEMBLER_MK1,
         ASSEMBLER_SITE,
     );
+    // Supply and power alone cannot unlock the second factory.
+    let wire = original.encode().unwrap();
+    let intent = verified(&world, &original, &wire);
+    assert!(
+        world
+            .state
+            .starter_industrial_feasibility()
+            .disabled_reason()
+            .is_some()
+    );
+    assert!(
+        Box::new(world.clone())
+            .prepare_stage_s1_paid_gameplay(
+                &intent,
+                &original.action.player_id,
+                factory_action(&original).unwrap(),
+                COMMIT_TICK,
+            )
+            .is_err()
+    );
+    // Model a retained starter settlement after its original line was retired.
+    world.state.industry_progress.starter_industrial_milestone =
+        Some(crate::StarterIndustrialMilestoneV1 {
+            settlement_summary: None,
+            committed_recipe_origin: None,
+            profile_id: crate::STARTER_INDUSTRIAL_PROFILE_ID.into(),
+            profile_revision: crate::STARTER_INDUSTRIAL_PROFILE_REVISION,
+            factory_id: crate::STARTER_SMELTER_FACTORY_ID.into(),
+            recipe_id: crate::STARTER_SMELTER_RECIPE_ID.into(),
+            output_ledger: MaterialLedgerId::site("site-smelter"),
+            settlement_job_id: 1,
+            settled_at: 0,
+        });
+    assert!(
+        world
+            .state
+            .starter_industrial_feasibility()
+            .disabled_reason()
+            .is_none()
+    );
+    assert_native_build((world, original), FACTORY_ASSEMBLER_MK1, ASSEMBLER_SITE);
 }
 
 fn assert_native_build((world, original): (World, IntentEnvelope), factory: &str, site: &str) {
