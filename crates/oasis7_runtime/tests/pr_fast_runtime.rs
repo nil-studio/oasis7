@@ -16,6 +16,10 @@ mod tests {
         include!("../src/tests/basic.rs");
     }
 
+    mod effects {
+        include!("../src/tests/effects.rs");
+    }
+
     mod audit {
         include!("suites/pr_fast_runtime/audit.rs");
     }
