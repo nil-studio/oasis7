@@ -21,9 +21,10 @@ use oasis7_wasm_abi::CanonicalCborWorkV1;
 use std::{
     collections::BTreeMap,
     fs,
+    io::{Read, Write},
     os::unix::process::ExitStatusExt,
     path::PathBuf,
-    process::{Child, Command},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -56,16 +57,23 @@ impl Drop for KillOnDrop {
 fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit() {
     if let Some(mode) = std::env::var_os(CHILD) {
         let dir = PathBuf::from(std::env::var_os(DIRECTORY).unwrap());
-        run_child(&dir, mode == "commit");
+        run_child(&dir, mode.to_str().unwrap());
         return;
     }
+    for mode in ["commit", "installed"] {
+        exercise_crash_window(mode);
+    }
+}
+
+fn exercise_crash_window(mode: &str) {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = CaseDirectory(
-        std::env::temp_dir().join(format!("o7-paid-crash-{}-{unique}", std::process::id())),
-    );
+    let dir = CaseDirectory(std::env::temp_dir().join(format!(
+        "o7-paid-crash-{mode}-{}-{unique}",
+        std::process::id()
+    )));
     fs::create_dir(&dir.0).unwrap();
     let module = module_path!().split_once("::").unwrap().1;
     let test = format!(
@@ -75,6 +83,7 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         KillOnDrop(
             Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", &test, "--nocapture"])
+                .stdin(Stdio::piped())
                 .env(CHILD, mode)
                 .env(DIRECTORY, &dir.0)
                 .spawn()
@@ -82,7 +91,7 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         )
     };
 
-    let mut first = child("commit");
+    let mut first = child(mode);
     let original_pid = first.0.id();
     let deadline = Instant::now() + Duration::from_secs(40);
     while !dir.0.join("durable").exists() {
@@ -104,12 +113,16 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
     let wal = dir.0.join(WRITER_DIRECTORY).join("wal");
     let durable_wal = wal_bytes(&wal);
     assert!(!durable_wal.is_empty());
+    let wire = fs::read(dir.0.join("signed-intent")).unwrap();
+    let expected = fs::read(dir.0.join("original-receipt")).unwrap();
     first.0.kill().unwrap();
     assert_eq!(first.0.wait().unwrap().signal(), Some(9));
     assert!(!dir.0.join("ack").exists());
 
     let mut restarted = child("recover");
     assert_ne!(restarted.0.id(), original_pid);
+    // The caller owns the retry. Close the pipe to delimit the exact original.
+    restarted.0.stdin.take().unwrap().write_all(&wire).unwrap();
     let deadline = Instant::now() + Duration::from_secs(40);
     let status = loop {
         if let Some(status) = restarted.0.try_wait().unwrap() {
@@ -122,17 +135,14 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         thread::sleep(Duration::from_millis(10));
     };
     assert!(status.success(), "recovery subprocess exited with {status}");
-    assert_eq!(
-        fs::read(dir.0.join("original-receipt")).unwrap(),
-        fs::read(dir.0.join("ack")).unwrap()
-    );
+    assert_eq!(expected, fs::read(dir.0.join("ack")).unwrap());
     assert_eq!(
         wal_bytes(&wal),
         durable_wal,
         "retry must not append another paid frame"
     );
     eprintln!(
-        "paid Smelter original at tick {COMMIT}: PID {original_pid} killed before ACK; PID {} returned the same receipt with one build and one debit",
+        "paid Smelter original at tick {COMMIT}: PID {original_pid} killed at {mode} before ACK; PID {} returned the same receipt with one build and one debit",
         restarted.0.id(),
     );
 }
@@ -146,7 +156,16 @@ fn wal_bytes(wal: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         .collect()
 }
 
-fn run_child(dir: &Path, commit: bool) {
+fn wait_for_kill(dir: &Path) -> ! {
+    fs::write(dir.join("pid"), std::process::id().to_le_bytes()).unwrap();
+    fs::rename(dir.join("pid"), dir.join("durable")).unwrap();
+    loop {
+        thread::park();
+    }
+}
+
+fn run_child(dir: &Path, mode: &str) {
+    let commit = matches!(mode, "commit" | "installed");
     let snapshot = dir.join("genesis-snapshot");
     let journal = dir.join("genesis-journal");
     let world = if commit {
@@ -256,6 +275,29 @@ fn run_child(dir: &Path, commit: bool) {
         let wire = request.encode().unwrap();
         fs::write(&request_path, &wire).unwrap();
         let intent = verified(&request, &wire, &certificate);
+        if mode == "installed" {
+            // Exercise normal submission through installation before the caller
+            // receives anything. The expected receipt is test evidence only.
+            let receipt = host
+                .submit(intent, &scope, &mut anchor_work, limits, &mut ctx)
+                .unwrap();
+            assert_eq!(receipt.commit_tick.get(), COMMIT);
+            assert_eq!(receipt.outcome_code, 0);
+            assert_eq!(host.owner.writer.last_tick(), COMMIT);
+            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_paid_once(
+                host.world.as_deref().unwrap(),
+                &initial_material,
+                initial_electricity,
+                &request,
+            );
+            fs::write(
+                dir.join("original-receipt"),
+                ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
+            )
+            .unwrap();
+            wait_for_kill(dir);
+        }
         host.submit_with_durability_probe(
             intent,
             &scope,
@@ -278,12 +320,8 @@ fn run_child(dir: &Path, commit: bool) {
                         .as_slice(),
                 )
                 .unwrap();
-                fs::write(dir.join("pid"), std::process::id().to_le_bytes()).unwrap();
-                fs::rename(dir.join("pid"), dir.join("durable")).unwrap();
-                loop {
-                    std::hint::black_box(durable);
-                    thread::park();
-                }
+                std::hint::black_box(durable);
+                wait_for_kill(dir);
             },
         )
         .unwrap();
@@ -321,35 +359,46 @@ fn run_child(dir: &Path, commit: bool) {
             COMMIT,
         )
         .unwrap();
-        let wire = fs::read(request_path).unwrap();
-        let original = IntentEnvelope::decode(&wire).unwrap();
-        let receipt = host
-            .submit(
-                verified(&original, &wire, &certificate),
-                &scope,
-                &mut anchor_work,
-                limits,
-                &mut ctx,
-            )
+        let mut wire = Vec::new();
+        std::io::stdin()
+            .take((MAX_INTENT_BYTES + 1) as u64)
+            .read_to_end(&mut wire)
             .unwrap();
-        assert_eq!(
-            receipt.original_intent_digest,
-            *blake3::hash(&wire).as_bytes()
-        );
-        assert_eq!(host.owner.writer.last_tick(), COMMIT);
-        assert_eq!(host.owner.watermark_tick, COMMIT);
-        assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
-        assert_paid_once(
-            host.world.as_deref().unwrap(),
-            &initial_material,
-            initial_electricity,
-            &original,
-        );
-        fs::write(
-            dir.join("ack"),
-            ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
-        )
-        .unwrap();
+        assert!(wire.len() <= MAX_INTENT_BYTES);
+        let original = IntentEnvelope::decode(&wire).unwrap();
+        let mut first_reply = None;
+        for _ in 0..2 {
+            let receipt = host
+                .submit(
+                    verified(&original, &wire, &certificate),
+                    &scope,
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx,
+                )
+                .unwrap();
+            assert_eq!(
+                receipt.original_intent_digest,
+                *blake3::hash(&wire).as_bytes()
+            );
+            assert_eq!(host.owner.writer.last_tick(), COMMIT);
+            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+            assert_paid_once(
+                host.world.as_deref().unwrap(),
+                &initial_material,
+                initial_electricity,
+                &original,
+            );
+            let reply = ctx.canonical_bytes(&receipt, 2048).unwrap();
+            let bytes = reply.as_slice().to_vec();
+            if let Some(previous) = &first_reply {
+                assert_eq!(previous, &bytes);
+            } else {
+                first_reply = Some(bytes);
+            }
+        }
+        fs::write(dir.join("ack"), first_reply.unwrap()).unwrap();
     }
 }
 
