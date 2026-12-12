@@ -145,11 +145,7 @@ decode_enum!(oasis7_agent_api::game::GameNativeDelegationOperationV1, roundtrip_
         action_kinds: ("action_kinds", Vec<String>, required),
         period_id: ("period_id", String, required),
         valid_from_tick: ("valid_from_tick", oasis7_agent_api::game::DecimalU64, required),
-        valid_until_tick: (
-            "valid_until_tick",
-            oasis7_agent_api::game::DecimalU64,
-            required
-        ),
+        valid_until_tick: ("valid_until_tick", oasis7_agent_api::game::DecimalU64, required),
         limit_units: ("limit_units", oasis7_agent_api::game::DecimalU64, required),
     },
     "revoke" => Revoke {
