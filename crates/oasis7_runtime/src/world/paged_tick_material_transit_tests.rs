@@ -1154,7 +1154,7 @@ fn assert_metered_route_fallback(rows: &TransitRows<'_>) {
     assert!(
         rows.charge_route_scan(&mut |_, bytes| {
             short = short.checked_sub(bytes).ok_or(())?;
-            Ok(())
+            Ok::<_, ()>(())
         })
         .is_err()
     );
@@ -1172,7 +1172,7 @@ fn assert_metered_route_fallback(rows: &TransitRows<'_>) {
     assert!(
         resolve(rows, &input, |_, bytes| {
             remaining = remaining.checked_sub(bytes).ok_or(())?;
-            Ok(())
+            Ok::<_, ()>(())
         })
         .is_err()
     );
