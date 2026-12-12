@@ -25,7 +25,10 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, count: usize) -> Result<&'a [u8], RuleBatchError> {
-        let (head, tail) = self.bytes.split_at_checked(count).ok_or(RuleBatchError::Shape)?;
+        let (head, tail) = self
+            .bytes
+            .split_at_checked(count)
+            .ok_or(RuleBatchError::Shape)?;
         self.bytes = tail;
         Ok(head)
     }
@@ -67,13 +70,17 @@ impl<'a> Reader<'a> {
         Ok(String::from(text))
     }
 
-    fn list<T>(&mut self, decode: impl Fn(&mut Self) -> Result<T, RuleBatchError>) -> Result<Vec<T>, RuleBatchError> {
+    fn list<T>(
+        &mut self,
+        decode: impl Fn(&mut Self) -> Result<T, RuleBatchError>,
+    ) -> Result<Vec<T>, RuleBatchError> {
         let len = self.len(4)?;
         if len > self.items || len > self.bytes.len() {
             return Err(RuleBatchError::Bounds);
         }
         let mut out = Vec::new();
-        out.try_reserve_exact(len).map_err(|_| RuleBatchError::Bounds)?;
+        out.try_reserve_exact(len)
+            .map_err(|_| RuleBatchError::Bounds)?;
         for _ in 0..len {
             out.push(decode(self)?);
         }
@@ -88,18 +95,32 @@ pub fn decode_rule_batch(
     max_bytes: usize,
     max_items: usize,
 ) -> Result<RuleBatch, RuleBatchError> {
-    if input.ctx.stage.as_deref() != Some("rule_plan_v1") || input.event.is_some() || input.state.is_some() {
+    if input.ctx.stage.as_deref() != Some("rule_plan_v1")
+        || input.event.is_some()
+        || input.state.is_some()
+    {
         return Err(RuleBatchError::Binding);
     }
-    let trace = input.ctx.trace_id.as_deref().ok_or(RuleBatchError::Binding)?;
-    if trace.len() != 64 || !trace.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+    let trace = input
+        .ctx
+        .trace_id
+        .as_deref()
+        .ok_or(RuleBatchError::Binding)?;
+    if trace.len() != 64
+        || !trace
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
         return Err(RuleBatchError::Binding);
     }
     let bytes = input.action.as_deref().ok_or(RuleBatchError::Binding)?;
     if bytes.len() > max_bytes {
         return Err(RuleBatchError::Bounds);
     }
-    let mut r = Reader { bytes, items: max_items };
+    let mut r = Reader {
+        bytes,
+        items: max_items,
+    };
     if r.len(4)? != 5 || r.head(0)? != 1 {
         return Err(RuleBatchError::Shape);
     }
@@ -111,8 +132,16 @@ pub fn decode_rule_batch(
     if !r.bytes.is_empty() || rows.iter().any(|row| row.len() != first_row.len()) {
         return Err(RuleBatchError::Shape);
     }
-    first.checked_add((rows.len() - 1) as u64).ok_or(RuleBatchError::Bounds)?;
-    Ok(RuleBatch { group_id, node_id, first, rows, trace: String::from(trace) })
+    first
+        .checked_add((rows.len() - 1) as u64)
+        .ok_or(RuleBatchError::Bounds)?;
+    Ok(RuleBatch {
+        group_id,
+        node_id,
+        first,
+        rows,
+        trace: String::from(trace),
+    })
 }
 
 /// Construct the single private result emit in original row order. No state,
@@ -122,15 +151,21 @@ pub fn rule_batch_output(
     rows: Vec<Vec<u64>>,
     output_columns: usize,
 ) -> Result<ModuleOutput, RuleBatchError> {
-    if batch.rows.is_empty() || rows.len() != batch.rows.len()
+    if batch.rows.is_empty()
+        || rows.len() != batch.rows.len()
         || rows.iter().any(|row| row.len() != output_columns)
     {
         return Err(RuleBatchError::Shape);
     }
     let mut values = Vec::new();
-    values.try_reserve_exact(rows.len()).map_err(|_| RuleBatchError::Bounds)?;
+    values
+        .try_reserve_exact(rows.len())
+        .map_err(|_| RuleBatchError::Bounds)?;
     for (index, row) in rows.into_iter().enumerate() {
-        let ordinal = batch.first.checked_add(index as u64).ok_or(RuleBatchError::Bounds)?;
+        let ordinal = batch
+            .first
+            .checked_add(index as u64)
+            .ok_or(RuleBatchError::Bounds)?;
         values.push(serde_json::json!([ordinal, row]));
     }
     Ok(ModuleOutput {
@@ -166,7 +201,9 @@ mod tests {
             },
             event: None,
             state: None,
-            action: Some(vec![0x85, 1, 0x61, b'g', 0x61, b'n', 0, 0x82, 0x81, 23, 0x81, 0x18, 24]),
+            action: Some(vec![
+                0x85, 1, 0x61, b'g', 0x61, b'n', 0, 0x82, 0x81, 23, 0x81, 0x18, 24,
+            ]),
         }
     }
 
@@ -176,7 +213,10 @@ mod tests {
         let batch = decode_rule_batch(&request, 1024, 1024).unwrap();
         assert_eq!(batch.rows, vec![vec![23], vec![24]]);
         let result = rule_batch_output(&batch, vec![vec![5], vec![6]], 1).unwrap();
-        assert_eq!(result.emits[0].payload, serde_json::json!([1, "a".repeat(64), [[0, [5]], [1, [6]]]]));
+        assert_eq!(
+            result.emits[0].payload,
+            serde_json::json!([1, "a".repeat(64), [[0, [5]], [1, [6]]]])
+        );
         assert!(result.effects.is_empty());
         assert!(result.new_state.is_none());
         assert!(result.tick_lifecycle.is_none());
@@ -188,8 +228,8 @@ mod tests {
         use oasis7_wasm_abi::{
             ModuleCallRequest, ModuleLimits,
             rule_plan::{
-                RuleBatchInputV1, RuleResultExpectationV1, RuleWireBoundsV1,
-                decode_rule_result_v1, encode_rule_batch_input_v1,
+                RuleBatchInputV1, RuleResultExpectationV1, RuleWireBoundsV1, decode_rule_result_v1,
+                encode_rule_batch_input_v1,
             },
         };
         let bounds = RuleWireBoundsV1 {
@@ -243,7 +283,10 @@ mod tests {
         assert!(decode_rule_batch(&request, 12, 1024).is_err());
         assert!(decode_rule_batch(&request, 1024, 2).is_err());
         request.state = Some(vec![]);
-        assert_eq!(decode_rule_batch(&request, 1024, 1024), Err(RuleBatchError::Binding));
+        assert_eq!(
+            decode_rule_batch(&request, 1024, 1024),
+            Err(RuleBatchError::Binding)
+        );
         request.state = None;
         request.action.as_mut().unwrap().splice(9..10, [0x18, 23]);
         assert!(decode_rule_batch(&request, 1024, 1024).is_err());
