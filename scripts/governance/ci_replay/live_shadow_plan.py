@@ -216,6 +216,57 @@ def _compute_monotonic_rings(
     return memo_ring
 
 
+
+_COMMENT_OR_STR_RE = re.compile(
+    r"//[^\n]*|/\*[\s\S]*?\*/|\"(?:\\.|[^\"\\])*\"",
+    re.MULTILINE,
+)
+_ATTR_OR_MOD_SIG_RE = re.compile(
+    r"#\s*!?\s*\[[^\]]*\](?:\s*(?:pub(?:\s*\([^)]*\))?\s+|async\s+|unsafe\s+|const\s+)*(?:fn|mod|struct|enum|impl|use|type|trait)\s+[A-Za-z0-9_#]+)?"
+    r"|\bmod\s+[A-Za-z0-9_#]+\s*;"
+    r"|\binclude\s*!\s*\([^)]*\)",
+    re.MULTILINE,
+)
+_CFG_OR_IGNORE_RE = re.compile(r"#\s*!?\s*\[\s*(?:cfg|cfg_attr|ignore)\b")
+
+
+def _rust_test_policy_signature(source_text: str) -> tuple[tuple[str, ...], bool]:
+    stripped = _COMMENT_OR_STR_RE.sub(" ", source_text)
+    has_cfg_or_ignore = bool(_CFG_OR_IGNORE_RE.search(stripped))
+    tokens = tuple(" ".join(m.group(0).split()) for m in _ATTR_OR_MOD_SIG_RE.finditer(stripped))
+    return tokens, has_cfg_or_ignore
+
+
+def _has_rust_test_policy_diff(
+    repo_root: Path,
+    base_ref: str | None,
+    head_ref: str | None,
+    changed_paths: Sequence[str],
+    member_path_by_pkg: Mapping[str, str],
+    vendor_patches: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    if not base_ref or not head_ref:
+        return False
+    valid_prefixes = tuple(f"{p.rstrip('/')}/" for p in member_path_by_pkg.values()) + tuple(
+        f"{str(vp.get('path_prefix', '')).rstrip('/')}/"
+        for vp in vendor_patches.values()
+        if vp.get("path_prefix")
+    )
+    if not valid_prefixes:
+        return False
+    rs_paths = [p for p in changed_paths if p.endswith(".rs") and p.startswith(valid_prefixes)]
+    for rel_path in rs_paths:
+        before = _git_blob_text(repo_root, base_ref, rel_path) or ""
+        after = _git_blob_text(repo_root, head_ref, rel_path) or ""
+        if before == after:
+            continue
+        sig_before, cfg_before = _rust_test_policy_signature(before)
+        sig_after, cfg_after = _rust_test_policy_signature(after)
+        if sig_before != sig_after or cfg_before or cfg_after:
+            return True
+    return False
+
+
 def build_live_plan_request_toml(
     repo_root: Path | str,
     *,
@@ -224,6 +275,8 @@ def build_live_plan_request_toml(
     sample_id: str = "live-diff",
     profile: str = "pr-fast",
     flags: Mapping[str, bool] | None = None,
+    base_ref: str | None = None,
+    head_ref: str | None = None,
 ) -> str:
     """Build a strongly-typed `oasis7-ci plan` request TOML from trusted `policy_ref` blobs."""
     root = Path(repo_root)
@@ -367,6 +420,13 @@ def build_live_plan_request_toml(
         or p.endswith("/Cargo.toml")
         or p.startswith(".github/workflows/")
         for p in clean_changed
+    ) or _has_rust_test_policy_diff(
+        root,
+        base_ref,
+        head_ref,
+        clean_changed,
+        member_path_by_pkg,
+        vendor_patches,
     )
 
     lines: list[str] = [
@@ -638,6 +698,8 @@ def run_live_plan_for_diff(
         sample_id=sample_id,
         profile=profile,
         flags=flags,
+        base_ref=base_ref,
+        head_ref=head_ref,
     )
     bin_file = _resolve_frozen_binary(root, binary_path=binary_path, cache_root=cache_root)
 
