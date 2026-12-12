@@ -14,8 +14,8 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    Action, ActionEnvelope, DomainEvent, GovernanceProposalState, GovernanceVoteBallotState,
-    WorldError, WorldState,
+    Action, ActionEnvelope, DomainEvent, GovernanceProposalState, GovernanceProposalStatus,
+    GovernanceVoteBallotState, WorldError, WorldState,
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -89,6 +89,43 @@ impl<'a> GameplayVoteRows<'a> {
             nodes: None,
             pool: pool.clone(),
         }
+    }
+
+    fn current_tallies<C: FnMut() -> bool>(
+        &self,
+        proposal_key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(TallyChoice<'_>, u64)> {
+        let latest = self.row(proposal_key, ctx)?;
+        let retained = &self.base.governance_votes;
+        pay_lookup(retained.len(), proposal_key, ctx)?;
+        let retained = retained.get(proposal_key);
+        let mut choice = TallyChoice::default();
+        if let Some(retained) = retained {
+            for (option, weight) in &retained.tallies {
+                if let Some(latest) = latest {
+                    pay_lookup(latest.tallies.len(), option, ctx)?;
+                    if latest.tallies.contains_key(option) {
+                        continue;
+                    }
+                }
+                ctx.charge_work(2, choice.comparison_bytes(option))?;
+                choice.observe(option, *weight);
+            }
+        }
+        if let Some(latest) = latest {
+            for (option, value) in &latest.tallies {
+                ctx.charge_work(2, choice.comparison_bytes(option))?;
+                if let Some(weight) = *update_value(value, ctx)? {
+                    choice.observe(option, weight);
+                }
+            }
+        }
+        let total = latest.map_or_else(
+            || retained.map_or(0, |row| row.total_weight),
+            |row| row.total_weight,
+        );
+        Ok((choice, total))
     }
 
     pub(super) fn prepare_empty<C: FnMut() -> bool>(
@@ -419,6 +456,38 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    // dark: #8600 supplies this exact native event to the governance tail.
+    pub(super) fn prepare_gameplay_finalization(
+        &self,
+        proposal_key: &str,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        self.contribute(|ctx| {
+            let Some(proposal) = self.gameplay_proposals.latest(proposal_key, ctx)? else {
+                return Ok(None);
+            };
+            ctx.charge_work(2, 0)?;
+            if proposal.status != GovernanceProposalStatus::Open
+                || proposal.closes_at > self.clock.time()
+            {
+                return Ok(None);
+            }
+            let (choice, total_weight) = self.gameplay_votes.current_tallies(proposal_key, ctx)?;
+            ctx.charge_work(4, 0)?;
+            let (winning_option, winning_weight, passed) = choice.finish(proposal, total_weight);
+            Ok(Some(ctx.construct_tick_domain_event_body(
+                oasis7_world_state::control_page_cbor::DomainEventParts::GovernanceProposalFinalized {
+                    proposal_key,
+                    winning_option,
+                    winning_weight,
+                    total_weight,
+                    passed,
+                },
+                maximum,
+            )?))
+        })
+    }
+
     pub(super) fn prepare_gameplay_vote(
         &self,
         selected: &ActionEnvelope,
@@ -564,6 +633,43 @@ fn prepare_vote_writes<C: FnMut() -> bool>(
         .agents
         .prepare_build_actor(input.voter, None, now, ctx)?;
     Ok(Some(PreparedVoteWrites { votes, activity }))
+}
+
+// dark: #8600 selects a winner across borrowed retained and staged rows.
+#[derive(Default)]
+struct TallyChoice<'a>(Option<(&'a str, u64)>);
+
+impl<'a> TallyChoice<'a> {
+    fn observe(&mut self, option: &'a str, weight: u64) {
+        if self.0.is_none_or(|(previous, highest)| {
+            weight > highest || (weight == highest && option < previous)
+        }) {
+            self.0 = Some((option, weight));
+        }
+    }
+
+    fn comparison_bytes(&self, option: &str) -> u64 {
+        let compared = option
+            .len()
+            .min(self.0.map_or(0, |(current, _)| current.len()));
+        (compared as u64).saturating_mul(2)
+    }
+
+    fn finish(
+        self,
+        proposal: &GovernanceProposalState,
+        total_weight: u64,
+    ) -> (Option<&'a str>, u64, bool) {
+        let winner = self
+            .0
+            .map_or((None, 0), |(option, weight)| (Some(option), weight));
+        let passed = winner.0.is_some()
+            && total_weight >= proposal.quorum_weight
+            && total_weight != 0
+            && u128::from(winner.1) * 10_000
+                >= u128::from(total_weight) * u128::from(proposal.pass_threshold_bps);
+        (winner.0, winner.1, passed)
+    }
 }
 
 #[cfg(test)]
