@@ -114,3 +114,39 @@ pub(crate) fn build_schedule(
     }
     Ok(schedule)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rule_plan::{RuleBatchLimitsV1, RuleDescriptorRefV1, RuleNodeV1, RuleSinkV1};
+
+    #[test]
+    fn repeated_references_have_distinct_positions_in_declaration_order() {
+        let descriptor = RuleDescriptorRefV1 { id: "d".into(), version: "1".into(), hash: [1; 32] };
+        let source = RuleInputRefV1::Source(0);
+        let output = RuleInputRefV1::EarlierNode { node: 0, column: 0 };
+        let node = |id: &str, inputs| RuleNodeV1 {
+            node_id: id.into(), system_id: "s".into(), instance_id: id.into(),
+            module_id: "m".into(), module_version: "1".into(), module_manifest_hash: [1; 32],
+            wasm_hash: [2; 32], interface_version: "wasm-1".into(), metering_schedule_hash: [3; 32],
+            schema: descriptor.clone(), inputs,
+            batch_limits: RuleBatchLimitsV1 { rows: 1, input_bytes: 100, request_bytes: 100, output_bytes: 100, batches: 1 },
+        };
+        let group = RuleGroupV1 {
+            group_id: "g".into(), source: descriptor.clone(), max_rows: 1,
+            nodes: vec![
+                node("a", vec![source.clone(), source.clone()]),
+                node("b", vec![output.clone(), source.clone(), output.clone()]),
+            ],
+            sinks: vec![RuleSinkV1 { adapter: descriptor.clone(), inputs: vec![output, source] }],
+        };
+        let counts = GroupReferenceCounts { source: vec![4], outputs: vec![vec![3], vec![0]] };
+        let schedule = build_schedule(&group, &counts, 7).unwrap();
+        assert_eq!(schedule.source(0), Some(&[0, 1, 3, 6][..]));
+        assert_eq!(schedule.output(0, 0), Some(&[2, 4, 5][..]));
+        assert_eq!(schedule.output(1, 0), Some(&[][..]));
+        assert_eq!(build_schedule(&group, &counts, 6), Err(ColumnError::Limit));
+        let wrong = GroupReferenceCounts { source: vec![3], outputs: vec![vec![4], vec![0]] };
+        assert_eq!(build_schedule(&group, &wrong, 7), Err(ColumnError::InvalidContract));
+    }
+}
