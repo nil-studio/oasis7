@@ -103,8 +103,7 @@ fn actual_safe_alternative_signed_branch_covers_all_operations() {
     <SafeAlternativeOperationV1 as Fixture>::each(|operation| {
         let mut signed = <Signed as Fixture>::fixture();
         signed.request.operation = operation;
-        if let SafeAlternativeOperationV1::Propose { original, .. } =
-            &mut signed.request.operation
+        if let SafeAlternativeOperationV1::Propose { original, .. } = &mut signed.request.operation
         {
             original.waypoints = vec![GeoPos::new(1, 2, 3), GeoPos::new(4, 5, 6)];
             original.arrival_tick = Some(12);

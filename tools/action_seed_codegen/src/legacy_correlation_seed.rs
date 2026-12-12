@@ -17,7 +17,10 @@ fn owner_path(path: &str) -> String {
         "crate::world_service_wire::FeedbackAckIntentV1",
     )
     .replace("crate::service_admission::", "crate::world_service::")
-    .replace("oasis7_client_api::safe_alternative::", "crate::safe_alternative::")
+    .replace(
+        "oasis7_client_api::safe_alternative::",
+        "crate::safe_alternative::",
+    )
 }
 
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
@@ -86,9 +89,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 },
             )
         };
-        if file != Path::new(owner)
-            || site_attrs(decl.attributes(), site)? != expected_attrs
-        {
+        if file != Path::new(owner) || site_attrs(decl.attributes(), site)? != expected_attrs {
             return Err(format!("unreviewed legacy correlation declaration {name}"));
         }
         let generic = model.generic_struct(name)?;
@@ -101,7 +102,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         )?);
         for field in decl.fields() {
             let expected_field = if name == "SafeAlternativeOperationV1"
-                && field.ident.as_ref().is_some_and(|id| id == "predecessor_request_id")
+                && field
+                    .ident
+                    .as_ref()
+                    .is_some_and(|id| id == "predecessor_request_id")
             {
                 Attrs {
                     default: Some(None),
