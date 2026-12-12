@@ -27,6 +27,7 @@ pub struct ColumnArena<'a> {
     live: u64,
     peak: u64,
     limit: u64,
+    failed: bool,
 }
 
 // Stable logical charges, not actual Rust allocator layout or process RSS.
@@ -86,7 +87,7 @@ impl<'a> ColumnArena<'a> {
                 values: None,
             });
         }
-        Ok(Self { batch, slots, live: meta, peak: meta, limit: live_limit })
+        Ok(Self { batch, slots, live: meta, peak: meta, limit: live_limit, failed: false })
     }
 
     pub fn live_logical_bytes(&self) -> u64 {
@@ -106,6 +107,9 @@ impl<'a> ColumnArena<'a> {
         column: usize,
         values: &[u64],
     ) -> Result<(), PortError> {
+        if self.failed {
+            return Err(PortError::Refused);
+        }
         if batch != self.batch || values.len() as u64 != self.batch.rows {
             return Err(PortError::InvalidData);
         }
@@ -134,7 +138,8 @@ impl<'a> ColumnArena<'a> {
 
     /// Expose only the next declared read position for this column. The
     /// slice cannot outlive the callback. A failed callback does not advance
-    /// the position or release the buffer; the enclosing attempt must abort.
+    /// the position or release the buffer and poisons this arena so a later
+    /// successful retry cannot turn a failed candidate into success.
     pub fn consume<R>(
         &mut self,
         batch: BatchRange,
@@ -142,6 +147,9 @@ impl<'a> ColumnArena<'a> {
         consumer: u64,
         read: impl FnOnce(&[u64]) -> Result<R, PortError>,
     ) -> Result<R, PortError> {
+        if self.failed {
+            return Err(PortError::Refused);
+        }
         if batch != self.batch {
             return Err(PortError::InvalidData);
         }
@@ -150,7 +158,13 @@ impl<'a> ColumnArena<'a> {
             return Err(PortError::Refused);
         }
         let values = slot.values.as_deref().ok_or(PortError::InvalidData)?;
-        let result = read(values)?;
+        let result = match read(values) {
+            Ok(result) => result,
+            Err(error) => {
+                self.failed = true;
+                return Err(error);
+            }
+        };
         slot.next += 1;
         if slot.next == slot.spec.consumers.len() {
             let bytes = mul(self.batch.rows, VALUE_BYTES)?;
@@ -163,7 +177,7 @@ impl<'a> ColumnArena<'a> {
     /// All expected outputs must be published and all declared positions
     /// consumed. A dropped or incomplete arena confers no success evidence.
     pub fn finish(self) -> Result<(), PortError> {
-        if self.slots.iter().any(|slot| {
+        if self.failed || self.slots.iter().any(|slot| {
             !slot.published || slot.next != slot.spec.consumers.len() || slot.values.is_some()
         }) {
             return Err(PortError::InvalidData);
@@ -228,6 +242,8 @@ mod tests {
         assert_eq!(arena.consume(BATCH, 0, 3, |_| Err::<(), _>(PortError::Cancelled)),
             Err(PortError::Cancelled));
         assert_eq!(arena.live_logical_bytes(), 88);
+        assert_eq!(arena.consume(BATCH, 0, 3, |_| Ok(())), Err(PortError::Refused));
+        assert_eq!(arena.publish(BATCH, 0, &[1, 2]), Err(PortError::Refused));
         assert_eq!(arena.finish(), Err(PortError::InvalidData));
     }
 }
