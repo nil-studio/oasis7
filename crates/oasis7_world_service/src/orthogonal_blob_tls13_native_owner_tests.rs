@@ -366,7 +366,47 @@ fn hpack_tables_exhaust_only_their_prepaid_account() {
     });
 }
 
+#[test]
+fn h2_body_returns_padding_credit_tracks_settings_and_stops_at_end_stream() {
+    exercise_h2_body("example:443", "010203", BodyCase::Multiple);
+}
+
+#[test]
+fn h2_bad_stream_window_updates_reset_only_the_selected_stream() {
+    exercise_h2_body("example:443", "00", BodyCase::Window(0, 1));
+    exercise_h2_body("example:443", "ff", BodyCase::Window(0x7fff_ffff, 3));
+}
+
+#[test]
+fn h2_trailers_terminate_complete_data_and_retain_dynamic_entries() {
+    for case in [
+        BodyCase::Empty,
+        BodyCase::Indexed,
+        BodyCase::Pseudo,
+        BodyCase::Short,
+        BodyCase::NoEnd,
+    ] {
+        exercise_h2_body("example:443", "0102", case);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum BodyCase {
+    Single,
+    Multiple,
+    Window(u32, u8),
+    Empty,
+    Indexed,
+    Pseudo,
+    Short,
+    NoEnd,
+}
+
 fn check_h2_payloads(expected: &str, signed: &str) {
+    exercise_h2_body(expected, signed, BodyCase::Single);
+}
+
+fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
     use crate::orthogonal_blob_read_http::{
         BlobMethod, BlobRoute,
         tls13_input::native_owner::{PaidHeaderSyntax, SlotHandshake},
@@ -387,11 +427,17 @@ fn check_h2_payloads(expected: &str, signed: &str) {
             assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
             client.process_new_packets().unwrap();
         }
+        let multiple = matches!(case, BodyCase::Multiple);
+        let length_two = multiple || matches!(case, BodyCase::Short);
+        let fault = match case {
+            BodyCase::Window(increment, reason) => Some((increment, reason)),
+            _ => None,
+        };
         let mut block = vec![0x83, 0x87];
         for (name, value) in [
             (":authority", "example:443"),
             (":path", "/v1/blobs/upload"),
-            ("content-length", "1"),
+            ("content-length", if length_two { "2" } else { "1" }),
             ("origin", origins[0].as_str()),
             ("x-oasis7-signed-request", signed),
             ("x-oasis7-session-certificate", "abcd"),
@@ -411,7 +457,49 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'z'];
-        wire.extend_from_slice(&data);
+        let extension = [0, 0, 1, 10, 0, 0, 0, 0, 0, 42];
+        if let Some((increment, _)) = fault {
+            wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 1]);
+            wire.extend_from_slice(&increment.to_be_bytes());
+        }
+        if multiple {
+            wire.extend_from_slice(&[0, 0, 3, 0, 8, 0, 0, 0, 1, 1, b'a']);
+            client.writer().write_all(&wire).unwrap();
+            while client.wants_write() {
+                assert!(client.write_tls(&mut socket).unwrap() > 0);
+            }
+            wire.clear();
+            wire.push(0);
+            // A PRIORITY for a separate stream cannot abort this body.
+            wire.extend_from_slice(&[0, 0, 5, 2, 0, 0, 0, 0, 3, 0, 0, 0, 3, 1]);
+            wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 7]);
+            wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 10]);
+        }
+        let trailers = matches!(
+            case,
+            BodyCase::Empty
+                | BodyCase::Indexed
+                | BodyCase::Short
+                | BodyCase::Pseudo
+                | BodyCase::NoEnd
+        );
+        if trailers {
+            wire.extend_from_slice(&[0, 0, 1, 0, 0, 0, 0, 0, 1, b'z']);
+            match case {
+                BodyCase::Indexed => {
+                    wire.extend_from_slice(&[0, 0, 3, 1, 1, 0, 0, 0, 1, 0x40, 1, b'x']);
+                    wire.extend_from_slice(&[0, 0, 3, 9, 4, 0, 0, 0, 1, 2, b'o', b'k']);
+                }
+                BodyCase::Pseudo => wire.extend_from_slice(&[0, 0, 1, 1, 5, 0, 0, 0, 1, 0x82]),
+                BodyCase::NoEnd => wire.extend_from_slice(&[0, 0, 0, 1, 4, 0, 0, 0, 1]),
+                _ => wire.extend_from_slice(&[0, 0, 0, 1, 5, 0, 0, 0, 1]),
+            }
+        } else {
+            wire.extend_from_slice(&data);
+        }
+        if multiple || trailers {
+            wire.extend_from_slice(&extension);
+        }
         if signed.len() == 8192 {
             // A legal opaque extension after DATA fills this same record.
             let [hi, lo] = u16::try_from(16384 - wire.len() - 9).unwrap().to_be_bytes();
@@ -441,10 +529,89 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         assert_eq!(target.authority.as_str(), "example:443");
         assert_eq!(request.method, BlobMethod::Post);
         assert_eq!(request.route, BlobRoute::Upload);
-        assert_eq!(request.fields.content_length().unwrap(), 1);
+        assert_eq!(
+            request.fields.content_length().unwrap(),
+            if length_two { 2 } else { 1 }
+        );
         assert!(request.fields.has_signed_request);
         assert_eq!(&*payloads.certificate.unwrap().unwrap(), &[0xab, 0xcd]);
         let decoded = payloads.signed_request.unwrap();
+        if trailers {
+            let mut body = Vec::new();
+            let result = connection.receive_body(
+                &syntax,
+                request.fields.content_length().unwrap(),
+                |part| {
+                    body.extend_from_slice(part);
+                    Ok(())
+                },
+            );
+            assert_eq!(body, b"z");
+            if matches!(case, BodyCase::Pseudo | BodyCase::Short | BodyCase::NoEnd) {
+                assert!(result.is_err());
+                return;
+            }
+            let mut done = result.unwrap();
+            if matches!(case, BodyCase::Indexed) {
+                assert_eq!(done.headers.table.get(62).unwrap(), (&b"x"[..], &b"ok"[..]));
+            }
+            let mut next = [0; 10];
+            done.headers.opening.traffic.read_exact(&mut next).unwrap();
+            assert_eq!(next, extension);
+            done.headers.opening.traffic.close().unwrap();
+            return;
+        }
+        if let Some((_, reason)) = fault {
+            assert!(
+                connection
+                    .receive_body(&syntax, 1, |_| panic!("reset body delivered"))
+                    .is_err()
+            );
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            assert_eq!(&reply[24..], &[0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, reason]);
+            return;
+        }
+        if multiple {
+            assert_eq!(&*decoded.unwrap(), &[1, 2, 3]);
+            let mut body = Vec::new();
+            let mut done = connection
+                .receive_body(&syntax, request.fields.content_length().unwrap(), |bytes| {
+                    body.extend_from_slice(bytes);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(body, b"az");
+            assert_eq!(done.send.available(), 17);
+            assert_eq!(done.headers.opening.initial_window, 10);
+            let mut next = [0; 10];
+            done.headers.opening.traffic.read_exact(&mut next).unwrap();
+            assert_eq!(next, extension);
+            done.headers.opening.traffic.close().unwrap();
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            assert_eq!(
+                &reply[24..],
+                &[
+                    0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 3,
+                    0, 0, 4, 3, 0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0, 0, 0, 0, 4, 8,
+                    0, 0, 0, 0, 0, 0, 0, 0, 1,
+                ]
+            );
+            return;
+        }
         if signed == "0102" {
             assert_eq!(&*decoded.unwrap(), &[1, 2]);
         } else if signed.len() == 8192 {
