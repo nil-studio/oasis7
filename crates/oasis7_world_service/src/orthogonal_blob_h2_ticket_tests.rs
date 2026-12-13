@@ -421,7 +421,6 @@ mod socket;
 
 #[test]
 fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
-    use crate::orthogonal_blob_data_http::data_socket::NativeDataSockets;
     concurrent_uploads(false);
 }
 
@@ -431,6 +430,7 @@ fn sixteen_concurrent_h2_publications_return_distinct_verified_receipts() {
 }
 
 fn concurrent_uploads(publish: bool) {
+    use crate::orthogonal_blob_data_http::data_socket::NativeDataSockets;
     use std::io::Read;
     let f = Storage::with_extra(
         Fixture::new(),
