@@ -1,9 +1,7 @@
 //! Storage ticket claim on the original TLS connection and shared HTTP owner.
 use super::*;
 use crate::orthogonal_blob::BlobError;
-use read::tls13_input::native_owner::{
-    PaidHeaderSyntax, SlotTraffic, h2_headers::data::CompletedBody,
-};
+use read::tls13_input::native_owner::{PaidHeaderSyntax, SlotTraffic};
 
 impl<C: CurrentWorld> BlobDataHttp<'_, C> {
     // dark: #8602
@@ -14,12 +12,11 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
     /// All failures consume the connection. After publication a failed reply
     /// must be reconciled through a new presign, never by reusing the ticket.
     // dark: #8602
-    pub(crate) fn serve_h2_upload<'io, 'socket>(
+    pub(crate) fn serve_h2_upload(
         &self,
-        traffic: SlotTraffic<'io, 'socket>,
+        traffic: SlotTraffic<'_, '_>,
         syntax: &PaidHeaderSyntax,
         authority: &str,
-        reply: impl FnOnce(CompletedBody<'io, 'socket>, Option<&str>, &[u8]) -> io::Result<()>,
     ) -> Result<()> {
         self.cleanup()?;
         let (mut headers, staged) = traffic
@@ -108,7 +105,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                     let mut buffer = io::Cursor::new(backing);
                     serde_json::to_writer(&mut buffer, &signed).map_err(io::Error::other)?;
                     let len = buffer.position() as usize;
-                    reply(completed, staged.origin, &buffer.into_inner()[..len])
+                    completed.finish_json(staged.origin, &buffer.into_inner()[..len])
                 },
             )
             .map_err(read::storage)?;
