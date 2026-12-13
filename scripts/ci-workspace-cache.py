@@ -70,13 +70,13 @@ def ordinary_members(packages, variants):
         pending.extend(roots)
     # --no-deps reports renamed, optional, target, dev and build dependencies
     # under their original names. Follow local non-members (including patches)
-    # via the lock graph too. Name collisions conservatively widen the set.
+    # via the lock graph, including registry paths back to local patches.
+    # Name collisions conservatively widen the set.
     edges = {name: {dep['name'] for dep in pkg['dependencies']} for name, pkg in by_name.items()}
     with (ROOT / 'Cargo.lock').open('rb') as handle:
         for package in tomllib.load(handle)['package']:
-            if 'source' not in package:
-                edges.setdefault(package['name'], set()).update(
-                    dep.split(' ', 1)[0] for dep in package.get('dependencies', []))
+            edges.setdefault(package['name'], set()).update(
+                dep.split(' ', 1)[0] for dep in package.get('dependencies', []))
     selected = set()
     while pending:
         name = pending.pop()

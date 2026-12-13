@@ -222,7 +222,8 @@ class Workspace(unittest.TestCase):
                         for name in ('app', 'leaf', 'unused')]
             packages[0]['dependencies'].append(dict(name='bridge', rename='alias'))
             (cache.ROOT / 'Cargo.lock').write_text(
-                '[[package]]\nname="bridge"\ndependencies=["leaf 0.1.0"]\n')
+                '[[package]]\nname="bridge"\ndependencies=["external"]\n'
+                '[[package]]\nname="external"\nsource="registry+example"\ndependencies=["leaf 0.1.0"]\n')
             self.assertEqual(cache.ordinary_members(packages, [('test', ['test', '--package', 'app'], [])]),
                              {'app/Cargo.toml', 'leaf/Cargo.toml'})
             for args in (['test'], ['test', '--workspace'], ['test', '-p', 'unknown']):
