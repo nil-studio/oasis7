@@ -299,7 +299,11 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         assert_eq!(memory.used(), admitted);
         let before_tls = work.metadata_ops;
         let tls_reply = tls_resume(&http, wire.as_bytes(), work, limits, ctx);
-        assert_eq!(before_tls - work.metadata_ops, TLS_SCAN_METADATA);
+        let segments = before
+            .keys()
+            .filter(|p| p.extension().is_some_and(|ext| ext == "seg"))
+            .count() as u64;
+        assert_eq!(before_tls - work.metadata_ops, tls_scan_metadata(segments));
         assert_eq!(memory.used(), admitted);
         assert_eq!(tls_reply, received);
         let (headers, body) = std::str::from_utf8(&received)
