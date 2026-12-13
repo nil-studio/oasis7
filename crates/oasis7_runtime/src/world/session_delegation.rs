@@ -9,12 +9,6 @@ fn deny(reason: &str) -> WorldError {
 }
 
 impl World {
-    /// Preflight new registration before the Host moves its sole World into
-    /// preparation. Publication independently checks the same ownership.
-    pub fn stage_s1_registration_master_eligible(&self, actor: [u8; 32]) -> bool {
-        eligible_master(self, &self.capability_revocation_state, actor)
-    }
-
     /// Read the canonical registry at the Host's durable sequence, independently
     /// of simulation WorldTime. This is not an Agent action authorization.
     pub fn stage_s1_session_authority(

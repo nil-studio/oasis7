@@ -346,6 +346,20 @@ fn run_child(dir: &Path, mode: &str) {
         let revoked = revoke.encode();
         let proof = dir.join("authority-receipts");
         if commit {
+            let stranger = SigningKey::from_bytes(&[93; 32]);
+            let mut foreign = certificate.clone();
+            foreign.actor_id = stranger.verifying_key().to_bytes();
+            foreign.sign(&stranger).unwrap();
+            assert!(matches!(
+                host.apply_session(
+                    Register(&foreign.encode()),
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx
+                ),
+                Err(HostAdmissionError::Unauthorized(_))
+            ));
+            assert_eq!(host.owner.writer.last_tick(), 0);
             let registered = host
                 .apply_session(Register(&registration), &mut anchor_work, limits, &mut ctx)
                 .unwrap();

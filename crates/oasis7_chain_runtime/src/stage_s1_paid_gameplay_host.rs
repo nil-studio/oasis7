@@ -272,9 +272,7 @@ impl<'lock> PaidGameplayHost<'lock> {
             ))?;
         ctx.charge_work(12, 4 * bytes.len() as u64)
             .map_err(persistence)?;
-        let view = world
-            .stage_s1_session_authority(tip.world(), key.actor, tip.tick())
-            .map_err(HostAdmissionError::Execution)?;
+        let view = world.stage_s1_paid_session_authority(&parent.append, key.actor, ctx)?;
         let fresh = match original {
             SessionAuthorityOriginal::Register(_) => {
                 view.map_or(Some(0), |row| row.next_registration_epoch) == Some(key.epoch)
@@ -302,12 +300,13 @@ impl<'lock> PaidGameplayHost<'lock> {
             .tick()
             .checked_add(1)
             .ok_or(HostAdmissionError::Invalid("paid gameplay session height"))?;
-        if let Some(window) = key.registration_window {
-            if !window.contains(&tick) || !world.stage_s1_registration_master_eligible(key.actor) {
-                return Err(HostAdmissionError::Unauthorized(
-                    "paid gameplay registration time or owner",
-                ));
-            }
+        if let Some(window) = key.registration_window
+            && (!window.contains(&tick)
+                || !world.stage_s1_registration_master_eligible(key.actor, ctx)?)
+        {
+            return Err(HostAdmissionError::Unauthorized(
+                "paid gameplay registration time or owner",
+            ));
         }
         let _fee = ctx
             .memory_budget()
