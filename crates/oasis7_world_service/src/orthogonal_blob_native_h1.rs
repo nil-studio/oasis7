@@ -1,5 +1,5 @@
 use super::*;
-use crate::orthogonal_blob_read_http::{H1Carrier, H1Slot, no_extra};
+use crate::orthogonal_blob_read_http::{H1Carrier, H1Slot};
 use std::{
     io::{Read, Write},
     time::Duration,
@@ -58,10 +58,32 @@ impl H1Carrier for NativeH1<'_, '_> {
         self.0.read_http_head(origins, true, cors)
     }
     fn check_end(&mut self) -> Result<(), u16> {
-        if !matches!(self.0.state, InputState::Open) {
-            return Err(400);
+        // Peek only to decide whether to begin another record. Once started,
+        // authenticate it under the same absolute deadline and header slot.
+        loop {
+            match self.0.state {
+                InputState::Buffered(..) | InputState::Failed => return Err(400),
+                InputState::PeerClosed => return Ok(()),
+                InputState::Open => {}
+            }
+            self.0.input.remaining().map_err(|_| 408_u16)?;
+            if self.0.traffic.prefix_len() == 0 {
+                let socket = &self.0.input.socket;
+                socket.set_nonblocking(true).map_err(|_| 503_u16)?;
+                let ready = socket.peek(&mut [0]);
+                socket.set_nonblocking(false).map_err(|_| 503_u16)?;
+                match ready {
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                    Ok(0) | Err(_) => return Err(400),
+                    Ok(_) => {}
+                }
+            }
+            self.0.receive_one().map_err(|error| match error.kind() {
+                io::ErrorKind::OutOfMemory => 503_u16,
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => 408,
+                _ => 400,
+            })?;
         }
-        no_extra(self.0.input)
     }
     fn deadline_mut(&mut self) -> &mut Instant {
         &mut self.0.input.deadline

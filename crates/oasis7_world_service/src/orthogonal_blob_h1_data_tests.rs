@@ -11,7 +11,7 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
     let signer = SigningKey::from_bytes(&[31; 32]);
     let http = service(&f, &signer, Duration::from_secs(20));
     let baseline = f.budget.used();
-    let send = |wire: &[u8]| {
+    let exchange = |wire: &[u8], suffix: &str| {
         let slot = http.admit_native().unwrap();
         let (profile, mut client) = verified_ring_pair_for(b"http/1.1");
         let (mut socket, mut peer) = tcp_pair();
@@ -26,8 +26,22 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
             client.process_new_packets().unwrap();
         }
         client.writer().write_all(wire).unwrap();
+        let mut flight = Vec::new();
         while client.wants_write() {
-            assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            assert_ne!(client.write_tls(&mut flight).unwrap(), 0);
+        }
+        match suffix {
+            "record" => client.writer().write_all(b"!").unwrap(),
+            "notify" => client.send_close_notify(),
+            "fin" | "none" => {}
+            _ => unreachable!(),
+        }
+        while client.wants_write() {
+            assert_ne!(client.write_tls(&mut flight).unwrap(), 0);
+        }
+        socket.write_all(&flight).unwrap();
+        if suffix == "fin" {
+            socket.shutdown(std::net::Shutdown::Write).unwrap();
         }
         http.serve_h1_data(pending.finish().unwrap()).unwrap();
         let mut reply = Vec::new();
@@ -45,7 +59,13 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
         assert_eq!(http.active_headers(), 0);
         reply
     };
-    for (nonce, data) in [(1, b"bad"), (2, b"abc")] {
+    let send = |wire: &[u8]| exchange(wire, "none");
+    for (nonce, data, suffix) in [
+        (1, b"bad", "same"),
+        (2, b"xyz", "record"),
+        (3, b"fin", "fin"),
+        (4, b"abc", "notify"),
+    ] {
         let (req, raw, cert) = request(&f, data, nonce);
         let first = send(&presign(&raw, &cert));
         let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req.clone(), None, &first)
@@ -53,14 +73,19 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
             panic!("expected ticket")
         };
         let mut wire = upload(&raw, &cert, &ticket, data);
-        if nonce == 1 {
-            wire.push(1);
-            assert!(send(&wire).starts_with(b"HTTP/1.1 400 "));
+        if suffix != "notify" {
+            let rejected = if suffix == "same" {
+                wire.push(1);
+                send(&wire)
+            } else {
+                exchange(&wire, suffix)
+            };
+            assert!(rejected.starts_with(b"HTTP/1.1 400 "));
             assert_eq!(f.budget.used(), baseline);
             assert!(!f.store.has(&hex::encode(req.cid)).unwrap());
             continue;
         }
-        let reply = send(&wire);
+        let reply = exchange(&wire, suffix);
         assert_eq!(
             verify(&f, &signer, &raw, req.clone(), Some(ticket.clone()), &reply),
             StorageResult::Stored(ticket)
