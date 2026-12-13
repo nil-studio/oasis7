@@ -147,16 +147,76 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         nonce: 1u64.into(),
         requested_session_epoch: cert.session_epoch,
     };
-    let result = host.resume_records(&query, &active, work, limits, ctx);
+    use oasis7_client_api::{
+        orthogonal_response::{
+            ControlKind, ControlResult, ExpectedResponse, sign_response, verify_response,
+        },
+        world_service::sign_read_request,
+    };
+    use oasis7_world_service::orthogonal_auth::WorldAuthority;
+    let authority = WorldAuthority::at_host_tick(
+        host.world.as_deref().unwrap(),
+        host.owner.writer.last_tick(),
+    )
+    .unwrap();
+    let sign = |seed: u8| {
+        serde_json::to_vec(
+            &sign_read_request(ControlKind::Resume.path(), &query, &hex::encode([seed; 32]))
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let raw = sign(90);
+    let certificate = cert.encode();
+    assert!(
+        authority
+            .authorize_resume_original(&sign(91), &certificate)
+            .is_err()
+    );
+    let authorized = authority.authorize_resume_original(&raw, &certificate);
     if cert.allowed_scope_mask == SCOPE_GAMEPLAY {
+        assert!(authorized.is_err());
         assert!(matches!(
-            result,
+            host.resume_records(&query, &active, work, limits, ctx),
             Err(HostAdmissionError::Unauthorized("paid resume session"))
         ));
         assert_eq!(wal_bytes(&wal), before);
         return;
     }
-    let (height, resume) = result.unwrap();
+    let authorized = authorized.unwrap();
+    assert_eq!(authorized.original(), raw.as_slice());
+    assert_eq!(authorized.session(), &active);
+    let identity = authority.identity().clone();
+    let service = SigningKey::from_bytes(&[68; 32]);
+    let expected = |original: &[u8]| {
+        ExpectedResponse::new(
+            ControlKind::Resume,
+            identity.clone(),
+            hex::encode(service.verifying_key().to_bytes()),
+            original,
+        )
+        .unwrap()
+    };
+    let (height, resume) = host
+        .resume_authorized(&authorized, work, limits, ctx)
+        .unwrap();
+    // The test plays the transport and client roles outside the writer loan.
+    let signed = sign_response(
+        &expected(authorized.original()),
+        height,
+        ControlResult::Resume((*resume).clone()),
+        &hex::encode(service.to_bytes()),
+    )
+    .unwrap();
+    let response = serde_json::to_vec(&signed).unwrap();
+    let mut different = raw.clone();
+    different.push(b' ');
+    assert!(verify_response(&expected(&different), &response).is_err());
+    let verified = verify_response(&expected(&raw), &response)
+        .unwrap()
+        .into_resume(cert.actor_id, cert.session_epoch)
+        .unwrap();
+    assert_eq!(verified.payload().current_tick.get(), height);
     let slot = &host.owner.watermarks.slots()[0];
     assert_eq!(height, host.owner.writer.last_tick());
     assert_eq!(height, host.owner.watermark_tick);
@@ -184,6 +244,10 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         assert_eq!(resume.records.len(), 3);
         for (receipt, wire) in resume.records.iter().zip(originals) {
             assert_eq!(
+                verified.proves(receipt.client_seq.get(), &wire),
+                Some(receipt)
+            );
+            assert_eq!(
                 receipt.original_intent_digest,
                 *blake3::hash(&wire).as_bytes()
             );
@@ -202,10 +266,15 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
             (41, "signed-intent", "original-receipt"),
         ] {
             let receipt = &resume.records[index];
+            let wire = fs::read(dir.join(original)).unwrap();
+            assert_eq!(
+                verified.proves(receipt.client_seq.get(), &wire),
+                Some(receipt)
+            );
             assert_eq!(receipt.outcome_code, u16::from(index == 40));
             assert_eq!(
                 receipt.original_intent_digest,
-                *blake3::hash(&fs::read(dir.join(original)).unwrap()).as_bytes()
+                *blake3::hash(&wire).as_bytes()
             );
             assert_eq!(
                 ctx.canonical_bytes(receipt, 2048).unwrap().as_slice(),

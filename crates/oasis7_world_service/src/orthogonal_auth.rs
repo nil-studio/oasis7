@@ -21,6 +21,25 @@ pub struct WorldAuthority<'a> {
     identity: WorldIdentity,
     tick: u64,
 }
+/// A verified resume request and its exact response-binding bytes. The writer
+/// must recheck the session at its own current height before reading history.
+pub struct AuthorizedResume<'wire> {
+    original: &'wire [u8],
+    request: ResumeRequest,
+    session: SessionAuthorityView,
+}
+impl AuthorizedResume<'_> {
+    pub fn original(&self) -> &[u8] {
+        self.original
+    }
+    pub fn request(&self) -> &ResumeRequest {
+        &self.request
+    }
+    pub fn session(&self) -> &SessionAuthorityView {
+        &self.session
+    }
+}
+
 pub struct AuthorizedBlob {
     request: PresignRequest,
     certificate: Vec<u8>,
@@ -197,6 +216,14 @@ impl<'a> WorldAuthority<'a> {
     }
     /// Authenticates a ledger read only; no slot is converted into historical proofs.
     pub fn authorize_resume(&self, raw: &[u8], certificate: &[u8]) -> Result<ResumeRequest> {
+        Ok(self.authorize_resume_original(raw, certificate)?.request)
+    }
+
+    pub fn authorize_resume_original<'wire>(
+        &self,
+        raw: &'wire [u8],
+        certificate: &[u8],
+    ) -> Result<AuthorizedResume<'wire>> {
         let signed = self.control::<ResumeRequest>(raw, ControlKind::Resume.path())?;
         let r = signed.request;
         let view = self.session(
@@ -212,7 +239,11 @@ impl<'a> WorldAuthority<'a> {
         {
             return Err("resume subject differs".into());
         }
-        Ok(r)
+        Ok(AuthorizedResume {
+            original: raw,
+            request: r,
+            session: view,
+        })
     }
 }
 

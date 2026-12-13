@@ -358,7 +358,24 @@ impl<'lock> PaidGameplayHost<'lock> {
     /// Keep the current authority, retained proofs and watermark on a single
     /// writer loan. The caller must sign with the height returned here.
     // dark: #8601
-    pub(super) fn resume_records<C: FnMut() -> bool>(
+    // dark: #8601
+    pub(super) fn resume_authorized<C: FnMut() -> bool>(
+        &mut self,
+        original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(u64, ReservedValue<ResumeResult>), HostAdmissionError> {
+        self.resume_records(
+            original.request(),
+            original.session(),
+            anchor_work,
+            limits,
+            ctx,
+        )
+    }
+
+    fn resume_records<C: FnMut() -> bool>(
         &mut self,
         request: &oasis7_client_api::orthogonal_control::ResumeRequest,
         authenticated: &SessionAuthorityView,
