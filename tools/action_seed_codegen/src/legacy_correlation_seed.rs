@@ -281,57 +281,28 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             Path::new(OUTLET),
         )?);
         for field in decl.fields() {
-            let expected_field = if name == "AgentChatRequest"
-                && field
-                    .ident
-                    .as_ref()
-                    .is_some_and(|id| id != "agent_id" && id != "message")
-            {
+            let field_id = field.ident.as_ref();
+            let skip_none = field_id.is_some_and(|id| match name.as_str() {
+                "AgentChatRequest" => id != "agent_id" && id != "message",
+                "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
+                "SafeAlternativeOperationV1" => id == "predecessor_request_id",
+                _ => false,
+            });
+            let default_only = field_id.is_some_and(|id| match name.as_str() {
+                "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
+                "PlayerAuthProof" => id == "scheme",
+                _ => false,
+            });
+            let expected_field = if skip_none {
                 Attrs {
                     default: Some(None),
                     predicate: Some("Option::is_none".into()),
                     skip: true,
                     ..Attrs::default()
                 }
-            } else if name == "CognitionIntentV1"
-                && field
-                    .ident
-                    .as_ref()
-                    .is_some_and(|id| id == "causal_proposal" || id == "task_fence")
-            {
+            } else if default_only {
                 Attrs {
                     default: Some(None),
-                    predicate: Some("Option::is_none".into()),
-                    skip: true,
-                    ..Attrs::default()
-                }
-            } else if name == "RuntimeCognitionBaseBindingV1"
-                && field
-                    .ident
-                    .as_ref()
-                    .is_some_and(|id| id == "finality_block_hash")
-            {
-                Attrs {
-                    default: Some(None),
-                    ..Attrs::default()
-                }
-            } else if name == "PlayerAuthProof"
-                && field.ident.as_ref().is_some_and(|id| id == "scheme")
-            {
-                Attrs {
-                    default: Some(None),
-                    ..Attrs::default()
-                }
-            } else if name == "SafeAlternativeOperationV1"
-                && field
-                    .ident
-                    .as_ref()
-                    .is_some_and(|id| id == "predecessor_request_id")
-            {
-                Attrs {
-                    default: Some(None),
-                    predicate: Some("Option::is_none".into()),
-                    skip: true,
                     ..Attrs::default()
                 }
             } else {
