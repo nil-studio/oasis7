@@ -93,7 +93,7 @@ fn exercise_crash_window(mode: &str) {
     let test = format!(
         "{module}::sigkill_after_native_paid_commit_returns_exact_original_without_second_debit"
     );
-    let child = |mode| {
+    let child = |mode: &str| {
         KillOnDrop(
             Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", &test, "--nocapture"])
