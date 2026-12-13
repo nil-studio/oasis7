@@ -332,6 +332,41 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
 
 #[test]
 fn staged_h2_upload_retains_borrowed_origin_and_leaves_body_framed() {
+    check_h2_payloads("EXAMPLE:443", "0102");
+}
+
+#[test]
+fn staged_h2_payloads_keep_decode_errors_and_release_rejected_requests() {
+    check_h2_payloads("example:443", "010");
+    check_h2_payloads("other:443", "0102");
+}
+
+#[test]
+fn full_tls_record_with_maximum_signed_request_keeps_body_and_table() {
+    check_h2_payloads("example:443", &"ab".repeat(4096));
+}
+
+#[test]
+fn hpack_tables_exhaust_only_their_prepaid_account() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::PaidHeaderSyntax;
+    with_slot_and_connection_credit(PaidHeaderSyntax::startup_bytes(), |_, slot, storage| {
+        let before = storage.budget.used();
+        let syntax = PaidHeaderSyntax::prepare(&storage.provider).unwrap();
+        assert_eq!(
+            storage.budget.used(),
+            before + PaidHeaderSyntax::retained_bytes()
+        );
+        let tables = std::array::from_fn::<_, 8, _>(|_| syntax.table(slot).unwrap());
+        assert!(
+            matches!(syntax.table(slot), Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory)
+        );
+        assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        drop(tables);
+        assert!(syntax.table(slot).is_ok());
+    });
+}
+
+fn check_h2_payloads(expected: &str, signed: &str) {
     use crate::orthogonal_blob_read_http::{
         BlobMethod, BlobRoute,
         tls13_input::native_owner::{PaidHeaderSyntax, SlotHandshake},
@@ -358,39 +393,65 @@ fn staged_h2_upload_retains_borrowed_origin_and_leaves_body_framed() {
             (":path", "/v1/blobs/upload"),
             ("content-length", "1"),
             ("origin", origins[0].as_str()),
-            ("x-oasis7-signed-request", "0102"),
+            ("x-oasis7-signed-request", signed),
+            ("x-oasis7-session-certificate", "abcd"),
         ] {
             block.extend_from_slice(&[0, name.len() as u8]);
             block.extend_from_slice(name.as_bytes());
-            block.push(value.len() as u8);
+            if value.len() == 8192 {
+                block.extend_from_slice(&[127, 0x81, 0x3f]);
+            } else {
+                block.push(u8::try_from(value.len()).unwrap());
+            }
             block.extend_from_slice(value.as_bytes());
         }
         let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
         wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
-        wire.extend_from_slice(&[0, 0, u8::try_from(block.len()).unwrap(), 1, 4, 0, 0, 0, 1]);
+        let [hi, lo] = u16::try_from(block.len()).unwrap().to_be_bytes();
+        wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'z'];
         wire.extend_from_slice(&data);
+        if signed.len() == 8192 {
+            // A legal opaque extension after DATA fills this same record.
+            let [hi, lo] = u16::try_from(16384 - wire.len() - 9).unwrap().to_be_bytes();
+            wire.extend_from_slice(&[0, hi, lo, 10, 0, 0, 0, 0, 0]);
+            wire.resize(16384, 0);
+        }
         client.writer().write_all(&wire).unwrap();
         while client.wants_write() {
             assert!(client.write_tls(&mut socket).unwrap() > 0);
         }
-        let mut events = 0;
         let (mut connection, head) = pending
             .finish()
             .unwrap()
             .open_http2()
             .unwrap()
-            .first_request_head(&syntax, "EXAMPLE:443", &origins, |_| events += 1)
+            .first_request_head(&syntax, expected, &origins)
             .unwrap();
-        let (target, request) = head.request.unwrap();
+        assert!(std::ptr::eq(head.origin.unwrap(), origins[0].as_str()));
+        if expected == "other:443" {
+            assert!(matches!(head.request, Err(421)));
+            drop(connection.table);
+            connection.opening.traffic.close().unwrap();
+            assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+            return;
+        }
+        let (target, request, payloads) = head.request.unwrap();
         assert_eq!(target.authority.as_str(), "example:443");
         assert_eq!(request.method, BlobMethod::Post);
         assert_eq!(request.route, BlobRoute::Upload);
         assert_eq!(request.fields.content_length().unwrap(), 1);
         assert!(request.fields.has_signed_request);
-        assert_eq!(events, 5);
-        assert!(std::ptr::eq(head.origin.unwrap(), origins[0].as_str()));
+        assert_eq!(&*payloads.certificate.unwrap().unwrap(), &[0xab, 0xcd]);
+        let decoded = payloads.signed_request.unwrap();
+        if signed == "0102" {
+            assert_eq!(&*decoded.unwrap(), &[1, 2]);
+        } else if signed.len() == 8192 {
+            assert_eq!(&*decoded.unwrap(), &[0xab; 4096]);
+        } else {
+            assert!(matches!(decoded, Err(400)));
+        }
         let mut remaining = [0; 10];
         connection
             .opening

@@ -1,6 +1,6 @@
 use super::*;
 use crate::world::paged_actions::tests::{
-    Pages, bootstrap, limits, pages, parent, quota, source_page_charge, work,
+    Pages, bootstrap, limits, no_stop, pages, parent, quota, source_page_charge, work,
 };
 use std::sync::atomic::Ordering;
 #[path = "paged_effects_qualification_tests.rs"]
@@ -8,7 +8,7 @@ mod qualification;
 fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
     let value = bootstrap(world, p);
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     value
         .bootstrap_effects(&mut p.clone(), &mut ctx)
         .map_err(|(_, e)| e)
@@ -24,7 +24,7 @@ fn apply<'a>(
     let fence = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(base, [8; 32], p, &p.memory, limits()).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let prepared = owner
         .prepare_effects(&mut tx, &mut p.clone(), &mut ctx, requests, 1 << 20)
         .unwrap();
@@ -108,7 +108,7 @@ fn actual_single_world_emit_handoff_matches_hot_journal_and_consensus() {
         hot.runtime_backpressure_stats
     );
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let snapshot = cold.snapshot(&mut ctx, 8 << 20).unwrap();
     assert_eq!(&*snapshot, &hot.snapshot());
     assert!(snapshot.reserved_control_bytes() > 0);
@@ -209,7 +209,7 @@ fn frame_iterator_panic_and_one_byte_admission_poison_without_install_or_new_sou
         let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
         let mut q = quota();
         let mut ctx =
-            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let fill = scarce.then(|| {
             memory
                 .reserve(limit - memory.used() - 1, MemoryClass::Ordinary)
@@ -251,7 +251,7 @@ fn receipt_clone_work_is_debited_before_owning_a_large_status() {
     let mut q = quota();
     let mut allowance = work();
     allowance.bytes_remaining = 1024;
-    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 1000, no_stop).unwrap();
     let mut stage = EffectEventStage::new(&world, &mut ctx, 2).unwrap();
     let baseline = memory.used();
     let receipt = crate::EffectReceipt {
@@ -306,7 +306,7 @@ fn policy_clone_work_is_debited_before_owning_a_large_denial_reason() {
     let mut q = quota();
     let mut allowance = work();
     allowance.bytes_remaining = 1024;
-    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 1000, no_stop).unwrap();
     ctx.qualify_owned_control_allocations().unwrap();
     let baseline = memory.used();
     let result = policy(&world, &intent, &mut ctx);
@@ -330,7 +330,7 @@ fn an_already_claimed_world_event_counter_rejects_the_entire_effect_frame() {
     let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
     tx.claim_world_event_counter().unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let params = serde_json::Value::Null;
     let origin = EffectOrigin::System;
     let result = cold.prepare_effects(&mut tx, &mut p.clone(), &mut ctx,
@@ -361,7 +361,7 @@ fn raw_effects_prewrite_is_rejected_but_registered_reads_and_other_data_are_allo
         tx.write(if raw_owned { Ns::Effects } else { Ns::Scheduler },
             b"foreign-data-contribution", Some(schema)).unwrap();
         let mut q = quota();
-        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let params = serde_json::Value::Null;
         let origin = EffectOrigin::System;
         let result = cold.prepare_effects(&mut tx, &mut p.clone(), &mut ctx,
@@ -395,7 +395,7 @@ fn a_large_missing_capability_is_rejected_before_error_clone_and_world_install()
     let mut q = quota();
     let mut allowance = work();
     allowance.bytes_remaining = 100_000;
-    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 1_000_000, no_stop).unwrap();
     let cap = "missing".repeat(16 << 10);
     let params = serde_json::Value::Null;
     let origin = EffectOrigin::System;
@@ -412,7 +412,7 @@ fn a_large_missing_capability_is_rejected_before_error_clone_and_world_install()
     let mut q = quota();
     let mut allowance = work();
     allowance.bytes_remaining = 0;
-    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 100, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, allowance, 100, no_stop).unwrap();
     let baseline = memory.used();
     let cloned = std::cell::Cell::new(false);
     let result = paid_world_error(&mut ctx, cap.len(), || {
@@ -441,7 +441,7 @@ fn actions_reject_owned_prewrite_without_rejecting_unrelated_scheduler_data() {
         tx.write(Ns::Scheduler,
             if raw_owned { b"oasis7.actions.identity.v1\0unvalidated" } else { b"other-scheduler-data" }, Some(schema)).unwrap();
         let mut q = quota();
-        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let result = cold.prepare(&mut tx, &mut p.clone(), &mut ctx, [PagedActionRequest::ConsumeFront], 1 << 20);
         if raw_owned {
             assert!(result.is_err(), "Actions accepted raw owner index writes");
@@ -476,7 +476,7 @@ fn combined_snapshot_rejects_a_different_root_or_pool_without_leaking_output_fee
         let baseline = memory.used();
         let other_baseline = other_memory.used();
         let mut q = quota();
-        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let mut right_q = quota();
         let mut right_ctx = ControlPageContext::new(
             if foreign_pool { &other_memory } else { &memory },
@@ -523,7 +523,7 @@ fn cross_enabled_control_domain_prewrite(effects_entry: bool) {
             tx.write(if raw_owned { ns } else { Ns::Scheduler },
                 if raw_owned { schema } else { b"unrelated-data-contribution" }, Some(replacement)).unwrap();
             let mut q = quota();
-            let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+            let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
             let accepted = if effects_entry {
                 let result = cold.prepare_effects(&mut tx, &mut p.clone(), &mut ctx,
                     [PagedEffectRequest::Handoff], 1 << 20);

@@ -6,7 +6,7 @@ use super::{
     h2_request_target::{AUTHORITY_BYTES, H2PseudoHeaders, H2RequestTarget},
 };
 use crate::orthogonal_blob_read_http::{
-    BlobRoute, Head,
+    AuthorityPayloads, BlobRoute, Head,
     head_fields::{AuthorityEvent, FieldScan},
     origin_match::{MAX_ORIGINS, OriginMatch},
 };
@@ -21,17 +21,34 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
         syntax: &PaidHeaderSyntax,
         expected_authority: &str,
         origins: &'origin [String],
-        mut credentials: impl FnMut(AuthorityEvent),
-    ) -> io::Result<(FirstHeaders<'io, 'socket>, StagedH2Head<'origin>)> {
+    ) -> io::Result<(FirstHeaders<'io, 'socket>, PaidH2Head<'origin, 'io>)> {
         if origins.len() > MAX_ORIGINS {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut fields = H2HeadFields::new(origins);
+        let slot = self.traffic.slot;
+        let mut payloads = AuthorityPayloads::default();
+        let mut active = None;
         let stream = self.first_headers(syntax, |field| {
-            fields.observe(field, &mut credentials);
+            let route = fields.target.provisional_route();
+            fields.observe(field, |event| {
+                if let Some((method, route)) = route {
+                    let data = matches!(route, BlobRoute::Upload | BlobRoute::Presign);
+                    payloads.observe(method, &route, event, data, slot, &mut active);
+                }
+            });
             Ok(())
         })?;
-        Ok((stream, fields.finish(expected_authority)))
+        let staged = fields.finish(expected_authority);
+        // Exactly as in H1, retain field-level status for the route handler.
+        // A failed head cannot expose even successfully decoded payloads.
+        let head = PaidH2Head {
+            origin: staged.origin,
+            request: staged
+                .request
+                .map(|(target, head)| (target, head, payloads)),
+        };
+        Ok((stream, head))
     }
 }
 
@@ -52,7 +69,12 @@ enum ValueField {
     Te,
 }
 
-pub(crate) struct StagedH2Head<'origin> {
+pub(crate) struct PaidH2Head<'origin, 'slot> {
+    pub(crate) request: Result<(H2RequestTarget, Head, AuthorityPayloads<'slot>), u16>,
+    pub(crate) origin: Option<&'origin str>,
+}
+
+struct StagedH2Head<'origin> {
     pub(crate) request: Result<(H2RequestTarget, Head), u16>,
     pub(crate) origin: Option<&'origin str>,
 }

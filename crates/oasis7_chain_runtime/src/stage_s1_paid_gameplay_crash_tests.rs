@@ -13,7 +13,6 @@ use oasis7_proto::{
     orthogonal_intent::{SCOPE_GAMEPLAY, SessionDelegationCert, SessionRevocation, world_wire_id},
     viewer::GameplayActionRequest,
 };
-use oasis7_runtime::stage_s1::host_contract::DelegationLimits;
 use oasis7_runtime::{Action, ChainResourceDerivationContext, DomainEvent, WorldEventBody};
 use oasis7_runtime_host::bootstrap::{
     FORMAL_RELEASE_DEFAULT_BOOTSTRAP_AGENT_ID as BUILDER, bootstrap_formal_release_runtime_world,
@@ -474,13 +473,7 @@ fn run_child(dir: &Path, mode: &str) {
                 prefix.sign(&session).unwrap();
                 let bytes = prefix.encode().unwrap();
                 let receipt = host
-                    .submit(
-                        verified(&prefix, &bytes, &certificate),
-                        &scope,
-                        &mut anchor_work,
-                        limits,
-                        &mut ctx,
-                    )
+                    .submit(&bytes, &scope, &mut anchor_work, limits, &mut ctx)
                     .unwrap();
                 assert_eq!(receipt.client_seq.get(), seq);
                 assert_eq!(receipt.commit_tick.get(), seq + 1);
@@ -502,7 +495,6 @@ fn run_child(dir: &Path, mode: &str) {
                 }
             }
             fs::write(dir.join("signed-41"), wire).unwrap();
-            let expired = IntentEnvelope::decode(wire).unwrap();
             let before = host
                 .world
                 .as_ref()
@@ -510,13 +502,7 @@ fn run_child(dir: &Path, mode: &str) {
                 .commitment_envelope_v2()
                 .unwrap();
             let receipt = host
-                .submit(
-                    verified(&expired, wire, &certificate),
-                    &scope,
-                    &mut anchor_work,
-                    limits,
-                    &mut ctx,
-                )
+                .submit(wire, &scope, &mut anchor_work, limits, &mut ctx)
                 .unwrap();
             assert_eq!(receipt.commit_tick.get(), 42);
             assert_eq!(receipt.outcome_code, 1);
@@ -554,14 +540,8 @@ fn run_child(dir: &Path, mode: &str) {
             // A fresh original needs a real input lease even if its factory
             // does not consume any of the referenced bytes.
             assert!(
-                host.submit(
-                    verified(&request, &bytes, &certificate),
-                    &scope,
-                    &mut anchor_work,
-                    limits,
-                    &mut ctx
-                )
-                .is_err()
+                host.submit(&bytes, &scope, &mut anchor_work, limits, &mut ctx)
+                    .is_err()
             );
             assert_eq!(host.owner.writer.last_tick(), 1);
             // An actual lease for an empty set is not a lease for this
@@ -574,9 +554,22 @@ fn run_child(dir: &Path, mode: &str) {
                 .prepare_stage_s1_paid_session_registration(&certificate.encode(), 1)
                 .unwrap()
                 .install();
+            let (verified, _) = {
+                let parent = host
+                    .owner
+                    .qualify_intent_parent(WalFence::Local(&lock), &mut ctx)
+                    .unwrap();
+                oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire(
+                    &registered,
+                    &parent.append,
+                    &bytes,
+                    &mut ctx,
+                )
+                .unwrap()
+            };
             assert!(matches!(
                 registered.prepare_stage_s1_leased_gameplay(
-                    &verified(&request, &bytes, &certificate), &request.action.player_id,
+                    &verified, &request.action.player_id,
                     action, paid_tick, Some(&empty),
                 ),
                 Err(oasis7_runtime::WorldError::DistributedValidationFailed { reason })
@@ -594,12 +587,11 @@ fn run_child(dir: &Path, mode: &str) {
         }
         let wire = request.encode().unwrap();
         fs::write(&request_path, &wire).unwrap();
-        let intent = verified(&request, &wire, &certificate);
         if mode != "commit" {
             // Exercise normal submission through installation before the caller
             // receives anything. The expected receipt is test evidence only.
             let receipt = host
-                .submit(intent, &scope, &mut anchor_work, limits, &mut ctx)
+                .submit(&wire, &scope, &mut anchor_work, limits, &mut ctx)
                 .unwrap();
             assert_eq!(receipt.commit_tick.get(), paid_tick);
             assert_eq!(receipt.outcome_code, 0);
@@ -633,7 +625,7 @@ fn run_child(dir: &Path, mode: &str) {
             wait_for_kill(dir);
         }
         host.submit_with_durability_probe(
-            intent,
+            &wire,
             &scope,
             &mut anchor_work,
             limits,
@@ -703,19 +695,34 @@ fn run_child(dir: &Path, mode: &str) {
             .read_to_end(&mut wire)
             .unwrap();
         assert!(wire.len() <= MAX_INTENT_BYTES);
+        // A cached identity never bypasses original authentication. The
+        // parent sends only bytes, without a side channel for session data.
+        let mut bad_signature = wire.clone();
+        *bad_signature.last_mut().unwrap() ^= 1;
+        assert!(matches!(
+            host.submit(&bad_signature, &scope, &mut anchor_work, limits, &mut ctx),
+            Err(HostAdmissionError::Unauthorized(
+                "current session signature/authority"
+            ))
+        ));
+        assert!(matches!(
+            host.submit(
+                &wire[..wire.len() - 1],
+                &scope,
+                &mut anchor_work,
+                limits,
+                &mut ctx
+            ),
+            Err(HostAdmissionError::Invalid("signed intent wire binding"))
+        ));
+        assert_eq!(host.owner.writer.last_tick(), paid_tick);
+        assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         let original = IntentEnvelope::decode(&wire).unwrap();
         if with_expired {
             for (seq, expected) in [(40, "receipt-40"), (41, "expired-receipt")] {
                 let bytes = fs::read(dir.join(format!("signed-{seq}"))).unwrap();
-                let prior = IntentEnvelope::decode(&bytes).unwrap();
                 let receipt = host
-                    .submit(
-                        verified(&prior, &bytes, &certificate),
-                        &scope,
-                        &mut anchor_work,
-                        limits,
-                        &mut ctx,
-                    )
+                    .submit(&bytes, &scope, &mut anchor_work, limits, &mut ctx)
                     .unwrap();
                 assert_eq!(
                     ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
@@ -734,13 +741,7 @@ fn run_child(dir: &Path, mode: &str) {
             changed.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
             let alternate = changed.encode().unwrap();
             assert!(matches!(
-                host.submit(
-                    verified(&changed, &alternate, &certificate),
-                    &scope,
-                    &mut anchor_work,
-                    limits,
-                    &mut ctx
-                ),
+                host.submit(&alternate, &scope, &mut anchor_work, limits, &mut ctx),
                 Err(HostAdmissionError::Invalid(
                     "different signed Stage S1 original for committed sequence"
                 ))
@@ -750,13 +751,7 @@ fn run_child(dir: &Path, mode: &str) {
         let mut first_reply = None;
         for _ in 0..2 {
             let receipt = host
-                .submit(
-                    verified(&original, &wire, &certificate),
-                    &scope,
-                    &mut anchor_work,
-                    limits,
-                    &mut ctx,
-                )
+                .submit(&wire, &scope, &mut anchor_work, limits, &mut ctx)
                 .unwrap();
             assert_eq!(
                 receipt.original_intent_digest,
@@ -881,27 +876,6 @@ fn sign_original(world_id: [u8; 16]) -> (SessionDelegationCert, IntentEnvelope) 
     };
     request.sign(&session).unwrap();
     (certificate, request)
-}
-
-fn verified<'a>(
-    request: &IntentEnvelope,
-    wire: &'a [u8],
-    certificate: &SessionDelegationCert,
-) -> VerifiedIntent<'a> {
-    VerifiedIntent {
-        world_wire_id: request.world_id,
-        actor_pubkey: request.actor_id,
-        session_epoch: request.session_epoch,
-        client_seq: request.client_seq,
-        max_tick_expiry: request.max_tick_expiry,
-        signed_bytes: wire,
-        delegation: DelegationLimits {
-            session_pubkey: certificate.session_pubkey,
-            certificate_digest: *blake3::hash(&certificate.encode()).as_bytes(),
-            allowed_scope_mask: certificate.allowed_scope_mask,
-            max_quota_spend: certificate.max_quota_spend,
-        },
-    }
 }
 
 fn assert_each_build_paid_once(
