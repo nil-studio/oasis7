@@ -18,6 +18,7 @@ use oasis7_runtime::{
     World,
     stage_s1::{
         anchored_writer::{AnchorRecoveryWork, WalFence, WalScope},
+        host_contract::{ResumeView, SessionAuthorityView, actor_key_digest},
         paid_gameplay::PreparedPaidGameplay,
         sequencer::LocalFlockSequencer,
     },
@@ -240,6 +241,76 @@ impl<'lock> PaidGameplayHost<'lock> {
             world,
             roots,
             pages,
+        })
+    }
+
+    // dark: #8601
+    fn qualified_authority<'a, C: FnMut() -> bool>(
+        &'a mut self,
+        world_id: [u8; 16],
+        actor: [u8; 32],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(super::IntentParent<'a>, Option<SessionAuthorityView>), HostAdmissionError> {
+        let world = self
+            .world
+            .as_deref()
+            .ok_or(HostAdmissionError::RecoveryRequired)?;
+        let parent = self
+            .owner
+            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+        let tip = parent.append.tip();
+        if tip.tick() != self.roots.height {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        if tip.world() != world_id {
+            return Err(HostAdmissionError::Unauthorized("paid authority world"));
+        }
+        let view = oasis7_runtime::stage_s1::intent_wire::read_paid_session_authority(
+            world,
+            &parent.append,
+            actor,
+            ctx,
+        )?;
+        Ok((parent, view))
+    }
+
+    /// Gateway must authenticate the signed resume first. Recheck its signer
+    /// binding under the same writer borrow used to read the requested epoch.
+    // dark: #8601
+    pub(super) fn resume_verified<C: FnMut() -> bool>(
+        &mut self,
+        world_id: [u8; 16],
+        actor: [u8; 32],
+        authenticated: &SessionAuthorityView,
+        requested_epoch: u32,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ResumeView, HostAdmissionError> {
+        let (parent, current) = self.qualified_authority(world_id, actor, ctx)?;
+        let current = current
+            .filter(|row| {
+                row.active
+                    && row.active_session_epoch == authenticated.active_session_epoch
+                    && row.session_pubkey == authenticated.session_pubkey
+                    && row.certificate_digest == authenticated.certificate_digest
+                    && row.allowed_scope_mask
+                        & oasis7_proto::orthogonal_intent::SCOPE_PROJECTION_READ
+                        != 0
+                    && requested_epoch <= row.active_session_epoch
+            })
+            .ok_or(HostAdmissionError::Unauthorized("paid resume session"))?;
+        ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
+            .map_err(persistence)?;
+        let slot = parent
+            .watermarks
+            .lookup_metered(
+                &actor_key_digest(world_id, actor),
+                requested_epoch,
+                &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
+            )
+            .map_err(persistence)?;
+        Ok(ResumeView {
+            current_tick: current.current_tick,
+            slot,
         })
     }
 
