@@ -57,7 +57,7 @@ impl<'io, 'socket> SlotTraffic<'io, 'socket> {
         })
     }
 
-    fn send_control(self, frame: ControlFrame) -> io::Result<Self> {
+    pub(super) fn send_control(self, frame: ControlFrame) -> io::Result<Self> {
         let mut wire = [0; 17];
         let length = frame
             .encode(&mut wire)
@@ -65,7 +65,7 @@ impl<'io, 'socket> SlotTraffic<'io, 'socket> {
         self.write_application(&wire[..length])
     }
 
-    fn reject_opening<T>(self, reason: Reason) -> io::Result<T> {
+    pub(super) fn reject_opening<T>(self, reason: Reason) -> io::Result<T> {
         self.send_control(ControlFrame::GoAway {
             last_stream_id: 0,
             reason,

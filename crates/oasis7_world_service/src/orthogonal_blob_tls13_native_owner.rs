@@ -322,3 +322,13 @@ impl SlotTraffic<'_, '_> {
 
 #[path = "orthogonal_blob_native_h2_preface.rs"]
 mod h2_preface;
+
+#[path = "orthogonal_blob_native_h2_headers.rs"]
+pub(crate) mod h2_headers;
+#[path = "orthogonal_blob_native_hpack_fields.rs"]
+mod hpack_fields;
+#[path = "orthogonal_blob_native_hpack_wire.rs"]
+mod hpack_wire;
+
+pub(crate) use hpack_fields::Field;
+pub(crate) use hpack_wire::PaidHeaderSyntax;
