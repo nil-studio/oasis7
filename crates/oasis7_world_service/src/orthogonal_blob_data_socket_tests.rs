@@ -374,3 +374,110 @@ fn native_resume_reuses_the_eighth_tls_slot_and_rejects_before_signing() {
     drop(held);
     assert_eq!(http.active_headers(), 0);
 }
+
+#[test]
+fn tls_intent_preserves_expired_original_and_prefunds_before_dispatch() {
+    use crate::orthogonal_blob_data_http::NativeControl;
+    use oasis7_proto::{
+        orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY},
+        viewer::GameplayActionRequest,
+    };
+    let f = Storage::with_extra(
+        Fixture::with_scope(SCOPE_GAMEPLAY),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(10));
+    let (profile, _) = verified_ring_pair_for(b"http/1.1");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let cert = f.current.fixture.lock().unwrap().cert.clone();
+    let mut envelope = IntentEnvelope {
+        world_id: cert.world_id,
+        actor_id: cert.actor_id,
+        session_epoch: cert.session_epoch,
+        client_seq: 1,
+        max_tick_expiry: 1,
+        action: GameplayActionRequest {
+            action_id: "build_smelter_mk1".into(),
+            target_agent_id: "owner".into(),
+            actor_agent_id: None,
+            player_id: "player".into(),
+            public_key: None,
+            auth: None,
+        },
+        blob_refs: Default::default(),
+        signature: [0; 64],
+    };
+    envelope.sign(&SigningKey::from_bytes(&[8; 32])).unwrap();
+    let original = envelope.encode().unwrap();
+    let mut bad = original.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    let baseline = f.budget.used();
+    let wire = |bytes: &[u8], length: usize, extra: &str| {
+        let mut data=format!("POST /v1/intents HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {length}\r\nX-Oasis7-Session-Certificate: {}\r\n{extra}\r\n",hex::encode(cert.encode())).into_bytes();
+        data.extend_from_slice(bytes);
+        data
+    };
+    let valid = || wire(&original, original.len(), "");
+    for (data, status) in [
+        (valid(), 404),
+        (wire(&[], 4097, ""), 413),
+        (wire(&bad, bad.len(), ""), 403),
+        (wire(&original, original.len() - 1, ""), 400),
+        (
+            wire(&original, original.len(), "Content-Length: 1\r\n"),
+            400,
+        ),
+        (valid(), 429),
+        (valid(), 422),
+        (valid(), 200),
+    ] {
+        let (mut client, mut socket) = handshake(addr, b"http/1.1");
+        let admitted = endpoint.accept().unwrap().unwrap();
+        let pressure =
+            (status == 429).then(|| f.budget.reserve_ordinary((8 << 20) - (32 << 10)).unwrap());
+        let reply = std::thread::scope(|scope| {
+            let task = scope.spawn(move || {
+                client.complete_io(&mut socket).unwrap();
+                send(client, socket, &data)
+            });
+            if status == 404 {
+                admitted
+                    .serve_with_resume(|_, _| panic!("intent on resume-only path"))
+                    .unwrap();
+            } else {
+                admitted
+                    .serve_with_controls(|request, body| {
+                        assert!(matches!(status, 422 | 200));
+                        let NativeControl::Intent(intent) = request else {
+                            panic!("expected intent")
+                        };
+                        assert_eq!(intent.original(), original);
+                        assert_eq!(intent.session().session_pubkey, cert.session_pubkey);
+                        assert!(std::ptr::eq(intent.scope(), f.provider.intent_scope()));
+                        assert!(f.budget.used() >= baseline + body.len());
+                        if status == 422 {
+                            return Err(422);
+                        }
+                        body[..2].copy_from_slice(b"{}");
+                        Ok(2)
+                    })
+                    .unwrap();
+            }
+            task.join().unwrap()
+        });
+        drop(pressure);
+        assert!(
+            reply.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
+            "{:?}",
+            String::from_utf8_lossy(&reply)
+        );
+        if status == 429 {
+            assert!(String::from_utf8_lossy(&reply).contains("Retry-After: 1"));
+        }
+        assert_eq!(http.active_headers(), 0);
+        assert_eq!(f.budget.used(), baseline);
+    }
+}

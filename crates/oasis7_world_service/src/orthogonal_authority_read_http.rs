@@ -171,11 +171,11 @@ impl NativeResumeReply<'_> {
     /// Write once. The transport must close the connection even on partial output.
     // dark: #8602
     pub fn write_to(self, output: &mut impl Write) -> io::Result<()> {
-        write_resume(output, &self.body)
+        write_control(output, &self.body)
     }
 }
 
-pub(crate) fn write_resume(output: &mut impl Write, body: &[u8]) -> io::Result<()> {
+pub(crate) fn write_control(output: &mut impl Write, body: &[u8]) -> io::Result<()> {
     write!(
         output,
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -216,7 +216,6 @@ impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
         query: ResumeQuery<'_>,
         sign: impl FnOnce(&crate::orthogonal_auth::AuthorizedResume<'_>, &mut [u8]) -> Result<usize>,
     ) -> Result<oasis7_proto::memory_budget::ReservedValue<Vec<u8>>> {
-        use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES;
         let authorized = self
             .current
             .with_current(|world| {
@@ -228,6 +227,14 @@ impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
                     .map_err(|_| BlobError::Authority("resume refused".into()))
             })
             .map_err(storage)?;
+        self.control_reply(|body| sign(&authorized, body))
+    }
+
+    pub(crate) fn control_reply(
+        &self,
+        sign: impl FnOnce(&mut [u8]) -> Result<usize>,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<Vec<u8>>> {
+        use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES;
         // Only the provider mints output credit. The Host borrows a
         // fixed slice and cannot substitute a Recovery or foreign lease.
         let credit = self
@@ -242,7 +249,7 @@ impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
             return Err(503);
         }
         bytes.resize(MAX_RESPONSE_BYTES, 0u8);
-        let used = sign(&authorized, &mut bytes)?;
+        let used = sign(&mut bytes)?;
         if used == 0 || used > MAX_RESPONSE_BYTES {
             return Err(503);
         }
