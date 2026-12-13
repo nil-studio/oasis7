@@ -1,4 +1,4 @@
-//! Native actor and factory originals after the real paid prologue.
+//! Native ordinary originals after the real paid prologue.
 use super::super::{agents::pay_lookup, rule_frame::TickRulePrefix};
 use super::{TickBeforeFifo, TickFrame};
 use crate::Action;
@@ -111,6 +111,12 @@ where
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }
                         | Action::RegisterAgent { .. }
+                        | Action::CollectData { .. }
+                        | Action::CollectDataAuthenticated { .. }
+                        | Action::TransferResource { .. }
+                        | Action::EmitResourceTransfer { .. }
+                        | Action::GrantDataAccess { .. }
+                        | Action::RevokeDataAccess { .. }
                         | Action::MoveAgent { .. }
                         | Action::QueryObservation { .. }
                         | Action::EmitObservation { .. }

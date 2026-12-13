@@ -411,6 +411,112 @@ fn native_actor_and_service_fifo_preserves_policy_and_recycled_state() {
     });
 }
 
+#[test]
+fn native_data_fifo_spends_new_stock_only_while_authorized() {
+    use super::super::super::collect_data::tests::signed_collection_case;
+    let mut source = signed_collection_case();
+    let transfer = || Action::EmitResourceTransfer {
+        from_agent_id: "collector".into(),
+        to_agent_id: "other".into(),
+        kind: ResourceKind::Data,
+        amount: 5,
+    };
+    let ids = [
+        Action::CollectData {
+            collector_agent_id: "collector".into(),
+            electricity_cost: 1,
+            data_amount: 5,
+        },
+        Action::TransferResource {
+            from_agent_id: "collector".into(),
+            to_agent_id: "other".into(),
+            kind: ResourceKind::Electricity,
+            amount: 1,
+        },
+        Action::GrantDataAccess {
+            owner_agent_id: "collector".into(),
+            grantee_agent_id: "other".into(),
+        },
+        transfer(),
+        Action::RevokeDataAccess {
+            owner_agent_id: "collector".into(),
+            grantee_agent_id: "other".into(),
+        },
+        transfer(),
+    ]
+    .map(|action| source.submit_action(action));
+    let mut hot = source.clone();
+    let before = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[before..];
+    let end = events
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(ids[5])))
+        .unwrap()
+        + 1;
+    let results = &events[end - 12..end];
+    use WorldEventBody::Domain;
+    assert!(matches!(
+        &results[0].body,
+        Domain(DomainEvent::DataCollectedAuthenticated { nonce: 7, .. })
+    ));
+    assert!(matches!(
+        &results[1].body,
+        Domain(DomainEvent::ActionRejected { .. })
+    ));
+    assert!(matches!(
+        &results[5].body,
+        Domain(DomainEvent::DataCollectedAuthenticated { nonce: 8, .. })
+    ));
+    assert!(
+        matches!(&results[7].body, Domain(DomainEvent::ActionRejected { reason: crate::RejectReason::RuleDenied { notes }, .. }) if notes == &["transfer requires rule module"])
+    );
+    assert!(matches!(
+        &results[8].body,
+        Domain(DomainEvent::DataAccessGranted { .. })
+    ));
+    assert!(matches!(
+        &results[9].body,
+        Domain(DomainEvent::ResourceTransferred { .. })
+    ));
+    assert!(matches!(
+        &results[10].body,
+        Domain(DomainEvent::DataAccessRevoked { .. })
+    ));
+    assert!(matches!(
+        &results[11].body,
+        Domain(DomainEvent::ActionRejected { .. })
+    ));
+    with_phase(source, no_stop, |phase, worker| {
+        let next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("resource and permission FIFO"));
+        let frame = &next.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), end);
+        for (index, expected) in events[..end].iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(frame.control, index, MAX)
+                .unwrap();
+            assert_eq!(actual.value(), expected);
+        }
+        let stocks = stage
+            .indexed_state_root_fields(frame.control)
+            .unwrap()
+            .agent_resources;
+        for (actor, power, data) in [("collector", 2, 6), ("other", 100, 5)] {
+            let stock = &stocks[actor].resources;
+            assert_eq!(stock.get(ResourceKind::Electricity), power);
+            assert_eq!(stock.get(ResourceKind::Data), data);
+            assert_eq!(
+                stock.get(ResourceKind::Data),
+                hot.agent_resource_balance(actor, ResourceKind::Data)
+                    .unwrap()
+            );
+        }
+    });
+}
+
 fn assert_aborted<C: FnMut() -> bool>(
     control: &IndexedCommandControl<'_, '_, '_, Pages, Pages, C>,
 ) {
@@ -424,11 +530,10 @@ fn assert_aborted<C: FnMut() -> bool>(
 #[test]
 fn native_build_fifo_rejects_an_earlier_unsupported_original() {
     let (mut world, build) = funded_build();
-    world.submit_action(Action::TransferResource {
-        from_agent_id: BUILDER.into(),
-        to_agent_id: "later".into(),
-        kind: ResourceKind::Electricity,
-        amount: 1,
+    world.submit_action(Action::SetLogisticsRouteAvailability {
+        requester_agent_id: BUILDER.into(),
+        route_id: "later".into(),
+        available: true,
     });
     world.submit_action(build);
     assert_unsupported(world, "native actor/factory FIFO front");
@@ -438,11 +543,10 @@ fn native_build_fifo_rejects_an_earlier_unsupported_original() {
 fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
     let (mut world, build) = funded_build();
     world.submit_action(build);
-    world.submit_action(Action::TransferResource {
-        from_agent_id: BUILDER.into(),
-        to_agent_id: "later".into(),
-        kind: ResourceKind::Electricity,
-        amount: 1,
+    world.submit_action(Action::SetLogisticsRouteAvailability {
+        requester_agent_id: BUILDER.into(),
+        route_id: "later".into(),
+        available: true,
     });
     assert_unsupported(world, "native actor/factory FIFO front");
 }
