@@ -327,6 +327,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
         let prepared = prefix
             .lease_assets(&scope)
             .unwrap()
+            .into_inputs()
             .prepare_originals(&staged, HISTORY_LIMITS);
         if reorders_originals || selected == &wrong_kind || last_spend > 4 {
             assert!(matches!(prepared, Err(PrepareIntentError::ForeignOriginal)));
@@ -347,7 +348,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             assert_eq!(prepared.observe_ledger(), encoded.ledger());
             assert_eq!(std::fs::read(&wal_path).unwrap(), before);
             committed = Some(prepared.observe_ledger());
-            let result = prepared.persist_originals_fixture(WalFence::Local(&host.lock));
+            let result = prepared.persist_originals(WalFence::Local(&host.lock));
             if end == GroupedPrefixEnd::RejectUnpaidRetention {
                 assert!(matches!(
                     result.err(),
