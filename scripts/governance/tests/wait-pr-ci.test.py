@@ -1,0 +1,207 @@
+import importlib.util
+import json
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[3]
+spec = importlib.util.spec_from_file_location("wait_ci", ROOT / "scripts/governance/wait-pr-ci.py")
+ci = importlib.util.module_from_spec(spec)
+with patch.dict(sys.modules, {spec.name: ci}):
+    spec.loader.exec_module(ci)
+
+
+def job(name, result="success"):
+    return dict(name=name, conclusion=result, status="completed" if result else "queued",
+                id=42, html_url="https://github.com/job", steps=[])
+
+
+class Contracts(unittest.TestCase):
+    def setUp(self):
+        self.pr = dict(number=9311, headRefName="topic", headRefOid="a"*40, baseRefName="main",
+                       isDraft=False, headRepository=dict(name="demo"), headRepositoryOwner=dict(login="org"))
+        self.runs = [dict(id=i, event="pull_request", head_sha="a"*40, head_branch="topic",
+                          head_repository=dict(full_name="org/demo"), pull_requests=[], run_attempt=1,
+                          run_number=i, path=".github/workflows/"+path+".yml")
+                     for i, path in enumerate(["pr-boundary-gate", "rust", "pr-boundary-gate",
+                                               "rust", "pr-boundary-gate"], 1)]
+        self.jobs = {1: [], 2: [job(ci.GATE,"failure")], 3: [],
+                     4: [job("select"), job(ci.GATE)], 5: [job(ci.BOUNDARY)]}
+
+    def evaluate(self):
+        return ci.decide(self.pr, self.runs, self.jobs, {}, set())
+
+    def test_empty_association(self):
+        self.runs.reverse()
+        self.assertEqual(self.evaluate()["code"], 0)
+        self.runs[0]["head_branch"] = "elsewhere"
+        self.assertIsNone(self.evaluate()["code"])
+
+    def test_label(self):
+        self.runs.append(dict(self.runs[1], id=6, run_number=6))
+        self.jobs[6] = []
+        self.assertIsNone(self.evaluate()["code"])
+        self.jobs[6] = [job(ci.NOOP,"skipped")]
+        self.assertEqual(self.evaluate()["code"], 0)
+        self.jobs[6] = [job("select"), job("fast-preflight","failure")]
+        self.assertEqual(self.evaluate()["code"], 1)
+
+    def test_draft(self):
+        self.pr["isDraft"] = True
+        self.jobs[4] = [job("select","skipped"), job(ci.GATE,"failure")]
+        self.assertEqual(self.evaluate()["code"], 3)
+        self.jobs[5] = [job(ci.BOUNDARY,"failure")]
+        self.assertEqual(self.evaluate()["code"], 1)
+
+    def test_upstream(self):
+        for name in ["Windows Runtime and CAS qualification","oasis7-required (one)",
+                     "formal-debug-build / debug","fast-preflight"]:
+            self.jobs[4] = [job("select"), job(name,"timed_out"),job(ci.GATE,None)]
+            self.assertEqual(self.evaluate()["code"], 1)
+        self.jobs[4] = [job("select"),job("cache-maintenance","failure"),job(ci.GATE)]
+        self.assertEqual(self.evaluate()["code"], 0)
+
+
+    def test_pending_aggregate(self):
+        self.jobs[4] = [job("select")]
+        self.assertEqual(self.evaluate()["status"], "pending")
+        self.jobs[4] = []
+        self.jobs[5] = [job(ci.BOUNDARY, "failure")]
+        self.assertEqual(self.evaluate()["code"], 1)
+        self.runs[3].update(head_repository=None, head_branch=None)
+        with self.assertRaises(ci.Retry):
+            self.evaluate()
+
+    def test_graph(self):
+        graph, names = {}, {}
+        for line in (ROOT / ".github/workflows/rust.yml").read_text().split("\njobs:\n", 1)[1].splitlines():
+            if re.fullmatch(r"  [\w-]+:", line):
+                key = line.strip()[:-1]
+                graph[key] = []
+            elif line.startswith("    needs: "):
+                graph[key] = [v.strip() for v in line[11:].strip("[]").split(",")]
+            elif line.startswith("    name: ") and key != ci.GATE:
+                names[key] = line[10:].strip("'\"")
+        closure = set()
+
+        def visit(node):
+            if node not in closure:
+                closure.add(node)
+                for parent in graph[node]:
+                    visit(parent)
+
+        visit(ci.GATE)
+        self.assertEqual(set(graph), ci.PR_JOBS | ci.EXCLUDED)
+        self.assertEqual(closure - ci.EXCLUDED, ci.PR_JOBS)
+        for key, name in names.items():
+            self.assertEqual(ci.identity(name), key)
+
+    def test_other_source_and_attempt(self):
+        self.runs[3]["run_attempt"] = 2
+        self.runs.append(dict(self.runs[3], id=9, run_number=8, head_branch="other"))
+        self.assertEqual(self.evaluate()["runs"][ci.RUST], [4, 2])
+        self.jobs[4] = [job(ci.GATE,"cancelled")]
+        self.assertEqual(self.evaluate()["code"], 3)
+        self.jobs[4] = [job("select"),job("optional","failure"),job(ci.GATE,None)]
+        self.assertIsNone(self.evaluate()["code"])
+
+    def test_pages(self):
+        client = object.__new__(ci.Github)
+        for key in ("jobs","workflow_runs","check_runs"):
+            first = [dict(id=i) for i in range(100)]
+            pages = [json.dumps({key:p,"total_count":101}) for p in (first,[first[-1],dict(id=100)])]
+            with patch.object(client, "api", side_effect=pages) as call:
+                self.assertEqual(client.pages("test",key)[-1]["id"],100)
+                self.assertIn("page=2",call.call_args.args[0])
+            with patch.object(client, "api", return_value=pages[0]):
+                with self.assertRaises(ci.Retry):
+                    client.pages("test",key)
+
+    def test_query(self):
+        client = object.__new__(ci.Github)
+        client.extra = {"extra"}
+        with patch.object(client,"api",side_effect=ci.QueryError("HTTP 403")):
+            self.assertEqual(client.required("main")[0], {"extra"})
+            with self.assertRaises(ci.QueryError):
+                client.required("other")
+        self.assertIsNone(ci.decide(self.pr,self.runs,self.jobs,{},client.extra)["code"])
+        checks = {i:job(str(i)) for i in range(100)}
+        checks[101] = job("extra")
+        self.assertEqual(ci.decide(self.pr,self.runs,self.jobs,checks,client.extra)["code"],0)
+
+    def test_third_workflow(self):
+        self.runs.append(dict(self.runs[0], id=6, path="other.yml"))
+        self.jobs[6] = [job("extra")]
+        checks = {42:dict(job("extra"), run_id=6)}
+        self.assertEqual(ci.decide(self.pr,self.runs,self.jobs,checks,{"extra"})["code"], 0)
+        self.runs.append(dict(self.runs[-1], id=7, run_number=10))
+        self.jobs[7] = [job("extra",None)]
+        self.assertIsNone(ci.decide(self.pr,self.runs,self.jobs,checks,{"extra"})["code"])
+
+    def test_runner_queue_is_registered(self):
+        self.jobs[4] = [job("select", None)]
+        self.assertEqual(self.evaluate()["status"], "pending")
+        self.assertEqual(self.simulate(220, lambda *_: self.evaluate()), (124, 220))
+
+    def test_many_workflows(self):
+        data = dict(code=0, status="passed", runs={str(i)+"中"*65:[i,1] for i in range(20)})
+        for mode in (True, False):
+            output = ci.render(data, mode)
+            self.assertLessEqual(len(output.encode()) + 1, 2048)
+            if mode:
+                self.assertEqual(json.loads(output)["code"], 0)
+                self.assertTrue(json.loads(output)["truncated"])
+
+    def test_budget(self):
+        log = "test good ... ok\n"*5000 + "\x1b[31merror[E123]: " + '中"\\'*2000
+        output = ci.render(dict(code=1, job="main",url="https://github.com",**ci.excerpt(log)),True)
+        self.assertLessEqual(len(output.encode())+1,2048)
+        self.assertTrue(json.loads(output)["log_excerpt"].startswith("error[E123]"))
+        self.assertTrue(json.loads(output)["truncated"])
+
+    def test_bridge_priority(self):
+        self.jobs[4] = [job("select"),job("fast-preflight","failure"),job(ci.GATE,"failure")]
+        self.jobs[5] = [job(ci.BOUNDARY,"failure")]
+        result = self.evaluate()
+        client = object.__new__(ci.Github)
+        with patch.object(client,"api",side_effect=ci.QueryError()):
+            client.diagnose(result)
+        self.assertEqual(result["job"],ci.BOUNDARY)
+        self.assertTrue(result["log_unavailable"])
+
+    def simulate(self, deadline, snapshot, heads=None):
+        from unittest.mock import Mock
+        from types import SimpleNamespace
+        import contextlib
+        import io
+        clock = [0]
+        client = Mock()
+        client.read_pr.side_effect = heads
+        client.read_pr.return_value = self.pr
+        client.required.return_value = set(),"fixture"
+        client.snapshot.side_effect = snapshot
+        args = SimpleNamespace(head_sha="a"*40, interval=30, registration_grace=90)
+        output = io.StringIO()
+        with patch.object(ci.time,"monotonic",lambda: clock[0]), \
+                patch.object(ci.time,"sleep",lambda sec:clock.__setitem__(0,clock[0]+sec)), \
+                contextlib.redirect_stdout(output),contextlib.redirect_stderr(output):
+            result = ci.wait(client,args,deadline)
+        self.assertEqual(output.getvalue(),"")
+        return result["code"],clock[0]
+
+    def test_clock(self):
+        def pending(*args):
+            return dict(code=None,status="pending")
+        self.assertEqual(self.simulate(1200,pending),(124,1200))
+        self.assertEqual(self.simulate(1200,lambda *_:dict(code=None,status="registering")),(4,90))
+        final = dict(code=1,status="failed",runs={})
+        self.assertEqual(self.simulate(1200,[pending() for _ in range(6)]+[final,final]),(1,180))
+        success = dict(code=0,status="passed",runs={})
+        self.assertEqual(self.simulate(1200,[ci.Retry(),success,success]),(0,2))
+        changed = dict(self.pr,headRefOid="b"*40)
+        self.assertEqual(self.simulate(1200,[success],[self.pr,changed,changed]),(2,0))
+
+if __name__ == "__main__":
+    unittest.main()

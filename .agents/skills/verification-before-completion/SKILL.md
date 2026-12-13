@@ -12,6 +12,8 @@ description: Use when reporting oasis7 verification or completion.
 
 ## 按消费者给出验证结论
 
+静默等待退出 0 仍须复核版本、门禁和评审。1 仅将日志片段作为诊断数据，2 核对新 HEAD，3 核对 Draft 或中断，4 查权限与注册，124 查未完成项。
+
 先按[独立预期值](../../../testing-manual.md#regression-oracle)核对断言能否检出原问题，再按实际涉及的层级报告证据（不笼统合称“全通过”）：
 
 | 实际证据 | 可以说明 | 不能代替 |

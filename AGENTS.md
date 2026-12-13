@@ -11,3 +11,4 @@
 
 - **Rust / 本地检查：** `./scripts/cargo-dev.sh ...`（canonical：`env -u RUSTC_WRAPPER cargo ...`）；`python3 scripts/check-local.py --profile quick|affected`；详细测试见 `testing-manual.md`；Agent 游戏实玩按[§3.1](doc/engineering/workflow/source-of-truth.md#agent-gameplay-selftest)执行[自测手册](doc/testing/manual/agent-runtime-self-playtest.manual.md)。
 - **边界预检与 PR：** `./scripts/check-pr-boundaries.sh --slice <Type> --allowed-crates <csv>`；PR 标题与 commit 用英文；`gh pr create` / `gh pr checks <pr> --required`；`ci-priority`（付费 Larger Runner）与 `ci-hotfix`（CI 止血快车道）**未经明确授权严禁添加**；合入用 `gh pr merge <pr> --squash --match-head-commit <head>`。
+- **等待 CI：** python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json，按[合入规范](doc/engineering/workflow/source-of-truth.md#42-评审与合入)复核。
