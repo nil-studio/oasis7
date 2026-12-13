@@ -60,7 +60,14 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         run_child(&dir, mode.to_str().unwrap());
         return;
     }
-    for mode in ["commit", "installed", "after-expired", "pruned"] {
+    for mode in [
+        "commit",
+        "installed",
+        "after-expired",
+        "pruned",
+        "group",
+        "group-sync",
+    ] {
         exercise_crash_window(mode);
     }
 }
@@ -119,8 +126,14 @@ fn exercise_crash_window(mode: &str) {
     assert_eq!(first.0.wait().unwrap().signal(), Some(9));
     assert!(!dir.0.join("ack").exists());
 
+    if mode == "group-sync" {
+        group_tail::exercise_damage(&wal, &durable_wal, || child("reject-group-tail"));
+        assert!(!dir.0.join("ack").exists());
+    }
     let mut restarted = child(if mode == "after-expired" {
         "recover-expired"
+    } else if matches!(mode, "group" | "group-sync") {
+        "recover-group"
     } else {
         "recover"
     });
@@ -183,10 +196,14 @@ fn paid_authority_reopens_revoked_session_and_preserves_old_receipts_after_rekey
 }
 
 fn run_child(dir: &Path, mode: &str) {
+    let grouped = matches!(
+        mode,
+        "group" | "group-sync" | "recover-group" | "reject-group-tail"
+    );
     let authority = matches!(mode, "authority" | "recover-authority");
     let commit = matches!(
         mode,
-        "authority" | "commit" | "installed" | "after-expired" | "pruned"
+        "authority" | "commit" | "installed" | "after-expired" | "pruned" | "group" | "group-sync"
     );
     let with_expired = matches!(mode, "after-expired" | "recover-expired");
     // Tick one is registration. The third window exercises real client
@@ -208,7 +225,7 @@ fn run_child(dir: &Path, mode: &str) {
     let snapshot = dir.join("genesis-snapshot");
     let journal = dir.join("genesis-journal");
     let world = if commit {
-        let world = initial_world(with_expired);
+        let world = initial_world(with_expired || grouped);
         let mut snapshot = fs::File::create(snapshot).unwrap();
         serde_cbor::to_writer(&mut snapshot, &world.snapshot()).unwrap();
         snapshot.sync_all().unwrap();
@@ -228,6 +245,7 @@ fn run_child(dir: &Path, mode: &str) {
     let manifest = world.chain_resource_manifest();
     let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
     let (certificate, mut request) = sign_original(world_id);
+    let group = grouped.then(|| group_tail::factory_group_wires(&mut request));
     let expired_wire = with_expired.then(|| {
         use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
         let session = SigningKey::from_bytes(&[90; 32]);
@@ -566,6 +584,58 @@ fn run_child(dir: &Path, mode: &str) {
             &mut ctx,
         )
         .unwrap();
+        if let Some(group) = group {
+            let wires = group.each_ref().map(Vec::as_slice);
+            fs::write(&request_path, serde_cbor::to_vec(&group).unwrap()).unwrap();
+            let before = host.world.as_ref().unwrap().state().time;
+            let receipts = host
+                .submit_factory_group(&wires, &scope, limits, &mut ctx, |pending, ctx| {
+                    if mode == "group-sync" {
+                        assert_eq!(pending.world().state().time, before + 1);
+                        assert_each_build_paid_once(
+                            pending.world(),
+                            &initial_material,
+                            initial_electricity,
+                            &request,
+                        );
+                        fs::write(
+                            dir.join("original-receipt"),
+                            ctx.canonical_bytes(pending.receipts(), 8192)
+                                .unwrap()
+                                .as_slice(),
+                        )
+                        .unwrap();
+                        wait_for_kill(dir);
+                    }
+                })
+                .unwrap();
+            assert_eq!(host.owner.writer.last_tick(), COMMIT);
+            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(host.owner.watermarks.slots()[0].last_seq, 3);
+            assert_eq!(host.world.as_ref().unwrap().state().time, before + 1);
+            assert_eq!(receipts.len(), 3);
+            for (index, receipt) in receipts.iter().enumerate() {
+                assert_eq!(receipt.client_seq.get(), index as u64 + 1);
+                assert_eq!(receipt.commit_tick.get(), COMMIT);
+                assert_eq!(receipt.outcome_code, u16::from(index == 1));
+                assert_eq!(
+                    receipt.original_intent_digest,
+                    *blake3::hash(wires[index]).as_bytes()
+                );
+            }
+            assert_each_build_paid_once(
+                host.world.as_deref().unwrap(),
+                &initial_material,
+                initial_electricity,
+                &request,
+            );
+            fs::write(
+                dir.join("original-receipt"),
+                ctx.canonical_bytes(&*receipts, 8192).unwrap().as_slice(),
+            )
+            .unwrap();
+            wait_for_kill(dir);
+        }
         if let Some(wire) = &expired_wire {
             let session = SigningKey::from_bytes(&[90; 32]);
             let mut prefix = request.clone();
@@ -804,7 +874,7 @@ fn run_child(dir: &Path, mode: &str) {
         .unwrap();
         panic!("first request must reach the newly durable crash probe");
     } else {
-        let mut host = PaidGameplayHost::recover(
+        let recovered = PaidGameplayHost::recover(
             &wal,
             &lock,
             world,
@@ -812,8 +882,16 @@ fn run_child(dir: &Path, mode: &str) {
             &mut anchor_work,
             limits,
             &mut ctx,
-        )
-        .unwrap();
+        );
+        if mode == "reject-group-tail" {
+            let Err(HostAdmissionError::Persistence(error)) = recovered else {
+                panic!("damaged committed group must fail recovery")
+            };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), "CorruptCommittedTailFrame");
+            return;
+        }
+        let mut host = recovered.unwrap();
         assert_eq!(host.owner.writer.last_tick(), paid_tick);
         assert_eq!(
             host.owner.watermarks.slots()[0].last_seq,
@@ -840,6 +918,34 @@ fn run_child(dir: &Path, mode: &str) {
             paid_tick,
         )
         .unwrap();
+        if grouped {
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .take((3 * MAX_INTENT_BYTES + 64) as u64)
+                .read_to_end(&mut bytes)
+                .unwrap();
+            let originals: [Vec<u8>; 3] = serde_cbor::from_slice(&bytes).unwrap();
+            for _ in 0..2 {
+                let receipts = originals.each_ref().map(|wire| {
+                    host.submit(wire, &scope, &mut anchor_work, limits, &mut ctx)
+                        .unwrap()
+                });
+                let ack = ctx.canonical_bytes(&receipts, 8192).unwrap();
+                assert_eq!(
+                    ack.as_slice(),
+                    fs::read(dir.join("original-receipt")).unwrap()
+                );
+                assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+                assert_each_build_paid_once(
+                    host.world.as_deref().unwrap(),
+                    &initial_material,
+                    initial_electricity,
+                    &request,
+                );
+                fs::write(dir.join("ack"), ack.as_slice()).unwrap();
+            }
+            return;
+        }
         let mut wire = Vec::new();
         std::io::stdin()
             .take((MAX_INTENT_BYTES + 1) as u64)
@@ -1046,7 +1152,7 @@ fn assert_each_build_paid_once(
             _ => None,
         })
         .collect();
-    let expected: &[&str] = if request.client_seq == 42 {
+    let expected: &[&str] = if matches!(request.client_seq, 3 | 42) {
         &["site-smelter", "site-assembler"]
     } else {
         assert_eq!(world.state().pending_factory_builds.len(), 1);
@@ -1081,3 +1187,6 @@ fn assert_each_build_paid_once(
         .unwrap();
     assert_eq!(authority.cumulative_quota_spend, spend);
 }
+
+#[path = "stage_s1_paid_group_tail_tests.rs"]
+mod group_tail;

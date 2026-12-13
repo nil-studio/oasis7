@@ -2370,12 +2370,15 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
             ('pull_request', 'ready_for_review', '', True, False, True, 'required-gate'),
             ('pull_request', 'opened', '', True, True, True, 'required-gate'),
             ('pull_request', 'labeled', 'ci-priority', True, False, True, 'required-gate'),
+            ('pull_request', 'labeled', 'ci-hotfix', True, False, True, 'required-gate'),
             # Skipped no-op label runs must never publish 'required-gate'.
             ('pull_request', 'labeled', 'merge:managed', True, False, False, 'required-gate-label-noop'),
             ('pull_request', 'labeled', 'bug', True, False, False, 'required-gate-label-noop'),
             ('pull_request', 'labeled', 'ci-fast-preview', True, False, False, 'required-gate-label-noop'),
             ('pull_request', 'labeled', 'ci-priority', False, False, False, 'required-gate-label-noop'),
             ('pull_request', 'labeled', 'ci-priority', True, True, False, 'required-gate-label-noop'),
+            ('pull_request', 'labeled', 'ci-hotfix', False, False, False, 'required-gate-label-noop'),
+            ('pull_request', 'labeled', 'ci-hotfix', True, True, False, 'required-gate-label-noop'),
         )
         for event_name, action, label, same_repo, draft, expected_run, expected_name in cases:
             with self.subTest(event=event_name, action=action, label=label, same_repo=same_repo, draft=draft):
@@ -2396,6 +2399,16 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
         self.assertFalse(bool(eval_gh_expr(
             if_expr, event_name='push', ref='refs/heads/main', select_result='skipped',
         )))
+        self.assertIn(
+            "CI_HOTFIX_LABEL: ${{ github.event_name == 'pull_request' && "
+            "github.event.pull_request.head.repo.full_name == github.repository && "
+            "(contains(github.event.pull_request.labels.*.name, 'ci-hotfix') || "
+            "(github.event.action == 'labeled' && github.event.label.name == 'ci-hotfix')) && "
+            "'true' || 'false' }}",
+            JOBS['select'],
+        )
+        self.assertIn('args+=(--ci-hotfix)', JOBS['select'])
+        self.assertIn("get('ci_hotfix_override') is True", JOBS['select'])
 
 class AllWorkflowJobsTimeoutGuardTests(unittest.TestCase):
     def test_every_executable_workflow_job_declares_timeout_minutes(self):

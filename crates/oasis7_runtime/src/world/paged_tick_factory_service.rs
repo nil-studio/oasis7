@@ -100,12 +100,20 @@ impl ServiceFields {
         self.paused
     }
 
+    pub(super) fn recycle_receipt(&self) -> Option<&FactoryRecycleReceiptV1> {
+        self.receipt.as_deref()
+    }
+
     pub(super) fn retired(&self) -> bool {
         self.receipt.is_some()
     }
 }
 
 impl ServiceRows {
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
     pub(super) fn get<C: FnMut() -> bool>(
         &self,
         id: &str,

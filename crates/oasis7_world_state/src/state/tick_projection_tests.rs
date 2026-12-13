@@ -231,6 +231,7 @@ fn tick_recipe_paths_and_market_quotes_match_retained_and_replaced_rows() {
         started: &started,
         settled: &settled,
         receipts: &[],
+        recycled: &[],
         stage: Some((crate::IndustryStage::Governance, 18)),
     });
     let error = serde_cbor::to_vec(&conflict).unwrap_err();

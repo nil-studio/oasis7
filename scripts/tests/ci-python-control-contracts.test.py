@@ -1410,6 +1410,51 @@ class GovernanceOwnership(unittest.TestCase):
         self.assertEqual(failed_pool.returncode, 9)
         self.assertTrue(real_driver.is_file())
 
+    def test_ci_hotfix_override_authorizes_targeted_policy_migration_only_on_pr_fast(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            subprocess.check_call(['git', 'init', '-q'], cwd=root)
+            config = {'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'workflow_governance']}
+            TrustedContracts.write(root, 'scripts/ci-required-scope.json', json.dumps(config) + '\n')
+            subprocess.check_call(['git', 'add', '-A'], cwd=root)
+            subprocess.check_call(
+                ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base'],
+                cwd=root,
+            )
+            policy = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            TrustedContracts.write(root, 'scripts/ci-required-scope.json', json.dumps(config, indent=2) + '\n')
+            subprocess.check_call(['git', 'add', '-A'], cwd=root)
+            subprocess.check_call(
+                ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'hotfix'],
+                cwd=root,
+            )
+            candidate = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+
+            hotfix_plan = {
+                'scope': 'targeted',
+                'execution_profile': 'pr-fast',
+                'ci_hotfix_override': True,
+                'groups': ['baseline', 'workflow_governance'],
+                'source_sha': candidate,
+                'tested_sha': candidate,
+            }
+            self.assertEqual(
+                controls.migration_paths(root, policy, hotfix_plan, config),
+                ['scripts/ci-required-scope.json'],
+            )
+            self.assertEqual(
+                controls.migration_paths(root, policy, dict(hotfix_plan, ci_hotfix_override=False), config),
+                [],
+            )
+            self.assertEqual(
+                controls.migration_paths(root, policy, dict(hotfix_plan, execution_profile='main-fast'), config),
+                [],
+            )
+            self.assertEqual(
+                controls.migration_paths(root, policy, dict(hotfix_plan, groups=['baseline']), config),
+                [],
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

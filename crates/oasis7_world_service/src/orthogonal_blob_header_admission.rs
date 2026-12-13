@@ -67,7 +67,12 @@ impl HeaderPool {
             })
             .map_err(|_| 429_u16)?;
         let bit = 1 << (!previous & VALID_SLOTS).trailing_zeros();
-        Ok(Admission { pool: self, bit })
+        Ok(Admission {
+            pool: self,
+            bit,
+            #[cfg(target_os = "linux")]
+            phase: std::sync::OnceLock::new(),
+        })
     }
 
     #[cfg(test)]
@@ -79,12 +84,34 @@ impl HeaderPool {
 pub(crate) struct Admission<'a> {
     pool: &'a HeaderPool,
     bit: usize,
+    // Unset during startup, Some(account) during I/O, then permanently closed.
+    #[cfg(target_os = "linux")]
+    phase: std::sync::OnceLock<std::sync::Mutex<Option<Account>>>,
 }
 
 impl<'pool> Admission<'pool> {
     #[cfg(target_os = "linux")]
-    pub(super) fn native_account(&self) -> &Account {
-        &self.pool.physical[self.bit.trailing_zeros() as usize]
+    pub(super) fn startup_account(&self) -> Option<&Account> {
+        if self.phase.get().is_some() {
+            return None;
+        }
+        Some(&self.pool.physical[self.bit.trailing_zeros() as usize])
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn release_header(&self, account: Account) -> std::io::Result<()> {
+        self.phase
+            .set(std::sync::Mutex::new(Some(account)))
+            .map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        self.pool.occupied.fetch_and(!self.bit, Ordering::AcqRel);
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn finish_phase(&self) {
+        if let Some(phase) = self.phase.get() {
+            drop(phase.lock().unwrap_or_else(|e| e.into_inner()).take());
+        }
     }
 
     #[cfg(all(test, target_os = "linux"))]
@@ -127,9 +154,21 @@ impl<'pool> Admission<'pool> {
     fn reserve_backing(&self, capacity: usize) -> Result<HeaderBacking> {
         #[cfg(target_os = "linux")]
         let backing = {
-            let account = self.native_account();
             let work = |_, _| Ok::<(), std::convert::Infallible>(());
-            let mut bytes = Buffer::from_account(account.try_clone(work).map_err(|_| 503_u16)?);
+            let account = match self.startup_account() {
+                Some(header) => header.try_clone(work),
+                None => self
+                    .phase
+                    .get()
+                    .ok_or(503_u16)?
+                    .lock()
+                    .map_err(|_| 503_u16)?
+                    .as_ref()
+                    .ok_or(503_u16)?
+                    .try_clone(work),
+            }
+            .map_err(|_| 503_u16)?;
+            let mut bytes = Buffer::from_account(account);
             bytes
                 .try_reserve_exact(capacity, work)
                 .map_err(|_| 503_u16)?;
@@ -141,8 +180,32 @@ impl<'pool> Admission<'pool> {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl<'storage> bounded_h2::unbuffered::HpackTableBackingTransfer<'storage, &Account>
+    for HeaderBytes<'_>
+{
+    type Prepared = oasis7_transport_storage::BufferBackingTransfer<'storage>;
+    type Error = std::io::Error;
+    fn prepare_transfer(
+        &'storage mut self,
+        destination: &Account,
+    ) -> std::io::Result<Self::Prepared> {
+        let work = |_, _| Ok::<(), std::convert::Infallible>(());
+        let next = destination
+            .try_clone(work)
+            .map_err(|_| std::io::ErrorKind::OutOfMemory)?;
+        self.backing
+            .prepare_backing_transfer(next, work)
+            .map_err(|_| std::io::ErrorKind::OutOfMemory.into())
+    }
+}
+
 impl Drop for Admission<'_> {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.phase.get().is_some() {
+            return;
+        }
         self.pool.occupied.fetch_and(!self.bit, Ordering::AcqRel);
     }
 }
@@ -218,6 +281,12 @@ impl Drop for HeaderBytes<'_> {
 impl DerefMut for HeaderBytes<'_> {
     fn deref_mut(&mut self) -> &mut [u8] {
         self.backing.as_mut_slice()
+    }
+}
+
+impl AsRef<[u8]> for HeaderBytes<'_> {
+    fn as_ref(&self) -> &[u8] {
+        self
     }
 }
 

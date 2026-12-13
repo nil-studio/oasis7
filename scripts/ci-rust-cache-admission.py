@@ -278,8 +278,11 @@ def check_archive(archive, environment, api):
             raise AdmissionError('cache archive changed during capacity verification')
         projected = report['observed_repository_bytes'] + report['archive_bytes']
         report['projected_repository_bytes'] = projected
-        report['allowed'] = projected <= report['effective_repository_budget_bytes']
-        report['reason'] = 'measured archive fits repository budget' if report['allowed'] else 'repository cache capacity gap'
+        limit = report['effective_repository_budget_bytes']
+        slot = policy.ordinary_slot(limit)
+        report.update(ordinary_workspace_reserved_bytes=slot, allowed=projected + slot <= limit)
+        report['reason'] = ('measured archive fits repository budget' if report['allowed'] else
+                            'repository cache capacity gap' if projected > limit else 'ordinary workspace headroom')
     except (ValueError, OSError) as error:
         report['reason'] = str(error) if isinstance(error, ValueError) else 'cache archive or event could not be read'
     return report

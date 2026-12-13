@@ -788,6 +788,12 @@ fn verified_ring_flight_pair() -> (RingTls13ServerProfile, ClientConnection) {
 }
 
 fn verified_ring_pair_for(protocol: &[u8]) -> (RingTls13ServerProfile, ClientConnection) {
+    verified_ring_pair_with_server(protocol, vec![protocol.to_vec()])
+}
+fn verified_ring_pair_with_server(
+    protocol: &[u8],
+    server_protocols: Vec<Vec<u8>>,
+) -> (RingTls13ServerProfile, ClientConnection) {
     // Disposable test-only CA and server leaf, never a deployment identity.
     let root = hex::decode(concat!(
         "3082015530820107a00302010202010b300506032b65703020311e301c06035504030c154f41",
@@ -837,7 +843,7 @@ fn verified_ring_pair_for(protocol: &[u8]) -> (RingTls13ServerProfile, ClientCon
     let server = RingTls13ServerProfile::new(
         vec![leaf.into()],
         PrivatePkcs8KeyDer::from(key).into(),
-        vec![protocol.to_vec()],
+        server_protocols,
     )
     .unwrap();
     (server, client)

@@ -59,7 +59,7 @@ pub(super) fn presign(raw: &[u8], cert: &[u8]) -> Vec<u8> {
     bytes.extend(raw);
     bytes
 }
-fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8> {
+pub(super) fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8> {
     let mut bytes = format!("POST {UPLOAD_PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\nX-Oasis7-Upload-Token: {}.{}\r\n\r\n", data.len()+8, hex::encode(raw),hex::encode(cert),hex::encode(ticket.generation),hex::encode(ticket.token)).into_bytes();
     bytes.extend(0_u32.to_le_bytes());
     bytes.extend((data.len() as u32).to_le_bytes());
@@ -300,7 +300,9 @@ fn data_http_headers_cors_proofs_and_disconnect_never_publish_success() {
 fn data_http_pending_and_active_uploads_share_get_slots_and_abort_workspaces() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(5));
+    // Every ticket ages from presign, including while earlier sockets are
+    // admitted. Keep them live for the entire concurrent fixture.
+    let http = service(&f, &signer, Duration::from_secs(45));
     let data = vec![31; 1024];
     f.upload(&data);
     let baseline = f.budget.used();
@@ -356,13 +358,13 @@ fn data_http_pending_and_active_uploads_share_get_slots_and_abort_workspaces() {
                 borrowed.serve_connection(&mut socket)
             }));
             peers.push(peer);
-            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            let deadline = std::time::Instant::now() + Duration::from_secs(6);
             while f.budget.used() != baseline + (n + 1) * 512 * 1024 {
                 assert!(
                     std::time::Instant::now() < deadline,
                     "real upload workspace not acquired at phase {n}"
                 );
-                std::thread::yield_now();
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
         assert_eq!(f.budget.used(), baseline + 8 * 1024 * 1024);
