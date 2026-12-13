@@ -157,6 +157,38 @@ fn colliding_cold_lookup_debits_each_actual_probe_and_stops_on_original_work_err
         SequenceDecision::Execute
     );
     assert_eq!(calls, 10);
+    let last = slots[7];
+    calls = 0;
+    assert_eq!(
+        table
+            .lookup_metered(&last.actor_key_digest, last.session_epoch, &mut |_, _| {
+                calls += 1;
+                Ok(())
+            })
+            .unwrap(),
+        Some(last)
+    );
+    assert_eq!(calls, 9);
+    calls = 0;
+    assert!(
+        table
+            .lookup_metered(&[0; 16], 8 * BUCKETS as u32, &mut |_, _| {
+                calls += 1;
+                if calls == 10 {
+                    Err(std::io::Error::other("cancel"))
+                } else {
+                    Ok(())
+                }
+            })
+            .is_err()
+    );
+    assert_eq!(calls, 10);
+    assert_eq!(
+        table
+            .lookup_metered(&[0; 16], 8 * BUCKETS as u32, &mut |_, _| Ok(()))
+            .unwrap(),
+        None
+    );
     assert_eq!(memory.used(), baseline);
     assert_eq!(table.slots().len(), 8);
 }
