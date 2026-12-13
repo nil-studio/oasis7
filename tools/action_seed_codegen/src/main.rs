@@ -334,10 +334,16 @@ impl Model {
                     }
                 } else if p == "crates/oasis7_client_api/src/safe_alternative.rs" {
                     format!("oasis7_client_api::safe_alternative::{n}")
+                } else if p == "crates/oasis7_client_api/src/world_service_wire.rs"
+                    && ["CognitionIntentV1", "CognitionCausalProposalV1"].contains(&n)
+                {
+                    format!("oasis7_client_api::world_service_wire::{n}")
                 } else if p.starts_with("crates/oasis7_client_api/src/world_service") {
                     format!("crate::service_admission::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/world_quote/") {
                     format!("oasis7_agent_api::world_quote::{n}")
+                } else if p == "crates/oasis7_agent_api/src/world_cognition.rs" {
+                    format!("oasis7_agent_api::world_cognition::{n}")
                 } else if p == "crates/oasis7_agent_api/src/provider.rs" {
                     format!("oasis7_agent_api::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/game/")

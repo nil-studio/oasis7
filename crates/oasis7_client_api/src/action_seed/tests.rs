@@ -321,6 +321,63 @@ fn actual_legacy_chat_and_gameplay_branches_preserve_original_values() {
     }
 }
 
+#[test]
+fn actual_legacy_cognition_branch_reuses_original_action_and_optional_data() {
+    use crate::{
+        legacy_world_service::WorldServicePayloadV1,
+        world_service::SignedReadRequest,
+        world_service_wire::{CognitionCausalProposalV1, CognitionIntentV1},
+    };
+    type Signed = SignedReadRequest<CognitionIntentV1>;
+    let mut absent = <Signed as Fixture>::fixture();
+    absent.request.action = Action::MoveAgent {
+        agent_id: "agent".into(),
+        to: GeoPos::new(10, -20, 30),
+    };
+    let mut present = absent.clone();
+    present.request.causal_proposal = Some(CognitionCausalProposalV1 {
+        expected_consequence: serde_json::json!({"delta": [1, -2, true]}),
+        alternative: serde_json::json!({"kind": "wait"}),
+        stakes: serde_json::json!({"cost": 5}),
+        reason: Some("fixture".into()),
+        evidence_refs: vec!["evidence".into()],
+        correction_refs: vec!["correction".into()],
+        dissent: None,
+    });
+    present.request.task_fence = Some(Fixture::fixture());
+    present
+        .request
+        .request
+        .captured_base_binding
+        .finality_block_hash = Some("hash".into());
+    for signed in [absent, present] {
+        let value = WorldServicePayloadV1::Cognition(signed);
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(1, tag.0.len())?;
+                if tag.0 != "cognition" {
+                    return Err(DecodeError::Invalid);
+                }
+                Signed::read_in_frame(frame, payload.ok_or(DecodeError::Invalid)?, depth)
+                    .map(WorldServicePayloadV1::Cognition)
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,
