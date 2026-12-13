@@ -1,4 +1,5 @@
 //! Keep the native allocator and every record inside one prepaid header slot.
+use super::super::{AuthorityPayloads, CorsHeaders, Head, HeaderProgress, StagedHead};
 use super::{
     Admission, InitialRingServerFlightError, PendingTls13Record, RecordReadError,
     RingClientHelloReadError, Timed, Tls13WireRecord, finish_ring_handshake,
@@ -96,7 +97,16 @@ enum InputState<'slot> {
     Failed,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NegotiatedHttp {
+    H1,
+    H2,
+    Other,
+}
+
 pub(crate) struct SlotTraffic<'io, 'socket> {
+    protocol: NegotiatedHttp,
+    head_started: bool,
     state: InputState<'io>,
     traffic: RingTls13Traffic,
     _controller: AllocationLease,
@@ -137,9 +147,16 @@ impl<'profile, 'io, 'socket> SlotHandshake<'profile, 'io, 'socket> {
     }
 
     pub(crate) fn finish(self) -> Result<SlotTraffic<'io, 'socket>, SlotError> {
-        let connection = finish_ring_handshake(self.connection, self.input, self.slot)
+        let mut connection = finish_ring_handshake(self.connection, self.input, self.slot)
             .map_err(SlotError::Input)?;
+        let protocol = match connection.native().alpn_protocol() {
+            Some(b"http/1.1") => NegotiatedHttp::H1,
+            Some(b"h2") => NegotiatedHttp::H2,
+            _ => NegotiatedHttp::Other,
+        };
         Ok(SlotTraffic {
+            protocol,
+            head_started: false,
             state: InputState::Open,
             traffic: connection.into_traffic().map_err(SlotError::Tls)?,
             _controller: self.controller,
@@ -162,6 +179,55 @@ impl io::Read for SlotTraffic<'_, '_> {
         if output.is_empty() {
             return Ok(0);
         }
+        self.consume_input(|bytes| {
+            let count = output.len().min(bytes.len());
+            output[..count].copy_from_slice(&bytes[..count]);
+            count
+        })
+    }
+}
+
+impl<'io> SlotTraffic<'io, '_> {
+    pub(crate) fn protocol(&self) -> NegotiatedHttp {
+        self.protocol
+    }
+
+    /// Read one H1 head on this connection. A body in the same TLS record
+    /// remains buffered for the upload reader. Never sniff H2 as H1.
+    pub(crate) fn read_http_head<'origin>(
+        &mut self,
+        origins: &'origin [String],
+        data: bool,
+        cors: &mut CorsHeaders<'origin>,
+    ) -> Result<(Head, AuthorityPayloads<'io>), u16> {
+        if self.protocol() != NegotiatedHttp::H1 || std::mem::replace(&mut self.head_started, true)
+        {
+            return Err(400);
+        }
+        let mut staged = StagedHead::new(origins, data, self.slot);
+        loop {
+            let mut progress = HeaderProgress::Incomplete;
+            let count = self
+                .consume_input(|bytes| {
+                    let (used, next) = staged.feed(bytes);
+                    progress = next;
+                    used
+                })
+                .map_err(|e| match e.kind() {
+                    io::ErrorKind::OutOfMemory => 503_u16,
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => 408,
+                    _ => 400,
+                })?;
+            match progress {
+                HeaderProgress::Complete => return staged.parse(cors),
+                HeaderProgress::TooLarge => return Err(413),
+                HeaderProgress::Incomplete if count > 0 => {}
+                _ => return Err(400),
+            }
+        }
+    }
+
+    fn consume_input(&mut self, consume: impl FnOnce(&[u8]) -> usize) -> io::Result<usize> {
         loop {
             // All failures are terminal. In particular a TCP EOF cannot
             // silently stand in for an authenticated close_notify.
@@ -173,8 +239,10 @@ impl io::Read for SlotTraffic<'_, '_> {
                 }
                 InputState::Buffered(wire, mut range) => {
                     self.input.remaining()?;
-                    let count = output.len().min(range.len());
-                    output[..count].copy_from_slice(&wire[range.start..range.start + count]);
+                    let count = consume(&wire[range.clone()]);
+                    if count > range.len() {
+                        return Err(io::ErrorKind::InvalidInput.into());
+                    }
                     range.start += count;
                     self.state = if range.is_empty() {
                         InputState::Open
