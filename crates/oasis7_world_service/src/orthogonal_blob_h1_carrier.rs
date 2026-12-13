@@ -29,6 +29,12 @@ pub(crate) trait H1Carrier: Read + Write {
         Self: 'a;
     #[cfg(target_os = "linux")]
     fn begin_upload(&mut self, upload: &mut crate::orthogonal_blob::BlobUpload<'_>) -> Result<()>;
+    #[cfg(target_os = "linux")]
+    fn begin_download(
+        &mut self,
+        _: oasis7_transport_storage::Account,
+        _: &mut HeaderBytes<'_>,
+    ) -> io::Result<()>;
     fn check_end(&mut self) -> Result<()>;
     fn deadline_mut(&mut self) -> &mut Instant;
     fn remaining(&self) -> io::Result<Duration>;
@@ -49,6 +55,15 @@ impl H1Carrier for Timed<'_> {
     #[cfg(target_os = "linux")]
     fn begin_upload(&mut self, _: &mut crate::orthogonal_blob::BlobUpload<'_>) -> Result<()> {
         Ok(())
+    }
+    // Plain TCP keeps its owned metadata and never accepts a TLS loan.
+    #[cfg(target_os = "linux")]
+    fn begin_download(
+        &mut self,
+        _: oasis7_transport_storage::Account,
+        _: &mut HeaderBytes<'_>,
+    ) -> io::Result<()> {
+        Err(io::ErrorKind::InvalidInput.into())
     }
     fn check_end(&mut self) -> Result<()> {
         no_extra(self)

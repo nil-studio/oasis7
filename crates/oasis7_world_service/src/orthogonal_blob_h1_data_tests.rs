@@ -56,7 +56,9 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
                 break;
             }
         }
-        if wire.starts_with(b"POST /v1/blobs/upload ") {
+        if wire.starts_with(b"POST /v1/blobs/upload ")
+            || (wire.starts_with(b"GET ") && reply.starts_with(b"HTTP/1.1 200 "))
+        {
             assert_eq!(http.active_headers(), 0);
             assert_eq!(f.budget.used(), baseline);
             assert!(slot.buffer(1).is_err());
@@ -65,6 +67,7 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
             assert_eq!(http.active_headers(), 1);
             drop(next);
         } else {
+            assert_eq!(http.active_headers(), 1);
             drop(slot);
         }
         assert_eq!(http.active_headers(), 0);

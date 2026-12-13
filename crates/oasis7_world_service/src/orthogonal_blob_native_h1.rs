@@ -11,7 +11,7 @@ pub(crate) struct NativeH1<'io, 'socket, 'host>(
     SlotTraffic<'io, 'socket>,
     &'host str,
     // Drop the TLS owner before returning the last phase account.
-    Option<read_phase::UploadPhase<'io>>,
+    Option<read_phase::CarrierPhase<'io>>,
 );
 
 impl<'io, 'socket> SlotTraffic<'io, 'socket> {
@@ -69,6 +69,18 @@ impl H1Carrier for NativeH1<'_, '_, '_> {
         }
         Ok((head, payloads))
     }
+    fn begin_download(
+        &mut self,
+        account: Account,
+        metadata: &mut crate::orthogonal_blob_read_http::HeaderBytes<'_>,
+    ) -> io::Result<()> {
+        if self.2.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.2 = Some(self.0.promote_h1(account, Some(metadata))?);
+        Ok(())
+    }
+
     fn begin_upload(
         &mut self,
         upload: &mut crate::orthogonal_blob::BlobUpload<'_>,
@@ -77,7 +89,7 @@ impl H1Carrier for NativeH1<'_, '_, '_> {
             return Err(400);
         }
         let account = upload.carrier_account().map_err(|_| 503_u16)?;
-        self.2 = Some(self.0.promote_h1_upload(account).map_err(|_| 503_u16)?);
+        self.2 = Some(self.0.promote_h1(account, None).map_err(|_| 503_u16)?);
         Ok(())
     }
     fn check_end(&mut self) -> Result<(), u16> {
