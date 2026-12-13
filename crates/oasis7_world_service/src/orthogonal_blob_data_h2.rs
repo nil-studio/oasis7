@@ -46,6 +46,13 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                 .and_then(|completed| completed.finish_preflight(staged.origin, route))
                 .map_err(transport);
         }
+        if matches!(head.route, read::BlobRoute::Read(_)) {
+            let request = read::get_request(head, payloads)?;
+            let completed = headers
+                .receive_body(syntax, 0, |_| Err(io::ErrorKind::InvalidData.into()))
+                .map_err(transport)?;
+            return self.get.serve_h2_read(request, completed, staged.origin);
+        }
         let upload = match head.route {
             read::BlobRoute::Presign => false,
             read::BlobRoute::Upload => true,
