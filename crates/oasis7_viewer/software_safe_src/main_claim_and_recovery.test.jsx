@@ -301,6 +301,8 @@ describe("viewer claim and recovery flows", () => {
   it("allows test-build teardown even when the fixture omits the test API query", async () => {
     const { cleanup } = await renderViewerApp({
       search: "/software_safe.html?connect=0&hosted_bootstrap=0&locale=en",
+      snapshot: null,
+      autoBindSnapshotAgent: false,
     });
     expect(() => cleanup()).not.toThrow();
   }, HEAVY_UI_TEST_TIMEOUT_MS);
