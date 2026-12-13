@@ -221,6 +221,12 @@ impl DerefMut for HeaderBytes<'_> {
     }
 }
 
+impl AsRef<[u8]> for HeaderBytes<'_> {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
 impl Deref for HeaderBytes<'_> {
     type Target = [u8];
 

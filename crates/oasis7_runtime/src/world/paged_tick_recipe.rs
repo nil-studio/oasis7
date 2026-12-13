@@ -395,7 +395,7 @@ where
 
 #[cfg(test)]
 #[path = "paged_tick_recipe_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 // dark: #8600
 #[path = "paged_tick_recipe_followup.rs"]

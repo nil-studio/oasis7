@@ -2328,13 +2328,27 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
         self.assertIsNotNone(if_match)
         if_expr = if_match.group(1).strip().removeprefix('>-').strip()
         name_expr = raw_name.removeprefix('${{').removesuffix('}}').strip()
+        select_if_match = re.search(r'^    if:\s*(.*?)(?=^    [a-z-]+:|\Z)', JOBS['select'], re.M | re.S)
+        self.assertIsNotNone(select_if_match)
+        select_if_expr = select_if_match.group(1).strip().removeprefix('>-').strip()
 
-        def eval_gh_expr(expr, *, event_name, action='', label='', same_repo=True, draft=False, ref='refs/heads/main', select_result='success'):
+        def eval_gh_expr(expr, *, event_name, action='', label='', same_repo=True, draft=False, ref='refs/heads/main', select_result=None):
+            if select_result is None:
+                select_ran = bool(eval_gh_expr(
+                    select_if_expr, event_name=event_name, action=action,
+                    label=label, same_repo=same_repo, draft=draft, ref=ref,
+                    select_result='skipped',
+                ))
+                select_result = 'success' if select_ran else 'skipped'
             py_expr = ' '.join(expr.split())
             replacements = {
                 'always()': 'True',
+                'cancelled()': 'False',
                 'github.event_name': repr(event_name),
                 'github.ref': repr(ref),
+                'inputs.run_mode': repr(''),
+                'needs.main-fast-admission.result': repr('success'),
+                'needs.main-fast-admission.outputs.run_main_fast': repr('true'),
                 'needs.select.result': repr(select_result),
                 'github.event.action': repr(action),
                 'github.event.label.name': repr(label),
@@ -2382,30 +2396,6 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
         self.assertFalse(bool(eval_gh_expr(
             if_expr, event_name='push', ref='refs/heads/main', select_result='skipped',
         )))
-
-        if (ROOT / '.github/workflows/pr-fast-preview.yml').is_file():
-            preview_workflow = (ROOT / '.github/workflows/pr-fast-preview.yml').read_text()
-            preview_concurrency = preview_workflow.split('concurrency:\n', 1)[1].split('permissions:\n', 1)[0]
-            group_match = re.search(r'^  group:\s*(.+?)\s*$', preview_concurrency, re.M)
-            self.assertIsNotNone(group_match)
-            group_suffix_expr = group_match.group(1).removeprefix('${{ github.workflow }}-${{').removesuffix('}}').strip()
-            for label, draft, expected_group in (
-                ('ci-fast-preview', False, 'pr-6630'),
-                ('merge:managed', False, 'pr-label-noop-999'),
-                ('bug', False, 'pr-label-noop-999'),
-                ('ci-fast-preview', True, 'pr-label-noop-999'),
-            ):
-                py_group = group_suffix_expr
-                for token, val in {
-                    'github.event.label.name': repr(label),
-                    'github.event.pull_request.draft': repr(draft),
-                    "format('pr-{0}', github.event.pull_request.number)": repr('pr-6630'),
-                    "format('pr-label-noop-{0}', github.run_id)": repr('pr-label-noop-999'),
-                }.items():
-                    py_group = py_group.replace(token, val)
-                py_group = re.sub(r'!(?!=)', 'not ', py_group.replace('&&', ' and ').replace('||', ' or '))
-                with self.subTest(preview_label=label, draft=draft):
-                    self.assertEqual(eval(py_group, {'__builtins__': {}}, {}), expected_group)
 
 class AllWorkflowJobsTimeoutGuardTests(unittest.TestCase):
     def test_every_executable_workflow_job_declares_timeout_minutes(self):

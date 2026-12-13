@@ -8,7 +8,7 @@ use super::{
 };
 use crate::stage_s1_snapshot_source::RetainedPageSource;
 use oasis7_cas::verified_retention::VerifiedAssetScope;
-use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt};
+use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt, ResumeResult};
 use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::incremental_execution::RootSetV1;
 use oasis7_proto::{
@@ -19,7 +19,7 @@ use oasis7_runtime::{
     World,
     stage_s1::{
         anchored_writer::{AnchorRecoveryWork, WalFence, WalScope},
-        host_contract::{ResumeView, SessionAuthorityView, actor_key_digest},
+        host_contract::{ResumeView, SessionAuthorityView},
         paid_gameplay::PreparedPaidGameplay,
         sequencer::LocalFlockSequencer,
     },
@@ -329,8 +329,46 @@ impl<'lock> PaidGameplayHost<'lock> {
         requested_epoch: u32,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ResumeView, HostAdmissionError> {
+        self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?
+            .resume_view(actor, requested_epoch, ctx)
+    }
+
+    /// Keep the current authority, retained proofs and watermark on a single
+    /// writer loan. The caller must sign with the height returned here.
+    // dark: #8601
+    pub(super) fn resume_records<C: FnMut() -> bool>(
+        &mut self,
+        request: &oasis7_client_api::orthogonal_control::ResumeRequest,
+        authenticated: &SessionAuthorityView,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(u64, ReservedValue<ResumeResult>), HostAdmissionError> {
+        ctx.charge_work(1, size_of_val(request) as u64)
+            .map_err(persistence)?;
+        if request.session_epoch != authenticated.active_session_epoch || request.nonce.get() == 0 {
+            return Err(HostAdmissionError::Unauthorized(
+                "paid resume request binding",
+            ));
+        }
+        let world_id = request.world_wire_id;
+        let actor = request.actor_pubkey;
+        let requested_epoch = request.requested_session_epoch;
+        let fence = WalFence::Local(self.fence);
+        let parent = self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?;
+        parent.read_resume_records(actor, requested_epoch, fence, anchor_work, limits, ctx)
+    }
+
+    fn qualify_resume<'a, C: FnMut() -> bool>(
+        &'a mut self,
+        world_id: [u8; 16],
+        actor: [u8; 32],
+        authenticated: &SessionAuthorityView,
+        requested_epoch: u32,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<super::IntentParent<'a>, HostAdmissionError> {
         let (parent, current) = self.qualified_authority(world_id, actor, ctx)?;
-        let current = current
+        current
             .filter(|row| {
                 row.active
                     && row.active_session_epoch == authenticated.active_session_epoch
@@ -342,20 +380,7 @@ impl<'lock> PaidGameplayHost<'lock> {
                     && requested_epoch <= row.active_session_epoch
             })
             .ok_or(HostAdmissionError::Unauthorized("paid resume session"))?;
-        ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
-            .map_err(persistence)?;
-        let slot = parent
-            .watermarks
-            .lookup_metered(
-                &actor_key_digest(world_id, actor),
-                requested_epoch,
-                &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
-            )
-            .map_err(persistence)?;
-        Ok(ResumeView {
-            current_tick: current.current_tick,
-            slot,
-        })
+        Ok(parent)
     }
 
     /// Return the durable operation unchanged, even if the actor has since

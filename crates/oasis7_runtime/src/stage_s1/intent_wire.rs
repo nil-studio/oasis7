@@ -169,6 +169,19 @@ pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
     bytes: &'wire [u8],
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(VerifiedIntent<'wire>, BlobRefList), HostAdmissionError> {
+    let (intent, refs, _) = authenticate_gameplay_wire_with_spend(world, writer, bytes, ctx)?;
+    Ok((intent, refs))
+}
+
+/// Read the starting usage from the same retained row that authenticated
+/// this wire. No request field or second authority lookup supplies it.
+// dark: #8601
+pub fn authenticate_gameplay_wire_with_spend<'wire, C: FnMut() -> bool>(
+    world: &crate::World,
+    writer: &super::anchored_writer::QualifiedIntentAppend<'_>,
+    bytes: &'wire [u8],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(VerifiedIntent<'wire>, BlobRefList, u64), HostAdmissionError> {
     if !has_intent_original_prefix(bytes) {
         return Err(Invalid.into());
     }
@@ -200,7 +213,7 @@ pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
         },
     };
     let refs = verify_current_intent(writer_world, &intent, authority, ctx)?;
-    Ok((intent, refs))
+    Ok((intent, refs, authority.cumulative_quota_spend))
 }
 
 /// Verify the original fixed fields and strict signature against current data

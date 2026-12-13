@@ -5,6 +5,64 @@ use crate::world::paged_actions::commands::authorization::tick::gameplay_proposa
 };
 
 impl TrustedCommandStage<'_> {
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_claim_release<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let gate =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(3, std::mem::size_of::<u64>() as u64));
+        if io.record(gate).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("claim release event work"),
+            ));
+        }
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ClaimRelease(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_claim_acquisition<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let gate =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(3, std::mem::size_of::<u64>() as u64));
+        if io.record(gate).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("claim acquisition event work"),
+            ));
+        }
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ClaimAcquisition(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
     pub(in crate::world) fn append_indexed_gameplay_governance_action<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,

@@ -2,6 +2,8 @@
 mod expired_original;
 #[path = "stage_s1_ordered_intent_prefix_tests.rs"]
 mod ordered_prefix;
+#[path = "stage_s1_resume_records_tests.rs"]
+mod resume_records;
 
 use super::recovery::{IntentRecoveryGenesis, RecoveredIntentLedger};
 use super::*;

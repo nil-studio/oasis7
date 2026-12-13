@@ -250,8 +250,11 @@ fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
 
     let world = fixture();
     let treasury = world.state.resources.clone();
-    let replacement = world.pending_actions[2].action.clone();
-    assert!(matches!(replacement, Action::ClaimAgent { .. }));
+    let replacement = Action::CancelModuleArtifactBid {
+        bidder_agent_id: "builder".into(),
+        wasm_hash: "a".repeat(64),
+        bid_order_id: 1,
+    };
     with_frame(
         world,
         || false,
@@ -268,7 +271,7 @@ fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
                     .unwrap()
                     .is_none()
             );
-            let selection = selection.expect("native Claim keeps its exact selected Rule input");
+            let selection = selection.expect("unsupported bid keeps its exact selected Rule input");
             let envelope = frame.admitted_rule_action(&front, &selection).unwrap();
             assert_eq!(envelope.action, replacement);
             assert_eq!(envelope.id, front.original.id);
