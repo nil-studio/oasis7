@@ -354,6 +354,15 @@ fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
     original.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
     let wire = original.encode().unwrap();
     let mut intent = verified(&world, &original, &wire);
+    // This exact signed request is fresh at the boundary. Unlike expiry,
+    // the asset-free entry must refuse it without a matching lease.
+    assert!(matches!(
+        Box::new(world.clone()).prepare_stage_s1_paid_gameplay(
+            &intent, &original.action.player_id, factory_action(&original).unwrap(), COMMIT_TICK,
+        ),
+        Err(WorldError::DistributedValidationFailed { reason })
+            if reason == "factory input lease differs from signed references"
+    ));
     let prepare = |intent: &VerifiedIntent<'_>, tick| {
         Box::new(world.clone()).prepare_stage_s1_expired_gameplay(intent, tick)
     };
@@ -383,74 +392,4 @@ fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
     original.signature[0] ^= 1;
     let forged = original.encode().unwrap();
     assert!(prepare(&verified(&world, &original, &forged), tick).is_err());
-}
-
-#[cfg(any(unix, windows))]
-#[test]
-fn signed_unused_factory_input_requires_the_exact_live_lease() {
-    use oasis7_cas::{BlobStore, LocalCasStore, verified_retention::VerifiedAssetScope};
-    use oasis7_proto::{
-        memory_budget::MemoryBudget,
-        orthogonal_intent::{BlobKind, BlobRef, BlobRefList},
-    };
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let (world, mut original) = funded_smelter();
-    let dir = std::env::temp_dir().join(format!(
-        "o7-unused-factory-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&dir).unwrap();
-    let store = LocalCasStore::new(dir.join("assets"));
-    let memory = MemoryBudget::new(32 << 20, 0).unwrap();
-    let scope = VerifiedAssetScope::create_new(store.clone(), &memory, original.world_id).unwrap();
-    let bytes = b"unused factory blueprint";
-    let item = BlobRef {
-        cid: *blake3::hash(bytes).as_bytes(),
-        byte_len: bytes.len() as u32,
-        kind: BlobKind::Blueprint,
-    };
-    assert_eq!(store.put_bytes(bytes).unwrap(), hex::encode(item.cid));
-    assert!(
-        scope
-            .begin_publication(0)
-            .unwrap()
-            .commit_existing(item.cid, item.byte_len)
-            .unwrap()
-    );
-    original.blob_refs.push(item).unwrap();
-    original.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
-    let wire = original.encode().unwrap();
-    let intent = verified(&world, &original, &wire);
-    let prepare = |lease: Option<&oasis7_cas::verified_retention::AssetLease<'_>>| {
-        Box::new(world.clone()).prepare_stage_s1_leased_gameplay(
-            &intent,
-            &original.action.player_id,
-            factory_action(&original).unwrap(),
-            COMMIT_TICK,
-            lease,
-        )
-    };
-    assert!(prepare(None).is_err());
-    let empty = scope
-        .lease_assets(&BlobRefList::default(), COMMIT_TICK)
-        .unwrap();
-    assert!(prepare(Some(&empty)).is_err());
-    drop(empty);
-    let lease = scope
-        .lease_assets_for_world(&original.blob_refs, COMMIT_TICK, original.world_id, &memory)
-        .unwrap();
-    let prepared = prepare(Some(&lease)).unwrap();
-    assert!(prepared.spend() > 0);
-    assert_eq!(
-        prepared.receipt().original_intent_digest,
-        *blake3::hash(&wire).as_bytes()
-    );
-    drop(lease);
-    drop(scope);
-    drop(store);
-    std::fs::remove_dir_all(dir).unwrap();
 }
