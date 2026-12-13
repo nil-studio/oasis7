@@ -52,8 +52,8 @@ fn scheduler<T, C: FnMut() -> bool>(
         result => result.map_err(Into::into),
     }
 }
-struct Work<'a, 'io, C> {
-    ctx: &'a mut ControlPageContext<'io, C>,
+pub(in crate::world) struct Work<'a, 'io, C> {
+    pub(in crate::world) ctx: &'a mut ControlPageContext<'io, C>,
 }
 impl<C: FnMut() -> bool> SafeAlternativeWork for Work<'_, '_, C> {
     type Error = PagedActionError;
@@ -200,5 +200,67 @@ impl World {
             self.runtime_backpressure_stats.pending_actions_evicted = metadata.evicted;
             Ok(())
         })))
+    }
+}
+
+#[cfg(test)]
+mod guard_work_tests {
+    use super::*;
+    use crate::world::safe_alternative::guard::{
+        GuardFailure, GuardReadError, ordered_guard_with_work,
+    };
+    use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::CanonicalCborWorkV1;
+    use serde_json::json;
+    use std::cell::Cell;
+
+    #[test]
+    fn guard_stops_on_paid_read_failure_and_keeps_static_refusal_distinct() {
+        let cancelled = Cell::new(false);
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        };
+        let mut ctx = ControlPageContext::new(
+            &memory,
+            &mut io,
+            CanonicalCborWorkV1 {
+                visits_remaining: 1_000_000,
+                bytes_remaining: 1 << 20,
+                max_depth: 64,
+                max_map_keys: 4096,
+                max_key_bytes: 1024,
+            },
+            1000,
+            || cancelled.get(),
+        )
+        .unwrap();
+        let expired = json!({
+            "authorization": {"action_id": 7, "state": "bound"},
+            "state": "execution_bound",
+            "confirmation": {"valid_until_tick": 9},
+        });
+        let run = |ctx: &mut ControlPageContext<'_, _>| {
+            ordered_guard_with_work(
+                [&expired],
+                7,
+                9,
+                &mut Work { ctx },
+                |_, _, _| -> Result<(), ()> { panic!("expired scope read") },
+                |_, _, _| -> Result<(), ()> { panic!("expired typed action read") },
+            )
+        };
+        assert!(matches!(
+            run(&mut ctx),
+            Err(GuardReadError::Decision(GuardFailure::Static(
+                "authorization_expired_or_revoked"
+            )))
+        ));
+        assert!(!ctx.is_poisoned());
+        cancelled.set(true);
+        assert!(matches!(run(&mut ctx), Err(GuardReadError::Work(_))));
     }
 }
