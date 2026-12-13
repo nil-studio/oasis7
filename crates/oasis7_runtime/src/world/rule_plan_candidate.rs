@@ -3,13 +3,12 @@
 
 use oasis7_wasm_abi::{
     ModuleKind, ModuleManifest, ModuleRole,
-    rule_plan::{RuleNodeV1, rule_hash_hex_v1},
+    rule_plan::{RuleHashV1, RuleNodeV1, rule_hash_hex_v1},
 };
 
-use crate::util::{hash_json, sha256_hex};
 use super::World;
-use oasis7_wasm_abi::rule_plan::RuleHashV1;
 use crate::modules::ModuleRegistry;
+use crate::util::{hash_json, sha256_hex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum NodeManifestError {
@@ -190,11 +189,8 @@ mod tests {
     }
 
     fn bind_hash(node: &mut RuleNodeV1, manifest: &ModuleManifest) {
-        hex::decode_to_slice(
-            hash_json(manifest).unwrap(),
-            &mut node.module_manifest_hash,
-        )
-        .unwrap();
+        hex::decode_to_slice(hash_json(manifest).unwrap(), &mut node.module_manifest_hash)
+            .unwrap();
     }
 
     #[test]
@@ -258,5 +254,21 @@ mod tests {
             check_artifact_bytes(&expected, bytes, bytes.len()),
             Err(NodeManifestError::ArtifactHash)
         );
+    }
+
+    #[test]
+    fn registry_activation_without_explicit_instance_is_not_a_candidate() {
+        let (mut node, manifest) = fixture();
+        let mut world = World::new();
+        node.instance_id = manifest.module_id.clone();
+        world
+            .module_registry
+            .active
+            .insert(manifest.module_id.clone(), manifest.version.clone());
+        assert!(matches!(
+            world.resolve_rule_node_candidate(&node, 1024),
+            Err(NodeManifestError::MissingInstance)
+        ));
+        assert_eq!(world.module_cache_len(), 0);
     }
 }
