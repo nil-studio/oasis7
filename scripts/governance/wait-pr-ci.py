@@ -48,14 +48,14 @@ def priority(job):
     return rank, job.get("completed_at") or "", job["id"]
 
 
-def candidates(pr, runs, linked):
+def candidates(pr, runs, paths):
     owner = (pr["headRepositoryOwner"] or {}).get("login")
     repo = (pr["headRepository"] or {}).get("name")
     if not owner or not repo:
         raise QueryError("missing source repository")
     for run in runs:
         if (run["event"] != "pull_request" or run["head_sha"] != pr["headRefOid"]
-                or run["path"] not in (RUST, EDGE)):
+                or run["path"] not in paths):
             continue
         source = (run.get("head_repository") or {}).get("full_name")
         if source and source.lower() != f"{owner}/{repo}".lower():
@@ -76,7 +76,9 @@ def decide(pr, runs, jobs, linked, extra):
     chosen = {}
     pending, failed, blocked, unknown = [], [], [], []
     result = dict(code=None, status="pending", runs={}, pending=pending)
-    ordered = sorted(candidates(pr, runs, linked), key=lambda r: (r["run_number"], r["run_attempt"]),
+    extra_ids = {j.get("run_id") for j in linked.values() if j["name"] in extra}
+    paths = {RUST, EDGE} | {r["path"] for r in runs if r["id"] in extra_ids}
+    ordered = sorted(candidates(pr, runs, paths), key=lambda r: (r["run_number"], r["run_attempt"]),
                      reverse=True)
     registering = False
     for run in ordered:
@@ -222,7 +224,7 @@ class Github:
             if match:
                 check["run_id"] = int(match[1])
             linked[check["id"]] = check
-        if self.run and not any(r["id"] == self.run for r in candidates(pr, runs, linked)):
+        if self.run and not any(r["id"] == self.run for r in candidates(pr, runs, {RUST, EDGE})):
             raise QueryError("diagnostic run does not match PR")
         client = self
         attempts = {r["id"]: r["run_attempt"] for r in runs}

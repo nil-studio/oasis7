@@ -131,6 +131,15 @@ class Contracts(unittest.TestCase):
         checks[101] = job("extra")
         self.assertEqual(ci.decide(self.pr,self.runs,self.jobs,checks,client.extra)["code"],0)
 
+    def test_third_workflow(self):
+        self.runs.append(dict(self.runs[0], id=6, path="other.yml"))
+        self.jobs[6] = [job("extra")]
+        checks = {42:dict(job("extra"), run_id=6)}
+        self.assertEqual(ci.decide(self.pr,self.runs,self.jobs,checks,{"extra"})["code"], 0)
+        self.runs.append(dict(self.runs[-1], id=7, run_number=10))
+        self.jobs[7] = [job("extra",None)]
+        self.assertIsNone(ci.decide(self.pr,self.runs,self.jobs,checks,{"extra"})["code"])
+
     def test_budget(self):
         log = "test good ... ok\n"*5000 + "\x1b[31merror[E123]: " + '中"\\'*2000
         output = ci.render(dict(code=1, job="main",url="https://github.com",**ci.excerpt(log)),True)
