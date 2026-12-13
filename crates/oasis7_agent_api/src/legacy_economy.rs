@@ -12,28 +12,58 @@ const COGNITION_ECONOMY_QUOTE_DOMAIN: &str = "oasis7.cognition.economy.quote.v1"
 const COGNITION_ECONOMY_REQUEST_DOMAIN: &str = "oasis7.cognition.economy.request.v1";
 const COGNITION_ECONOMY_LEASE_ID_DOMAIN: &str = "oasis7.cognition.economy.lease-id.v1";
 const MAX_IDENTITY_BYTES: usize = 256;
+/// Original Serde default text; DATA only, for prepaid typed construction.
+pub const fn lease_quote_resource_version_default_v1() -> &'static str {
+    COGNITION_RESOURCE_VERSION_V1
+}
+
+/// Original Serde default text; DATA only, for prepaid typed construction.
+pub const fn lease_quote_purpose_default_v1() -> &'static str {
+    COGNITION_DEFAULT_PURPOSE
+}
+
+/// Original Serde default text; DATA only, for prepaid typed construction.
+pub const fn lease_quote_scope_default_v1() -> &'static str {
+    COGNITION_DEFAULT_SCOPE
+}
+
+/// Original Serde default text; DATA only, for prepaid typed construction.
+pub const fn lease_quote_policy_revision_default_v1() -> &'static str {
+    COGNITION_FIXED_UNIT_EXPERIMENTAL_POLICY_REVISION
+}
+
+/// Original Serde default text; DATA only, for prepaid typed construction.
+pub const fn lease_quote_authority_context_default_v1() -> &'static str {
+    COGNITION_LEGACY_AUTHORITY_CONTEXT
+}
+
+/// Original Serde default text; DATA only, for prepaid typed construction.
+pub const fn lease_quote_world_binding_default_v1() -> &'static str {
+    COGNITION_LEGACY_WORLD_BINDING
+}
+
 fn default_resource_version() -> String {
-    COGNITION_RESOURCE_VERSION_V1.to_string()
+    lease_quote_resource_version_default_v1().to_string()
 }
 
 fn default_purpose() -> String {
-    COGNITION_DEFAULT_PURPOSE.to_string()
+    lease_quote_purpose_default_v1().to_string()
 }
 
 fn default_scope() -> String {
-    COGNITION_DEFAULT_SCOPE.to_string()
+    lease_quote_scope_default_v1().to_string()
 }
 
 fn default_policy_revision() -> String {
-    COGNITION_FIXED_UNIT_EXPERIMENTAL_POLICY_REVISION.to_string()
+    lease_quote_policy_revision_default_v1().to_string()
 }
 
 fn default_authority_context() -> String {
-    COGNITION_LEGACY_AUTHORITY_CONTEXT.to_string()
+    lease_quote_authority_context_default_v1().to_string()
 }
 
 fn default_world_binding() -> String {
-    COGNITION_LEGACY_WORLD_BINDING.to_string()
+    lease_quote_world_binding_default_v1().to_string()
 }
 
 fn bounded_identity(value: &str) -> bool {
@@ -443,4 +473,29 @@ fn normalize_request_quote_with_work_v1<A: oasis7_wasm_abi::CapabilityCanonicalW
         quote.quote_digest = digest.as_str().to_owned();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod quote_default_data_tests {
+    use super::*;
+
+    #[test]
+    fn omitted_quote_fields_use_the_original_borrowed_default_text() {
+        let quote: CognitionLeaseQuoteV1 = serde_json::from_value(serde_json::json!({
+            "schema_version": COGNITION_LEASE_SCHEMA_VERSION,
+            "quote_id": "quote",
+            "resource": "resource",
+            "amount": 1,
+            "quote_digest": "digest"
+        }))
+        .unwrap();
+        assert_eq!(quote.resource_version, lease_quote_resource_version_default_v1());
+        assert_eq!(quote.purpose, lease_quote_purpose_default_v1());
+        assert_eq!(quote.scope, lease_quote_scope_default_v1());
+        assert_eq!(quote.policy_revision, lease_quote_policy_revision_default_v1());
+        assert_eq!(quote.authority_context, lease_quote_authority_context_default_v1());
+        assert_eq!(quote.world_binding, lease_quote_world_binding_default_v1());
+        assert!(quote.payer_id.is_empty());
+        assert_eq!(quote.valid_until_tick, None);
+    }
 }
