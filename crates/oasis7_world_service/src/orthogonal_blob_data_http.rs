@@ -22,6 +22,13 @@ use std::{
 )]
 #[path = "orthogonal_blob_data_h2.rs"]
 mod data_h2;
+#[cfg(target_os = "linux")]
+#[allow(
+    dead_code,
+    reason = "dark: #8602 socket owner precedes production listener"
+)]
+#[path = "orthogonal_blob_data_socket.rs"]
+pub(crate) mod data_socket;
 
 type Result<T> = read::Result<T>;
 const HISTORY: usize = 64;
@@ -276,8 +283,9 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     pub(crate) fn serve_h1_data(
         &self,
         traffic: read::tls13_input::native_owner::SlotTraffic<'_, '_>,
+        authority: &str,
     ) -> Result<()> {
-        let (mut output, slot) = traffic.into_h1()?;
+        let (mut output, slot) = traffic.into_h1(authority)?;
         let mut started = false;
         let mut cors = CorsHeaders::default();
         if let Err(status) = self.serve(&mut output, &mut started, &mut cors, slot) {
