@@ -382,8 +382,8 @@ fn actual_legacy_cognition_branch_reuses_original_action_and_optional_data() {
 fn legacy_scheduler_continuation_subtree_preserves_original_values() {
     use oasis7_agent_api::legacy_scheduler::{
         CognitionContextDigestsV1, CognitionContinuationProposalV1,
-        CognitionContinuationResumeRequestV1, CognitionWakeDispositionV1,
-        ContinuationStatusV1, PreconditionSubjectV1, WakeConditionV1,
+        CognitionContinuationResumeRequestV1, CognitionWakeDispositionV1, ContinuationStatusV1,
+        PreconditionSubjectV1, WakeConditionV1,
     };
 
     let mut proposal = <CognitionContinuationProposalV1 as Fixture>::fixture();

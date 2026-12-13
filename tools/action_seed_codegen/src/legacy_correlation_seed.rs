@@ -252,7 +252,11 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let Decl::Enum(variants) = decl else {
                 return Err("continuation status shape changed".into());
             };
-            if variants.variants.iter().any(|v| !matches!(v.fields, Fields::Unit)) {
+            if variants
+                .variants
+                .iter()
+                .any(|v| !matches!(v.fields, Fields::Unit))
+            {
                 return Err("continuation status must remain a unit enum".into());
             }
             (
@@ -337,32 +341,32 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "CognitionContinuationProposalV1" => matches!(
                     id.to_string().as_str(),
                     "schema_version"
-                    | "branch_id"
-                    | "finality_epoch"
-                    | "finality_block_hash"
-                    | "finality_status"
-                    | "reorg_epoch"
-                    | "runtime_manifest_hash"
-                    | "action_or_plan_kind"
-                    | "action_or_envelope_digest"
-                    | "baseline_observation_digest"
-                    | "goal_digest"
-                    | "policy_digest"
-                    | "policy_revision"
-                    | "precondition_summary"
-                    | "next_wake_tick"
-                    | "valid_until_tick"
-                    | "source"
+                        | "branch_id"
+                        | "finality_epoch"
+                        | "finality_block_hash"
+                        | "finality_status"
+                        | "reorg_epoch"
+                        | "runtime_manifest_hash"
+                        | "action_or_plan_kind"
+                        | "action_or_envelope_digest"
+                        | "baseline_observation_digest"
+                        | "goal_digest"
+                        | "policy_digest"
+                        | "policy_revision"
+                        | "precondition_summary"
+                        | "next_wake_tick"
+                        | "valid_until_tick"
+                        | "source"
                 ),
                 "WakeConditionV1" => matches!(
                     id.to_string().as_str(),
                     "logical_tick"
-                    | "event_digest"
-                    | "receipt_id"
-                    | "subject"
-                    | "path_or_rule"
-                    | "operator"
-                    | "expected_value_bytes"
+                        | "event_digest"
+                        | "receipt_id"
+                        | "subject"
+                        | "path_or_rule"
+                        | "operator"
+                        | "expected_value_bytes"
                 ),
                 _ => false,
             });

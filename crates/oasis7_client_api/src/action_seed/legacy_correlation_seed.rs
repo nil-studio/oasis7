@@ -164,10 +164,13 @@ decode_enum!(oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1, rou
 });
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: ContinuationBudgetV1
-decode_struct!(oasis7_agent_api::legacy_scheduler::ContinuationBudgetV1, roundtrip_continuation_budget_v1 {
-    unit: ("unit", String, required),
-    value: ("value", u64, required),
-});
+decode_struct!(
+    oasis7_agent_api::legacy_scheduler::ContinuationBudgetV1,
+    roundtrip_continuation_budget_v1 {
+        unit: ("unit", String, required),
+        value: ("value", u64, required),
+    }
+);
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: ContinuationStatusV1
 decode_enum!(oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, roundtrip_continuation_status_v1, external, "", "", {
@@ -434,10 +437,13 @@ decode_enum!(oasis7_proto::viewer::PlayerAuthScheme, roundtrip_player_auth_schem
 });
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: PreconditionSubjectV1
-decode_struct!(oasis7_agent_api::legacy_scheduler::PreconditionSubjectV1, roundtrip_precondition_subject_v1 {
-    kind: ("kind", String, required),
-    id: ("id", String, required),
-});
+decode_struct!(
+    oasis7_agent_api::legacy_scheduler::PreconditionSubjectV1,
+    roundtrip_precondition_subject_v1 {
+        kind: ("kind", String, required),
+        id: ("id", String, required),
+    }
+);
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
