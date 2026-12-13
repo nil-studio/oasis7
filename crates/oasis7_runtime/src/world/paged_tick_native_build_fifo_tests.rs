@@ -443,6 +443,58 @@ fn native_alliance_fifo_reopens_membership_before_conflict_and_meta_progress() {
 }
 
 #[test]
+fn standalone_pause_projects_production_and_industry_stage_without_builds() {
+    use super::super::super::factory_service::tests::service_fifo_case;
+    let (mut source, _, factory, [_, pause, _, _]) = service_fifo_case();
+    let id = source.submit_action(pause);
+    let mut hot = source.clone();
+    let start = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[start..];
+    let end = events
+        .iter()
+        .rposition(|event| event.caused_by == Some(CausedBy::Action(id)))
+        .unwrap()
+        + 1;
+    assert!(matches!(
+        events[end - 1].body,
+        WorldEventBody::Domain(DomainEvent::FactoryProductionPaused { .. })
+    ));
+    let mut prefix = source.clone();
+    prefix.state.time = events[0].time;
+    for event in &events[..end] {
+        assert_eq!(
+            prefix
+                .append_event(event.body.clone(), event.caused_by.clone())
+                .unwrap(),
+            event.id
+        );
+    }
+    assert_ne!(
+        prefix.state.industry_progress.stage,
+        source.state.industry_progress.stage
+    );
+    assert_eq!(
+        prefix.state.factories[factory]
+            .production
+            .same_recipe_repeat_count,
+        0
+    );
+    let root = prefix.current_state_root_hash().unwrap();
+    with_phase(source, no_stop, |phase, worker| {
+        let mut next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("pause FIFO"));
+        let frame = &mut next.frame;
+        assert_eq!(
+            frame.commands.stage.as_ref().unwrap().private_event_count(),
+            end
+        );
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+    });
+}
+
+#[test]
 fn native_actor_and_service_fifo_preserves_policy_and_recycled_state() {
     use super::super::super::factory_service::tests::service_fifo_case;
     use oasis7_agent_api::world_action::Observation;
@@ -1073,3 +1125,6 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
 
 #[path = "paged_tick_native_governance_fifo_tests.rs"]
 mod governance;
+
+#[path = "paged_tick_native_recipe_fifo_tests.rs"]
+mod recipe_fifo;

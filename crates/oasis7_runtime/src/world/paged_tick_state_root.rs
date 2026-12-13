@@ -449,6 +449,10 @@ where
                     // update must not fabricate a settled factory or a receipt.
                     let stage = industry_stage.filter(|_| factories.progress.is_none());
                     projection = projection.with_tick_gameplay_policy(policy, stage);
+                } else if industry_stage.is_some() && factories.progress.is_none() {
+                    // A pause or block can change the stage on its own.
+                    projection = projection
+                        .with_tick_gameplay_policy(&world.state.gameplay_policy, industry_stage);
                 }
                 if !pending_builds.started.is_empty() || !pending_builds.settled.is_empty() {
                     projection = projection.with_tick_factory_builds(TickFactoryBuildFields {

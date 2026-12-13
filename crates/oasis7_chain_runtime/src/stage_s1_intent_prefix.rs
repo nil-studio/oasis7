@@ -21,6 +21,7 @@ pub(super) enum PrefixDecision {
 
 pub(super) struct OrderedIntent<'wire> {
     original: VerifiedIntent<'wire>,
+    pub(super) starting_spend: u64,
     actor_key: [u8; 16],
     fresh_blob_refs: Option<BlobRefList>,
 }
@@ -138,7 +139,7 @@ impl<'wire, C: FnMut() -> bool> IntentPrefix<'_, 'wire, '_, '_, C> {
             return Err(HostAdmissionError::Invalid("Stage S1 prefix memory pool"));
         }
         let fresh_blob_refs = verify_current_intent(tip.world(), &original, authority, ctx)?;
-        self.push_authenticated(original, fresh_blob_refs)
+        self.push_authenticated(original, fresh_blob_refs, authority.cumulative_quota_spend)
     }
 
     // dark: #8601. The Runtime reads the certificate from the retained
@@ -148,19 +149,21 @@ impl<'wire, C: FnMut() -> bool> IntentPrefix<'_, 'wire, '_, '_, C> {
         world: &oasis7_runtime::World,
         bytes: &'wire [u8],
     ) -> Result<PrefixDecision, HostAdmissionError> {
-        let (original, refs) = oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire(
-            world,
-            &self.parent.append,
-            bytes,
-            self.ctx,
-        )?;
-        self.push_authenticated(original, refs)
+        let (original, refs, starting_spend) =
+            oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire_with_spend(
+                world,
+                &self.parent.append,
+                bytes,
+                self.ctx,
+            )?;
+        self.push_authenticated(original, refs, starting_spend)
     }
 
     fn push_authenticated(
         &mut self,
         original: VerifiedIntent<'wire>,
         fresh_blob_refs: BlobRefList,
+        starting_spend: u64,
     ) -> Result<PrefixDecision, HostAdmissionError> {
         let ctx = &mut *self.ctx;
         let tip = self.parent.append.tip();
@@ -255,6 +258,7 @@ impl<'wire, C: FnMut() -> bool> IntentPrefix<'_, 'wire, '_, '_, C> {
         };
         self.ordered.push(OrderedIntent {
             original,
+            starting_spend,
             actor_key: key,
             fresh_blob_refs,
         });

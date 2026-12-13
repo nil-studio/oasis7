@@ -77,6 +77,26 @@ impl ManagedLocalServer {
         node_config: &Path,
         timeout: Duration,
     ) -> Result<Self, ManagedLocalError> {
+        Self::spawn_with_grace(
+            binary,
+            world_dir,
+            pin,
+            node_id,
+            node_config,
+            timeout,
+            FAILED_START_GRACE,
+        )
+    }
+
+    fn spawn_with_grace(
+        binary: &Path,
+        world_dir: &Path,
+        pin: &ManagedLocalPin,
+        node_id: &str,
+        node_config: &Path,
+        timeout: Duration,
+        failed_start_grace: Duration,
+    ) -> Result<Self, ManagedLocalError> {
         let mut child = Command::new(binary)
             .arg("--world-dir")
             .arg(world_dir)
@@ -125,7 +145,7 @@ impl ManagedLocalServer {
             }),
             Err(error) => {
                 drop(parent_pipe);
-                match reap(&mut child, FAILED_START_GRACE).and_then(|status| status.code()) {
+                match reap(&mut child, failed_start_grace).and_then(|status| status.code()) {
                     Some(WRITER_CONFLICT) => Err(ManagedLocalError::WriterBusy),
                     _ => Err(ManagedLocalError::Startup(error)),
                 }
@@ -346,7 +366,19 @@ mod process_tests {
         let binary = root.join("child");
         let expected = super::tests::pin("w");
         let ready = super::tests::frame("http://127.0.0.1:9000", "w");
-        std::fs::write(&binary, format!("#!/bin/sh\nprintf '%s\\n' '{ready}'\nwhile IFS= read -r line; do :; done\nprintf closed > \"$2/closed\"\n")).unwrap();
+        // Open the marker before announcing readiness. Only EOF writes its contents.
+        std::fs::write(
+            &binary,
+            format!(
+                r#"#!/bin/sh
+exec 3> "$2/closed" || exit 1
+printf '%s\n' '{ready}'
+while IFS= read -r line; do :; done
+printf closed >&3
+"#,
+            ),
+        )
+        .unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let child = ManagedLocalServer::spawn(
             &binary,
@@ -386,13 +418,16 @@ mod process_tests {
         ] {
             std::fs::remove_file(root.join("closed")).unwrap();
             assert!(matches!(
-                ManagedLocalServer::spawn(
+                // Give the shell time to observe EOF under load. The separate
+                // timeout case below still exercises the production grace.
+                ManagedLocalServer::spawn_with_grace(
                     &binary,
                     &root,
                     pin,
                     "node",
                     &root.join("node.toml"),
                     Duration::from_secs(2),
+                    SHUTDOWN_GRACE,
                 ),
                 Err(ManagedLocalError::Startup(message)) if message == reason
             ));

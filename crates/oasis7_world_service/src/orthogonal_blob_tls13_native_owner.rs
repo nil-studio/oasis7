@@ -188,6 +188,19 @@ impl io::Read for SlotTraffic<'_, '_> {
 }
 
 impl<'io> SlotTraffic<'io, '_> {
+    /// Keep the body in the same startup-paid slot as its credentials.
+    pub(crate) fn presign_buffer(&self, length: u64) -> Result<super::HeaderBytes<'io>, u16> {
+        if length == 0 {
+            return Err(400);
+        }
+        if length > 4096 {
+            return Err(413);
+        }
+        let mut buffer = self.slot.buffer(length as usize)?;
+        buffer.extend_zeroed(length as usize)?;
+        Ok(buffer)
+    }
+
     pub(crate) fn protocol(&self) -> NegotiatedHttp {
         self.protocol
     }
