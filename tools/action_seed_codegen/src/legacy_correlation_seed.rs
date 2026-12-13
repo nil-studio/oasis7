@@ -16,6 +16,10 @@ fn owner_path(path: &str) -> String {
         "crate::service_admission::FeedbackAckIntentV1",
         "crate::world_service_wire::FeedbackAckIntentV1",
     )
+    .replace(
+        "oasis7_client_api::world_service_wire::Cognition",
+        "crate::world_service_wire::Cognition",
+    )
     .replace("crate::service_admission::", "crate::world_service::")
     .replace(
         "oasis7_client_api::safe_alternative::",
@@ -39,6 +43,14 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         (
             "crates/oasis7_proto/src/canonical_agent_chat.rs",
             &["CanonicalAgentChatAuthorityV1"][..],
+        ),
+        (
+            "crates/oasis7_agent_api/src/world_cognition.rs",
+            &[
+                "RuntimeCognitionBaseBindingV1",
+                "RuntimeCognitionCommitRequestV1",
+                "RuntimeCognitionResponseArtifactV1",
+            ][..],
         ),
     ] {
         let relative = Path::new(path);
@@ -72,6 +84,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "SignedReadRequest",
         "SubmitIntentRequest",
         "AgentChatRequest",
+        "CognitionCausalProposalV1",
+        "RuntimeCognitionCommitRequestV1",
+        "RuntimeCognitionResponseArtifactV1",
         "AgentSignerDelegationChangeV1",
         "FeedbackAckIntentV1",
         "SafeAlternativeCommandV1",
@@ -83,6 +98,18 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "GameParticipantRegisterV1",
         "GameParticipantAdmissionV1",
     ])?;
+    // The shared Action outlet already owns the Action closure. Qualify the
+    // exact nested Action identity, without recursively emitting a second copy.
+    let (file, _) = &model.types["Action"];
+    model.graph.verify_seed_export(
+        file,
+        "Action",
+        "oasis7_agent_api::world_action::Action",
+        Path::new(OUTLET),
+    )?;
+    if !closure.insert("CognitionIntentV1".into()) {
+        return Err("unexpected recursive Cognition root".into());
+    }
     // GeoPos already has a generated sealed seed in the shared Action outlet.
     // Verify its original identity rather than generating a competing impl.
     if !closure.remove("GeoPos") {
@@ -128,8 +155,13 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
-        let signed_leaf =
-            ["AgentSignerDelegationChangeV1", "FeedbackAckIntentV1"].contains(&name.as_str());
+        let signed_leaf = [
+            "AgentSignerDelegationChangeV1",
+            "FeedbackAckIntentV1",
+            "CognitionIntentV1",
+            "CognitionCausalProposalV1",
+        ]
+        .contains(&name.as_str());
         let safe = [
             "FineGrainedMoveRequestV1",
             "SafeAlternativeCommandV1",
@@ -154,6 +186,11 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         let viewer_owner = match name.as_str() {
             "AgentChatRequest" | "PlayerAuthProof" => Some("crates/oasis7_proto/src/viewer.rs"),
             "PlayerAuthScheme" => Some("crates/oasis7_proto/src/viewer/negotiation.rs"),
+            "RuntimeCognitionBaseBindingV1"
+            | "RuntimeCognitionCommitRequestV1"
+            | "RuntimeCognitionResponseArtifactV1" => {
+                Some("crates/oasis7_agent_api/src/world_cognition.rs")
+            }
             "CanonicalAgentChatAuthorityV1" => {
                 Some("crates/oasis7_proto/src/canonical_agent_chat.rs")
             }
@@ -226,7 +263,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     deny_unknown: safe
                         || game_owner.is_some()
                         || name == "FeedbackAckIntentV1"
-                        || name == "CanonicalAgentChatAuthorityV1",
+                        || name == "CanonicalAgentChatAuthorityV1"
+                        || name == "CognitionCausalProposalV1",
                     ..Attrs::default()
                 },
             )
@@ -243,35 +281,28 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             Path::new(OUTLET),
         )?);
         for field in decl.fields() {
-            let expected_field = if name == "AgentChatRequest"
-                && field
-                    .ident
-                    .as_ref()
-                    .is_some_and(|id| id != "agent_id" && id != "message")
-            {
+            let field_id = field.ident.as_ref();
+            let skip_none = field_id.is_some_and(|id| match name.as_str() {
+                "AgentChatRequest" => id != "agent_id" && id != "message",
+                "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
+                "SafeAlternativeOperationV1" => id == "predecessor_request_id",
+                _ => false,
+            });
+            let default_only = field_id.is_some_and(|id| match name.as_str() {
+                "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
+                "PlayerAuthProof" => id == "scheme",
+                _ => false,
+            });
+            let expected_field = if skip_none {
                 Attrs {
                     default: Some(None),
                     predicate: Some("Option::is_none".into()),
                     skip: true,
                     ..Attrs::default()
                 }
-            } else if name == "PlayerAuthProof"
-                && field.ident.as_ref().is_some_and(|id| id == "scheme")
-            {
+            } else if default_only {
                 Attrs {
                     default: Some(None),
-                    ..Attrs::default()
-                }
-            } else if name == "SafeAlternativeOperationV1"
-                && field
-                    .ident
-                    .as_ref()
-                    .is_some_and(|id| id == "predecessor_request_id")
-            {
-                Attrs {
-                    default: Some(None),
-                    predicate: Some("Option::is_none".into()),
-                    skip: true,
                     ..Attrs::default()
                 }
             } else {

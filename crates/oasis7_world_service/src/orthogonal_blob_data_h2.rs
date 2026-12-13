@@ -61,7 +61,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
         if head.method != read::BlobMethod::Post {
             return Err(405);
         }
-        let length = head.fields.content_length()?;
+        let declared = head.fields.h2_declared_length()?;
         let cert = payloads.certificate.ok_or(400_u16)??;
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&cert)
             .map_err(|_| 400_u16)?;
@@ -89,6 +89,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             {
                 return Err(415);
             }
+            let length = declared.ok_or(411_u16)?;
             let mut raw = headers.opening.traffic.presign_buffer(length)?;
             let mut target = &mut raw[..];
             let completed = headers
@@ -109,7 +110,10 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             })
             .map_err(read::storage)?;
         let request = authorized.request();
-        if upload && encoded_length(request.byte_len) != length {
+        // Fetch duplex bodies omit Content-Length. Only the signed upload
+        // determines the exact DATA budget, including all proof bytes.
+        let length = encoded_length(request.byte_len);
+        if upload && declared.is_some_and(|value| value != length) {
             return Err(400);
         }
         let key = (

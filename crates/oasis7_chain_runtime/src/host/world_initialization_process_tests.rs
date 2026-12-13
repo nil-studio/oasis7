@@ -25,6 +25,9 @@ struct PublicPreparedRequest {
     request_digest: String,
     trusted_issuer_public_key: String,
 }
+#[path = "world_initialization_budget.rs"]
+mod budget;
+
 const CLI_IDLE: Duration = Duration::from_secs(40);
 #[derive(Clone)]
 struct CliWait {
@@ -33,29 +36,43 @@ struct CliWait {
 }
 struct CliProgress {
     last: Instant,
-    completed: u64,
+    meter: budget::Meter,
     last_rpc: String,
     error: Option<String>,
 }
 impl CliWait {
     fn new() -> Self {
         Self {
-            expires: Instant::now() + Duration::from_secs(5 * 60),
+            expires: Instant::now() + budget::TOTAL,
             progress: Arc::new(std::sync::Mutex::new(CliProgress {
                 last: Instant::now(),
-                completed: 0,
+                meter: budget::Meter::new(budget::PREPARE),
                 last_rpc: "none".into(),
                 error: None,
             })),
         }
     }
+    fn advance(&self, phase: budget::Phase) -> Result<(), String> {
+        if let Some(reason) = self.failure()? {
+            return Err(reason);
+        }
+        let mut progress = self.progress.lock().map_err(|_| "CLI progress lock")?;
+        progress.meter.report();
+        progress.meter = budget::Meter::new(phase);
+        progress.last_rpc = "none".into();
+        progress.last = Instant::now();
+        Ok(())
+    }
+
     fn begin(&self) {
         self.progress.lock().unwrap().last = Instant::now();
     }
     fn failure(&self) -> Result<Option<String>, String> {
         let progress = self.progress.lock().map_err(|_| "CLI progress lock")?;
         let reason = if Instant::now() >= self.expires {
-            Some("five-minute scenario deadline")
+            Some("600s scenario deadline")
+        } else if progress.meter.started.elapsed() >= progress.meter.phase.1 {
+            Some("phase deadline")
         } else if progress.last.elapsed() >= CLI_IDLE {
             Some("40s without a completed P/R RPC")
         } else {
@@ -64,8 +81,11 @@ impl CliWait {
         Ok(progress.error.clone().or_else(|| {
             reason.map(|reason| {
                 format!(
-                    "{reason}; completed={} last_rpc={} idle={:?}",
-                    progress.completed,
+                    "{reason}; phase={} limit={:?} elapsed={:?} completed={} last_rpc={} idle={:?}",
+                    progress.meter.phase.0,
+                    progress.meter.phase.1,
+                    progress.meter.started.elapsed(),
+                    progress.meter.completed,
                     progress.last_rpc,
                     progress.last.elapsed()
                 )
@@ -210,7 +230,7 @@ fn finish_cli(mut child: CliChild, success: bool) -> Result<Vec<u8>, String> {
     );
     if timed_out || status.success() != success {
         return Err(format!(
-            "world-init stage={} expected success={success} timed_out={timed_out} budget={budget:?} reason={timeout_reason:?}: {status}: stdout={} stderr={}",
+            "world-init stage={} expected success={success} timed_out={timed_out} idle_limit={budget:?} reason={timeout_reason:?}: {status}: stdout={} stderr={}",
             child.3,
             String::from_utf8_lossy(&stdout),
             String::from_utf8_lossy(&stderr)
@@ -255,6 +275,7 @@ fn world_init_cli_progress_requires_completed_rpc_and_preserves_total_deadline()
         ReplicaPrepareGate::start(target.local_addr().unwrap(), false, "primary", wait.clone())
             .unwrap();
     let frame = serde_cbor::to_vec(&serde_json::json!({"body":{"command":"Head"}})).unwrap();
+    let request_len = frame.len();
     let original = frame.clone();
     let (arrived, observed) = std::sync::mpsc::channel();
     let (release, response_ready) = std::sync::mpsc::channel();
@@ -274,7 +295,7 @@ fn world_init_cli_progress_requires_completed_rpc_and_preserves_total_deadline()
     observed.recv_timeout(Duration::from_secs(2)).unwrap();
     {
         let mut progress = wait.progress.lock().unwrap();
-        assert_eq!(progress.completed, 0);
+        assert_eq!(progress.meter.completed, 0);
         progress.last = Instant::now() - Duration::from_secs(41);
     }
     assert!(wait.failure().unwrap().unwrap().contains("40s without"));
@@ -282,20 +303,39 @@ fn world_init_cli_progress_requires_completed_rpc_and_preserves_total_deadline()
     client.join().unwrap();
     server.join().unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
-    while wait.progress.lock().unwrap().completed == 0 {
+    while wait.progress.lock().unwrap().meter.completed == 0 {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(1));
     }
     assert!(wait.failure().unwrap().is_none());
     assert_eq!(wait.progress.lock().unwrap().last_rpc, "primary:Head");
-    wait.expires = Instant::now() - Duration::from_secs(1);
+    {
+        let progress = wait.progress.lock().unwrap();
+        assert_eq!(progress.meter.request_bytes, request_len as u64);
+        assert_eq!(
+            progress.meter.response_bytes,
+            b"original response".len() as u64
+        );
+    }
+    let expiry = wait.expires;
+    wait.advance(budget::RESUME).unwrap();
+    assert_eq!(wait.expires, expiry);
+    {
+        let mut progress = wait.progress.lock().unwrap();
+        assert_eq!(progress.meter.completed, 0);
+        assert_eq!(progress.meter.request_bytes, 0);
+        progress.meter.started = Instant::now() - Duration::from_secs(121);
+    }
     wait.begin();
     assert!(
-        wait.failure()
-            .unwrap()
-            .unwrap()
-            .contains("five-minute scenario")
+        wait.advance(budget::REPEAT)
+            .unwrap_err()
+            .contains("phase deadline")
     );
+    wait.progress.lock().unwrap().meter.started = Instant::now();
+    wait.expires = Instant::now() - Duration::from_secs(1);
+    wait.begin();
+    assert!(wait.failure().unwrap().unwrap().contains("600s scenario"));
 }
 fn p(path: &Path) -> Result<&str, String> {
     path.to_str()
@@ -386,6 +426,15 @@ fn run_initialization() -> Result<(), String> {
     // Linux CI observed 77s of successful original native transfer before the
     // first Prepare. Bound inactivity across both endpoints, not total pages.
     let wait = CliWait::new();
+    struct FinalReport<'a>(&'a CliWait);
+    impl Drop for FinalReport<'_> {
+        fn drop(&mut self) {
+            if let Ok(progress) = self.0.progress.lock() {
+                progress.meter.report();
+            }
+        }
+    }
+    let report = FinalReport(&wait);
     let execute = |binary: &Path, args: &[&str], success| {
         wait.begin();
         let mut child = start_cli(binary, args)?;
@@ -518,14 +567,17 @@ fn run_initialization() -> Result<(), String> {
         &trust,
         &certificate,
     )?;
-    let (_pchild, paddr) = oracle_support::start_endpoint(&endpoint_binary, &pcfg)?;
-    let (_rchild, raddr) = oracle_support::start_endpoint(&endpoint_binary, &rcfg)?;
+    let (pchild, paddr) = oracle_support::start_endpoint(&endpoint_binary, &pcfg)?;
+    let (rchild, raddr) = oracle_support::start_endpoint(&endpoint_binary, &rcfg)?;
+    let _sampler = super::proc_sampler::Sampler::start([pchild.pid(), rchild.pid()]);
     let primary_proxy = ReplicaPrepareGate::start(paddr, false, "primary", wait.clone())?;
     let gate = ReplicaPrepareGate::start(raddr, true, "replica", wait.clone())?;
     let paddr_text = primary_proxy.address.to_string();
     let gate_text = gate.address.to_string();
     let raddr_text = gate.address.to_string();
-    wait.begin();
+    // Finish the last phase before proxy shutdown and endpoint reaping.
+    let _report_before_teardown = report;
+    wait.advance(budget::INTERRUPT)?;
     let mut interrupted = start_cli(
         &binary,
         &activation_args(
@@ -599,6 +651,7 @@ fn run_initialization() -> Result<(), String> {
     ) {
         return Err("world-init did not retain exactly primary durable Prepare".into());
     }
+    wait.advance(budget::RESUME)?;
     let args = activation_args(
         &config,
         &request,
@@ -622,6 +675,7 @@ fn run_initialization() -> Result<(), String> {
     {
         return Err("world-init resumed another initial identity/request".into());
     }
+    wait.advance(budget::REPEAT)?;
     execute(&binary, &args, true)?;
     if std::fs::read(&output).map_err(|e| e.to_string())? != result {
         return Err("world-init duplicate activate changed original qualified result".into());
@@ -630,6 +684,7 @@ fn run_initialization() -> Result<(), String> {
     if head.position != 1 || head != rendpoint.head().map_err(|e| e.to_string())? {
         return Err("world-init repeated activation created another head".into());
     }
+    wait.advance(budget::CONFLICT)?;
     // The issuer may approve an alternate bootstrap; endpoint reconciliation
     // must still refuse a conflicting Initial at the same World/position.
     let conflict_config = root.join("conflict-config.json");
@@ -678,6 +733,9 @@ fn run_initialization() -> Result<(), String> {
         || std::fs::read(&journal_path).map_err(|e| e.to_string())? != journal
     {
         return Err("world-init conflict changed original qualified head or source World".into());
+    }
+    if let Some(reason) = wait.failure()? {
+        return Err(reason);
     }
     Ok(())
 }
@@ -743,12 +801,14 @@ impl ReplicaPrepareGate {
                             let mut progress =
                                 wait.progress.lock().map_err(|_| "gate progress lock")?;
                             progress.last = Instant::now();
-                            progress.completed += 1;
+                            progress.meter.record(frame.len(), response.len());
                             progress.last_rpc = format!("{role}:{}", probe.body.command.0);
-                            if progress.completed.is_multiple_of(128) {
+                            if progress.meter.completed.is_multiple_of(128) {
                                 eprintln!(
-                                    "world-init RPC progress completed={} last={}",
-                                    progress.completed, progress.last_rpc
+                                    "world-init RPC progress phase={} completed={} last={}",
+                                    progress.meter.phase.0,
+                                    progress.meter.completed,
+                                    progress.last_rpc
                                 );
                             }
                             Ok(())

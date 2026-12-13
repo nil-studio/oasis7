@@ -524,10 +524,20 @@ impl PosNodeEngine {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn ingest_proposal_message(
         &mut self,
         world_id: &str,
         message: &GossipProposalMessage,
+        current_slot: u64,
+    ) -> Result<(), NodeError> {
+        self.ingest_owned_proposal_message(world_id, message.clone(), current_slot)
+    }
+
+    pub(super) fn ingest_owned_proposal_message(
+        &mut self,
+        world_id: &str,
+        message: GossipProposalMessage,
         current_slot: u64,
     ) -> Result<(), NodeError> {
         if message.version != 1 || message.world_id != world_id {
@@ -616,7 +626,7 @@ impl PosNodeEngine {
             proposer_id: message.proposer_id.clone(),
             block_hash: message.block_hash.clone(),
             action_root: message.action_root.clone(),
-            committed_actions: message.actions.clone(),
+            committed_actions: Vec::new(),
             attestations: BTreeMap::new(),
             approved_stake: 0,
             rejected_stake: 0,
@@ -654,6 +664,8 @@ impl PosNodeEngine {
         self.next_height = next_height;
         self.next_slot = next_slot;
         self.set_pending_action_reservation(proposal_action_bytes);
+        // Transfer the transport-owned Action originals only after admission.
+        proposal.committed_actions = message.actions;
         self.pending = Some(proposal);
         Ok(())
     }
@@ -857,7 +869,7 @@ impl PosNodeEngine {
                     {
                         continue;
                     }
-                    self.ingest_proposal_message(world_id, &proposal, current_slot)?;
+                    self.ingest_owned_proposal_message(world_id, proposal, current_slot)?;
                 }
                 GossipMessage::Attestation(attestation) => {
                     if attestation.version != 1 || attestation.world_id != world_id {
@@ -970,7 +982,7 @@ impl PosNodeEngine {
                     {
                         continue;
                     }
-                    self.ingest_proposal_message(world_id, &proposal, current_slot)?;
+                    self.ingest_owned_proposal_message(world_id, proposal, current_slot)?;
                     endpoint.remember_peer(from)?;
                 }
                 GossipMessage::Attestation(attestation) => {

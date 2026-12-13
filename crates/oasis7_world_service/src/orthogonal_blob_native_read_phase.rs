@@ -4,19 +4,37 @@ use super::*;
 use bounded_h2::unbuffered::HpackTableBackingTransfer;
 use oasis7_transport_storage::AllocationLeaseTransfer;
 
-pub(crate) struct UploadPhase<'io>(&'io Admission<'io>);
+pub(crate) struct CarrierPhase<'io>(&'io Admission<'io>);
 
-impl Drop for UploadPhase<'_> {
+impl Drop for CarrierPhase<'_> {
     fn drop(&mut self) {
         self.0.finish_phase();
     }
 }
 
+impl<'io> SlotTraffic<'io, '_> {
+    pub(super) fn promote_h1(
+        &mut self,
+        account: Account,
+        metadata: Option<&mut super::super::HeaderBytes<'_>>,
+    ) -> io::Result<CarrierPhase<'io>> {
+        let signed = metadata
+            .map(|bytes| bytes.prepare_transfer(&account))
+            .transpose()?;
+        self.move_storage(&account)?;
+        if let Some(signed) = signed {
+            signed.commit();
+        }
+        self.slot.release_header(account)?;
+        Ok(CarrierPhase(self.slot))
+    }
+}
+
 impl<'io> h2_headers::FirstHeaders<'io, '_> {
-    pub(crate) fn promote_upload(&mut self, account: Account) -> io::Result<UploadPhase<'io>> {
+    pub(crate) fn promote_upload(&mut self, account: Account) -> io::Result<CarrierPhase<'io>> {
         let slot = self.opening.traffic.slot;
         self.promote_storage(account, None)?;
-        Ok(UploadPhase(slot))
+        Ok(CarrierPhase(slot))
     }
 
     fn promote_storage(

@@ -36,8 +36,8 @@ FAMILIES = {
         'keep_generations': 2,
     },
     'ordinary': {
-        'current_pattern': re.compile(r'ordinary-workspace-v1-' + SOURCE_SUFFIX + r'\Z', re.ASCII),
-        'managed_pattern': re.compile(r'ordinary-workspace-v1-' + SOURCE_SUFFIX + r'\Z', re.ASCII),
+        'current_pattern': re.compile(r'ordinary-workspace-v2-[0-9a-f]{64}-' + SOURCE_SUFFIX + r'\Z', re.ASCII),
+        'managed_pattern': re.compile(r'ordinary-workspace-(?:v1-|v2-[0-9a-f]{64}-)' + SOURCE_SUFFIX + r'\Z', re.ASCII),
         'max_upload_bytes': 5 * 1024 ** 3 // 4, 'staging_bytes': 8 * 1024 ** 3,
         'keep_generations': 2,
     },
@@ -62,6 +62,12 @@ for _specification in FAMILIES.values():
 # The first adoption of a genuinely absent compatibility may bridge that state;
 # it never bypasses the per-upload or full repository budget and cannot delete.
 FAMILIES['ecs']['migration_bytes'] = 4 * FAMILIES['ecs']['max_upload_bytes']
+
+
+def ordinary_slot(limit):
+    # Protect one bounded archive, even during a cold schema transition.
+    # Small installations reserve at most ten percent of their effective quota.
+    return min(FAMILIES['ordinary']['max_upload_bytes'], limit // 10)
 
 
 def family_for_key(key):
@@ -123,7 +129,9 @@ def capacity_context(maintenance, api, budget, report):
 
 def save_policy(entries, key, upload_bytes, repository_limit_bytes, *, reserved_repository_bytes=0):
     name = family_for_key(key)
-    if not name or not is_current_key(key):
+    # Keep v1 admission arithmetic available for in-flight v1 callers.
+    # New producers always derive a v2 key and retry only accepts current keys.
+    if not name or not (is_current_key(key) or key.startswith('ordinary-workspace-v1-')):
         raise ValueError('workspace cache key is outside the current managed schema')
     if type(upload_bytes) is not int or upload_bytes <= 0:
         raise ValueError('cache upload bound must be positive bytes')
@@ -174,3 +182,14 @@ def save_policy(entries, key, upload_bytes, repository_limit_bytes, *, reserved_
         # rotation reserve; maintenance can then reclaim unprotected extra copies.
         report['capacity_allowed'] = True
     return report
+
+
+def writer_policy(entries, key, upload_bytes, limit, *, reserved_repository_bytes=0):
+    decision = save_policy(entries, key, upload_bytes, limit,
+                           reserved_repository_bytes=reserved_repository_bytes)
+    if decision['family'] != 'ordinary' and decision['capacity_allowed']:
+        slot = ordinary_slot(limit)
+        decision['ordinary_workspace_reserved_bytes'] = slot
+        if decision['projected_repository_bytes_with_reserve'] + slot > limit:
+            decision.update(capacity_allowed=False, reason='ordinary workspace headroom')
+    return decision

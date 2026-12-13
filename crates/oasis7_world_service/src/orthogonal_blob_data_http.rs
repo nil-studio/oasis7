@@ -23,12 +23,10 @@ use std::{
 #[path = "orthogonal_blob_data_h2.rs"]
 mod data_h2;
 #[cfg(target_os = "linux")]
-#[allow(
-    dead_code,
-    reason = "dark: #8602 socket owner precedes production listener"
-)]
 #[path = "orthogonal_blob_data_socket.rs"]
 pub(crate) mod data_socket;
+#[cfg(target_os = "linux")]
+pub use data_socket::{AdmittedDataSocket, NativeDataListener};
 
 type Result<T> = read::Result<T>;
 const HISTORY: usize = 64;
@@ -418,6 +416,8 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .provider
                 .start_upload(self.get.current, permit)
                 .map_err(read::storage)?;
+            #[cfg(target_os = "linux")]
+            output.begin_upload(&mut receiver)?;
             drop(admission);
             let total = authority.request().byte_len;
             #[cfg(target_os = "linux")]

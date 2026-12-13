@@ -64,6 +64,10 @@ impl Graph {
             ),
             ("GameplayJson", syn::parse_quote!(Vec<u8>)),
             (
+                "Cognition",
+                syn::parse_quote!(SignedReadRequest<CognitionIntentV1>),
+            ),
+            (
                 "Delegation",
                 syn::parse_quote!(SignedReadRequest<AgentSignerDelegationChangeV1>),
             ),

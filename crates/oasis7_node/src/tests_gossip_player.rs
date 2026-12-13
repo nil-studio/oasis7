@@ -372,3 +372,43 @@ fn pos_engine_inbound_attestation_preserves_original_actions() {
     assert_eq!(pending.committed_actions[0].payload_cbor.as_ptr(), payload);
     assert_eq!(engine.pending_action_reservation_bytes(), reservation);
 }
+
+#[test]
+fn pos_engine_owned_inbound_proposal_moves_transport_actions() {
+    let validators = two_validators();
+    let config = NodeConfig::new("node-b", "world-gossip-owned-proposal", NodeRole::Observer)
+        .expect("config")
+        .with_pos_validators(validators)
+        .expect("validators")
+        .with_auto_attest_all_validators(false);
+    let mut engine = PosNodeEngine::new(&config).expect("engine");
+
+    let actions = vec![NodeConsensusAction::from_payload(1, "node-a", vec![1, 2, 3]).unwrap()];
+    let proposal = GossipProposalMessage {
+        version: 1,
+        world_id: config.world_id.clone(),
+        node_id: "node-a".to_string(),
+        player_id: "node-a".to_string(),
+        proposer_id: "node-a".to_string(),
+        height: 1,
+        slot: 0,
+        epoch: 0,
+        block_hash: format!("{}:h1:s0:p{}", config.world_id, "node-a"),
+        action_root: compute_consensus_action_root(&actions).unwrap(),
+        actions,
+        proposed_at_ms: 1_000,
+        public_key_hex: None,
+        signature_hex: None,
+    };
+    let backing = proposal.actions.as_ptr();
+    let payload = proposal.actions[0].payload_cbor.as_ptr();
+    let expected = proposal.actions.clone();
+    engine
+        .ingest_owned_proposal_message(&config.world_id, proposal, 0)
+        .expect("ingest owned proposal");
+    let pending = engine.pending.as_ref().unwrap();
+    assert_eq!(pending.committed_actions, expected);
+    assert_eq!(pending.committed_actions.as_ptr(), backing);
+    assert_eq!(pending.committed_actions[0].payload_cbor.as_ptr(), payload);
+    assert_eq!(engine.pending_action_reservation_bytes(), 3);
+}

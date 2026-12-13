@@ -2469,6 +2469,8 @@ jobs:
     steps: *formal-merge-steps
 
   cache-maintenance:
+    outputs:
+      recovered: ${{ steps.recover.outputs.recovered }}
     needs: [select, oasis7-test-build-trusted, formal-debug-build-trusted, formal-endpoint-build-trusted]
     if: >-
       always() && !cancelled() &&
@@ -2515,6 +2517,7 @@ jobs:
       - name: Verify the preinstalled cache maintenance Python
         run: python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
       - name: Recover rotation headroom and retain confirmed workspace generations
+        id: recover
         env:
           CACHE_MAINTENANCE_TOKEN: ${{ github.token }}
           ORDINARY_RESULT: ${{ needs.oasis7-test-build-trusted.result }}
@@ -2539,6 +2542,26 @@ jobs:
             args+=(--current-key "$FORMAL_ENDPOINT_KEY")
           fi
           python3 scripts/ci-cache-maintenance.py --recover --apply "${args[@]}"
+
+  ordinary-cache-retry:
+    cache-mode: write
+    needs: [select, oasis7-test-build-trusted, cache-maintenance]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      needs.select.result == 'success' && needs.select.outputs.trusted_source == 'true' &&
+      (github.event_name == 'push' || github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
+      needs.oasis7-test-build-trusted.result == 'success' && needs.oasis7-test-build-trusted.outputs.retry_artifact != '' &&
+      needs.cache-maintenance.result == 'success' && needs.cache-maintenance.outputs.recovered == 'true'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    uses: ./.github/workflows/_reusable-ordinary-cache-retry.yml
+    with:
+      artifact: ${{ needs.oasis7-test-build-trusted.outputs.retry_artifact }}
+      digest: ${{ needs.oasis7-test-build-trusted.outputs.retry_digest }}
+      key: ${{ needs.oasis7-test-build-trusted.outputs.cache_key }}
 
   oasis7-required:
     name: oasis7-required (${{ matrix.partition }})
@@ -5089,5 +5112,106 @@ jobs:
               sys.path[0] = str(script.parent)
               sys.argv = [str(script), *args[1:]]
               runpy.run_path(str(script), run_name='__main__')
+          PY
+      - name: Check current PR merge job classification
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.select.result == 'success'
+        env:
+          MERGE_GRAPH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -I - <<'PY'
+          import ast, base64, os, re, subprocess, tempfile, time
+
+          def classify(workflow, waiter):
+              # Read declarations as data. Never import PR Python into the gate.
+              values = {node.targets[0].id: node.value for node in ast.parse(waiter).body
+                        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
+              excluded = ast.literal_eval(values["EXCLUDED"])
+              match values["PR_JOBS"]:
+                  case ast.Call(func=ast.Name(id="set"), args=[ast.Call(
+                          func=ast.Attribute(value=ast.Constant(value=str(words)), attr="split"),
+                          args=[], keywords=[])], keywords=[]):
+                      jobs = set(words.split())
+                  case _:
+                      raise SystemExit("Unsupported wait-pr-ci PR_JOBS declaration")
+              display = ast.literal_eval(values["DISPLAY"])
+              graph = {}
+              for line in workflow.split("\njobs:\n", 1)[1].splitlines():
+                  if re.fullmatch(r"  [\w-]+:", line):
+                      key = line.strip()[:-1]
+                      graph[key] = []
+                  elif line.startswith("  ") and line[2:].strip() and line[2] not in " #":
+                      raise SystemExit("Unsupported job declaration: " + line)
+                  elif line.startswith("    name: ") and key != "required-gate":
+                      prefix = line[10:].strip("'\"").split(" / ", 1)[0].split(" (", 1)[0]
+                      if display.get(prefix, prefix) != key:
+                          raise SystemExit("wait-pr-ci display mismatch: " + key)
+                  elif line.startswith("    needs:"):
+                      if not re.fullmatch(r"    needs: (?:[\w-]+|\[[\w, -]+\])", line):
+                          raise SystemExit("Unsupported needs declaration: " + key)
+                      graph[key] = [item.strip() for item in line[11:].strip("[]").split(",")]
+              closure, pending = set(), ["required-gate"]
+              while pending:
+                  job = pending.pop()
+                  if job not in closure:
+                      closure.add(job)
+                      pending.extend(graph[job])
+              drift = (set(graph) ^ (jobs | excluded)) | ((closure - excluded) ^ jobs) | (jobs & excluded)
+              if drift:
+                  raise SystemExit("wait-pr-ci job classification mismatch: " + ", ".join(sorted(drift)))
+
+          def check_merge(remote, head_ref, head):
+              with tempfile.TemporaryDirectory() as repo:
+                  def git(*args):
+                      return subprocess.check_output(["git", *args], cwd=repo, text=True, timeout=45).strip()
+
+                  git("init", "--bare", "-q")
+                  git("remote", "add", "origin", remote)
+                  git("config", "remote.origin.promisor", "true")
+                  git("config", "remote.origin.partialclonefilter", "blob:none")
+                  main = "refs/heads/main"
+                  for attempt in range(3):
+                      try:
+                          # Fetch commit/tree history only. Git lazily loads the blobs
+                          # needed for three-way merges and the two declarations.
+                          git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin",
+                              f"+{main}:refs/check/base", f"+{head_ref}:refs/check/head")
+                          base = git("rev-parse", "refs/check/base")
+                          if git("rev-parse", "refs/check/head") != head:
+                              raise SystemExit("PR head changed since this run was tested")
+                          print(f"Checking local merge main={base} head={head}", flush=True)
+                          try:
+                              tree = git("merge-tree", "--write-tree", "--no-messages", base, head)
+                          except subprocess.CalledProcessError as error:
+                              if error.returncode == 1:
+                                  raise SystemExit("PR conflicts with current main") from error
+                              raise
+                          workflow = git("cat-file", "blob", tree + ":.github/workflows/rust.yml")
+                          waiter = git("cat-file", "blob", tree + ":scripts/governance/wait-pr-ci.py")
+                          refs = {ref: sha for sha, ref in
+                                  (line.split() for line in git("ls-remote", "--refs", "origin", main, head_ref).splitlines())}
+                          if refs.get(head_ref) != head:
+                              raise SystemExit("PR head changed during merge check")
+                          if refs.get(main) == base:
+                              classify(workflow, waiter)
+                              return
+                          print("main advanced during merge check", flush=True)
+                      except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                          if attempt == 2:
+                              raise
+                          print(f"Git operation failed ({type(error).__name__}), retrying", flush=True)
+                      time.sleep(3)
+                  raise SystemExit("Unable to verify a stable main revision")
+
+          if __name__ == "__main__":
+              server = os.environ["GITHUB_SERVER_URL"]
+              token = os.environ.pop("MERGE_GRAPH_TOKEN")
+              auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+              os.environ.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="1",
+                                GIT_CONFIG_KEY_0=f"http.{server}/.extraheader",
+                                GIT_CONFIG_VALUE_0=f"Authorization: Basic {auth}")
+              check_merge(f"{server}/{os.environ['GITHUB_REPOSITORY']}.git",
+                          f"refs/pull/{os.environ['PR_NUMBER']}/head", os.environ["PR_HEAD"])
           PY
       - *engineering-job-observation

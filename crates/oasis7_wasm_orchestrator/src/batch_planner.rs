@@ -83,8 +83,8 @@ pub fn plan_group_batches(
             (node.output, node.limits.output_bytes),
         ] {
             let available = limit.checked_sub(bound.fixed).ok_or(PortError::Limit)?;
-            if bound.per_row != 0 {
-                width = width.min(available / bound.per_row);
+            if let Some(max_rows) = available.checked_div(bound.per_row) {
+                width = width.min(max_rows);
             }
         }
     }
@@ -260,6 +260,19 @@ mod tests {
         );
         n.limits.input_bytes = 7;
         assert_eq!(plan_group_batches(1, &[n], 1), Err(PortError::Limit));
+    }
+
+    #[test]
+    fn zero_per_row_cost_still_requires_the_fixed_budget() {
+        let mut n = node();
+        n.input.per_row = 0;
+        n.limits.input_bytes = n.input.fixed;
+        assert_eq!(
+            plan_group_batches(8, &[n.clone()], 1).unwrap(),
+            vec![BatchRange { first: 0, rows: 8 }]
+        );
+        n.limits.input_bytes -= 1;
+        assert_eq!(plan_group_batches(8, &[n], 1), Err(PortError::Limit));
     }
 
     #[test]

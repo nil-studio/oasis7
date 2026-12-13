@@ -111,11 +111,16 @@ class AdmissionTests(unittest.TestCase):
         self.api.list_caches.assert_not_called()
 
     def test_final_compressed_bytes_count_every_family_and_ref(self):
-        self.api.list_caches.return_value = [self.entry()]
+        self.api.list_caches.return_value = [self.entry(800)]
         result = admission.check_archive(self.archive, self.environment, self.api)
         self.assertTrue(result['allowed'])
         self.assertEqual(result['archive_bytes'], 100)
-        self.assertEqual(result['projected_repository_bytes'], 1000)
+        self.assertEqual(result['projected_repository_bytes'], 900)
+        self.assertEqual(result['ordinary_workspace_reserved_bytes'], 100)
+        self.api.list_caches.return_value = [self.entry(801)]
+        result = admission.check_archive(self.archive, self.environment, self.api)
+        self.assertFalse(result['allowed'])
+        self.assertEqual(result['reason'], 'ordinary workspace headroom')
         self.api.list_caches.return_value = [self.entry(901)]
         result = admission.check_archive(self.archive, self.environment, self.api)
         self.assertFalse(result['allowed'])
@@ -886,7 +891,7 @@ class DualWorkflowIdentityTests(unittest.TestCase):
         ws_cache = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ws_cache)
         sha = 'a' * 40
-        key = f'ordinary-workspace-v1-{"0" * 64}-{sha}'
+        key = f'ordinary-workspace-v2-{"a" * 64}-{"0" * 64}-{sha}'
         for wf in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
             env = {
                 'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REPOSITORY': 'nil-studio/oasis7',

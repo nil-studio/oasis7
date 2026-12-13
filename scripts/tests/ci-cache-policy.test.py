@@ -22,7 +22,7 @@ def load(name, filename):
 
 policy = load('workspace_policy', 'ci-cache-policy.py')
 maintenance = load('workspace_maintenance', 'ci-cache-maintenance.py')
-PREFIXES = {'formal': 'formal-workspace-v3', 'ordinary': 'ordinary-workspace-v1', 'ecs': 'ecs-workspace-v2',
+PREFIXES = {'formal': 'formal-workspace-v3', 'ordinary': 'ordinary-workspace-v2-' + 'f' * 64, 'ecs': 'ecs-workspace-v2',
             'formal-debug': 'formal-debug-workspace-v1', 'formal-endpoint': 'formal-endpoint-workspace-v1'}
 REPOSITORY_LIMIT = 10_000_000_000
 OBSERVED_FIXED_BYTES = 3_960_422_714
@@ -608,7 +608,8 @@ class ReleaseCapacityLifecycleTests(unittest.TestCase):
         self.assertFalse(self.native_admission(entries)['allowed'])
         entries = self.remaining(entries, self.recover(entries))
         native = self.native_admission(entries)
-        self.assertTrue(native['allowed'], native)
+        self.assertFalse(native['allowed'], native)
+        self.assertEqual(native['reason'], 'ordinary workspace headroom')
         self.assertEqual(native['archive_bytes'], 2_463_911_046)
         self.assertEqual(native['projected_repository_bytes'], 9_848_575_786)
         self.assertIsNone(native['saved_confirmed'])
@@ -669,7 +670,7 @@ class ReleaseCapacityLifecycleTests(unittest.TestCase):
             ordinary = [item['id'] for item in entries if policy.family_for_key(item['key']) == 'ordinary']
             self.assertEqual(ordinary, [number])
             self.assertEqual(sum(item['size_in_bytes'] for item in entries), 7_384_664_740)
-            self.assertTrue(self.native_admission(entries)['allowed'])
+            self.assertEqual(self.native_admission(entries)['reason'], 'ordinary workspace headroom')
             self.assertEqual(self.recover(entries, f'2026-10-26T{hour:02d}:31:00Z', number)['delete'], [])
             old_id = number
 
