@@ -1016,3 +1016,174 @@ fn paid_initial_ring_server_flight_authenticates_and_refunds() {
         },
     );
 }
+
+#[test]
+fn paid_finished_releases_each_wire_slot_and_leaves_the_first_application_record() {
+    use crate::orthogonal_blob_read_http::tls13_input::finish_ring_handshake;
+    use bounded_rustls::server::RingApplicationRecord;
+
+    const NATIVE_ROOM: usize = 16 * 1024;
+    const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    for complete in [false, true] {
+        with_slot_and_connection_credit(
+            Account::prepaid_control_bytes() + NATIVE_ROOM,
+            |reader, slot, storage| {
+                let baseline = storage.budget.used();
+                let credits = RingFlightCredits::new(storage, NATIVE_ROOM);
+                let (profile, mut client) = verified_ring_flight_pair();
+                let (mut socket, mut peer) = tcp_pair();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                write_flight_fixture_client_hello(&mut client, &mut socket);
+                let mut transport = timed(&mut peer);
+                let connection = send_initial_ring_server_flight(
+                    &mut transport,
+                    slot,
+                    &profile,
+                    credits.clone(),
+                )
+                .unwrap();
+                while client.is_handshaking() {
+                    assert!(client.read_tls(&mut socket).unwrap() > 0);
+                    client.process_new_packets().unwrap();
+                }
+                if complete {
+                    client.writer().write_all(PREFACE).unwrap();
+                    while client.wants_write() {
+                        assert!(client.write_tls(&mut socket).unwrap() > 0);
+                    }
+                }
+                socket.shutdown(Shutdown::Write).unwrap();
+                let result = finish_ring_handshake(connection, &mut transport, slot);
+                assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+                if complete {
+                    let mut connection = result.unwrap();
+                    assert_eq!(connection.native().alpn_protocol(), Some(b"h2".as_slice()));
+                    let mut traffic = connection.into_traffic().unwrap();
+                    let mut wire = reader.read_record(&mut transport, slot).unwrap().unwrap();
+                    let RingApplicationRecord::Plaintext(range) =
+                        traffic.receive(&mut wire).unwrap()
+                    else {
+                        panic!("expected the first application record");
+                    };
+                    assert_eq!(&wire[range], PREFACE);
+                } else {
+                    assert!(matches!(result, Err(RingClientHelloReadError::Record(
+                        RecordReadError::Io(ref error)
+                    )) if error.kind() == io::ErrorKind::UnexpectedEof));
+                }
+                assert_eq!(credits.observed.lock().unwrap().live_bytes(), 0);
+                drop(credits);
+                assert_eq!(storage.budget.used(), baseline);
+            },
+        );
+    }
+}
+
+#[test]
+fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use bounded_rustls::server::RingApplicationRecord;
+    const FIRST: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    with_slot(|_, slot| {
+        let capacity = slot.test_buffer_capacity();
+        for complete in [false, true] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            {
+                let held = slot.buffer(capacity).unwrap();
+                assert!(matches!(
+                    SlotHandshake::start(&mut transport, slot, &profile),
+                    Err(crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotError::Storage)
+                ));
+                drop(held);
+            }
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            assert!(slot.buffer(capacity).is_err());
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            if complete {
+                client.writer().write_all(FIRST).unwrap();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            socket.shutdown(Shutdown::Write).unwrap();
+            if complete {
+                let mut traffic = pending.finish().unwrap();
+                assert!(slot.buffer(capacity).is_err());
+                let (wire, record) = traffic.read_record().unwrap();
+                let RingApplicationRecord::Plaintext(range) = record else {
+                    panic!("expected authenticated preface");
+                };
+                assert_eq!(&wire[range], FIRST);
+            } else {
+                assert!(pending.finish().is_err());
+            }
+            assert!(slot.buffer(capacity).is_ok());
+        }
+    });
+}
+
+#[test]
+fn prepaid_application_response_round_trips_multiple_records_and_authenticated_eof() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    with_slot(|_, slot| {
+        for deny_output in [true, false] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            while client.wants_write() {
+                assert!(client.write_tls(&mut socket).unwrap() > 0);
+            }
+            let traffic = pending.finish().unwrap();
+            let response = std::array::from_fn::<_, 2057, _>(|i| (i % 251) as u8);
+            if deny_output {
+                let mut held = Vec::new();
+                while let Ok(reservation) = slot.buffer(1024) {
+                    held.push(reservation);
+                }
+                assert!(
+                    matches!(traffic.write_application(&response), Err(error) if error.kind() == io::ErrorKind::OutOfMemory)
+                );
+                drop(held);
+            } else {
+                traffic
+                    .write_application(&response)
+                    .unwrap()
+                    .close()
+                    .unwrap();
+                loop {
+                    assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                    if client.process_new_packets().unwrap().peer_has_closed() {
+                        break;
+                    }
+                }
+                let mut received = Vec::new();
+                client.reader().read_to_end(&mut received).unwrap();
+                assert_eq!(received, response);
+                // Rustls can report EOF from close_notify alone. Check TCP independently.
+                assert_eq!(socket.read(&mut [0; 1]).unwrap(), 0);
+            }
+            assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        }
+    });
+}
