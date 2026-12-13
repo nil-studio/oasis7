@@ -93,6 +93,12 @@ pub(in crate::world) fn pages(memory: &MemoryBudget) -> Pages {
         reads: Arc::new(AtomicUsize::new(0)),
     }
 }
+// Share one generic ControlPageContext instantiation across the native
+// FIFO fixtures. Stateful cancellation and work probes stay independent.
+pub(in crate::world) fn no_stop() -> bool {
+    false
+}
+
 pub(in crate::world) fn quota() -> ValueIoBudget {
     ValueIoBudget {
         nodes_remaining: 100_000_000,

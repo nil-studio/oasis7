@@ -600,4 +600,4 @@ where
 
 #[cfg(test)]
 #[path = "paged_tick_factory_service_tests.rs"]
-mod tests;
+pub(super) mod tests;

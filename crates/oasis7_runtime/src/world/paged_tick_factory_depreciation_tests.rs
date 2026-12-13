@@ -3,6 +3,7 @@ use super::*;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
 use crate::world::capability_authorization_command_stage::ModuleVmFailureView as _;
+use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work};
 use crate::{Action, CausedBy, DomainEvent, MaterialLedgerId, RejectReason, WorldEventBody};
 use oasis7_agent_api::world_action::GeoPos;
@@ -82,7 +83,7 @@ fn ready_owner(world: World, pages: &Pages) -> PagedActionWorld<Pages> {
     let owner = bootstrap(world, pages);
     let mut q = quota();
     let mut ctx =
-        ControlPageContext::new(&pages.memory, &mut q, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&pages.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     owner
         .bootstrap_effects(&mut pages.clone(), &mut ctx)
         .map_err(|(_, error)| error)
@@ -216,7 +217,7 @@ fn paid_prologue_matches_hot_journal_and_leaves_the_same_original_fifo() {
         let first = hot.pop_control_action_hot().unwrap();
         let second = hot.pop_control_action_hot().unwrap();
         let original_actions = owner.metadata();
-        prologue_control!(control, pages, before, || false);
+        prologue_control!(control, pages, before, no_stop);
         let cancelled = AtomicBool::new(false);
         let mut worker = worker(&cancelled);
         let route = if with_modules {
@@ -390,7 +391,7 @@ fn paid_prologue_routes_after_all_originals_and_never_returns_a_failed_phase() {
         audit.id > expected[1].id,
         "Hot allocates route failure after both originals"
     );
-    prologue_control!(control, pages, before, || false);
+    prologue_control!(control, pages, before, no_stop);
     let cancelled = AtomicBool::new(false);
     let actual = TickFrame::begin_before_fifo(
         &owner,
@@ -429,7 +430,7 @@ fn paid_prologue_cannot_reuse_a_transaction_or_accept_a_different_owner_fence() 
     let before = owner.roots().clone();
     assert_ne!(wrong.roots(), &before);
     for wrong_fence in [false, true] {
-        prologue_control!(control, pages, before, || false);
+        prologue_control!(control, pages, before, no_stop);
         if !wrong_fence {
             let phase = TickFrame::begin_before_fifo(
                 &owner,
@@ -484,8 +485,7 @@ fn paid_prologue_one_byte_short_on_second_wrapped_event_aborts_without_installin
     assert_eq!(events.len(), 2);
     let cap = {
         let mut q = quota();
-        let mut ctx =
-            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         ctx.tick_event_retained_allocation(&events[1]).unwrap()
     };
     let short = |error| {
@@ -497,7 +497,7 @@ fn paid_prologue_one_byte_short_on_second_wrapped_event_aborts_without_installin
         )
     };
     for (maximum, probe) in [(cap - 1, true), (cap - 1, false), (cap, false)] {
-        prologue_control!(control, pages, before, || false);
+        prologue_control!(control, pages, before, no_stop);
         if probe {
             let mut frame = TickFrame::begin(&owner, &control).unwrap();
             let batch = frame.prepare_factory_depreciation_batch(maximum).unwrap();
@@ -616,7 +616,7 @@ fn paid_batch_preserves_sorted_hot_outputs_and_pending_recipe_load() {
         .insert(7, pending_job("factory-a"));
     let owner = bootstrap(world, &pages);
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let owner = owner
         .bootstrap_effects(&mut pages.clone(), &mut ctx)
         .map_err(|(_, error)| error)
@@ -624,7 +624,7 @@ fn paid_batch_preserves_sorted_hot_outputs_and_pending_recipe_load() {
     drop(ctx);
 
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
@@ -741,7 +741,7 @@ fn eligible_industrial_work_uses_paid_identity_checks_and_latest_factory_durabil
     assert!(world.industrial_order_blocker(order, 12).is_none());
     let memory = MemoryBudget::new(32 << 20, 0).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let mut rows = FactoryRows::new(&world, &memory);
     assert!(eligible_manufacturing_order(&world, &rows, order, 12, &mut ctx).unwrap());
     let actual = prepare_batch(&world, &rows, 12, 1 << 20, &mut ctx).unwrap();
@@ -784,7 +784,7 @@ fn eligible_industrial_work_uses_paid_identity_checks_and_latest_factory_durabil
     let mut q = quota();
     let mut bounded = work();
     bounded.bytes_remaining = 0;
-    let mut ctx = ControlPageContext::new(&memory, &mut q, bounded, 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, bounded, 1_000_000, no_stop).unwrap();
     assert!(matches!(
         eligible_manufacturing_order(&world, &rows, order, 12, &mut ctx),
         Err(PagedActionError::Page(_)),

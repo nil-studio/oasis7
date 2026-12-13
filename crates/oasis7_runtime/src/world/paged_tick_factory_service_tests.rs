@@ -1,6 +1,7 @@
 use super::super::build_factory::tests::{POOL_SIZE, with_frame};
 use super::super::rule_frame::TickRulePrefix;
 use super::*;
+use crate::world::paged_actions::tests::no_stop;
 use crate::{
     Action, FactoryProductionState, RejectReason, WorldError, WorldEventBody,
     agent_cell::AgentCell,
@@ -99,6 +100,15 @@ fn recycle() -> Action {
     }
 }
 
+pub(in super::super) fn service_fifo_case() -> (World, &'static str, &'static str, [Action; 4]) {
+    (
+        world(),
+        BUILDER,
+        ID,
+        [maintain(), pause(), recycle(), maintain()],
+    )
+}
+
 #[test]
 fn latest_lifecycle_matches_hot_through_requested_fallback_pause_and_retirement() {
     let mut source = world();
@@ -113,7 +123,7 @@ fn latest_lifecycle_matches_hot_through_requested_fallback_pause_and_retirement(
     let mut hot = source.clone();
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             let now = frame.clock.time();
             hot.state.time = now;
@@ -230,7 +240,7 @@ fn discarded_and_cancelled_retirement_drops_the_paid_receipt_and_all_writes() {
             assert_eq!(memory.used(), before);
             let mut io = quota();
             let mut inspect =
-                ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+                ControlPageContext::new(memory, &mut io, work(), 100_000, no_stop).unwrap();
             assert!(frame.factories.read(ID, &mut inspect).unwrap().is_some());
             assert_eq!(
                 frame
@@ -286,7 +296,7 @@ fn retired_replay_only_prepares_world_normalization() {
     source.submit_action(recycle());
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let event = frame
@@ -350,7 +360,7 @@ fn outer_recycle_reservation_does_not_change_historical_direct_replay() {
     });
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let event = frame
@@ -372,7 +382,7 @@ fn recycle_capacity_is_paid_before_the_acceptance_gate() {
         source.submit_action(recycle());
         with_frame(
             source,
-            || false,
+            no_stop,
             |frame, memory| {
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                 let filler = available.map(|available| {
@@ -450,7 +460,7 @@ fn pending_recipe_rejects_pause_before_the_non_idle_guard() {
     });
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let event = frame
@@ -480,7 +490,7 @@ fn wrong_operator_and_foreign_original_never_write_service_rows() {
     });
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, memory| {
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let result = frame
@@ -521,7 +531,7 @@ fn maintenance_and_native_depreciation_share_one_current_durability() {
     let mut hot = source.clone();
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             let now = frame.clock.time();
             hot.state.time = now;
@@ -597,7 +607,7 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
     let mut hot = source.clone();
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             hot.state.time = frame.clock.time();
             let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
@@ -701,7 +711,7 @@ fn same_pool_same_action_id_cannot_rebind_a_settled_factory_selection() {
     let treasury = source.state.resources.clone();
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, memory| {
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let twin = FrontData {

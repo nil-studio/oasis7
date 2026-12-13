@@ -12,7 +12,9 @@ use oasis7_client_api::{
     },
     orthogonal_response::IntentReceipt,
 };
-use oasis7_proto::orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert};
+use oasis7_proto::orthogonal_intent::{
+    IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert, SessionRevocation,
+};
 use oasis7_world_state::control_page_cbor::{
     StageS1OriginalKind, StageS1OriginalReceipt, StageS1OriginalRecord,
 };
@@ -52,13 +54,16 @@ impl PreparedPaidGameplay {
     }
 }
 
-/// The native session registration after-image held by the sole Host writer.
-pub struct PreparedPaidSessionRegistration {
+/// Registration and revocation share the same single-event install boundary.
+pub type PreparedPaidSessionRegistration = PreparedPaidSessionChange;
+
+/// A native authority after-image held by the sole Host writer.
+pub struct PreparedPaidSessionChange {
     world: Box<World>,
     journal_start: usize,
 }
 
-impl PreparedPaidSessionRegistration {
+impl PreparedPaidSessionChange {
     pub fn events(&self) -> &[WorldEvent] {
         &self.world.journal().events[self.journal_start..]
     }
@@ -107,6 +112,78 @@ impl World {
             world: self,
             journal_start: journal.start,
         })
+    }
+
+    /// Remove a delegation even after its certificate expired. The stored
+    /// registry checks the original master signature and active epoch. Keep
+    /// duplicate recovery on the Host history path, never append it anew.
+    pub fn prepare_stage_s1_paid_session_revocation(
+        mut self: Box<Self>,
+        bytes: &[u8],
+        commit_tick: u64,
+    ) -> Result<PreparedPaidSessionChange, WorldError> {
+        self.check_stage_s1_gameplay_predecessor()?;
+        let request = SessionRevocation::decode(bytes)
+            .map_err(|_| invalid("invalid original revocation wire"))?;
+        let view = self
+            .stage_s1_session_authority(request.world_id, request.actor_id, commit_tick)?
+            .ok_or_else(|| invalid("unregistered revocation actor"))?;
+        if commit_tick == 0
+            || view.active_session_epoch != request.revoked_epoch
+            || view
+                .next_revocation_nonce
+                .is_none_or(|minimum| request.revocation_nonce < minimum)
+        {
+            return Err(invalid("session revocation is not a fresh operation"));
+        }
+        let journal = JournalBoundary::capture(&self);
+        self.append_capability_authorization_event_batch(vec![
+            CapabilityAuthorizationEvent::SessionDelegationRevoked {
+                revocation_bytes: bytes.to_vec(),
+                host_tick: commit_tick,
+            },
+        ])?;
+        if journal.events(&self)?.len() != 1 {
+            return Err(invalid(
+                "native revocation did not produce exactly one event",
+            ));
+        }
+        Ok(PreparedPaidSessionChange {
+            world: self,
+            journal_start: journal.start,
+        })
+    }
+
+    /// Reapply exactly the physical signed revocation at its recorded height.
+    pub fn replay_stage_s1_paid_session_revocation(
+        self: Box<Self>,
+        record: &StageS1OriginalRecord,
+    ) -> Result<Box<Self>, WorldError> {
+        let operation = single_original_operation(record, StageS1OriginalKind::Revoke)?;
+        let StageS1OriginalReceipt::Revoke(receipt) = &operation.receipt else {
+            return Err(invalid("expected original revocation receipt"));
+        };
+        let request = SessionRevocation::decode(&operation.original)
+            .map_err(|_| invalid("invalid original revocation wire"))?;
+        if operation.actor != request.actor_id
+            || operation.epoch != request.revoked_epoch
+            || operation.sequence != request.revocation_nonce
+            || operation.spend != 0
+            || receipt.actor_pubkey != request.actor_id
+            || Some(receipt.session_epoch) != request.revoked_epoch.checked_add(1)
+        {
+            return Err(invalid(
+                "original revocation identity differs from operation",
+            ));
+        }
+        let prepared = self.prepare_stage_s1_paid_session_revocation(
+            &operation.original,
+            record.metadata().tick,
+        )?;
+        if prepared.events() != record.events() {
+            return Err(invalid("replayed revocation differs from durable original"));
+        }
+        Ok(prepared.install())
     }
 
     /// Restore a physically selected native registration before gameplay replay.
