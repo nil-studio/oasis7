@@ -141,7 +141,7 @@ impl World {
         Ok(prepared.install())
     }
 
-    /// Execute the production native Tick with a single verified Smelter build.
+    /// Execute the production native Tick with a single asset-free starter build.
     /// The Host owns signed admission, adjacent ledger identity and durability.
     pub fn prepare_stage_s1_paid_gameplay(
         self: Box<Self>,
@@ -150,7 +150,30 @@ impl World {
         action: Action,
         commit_tick: u64,
     ) -> Result<PreparedPaidGameplay, WorldError> {
+        self.prepare_stage_s1_leased_gameplay(intent, verified_player_id, action, commit_tick, None)
+    }
+
+    /// The single writer qualifies the lease for its world, tick and memory
+    /// pool and retains it through sync. Neither built-in starter factory
+    /// consumes blob contents. Replay therefore needs only the signed bytes.
+    pub fn prepare_stage_s1_leased_gameplay(
+        self: Box<Self>,
+        intent: &VerifiedIntent<'_>,
+        verified_player_id: &str,
+        action: Action,
+        commit_tick: u64,
+        lease: Option<&oasis7_cas::verified_retention::AssetLease<'_>>,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
         let original = verified_original(intent)?;
+        let matches = match lease {
+            Some(lease) => lease.references() == &original.blob_refs,
+            None => original.blob_refs.iter().next().is_none(),
+        };
+        if !matches {
+            return Err(invalid(
+                "factory input lease differs from signed references",
+            ));
+        }
         if original.action.player_id != verified_player_id || factory_action(&original)? != action {
             return Err(invalid("verified action differs from original gameplay"));
         }
@@ -436,11 +459,8 @@ fn factory_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
         ACTION_BUILD_ASSEMBLER_MK1 => (FACTORY_ASSEMBLER_MK1, ASSEMBLER_SITE),
         _ => return Err(invalid("unsupported native factory request")),
     };
-    if request.player_id.is_empty()
-        || builder.is_empty()
-        || original.blob_refs.iter().next().is_some()
-    {
-        return Err(invalid("expected asset-free factory build gameplay"));
+    if request.player_id.is_empty() || builder.is_empty() {
+        return Err(invalid("expected factory build gameplay"));
     }
     let spec = crate::builtin_factory_spec(factory, factory)
         .ok_or_else(|| invalid("missing built-in factory spec"))?;
