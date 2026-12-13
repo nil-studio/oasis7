@@ -105,6 +105,7 @@ impl World {
             || instance.instance_id != node.instance_id
             || instance.module_id != node.module_id
             || instance.module_version != node.module_version
+            || instance.wasm_hash != rule_hash_hex_v1(&node.wasm_hash)
         {
             return Err(NodeManifestError::Identity);
         }
@@ -270,5 +271,72 @@ mod tests {
             Err(NodeManifestError::MissingInstance)
         ));
         assert_eq!(world.module_cache_len(), 0);
+    }
+
+    #[test]
+    fn explicit_instance_and_artifact_must_match_without_cache_promotion() {
+        use crate::state::ModuleInstanceState;
+        use oasis7_wasm_abi::ModuleRecord;
+        use std::sync::Arc;
+
+        let (mut node, mut manifest) = fixture();
+        let bytes = b"rule artifact fixture";
+        manifest.wasm_hash = sha256_hex(bytes);
+        hex::decode_to_slice(&manifest.wasm_hash, &mut node.wasm_hash).unwrap();
+        bind_hash(&mut node, &manifest);
+        let mut world = World::new();
+        let key = ModuleRegistry::record_key(&manifest.module_id, &manifest.version);
+        world.module_registry.records.insert(
+            key,
+            ModuleRecord {
+                manifest: manifest.clone(),
+                registered_at: 0,
+                registered_by: "fixture".into(),
+                audit_event_id: None,
+            },
+        );
+        world.state.module_instances.insert(
+            node.instance_id.clone(),
+            ModuleInstanceState {
+                instance_id: node.instance_id.clone(),
+                module_id: node.module_id.clone(),
+                module_version: node.module_version.clone(),
+                wasm_hash: manifest.wasm_hash.clone(),
+                owner_agent_id: "fixture".into(),
+                install_target: Default::default(),
+                active: true,
+                installed_at: 0,
+            },
+        );
+        let cache_len = world.module_cache_len();
+        assert!(matches!(
+            world.resolve_rule_node_candidate(&node, bytes.len()),
+            Err(NodeManifestError::MissingArtifact)
+        ));
+        world.module_artifacts.insert(manifest.wasm_hash.clone());
+        world
+            .module_artifact_bytes
+            .insert(manifest.wasm_hash.clone(), Arc::from(bytes.as_slice()));
+        let candidate = world
+            .resolve_rule_node_candidate(&node, bytes.len())
+            .unwrap();
+        assert_eq!(candidate.manifest, &manifest);
+        assert_eq!(candidate.artifact_bytes, bytes);
+        assert_eq!(world.module_cache_len(), cache_len);
+        assert!(matches!(
+            world.resolve_rule_node_candidate(&node, bytes.len() - 1),
+            Err(NodeManifestError::ArtifactLimit)
+        ));
+        world
+            .state
+            .module_instances
+            .get_mut(&node.instance_id)
+            .unwrap()
+            .wasm_hash = rule_hash_hex_v1(&[9; 32]);
+        assert!(matches!(
+            world.resolve_rule_node_candidate(&node, bytes.len()),
+            Err(NodeManifestError::Identity)
+        ));
+        assert_eq!(world.module_cache_len(), cache_len);
     }
 }
