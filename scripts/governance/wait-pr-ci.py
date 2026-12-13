@@ -15,7 +15,7 @@ RUST = ".github/workflows/rust.yml"
 EDGE = ".github/workflows/pr-boundary-gate.yml"
 FIELDS = "number,url,state,isDraft,headRefOid,headRefName,baseRefName,headRepository,headRepositoryOwner"
 FAILED = {"failure", "timed_out", "startup_failure"}
-EXCLUDED = {"main-fast-admission", "cache-maintenance"}
+EXCLUDED = {"main-fast-admission", "cache-maintenance", "ordinary-cache-retry"}
 PR_JOBS = set("""
 select baseline fast-preflight rust-baseline rust-architecture cache-bootstrap-maintenance
 oasis7-test-build-candidate oasis7-test-build-trusted formal-debug-build formal-debug-build-trusted

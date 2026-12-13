@@ -798,16 +798,30 @@ class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
             self.assertFalse(flagged_audit["advisory_zero_false_positives"])
             self.assertEqual(flagged_audit["explicit_slice_ordinary_false_positive_count"], 1)
 
-        # Live repository check: zero explicit ordinary slices touch surfaces 1, 2, 3, or 5.
+            # A non-release workflow edit must still be flagged, even when
+            # older advisory hits have rolled out of the selected window.
+            workflow = ".github/workflows/rust.yml"
+            (repo / workflow).write_text("name: Rust changed\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "commit", "-qam", "[Slice: Bugfix] change gate (#5)"], check=True)
+            recent = audit_control_plane_lock_history(repo, count=1)
+            self.assertEqual(recent["audited_commit_count"], 1)
+            self.assertFalse(recent["advisory_zero_false_positives"])
+            self.assertEqual(recent["explicit_slice_ordinary_false_positive_count"], 1)
+            self.assertEqual(recent["explicit_slice_ordinary_false_positives"][0]["hits"], [
+                {"path": workflow, "surface": "surface-1:generated-workflows"},
+            ])
+
+        # Real advisory findings inform Phase 4 readiness, not the pass/fail
+        # result of every unrelated PR in the next 50 first-parent commits.
         repo_root = Path(__file__).resolve().parents[3]
         live_audit = audit_control_plane_lock_history(repo_root, count=50)
         self.assertEqual(live_audit["audited_commit_count"], 50)
-        non_s4_hits = [
-            rec
-            for rec in live_audit["explicit_slice_ordinary_false_positives"]
-            if any(not h["surface"].startswith("surface-4:") for h in rec["hits"])
-        ]
-        self.assertEqual(non_s4_hits, [])
+        findings = live_audit["explicit_slice_ordinary_false_positives"]
+        self.assertEqual(live_audit["explicit_slice_ordinary_false_positive_count"], len(findings))
+        self.assertEqual(live_audit["advisory_zero_false_positives"], not findings)
+        for rec in findings:
+            surfaces = sorted({hit["surface"] for hit in rec["hits"]})
+            print(f"::warning::CI control-plane advisory {rec['commit_sha']}: {', '.join(surfaces)}")
 
     def test_github_actions_normalizer_and_phase3_phase4_exit_gates(self) -> None:
         from ci_baseline import evaluate_phase_exit_gates, normalize_github_actions_runs
