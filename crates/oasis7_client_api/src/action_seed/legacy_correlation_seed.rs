@@ -3,27 +3,24 @@
 use super::*;
 
 // Source: crates/oasis7_proto/src/viewer.rs :: AgentChatRequest
-decode_struct!(
-    oasis7_proto::viewer::AgentChatRequest,
-    roundtrip_agent_chat_request {
-        agent_id: ("agent_id", String, required),
-        message: ("message", String, required),
-        player_id: ("player_id", Option<String>, default),
-        public_key: ("public_key", Option<String>, default),
-        auth: ("auth", Option<oasis7_proto::viewer::PlayerAuthProof>, default),
-        intent_tick: ("intent_tick", Option<u64>, default),
-        intent_seq: ("intent_seq", Option<u64>, default),
-        world_id: ("world_id", Option<String>, default),
-        reorg_epoch: ("reorg_epoch", Option<u64>, default),
-        authority_scope: ("authority_scope", Option<String>, default),
-        replaces_intent_id: ("replaces_intent_id", Option<String>, default),
-        canonical_authority: (
-            "canonical_authority",
-            Option<oasis7_proto::viewer::CanonicalAgentChatAuthorityV1>,
-            default
-        ),
-    }
-);
+decode_struct!(oasis7_proto::viewer::AgentChatRequest, roundtrip_agent_chat_request {
+    agent_id: ("agent_id", String, required),
+    message: ("message", String, required),
+    player_id: ("player_id", Option<String>, default),
+    public_key: ("public_key", Option<String>, default),
+    auth: ("auth", Option<oasis7_proto::viewer::PlayerAuthProof>, default),
+    intent_tick: ("intent_tick", Option<u64>, default),
+    intent_seq: ("intent_seq", Option<u64>, default),
+    world_id: ("world_id", Option<String>, default),
+    reorg_epoch: ("reorg_epoch", Option<u64>, default),
+    authority_scope: ("authority_scope", Option<String>, default),
+    replaces_intent_id: ("replaces_intent_id", Option<String>, default),
+    canonical_authority: (
+        "canonical_authority",
+        Option<oasis7_proto::viewer::CanonicalAgentChatAuthorityV1>,
+        default
+    ),
+});
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: AgentSignerDelegationChangeV1
 decode_struct!(
