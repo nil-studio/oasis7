@@ -244,7 +244,7 @@ fn run_child(dir: &Path, mode: &str) {
     };
     let manifest = world.chain_resource_manifest();
     let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
-    let (certificate, mut request) = sign_original(world_id);
+    let (certificate, mut request) = group_tail::sign_original(world_id, grouped || with_expired);
     let group = grouped.then(|| group_tail::factory_group_wires(&mut request));
     let expired_wire = with_expired.then(|| {
         use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
@@ -294,8 +294,8 @@ fn run_child(dir: &Path, mode: &str) {
     };
     let mut anchor_work = AnchorRecoveryWork {
         metadata_ops: batches * 1000,
-        // Recover once, read 40 and 41, then retry 42 twice.
-        frames: (5 * paid_tick).max(32),
+        // Recover once, scan resume, read 40 and 41, then retry 42 twice.
+        frames: (6 * paid_tick).max(32),
         bytes: batches * (16 << 20),
     };
     let page_dir = dir.join("pages");
@@ -918,6 +918,15 @@ fn run_child(dir: &Path, mode: &str) {
             paid_tick,
         )
         .unwrap();
+        group_tail::check_resume_before_retry(
+            dir,
+            &mut host,
+            &certificate,
+            &mut anchor_work,
+            limits,
+            &mut ctx,
+        );
+        assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         if grouped {
             let mut bytes = Vec::new();
             std::io::stdin()
@@ -1097,42 +1106,6 @@ fn initial_world(with_prior_settlement: bool) -> Box<World> {
         hex::encode([9; 32]),
     );
     Box::new(oasis7_runtime_host::world::from_snapshot(snapshot, world.journal().clone()).unwrap())
-}
-
-fn sign_original(world_id: [u8; 16]) -> (SessionDelegationCert, IntentEnvelope) {
-    let master = SigningKey::from_bytes(&[72; 32]);
-    let session = SigningKey::from_bytes(&[90; 32]);
-    let mut certificate = SessionDelegationCert {
-        world_id,
-        actor_id: master.verifying_key().to_bytes(),
-        session_pubkey: session.verifying_key().to_bytes(),
-        session_epoch: 0,
-        issued_at_tick: 0,
-        expires_at_tick: 100,
-        allowed_scope_mask: SCOPE_GAMEPLAY,
-        max_quota_spend: 100,
-        master_signature: [0; 64],
-    };
-    certificate.sign(&master).unwrap();
-    let mut request = IntentEnvelope {
-        world_id,
-        actor_id: certificate.actor_id,
-        session_epoch: 0,
-        client_seq: 1,
-        max_tick_expiry: COMMIT,
-        action: GameplayActionRequest {
-            action_id: ACTION_BUILD_SMELTER_MK1.into(),
-            target_agent_id: BUILDER.into(),
-            actor_agent_id: None,
-            player_id: PLAYER.into(),
-            public_key: None,
-            auth: None,
-        },
-        blob_refs: BlobRefList::default(),
-        signature: [0; 64],
-    };
-    request.sign(&session).unwrap();
-    (certificate, request)
 }
 
 fn assert_each_build_paid_once(

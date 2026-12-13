@@ -77,3 +77,141 @@ fn write_segment(path: &Path, bytes: &[u8]) {
     file.write_all(bytes).unwrap();
     file.sync_all().unwrap();
 }
+
+pub(super) fn sign_original(
+    world_id: [u8; 16],
+    resume: bool,
+) -> (SessionDelegationCert, IntentEnvelope) {
+    let master = SigningKey::from_bytes(&[72; 32]);
+    let session = SigningKey::from_bytes(&[90; 32]);
+    let mut certificate = SessionDelegationCert {
+        world_id,
+        actor_id: master.verifying_key().to_bytes(),
+        session_pubkey: session.verifying_key().to_bytes(),
+        session_epoch: 0,
+        issued_at_tick: 0,
+        expires_at_tick: 100,
+        allowed_scope_mask: SCOPE_GAMEPLAY
+            | if resume {
+                oasis7_proto::orthogonal_intent::SCOPE_PROJECTION_READ
+            } else {
+                0
+            },
+        max_quota_spend: 100,
+        master_signature: [0; 64],
+    };
+    certificate.sign(&master).unwrap();
+    let mut request = IntentEnvelope {
+        world_id,
+        actor_id: certificate.actor_id,
+        session_epoch: 0,
+        client_seq: 1,
+        max_tick_expiry: COMMIT,
+        action: GameplayActionRequest {
+            action_id: ACTION_BUILD_SMELTER_MK1.into(),
+            target_agent_id: BUILDER.into(),
+            actor_agent_id: None,
+            player_id: PLAYER.into(),
+            public_key: None,
+            auth: None,
+        },
+        blob_refs: BlobRefList::default(),
+        signature: [0; 64],
+    };
+    request.sign(&session).unwrap();
+    (certificate, request)
+}
+
+// Query before reading stdin. A retry cannot populate the proof under test.
+pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
+    dir: &Path,
+    host: &mut PaidGameplayHost<'_>,
+    cert: &SessionDelegationCert,
+    work: &mut AnchorRecoveryWork,
+    limits: StageS1OriginalLimits,
+    ctx: &mut ControlPageContext<'_, C>,
+) {
+    let wal = dir.join(WRITER_DIRECTORY).join("wal");
+    let before = wal_bytes(&wal);
+    let active = host
+        .qualified_authority(cert.world_id, cert.actor_id, ctx)
+        .unwrap()
+        .1
+        .unwrap();
+    assert!(active.active);
+    assert_eq!(active.session_pubkey, cert.session_pubkey);
+    let query = oasis7_client_api::orthogonal_control::ResumeRequest {
+        world_wire_id: cert.world_id,
+        actor_pubkey: cert.actor_id,
+        session_epoch: cert.session_epoch,
+        nonce: 1u64.into(),
+        requested_session_epoch: cert.session_epoch,
+    };
+    let result = host.resume_records(&query, &active, work, limits, ctx);
+    if cert.allowed_scope_mask == SCOPE_GAMEPLAY {
+        assert!(matches!(
+            result,
+            Err(HostAdmissionError::Unauthorized("paid resume session"))
+        ));
+        assert_eq!(wal_bytes(&wal), before);
+        return;
+    }
+    let (height, resume) = result.unwrap();
+    let slot = &host.owner.watermarks.slots()[0];
+    assert_eq!(height, host.owner.writer.last_tick());
+    assert_eq!(height, host.owner.watermark_tick);
+    assert_eq!(resume.actor_pubkey, cert.actor_id);
+    assert_eq!(resume.session_epoch, cert.session_epoch);
+    assert_eq!(resume.last_committed_seq.unwrap().get(), slot.last_seq);
+    assert_eq!(resume.records.len() as u64, slot.last_seq);
+    assert_eq!(
+        resume.records.last().unwrap().receipt_hash,
+        slot.receipt_hash
+    );
+    for (index, receipt) in resume.records.iter().enumerate() {
+        let seq = index as u64 + 1;
+        assert_eq!(receipt.actor_pubkey, cert.actor_id);
+        assert_eq!(receipt.session_epoch, cert.session_epoch);
+        assert_eq!(receipt.client_seq.get(), seq);
+        assert_eq!(
+            receipt.commit_tick.get(),
+            if height == COMMIT { COMMIT } else { seq + 1 }
+        );
+    }
+    if height == COMMIT {
+        let originals: [Vec<u8>; 3] =
+            serde_cbor::from_slice(&fs::read(dir.join("signed-intent")).unwrap()).unwrap();
+        assert_eq!(resume.records.len(), 3);
+        for (receipt, wire) in resume.records.iter().zip(originals) {
+            assert_eq!(
+                receipt.original_intent_digest,
+                *blake3::hash(&wire).as_bytes()
+            );
+        }
+        assert_eq!(
+            ctx.canonical_bytes(&resume.records, 8192)
+                .unwrap()
+                .as_slice(),
+            fs::read(dir.join("original-receipt")).unwrap()
+        );
+    } else {
+        assert_eq!(height, 43);
+        for (index, original, expected) in [
+            (39, "signed-40", "receipt-40"),
+            (40, "signed-41", "expired-receipt"),
+            (41, "signed-intent", "original-receipt"),
+        ] {
+            let receipt = &resume.records[index];
+            assert_eq!(receipt.outcome_code, u16::from(index == 40));
+            assert_eq!(
+                receipt.original_intent_digest,
+                *blake3::hash(&fs::read(dir.join(original)).unwrap()).as_bytes()
+            );
+            assert_eq!(
+                ctx.canonical_bytes(receipt, 2048).unwrap().as_slice(),
+                fs::read(dir.join(expected)).unwrap()
+            );
+        }
+    }
+    assert_eq!(wal_bytes(&wal), before);
+}
