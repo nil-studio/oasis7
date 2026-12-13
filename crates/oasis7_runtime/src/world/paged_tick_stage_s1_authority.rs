@@ -2,7 +2,7 @@
 use super::{ControlPageContext, PagedActionError, TickFrame};
 use crate::stage_s1::{
     anchored_writer::QualifiedIntentAppend,
-    host_contract::VerifiedIntent,
+    host_contract::{HostAdmissionError, VerifiedIntent},
     intent_wire::{SignedIntentWireError, verify_current_intent},
 };
 use crate::world::industrial_control::{IndustrialIdentityMeter, IndustrialIdentityWorkMeter};
@@ -630,6 +630,31 @@ fn denied(
             reason: reason.to_owned(),
         }
     })
+}
+
+impl World {
+    /// Only fresh registrations consult the current owner. The native
+    /// publication path independently validates the same authority.
+    pub fn stage_s1_registration_master_eligible<C: FnMut() -> bool>(
+        &self,
+        actor: [u8; 32],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, HostAdmissionError> {
+        current_master(self, actor, ctx).map_err(preflight_error)
+    }
+}
+
+fn preflight_error(error: PagedActionError) -> HostAdmissionError {
+    match error {
+        PagedActionError::Page(error) => {
+            HostAdmissionError::Persistence(std::io::Error::other(error))
+        }
+        PagedActionError::Execution(error) => {
+            HostAdmissionError::Persistence(std::io::Error::other(error))
+        }
+        PagedActionError::World(error) => HostAdmissionError::Execution(error),
+        _ => HostAdmissionError::Invalid("session authority preflight"),
+    }
 }
 
 fn current_master<C: FnMut() -> bool>(

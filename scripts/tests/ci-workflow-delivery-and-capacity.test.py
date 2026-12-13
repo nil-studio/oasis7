@@ -524,18 +524,39 @@ class AptWorkflow(unittest.TestCase):
 
 
 class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
+    @staticmethod
+    def _eval_image_expression(raw_image_expr, values):
+        inner = raw_image_expr.strip()
+        assert inner.startswith('${{') and inner.endswith('}}'), raw_image_expr
+        expr = inner[3:-2].strip()
+        for token, value in sorted(values.items(), key=lambda item: -len(item[0])):
+            expr = expr.replace(token, repr(value))
+        expr = re.sub(r'!(?!=)', 'not ', expr.replace('&&', ' and ').replace('||', ' or '))
+        result = eval(' '.join(expr.split()), {'__builtins__': {}},
+                      {'contains': lambda collection, item: item in collection})
+        return result if isinstance(result, str) else ''
+
     def test_prebuilt_native_consumer_is_limited_to_v2_artifact_partitions(self):
         job = JOBS['oasis7-required']
         image = re.search(r"^      image: >-\n(.*?)^      options:", job, re.M | re.S)[1].strip()
-        condition, image_pin = re.fullmatch(
-            r"\$\{\{ (.*) &&\s+'(ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64})' \|\| '' \}\}",
-            image, re.S).groups()
-        owner_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
-        for execution, partition_version, delivery_version, owner, eligible, host_parts in itertools.product(
+        owner_list = re.search(r"fromJSON\('([^']+)'\)", image)[1]
+        inline_builder_match = re.search(
+            r"(ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:[0-9a-f]{64})",
+            image,
+        )
+        artifact_build_pin = re.search(
+            r"(ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64})",
+            image,
+        )[1]
+        inline_builder_pin = inline_builder_match[1] if inline_builder_match else None
+        cand_choices = ('true', 'false', '') if inline_builder_pin else ('false',)
+        for execution, partition_version, delivery_version, owner, eligible, cand_eligible, host_parts in itertools.product(
                 (None, 'inline'), (None, 1, 2), (None, 1, 2),
-                ('controls', 'all', 'runtime', 'component-libs', 'integrations-0',
-                 'native-0', 'native-1', 'native-2', 'native-3', 'native-4'), ('true', 'false', ''),
-                ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3'])):
+                ('controls', 'all', 'oasis7_runtime', 'runtime', 'component-libs', 'integrations-0',
+                 'native-0', 'native-1', 'native-2', 'native-3', 'native-4'),
+                ('true', 'false', ''),
+                cand_choices,
+                ([], ['native-0'], ['all'], ['native-0', 'native-1', 'native-2', 'native-3'])):
             values = {
                 'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
                 'fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version': partition_version,
@@ -543,17 +564,26 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
                 f"fromJSON('{owner_list}')": json.loads(owner_list),
                 'matrix.partition': owner,
                 'needs.select.outputs.ordinary_build_image': eligible,
+                'needs.select.outputs.ordinary_candidate_image': cand_eligible,
                 'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
             }
-            expected = (eligible == 'true' and execution != 'inline'
-                        and partition_version == delivery_version == 2
-                        and owner in ('native-0', 'native-1', 'native-2', 'native-3')
-                        and owner not in host_parts)
+            if inline_builder_pin and execution == 'inline' and cand_eligible == 'true' and owner not in host_parts:
+                expected_image = inline_builder_pin
+            elif (eligible == 'true' and execution != 'inline'
+                  and partition_version == delivery_version == 2
+                  and owner in ('native-0', 'native-1', 'native-2', 'native-3')
+                  and owner not in host_parts):
+                expected_image = artifact_build_pin
+            else:
+                expected_image = ''
             with self.subTest(execution=execution, partition_version=partition_version,
                               delivery_version=delivery_version, owner=owner,
-                              eligible=eligible, host_parts=host_parts):
-                self.assertEqual(effective_job_condition(condition, values, []), expected)
-        self.assertIn(image_pin, job)
+                              eligible=eligible, cand_eligible=cand_eligible, host_parts=host_parts):
+                self.assertEqual(self._eval_image_expression(image, values), expected_image)
+        self.assertIn(artifact_build_pin, job)
+        if inline_builder_pin:
+            self.assertIn(inline_builder_pin, job)
+            self.assertIn('--tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec', job)
         self.assertIn('options: --user 1001:1001 --init', job)
         self.assertIn('\ncache-mode: read\n', WORKFLOW)
         self.assertNotIn('uses: actions/cache/save@', job)
@@ -569,9 +599,23 @@ class TargetedOrdinaryArtifactWorkflow(unittest.TestCase):
         job = JOBS['oasis7-required']
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
         hooks = [step.splitlines()[0] for step in steps if '          BASH_ENV:' in step]
-        self.assertEqual(hooks, ['      - name: Unpack exact ordinary consumption closure',
-                                 '      - name: Execute selected group',
-                                 '      - name: Execute selected host-Docker group'])
+        self.assertIn(
+            hooks,
+            (
+                [
+                    '      - name: Unpack exact ordinary consumption closure',
+                    '      - name: Execute selected group',
+                    '      - name: Execute selected host-Docker group',
+                ],
+                [
+                    '      - name: Identify inline ordinary workspace cache',
+                    '      - name: Validate and restore inline ordinary workspace units',
+                    '      - name: Unpack exact ordinary consumption closure',
+                    '      - name: Execute selected group',
+                    '      - name: Execute selected host-Docker group',
+                ],
+            ),
+        )
         preflight = workflow_step_script(job, 'Verify prebuilt native artifact consumer environment')
         hook = preflight.split("<<'NATIVE_ENV'\n", 1)[1].split('\nNATIVE_ENV', 1)[0]
         canonical = '/home/runner/work/oasis7/oasis7'

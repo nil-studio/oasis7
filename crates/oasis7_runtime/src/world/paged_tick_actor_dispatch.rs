@@ -200,6 +200,8 @@ where
         })?;
         let envelope: &ActionEnvelope = rewritten.map_or(original, OwnedTickEnvelope::envelope);
         let guard = self.control.with_io(|tx, _, _, _| tx.guard());
+        let forbidden_locations =
+            self.contribute(|ctx| self.latest_forbidden_locations(forbidden_locations, ctx))?;
         if let Some(core) = self.prepare_core_actor_body(envelope, forbidden_locations, maximum)? {
             return Ok(Some(PreparedActorBody {
                 front,

@@ -673,10 +673,42 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
 
 
 class UniversalSplittableLibShardingTests(unittest.TestCase):
+    def test_native_runtime_slow_cases_have_independent_deadlines(self):
+        slow = sorted(artifacts.SLOW_RUNTIME_CASES)
+        similar = slow[0] + '_extra'
+        binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                      tests=slow + [similar], ignored_tests=[], path='runtime', cwd='.')
+        plan = dict(ordinary_artifact_partition_version=2, test_policy_changed=False,
+                    ordinary_execution_contract=dict(deferred_host_docker_wasm_fixtures=[]))
+        entry = dict(binary='lib', batch=True, batch_label='lib[1/2]', skip_exact=[slow[0]])
+        costs = artifacts._ordinary_bundle_cost_lookup(plan, {})
+        split = artifacts.expand_ordinary_batches(
+            [dict(entry, estimated_ms=600000)], {'lib': dict(binary, variant='required')},
+            package='oasis7_runtime', exclusive_cases=artifacts.SLOW_RUNTIME_CASES, costs=costs)
+        self.assertEqual(sorted(item['estimated_ms'] for item in split), [90000, 240000, 270000])
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            def stub(name, value):
+                return stack.enter_context(patch.object(artifacts, name, return_value=value))
+            stub('load', (dict(binaries={'lib': binary}), {}))
+            stub('native_ordinary_partitions', ['native-1'])
+            stub('ordinary_artifact_entries', [entry])
+            stub('fast_plan', None)
+            runner = stub('execute_inline_jobs', None)
+            artifacts.execute(Path(tmp), 'ordinary', Path(tmp) / 'results', plan=plan, ordinary_partition='native-1')
+            jobs = {j['name']: j for j in runner.call_args.args[0]}
+            self.assertEqual(set(jobs), {'lib[1/2]', *slow[1:]})
+            for case in slow[1:]:
+                self.assertEqual(jobs[case]['command'][1:], ['--exact', case])
+                self.assertEqual(jobs[case]['timeout_seconds'], 1200)
+            rest = jobs['lib[1/2]']
+            self.assertEqual(rest['timeout_seconds'], 600)
+            self.assertEqual(rest['command'][1:], ['--exact'] + [arg for c in slow for arg in ('--skip', c)])
+            self.assertEqual(sum(j['count'] for j in jobs.values()), 3)
+
     def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
         snapshot_cases = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
         chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain'] + snapshot_cases
-        runtime_cases = [f'rt_{i}' for i in range(10)] + ['ignored_rt']
+        runtime_cases = [f'rt_{i}' for i in range(10)] + sorted(artifacts.SLOW_RUNTIME_CASES) + ['ignored_rt']
         plan = {
             'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
             'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
@@ -713,6 +745,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         }
         with unittest.mock.patch.object(artifacts, 'ORDINARY_EXCLUSIVE_RUNTIME_CASES', frozenset({'exclusive_chain'})):
             all_covered = []
+            slow_owners = set()
             for owner in ('native-0', 'native-1', 'native-2', 'native-3'):
                 entries = artifacts.targeted_ordinary_artifact_entries(manifest, owner, plan=plan)
                 # Both chain_runtime and oasis7_runtime libs must appear in every shard.
@@ -726,12 +759,15 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                         selected = active - set(e.get('skip', ())) - set(e.get('skip_exact', ()))
                     else:
                         selected = {e['name']}
+                    if selected & artifacts.SLOW_RUNTIME_CASES:
+                        slow_owners.add(owner)
                     all_covered.extend((e['binary'], c) for c in selected)
+            self.assertEqual(len(slow_owners), 3)
             expected = (
                 [('runtime-tests', f'chain_{i}') for i in range(12)]
                 + [('runtime-tests', name) for name in snapshot_cases]
                 + [('runtime-tests', 'exclusive_chain')]
-                + [('required-test-oasis7_runtime-lib-oasis7_runtime', f'rt_{i}') for i in range(10)]
+                + [('required-test-oasis7_runtime-lib-oasis7_runtime', case) for case in runtime_cases if case != 'ignored_rt']
                 + [('other-integration', 'it_one')]
             )
             self.assertCountEqual(all_covered, expected)
@@ -1512,6 +1548,78 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         with patch.object(artifacts, '_load_scope_config', return_value={}):
             with self.assertRaisesRegex(ValueError, 'invalid ordinary unconditional test policy capability'):
                 artifacts.fast_plan(base_plan)
+
+
+class OrdinaryRequiredTierLockArtifactTests(unittest.TestCase):
+    @staticmethod
+    def selection(packages=('oasis7_viewer_codec',)):
+        return dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            groups=['baseline', 'oasis7_required'],
+            oasis7_required_packages=list(packages),
+            oasis7_required_wasm_packages=[p for p in packages if p in artifacts.PORTABLE_REQUIRED_PACKAGES],
+            formal_suites=[],
+            test_policy_changed=False,
+            architecture=dict(source='source', tested='tested'),
+        )
+
+    def test_ordinary_required_tier_lock_rejects_direct_and_transitive_test_tier_full_artifacts(self):
+        plan = dict(self.selection(('oasis7_runtime',)), ordinary_required_tier_lock_version=1,
+                    test_policy_changed=True, test_policy_paths=['crates/oasis7_runtime/src/lib.rs'],
+                    test_tier_downgrade_paths=['crates/oasis7_runtime/src/lib.rs'])
+        self.assertIsNotNone(artifacts.fast_plan(plan))
+        for bad_mut in (
+            {'ordinary_required_tier_lock_version': 2},
+            {'ordinary_required_tier_lock_version': True},
+            {'execution_profile': 'periodic-full', 'scope': 'explicit-full'},
+            {'test_tier_downgrade_paths': []},
+            {'test_tier_downgrade_paths': ['crates/other/src/lib.rs']},
+            {'test_policy_changed': False},
+        ):
+            with self.subTest(bad_mut=bad_mut), self.assertRaisesRegex(
+                ValueError, 'invalid ordinary required tier lock capability'
+            ):
+                artifacts.fast_plan(dict(plan, **bad_mut))
+
+        clean_manifest = {
+            'scope': 'ordinary',
+            'execution_plan': plan,
+            'binaries': {
+                'oasis7-runtime-lib': {
+                    'package': 'oasis7_runtime',
+                    'target': 'oasis7_runtime',
+                    'target_kind': ['lib'],
+                    'variant': 'required',
+                    'ordinary': True,
+                    'test': True,
+                    'features': ['default', 'test_tier_required'],
+                    'requested_features': ['oasis7_runtime/test_tier_required'],
+                },
+                'required-risk-0': {
+                    'package': 'oasis7_runtime',
+                    'target': 'incremental_full_scales',
+                    'target_kind': ['test'],
+                    'variant': 'required-risk-0',
+                    'ordinary': True,
+                    'test': True,
+                    'features': ['default', 'test_tier_required', 'test_tier_full'],
+                    'requested_features': ['test_tier_full'],
+                },
+            },
+        }
+        artifacts.validate_ordinary_required_tier_features(clean_manifest, plan)
+
+        leaked_resolved = copy.deepcopy(clean_manifest)
+        leaked_resolved['binaries']['oasis7-runtime-lib']['features'].append('test_tier_full')
+        with self.assertRaisesRegex(ValueError, 'leaked test_tier_full in features'):
+            artifacts.validate_ordinary_required_tier_features(leaked_resolved, plan)
+
+        leaked_requested = copy.deepcopy(clean_manifest)
+        leaked_requested['binaries']['oasis7-runtime-lib']['requested_features'].append('oasis7_runtime/test_tier_full')
+        with self.assertRaisesRegex(ValueError, 'leaked test_tier_full in requested_features'):
+            artifacts.validate_ordinary_required_tier_features(leaked_requested, plan)
 
 
 if __name__ == '__main__':

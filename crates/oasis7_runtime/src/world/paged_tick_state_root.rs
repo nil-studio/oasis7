@@ -22,8 +22,8 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::ReservedValue;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use oasis7_world_state::state::{
-    CommandStateOverlay, TickFactoryBuildFields, TickMaterialReplayFields, TickStateOverlay,
-    WorldStateProjection,
+    CommandStateOverlay, TickFactoryBuildFields, TickMaterialReplayFields,
+    TickOrganizationMembership, TickStateOverlay, WorldStateProjection,
 };
 
 fn pay_lookup<C: FnMut() -> bool>(
@@ -144,6 +144,9 @@ fn pay_material_replay<C: FnMut() -> bool>(
         pay_ledger(id, replay.material_balances.len(), ctx)?;
     }
     pay_string_map(&base.logistics_routes, replay.route_reservations, ctx)?;
+    if !replay.route_availability.is_empty() {
+        pay_string_map(&base.logistics_routes, replay.route_availability, ctx)?;
+    }
     for id in &base.completed_logistics_route_ids {
         pay_lookup(replay.completed_routes.len(), id, 4, ctx)?;
     }
@@ -178,15 +181,24 @@ fn pay_material_replay<C: FnMut() -> bool>(
 }
 
 pub(super) struct TickRootRows<'a, 'base> {
+    pub(super) war_declarations: &'a super::war_declarations::WarDeclarations,
+    pub(super) wars: &'a super::gameplay_war_publication::WarRows,
     pub(super) contracts: &'a ContractRows<'base>,
+    pub(super) data_permissions: &'a super::data_permissions::PermissionRows<'base>,
+    pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
+    pub(super) gameplay_policy: Option<&'a ReservedValue<crate::GameplayPolicyState>>,
+    pub(super) crises: &'a super::gameplay_crisis::CrisisRows<'base>,
+    pub(super) gameplay_votes: &'a super::gameplay_votes::GameplayVoteRows<'base>,
+    pub(super) gameplay_proposals: &'a super::gameplay_proposal::GameplayProposalRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) transit: &'a TransitRows<'base>,
     pub(super) products: &'a ProductRows<'base>,
     pub(super) meta_progress: &'a super::gameplay_meta::MetaProgressRows<'base>,
     pub(super) alliances: &'a super::alliance_rows::AllianceRows<'base>,
+    pub(super) alliance_history: &'a super::gameplay_alliance::MembershipHistory<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
     pub(super) pending_builds: &'a super::build_factory::PendingBuildRows<'base>,
     pub(super) modules: &'a ModuleRows<'base>,
@@ -207,15 +219,24 @@ where
     C: FnMut() -> bool,
 {
     let TickRootRows {
+        war_declarations,
+        wars,
         contracts,
+        data_permissions,
+        collect_data_nonces,
         claims,
         claim_tokens,
+        gameplay_policy,
+        crises,
+        gameplay_votes,
+        gameplay_proposals,
         agents,
         materials,
         transit,
         products,
         meta_progress,
         alliances,
+        alliance_history,
         factories,
         pending_builds,
         modules,
@@ -239,11 +260,18 @@ where
                 {
                     return Err(PagedActionError::Invalid("tick root source fields differ"));
                 }
-                let agents = agents.projection(fields.agent_resources, ctx)?;
-                let replay = materials
-                    .uses_sparse_projection(ctx)?
-                    .then(|| transit.projection(materials, ctx))
-                    .transpose()?;
+                let agents = agents.projection(
+                    fields.agent_resources,
+                    factories
+                        .recipes
+                        .has_activities()
+                        .then_some(&factories.recipes),
+                    ctx,
+                )?;
+                let replay = (materials.uses_sparse_projection(ctx)?
+                    || transit.has_route_availability())
+                .then(|| transit.projection(materials, ctx))
+                .transpose()?;
                 let material_view = materials.projection(ctx)?;
                 ctx.charge_work(2, 2 * std::mem::size_of::<i64>() as u64)?;
                 let contract_treasury = contracts.treasury_updates();
@@ -266,9 +294,22 @@ where
                 let treasury = treasury_overlay
                     .as_ref()
                     .map_or(fields.treasury, |(values, _)| values);
+                let declared = war_declarations.project(&world.state, ctx)?;
+                let wars = wars.project(&world.state, fields.events, ctx)?;
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
+                let permissions =
+                    data_permissions.project(&world.state, maximum_projection, ctx)?;
+                let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
+                let crises = crises.project(&world.state, maximum_projection, ctx)?;
+                let gameplay_votes =
+                    gameplay_votes.project(&world.state, maximum_projection, ctx)?;
+                let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
+                let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
+                let gameplay_proposals =
+                    gameplay_proposals.project(&world.state, maximum_projection, ctx)?;
+                let industry_stage = factories.industry_stage_update();
                 let factories = factories.projection(ctx)?;
                 let pending_builds = pending_builds.project(&world.state, ctx)?;
                 ctx.charge_work(1, 0)?;
@@ -283,6 +324,23 @@ where
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
                 let alliances = alliances.project(&world.state, maximum_projection, ctx)?;
+                let organization_history =
+                    alliance_history.project(&world.state, maximum_projection, ctx)?;
+                let organization_members = organization_history
+                    .as_ref()
+                    .map(|history| history.lend_members(maximum_projection, ctx))
+                    .transpose()?;
+                let organization_rows = organization_history
+                    .as_ref()
+                    .zip(organization_members.as_ref())
+                    .map(|(history, members)| {
+                        history.pay_serialization(&world.state, ctx)?;
+                        history.lend_organizations(members, maximum_projection, ctx)
+                    })
+                    .transpose()?;
+                let organization_membership = organization_rows
+                    .as_ref()
+                    .map(|rows| TickOrganizationMembership::new(rows.rows()));
                 // Both canonical passes validate the retained outer keys and pointers.
                 // A completion can compare its key to the adjacent key, the next
                 // retained key, its embedded ID and the next receipt key in each pass.
@@ -381,6 +439,17 @@ where
                         factories: Some(&factories.rows),
                     })
                     .with_tick_module_fields(modules.fields());
+                if let Some(policy) = gameplay_policy {
+                    if !policy.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid(
+                            "tick gameplay policy root source",
+                        ));
+                    }
+                    // Completed builds already lend the latest stage. A policy-only
+                    // update must not fabricate a settled factory or a receipt.
+                    let stage = industry_stage.filter(|_| factories.progress.is_none());
+                    projection = projection.with_tick_gameplay_policy(policy, stage);
+                }
                 if !pending_builds.started.is_empty() || !pending_builds.settled.is_empty() {
                     projection = projection.with_tick_factory_builds(TickFactoryBuildFields {
                         started: pending_builds.started,
@@ -389,9 +458,36 @@ where
                         stage: factories.progress,
                     });
                 }
+                if let Some(recipes) = &pending_recipes {
+                    projection = projection.with_tick_pending_recipe_jobs(recipes.fields());
+                }
+                if let Some(recipe_fields) = &recipe_fields {
+                    projection = projection.with_tick_recipe_fields(recipe_fields.fields());
+                }
                 if let Some(replay) = replay {
                     pay_material_replay(&world.state, &replay, ctx)?;
                     projection = projection.with_tick_material_replay(replay);
+                }
+                if let Some(permissions) = &permissions {
+                    projection = projection.with_tick_data_permissions(permissions);
+                }
+                if let Some(nonces) = &nonces {
+                    projection = projection.with_tick_collect_data_nonces(nonces);
+                }
+                if wars.is_some() || declared.is_some() {
+                    let declared = declared
+                        .as_ref()
+                        .map(|v| v.rows.as_slice())
+                        .unwrap_or_default();
+                    let fields = wars.as_ref().map_or(
+                        oasis7_world_state::state::TickWarFields {
+                            declared,
+                            settled: &[],
+                            reputation: &[],
+                        },
+                        |wars| wars.fields(declared),
+                    );
+                    projection = projection.with_tick_wars(fields);
                 }
                 if let Some(contracts) = &contracts {
                     projection = projection.with_tick_contract_fields(contracts.fields());
@@ -402,6 +498,15 @@ where
                 if let Some(claim_tokens) = &claim_tokens {
                     projection = projection.with_tick_claim_tokens(claim_tokens.fields());
                 }
+                if let Some(rows) = &crises {
+                    projection = projection.with_tick_crises(rows);
+                }
+                if let Some(votes) = &gameplay_votes {
+                    projection = projection.with_tick_vote_rows(&votes.rows);
+                }
+                if let Some(proposals) = &gameplay_proposals {
+                    projection = projection.with_tick_gameplay_proposals(proposals.fields());
+                }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
                 }
@@ -410,6 +515,9 @@ where
                 }
                 if let Some(alliances) = &alliances {
                     projection = projection.with_tick_alliances(alliances.fields());
+                }
+                if let Some(membership) = &organization_membership {
+                    projection = projection.with_tick_organization_membership(membership);
                 }
                 let manifest = governance.manifest(ctx)?;
                 let result = super::super::super::fields::hash_projection_with_configuration(
@@ -445,15 +553,24 @@ where
             self.base,
             stage,
             TickRootRows {
+                war_declarations: &self.war_declarations,
+                wars: &self.wars,
                 contracts: &self.contracts,
+                data_permissions: &self.data_permissions,
+                collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
+                gameplay_policy: self.gameplay_policy.as_ref(),
+                crises: &self.crises,
+                gameplay_votes: &self.gameplay_votes,
+                gameplay_proposals: &self.gameplay_proposals,
                 agents: &self.agents,
                 materials: &self.materials,
                 transit: &self.transit,
                 products: &self.products,
                 meta_progress: &self.meta_progress,
                 alliances: &self.alliances,
+                alliance_history: &self.alliance_history,
                 factories: &self.factories,
                 pending_builds: &self.pending_builds,
                 modules: &self.modules,

@@ -1,6 +1,6 @@
 //! Field-level candidate tests; these do not confer FIFO/Rule qualification.
 use super::*;
-use crate::world::paged_actions::tests::{quota, work};
+use crate::world::paged_actions::tests::{no_stop, quota, work};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::control_page_cbor::ControlPageError;
 
@@ -13,7 +13,7 @@ fn native_registration_map_requires_mailbox_evidence_before_preparing_paid_cells
     let previous = MapAllocations::default();
     let mut initial_quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut initial_quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut initial_quota, work(), 1_000_000, no_stop).unwrap();
     assert!(
         AgentRows::new(&base)
             .prepare_registration_map(&previous, &mut ctx)
@@ -32,7 +32,7 @@ fn native_registration_map_requires_mailbox_evidence_before_preparing_paid_cells
 
     let mut second_quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut second_quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut second_quota, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     rows.contribute_registration("new", pos, 1, 1 << 20, &mut ctx)
         .unwrap();
@@ -63,7 +63,7 @@ fn registration_and_movement_read_latest_fields_and_reregistration_resets_move()
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     let first = GeoPos::new(1, 2, 3);
     let second = GeoPos::new(4, 5, 6);
@@ -151,7 +151,7 @@ fn registration_replaces_an_existing_base_cell_without_cloning_or_mutating_it() 
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     rows.contribute_move("same", GeoPos::new(4, 5, 6), 9, &mut ctx)
         .unwrap();
@@ -181,7 +181,7 @@ fn registration_allocation_failure_poison_prevents_reading_an_earlier_candidate(
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     rows.contribute_registration("first", GeoPos::new(1, 2, 3), 9, 1 << 20, &mut ctx)
         .unwrap();
@@ -219,7 +219,7 @@ fn shared_recipient_route_matches_native_fifo_for_distinct_equal_and_missing_act
     let mut hot = base.clone();
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     for (from, to) in [("a", "b"), ("a", "a"), ("absent", "b")] {
         for grant in [true, false] {
@@ -269,7 +269,7 @@ fn reregistration_prepays_pending_domain_graph_destruction_before_removing_delta
     let memory = MemoryBudget::new(32 << 20, 0).unwrap();
     let mut io = quota();
     let mut staging =
-        ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut io, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     rows.contribute_registration("new", pos, 1, 1 << 20, &mut staging)
         .unwrap();
@@ -286,7 +286,7 @@ fn reregistration_prepays_pending_domain_graph_destruction_before_removing_delta
     let before = memory.used();
     let mut bounded = work();
     bounded.visits_remaining = 512;
-    let mut ctx = ControlPageContext::new(&memory, &mut io, bounded, 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, bounded, 1_000_000, no_stop).unwrap();
     let result = rows.contribute_registration("new", GeoPos::new(1, 2, 3), 2, 1 << 20, &mut ctx);
     assert!(matches!(
         result,

@@ -33,6 +33,225 @@ decode_struct!(crate::world_service_wire::FeedbackAckIntentV1, roundtrip_feedbac
     delegation_generation: ("delegation_generation", u64, required),
 });
 
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: FineGrainedMoveRequestV1
+decode_struct!(crate::safe_alternative::FineGrainedMoveRequestV1, roundtrip_fine_grained_move_request_v1 {
+    goal: ("goal", String, required),
+    waypoints: ("waypoints", Vec<oasis7_agent_api::world_action::GeoPos>, required),
+    arrival_tick: ("arrival_tick", Option<u64>, default),
+});
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorControlV1
+decode_struct!(
+    oasis7_agent_api::game::GameExecutorControlV1,
+    roundtrip_game_executor_control_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        fence: ("fence", oasis7_agent_api::game::GameTaskFenceV1, required),
+        operation: (
+            "operation",
+            oasis7_agent_api::game::GameExecutorOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorOperationV1
+decode_enum!(oasis7_agent_api::game::GameExecutorOperationV1, roundtrip_game_executor_operation_v1, internal, "operation", "", {
+    "bind" => Bind {
+        executor_id: ("executor_id", String, required),
+        executor_public_key: ("executor_public_key", String, required),
+        delegation_generation: (
+            "delegation_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    },
+    "stop" => Stop,
+});
+
+// Source: crates/oasis7_agent_api/src/game/goal_publish.rs :: GameGoalPublishV1
+decode_struct!(
+    oasis7_agent_api::game::GameGoalPublishV1,
+    roundtrip_game_goal_publish_v1 {
+        api_rev: ("api_rev", u32, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        task_id: ("task_id", String, required),
+        agent_id: ("agent_id", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        expected_task_revision: (
+            "expected_task_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        expected_latest_goal_revision: (
+            "expected_latest_goal_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        goal_revision: (
+            "goal_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        client_operation_id: ("client_operation_id", String, required),
+        prepare_operation_id: ("prepare_operation_id", String, required),
+        goal_ref: ("goal_ref", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameIdentityNamespaceV1
+decode_struct!(
+    oasis7_agent_api::game::GameIdentityNamespaceV1,
+    roundtrip_game_identity_namespace_v1 {
+        service_id: ("service_id", String, required),
+        environment_id: ("environment_id", String, required),
+        instance_epoch: (
+            "instance_epoch",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/native_delegation.rs :: GameNativeDelegationControlV1
+decode_struct!(
+    oasis7_agent_api::game::GameNativeDelegationControlV1,
+    roundtrip_game_native_delegation_control_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        fence: ("fence", oasis7_agent_api::game::GameTaskFenceV1, required),
+        operation: (
+            "operation",
+            oasis7_agent_api::game::GameNativeDelegationOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/native_delegation.rs :: GameNativeDelegationOperationV1
+decode_enum!(oasis7_agent_api::game::GameNativeDelegationOperationV1, roundtrip_game_native_delegation_operation_v1, internal, "operation", "", {
+    "install" => Install {
+        grant_id: ("grant_id", String, required),
+        object_id: ("object_id", String, required),
+        action_kinds: ("action_kinds", Vec<String>, required),
+        period_id: ("period_id", String, required),
+        valid_from_tick: ("valid_from_tick", oasis7_agent_api::game::DecimalU64, required),
+        valid_until_tick: ("valid_until_tick", oasis7_agent_api::game::DecimalU64, required),
+        limit_units: ("limit_units", oasis7_agent_api::game::DecimalU64, required),
+    },
+    "revoke" => Revoke {
+        grant_id: ("grant_id", String, required),
+        expected_revision: ("expected_revision", oasis7_agent_api::game::DecimalU64, required),
+    },
+});
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantAdmissionV1
+decode_struct!(
+    oasis7_agent_api::game::GameParticipantAdmissionV1,
+    roundtrip_game_participant_admission_v1 {
+        api_rev: ("api_rev", u32, required),
+        business_digest: ("business_digest", String, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        account_id: ("account_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        policy_generation: (
+            "policy_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        valid_from_tick: (
+            "valid_from_tick",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        valid_until_tick: (
+            "valid_until_tick",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantRegisterV1
+decode_struct!(
+    oasis7_agent_api::game::GameParticipantRegisterV1,
+    roundtrip_game_participant_register_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        account_id: ("account_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        owner_key_version: (
+            "owner_key_version",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/starter.rs :: GameStarterClaimV1
+decode_struct!(
+    oasis7_agent_api::game::GameStarterClaimV1,
+    roundtrip_game_starter_claim_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task.rs :: GameTaskCreateV1
+decode_struct!(
+    oasis7_agent_api::game::GameTaskCreateV1,
+    roundtrip_game_task_create_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
     crate::world_service::RequestCorrelation,
@@ -53,6 +272,64 @@ decode_struct!(
         request_id_or_nonce: ("request_id_or_nonce", String, required),
     }
 );
+
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeCommandV1
+decode_struct!(
+    crate::safe_alternative::SafeAlternativeCommandV1,
+    roundtrip_safe_alternative_command_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", u64, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: ("owner_generation", u64, required),
+        operation: (
+            "operation",
+            crate::safe_alternative::SafeAlternativeOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeOperationV1
+decode_enum!(crate::safe_alternative::SafeAlternativeOperationV1, roundtrip_safe_alternative_operation_v1, adjacent, "operation", "data", {
+    "propose" => Propose {
+        request_id: ("request_id", String, required),
+        original: (
+            "original",
+            crate::safe_alternative::FineGrainedMoveRequestV1,
+            required
+        ),
+        valid_until_tick: ("valid_until_tick", u64, required),
+        predecessor_request_id: ("predecessor_request_id", Option<String>, default),
+    },
+    "reevaluate" => Reevaluate {
+        request_id: ("request_id", String, required),
+        valid_until_tick: ("valid_until_tick", u64, required),
+    },
+    "confirm" => Confirm {
+        request_id: ("request_id", String, required),
+        generation: ("generation", u64, required),
+        candidate_id: ("candidate_id", String, required),
+        candidate_digest: ("candidate_digest", String, required),
+        confirmation_id: ("confirmation_id", String, required),
+        valid_until_tick: ("valid_until_tick", u64, required),
+    },
+    "execute" => Execute {
+        request_id: ("request_id", String, required),
+        authorization_id: ("authorization_id", String, required),
+        execution_id: ("execution_id", String, required),
+    },
+    "cancel" => Cancel {
+        request_id: ("request_id", String, required),
+    },
+    "read" => Read {
+        request_id: ("request_id", String, required),
+    },
+});
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: SignedReadRequest
 decode_generic_struct!(

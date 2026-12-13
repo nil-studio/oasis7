@@ -431,6 +431,11 @@ class AdmissionTests(unittest.TestCase):
             current = environment | {'GITHUB_EVENT_NAME': event, 'GITHUB_EVENT_PATH': str(event_file)}
             self.run['event'] = event
             self.assertTrue(admission.check_archive(self.archive, current, self.api)['allowed'])
+            warm = current | {'GITHUB_JOB': 'ordinary-dependency-warmup'}
+            self.assertTrue(admission.check_archive(self.archive, warm, self.api)['allowed'])
+            for invalid in ({'GITHUB_REF': 'refs/pull/1/merge'}, {'GITHUB_EVENT_NAME': 'pull_request'},
+                            {'ORDINARY_BUILD_IMAGE': ''}, {'GITHUB_WORKFLOW_SHA': 'c' * 40}):
+                self.assertFalse(admission.check_archive(self.archive, warm | invalid, self.api)['allowed'])
             for changes in ({'GITHUB_REF': 'refs/pull/1/merge'}, {'GITHUB_JOB': 'oasis7-test-build-candidate'},
                             {'GITHUB_WORKFLOW_SHA': 'c' * 40}, {'GITHUB_SHA': 'c' * 40},
                             {'GITHUB_REPOSITORY': 'fork/oasis7'},

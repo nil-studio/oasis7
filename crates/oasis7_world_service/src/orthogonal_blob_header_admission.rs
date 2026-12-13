@@ -10,7 +10,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-const SLOTS: usize = 8;
+pub(super) const SLOTS: usize = 8;
 const VALID_SLOTS: usize = (1 << SLOTS) - 1;
 
 pub(super) struct HeaderPool {
@@ -82,6 +82,11 @@ pub(crate) struct Admission<'a> {
 }
 
 impl<'pool> Admission<'pool> {
+    #[cfg(target_os = "linux")]
+    pub(super) fn native_account(&self) -> &Account {
+        &self.pool.physical[self.bit.trailing_zeros() as usize]
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn test_buffer_capacity(&self) -> usize {
         HeaderPool::prepaid_slot_bytes() - Account::prepaid_control_bytes()
@@ -90,6 +95,22 @@ impl<'pool> Admission<'pool> {
     pub(crate) fn buffer(&self, capacity: usize) -> Result<HeaderBytes<'_>> {
         Ok(HeaderBytes {
             backing: self.reserve_backing(capacity)?,
+            _admission: PhantomData,
+        })
+    }
+
+    // HPACK tables have their own startup-paid Ordinary account. Keep the
+    // header admission live as well, so a table cannot outlive its slot.
+    #[cfg(target_os = "linux")]
+    pub(super) fn hpack_table_buffer(&self, tables: &Account) -> Result<HeaderBytes<'_>> {
+        let capacity = bounded_h2::unbuffered::HPACK_DYNAMIC_TABLE_BYTES;
+        let work = |_, _| Ok::<(), std::convert::Infallible>(());
+        let mut backing = Buffer::from_account(tables.try_clone(work).map_err(|_| 503_u16)?);
+        backing
+            .try_reserve_exact(capacity, work)
+            .map_err(|_| 503_u16)?;
+        Ok(HeaderBytes {
+            backing,
             _admission: PhantomData,
         })
     }
@@ -106,7 +127,7 @@ impl<'pool> Admission<'pool> {
     fn reserve_backing(&self, capacity: usize) -> Result<HeaderBacking> {
         #[cfg(target_os = "linux")]
         let backing = {
-            let account = &self.pool.physical[self.bit.trailing_zeros() as usize];
+            let account = self.native_account();
             let work = |_, _| Ok::<(), std::convert::Infallible>(());
             let mut bytes = Buffer::from_account(account.try_clone(work).map_err(|_| 503_u16)?);
             bytes

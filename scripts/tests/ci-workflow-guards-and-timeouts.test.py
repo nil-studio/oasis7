@@ -116,7 +116,8 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             '.github/workflows/_reusable-rust-ordinary-builds.yml': {
                 'oasis7-test-build-candidate': 55,
                 'oasis7-wasm-fixtures-candidate': 10,
-                'oasis7-test-build-trusted': 55,
+                'ordinary-dependency-warmup': 30,
+                'oasis7-test-build-trusted': 90,
             },
             '.github/workflows/_reusable-rust-formal-debug-builds.yml': {
                 'formal-debug-build': 25,
@@ -131,7 +132,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'rust-architecture': 36,
                 'cache-bootstrap-maintenance': 5,
                 'oasis7-test-build-candidate': 55,
-                'oasis7-test-build-trusted': 55,
+                'oasis7-test-build-trusted': 90,
                 'formal-debug-build': 25,
                 'formal-debug-build-trusted': 25,
                 'formal-endpoint-build': 24,
@@ -167,7 +168,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'rust-architecture': 32,
                 'cache-bootstrap-maintenance': 5,
                 'oasis7-test-build-candidate': 55,
-                'oasis7-test-build-trusted': 55,
+                'oasis7-test-build-trusted': 90,
                 'formal-debug-build': 25,
                 'formal-debug-build-trusted': 25,
                 'formal-endpoint-build': 24,
