@@ -164,9 +164,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         .map_err(|_| 503_u16)?;
         let receipt = host
             .submit_with_durability_probe(
-                request.original(),
-                Some(request.session()),
-                request.scope(),
+                PaidSubmission::Native(&request),
                 work,
                 limits,
                 ctx,

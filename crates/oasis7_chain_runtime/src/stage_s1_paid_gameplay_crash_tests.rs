@@ -854,9 +854,7 @@ fn run_child(dir: &Path, mode: &str) {
             wait_for_kill(dir);
         }
         host.submit_with_durability_probe(
-            &wire,
-            None,
-            &scope,
+            PaidSubmission::Local(&wire, &scope),
             &mut anchor_work,
             limits,
             &mut ctx,
