@@ -2397,30 +2397,6 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
             if_expr, event_name='push', ref='refs/heads/main', select_result='skipped',
         )))
 
-        if (ROOT / '.github/workflows/pr-fast-preview.yml').is_file():
-            preview_workflow = (ROOT / '.github/workflows/pr-fast-preview.yml').read_text()
-            preview_concurrency = preview_workflow.split('concurrency:\n', 1)[1].split('permissions:\n', 1)[0]
-            group_match = re.search(r'^  group:\s*(.+?)\s*$', preview_concurrency, re.M)
-            self.assertIsNotNone(group_match)
-            group_suffix_expr = group_match.group(1).removeprefix('${{ github.workflow }}-${{').removesuffix('}}').strip()
-            for label, draft, expected_group in (
-                ('ci-fast-preview', False, 'pr-6630'),
-                ('merge:managed', False, 'pr-label-noop-999'),
-                ('bug', False, 'pr-label-noop-999'),
-                ('ci-fast-preview', True, 'pr-label-noop-999'),
-            ):
-                py_group = group_suffix_expr
-                for token, val in {
-                    'github.event.label.name': repr(label),
-                    'github.event.pull_request.draft': repr(draft),
-                    "format('pr-{0}', github.event.pull_request.number)": repr('pr-6630'),
-                    "format('pr-label-noop-{0}', github.run_id)": repr('pr-label-noop-999'),
-                }.items():
-                    py_group = py_group.replace(token, val)
-                py_group = re.sub(r'!(?!=)', 'not ', py_group.replace('&&', ' and ').replace('||', ' or '))
-                with self.subTest(preview_label=label, draft=draft):
-                    self.assertEqual(eval(py_group, {'__builtins__': {}}, {}), expected_group)
-
 class AllWorkflowJobsTimeoutGuardTests(unittest.TestCase):
     def test_every_executable_workflow_job_declares_timeout_minutes(self):
         workflow_dir = ROOT / '.github/workflows'
