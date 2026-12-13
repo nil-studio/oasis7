@@ -1,4 +1,5 @@
 use super::*;
+use crate::stage_s1_intent_classification::never_cancel;
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::{MaterialLedgerId, ResourceKind};
 use oasis7_cas::{
@@ -242,7 +243,7 @@ fn run_child(dir: &Path, mode: &str) {
             max_key_bytes: 512,
         },
         batches * 1000,
-        || false,
+        never_cancel,
     )
     .unwrap();
     let limits = StageS1OriginalLimits {
@@ -419,8 +420,12 @@ fn run_child(dir: &Path, mode: &str) {
                 .lease_assets_for_world(&BlobRefList::default(), paid_tick, world_id, &memory)
                 .unwrap();
             let action = build_runtime_action_from_gameplay_request(&request.action).unwrap();
+            let registered = initial_world(false)
+                .prepare_stage_s1_paid_session_registration(&certificate.encode(), 1)
+                .unwrap()
+                .install();
             assert!(matches!(
-                host.world.as_ref().unwrap().clone().prepare_stage_s1_leased_gameplay(
+                registered.prepare_stage_s1_leased_gameplay(
                     &verified(&request, &bytes, &certificate), &request.action.player_id,
                     action, paid_tick, Some(&empty),
                 ),
