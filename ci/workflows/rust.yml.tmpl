@@ -5113,4 +5113,83 @@ jobs:
               sys.argv = [str(script), *args[1:]]
               runpy.run_path(str(script), run_name='__main__')
           PY
+      - name: Check current PR merge job classification
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.select.result == 'success'
+        env:
+          MERGE_GRAPH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -I - <<'PY'
+          import ast, base64, json, os, re, time, urllib.error, urllib.request
+
+          def read(path):
+              url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/{path}"
+              request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["MERGE_GRAPH_TOKEN"]})
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  return json.load(response)
+
+          def source(path, sha):
+              data = read(f"contents/{path}?ref={sha}")
+              return base64.b64decode(data["content"]).decode()
+
+          def classify(workflow, waiter):
+              # Read declarations as data. Never import PR Python into the gate.
+              values = {node.targets[0].id: node.value for node in ast.parse(waiter).body
+                        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)}
+              excluded = ast.literal_eval(values["EXCLUDED"])
+              match values["PR_JOBS"]:
+                  case ast.Call(func=ast.Name(id="set"), args=[ast.Call(
+                          func=ast.Attribute(value=ast.Constant(value=str(words)), attr="split"),
+                          args=[], keywords=[])], keywords=[]):
+                      jobs = set(words.split())
+                  case _:
+                      raise SystemExit("Unsupported wait-pr-ci PR_JOBS declaration")
+              display = ast.literal_eval(values["DISPLAY"])
+              graph = {}
+              for line in workflow.split("\njobs:\n", 1)[1].splitlines():
+                  if re.fullmatch(r"  [\w-]+:", line):
+                      key = line.strip()[:-1]
+                      graph[key] = []
+                  elif line.startswith("  ") and line[2:].strip() and line[2] not in " #":
+                      raise SystemExit("Unsupported job declaration: " + line)
+                  elif line.startswith("    name: ") and key != "required-gate":
+                      prefix = line[10:].strip("'\"").split(" / ", 1)[0].split(" (", 1)[0]
+                      if display.get(prefix, prefix) != key:
+                          raise SystemExit("wait-pr-ci display mismatch: " + key)
+                  elif line.startswith("    needs:"):
+                      if not re.fullmatch(r"    needs: (?:[\w-]+|\[[\w, -]+\])", line):
+                          raise SystemExit("Unsupported needs declaration: " + key)
+                      graph[key] = [item.strip() for item in line[11:].strip("[]").split(",")]
+              closure, pending = set(), ["required-gate"]
+              while pending:
+                  job = pending.pop()
+                  if job not in closure:
+                      closure.add(job)
+                      pending.extend(graph[job])
+              drift = (set(graph) ^ (jobs | excluded)) | ((closure - excluded) ^ jobs) | (jobs & excluded)
+              if drift:
+                  raise SystemExit("wait-pr-ci job classification mismatch: " + ", ".join(sorted(drift)))
+
+          for attempt in range(3):
+              try:
+                  merge = read(f"git/ref/pull/{os.environ['PR_NUMBER']}/merge")["object"]["sha"]
+                  parents = [p["sha"] for p in read(f"git/commits/{merge}")["parents"]]
+                  if parents == [read("git/ref/heads/main")["object"]["sha"], os.environ["PR_HEAD"]]:
+                      workflow = source(".github/workflows/rust.yml", merge)
+                      waiter = source("scripts/governance/wait-pr-ci.py", merge)
+                      if read("git/ref/heads/main")["object"]["sha"] == parents[0]:
+                          print(f"Checking merge {merge} with parents {parents}", flush=True)
+                          classify(workflow, waiter)
+                          break
+              except urllib.error.HTTPError as error:
+                  if error.code not in (404, 429) and error.code < 500:
+                      raise
+                  print(f"Merge lookup HTTP {error.code}", flush=True)
+              except (urllib.error.URLError, TimeoutError) as error:
+                  print(f"Merge lookup failed: {error}", flush=True)
+              time.sleep(3)
+          else:
+              raise SystemExit("No current main + tested PR head merge. Retry the gate after GitHub refreshes it.")
+          PY
       - *engineering-job-observation

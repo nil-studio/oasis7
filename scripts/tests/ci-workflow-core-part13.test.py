@@ -132,6 +132,53 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
 
 
 class WorkflowCorePart13(unittest.TestCase):
+    def test_current_merge_classification(self):
+        import base64
+        from unittest.mock import patch
+        gate = JOBS['required-gate']
+        token = '          MERGE_GRAPH_TOKEN: ${{ github.token }}'
+        self.assertEqual(RAW_WORKFLOW.count('MERGE_GRAPH_TOKEN:'), 1)
+        self.assertIn(token, gate)
+        self.assertNotIn(': write', gate.split('    steps:', 1)[0])
+        script = workflow_step_script(gate, 'Check current PR merge job classification')
+        code = script.split("<<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
+        definitions, loop = code.split('for attempt in range(3):')
+        scope = {}
+        exec(definitions, scope)
+        waiter = (ROOT / 'scripts/governance/wait-pr-ci.py').read_text()
+        scope['classify'](RAW_WORKFLOW, waiter)
+        with self.assertRaisesRegex(SystemExit, 'ordinary-cache-retry'):
+            scope['classify'](RAW_WORKFLOW, waiter.replace(', "ordinary-cache-retry"', ''))
+        with self.assertRaisesRegex(SystemExit, 'workflow-governance'):
+            scope['classify'](RAW_WORKFLOW.replace(', workflow-governance, fleet-health', ', fleet-health'), waiter)
+
+        with self.assertRaisesRegex(SystemExit, 'display mismatch'):
+            scope['classify'](RAW_WORKFLOW.replace('Windows client library qualification', 'Renamed'), waiter)
+
+        transient = [TimeoutError()]
+        def read(path):
+            if transient:
+                raise transient.pop()
+            if path == 'git/ref/pull/42/merge':
+                return {'object': {'sha': 'merged'}}
+            if path == 'git/commits/merged':
+                return {'parents': [{'sha': 'base'}, {'sha': 'head'}]}
+            if path == 'git/ref/heads/main':
+                return {'object': {'sha': next(bases)}}
+            files = {'contents/.github/workflows/rust.yml?ref=merged': RAW_WORKFLOW,
+                     'contents/scripts/governance/wait-pr-ci.py?ref=merged': waiter}
+            return {'content': base64.b64encode(files[path].encode())}
+
+        scope['read'] = read
+        with patch.dict(os.environ, PR_NUMBER='42', PR_HEAD='head'), patch('time.sleep'):
+            bases = iter(['old', 'base', 'base'])
+            exec('for attempt in range(3):' + loop, scope)
+            for head, revisions in [('other', ['base'] * 3), ('head', ['base', 'advanced'] * 3)]:
+                os.environ['PR_HEAD'] = head
+                bases = iter(revisions)
+                with self.assertRaisesRegex(SystemExit, 'No current main'):
+                    exec('for attempt in range(3):' + loop, scope)
+
     def shared_cache_workflow(self):
         path = ROOT / '.github/workflows/rust-cache.yml'
         self.assertTrue(path.is_file(), 'dependency warming must have an independent workflow')
