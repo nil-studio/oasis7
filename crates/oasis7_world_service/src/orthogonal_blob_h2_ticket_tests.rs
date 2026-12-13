@@ -421,6 +421,15 @@ mod socket;
 
 #[test]
 fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
+    concurrent_uploads(false);
+}
+
+#[test]
+fn sixteen_concurrent_h2_publications_return_distinct_verified_receipts() {
+    concurrent_uploads(true);
+}
+
+fn concurrent_uploads(publish: bool) {
     use crate::orthogonal_blob_data_http::data_socket::NativeDataSockets;
     use std::io::Read;
     let f = Storage::with_extra(
@@ -445,12 +454,22 @@ fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
         let (req, raw, cert) = request(&f, &bytes, nonce);
         let cid = hex::encode(req.cid);
         let response = exchange(&http, &presign(&raw, &cert));
-        let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req, None, &response) else {
+        let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req.clone(), None, &response)
+        else {
             panic!("ticket denied")
         };
+        let expected = ExpectedStorageReply::new(
+            f.provider.identity().clone(),
+            hex::encode(signer.verifying_key().to_bytes()),
+            &raw,
+            req,
+            Some(ticket.clone()),
+        )
+        .unwrap();
         let mut block = vec![0x83, 0x87];
         field(&mut block, ":authority", "example:443");
         field(&mut block, ":path", "/v1/blobs/upload");
+        field(&mut block, "origin", "https://viewer.example");
         field(&mut block, "content-type", "application/octet-stream");
         field(&mut block, "content-length", "11");
         field(&mut block, "x-oasis7-signed-request", &hex::encode(raw));
@@ -476,7 +495,7 @@ fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
         wire.extend_from_slice(&[
             0, 0, 10, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, bytes[0], bytes[1],
         ]);
-        staged.push((cid, wire));
+        staged.push((cid, wire, (bytes, ticket, expected)));
     }
     let (get, _) = download::request_block(&f, b"existing");
     std::thread::scope(|scope| {
@@ -496,7 +515,7 @@ fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
             }
             (client, socket, task)
         };
-        for (cid, wire) in staged {
+        for (cid, wire, receipt) in staged {
             let (mut client, mut socket, task) = connect(&wire);
             // SETTINGS + ACK, then connection and stream WINDOW_UPDATE.
             let mut reply = Vec::new();
@@ -509,7 +528,7 @@ fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
             }
             assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 10]);
             assert_eq!(&reply[37..], &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 10]);
-            held.push((cid.clone(), client, socket, task));
+            held.push((cid.clone(), client, socket, task, receipt));
             assert_eq!(http.active_headers(), 0);
             assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
             assert!(!f.store.has(&cid).unwrap());
@@ -519,7 +538,44 @@ fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
         assert_eq!(denied.join().unwrap(), Err(429));
         let guards: Vec<_> = (0..8).map(|_| http.admit_native().unwrap()).collect();
         assert!(matches!(http.admit_native(), Err(429)));
-        while let Some((cid, client, socket, task)) = held.pop() {
+        if publish {
+            // No sender can release the final byte until all 16 clients are ready.
+            let start = std::sync::Barrier::new(held.len());
+            std::thread::scope(|senders| {
+                for (_, client, socket, _, (bytes, _, _)) in &mut held {
+                    let start = &start;
+                    senders.spawn(move || {
+                        start.wait();
+                        client
+                            .writer()
+                            .write_all(&[0, 0, 1, 0, 1, 0, 0, 0, 1, bytes[2]])
+                            .unwrap();
+                        while client.wants_write() {
+                            assert_ne!(client.write_tls(socket).unwrap(), 0);
+                        }
+                    });
+                }
+            });
+        }
+        while let Some((cid, mut client, mut socket, task, (bytes, ticket, expected))) = held.pop()
+        {
+            if publish {
+                loop {
+                    assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                    if client.process_new_packets().unwrap().peer_has_closed() {
+                        break;
+                    }
+                }
+                let mut reply = Vec::new();
+                client.reader().read_to_end(&mut reply).unwrap();
+                task.join().unwrap().unwrap();
+                assert_eq!(&reply[..13], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+                let signed = expected.verify(signed_response(&reply[13..])).unwrap();
+                assert_eq!(signed.payload().result, StorageResult::Stored(ticket));
+                assert_eq!(f.store.get(&cid).unwrap(), bytes);
+                assert_eq!(http.active_headers(), 8);
+                continue;
+            }
             drop((client, socket));
             assert!(task.join().unwrap().is_err());
             assert_eq!(http.active_headers(), 8);
