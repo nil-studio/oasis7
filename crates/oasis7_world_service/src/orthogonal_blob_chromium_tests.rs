@@ -14,8 +14,7 @@ struct Browser(PathBuf, Option<Child>);
 // Keep subreaping local to this fixture, never the shared Rust test runner.
 // EOF on the pipe also requests cleanup if the runner exits unexpectedly.
 const SUPERVISOR: &str = r#"
-import ctypes, os, signal, subprocess, sys, time
-from pathlib import Path
+import ctypes, os, subprocess, sys, time
 if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
     raise RuntimeError("cannot supervise browser descendants")
 browser = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL)
@@ -26,7 +25,6 @@ try:
 except subprocess.TimeoutExpired:
     browser.kill()
     browser.wait()
-children = Path(f"/proc/self/task/{os.getpid()}/children")
 deadline = time.monotonic() + 4
 while True:
     try:
@@ -36,11 +34,6 @@ while True:
         break
     if time.monotonic() >= deadline:
         raise RuntimeError("browser descendants did not exit")
-    for pid in children.read_text().split():
-        try:
-            os.kill(int(pid), signal.SIGKILL)
-        except ProcessLookupError:
-            pass
     time.sleep(0.02)
 "#;
 
