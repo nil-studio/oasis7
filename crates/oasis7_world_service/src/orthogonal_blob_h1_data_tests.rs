@@ -56,7 +56,17 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
                 break;
             }
         }
-        drop(slot);
+        if wire.starts_with(b"POST /v1/blobs/upload ") {
+            assert_eq!(http.active_headers(), 0);
+            assert_eq!(f.budget.used(), baseline);
+            assert!(slot.buffer(1).is_err());
+            let next = http.admit_native().unwrap();
+            drop(slot);
+            assert_eq!(http.active_headers(), 1);
+            drop(next);
+        } else {
+            drop(slot);
+        }
         assert_eq!(http.active_headers(), 0);
         reply
     };

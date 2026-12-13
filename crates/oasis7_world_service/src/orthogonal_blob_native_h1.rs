@@ -7,7 +7,12 @@ use std::{
 
 // No generic Write implementation on SlotTraffic. Only a negotiated H1
 // request can use this adapter, and a partial write poisons the carrier.
-pub(crate) struct NativeH1<'io, 'socket, 'host>(SlotTraffic<'io, 'socket>, &'host str);
+pub(crate) struct NativeH1<'io, 'socket, 'host>(
+    SlotTraffic<'io, 'socket>,
+    &'host str,
+    // Drop the TLS owner before returning the last phase account.
+    Option<read_phase::UploadPhase<'io>>,
+);
 
 impl<'io, 'socket> SlotTraffic<'io, 'socket> {
     pub(crate) fn into_h1(
@@ -18,7 +23,7 @@ impl<'io, 'socket> SlotTraffic<'io, 'socket> {
             return Err(400);
         }
         let slot = self.slot;
-        Ok((NativeH1(self, authority), H1Slot::Native(slot)))
+        Ok((NativeH1(self, authority, None), H1Slot::Native(slot)))
     }
 }
 impl NativeH1<'_, '_, '_> {
@@ -63,6 +68,17 @@ impl H1Carrier for NativeH1<'_, '_, '_> {
             return Err(421);
         }
         Ok((head, payloads))
+    }
+    fn begin_upload(
+        &mut self,
+        upload: &mut crate::orthogonal_blob::BlobUpload<'_>,
+    ) -> Result<(), u16> {
+        if self.2.is_some() {
+            return Err(400);
+        }
+        let account = upload.carrier_account().map_err(|_| 503_u16)?;
+        self.2 = Some(self.0.promote_h1_upload(account).map_err(|_| 503_u16)?);
+        Ok(())
     }
     fn check_end(&mut self) -> Result<(), u16> {
         // Peek only to decide whether to begin another record. Once started,

@@ -12,6 +12,14 @@ impl Drop for UploadPhase<'_> {
     }
 }
 
+impl<'io> SlotTraffic<'io, '_> {
+    pub(super) fn promote_h1_upload(&mut self, account: Account) -> io::Result<UploadPhase<'io>> {
+        self.move_storage(&account)?;
+        self.slot.release_header(account)?;
+        Ok(UploadPhase(self.slot))
+    }
+}
+
 impl<'io> h2_headers::FirstHeaders<'io, '_> {
     pub(crate) fn promote_upload(&mut self, account: Account) -> io::Result<UploadPhase<'io>> {
         let slot = self.opening.traffic.slot;
