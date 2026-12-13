@@ -1,16 +1,12 @@
-//! Dark Native control reader: one admitted master-signed authority query.
+//! Dark Native control reader for authority and session resume queries.
 //! It does not own a socket, activate a route, or issue any write authority.
 
 use super::{
-    Admission, BlobMethod, HeaderBytes, Result,
-    head_fields::{AuthorityEvent, AuthorityField},
-    head_hex::HexPayload,
-    head_semantics::HeadScan,
-    header_framing::HeaderProgress,
-    read_header_into, storage,
+    Admission, AuthorityPayloads, BlobMethod, HeaderBytes, Result, head_semantics::HeadScan,
+    header_framing::HeaderProgress, read_header_into, storage,
 };
 use crate::orthogonal_blob::{BlobError, CurrentWorld};
-use oasis7_client_api::orthogonal_control::{AuthorityRequest, MAX_CONTROL_BYTES, decode_control};
+use oasis7_client_api::orthogonal_control::{AuthorityRequest, ResumeRequest, decode_control};
 use std::io::{self, Cursor, Read, Write};
 
 const AUTHORITY_GET: &[u8] = b"GET /v1/sessions/authority HTTP/1.1\r\n";
@@ -45,10 +41,62 @@ pub(super) fn read_authority_get<'slot, 'pool>(
     input: &mut impl Read,
     admission: &'slot Admission<'pool>,
 ) -> Result<AuthorityQuery<'slot, 'pool>> {
+    let fields = read_get(input, admission, AUTHORITY_GET)?;
+    if fields.certificate.is_some() {
+        return Err(400);
+    }
+    let original = fields.signed_request.ok_or(400_u16)??;
+    decode_control::<AuthorityRequest>(&original).map_err(|_| 400_u16)?;
+    Ok(AuthorityQuery {
+        original,
+        admission,
+    })
+}
+
+const RESUME_GET: &[u8] = b"GET /v1/sessions/resume HTTP/1.1\r\n";
+
+pub(super) struct ResumeQuery<'slot> {
+    original: HeaderBytes<'slot>,
+    certificate: HeaderBytes<'slot>,
+}
+
+impl ResumeQuery<'_> {
+    /// Borrow the admitted original through the Host call. The writer still
+    /// rechecks current authority and owns the committed receipt window.
+    pub(super) fn authorize(
+        &self,
+        current: &crate::orthogonal_auth::WorldAuthority<'_>,
+    ) -> Result<crate::orthogonal_auth::AuthorizedResume<'_>> {
+        current
+            .authorize_resume_original(&self.original, &self.certificate)
+            .map_err(|_| 403)
+    }
+}
+
+pub(super) fn read_resume_get<'slot>(
+    input: &mut impl Read,
+    admission: &'slot Admission<'_>,
+) -> Result<ResumeQuery<'slot>> {
+    let fields = read_get(input, admission, RESUME_GET)?;
+    let original = fields.signed_request.ok_or(400_u16)??;
+    let certificate = fields.certificate.ok_or(400_u16)??;
+    oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
+        .map_err(|_| 400_u16)?;
+    decode_control::<ResumeRequest>(&original).map_err(|_| 400_u16)?;
+    Ok(ResumeQuery {
+        original,
+        certificate,
+    })
+}
+
+fn read_get<'slot>(
+    input: &mut impl Read,
+    admission: &'slot Admission<'_>,
+    mut exact_line: &[u8],
+) -> Result<AuthorityPayloads<'slot>> {
     let mut scan = HeadScan::new(&[]);
-    let mut exact_line = AUTHORITY_GET;
-    let mut signed = HexPayload::new(MAX_CONTROL_BYTES);
-    let mut has_certificate = false;
+    let mut fields = AuthorityPayloads::default();
+    let mut active = None;
     read_header_into(input, |byte| {
         if let Some((&expected, rest)) = exact_line.split_first() {
             if byte != expected {
@@ -56,13 +104,8 @@ pub(super) fn read_authority_get<'slot, 'pool>(
             }
             exact_line = rest;
         }
-        scan.feed(&[byte], |_, _, event| match event {
-            AuthorityEvent::Value(AuthorityField::SignedRequest, byte) => {
-                signed.feed(byte, admission);
-            }
-            AuthorityEvent::Value(AuthorityField::Certificate, _)
-            | AuthorityEvent::End(AuthorityField::Certificate) => has_certificate = true,
-            AuthorityEvent::End(AuthorityField::SignedRequest) => {}
+        scan.feed(&[byte], |_, _, event| {
+            fields.observe_control(event, admission, &mut active)
         })
         .1
     })?;
@@ -74,19 +117,10 @@ pub(super) fn read_authority_get<'slot, 'pool>(
         || !head.fields.has_signed_request
         || !head.fields.content_length_is_zero_or_missing()
         || head.fields.has_upload_token()
-        || has_certificate
     {
         return Err(400);
     }
-    let original = signed.finish(admission)?;
-    // Reject structural errors before acquiring the current World. The
-    // canonical kernel below independently binds the exact original and
-    // remains the only authority/signature policy.
-    decode_control::<AuthorityRequest>(&original).map_err(|_| 400_u16)?;
-    Ok(AuthorityQuery {
-        original,
-        admission,
-    })
+    Ok(fields)
 }
 
 impl<'slot> AuthorityQuery<'slot, '_> {
