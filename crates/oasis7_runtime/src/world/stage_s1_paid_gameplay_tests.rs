@@ -393,3 +393,58 @@ fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
     let forged = original.encode().unwrap();
     assert!(prepare(&verified(&world, &original, &forged), tick).is_err());
 }
+
+#[test]
+fn native_revocation_removes_the_session_even_after_expiry_and_cannot_append_twice() {
+    let (world, original) = funded_smelter();
+    let wire = original.encode().unwrap();
+    let intent = verified(&world, &original, &wire);
+    let mut request = SessionRevocation {
+        world_id: original.world_id,
+        actor_id: original.actor_id,
+        revoked_epoch: 0,
+        revocation_nonce: 1,
+        signature: [0; 64],
+    };
+    request.sign(&SigningKey::from_bytes(&[72; 32])).unwrap();
+    let bytes = request.encode();
+    let mut forged = bytes;
+    forged[127] ^= 1;
+    assert!(
+        Box::new(world.clone())
+            .prepare_stage_s1_paid_session_revocation(&forged, 2)
+            .is_err()
+    );
+    for tick in [2, 101] {
+        let pending = Box::new(world.clone())
+            .prepare_stage_s1_paid_session_revocation(&bytes, tick)
+            .unwrap();
+        let [event] = pending.events() else {
+            panic!("one native revocation")
+        };
+        assert!(
+            matches!(&event.body,WorldEventBody::CapabilityAuthorization(
+            CapabilityAuthorizationEvent::SessionDelegationRevoked{revocation_bytes,host_tick}
+        ) if revocation_bytes.as_slice() == bytes && *host_tick == tick)
+        );
+        let after = pending.install();
+        let view = after
+            .stage_s1_session_authority(original.world_id, original.actor_id, tick)
+            .unwrap()
+            .unwrap();
+        assert!(!view.active);
+        assert_eq!(view.active_session_epoch, 1);
+        assert_eq!(view.next_registration_epoch, Some(1));
+        assert_eq!(view.next_revocation_nonce, Some(2));
+        assert!(
+            after
+                .validate_stage_s1_prepared_delegation(&intent, tick, SCOPE_GAMEPLAY, 0)
+                .is_err()
+        );
+        assert!(
+            after
+                .prepare_stage_s1_paid_session_revocation(&bytes, tick + 1)
+                .is_err()
+        );
+    }
+}
