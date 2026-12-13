@@ -701,7 +701,7 @@ class WorkflowCorePart11(unittest.TestCase):
         concurrency = RAW_WORKFLOW.split('concurrency:\n', 1)[1].split('permissions:\n', 1)[0]
         self.assertIn(
             "(github.event_name == 'pull_request' && github.event.action == 'labeled' && "
-            "(github.event.label.name != 'ci-priority' || "
+            "((github.event.label.name != 'ci-priority' && github.event.label.name != 'ci-hotfix') || "
             "github.event.pull_request.head.repo.full_name != github.repository || "
             "github.event.pull_request.draft)) && format('pr-label-noop-{0}', github.run_id)",
             concurrency,
@@ -723,15 +723,13 @@ class WorkflowCorePart11(unittest.TestCase):
             "      always() && ((github.event_name == 'push' &&\n"
             "        (github.ref != 'refs/heads/main' || needs.select.result != 'skipped')) ||\n"
             "      (github.event_name == 'pull_request' &&\n"
-            "       (github.event.action != 'labeled' ||\n"
-            "        (github.event.label.name == 'ci-priority' &&\n"
-            "         github.event.pull_request.head.repo.full_name == github.repository &&\n"
-            "         !github.event.pull_request.draft))))",
+            "       (github.event.action != 'labeled' || needs.select.result != 'skipped')))",
             gate,
         )
         self.assertIn(
             "(github.event.action != 'labeled' ||\n"
-            "         (github.event.label.name == 'ci-priority' &&\n"
+            "         ((github.event.label.name == 'ci-priority' ||\n"
+            "           github.event.label.name == 'ci-hotfix') &&\n"
             "          github.event.pull_request.head.repo.full_name == github.repository))",
             JOBS['select'],
         )

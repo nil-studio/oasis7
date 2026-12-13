@@ -654,10 +654,7 @@ class Workflow(unittest.TestCase):
             "      always() && ((github.event_name == 'push' &&\n"
             "        (github.ref != 'refs/heads/main' || needs.select.result != 'skipped')) ||\n"
             "      (github.event_name == 'pull_request' &&\n"
-            "       (github.event.action != 'labeled' ||\n"
-            "        (github.event.label.name == 'ci-priority' &&\n"
-            "         github.event.pull_request.head.repo.full_name == github.repository &&\n"
-            "         !github.event.pull_request.draft))))",
+            "       (github.event.action != 'labeled' || needs.select.result != 'skipped')))",
             text,
         )
         self.assertEqual(m.MODEL_BUNDLE_VERSIONS,('2.27.2','2.27.3'))
