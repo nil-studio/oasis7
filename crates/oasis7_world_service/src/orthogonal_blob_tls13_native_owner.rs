@@ -332,3 +332,8 @@ mod hpack_wire;
 
 pub(crate) use hpack_fields::Field;
 pub(crate) use hpack_wire::PaidHeaderSyntax;
+
+#[path = "orthogonal_blob_native_h2_request.rs"]
+mod h2_request;
+#[path = "orthogonal_blob_native_h2_request_target.rs"]
+mod h2_request_target;

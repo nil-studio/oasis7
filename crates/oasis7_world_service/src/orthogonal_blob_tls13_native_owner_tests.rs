@@ -329,3 +329,75 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
         assert_eq!(reply[41..50], [0, 0, 0, 4, 1, 0, 0, 0, 0]);
     });
 }
+
+#[test]
+fn staged_h2_upload_retains_borrowed_origin_and_leaves_body_framed() {
+    use crate::orthogonal_blob_read_http::{
+        BlobMethod, BlobRoute,
+        tls13_input::native_owner::{PaidHeaderSyntax, SlotHandshake},
+    };
+    use std::io::Read;
+    with_slot_and_connection_credit(PaidHeaderSyntax::startup_bytes(), |_, slot, storage| {
+        let syntax = PaidHeaderSyntax::prepare(&storage.provider).unwrap();
+        let origins = ["https://ui.example".to_owned()];
+        let (profile, mut client) = verified_ring_flight_pair();
+        let (mut socket, mut peer) = tcp_pair();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut transport = timed(&mut peer);
+        write_flight_fixture_client_hello(&mut client, &mut socket);
+        let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+        while client.is_handshaking() {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            client.process_new_packets().unwrap();
+        }
+        let mut block = vec![0x83, 0x87];
+        for (name, value) in [
+            (":authority", "example:443"),
+            (":path", "/v1/blobs/upload"),
+            ("content-length", "1"),
+            ("origin", origins[0].as_str()),
+            ("x-oasis7-signed-request", "0102"),
+        ] {
+            block.extend_from_slice(&[0, name.len() as u8]);
+            block.extend_from_slice(name.as_bytes());
+            block.push(value.len() as u8);
+            block.extend_from_slice(value.as_bytes());
+        }
+        let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+        wire.extend_from_slice(&[0, 0, u8::try_from(block.len()).unwrap(), 1, 4, 0, 0, 0, 1]);
+        wire.extend_from_slice(&block);
+        let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'z'];
+        wire.extend_from_slice(&data);
+        client.writer().write_all(&wire).unwrap();
+        while client.wants_write() {
+            assert!(client.write_tls(&mut socket).unwrap() > 0);
+        }
+        let mut events = 0;
+        let (mut connection, head) = pending
+            .finish()
+            .unwrap()
+            .open_http2()
+            .unwrap()
+            .first_request_head(&syntax, "EXAMPLE:443", &origins, |_| events += 1)
+            .unwrap();
+        let head = head.unwrap();
+        assert_eq!(head.target.authority.as_str(), "example:443");
+        assert_eq!(head.head.method, BlobMethod::Post);
+        assert_eq!(head.head.route, BlobRoute::Upload);
+        assert_eq!(head.head.fields.content_length().unwrap(), 1);
+        assert!(head.head.fields.has_signed_request);
+        assert_eq!(events, 5);
+        assert!(std::ptr::eq(head.origin.unwrap(), origins[0].as_str()));
+        let mut remaining = [0; 10];
+        connection
+            .opening
+            .traffic
+            .read_exact(&mut remaining)
+            .unwrap();
+        assert_eq!(remaining, data);
+        connection.opening.traffic.close().unwrap();
+    });
+}
