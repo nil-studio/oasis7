@@ -10,7 +10,7 @@ use oasis7_distfs::incremental_page_store::PageCompression;
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::{
     memory_budget::MemoryBudget,
-    orthogonal_intent::{SCOPE_GAMEPLAY, world_wire_id},
+    orthogonal_intent::{SCOPE_GAMEPLAY, SessionDelegationCert, SessionRevocation, world_wire_id},
     viewer::GameplayActionRequest,
 };
 use oasis7_runtime::{Action, ChainResourceDerivationContext, DomainEvent, WorldEventBody};
@@ -168,12 +168,36 @@ fn wait_for_kill(dir: &Path) -> ! {
     }
 }
 
+#[test]
+fn paid_authority_reopens_revoked_session_and_preserves_old_receipts_after_rekey() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = CaseDirectory(
+        std::env::temp_dir().join(format!("o7-paid-authority-{}-{unique}", std::process::id())),
+    );
+    fs::create_dir(&dir.0).unwrap();
+    run_child(&dir.0, "authority");
+    run_child(&dir.0, "recover-authority");
+}
+
 fn run_child(dir: &Path, mode: &str) {
-    let commit = matches!(mode, "commit" | "installed" | "after-expired" | "pruned");
+    let authority = matches!(mode, "authority" | "recover-authority");
+    let commit = matches!(
+        mode,
+        "authority" | "commit" | "installed" | "after-expired" | "pruned"
+    );
     let with_expired = matches!(mode, "after-expired" | "recover-expired");
     // Tick one is registration. The third window exercises real client
     // sequences 1..=42 without injecting a synthetic watermark.
-    let paid_tick: u64 = if with_expired { 43 } else { COMMIT };
+    let paid_tick: u64 = if with_expired {
+        43
+    } else if authority {
+        3
+    } else {
+        COMMIT
+    };
     let projections = paid_tick + 1;
     // Scale cumulative I/O and work by the number of four-projection
     // fixtures processed, keeping the same live memory and per-frame caps.
@@ -292,6 +316,127 @@ fn run_child(dir: &Path, mode: &str) {
     let writer_directory = dir.join(WRITER_DIRECTORY);
     let lock = LocalFlockSequencer::acquire(&writer_directory).unwrap();
     let wal = writer_directory.join("wal");
+    if authority {
+        use SessionAuthorityOriginal::{Register, Revoke};
+        let mut host = if commit {
+            PaidGameplayHost::create(&wal, &lock, world, pages, &mut ctx).unwrap()
+        } else {
+            PaidGameplayHost::recover(
+                &wal,
+                &lock,
+                world,
+                pages,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            )
+            .unwrap()
+        };
+        let master = SigningKey::from_bytes(&[72; 32]);
+        let registration = certificate.encode();
+        let mut revoke = SessionRevocation {
+            world_id,
+            actor_id: certificate.actor_id,
+            revoked_epoch: 0,
+            revocation_nonce: 1,
+            signature: [0; 64],
+        };
+        revoke.sign(&master).unwrap();
+        let revoked = revoke.encode();
+        let proof = dir.join("authority-receipts");
+        if commit {
+            let stranger = SigningKey::from_bytes(&[93; 32]);
+            let mut foreign = certificate.clone();
+            foreign.actor_id = stranger.verifying_key().to_bytes();
+            foreign.sign(&stranger).unwrap();
+            assert!(matches!(
+                host.apply_session(
+                    Register(&foreign.encode()),
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx
+                ),
+                Err(HostAdmissionError::Unauthorized(_))
+            ));
+            assert_eq!(host.owner.writer.last_tick(), 0);
+            let registered = host
+                .apply_session(Register(&registration), &mut anchor_work, limits, &mut ctx)
+                .unwrap();
+            let mut forged = revoked;
+            forged[127] ^= 1;
+            assert!(matches!(
+                host.apply_session(Revoke(&forged), &mut anchor_work, limits, &mut ctx),
+                Err(HostAdmissionError::Unauthorized(_))
+            ));
+            assert_eq!(host.owner.writer.last_tick(), 1);
+            let removed = host
+                .apply_session(Revoke(&revoked), &mut anchor_work, limits, &mut ctx)
+                .unwrap();
+            assert_eq!(registered.commit_tick.get(), 1);
+            assert_eq!(removed.commit_tick.get(), 2);
+            assert_eq!(removed.session_epoch, 1);
+            fs::write(proof, serde_cbor::to_vec(&[registered, removed]).unwrap()).unwrap();
+            return;
+        }
+        let actor = certificate.actor_id;
+        let row = host
+            .world
+            .as_ref()
+            .unwrap()
+            .stage_s1_session_authority(world_id, actor, 2)
+            .unwrap()
+            .unwrap();
+        assert!(!row.active);
+        assert_eq!(row.next_registration_epoch, Some(1));
+        assert_eq!(row.next_revocation_nonce, Some(2));
+        let mut successor = certificate.clone();
+        successor.session_epoch = 1;
+        successor.session_pubkey = SigningKey::from_bytes(&[91; 32]).verifying_key().to_bytes();
+        successor.sign(&master).unwrap();
+        let installed = host
+            .apply_session(
+                Register(&successor.encode()),
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(installed.commit_tick.get(), 3);
+        let before = wal_bytes(&wal);
+        let digest = ctx.root_digest(&host.roots).unwrap();
+        let receipts: [AuthorityOperation; 2] =
+            serde_cbor::from_slice(&fs::read(proof).unwrap()).unwrap();
+        revoke.revoked_epoch = 1;
+        revoke.sign(&master).unwrap();
+        assert!(matches!(
+            host.apply_session(Revoke(&revoke.encode()), &mut anchor_work, limits, &mut ctx),
+            Err(HostAdmissionError::Invalid(_))
+        ));
+        for (query, expected) in [
+            (Register(&registration), &receipts[0]),
+            (Revoke(&revoked), &receipts[1]),
+        ] {
+            let actual = host
+                .apply_session(query, &mut anchor_work, limits, &mut ctx)
+                .unwrap();
+            assert_eq!(&actual, expected);
+        }
+        assert_eq!(host.owner.writer.last_tick(), 3);
+        assert_eq!(host.owner.watermark_tick, 3);
+        assert!(host.owner.watermarks.slots().is_empty());
+        assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+        assert_eq!(wal_bytes(&wal), before);
+        let active = host
+            .world
+            .as_ref()
+            .unwrap()
+            .stage_s1_session_authority(world_id, actor, 3)
+            .unwrap()
+            .unwrap();
+        assert!(active.active);
+        assert_eq!(active.session_pubkey, successor.session_pubkey);
+        return;
+    }
     let cas = LocalCasStore::new(dir.join("cas"));
     let request_path = dir.join("signed-intent");
     let initial_electricity = world
@@ -311,8 +456,13 @@ fn run_child(dir: &Path, mode: &str) {
     if commit {
         let mut host = PaidGameplayHost::create(&wal, &lock, world, pages, &mut ctx).unwrap();
         let scope = VerifiedAssetScope::create_new(cas.clone(), &memory, world_id).unwrap();
-        host.register_session(&certificate.encode(), limits, &mut ctx)
-            .unwrap();
+        host.apply_session(
+            SessionAuthorityOriginal::Register(&certificate.encode()),
+            &mut anchor_work,
+            limits,
+            &mut ctx,
+        )
+        .unwrap();
         if let Some(wire) = &expired_wire {
             let session = SigningKey::from_bytes(&[90; 32]);
             let mut prefix = request.clone();

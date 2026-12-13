@@ -12,7 +12,7 @@ use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::incremental_execution::RootSetV1;
 use oasis7_proto::{
     memory_budget::{MemoryClass, ReservedValue},
-    orthogonal_intent::{BlobRefList, IntentEnvelope, MAX_INTENT_BYTES, SessionDelegationCert},
+    orthogonal_intent::{BlobRefList, IntentEnvelope, MAX_INTENT_BYTES},
 };
 use oasis7_runtime::{
     World,
@@ -30,6 +30,7 @@ use oasis7_world_state::control_page_cbor::{
     ControlPageContext, StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
     StageS1OriginalOperation, StageS1OriginalReceipt, StageS1OriginalWrite,
 };
+use oasis7_world_state::session_delegation::SessionAuthorityOriginal;
 use std::{
     io,
     path::Path,
@@ -200,12 +201,12 @@ impl<'lock> PaidGameplayHost<'lock> {
                             ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
                         )
                     }
-                    StageS1OriginalReceipt::Revoke(_) => {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "paid gameplay receipt kind",
-                        ));
-                    }
+                    StageS1OriginalReceipt::Revoke(receipt) => (
+                        current
+                            .replay_stage_s1_paid_session_revocation(original)
+                            .map_err(|error| io::Error::other(format!("{error:?}")))?,
+                        ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
+                    ),
                 };
                 let commitment = pages
                     .project(&after, metadata.tick, ctx)
@@ -242,43 +243,95 @@ impl<'lock> PaidGameplayHost<'lock> {
         })
     }
 
-    pub(super) fn register_session<C: FnMut() -> bool>(
+    /// Return the durable operation unchanged, even if the actor has since
+    /// rekeyed. An old original cannot restore authority or advance the WAL.
+    pub(super) fn apply_session<C: FnMut() -> bool>(
         &mut self,
-        certificate: &[u8],
+        original: SessionAuthorityOriginal<'_>,
+        anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(), HostAdmissionError> {
+    ) -> Result<AuthorityOperation, HostAdmissionError> {
+        let world = self
+            .world
+            .as_deref()
+            .ok_or(HostAdmissionError::RecoveryRequired)?;
         let fence = WalFence::Local(self.fence);
         let parent = self
             .owner
             .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
         let tip = *parent.append.tip();
+        if tip.tick() != self.roots.height {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let (key, bytes) = super::history::authority_key(original, tip.world(), ctx)
+            .map_err(|error| super::PreflightError::Control(error).into_host())?
+            .ok_or(HostAdmissionError::Unauthorized(
+                "paid gameplay authority wire",
+            ))?;
+        ctx.charge_work(12, 4 * bytes.len() as u64)
+            .map_err(persistence)?;
+        let view = oasis7_runtime::stage_s1::intent_wire::read_paid_session_authority(
+            world,
+            &parent.append,
+            key.actor,
+            ctx,
+        )?;
+        let fresh = match original {
+            SessionAuthorityOriginal::Register(_) => {
+                view.map_or(Some(0), |row| row.next_registration_epoch) == Some(key.epoch)
+            }
+            SessionAuthorityOriginal::Revoke(_) => view.is_some_and(|row| {
+                // An expired certificate may still be revoked. A revoked row
+                // already has the next registration epoch as its stored epoch.
+                row.active_session_epoch == key.epoch
+                    && row.next_registration_epoch != Some(key.epoch)
+                    && key.epoch != u32::MAX
+                    && row
+                        .next_revocation_nonce
+                        .is_some_and(|minimum| key.sequence >= minimum)
+            }),
+        };
+        if !fresh {
+            return parent
+                .read_retained_authority_original(original, fence, anchor_work, limits, ctx)?
+                .map(|found| found.receipt().clone())
+                .ok_or(HostAdmissionError::Unauthorized(
+                    "no matching authority original",
+                ));
+        }
         let tick = tip
             .tick()
             .checked_add(1)
             .ok_or(HostAdmissionError::Invalid("paid gameplay session height"))?;
-        ctx.charge_work(12, 4 * certificate.len() as u64)
-            .map_err(persistence)?;
+        if let Some(window) = key.registration_window
+            && (!window.contains(&tick)
+                || !world.stage_s1_registration_master_eligible(key.actor, ctx)?)
+        {
+            return Err(HostAdmissionError::Unauthorized(
+                "paid gameplay registration time or owner",
+            ));
+        }
         let _fee = ctx
             .memory_budget()
             .reserve(
-                size_of::<StageS1OriginalOperation>() + certificate.len(),
+                size_of::<StageS1OriginalOperation>() + bytes.len(),
                 MemoryClass::Ordinary,
             )
             .map_err(persistence)?;
-        let decoded = SessionDelegationCert::decode(certificate)
-            .map_err(|_| HostAdmissionError::Invalid("paid gameplay session certificate"))?;
-        if decoded.world_id != tip.world() {
-            return Err(HostAdmissionError::Unauthorized(
-                "paid gameplay session World",
-            ));
-        }
-        let pending = self
+        let world = self
             .world
             .take()
-            .ok_or(HostAdmissionError::RecoveryRequired)?
-            .prepare_stage_s1_paid_session_registration(certificate, tick)
-            .map_err(HostAdmissionError::Execution)?;
+            .ok_or(HostAdmissionError::RecoveryRequired)?;
+        let pending = match original {
+            SessionAuthorityOriginal::Register(_) => {
+                world.prepare_stage_s1_paid_session_registration(bytes, tick)
+            }
+            SessionAuthorityOriginal::Revoke(_) => {
+                world.prepare_stage_s1_paid_session_revocation(bytes, tick)
+            }
+        }
+        .map_err(HostAdmissionError::Execution)?;
         let [event] = pending.events() else {
             return Err(HostAdmissionError::Invalid(
                 "paid gameplay session event count",
@@ -288,21 +341,31 @@ impl<'lock> PaidGameplayHost<'lock> {
         let mut receipt_hash = [0; 32];
         hex::decode_to_slice(hash.as_bytes(), &mut receipt_hash).map_err(persistence)?;
         let receipt = AuthorityOperation {
-            actor_pubkey: decoded.actor_id,
-            session_epoch: decoded.session_epoch,
+            actor_pubkey: key.actor,
+            session_epoch: match original {
+                SessionAuthorityOriginal::Register(_) => key.epoch,
+                SessionAuthorityOriginal::Revoke(_) => key.epoch + 1,
+            },
             commit_tick: tick.into(),
             receipt_hash,
             repeated: false,
         };
         let receipts_root = ctx.canonical_sha256(&receipt).map_err(persistence)?;
         let operation = StageS1OriginalOperation {
-            kind: StageS1OriginalKind::Register,
-            original: certificate.to_vec(),
-            actor: decoded.actor_id,
-            epoch: decoded.session_epoch,
-            sequence: u64::from(decoded.session_epoch),
-            receipt: StageS1OriginalReceipt::Register(receipt),
-            digest: *blake3::hash(certificate).as_bytes(),
+            kind: key.kind,
+            original: bytes.to_vec(),
+            actor: key.actor,
+            epoch: key.epoch,
+            sequence: key.sequence,
+            receipt: match original {
+                SessionAuthorityOriginal::Register(_) => {
+                    StageS1OriginalReceipt::Register(receipt.clone())
+                }
+                SessionAuthorityOriginal::Revoke(_) => {
+                    StageS1OriginalReceipt::Revoke(receipt.clone())
+                }
+            },
+            digest: *blake3::hash(bytes).as_bytes(),
             ordinal: 0,
             event_start: 0,
             event_end: 1,
@@ -328,11 +391,11 @@ impl<'lock> PaidGameplayHost<'lock> {
             tail: 1..1,
             consumed: &BlobRefList::default(),
         };
-        let committed = parent.persist_registration(&write, limits, fence, ctx)?;
+        let committed = parent.persist_authority(&write, limits, fence, ctx)?;
         self.world = Some(pending.install());
         self.roots = after.roots;
         committed.install_watermarks();
-        Ok(())
+        Ok(receipt)
     }
 
     /// Produce the exact receipt only after the original has been synced and

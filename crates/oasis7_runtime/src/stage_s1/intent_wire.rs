@@ -112,6 +112,53 @@ impl From<SignedIntentWireError> for HostAdmissionError {
     }
 }
 
+/// Inspect the retained registry under a qualified writer for either a
+/// gameplay request or a signed registration/revocation. Absence is distinct
+/// from a broken binding, failed signature or failed budget.
+// dark: #8601
+pub fn read_paid_session_authority<C: FnMut() -> bool>(
+    world: &crate::World,
+    writer: &super::anchored_writer::QualifiedIntentAppend<'_>,
+    actor: [u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<SessionAuthorityView>, HostAdmissionError> {
+    let writer_world = writer.tip().world();
+    let manifest = world.chain_resource_manifest();
+    let genesis = manifest.genesis_ref.as_deref().unwrap_or_default();
+    // Use the paid registry lookup, including tree comparisons, and
+    // account for the complete retained certificate before verifying it.
+    ctx.charge_work(
+        8,
+        (2 * (manifest.world_id.len() + genesis.len()) + 64) as u64,
+    )
+    .map_err(SignedIntentWireError::Control)?;
+    if crate::world::session_delegation::authority_wire_id(world)
+        .map_err(HostAdmissionError::Invalid)?
+        != writer_world
+    {
+        return Err(Invalid.into());
+    }
+    let Some(row) = ctx
+        .read_retained_stage_s1_session_authority(
+            &world.capability_revocation_state().session_delegations,
+            actor,
+        )
+        .map_err(SignedIntentWireError::Control)?
+    else {
+        return Ok(None);
+    };
+    ctx.charge_work(12, 8 * row.certificate_bytes.len() as u64 + 96)
+        .map_err(SignedIntentWireError::Control)?;
+    let authority = crate::world::session_delegation::session_authority_view(
+        row,
+        writer_world,
+        actor,
+        writer.tip().tick(),
+    )
+    .map_err(HostAdmissionError::Invalid)?;
+    Ok(Some(authority))
+}
+
 /// Bind an untrusted original to the Runtime session at the current writer
 /// height. No caller-supplied certificate or decoded action enters this path.
 /// The caller still owns fencing, deduplication and fresh-only asset admission.
@@ -135,39 +182,9 @@ pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
     // Bound the trailing region before consulting the registry. The full
     // signature verifier below authenticates these bytes, including expiry.
     intent_tail(bytes)?;
-    let manifest = world.chain_resource_manifest();
-    let genesis = manifest.genesis_ref.as_deref().unwrap_or_default();
-    // Use the paid registry lookup, including tree comparisons, and
-    // account for the complete retained certificate before verifying it.
-    ctx.charge_work(
-        8,
-        (2 * (manifest.world_id.len() + genesis.len()) + 64) as u64,
-    )
-    .map_err(SignedIntentWireError::Control)?;
-    if crate::world::session_delegation::authority_wire_id(world)
-        .map_err(HostAdmissionError::Invalid)?
-        != writer_world
-    {
-        return Err(Invalid.into());
-    }
-    let row = ctx
-        .read_retained_stage_s1_session_authority(
-            &world.capability_revocation_state().session_delegations,
-            header.actor,
-        )
-        .map_err(SignedIntentWireError::Control)?
-        .ok_or(HostAdmissionError::Unauthorized(
-            "no current gameplay session",
-        ))?;
-    ctx.charge_work(12, 8 * row.certificate_bytes.len() as u64 + 96)
-        .map_err(SignedIntentWireError::Control)?;
-    let authority = crate::world::session_delegation::session_authority_view(
-        row,
-        writer_world,
-        header.actor,
-        writer.tip().tick(),
-    )
-    .map_err(HostAdmissionError::Invalid)?;
+    let authority = read_paid_session_authority(world, writer, header.actor, ctx)?.ok_or(
+        HostAdmissionError::Unauthorized("no current gameplay session"),
+    )?;
     let intent = VerifiedIntent {
         world_wire_id: writer_world,
         actor_pubkey: header.actor,
