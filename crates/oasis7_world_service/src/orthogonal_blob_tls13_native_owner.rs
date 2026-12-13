@@ -1,4 +1,6 @@
-//! Keep the native allocator and every record inside one prepaid header slot.
+//! Start the native allocator and records inside one prepaid header slot.
+#[path = "orthogonal_blob_native_read_phase.rs"]
+mod read_phase;
 use super::super::{AuthorityPayloads, CorsHeaders, Head, HeaderProgress, StagedHead};
 use super::{
     Admission, InitialRingServerFlightError, PendingTls13Record, RecordReadError,
@@ -85,6 +87,7 @@ pub(crate) enum SlotError {
 // the controller. Neither can be detached from the admission by a caller.
 pub(crate) struct SlotHandshake<'profile, 'io, 'socket> {
     connection: RingTls13ServerConnection<'profile>,
+    allocator: Arc<HeaderNativeAccount>,
     controller: AllocationLease,
     input: &'io mut Timed<'socket>,
     slot: &'io Admission<'io>,
@@ -109,6 +112,7 @@ pub(crate) struct SlotTraffic<'io, 'socket> {
     head_started: bool,
     state: InputState<'io>,
     traffic: RingTls13Traffic,
+    allocator: Arc<HeaderNativeAccount>,
     _controller: AllocationLease,
     input: &'io mut Timed<'socket>,
     slot: &'io Admission<'io>,
@@ -123,7 +127,8 @@ impl<'profile, 'io, 'socket> SlotHandshake<'profile, 'io, 'socket> {
         let deadline = input.deadline;
         let work = |_, _| check_deadline(deadline);
         let credit = slot
-            .native_account()
+            .startup_account()
+            .ok_or(SlotError::Storage)?
             .try_clone(work)
             .map_err(|_| SlotError::Storage)?;
         let controller = credit
@@ -136,10 +141,11 @@ impl<'profile, 'io, 'socket> SlotHandshake<'profile, 'io, 'socket> {
                 leases: std::array::from_fn(|_| None),
             }),
         });
-        let connection = send_initial_ring_server_flight(input, slot, profile, allocator)
+        let connection = send_initial_ring_server_flight(input, slot, profile, allocator.clone())
             .map_err(SlotError::Flight)?;
         Ok(Self {
             connection,
+            allocator,
             controller,
             input,
             slot,
@@ -159,6 +165,7 @@ impl<'profile, 'io, 'socket> SlotHandshake<'profile, 'io, 'socket> {
             head_started: false,
             state: InputState::Open,
             traffic: connection.into_traffic().map_err(SlotError::Tls)?,
+            allocator: self.allocator,
             _controller: self.controller,
             input: self.input,
             slot: self.slot,
