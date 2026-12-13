@@ -17,12 +17,8 @@ fn owner_path(path: &str) -> String {
         "crate::world_service_wire::FeedbackAckIntentV1",
     )
     .replace(
-        "crate::service_admission::CognitionIntentV1",
-        "crate::world_service_wire::CognitionIntentV1",
-    )
-    .replace(
-        "crate::service_admission::CognitionCausalProposalV1",
-        "crate::world_service_wire::CognitionCausalProposalV1",
+        "oasis7_client_api::world_service_wire::Cognition",
+        "crate::world_service_wire::Cognition",
     )
     .replace("crate::service_admission::", "crate::world_service::")
     .replace(
