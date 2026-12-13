@@ -82,7 +82,12 @@ pub(in super::super) struct ResumeHttp<'a, 'host, 'lock> {
     reader: BlobDataHttp<'a, ResumeOwner<'host, 'lock>>,
     owner: &'a ResumeOwner<'host, 'lock>,
     service: &'a SigningKey,
+    #[cfg(test)]
+    pub(super) before_ack: Option<&'a AckProbe>,
 }
+
+#[cfg(test)]
+type AckProbe = dyn Fn(&[u8]);
 
 impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
     // dark: #8601
@@ -97,6 +102,8 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             reader,
             owner,
             service,
+            #[cfg(test)]
+            before_ack: None,
         })
     }
 
@@ -188,7 +195,12 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         .map_err(|_| 503_u16)?;
         let mut out = io::Cursor::new(body);
         serde_json::to_writer(&mut out, &signed).map_err(|_| 503_u16)?;
-        Ok(out.position() as usize)
+        let used = out.position() as usize;
+        #[cfg(test)]
+        if let Some(probe) = self.before_ack {
+            probe(&out.get_ref()[..used]);
+        }
+        Ok(used)
     }
 
     fn sign<C: FnMut() -> bool>(

@@ -527,3 +527,56 @@ fn tls_sequence<C: FnMut() -> bool>(
         })
         .collect()
 }
+
+pub(super) fn assert_each_build_paid_once(
+    world: &World,
+    initial_material: &BTreeMap<&str, i64>,
+    initial_electricity: i64,
+    request: &IntentEnvelope,
+) {
+    let starts: Vec<_> = world
+        .journal()
+        .events
+        .iter()
+        .filter_map(|event| match &event.body {
+            WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { site_id, spec, .. }) => {
+                Some((site_id.as_str(), spec))
+            }
+            _ => None,
+        })
+        .collect();
+    let expected: &[&str] = if matches!(request.client_seq, 3 | 42) {
+        &["site-smelter", "site-assembler"]
+    } else {
+        assert_eq!(world.state().pending_factory_builds.len(), 1);
+        &["site-smelter"]
+    };
+    assert_eq!(
+        starts.iter().map(|(site, _)| *site).collect::<Vec<_>>(),
+        expected
+    );
+    let electricity = 10 * starts.len() as i64;
+    assert_eq!(
+        world
+            .agent_resource_balance(BUILDER, ResourceKind::Electricity)
+            .unwrap(),
+        initial_electricity - electricity
+    );
+    let ledger = MaterialLedgerId::agent(BUILDER);
+    let mut spend = u64::try_from(electricity).unwrap();
+    let mut remaining = initial_material.clone();
+    for (_, spec) in starts {
+        for stack in &spec.build_cost {
+            *remaining.get_mut(stack.kind.as_str()).unwrap() -= stack.amount;
+            spend += u64::try_from(stack.amount).unwrap();
+        }
+    }
+    for (kind, amount) in remaining {
+        assert_eq!(world.ledger_material_balance(&ledger, kind), amount);
+    }
+    let authority = world
+        .stage_s1_session_authority(request.world_id, request.actor_id, request.max_tick_expiry)
+        .unwrap()
+        .unwrap();
+    assert_eq!(authority.cumulative_quota_spend, spend);
+}
