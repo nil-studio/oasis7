@@ -302,6 +302,144 @@ fn native_build_fifo_drains_mixed_originals_after_nonempty_depreciation() {
 }
 
 #[test]
+fn native_alliance_fifo_reopens_membership_before_conflict_and_meta_progress() {
+    use crate::{AgentCell, agent_state::AgentState};
+    use WorldEventBody::Domain;
+    use oasis7_world_state::gameplay_state::AllianceState;
+    let mut source = World::new();
+    for id in ["a", "b", "c", "d"] {
+        source.state.agents.insert(
+            id.into(),
+            AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0),
+        );
+    }
+    for kind in [ResourceKind::Electricity, ResourceKind::Data] {
+        source.set_agent_resource_balance("a", kind, 100).unwrap();
+    }
+    source.state.alliances.insert(
+        "red".into(),
+        AllianceState {
+            alliance_id: "red".into(),
+            formed_by_agent_id: "a".into(),
+            members: ["a".to_owned(), "b".to_owned()].into_iter().collect(),
+            charter: "old".into(),
+            formed_at: 0,
+        },
+    );
+    let form = |id: &str, proposer: &str, member: &str| Action::FormAlliance {
+        proposer_agent_id: proposer.into(),
+        alliance_id: id.into(),
+        members: vec![member.into()],
+        charter: "new".into(),
+    };
+    let dissolve = |operator: &str| Action::DissolveAlliance {
+        operator_agent_id: operator.into(),
+        alliance_id: "red".into(),
+        reason: "end".into(),
+    };
+    let declare = |id: &str| Action::DeclareWar {
+        initiator_agent_id: "a".into(),
+        war_id: id.into(),
+        aggressor_alliance_id: "red".into(),
+        defender_alliance_id: "blue".into(),
+        objective: "native".into(),
+        intensity: 1,
+    };
+    let ids = [
+        Action::JoinAlliance {
+            operator_agent_id: "a".into(),
+            alliance_id: " red ".into(),
+            member_agent_id: "c".into(),
+        },
+        Action::LeaveAlliance {
+            operator_agent_id: "a".into(),
+            alliance_id: "red".into(),
+            member_agent_id: "b".into(),
+        },
+        dissolve("c"),
+        form("red", "a", "d"),
+        form("blue", "c", "b"),
+        declare("first"),
+        declare("second"),
+        dissolve("a"),
+        Action::GrantMetaProgress {
+            operator_agent_id: "a".into(),
+            target_agent_id: "d".into(),
+            track: "track".into(),
+            points: 100,
+            achievement_id: Some("milestone".into()),
+        },
+    ]
+    .map(|action| source.submit_action(action));
+    let mut hot = source.clone();
+    let before = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[before..];
+    let end = events
+        .iter()
+        .rposition(|event| event.caused_by == Some(CausedBy::Action(ids[8])))
+        .unwrap()
+        + 1;
+    let mut results = Vec::new();
+    for (pair, id) in events[end - 2 * ids.len()..end].chunks_exact(2).zip(ids) {
+        assert!(
+            matches!(pair[0].body,Domain(DomainEvent::ActionAccepted{action_id,..}) if action_id==id)
+        );
+        assert_eq!(pair[1].caused_by, Some(CausedBy::Action(id)));
+        results.push(&pair[1].body);
+    }
+    assert!(
+        matches!(
+            results.as_slice(),
+            [
+                Domain(DomainEvent::AllianceJoined { .. }),
+                Domain(DomainEvent::AllianceLeft { .. }),
+                Domain(DomainEvent::AllianceDissolved { .. }),
+                Domain(DomainEvent::AllianceFormed { .. }),
+                Domain(DomainEvent::AllianceFormed { .. }),
+                Domain(DomainEvent::WarDeclared {
+                    mobilization_electricity_cost: 16,
+                    mobilization_data_cost: 11,
+                    ..
+                }),
+                Domain(DomainEvent::ActionRejected { .. }),
+                Domain(DomainEvent::ActionRejected { .. }),
+                Domain(DomainEvent::MetaProgressGranted { .. }),
+            ]
+        ),
+        "{results:?}"
+    );
+    let mut prefix = source.clone();
+    prefix.state.time = events[0].time;
+    for event in &events[..end] {
+        let id = prefix
+            .append_event(event.body.clone(), event.caused_by.clone())
+            .unwrap();
+        assert_eq!(id, event.id);
+    }
+    let root = prefix.current_state_root_hash().unwrap();
+    with_phase(source, no_stop, |phase, worker| {
+        let mut next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("alliance FIFO"));
+        let frame = &mut next.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), end);
+        for (index, event) in events[..end].iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(frame.control, index, MAX)
+                .unwrap();
+            assert_eq!(actual.value(), event);
+        }
+        let fields = stage.indexed_state_root_fields(frame.control).unwrap();
+        let stock = &fields.agent_resources["a"].resources;
+        assert_eq!(stock.get(ResourceKind::Electricity), 84);
+        assert_eq!(stock.get(ResourceKind::Data), 89);
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+    });
+}
+
+#[test]
 fn native_actor_and_service_fifo_preserves_policy_and_recycled_state() {
     use super::super::super::factory_service::tests::service_fifo_case;
     use oasis7_agent_api::world_action::Observation;
