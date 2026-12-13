@@ -51,7 +51,6 @@ type Staged<'a, T> = &'a [(&'a str, Option<&'a T>)];
 #[derive(Clone, Copy, Default)]
 pub(super) struct AcquisitionStages<'a> {
     pub(super) claims: ClaimAcquisitionStages<'a>,
-    pub(super) reputation: Staged<'a, i64>,
     pub(super) accounts: Staged<'a, MainTokenAccountBalance>,
     pub(super) grants: Staged<'a, RestrictedStarterClaimGrantState>,
     pub(super) liveops_balance: Option<u64>,
@@ -79,6 +78,7 @@ fn latest<'row, V, C: FnMut() -> bool>(
 
 struct PaidAcquisition<'view, 'rows, 'io, 'ctx, C> {
     actors: &'view AgentRows<'rows>,
+    contracts: &'view super::economic_contracts::ContractRows<'rows>,
     state: &'view WorldState,
     tokens: &'view StarterRows<'rows>,
     staged: AcquisitionStages<'view>,
@@ -131,14 +131,8 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
         self.read(|view, meter| view.bound_occupancy(claimer, target, meter))
     }
     fn reputation(&mut self, id: &str) -> Result<i64> {
-        Ok(latest(
-            &self.state.reputation_scores,
-            self.staged.reputation,
-            id,
-            self.ctx,
-        )?
-        .copied()
-        .unwrap_or_default())
+        // A contract earlier in this Tick can change the tier and cap.
+        self.contracts.current_reputation(id, self.ctx)
     }
     fn funding(&mut self, id: &str) -> Result<ClaimFunding> {
         let account = latest_token_account(self.tokens, self.state, self.staged, id, self.ctx)?;
@@ -406,6 +400,7 @@ where
                 PriorClaimStages::prepare(&self.claims, &self.starter_claims, staged.claims, ctx)?;
             let mut read = PaidAcquisition {
                 actors: &self.agents,
+                contracts: &self.contracts,
                 state: &world.state,
                 tokens: &self.starter_claims,
                 staged: AcquisitionStages {
@@ -456,6 +451,7 @@ where
             let world = self.agents.projection_base();
             let mut read = PaidAcquisition {
                 actors: &self.agents,
+                contracts: &self.contracts,
                 state: &world.state,
                 tokens: &self.starter_claims,
                 staged,

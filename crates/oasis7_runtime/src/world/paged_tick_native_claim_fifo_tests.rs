@@ -76,31 +76,90 @@ fn native_claim_fifo_rechecks_starter_ownership_and_spends_once_before_release()
             Domain(DomainEvent::AgentClaimReleaseRequested { .. })
         ));
         let events = &events[..=results[6]];
-        let mut prefix = source.clone();
-        prefix.state.time = events[0].time;
-        for e in events {
-            assert_eq!(
-                prefix
-                    .append_event(e.body.clone(), e.caused_by.clone())
-                    .unwrap(),
-                e.id
-            );
-        }
-        let root = prefix.current_state_root_hash().unwrap();
-        with_phase(source, no_stop, |phase, worker| {
-            let mut drained = phase
-                .drain_native_fifo(worker, MAX)
-                .unwrap_or_else(|_| panic!("claim FIFO"));
-            let frame = &mut drained.frame;
-            let stage = frame.commands.stage.as_ref().unwrap();
-            assert_eq!(stage.private_event_count(), events.len());
-            for (index, event) in events.iter().enumerate() {
-                let actual = stage
-                    .clone_private_tick_event(frame.control, index, MAX)
-                    .unwrap();
-                assert_eq!(actual.value(), event);
-            }
-            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
-        });
+        assert_claim_prefix(source, events);
     }
+}
+
+#[test]
+fn native_claim_quotes_reputation_after_same_tick_settlement() {
+    use super::super::super::super::economic_contracts::tests::{
+        CREATOR, PEER, accept, open, settle, world,
+    };
+    use crate::{MainTokenAccountBalance, MainTokenSupplyState};
+    let kind = ResourceKind::Electricity;
+    let mut source = world(kind);
+    source.chain_resource_manifest.world_id = "claims-world".into();
+    source.chain_resource_manifest.chain_id = "claims-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    source.state.resources.insert(kind, 11);
+    source.state.reputation_scores.insert(CREATOR.into(), 9);
+    source.state.main_token_supply = MainTokenSupplyState {
+        total_supply: 1000,
+        total_issued: 1000,
+        circulating_supply: 1000,
+        ..Default::default()
+    };
+    source.state.main_token_balances.insert(
+        CREATOR.into(),
+        MainTokenAccountBalance {
+            account_id: CREATOR.into(),
+            liquid_balance: 1000,
+            ..Default::default()
+        },
+    );
+    let ids = [
+        open(kind),
+        accept(),
+        settle(),
+        Action::ClaimAgent {
+            claimer_agent_id: CREATOR.into(),
+            target_agent_id: PEER.into(),
+        },
+    ]
+    .map(|action| source.submit_action(action));
+    let mut hot = source.clone();
+    let start = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[start..];
+    let end = events
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(ids[3])))
+        .unwrap();
+    assert!(matches!(
+        events[end].body,
+        WorldEventBody::Domain(DomainEvent::AgentClaimed {
+            reputation_tier: 1,
+            ..
+        })
+    ));
+    assert_claim_prefix(source, &events[..=end]);
+}
+
+fn assert_claim_prefix(source: World, events: &[crate::WorldEvent]) {
+    let mut prefix = source.clone();
+    prefix.state.time = events[0].time;
+    for e in events {
+        assert_eq!(
+            prefix
+                .append_event(e.body.clone(), e.caused_by.clone())
+                .unwrap(),
+            e.id
+        );
+    }
+    let root = prefix.current_state_root_hash().unwrap();
+    with_phase(source, no_stop, |phase, worker| {
+        let mut drained = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("claim FIFO"));
+        let frame = &mut drained.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), events.len());
+        for (index, event) in events.iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(frame.control, index, MAX)
+                .unwrap();
+            assert_eq!(actual.value(), event);
+        }
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+    });
 }
