@@ -123,6 +123,12 @@ impl H2PseudoHeaders {
         }
     }
 
+    // Used only to select bounded storage for subsequent regular fields.
+    // Pseudo-headers after the first regular field invalidate the whole head.
+    pub(super) fn provisional_route(&self) -> Option<(BlobMethod, BlobRoute)> {
+        self.method.zip(self.route)
+    }
+
     pub(crate) fn finish(self) -> Result<H2RequestTarget, u16> {
         if self.invalid || self.https != Some(true) {
             return Err(400);

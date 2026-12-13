@@ -1,16 +1,19 @@
 //! Frame-spanning orchestration of the original h2 HPACK lexical primitives.
 use crate::orthogonal_blob::{BlobProvider, Result as BlobResult};
+use crate::orthogonal_blob_read_http::{Admission, HeaderBytes, header_admission::SLOTS};
 use bounded_h2::unbuffered::{
     HpackHead, HpackHeadDecoder, HpackHeadError, HpackHeaderSyntax, HpackHuffmanFeedError,
     HpackHuffmanString, HpackInteger, HpackIntegerError, HpackRepresentation,
 };
 use oasis7_cas::verified_retention::RetentionError;
 use oasis7_proto::memory_budget::OrdinaryReservation;
+use oasis7_transport_storage::Account;
 use std::{io, mem, num::NonZeroU32};
 
 /// Shared HPACK grammar prepared before the bounded listener accepts input.
 pub(crate) struct PaidHeaderSyntax {
     syntax: HpackHeaderSyntax,
+    tables: Account,
     _retained: OrdinaryReservation,
 }
 
@@ -19,11 +22,15 @@ impl PaidHeaderSyntax {
     // transient constructor scratch while the inline bitsets remain charged.
     const PROBE_WORKSPACE: usize = 512;
 
-    pub(crate) const fn retained_bytes() -> usize {
-        mem::size_of::<Self>()
+    fn table_bytes() -> usize {
+        Account::prepaid_control_bytes() + SLOTS * bounded_h2::unbuffered::HPACK_DYNAMIC_TABLE_BYTES
     }
 
-    pub(crate) const fn startup_bytes() -> usize {
+    pub(crate) fn retained_bytes() -> usize {
+        mem::size_of::<Self>() + Self::table_bytes()
+    }
+
+    pub(crate) fn startup_bytes() -> usize {
         Self::retained_bytes() + Self::PROBE_WORKSPACE
     }
 
@@ -32,12 +39,27 @@ impl PaidHeaderSyntax {
         let probe = retained
             .split(Self::PROBE_WORKSPACE)
             .map_err(|_| RetentionError::Backpressure)?;
+        let credit = retained
+            .split(Self::table_bytes())
+            .map_err(|_| RetentionError::Backpressure)?;
+        let tables = provider
+            .transport_account(credit)
+            .map_err(|_| RetentionError::Backpressure)?;
         let syntax = HpackHeaderSyntax::probe();
         drop(probe);
         Ok(Self {
             syntax,
+            tables,
             _retained: retained,
         })
+    }
+
+    pub(crate) fn table<'slot>(
+        &self,
+        slot: &'slot Admission<'_>,
+    ) -> io::Result<HeaderBytes<'slot>> {
+        slot.hpack_table_buffer(&self.tables)
+            .map_err(|_| io::ErrorKind::OutOfMemory.into())
     }
 
     pub(crate) fn syntax(&self) -> &HpackHeaderSyntax {

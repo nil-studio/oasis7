@@ -29,9 +29,7 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
         mut receive: impl FnMut(Field<'_>) -> io::Result<()>,
     ) -> io::Result<FirstHeaders<'io, 'socket>> {
         let slot = self.traffic.slot;
-        let mut bytes = slot
-            .buffer(HPACK_DYNAMIC_TABLE_BYTES)
-            .map_err(|_| io::ErrorKind::OutOfMemory)?;
+        let mut bytes = syntax.table(slot)?;
         bytes
             .extend_zeroed(HPACK_DYNAMIC_TABLE_BYTES)
             .map_err(|_| io::ErrorKind::OutOfMemory)?;
