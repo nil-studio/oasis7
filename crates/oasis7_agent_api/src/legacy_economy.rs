@@ -489,11 +489,20 @@ mod quote_default_data_tests {
             "quote_digest": "digest"
         }))
         .unwrap();
-        assert_eq!(quote.resource_version, lease_quote_resource_version_default_v1());
+        assert_eq!(
+            quote.resource_version,
+            lease_quote_resource_version_default_v1()
+        );
         assert_eq!(quote.purpose, lease_quote_purpose_default_v1());
         assert_eq!(quote.scope, lease_quote_scope_default_v1());
-        assert_eq!(quote.policy_revision, lease_quote_policy_revision_default_v1());
-        assert_eq!(quote.authority_context, lease_quote_authority_context_default_v1());
+        assert_eq!(
+            quote.policy_revision,
+            lease_quote_policy_revision_default_v1()
+        );
+        assert_eq!(
+            quote.authority_context,
+            lease_quote_authority_context_default_v1()
+        );
         assert_eq!(quote.world_binding, lease_quote_world_binding_default_v1());
         assert!(quote.payer_id.is_empty());
         assert_eq!(quote.valid_until_tick, None);
