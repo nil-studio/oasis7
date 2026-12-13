@@ -1084,7 +1084,7 @@ fn paid_finished_releases_each_wire_slot_and_leaves_the_first_application_record
 #[test]
 fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
     use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
-    use bounded_rustls::server::RingApplicationRecord;
+    use std::io::Read;
     const FIRST: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
     with_slot(|_, slot| {
         let capacity = slot.test_buffer_capacity();
@@ -1120,11 +1120,9 @@ fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
             if complete {
                 let mut traffic = pending.finish().unwrap();
                 assert!(slot.buffer(capacity).is_err());
-                let (wire, record) = traffic.read_record().unwrap();
-                let RingApplicationRecord::Plaintext(range) = record else {
-                    panic!("expected authenticated preface");
-                };
-                assert_eq!(&wire[range], FIRST);
+                let mut preface = [0; FIRST.len()];
+                traffic.read_exact(&mut preface).unwrap();
+                assert_eq!(preface, FIRST);
             } else {
                 assert!(pending.finish().is_err());
             }
@@ -1182,6 +1180,65 @@ fn prepaid_application_response_round_trips_multiple_records_and_authenticated_e
                 assert_eq!(received, response);
                 // Rustls can report EOF from close_notify alone. Check TCP independently.
                 assert_eq!(socket.read(&mut [0; 1]).unwrap(), 0);
+            }
+            assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        }
+    });
+}
+
+#[test]
+fn prepaid_input_keeps_record_suffix_and_requires_authenticated_eof() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    with_slot(|_, slot| {
+        for notify in [true, false] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            for part in [b"abcde".as_slice(), b"fghijk"] {
+                client.writer().write_all(part).unwrap();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            if notify {
+                client.send_close_notify();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            socket.shutdown(Shutdown::Write).unwrap();
+            let mut stream = pending.finish().unwrap();
+            let mut head = [0; 2];
+            stream.read_exact(&mut head).unwrap();
+            assert_eq!(&head, b"ab");
+            assert_eq!(stream.read(&mut []).unwrap(), 0);
+            let mut tail = [0; 9];
+            stream.read_exact(&mut tail).unwrap();
+            assert_eq!(&tail, b"cdefghijk");
+            if notify {
+                assert_eq!(stream.read(&mut head).unwrap(), 0);
+                assert_eq!(stream.read(&mut head).unwrap(), 0);
+                stream.close().unwrap();
+            } else {
+                assert_eq!(
+                    stream.read(&mut head).unwrap_err().kind(),
+                    io::ErrorKind::UnexpectedEof
+                );
+                assert_eq!(
+                    stream.read(&mut head).unwrap_err().kind(),
+                    io::ErrorKind::BrokenPipe
+                );
+                assert!(stream.write_application(b"no").is_err());
             }
             assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
         }
