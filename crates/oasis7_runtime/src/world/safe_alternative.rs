@@ -6,7 +6,7 @@ use crate::service_admission::{
     SignedReadRequest,
     safe_alternative::{validate_owner, validate_owner_with_revocation_state},
 };
-use crate::{Action, CausedBy, DomainEvent, WorldEventBody};
+use crate::{Action, CausedBy};
 use oasis7_client_api::safe_alternative::{
     SafeAlternativeCommandV1, SafeAlternativeOperationV1 as Op,
 };
