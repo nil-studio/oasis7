@@ -16,6 +16,14 @@ fn owner_path(path: &str) -> String {
         "crate::service_admission::FeedbackAckIntentV1",
         "crate::world_service_wire::FeedbackAckIntentV1",
     )
+    .replace(
+        "crate::service_admission::CognitionIntentV1",
+        "crate::world_service_wire::CognitionIntentV1",
+    )
+    .replace(
+        "crate::service_admission::CognitionCausalProposalV1",
+        "crate::world_service_wire::CognitionCausalProposalV1",
+    )
     .replace("crate::service_admission::", "crate::world_service::")
     .replace(
         "oasis7_client_api::safe_alternative::",
@@ -39,6 +47,14 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         (
             "crates/oasis7_proto/src/canonical_agent_chat.rs",
             &["CanonicalAgentChatAuthorityV1"][..],
+        ),
+        (
+            "crates/oasis7_agent_api/src/world_cognition.rs",
+            &[
+                "RuntimeCognitionBaseBindingV1",
+                "RuntimeCognitionCommitRequestV1",
+                "RuntimeCognitionResponseArtifactV1",
+            ][..],
         ),
     ] {
         let relative = Path::new(path);
@@ -72,6 +88,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "SignedReadRequest",
         "SubmitIntentRequest",
         "AgentChatRequest",
+        "CognitionCausalProposalV1",
+        "RuntimeCognitionCommitRequestV1",
+        "RuntimeCognitionResponseArtifactV1",
         "AgentSignerDelegationChangeV1",
         "FeedbackAckIntentV1",
         "SafeAlternativeCommandV1",
@@ -83,6 +102,18 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "GameParticipantRegisterV1",
         "GameParticipantAdmissionV1",
     ])?;
+    // The shared Action outlet already owns the Action closure. Qualify the
+    // exact nested Action identity, without recursively emitting a second copy.
+    let (file, _) = &model.types["Action"];
+    model.graph.verify_seed_export(
+        file,
+        "Action",
+        "oasis7_agent_api::world_action::Action",
+        Path::new(OUTLET),
+    )?;
+    if !closure.insert("CognitionIntentV1".into()) {
+        return Err("unexpected recursive Cognition root".into());
+    }
     // GeoPos already has a generated sealed seed in the shared Action outlet.
     // Verify its original identity rather than generating a competing impl.
     if !closure.remove("GeoPos") {
@@ -128,8 +159,13 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
-        let signed_leaf =
-            ["AgentSignerDelegationChangeV1", "FeedbackAckIntentV1"].contains(&name.as_str());
+        let signed_leaf = [
+            "AgentSignerDelegationChangeV1",
+            "FeedbackAckIntentV1",
+            "CognitionIntentV1",
+            "CognitionCausalProposalV1",
+        ]
+        .contains(&name.as_str());
         let safe = [
             "FineGrainedMoveRequestV1",
             "SafeAlternativeCommandV1",
@@ -154,6 +190,11 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         let viewer_owner = match name.as_str() {
             "AgentChatRequest" | "PlayerAuthProof" => Some("crates/oasis7_proto/src/viewer.rs"),
             "PlayerAuthScheme" => Some("crates/oasis7_proto/src/viewer/negotiation.rs"),
+            "RuntimeCognitionBaseBindingV1"
+            | "RuntimeCognitionCommitRequestV1"
+            | "RuntimeCognitionResponseArtifactV1" => {
+                Some("crates/oasis7_agent_api/src/world_cognition.rs")
+            }
             "CanonicalAgentChatAuthorityV1" => {
                 Some("crates/oasis7_proto/src/canonical_agent_chat.rs")
             }
@@ -226,7 +267,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     deny_unknown: safe
                         || game_owner.is_some()
                         || name == "FeedbackAckIntentV1"
-                        || name == "CanonicalAgentChatAuthorityV1",
+                        || name == "CanonicalAgentChatAuthorityV1"
+                        || name == "CognitionCausalProposalV1",
                     ..Attrs::default()
                 },
             )
@@ -253,6 +295,28 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     default: Some(None),
                     predicate: Some("Option::is_none".into()),
                     skip: true,
+                    ..Attrs::default()
+                }
+            } else if name == "CognitionIntentV1"
+                && field
+                    .ident
+                    .as_ref()
+                    .is_some_and(|id| id == "causal_proposal" || id == "task_fence")
+            {
+                Attrs {
+                    default: Some(None),
+                    predicate: Some("Option::is_none".into()),
+                    skip: true,
+                    ..Attrs::default()
+                }
+            } else if name == "RuntimeCognitionBaseBindingV1"
+                && field
+                    .ident
+                    .as_ref()
+                    .is_some_and(|id| id == "finality_block_hash")
+            {
+                Attrs {
+                    default: Some(None),
                     ..Attrs::default()
                 }
             } else if name == "PlayerAuthProof"
