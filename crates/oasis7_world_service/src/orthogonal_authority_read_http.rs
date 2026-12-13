@@ -187,10 +187,8 @@ impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
         input: &mut impl Read,
         sign: impl FnOnce(
             &crate::orthogonal_auth::AuthorizedResume<'_>,
-        ) -> std::result::Result<
-            oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
-            u16,
-        >,
+            &mut [u8],
+        ) -> std::result::Result<usize, u16>,
     ) -> std::result::Result<NativeResumeReply<'_>, u16> {
         use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES;
         let slot = self.admit()?;
@@ -199,21 +197,35 @@ impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
             let authorized = self
                 .current
                 .with_current(|world| {
+                    if world.identity() != self.provider.identity() {
+                        return Err(BlobError::Authority("resume world differs".into()));
+                    }
                     query
                         .authorize(world)
                         .map_err(|_| BlobError::Authority("resume refused".into()))
                 })
                 .map_err(storage)?;
-            sign(&authorized)?
+            // Only the provider mints output credit. The Host borrows a
+            // fixed slice and cannot substitute a Recovery or foreign lease.
+            let credit = self
+                .provider
+                .reserve_transport_ordinary(MAX_RESPONSE_BYTES)
+                .map_err(storage)?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(MAX_RESPONSE_BYTES)
+                .map_err(|_| 503_u16)?;
+            if bytes.capacity() != MAX_RESPONSE_BYTES {
+                return Err(503);
+            }
+            bytes.resize(MAX_RESPONSE_BYTES, 0u8);
+            let used = sign(&authorized, &mut bytes)?;
+            if used == 0 || used > MAX_RESPONSE_BYTES {
+                return Err(503);
+            }
+            bytes.truncate(used);
+            credit.downgrade().retain(bytes)
         };
-        if body.is_empty()
-            || body.capacity() > MAX_RESPONSE_BYTES
-            || body.reserved_bytes() < body.capacity()
-            || body.reserved_bytes() > MAX_RESPONSE_BYTES
-            || !self.provider.owns_resume_credit(&body)
-        {
-            return Err(503);
-        }
         Ok(NativeResumeReply { body, _slot: slot })
     }
 }

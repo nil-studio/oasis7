@@ -119,14 +119,6 @@ pub struct BlobUpload<'a> {
     permit: UploadPermit,
 }
 impl BlobProvider {
-    #[cfg(target_os = "linux")]
-    pub(crate) fn owns_resume_credit(
-        &self,
-        body: &oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
-    ) -> bool {
-        body.uses_budget(&self.transfers.0.budget)
-    }
-
     pub(crate) fn reserve_transport_ordinary(
         &self,
         bytes: usize,
