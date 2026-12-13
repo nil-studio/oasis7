@@ -784,6 +784,10 @@ impl TimeProvider for FlightFixtureTime {
 }
 
 fn verified_ring_flight_pair() -> (RingTls13ServerProfile, ClientConnection) {
+    verified_ring_pair_for(b"h2")
+}
+
+fn verified_ring_pair_for(protocol: &[u8]) -> (RingTls13ServerProfile, ClientConnection) {
     // Disposable test-only CA and server leaf, never a deployment identity.
     let root = hex::decode(concat!(
         "3082015530820107a00302010202010b300506032b65703020311e301c06035504030c154f41",
@@ -826,14 +830,14 @@ fn verified_ring_flight_pair() -> (RingTls13ServerProfile, ClientConnection) {
             .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
-    config.alpn_protocols = vec![b"h2".to_vec()];
+    config.alpn_protocols = vec![protocol.to_vec()];
     let client =
         ClientConnection::new(Arc::new(config), ServerName::try_from("localhost").unwrap())
             .unwrap();
     let server = RingTls13ServerProfile::new(
         vec![leaf.into()],
         PrivatePkcs8KeyDer::from(key).into(),
-        vec![b"h2".to_vec()],
+        vec![protocol.to_vec()],
     )
     .unwrap();
     (server, client)
