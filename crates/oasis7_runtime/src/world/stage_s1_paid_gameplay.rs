@@ -290,23 +290,10 @@ impl World {
         original
             .verify_session_signature_with_key(view.session_pubkey)
             .map_err(|_| invalid("expired gameplay session signature"))?;
-        let digest = *blake3::hash(intent.signed_bytes).as_bytes();
-        let mut hash =
-            blake3::Hasher::new_derive_key("oasis7.stage-s1.expired-gameplay-receipt.v1");
-        hash.update(&digest);
-        hash.update(&commit_tick.to_le_bytes());
         Ok(PreparedPaidGameplay {
             journal_start: self.journal.len(),
             world: self,
-            receipt: IntentReceipt {
-                actor_pubkey: original.actor_id,
-                session_epoch: original.session_epoch,
-                client_seq: original.client_seq.into(),
-                commit_tick: commit_tick.into(),
-                original_intent_digest: digest,
-                receipt_hash: *hash.finalize().as_bytes(),
-                outcome_code: 1, // OUTCOME_EXPIRED_NOOP in the WAL watermark.
-            },
+            receipt: expired_receipt(original, intent, commit_tick),
             spend: 0,
         })
     }
@@ -378,6 +365,27 @@ impl World {
         Ok(())
     }
 
+    fn verify_paid_builder(
+        &self,
+        original: &IntentEnvelope,
+        intent: &VerifiedIntent<'_>,
+    ) -> Result<(), WorldError> {
+        let builder = original.action.target_agent_id.trim();
+        let owner = self
+            .current_agent_owner(builder)
+            .ok_or_else(|| invalid("gameplay Agent has no current owner"))?;
+        if owner.player_id != original.action.player_id
+            || crate::service_admission::agent_authority::owner_public_key(self, builder)
+                .map_err(|_| invalid("gameplay Agent has no canonical owner key"))?
+                != hex::encode(intent.actor_pubkey)
+        {
+            return Err(invalid(
+                "gameplay player or signer differs from Agent owner",
+            ));
+        }
+        Ok(())
+    }
+
     fn prepare_native_gameplay(
         mut self: Box<Self>,
         original: &IntentEnvelope,
@@ -393,18 +401,7 @@ impl World {
             return Err(invalid("gameplay predecessor or signed expiry"));
         }
         let builder = original.action.target_agent_id.trim();
-        let owner = self
-            .current_agent_owner(builder)
-            .ok_or_else(|| invalid("gameplay Agent has no current owner"))?;
-        if owner.player_id != original.action.player_id
-            || crate::service_admission::agent_authority::owner_public_key(&self, builder)
-                .map_err(|_| invalid("gameplay Agent has no canonical owner key"))?
-                != hex::encode(intent.actor_pubkey)
-        {
-            return Err(invalid(
-                "gameplay player or signer differs from Agent owner",
-            ));
-        }
+        self.verify_paid_builder(original, intent)?;
         let view = self
             .stage_s1_session_authority(original.world_id, original.actor_id, commit_tick)?
             .ok_or_else(|| invalid("missing gameplay session"))?;
@@ -677,6 +674,30 @@ fn invalid(reason: &'static str) -> WorldError {
         reason: reason.to_owned(),
     }
 }
+
+fn expired_receipt(
+    original: &IntentEnvelope,
+    intent: &VerifiedIntent<'_>,
+    commit_tick: u64,
+) -> IntentReceipt {
+    let digest = *blake3::hash(intent.signed_bytes).as_bytes();
+    let mut hash = blake3::Hasher::new_derive_key("oasis7.stage-s1.expired-gameplay-receipt.v1");
+    hash.update(&digest);
+    hash.update(&commit_tick.to_le_bytes());
+    IntentReceipt {
+        actor_pubkey: original.actor_id,
+        session_epoch: original.session_epoch,
+        client_seq: original.client_seq.into(),
+        commit_tick: commit_tick.into(),
+        original_intent_digest: digest,
+        receipt_hash: *hash.finalize().as_bytes(),
+        outcome_code: 1, // OUTCOME_EXPIRED_NOOP in the WAL watermark.
+    }
+}
+
+#[path = "stage_s1_paid_group.rs"]
+mod group;
+pub use group::PreparedPaidGroup;
 
 #[cfg(test)]
 #[path = "stage_s1_paid_gameplay_tests.rs"]
