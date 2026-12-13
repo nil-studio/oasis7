@@ -230,9 +230,25 @@ pub fn advance_pending_attestations<TAction: Clone, TStatus: NodePosStatusAdapte
     pending: &mut Option<NodePosPendingProposal<TAction, TStatus>>,
     now_ms: i64,
 ) -> Result<NodePosDecision<TAction, TStatus>, NodePosError> {
-    let mut proposal = pending.clone().ok_or_else(|| NodePosError {
+    let original = pending.as_mut().ok_or_else(|| NodePosError {
         reason: "missing pending proposal".to_string(),
     })?;
+    // Stage only the metadata changed by attestations. Keep the original
+    // Action allocations in pending until all fallible work has succeeded.
+    let mut proposal = NodePosPendingProposal {
+        height: original.height,
+        slot: original.slot,
+        epoch: original.epoch,
+        opened_at_ms: original.opened_at_ms,
+        proposer_id: original.proposer_id.clone(),
+        block_hash: original.block_hash.clone(),
+        action_root: original.action_root.clone(),
+        committed_actions: Vec::new(),
+        attestations: original.attestations.clone(),
+        approved_stake: original.approved_stake,
+        rejected_stake: original.rejected_stake,
+        status: original.status,
+    };
 
     if auto_attest_all_validators {
         for validator_id in validators.keys() {
@@ -274,6 +290,7 @@ pub fn advance_pending_attestations<TAction: Clone, TStatus: NodePosStatusAdapte
         )?;
     }
 
+    proposal.committed_actions = std::mem::take(&mut original.committed_actions);
     let decision = decision_from_proposal(&proposal, required_stake, total_stake);
     *pending = Some(proposal);
     Ok(decision)
@@ -362,6 +379,61 @@ mod tests {
         assert_eq!(proposal.approved_stake, 1);
         assert_eq!(proposal.rejected_stake, 0);
         assert_eq!(proposal.status, TestStatus::Pending);
+    }
+
+    #[test]
+    fn advance_attestations_preserves_original_action_allocations() {
+        let template = sample_proposal();
+        let mut pending = Some(NodePosPendingProposal {
+            height: template.height,
+            slot: template.slot,
+            epoch: template.epoch,
+            opened_at_ms: template.opened_at_ms,
+            proposer_id: template.proposer_id,
+            block_hash: template.block_hash,
+            action_root: template.action_root,
+            committed_actions: vec![vec![1_u8, 2, 3]],
+            attestations: template.attestations,
+            approved_stake: template.approved_stake,
+            rejected_stake: template.rejected_stake,
+            status: template.status,
+        });
+        let original = pending.as_ref().unwrap();
+        let backing = original.committed_actions.as_ptr();
+        let payload = original.committed_actions[0].as_ptr();
+        let validators = BTreeMap::from([("val-a".to_string(), 10_u64)]);
+        let decision =
+            advance_pending_attestations(&validators, 10, 7, "val-a", false, &mut pending, 20)
+                .unwrap();
+        let proposal = pending.as_ref().unwrap();
+        assert_eq!(proposal.committed_actions.as_ptr(), backing);
+        assert_eq!(proposal.committed_actions[0].as_ptr(), payload);
+        assert_eq!(decision.committed_actions, proposal.committed_actions);
+        assert_ne!(decision.committed_actions[0].as_ptr(), payload);
+        assert_eq!(decision.status, TestStatus::Committed);
+
+        // On an error, the complete original proposal (including backing)
+        // survives. Force an otherwise valid new attestation to overflow.
+        let proposal = pending.as_mut().unwrap();
+        proposal.approved_stake = u64::MAX;
+        let before = proposal.clone();
+        let validators = BTreeMap::from([("val-b".to_string(), 1_u64)]);
+        assert!(
+            advance_pending_attestations(
+                &validators,
+                u64::MAX,
+                7,
+                "val-b",
+                false,
+                &mut pending,
+                21
+            )
+            .is_err()
+        );
+        let proposal = pending.as_ref().unwrap();
+        assert_eq!(proposal, &before);
+        assert_eq!(proposal.committed_actions.as_ptr(), backing);
+        assert_eq!(proposal.committed_actions[0].as_ptr(), payload);
     }
 
     #[test]
