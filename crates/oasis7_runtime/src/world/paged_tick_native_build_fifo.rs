@@ -110,6 +110,12 @@ where
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }
+                        | Action::FormAlliance { .. }
+                        | Action::JoinAlliance { .. }
+                        | Action::LeaveAlliance { .. }
+                        | Action::DissolveAlliance { .. }
+                        | Action::DeclareWar { .. }
+                        | Action::GrantMetaProgress { .. }
                         | Action::RegisterAgent { .. }
                         | Action::CollectData { .. }
                         | Action::CollectDataAuthenticated { .. }
