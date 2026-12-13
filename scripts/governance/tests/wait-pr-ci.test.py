@@ -171,6 +171,66 @@ class Contracts(unittest.TestCase):
         self.assertEqual(result["job"],ci.BOUNDARY)
         self.assertTrue(result["log_unavailable"])
 
+    def test_escape_sequence_log_retry(self):
+        client = object.__new__(ci.Github)
+        guard_err = ci.QueryError(
+            "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway"
+        )
+        raw_log = "2026-12-13T11:27:13.000Z \x1b[?25l\x1b[31merror[E0425]: cannot find value `x`\x1b[0m\n"
+        result = dict(code=1, status="failed", failures=[job("fast-preflight", "failure")])
+        with patch.object(client, "api", side_effect=[guard_err, raw_log]) as api_mock:
+            client.diagnose(result)
+        self.assertEqual(
+            [c.args for c in api_mock.call_args_list],
+            [("actions/jobs/42/logs",), ("actions/jobs/42/logs", "--allow-escape-sequences")],
+        )
+        self.assertNotIn("log_unavailable", result)
+        self.assertNotIn("\x1b", result["log_excerpt"])
+        self.assertIn("error[E0425]: cannot find value `x`", result["log_excerpt"])
+
+        retry_err = dict(code=1, status="failed", failures=[job("fast-preflight", "failure")])
+        with patch.object(client, "api", side_effect=[guard_err, ci.Retry("request timeout")]):
+            client.diagnose(retry_err)
+        self.assertTrue(retry_err["log_unavailable"])
+
+        generic_exit = "\n".join(
+            ["##[group]Run earlier step", "test result: ok. 1 passed; 0 failed; 0 ignored"]
+            + ["##[group]Run failing step"]
+            + [f"step line {i}" for i in range(10)]
+            + [
+                "missing lockfile entry for solid-js@2.0.4",
+                "##[error]Process completed with exit code 1.",
+                "##[group]Run actions/upload-artifact@v4",
+            ]
+        )
+        ex = ci.excerpt(generic_exit)["log_excerpt"]
+        self.assertNotIn("0 failed", ex)
+        self.assertNotIn("upload-artifact", ex)
+        self.assertIn("missing lockfile entry for solid-js@2.0.4", ex)
+        self.assertIn("##[error]Process completed with exit code 1.", ex)
+
+    def test_incomplete_snapshot_timeout(self):
+        from unittest.mock import Mock
+        from types import SimpleNamespace
+        clock = [0]
+        client = Mock()
+        client.extra = {"custom-gate"}
+        client.read_pr.return_value = self.pr
+        client.required.return_value = {"custom-gate", "protected-gate"}, "protection+defaults"
+
+        def slow_snapshot(*_):
+            clock[0] = 5
+            raise ci.Retry("request timeout")
+
+        client.snapshot.side_effect = slow_snapshot
+        args = SimpleNamespace(head_sha="a"*40, interval=30, registration_grace=90)
+        with patch.object(ci.time, "monotonic", lambda: clock[0]), \
+                patch.object(ci.time, "sleep", lambda sec: clock.__setitem__(0, clock[0]+sec)):
+            out = ci.wait(client, args, 3)
+        self.assertEqual(out["code"], 124)
+        self.assertTrue(out.get("snapshot_incomplete"))
+        self.assertEqual(out["pending"], [ci.BOUNDARY, "custom-gate", "protected-gate", ci.GATE])
+
     def simulate(self, deadline, snapshot, heads=None):
         from unittest.mock import Mock
         from types import SimpleNamespace
@@ -178,6 +238,7 @@ class Contracts(unittest.TestCase):
         import io
         clock = [0]
         client = Mock()
+        client.extra = set()
         client.read_pr.side_effect = heads
         client.read_pr.return_value = self.pr
         client.required.return_value = set(),"fixture"
@@ -193,7 +254,7 @@ class Contracts(unittest.TestCase):
 
     def test_clock(self):
         def pending(*args):
-            return dict(code=None,status="pending")
+            return dict(code=None,status="pending",pending=[ci.GATE])
         self.assertEqual(self.simulate(1200,pending),(124,1200))
         self.assertEqual(self.simulate(1200,lambda *_:dict(code=None,status="registering")),(4,90))
         final = dict(code=1,status="failed",runs={})
