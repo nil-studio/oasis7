@@ -1,6 +1,7 @@
 use super::super::FactoryDepreciationRoute;
 use super::*;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::tests::{
     Pages, bootstrap_with_roots, limits, pages, parent, quota, work,
 };
@@ -35,10 +36,6 @@ const FACTORY: &str = "factory.smelter.mk1";
 const WEAR: &str = "earlier-smelter";
 const SITE: &str = "smelter-site";
 const LOC: &str = "smelter-location";
-
-fn no_stop() -> bool {
-    false
-}
 
 fn funded_build() -> (World, Action) {
     let mut world = World::new();
