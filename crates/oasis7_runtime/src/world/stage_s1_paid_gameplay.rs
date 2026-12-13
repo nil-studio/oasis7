@@ -1,4 +1,4 @@
-//! A native Smelter start or expired intent held privately until Stage S1 durability.
+//! A native factory start or expired intent held privately until Stage S1 durability.
 use super::World;
 use crate::{
     Action, CapabilityAuthorizationEvent, CausedBy, DomainEvent, FactoryModuleSpec, WorldError,
@@ -6,7 +6,10 @@ use crate::{
     stage_s1::host_contract::{DelegationLimits, VerifiedIntent},
 };
 use oasis7_client_api::{
-    gameplay_actions::{ACTION_BUILD_SMELTER_MK1, FACTORY_SMELTER_MK1},
+    gameplay_actions::{
+        ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1, FACTORY_ASSEMBLER_MK1,
+        FACTORY_SMELTER_MK1,
+    },
     orthogonal_response::IntentReceipt,
 };
 use oasis7_proto::orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert};
@@ -14,6 +17,7 @@ use oasis7_world_state::control_page_cbor::{
     StageS1OriginalKind, StageS1OriginalReceipt, StageS1OriginalRecord,
 };
 
+const ASSEMBLER_SITE: &str = "site-assembler";
 const SMELTER_SITE: &str = "site-smelter";
 
 /// The sole World and its actual native after-image, prepared ahead of WAL sync.
@@ -147,7 +151,7 @@ impl World {
         commit_tick: u64,
     ) -> Result<PreparedPaidGameplay, WorldError> {
         let original = verified_original(intent)?;
-        if original.action.player_id != verified_player_id || smelter_action(&original)? != action {
+        if original.action.player_id != verified_player_id || factory_action(&original)? != action {
             return Err(invalid("verified action differs from original gameplay"));
         }
         self.prepare_native_gameplay(&original, intent, action, commit_tick)
@@ -246,7 +250,7 @@ impl World {
         let prepared = if metadata.tick > original.max_tick_expiry {
             self.prepare_expired_original(&original, &intent, metadata.tick)?
         } else {
-            let action = smelter_action(&original)?;
+            let action = factory_action(&original)?;
             self.prepare_native_gameplay(&original, &intent, action, metadata.tick)?
         };
         if prepared.events() != record.events()
@@ -310,10 +314,11 @@ impl World {
             .verify_session_signature_with_key(view.session_pubkey)
             .map_err(|_| invalid("original gameplay session signature"))?;
 
-        let Action::BuildFactory { spec, .. } = &action else {
+        let Action::BuildFactory { spec, site_id, .. } = &action else {
             return Err(invalid("unexpected admitted gameplay action"));
         };
         let expected_spec = spec.clone();
+        let expected_site = site_id.clone();
         let journal = JournalBoundary::capture(&self);
         let action_id = self.submit_action(action);
         self.step_inner()?;
@@ -329,7 +334,7 @@ impl World {
             .next()
             .filter(|_| starts.next().is_none())
             .ok_or_else(|| invalid("native Tick did not accept exactly one factory start"))?;
-        let spend = construction_spend(start, action_id, builder, &expected_spec)?;
+        let spend = construction_spend(start, action_id, builder, &expected_site, &expected_spec)?;
         let after = before
             .checked_add(spend)
             .ok_or_else(|| invalid("gameplay quota overflow"))?;
@@ -423,21 +428,25 @@ fn decode_intent(bytes: &[u8]) -> Result<IntentEnvelope, WorldError> {
     IntentEnvelope::decode(bytes).map_err(|_| invalid("invalid original gameplay wire"))
 }
 
-fn smelter_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
+fn factory_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
     let request = &original.action;
     let builder = request.target_agent_id.trim();
-    if request.action_id != ACTION_BUILD_SMELTER_MK1
-        || request.player_id.is_empty()
+    let (factory, site) = match request.action_id.as_str() {
+        ACTION_BUILD_SMELTER_MK1 => (FACTORY_SMELTER_MK1, SMELTER_SITE),
+        ACTION_BUILD_ASSEMBLER_MK1 => (FACTORY_ASSEMBLER_MK1, ASSEMBLER_SITE),
+        _ => return Err(invalid("unsupported native factory request")),
+    };
+    if request.player_id.is_empty()
         || builder.is_empty()
         || original.blob_refs.iter().next().is_some()
     {
-        return Err(invalid("expected asset-free Smelter build gameplay"));
+        return Err(invalid("expected asset-free factory build gameplay"));
     }
-    let spec = crate::builtin_factory_spec(FACTORY_SMELTER_MK1, FACTORY_SMELTER_MK1)
-        .ok_or_else(|| invalid("missing built-in Smelter spec"))?;
+    let spec = crate::builtin_factory_spec(factory, factory)
+        .ok_or_else(|| invalid("missing built-in factory spec"))?;
     Ok(Action::BuildFactory {
         builder_agent_id: builder.to_owned(),
-        site_id: SMELTER_SITE.to_owned(),
+        site_id: site.to_owned(),
         spec,
     })
 }
@@ -446,6 +455,7 @@ fn construction_spend(
     event: &WorldEvent,
     action_id: u64,
     builder: &str,
+    expected_site: &str,
     expected_spec: &FactoryModuleSpec,
 ) -> Result<u64, WorldError> {
     let WorldEventBody::Domain(DomainEvent::FactoryBuildStarted {
@@ -463,7 +473,7 @@ fn construction_spend(
     };
     if *job_id != action_id
         || builder_agent_id != builder
-        || site_id != SMELTER_SITE
+        || site_id != expected_site
         || spec != expected_spec
         || *contract_version != Some(crate::FACTORY_BUILD_STARTED_MODERN_VERSION)
     {

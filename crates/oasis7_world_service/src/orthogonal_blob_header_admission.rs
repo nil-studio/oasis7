@@ -82,6 +82,11 @@ pub(crate) struct Admission<'a> {
 }
 
 impl<'pool> Admission<'pool> {
+    #[cfg(target_os = "linux")]
+    pub(super) fn native_account(&self) -> &Account {
+        &self.pool.physical[self.bit.trailing_zeros() as usize]
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn test_buffer_capacity(&self) -> usize {
         HeaderPool::prepaid_slot_bytes() - Account::prepaid_control_bytes()
@@ -106,7 +111,7 @@ impl<'pool> Admission<'pool> {
     fn reserve_backing(&self, capacity: usize) -> Result<HeaderBacking> {
         #[cfg(target_os = "linux")]
         let backing = {
-            let account = &self.pool.physical[self.bit.trailing_zeros() as usize];
+            let account = self.native_account();
             let work = |_, _| Ok::<(), std::convert::Infallible>(());
             let mut bytes = Buffer::from_account(account.try_clone(work).map_err(|_| 503_u16)?);
             bytes
