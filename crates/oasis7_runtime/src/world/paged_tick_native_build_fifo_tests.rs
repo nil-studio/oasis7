@@ -127,10 +127,15 @@ fn funded_build() -> (World, Action) {
     (world, build)
 }
 
-fn with_phase<C: FnMut() -> bool>(
+// Match with_live_owner_frame so ordinary and cancelling tests reuse the
+// same Tick dispatcher and all of its business action implementations.
+fn with_phase<'cancel, C: FnMut() -> bool + 'cancel>(
     world: World,
     poll: C,
-    run: impl FnOnce(TickBeforeFifo<'_, '_, '_, '_, Pages, Pages, C>, &mut RawCommandWorker<'_>),
+    run: impl FnOnce(
+        TickBeforeFifo<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &mut RawCommandWorker<'_>,
+    ),
 ) {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let pages = pages(&memory);
@@ -153,6 +158,7 @@ fn with_phase<C: FnMut() -> bool>(
 
     {
         let mut q = quota();
+        let poll: Box<dyn FnMut() -> bool + 'cancel> = Box::new(poll);
         let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, poll).unwrap();
         let mut tx =
             ExecutionTransaction::begin(parent(before.clone()), [8; 32], &pages, &memory, limits())
