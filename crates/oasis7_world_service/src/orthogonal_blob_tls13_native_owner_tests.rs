@@ -264,6 +264,9 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
         second.extend_from_slice(&[
             0, 0, 12, 1, 36, 0, 0, 0, 1, 0, 0, 0, 1, 15, 0x40, 1, b'x', 3, b'o', b'l', b'd',
         ]);
+        // A padded DATA frame already in flight on stream 1 refunds
+        // connection credit only. The payload is never delivered.
+        second.extend_from_slice(&[0, 0, 3, 0, 9, 0, 0, 0, 1, 1, b'z', 0]);
         // Padded, prioritized HEADERS. Split the indexed literal x: ok
         // between frames, then refer to dynamic index 62 in this block.
         second.extend_from_slice(&[0, 0, 14, 1, 0x28, 0, 0, 0, 3, 1, 0, 0, 0, 0, 15]);
@@ -321,7 +324,8 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
             ]
         );
         assert_eq!(reply[24..41], pong);
-        assert_eq!(reply[50..], [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
+        assert_eq!(reply[50..63], [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
+        assert_eq!(reply[63..], [0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 3]);
         assert_eq!(reply[41..50], [0, 0, 0, 4, 1, 0, 0, 0, 0]);
     });
 }

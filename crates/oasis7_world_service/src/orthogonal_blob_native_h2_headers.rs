@@ -58,15 +58,23 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
                     }
                     continue;
                 }
+                0 if last_stream != 0 && stream == last_stream => {
+                    // DATA already in flight at reset still consumes the
+                    // connection window, including any padding. We have no
+                    // open request yet and refund each full frame immediately.
+                    discard_frame(&mut opening.traffic, length)?;
+                    if length != 0 {
+                        opening.traffic =
+                            opening.traffic.send_control(ControlFrame::WindowUpdate {
+                                stream_id: 0,
+                                increment: length as u32,
+                            })?;
+                    }
+                    continue;
+                }
                 10..=255 => {
                     // Unknown extensions are opaque only between header blocks.
-                    let mut discard = [0; 256];
-                    let mut left = length;
-                    while left > 0 {
-                        let n = left.min(discard.len());
-                        opening.traffic.read_exact(&mut discard[..n])?;
-                        left -= n;
-                    }
+                    discard_frame(&mut opening.traffic, length)?;
                     continue;
                 }
                 1 if stream > last_stream && stream & 1 != 0 => {}
@@ -89,6 +97,16 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
             })?;
         }
     }
+}
+
+fn discard_frame(input: &mut impl Read, mut left: usize) -> io::Result<()> {
+    let mut discard = [0; 256];
+    while left > 0 {
+        let n = left.min(discard.len());
+        input.read_exact(&mut discard[..n])?;
+        left -= n;
+    }
+    Ok(())
 }
 
 fn stream_id(header: Header) -> u32 {
