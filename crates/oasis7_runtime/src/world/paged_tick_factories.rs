@@ -14,7 +14,9 @@ use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::state::factory_durability_projection::{
     FactoryDurabilityProjection, TickProductionFollowup, normalized_factory_durability_ppm,
 };
-use oasis7_world_state::state::{FactoryBuildPowerObligationV1, FactoryState, TickFactoryFields};
+use oasis7_world_state::state::{
+    FactoryBuildPowerObligationV1, FactoryRecycleReceiptV1, FactoryState, TickFactoryFields,
+};
 use std::collections::BTreeMap;
 
 // dark: #8600
@@ -272,6 +274,7 @@ impl PreparedFactoryDurability {
 pub(super) struct BorrowedTickFactories<'a> {
     pub(super) rows: Vec<TickFactoryFields<'a>>,
     pub(super) receipts: Vec<(&'a str, &'a FactoryBuildPowerObligationV1)>,
+    pub(super) recycled: Vec<(&'a str, &'a FactoryRecycleReceiptV1)>,
     pub(super) completed: usize,
     pub(super) progress: Option<(crate::IndustryStage, u64)>,
     _fee: MemoryReservation,
@@ -284,6 +287,7 @@ impl FactoryRows<'_> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
             let completed = self.built.len();
+            let services = self.service.len();
             let count = self
                 .base
                 .state
@@ -301,6 +305,13 @@ impl FactoryRows<'_> {
                         )>())?)
                     })
                     .ok_or_else(invalid)?;
+            let bytes = bytes
+                .checked_add(
+                    services
+                        .checked_mul(std::mem::size_of::<(&str, &FactoryRecycleReceiptV1)>())
+                        .ok_or_else(invalid)?,
+                )
+                .ok_or_else(invalid)?;
             let total = bytes
                 .checked_add(std::mem::size_of::<BorrowedTickFactories<'_>>())
                 .ok_or_else(invalid)?;
@@ -308,18 +319,26 @@ impl FactoryRows<'_> {
             let fee = ctx.memory_budget().reserve(total, MemoryClass::Ordinary)?;
             let mut rows = Vec::with_capacity(count);
             let mut receipts = Vec::with_capacity(completed);
-            if rows.capacity() != count || receipts.capacity() != completed {
+            let mut recycled = Vec::with_capacity(services);
+            if recycled.capacity() != services
+                || rows.capacity() != count
+                || receipts.capacity() != completed
+            {
                 return Err(invalid());
             }
             let mut retained = self.base.state.factories.keys().peekable();
             let mut built = self.built.projection_keys(ctx)?.peekable();
             while let Some((id, newly_built)) = next_factory(&mut retained, &mut built, ctx)? {
+                if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
+                    receipts.push((id.as_str(), receipt));
+                }
                 let Some(read) = self.read(id, ctx)? else {
-                    if completed != 0 {
-                        return Err(PagedActionError::Unsupported(
-                            "paid factory completion with staged retirement",
-                        ));
-                    }
+                    let receipt = self
+                        .service
+                        .get(id, ctx)?
+                        .and_then(|row| row.recycle_receipt())
+                        .ok_or_else(invalid)?;
+                    recycled.push((id.as_str(), receipt));
                     continue;
                 };
                 ctx.charge_work(1, std::mem::size_of::<TickFactoryFields<'_>>() as u64)?;
@@ -335,13 +354,11 @@ impl FactoryRows<'_> {
                     followup: read.followup,
                     recipe_start,
                 });
-                if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
-                    receipts.push((id.as_str(), receipt));
-                }
             }
             Ok(BorrowedTickFactories {
                 rows,
                 receipts,
+                recycled,
                 completed,
                 progress: (completed != 0)
                     .then(|| self.industry_stage_update())

@@ -1128,3 +1128,57 @@ mod governance;
 
 #[path = "paged_tick_native_recipe_fifo_tests.rs"]
 mod recipe_fifo;
+
+#[test]
+fn recycled_factory_root_preserves_existing_history_and_matches_hot_prefix() {
+    use super::super::super::factory_service::tests::service_fifo_case;
+    use oasis7_world_state::state::FactoryRecycleReceiptV1;
+    for history in [false, true] {
+        let (mut source, _, factory, actions) = service_fifo_case();
+        if history {
+            for key in ["0-old", "zz-old"] {
+                source.state.retired_factory_ids.insert(key.into());
+                source.state.factory_recycle_receipts.insert(
+                    key.into(),
+                    FactoryRecycleReceiptV1 {
+                        factory_id: key.into(),
+                        operator_agent_id: "previous".into(),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        let ids = actions.map(|action| source.submit_action(action));
+        let mut hot = source.clone();
+        let start = hot.journal.events.len();
+        hot.step_with_modules(&mut NoModule).unwrap();
+        let events = &hot.journal.events[start..];
+        let end = events
+            .iter()
+            .rposition(|e| e.caused_by == Some(CausedBy::Action(ids[3])))
+            .unwrap()
+            + 1;
+        let mut prefix = source.clone();
+        prefix.state.time = events[0].time;
+        for event in &events[..end] {
+            assert_eq!(
+                prefix
+                    .append_event(event.body.clone(), event.caused_by.clone())
+                    .unwrap(),
+                event.id
+            );
+        }
+        assert!(prefix.state.retired_factory_ids.contains(factory));
+        assert_eq!(
+            prefix.state.factory_recycle_receipts[factory].factory_id,
+            factory
+        );
+        let root = prefix.current_state_root_hash().unwrap();
+        with_phase(source, no_stop, |phase, worker| {
+            let mut next = phase
+                .drain_native_fifo(worker, MAX)
+                .unwrap_or_else(|_| panic!("recycle FIFO"));
+            assert_eq!(&*next.frame.prefix_state_root(MAX).unwrap(), &root);
+        });
+    }
+}
