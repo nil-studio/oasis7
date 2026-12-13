@@ -45,6 +45,7 @@ pub(super) struct PublishedSettledAction<'front> {
     origin: RuleActionOrigin<'front>,
     result: PublishedActionResult,
     routes: SettledEventRoutes,
+    production: Option<(u16, crate::FactoryProductionStatus)>,
 }
 
 impl PublishedSettledAction<'_> {
@@ -151,9 +152,11 @@ where
                 result,
                 origin: settled.into_origin(),
                 routes: SettledEventRoutes::None,
+                production: None,
             }));
         }
         let selected = self.admitted_rule_action(front, &settled)?;
+        let production = self.production_context(front)?;
         let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
             Action::MoveAgent { .. } => {
@@ -194,6 +197,7 @@ where
             Action::CollectData { .. } | Action::CollectDataAuthenticated { .. } => {
                 self.publish_collect_data(front, settled, maximum)?
             }
+            Action::ClaimAgent { .. } => self.publish_claim_acquisition(front, settled, maximum)?,
             Action::ReleaseAgentClaim { .. } => {
                 self.publish_claim_release(front, settled, maximum)?
             }
@@ -251,6 +255,7 @@ where
             origin,
             result,
             routes,
+            production,
         }))
     }
 
@@ -274,7 +279,7 @@ where
         )?;
         if let SettledEventRoutes::Material(reroute) = &published.routes {
             let expected = reroute.unwrap_or(published.result.index);
-            if self.qualified_material_journal_tail()? != expected {
+            if self.qualified_journal_tail()? != expected {
                 return self
                     .contribute(|_| {
                         Err(PagedActionError::Invalid(
@@ -284,6 +289,22 @@ where
                     .map_err(Into::into);
             }
         }
+        let followup = if let Some(before) = published.production.take() {
+            if matches!(published.routes, SettledEventRoutes::Original)
+                && self.qualified_journal_tail()? != published.result.index
+            {
+                return self
+                    .contribute(|_| {
+                        Err(PagedActionError::Invalid(
+                            "production event prefix advanced",
+                        ))
+                    })
+                    .map_err(Into::into);
+            }
+            self.production_for_result(front, &published.result, before, maximum)?
+        } else {
+            None
+        };
         let route = std::mem::replace(&mut published.routes, SettledEventRoutes::Complete);
         let (tail, earlier_calls) = match route {
             SettledEventRoutes::None => return Ok(0),
@@ -308,21 +329,32 @@ where
                     self.run_private_post_event(index, None, prefix, worker, maximum)?;
                 // The first reroute can itself publish events. Hot routes the
                 // resulting journal tail, even when it is still the reroute.
-                let tail = self.qualified_material_journal_tail()?;
+                let tail = self.qualified_journal_tail()?;
                 (tail, earlier_calls)
             }
         };
-        let tail_calls = self.run_private_post_event(tail, None, prefix, worker, maximum)?;
+        let tail_prefix = TickRulePrefix {
+            treasury: prefix.treasury,
+            read_reducer_state: prefix.read_reducer_state,
+        };
+        let tail_calls = self.run_private_post_event(tail, None, tail_prefix, worker, maximum)?;
+        let followup_calls = if let Some(event) = followup {
+            let index = self.publish_production_event(front, event, maximum)?;
+            self.run_private_post_event(index, None, prefix, worker, maximum)?
+        } else {
+            0
+        };
         self.contribute(|ctx| {
             ctx.charge_work(1, 0)?;
             earlier_calls
                 .checked_add(tail_calls)
+                .and_then(|calls| calls.checked_add(followup_calls))
                 .ok_or(PagedActionError::Invalid("settled event route count"))
         })
         .map_err(Into::into)
     }
 
-    fn qualified_material_journal_tail(&self) -> Result<usize, PagedActionError> {
+    fn qualified_journal_tail(&self) -> Result<usize, PagedActionError> {
         self.contribute(|ctx| {
             ctx.charge_work(2, 0)?;
             self.commands
@@ -342,11 +374,13 @@ where
         worker: &mut RawCommandWorker<'_>,
         maximum: usize,
     ) -> Result<usize, RulePhaseFailure> {
-        if matches!(published.routes, SettledEventRoutes::Material(_)) {
+        if published.production.is_some()
+            || matches!(published.routes, SettledEventRoutes::Material(_))
+        {
             return self
                 .contribute(|_| {
                     Err(PagedActionError::Invalid(
-                        "material event routes still pending",
+                        "settled event routes still pending",
                     ))
                 })
                 .map_err(Into::into);

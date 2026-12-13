@@ -59,7 +59,7 @@ pub(super) fn presign(raw: &[u8], cert: &[u8]) -> Vec<u8> {
     bytes.extend(raw);
     bytes
 }
-fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8> {
+pub(super) fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8> {
     let mut bytes = format!("POST {UPLOAD_PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\nX-Oasis7-Upload-Token: {}.{}\r\n\r\n", data.len()+8, hex::encode(raw),hex::encode(cert),hex::encode(ticket.generation),hex::encode(ticket.token)).into_bytes();
     bytes.extend(0_u32.to_le_bytes());
     bytes.extend((data.len() as u32).to_le_bytes());

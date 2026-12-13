@@ -207,7 +207,8 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
     let mut host = Fixture::new();
     let memory = host.memory.clone();
     let world = host.world;
-    let authority = host.authority();
+    let mut authority = host.authority();
+    authority.cumulative_quota_spend = authority.max_quota_spend - 7;
     let store = LocalCasStore::new(host.directory.0.join("ordered-original-cas"));
     let scope = VerifiedAssetScope::create_new(store.clone(), &memory, world).unwrap();
     let bytes = b"shared authenticated Fresh asset";
@@ -271,10 +272,17 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
         })
         .unwrap();
     let mut committed = None;
-    for (reorders_originals, selected) in
-        [(true, &consumed), (false, &wrong_kind), (false, &consumed)]
-    {
+    for (reorders_originals, selected, last_spend) in [
+        (true, &consumed, 4),
+        (false, &wrong_kind, 4),
+        (false, &consumed, 5),
+        (false, &consumed, u64::MAX),
+        (false, &consumed, 4),
+    ] {
         let mut operations = make_operations();
+        // Both 3 and 5 would fit the remaining allowance independently.
+        operations[1].spend = 3;
+        operations[2].spend = last_spend;
         if reorders_originals {
             operations.swap(1, 2);
         }
@@ -320,8 +328,12 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             .lease_assets(&scope)
             .unwrap()
             .prepare_originals(&staged, HISTORY_LIMITS);
-        if reorders_originals || selected == &wrong_kind {
+        if reorders_originals || selected == &wrong_kind || last_spend > 4 {
             assert!(matches!(prepared, Err(PrepareIntentError::ForeignOriginal)));
+            drop(prepared);
+            assert_eq!(host.owner.writer.last_tick(), 0);
+            assert!(host.owner.watermarks.slots().is_empty());
+            assert_eq!(host.owner.watermark_tick, 0);
             assert_eq!(std::fs::read(&wal_path).unwrap(), before);
         } else {
             let prepared = prepared.unwrap();

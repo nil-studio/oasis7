@@ -499,6 +499,43 @@ fn run_child(dir: &Path, mode: &str) {
             slot.receipt_hash.as_slice(),
             fs::read(dir.join("paid-hash")).unwrap()
         );
+        let mut query = oasis7_client_api::orthogonal_control::ResumeRequest {
+            world_wire_id: world_id,
+            actor_pubkey: actor,
+            session_epoch: 0,
+            nonce: 1u64.into(),
+            requested_session_epoch: 0,
+        };
+        assert!(matches!(
+            host.resume_records(&query, &active, &mut anchor_work, limits, &mut ctx),
+            Err(HostAdmissionError::Unauthorized(_))
+        ));
+        query.session_epoch = active.active_session_epoch;
+        let (height, retained) = host
+            .resume_records(&query, &active, &mut anchor_work, limits, &mut ctx)
+            .unwrap();
+        assert_eq!(height, 4);
+        assert_eq!(retained.last_committed_seq.unwrap().get(), 1);
+        let [record] = retained.records.as_slice() else {
+            panic!("one paid intent before rekey")
+        };
+        assert_eq!(record.actor_pubkey, actor);
+        assert_eq!(record.session_epoch, 0);
+        assert_eq!(record.client_seq.get(), 1);
+        assert_eq!(record.commit_tick.get(), 2);
+        assert_eq!(record.receipt_hash, slot.receipt_hash);
+        assert_eq!(
+            record.original_intent_digest,
+            *blake3::hash(&request.encode().unwrap()).as_bytes()
+        );
+        drop(retained);
+        query.requested_session_epoch = 1;
+        let (_, empty) = host
+            .resume_records(&query, &active, &mut anchor_work, limits, &mut ctx)
+            .unwrap();
+        assert_eq!(empty.last_committed_seq, None);
+        assert!(empty.records.is_empty());
+        drop(empty);
         assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         assert_eq!(wal_bytes(&wal), before);
         return;

@@ -193,6 +193,9 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
+#[path = "paged_tick_native_claim_fifo_tests.rs"]
+mod claim_fifo;
+
 struct NoModule;
 impl ModuleSandbox for NoModule {
     fn call(&mut self, _: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
@@ -435,6 +438,58 @@ fn native_alliance_fifo_reopens_membership_before_conflict_and_meta_progress() {
         let stock = &fields.agent_resources["a"].resources;
         assert_eq!(stock.get(ResourceKind::Electricity), 84);
         assert_eq!(stock.get(ResourceKind::Data), 89);
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+    });
+}
+
+#[test]
+fn standalone_pause_projects_production_and_industry_stage_without_builds() {
+    use super::super::super::factory_service::tests::service_fifo_case;
+    let (mut source, _, factory, [_, pause, _, _]) = service_fifo_case();
+    let id = source.submit_action(pause);
+    let mut hot = source.clone();
+    let start = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[start..];
+    let end = events
+        .iter()
+        .rposition(|event| event.caused_by == Some(CausedBy::Action(id)))
+        .unwrap()
+        + 1;
+    assert!(matches!(
+        events[end - 1].body,
+        WorldEventBody::Domain(DomainEvent::FactoryProductionPaused { .. })
+    ));
+    let mut prefix = source.clone();
+    prefix.state.time = events[0].time;
+    for event in &events[..end] {
+        assert_eq!(
+            prefix
+                .append_event(event.body.clone(), event.caused_by.clone())
+                .unwrap(),
+            event.id
+        );
+    }
+    assert_ne!(
+        prefix.state.industry_progress.stage,
+        source.state.industry_progress.stage
+    );
+    assert_eq!(
+        prefix.state.factories[factory]
+            .production
+            .same_recipe_repeat_count,
+        0
+    );
+    let root = prefix.current_state_root_hash().unwrap();
+    with_phase(source, no_stop, |phase, worker| {
+        let mut next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("pause FIFO"));
+        let frame = &mut next.frame;
+        assert_eq!(
+            frame.commands.stage.as_ref().unwrap().private_event_count(),
+            end
+        );
         assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
     });
 }
@@ -902,9 +957,10 @@ fn assert_aborted<C: FnMut() -> bool>(
 #[test]
 fn native_build_fifo_rejects_an_earlier_unsupported_original() {
     let (mut world, build) = funded_build();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: BUILDER.into(),
-        target_agent_id: "later".into(),
+    world.submit_action(Action::CancelModuleArtifactBid {
+        bidder_agent_id: "builder".into(),
+        wasm_hash: "a".repeat(64),
+        bid_order_id: 1,
     });
     world.submit_action(build);
     assert_unsupported(world, "native actor/factory FIFO front");
@@ -914,9 +970,10 @@ fn native_build_fifo_rejects_an_earlier_unsupported_original() {
 fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
     let (mut world, build) = funded_build();
     world.submit_action(build);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: BUILDER.into(),
-        target_agent_id: "later".into(),
+    world.submit_action(Action::CancelModuleArtifactBid {
+        bidder_agent_id: "builder".into(),
+        wasm_hash: "a".repeat(64),
+        bid_order_id: 1,
     });
     assert_unsupported(world, "native actor/factory FIFO front");
 }
@@ -1068,3 +1125,60 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
 
 #[path = "paged_tick_native_governance_fifo_tests.rs"]
 mod governance;
+
+#[path = "paged_tick_native_recipe_fifo_tests.rs"]
+mod recipe_fifo;
+
+#[test]
+fn recycled_factory_root_preserves_existing_history_and_matches_hot_prefix() {
+    use super::super::super::factory_service::tests::service_fifo_case;
+    use oasis7_world_state::state::FactoryRecycleReceiptV1;
+    for history in [false, true] {
+        let (mut source, _, factory, actions) = service_fifo_case();
+        if history {
+            for key in ["0-old", "zz-old"] {
+                source.state.retired_factory_ids.insert(key.into());
+                source.state.factory_recycle_receipts.insert(
+                    key.into(),
+                    FactoryRecycleReceiptV1 {
+                        factory_id: key.into(),
+                        operator_agent_id: "previous".into(),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        let ids = actions.map(|action| source.submit_action(action));
+        let mut hot = source.clone();
+        let start = hot.journal.events.len();
+        hot.step_with_modules(&mut NoModule).unwrap();
+        let events = &hot.journal.events[start..];
+        let end = events
+            .iter()
+            .rposition(|e| e.caused_by == Some(CausedBy::Action(ids[3])))
+            .unwrap()
+            + 1;
+        let mut prefix = source.clone();
+        prefix.state.time = events[0].time;
+        for event in &events[..end] {
+            assert_eq!(
+                prefix
+                    .append_event(event.body.clone(), event.caused_by.clone())
+                    .unwrap(),
+                event.id
+            );
+        }
+        assert!(prefix.state.retired_factory_ids.contains(factory));
+        assert_eq!(
+            prefix.state.factory_recycle_receipts[factory].factory_id,
+            factory
+        );
+        let root = prefix.current_state_root_hash().unwrap();
+        with_phase(source, no_stop, |phase, worker| {
+            let mut next = phase
+                .drain_native_fifo(worker, MAX)
+                .unwrap_or_else(|_| panic!("recycle FIFO"));
+            assert_eq!(&*next.frame.prefix_state_root(MAX).unwrap(), &root);
+        });
+    }
+}

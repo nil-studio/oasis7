@@ -107,6 +107,7 @@ where
                 if !matches!(
                     &front.original.action,
                     Action::BuildFactory { .. }
+                        | Action::ScheduleRecipe { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }
@@ -139,6 +140,9 @@ where
                         | Action::BodyAction { .. }
                         | Action::EmitBodyAttributes { .. }
                         | Action::ExpandBodyInterface { .. }
+                        | Action::ClaimStarterOc { .. }
+                        | Action::ClaimAgent { .. }
+                        | Action::ReleaseAgentClaim { .. }
                 ) {
                     return Err(unsupported("native actor/factory FIFO front"));
                 }

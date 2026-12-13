@@ -275,10 +275,17 @@ fn actual_industry_sequence(module_first: bool) {
                 }
                 hot.preflight_domain_event(&body).unwrap();
                 hot.append_action_accepted_event(&front.original).unwrap();
+                let before = hot.factory_production_followup_context(&front.original);
                 let expected_index = hot.journal.events.len();
                 let expected_id = hot
-                    .append_event(body, Some(CausedBy::Action(front.original.id)))
+                    .append_event(body.clone(), Some(CausedBy::Action(front.original.id)))
                     .unwrap();
+                hot.append_factory_production_followup_event(
+                    &front.original,
+                    &body,
+                    before.as_ref(),
+                )
+                .unwrap();
                 let mut result = frame
                     .dispatch_settled_action(&front, &mut pending, MAXIMUM)
                     .unwrap()

@@ -1,19 +1,25 @@
 //! Domain-independent WASM rule-plan orchestration.
 //! No World, Runtime, Executor, governance or persistence ownership.
 //! Ports are supplied by the authoritative caller. No active execution is wired.
+mod batch_planner;
 mod columns;
 mod compiler;
 mod graph;
+mod group_preparation;
 mod ports;
 mod resources;
 mod schedule;
 mod settlements;
+mod wire_lengths;
 
+pub use batch_planner::*;
 pub use columns::*;
 pub use compiler::*;
 pub use graph::*;
+pub use group_preparation::*;
 pub use oasis7_wasm_abi::rule_plan;
 pub use ports::*;
 pub use resources::*;
 pub use schedule::*;
 pub use settlements::*;
+pub use wire_lengths::*;

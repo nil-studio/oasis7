@@ -5480,7 +5480,7 @@ def cache_stage(state, cache, maximum=8 * 1024 ** 3, measure_only=False):
     return report
 
 
-def _cache_input_refresh(root, inputs, current, owners, report):
+def _cache_input_refresh(root, inputs, current, owners, report, unrelated_members=None):
     """Preserve unaffected mtimes; make path changes visible to Cargo itself."""
     for name in inputs:
         _cache_path(root, name)
@@ -5510,11 +5510,22 @@ def _cache_input_refresh(root, inputs, current, owners, report):
                 raise ValueError('unrecorded Cargo generator input: ' + source)
             generators.add(source)
     delta = added | removed
-    if any(Path(name).name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml')
-           or '.cargo' in Path(name).parts for name in delta):
-        raise ValueError('Cargo configuration paths changed')
     old_dirs = {parent for name in inputs for parent in Path(name).parents}
     new_dirs = {parent for name in current for parent in Path(name).parents}
+    # Only a newly created, disjoint member tree outside the ordinary graph
+    # can avoid dirtying its entire parent (often crates/). Keep scanning
+    # every input and refreshing directory observers and generators below.
+    new_members = set()
+    if unrelated_members and any(Path(name).name == 'Cargo.toml' for name in added):
+        for name in added & unrelated_members():
+            directory = Path(name).parent
+            if directory not in old_dirs and not any(directory.is_relative_to(owner) for owner in roots):
+                new_members.add(directory)
+    if any((Path(name).name == 'Cargo.toml' and Path(name).parent not in new_members)
+           or Path(name).name in ('Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml')
+           or '.cargo' in Path(name).parts for name in delta):
+        raise ValueError('Cargo configuration paths changed')
+    roots.update(new_members)
     common_dirs = old_dirs & new_dirs
     scopes, directories = set(), set()
     for name in delta:
@@ -5543,7 +5554,7 @@ def _cache_input_refresh(root, inputs, current, owners, report):
     return refresh, directories
 
 
-def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False):
+def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, unrelated_members=None):
     started = time.monotonic()
     report = dict(restored=False)
     written = False
@@ -5572,7 +5583,7 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False):
                     or not isinstance(metadata['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', metadata['sha256'])):
                 raise ValueError('invalid cache file length or checksum')
         refresh, input_directories = _cache_input_refresh(
-            root, inputs, current, manifest.get('input_owners'), report)
+            root, inputs, current, manifest.get('input_owners'), report, unrelated_members)
         if not 0 < sum(item['bytes'] for item in files.values()) <= maximum:
             raise ValueError('cache payload exceeds budget or is empty')
         source_paths = {}

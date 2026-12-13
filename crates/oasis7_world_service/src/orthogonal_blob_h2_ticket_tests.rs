@@ -24,15 +24,20 @@ fn field(block: &mut Vec<u8>, name: &str, value: &str) {
 
 #[test]
 fn h2_claim_binds_original_certificate_and_one_use_ticket_before_publication() {
-    check_upload(false);
+    check_upload(false, false);
 }
 
 #[test]
 fn h2_reset_before_ack_keeps_publication_and_consumes_ticket() {
-    check_upload(true);
+    check_upload(true, true);
 }
 
-fn check_upload(reset: bool) {
+#[test]
+fn native_h2_presign_upload_and_reconcile_stored_bytes() {
+    check_upload(false, true);
+}
+
+fn check_upload(reset: bool, native: bool) {
     use std::io::Read;
     let f = Storage::with_extra(
         Fixture::new(),
@@ -44,8 +49,110 @@ fn check_upload(reset: bool) {
     let baseline = f.budget.used();
     let (req, raw, cert) = request(&f, b"abc", 1);
     let (_, different, _) = request(&f, b"xyz", 1);
-    let first = exchange(&http, &presign(&raw, &cert));
-    let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req.clone(), None, &first) else {
+    let presign_h2 = |mode: &str| {
+        let slot = http.admit_native().unwrap();
+        let (profile, mut client) = verified_ring_flight_pair();
+        let (mut socket, mut peer) = tcp_pair();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut input = timed(&mut peer);
+        write_flight_fixture_client_hello(&mut client, &mut socket);
+        let pending = SlotHandshake::start(&mut input, &slot, &profile).unwrap();
+        while client.is_handshaking() {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            client.process_new_packets().unwrap();
+        }
+        let mut block = vec![0x83, 0x87];
+        field(&mut block, ":authority", "example:443");
+        field(
+            &mut block,
+            ":path",
+            oasis7_client_api::orthogonal_control::PRESIGN_PATH,
+        );
+        field(&mut block, "origin", "https://viewer.example");
+        field(&mut block, "content-type", "application/json");
+        let length = match mode {
+            "large" => 4097,
+            "short" => raw.len() + 1,
+            _ => raw.len(),
+        };
+        field(&mut block, "content-length", &length.to_string());
+        field(
+            &mut block,
+            "x-oasis7-session-certificate",
+            &hex::encode(&cert),
+        );
+        if mode == "ambiguous" {
+            field(&mut block, "x-oasis7-signed-request", "01");
+        }
+        let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+        let [hi, lo] = u16::try_from(block.len()).unwrap().to_be_bytes();
+        wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
+        wire.extend_from_slice(&block);
+        let [hi, lo] = u16::try_from(raw.len()).unwrap().to_be_bytes();
+        wire.extend_from_slice(&[0, hi, lo, 0, 1, 0, 0, 0, 1]);
+        wire.extend_from_slice(&raw);
+        if mode == "tampered" {
+            *wire.last_mut().unwrap() ^= 1;
+        }
+        client.writer().write_all(&wire).unwrap();
+        while client.wants_write() {
+            assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+        }
+        let result = http.serve_h2_data(pending.finish().unwrap(), &syntax, "example:443");
+        if mode != "valid" {
+            assert_eq!(
+                result.unwrap_err(),
+                match mode {
+                    "large" => 413,
+                    "tampered" => 403,
+                    _ => 400,
+                },
+                "{mode}"
+            );
+            return None;
+        }
+        result.unwrap();
+        loop {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            if client.process_new_packets().unwrap().peer_has_closed() {
+                break;
+            }
+        }
+        let mut reply = Vec::new();
+        client.reader().read_to_end(&mut reply).unwrap();
+        assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, hi, lo]);
+        let expected = ExpectedStorageReply::new(
+            f.provider.identity().clone(),
+            hex::encode(signer.verifying_key().to_bytes()),
+            &raw,
+            req.clone(),
+            None,
+        )
+        .unwrap();
+        Some(
+            expected
+                .verify(signed_response(&reply[37..]))
+                .unwrap()
+                .payload()
+                .result
+                .clone(),
+        )
+    };
+    let granted = if native {
+        for mode in ["large", "short", "ambiguous", "tampered"] {
+            assert!(presign_h2(mode).is_none());
+            assert_eq!(http.active_headers(), 0);
+            assert_eq!(f.budget.used(), baseline);
+        }
+        presign_h2("valid").unwrap()
+    } else {
+        let first = exchange(&http, &presign(&raw, &cert));
+        verify(&f, &signer, &raw, req.clone(), None, &first)
+    };
+    let StorageResult::Upload(ticket) = granted else {
         panic!()
     };
     let expected = ExpectedStorageReply::new(
@@ -136,7 +243,7 @@ fn check_upload(reset: bool) {
         while client.wants_write() {
             assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
         }
-        let result = http.serve_h2_upload(pending.finish().unwrap(), &syntax, "example:443");
+        let result = http.serve_h2_data(pending.finish().unwrap(), &syntax, "example:443");
         assert_eq!(result.map(|_| 200).unwrap_or_else(|s| s), status, "{case}");
         if case == "stored" {
             assert_eq!(f.store.get(&cid).unwrap(), b"abc");
@@ -167,6 +274,10 @@ fn check_upload(reset: bool) {
         drop(slot);
         assert_eq!(http.active_headers(), 0);
     }
+    if native {
+        assert_eq!(presign_h2("valid"), Some(StorageResult::AlreadyPresent));
+        assert_eq!(http.active_headers(), 0);
+    }
     assert_eq!(f.budget.used(), baseline);
 }
 
@@ -189,3 +300,109 @@ fn signed_response(response: &[u8]) -> &[u8] {
     assert_eq!(fields, expected.as_slice());
     body
 }
+
+#[test]
+fn native_h2_preflight_reuses_route_policy_and_ends_in_headers() {
+    use oasis7_client_api::{
+        orthogonal_blob_upload::UPLOAD_PATH, orthogonal_control::PRESIGN_PATH,
+    };
+    use std::io::Read;
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(20));
+    let syntax = PaidHeaderSyntax::prepare(&f.provider).unwrap();
+    let baseline = f.budget.used();
+    let read = format!("/v1/blobs/{}", "ab".repeat(32));
+    let get = "X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate";
+    let post = "Content-Type, X-Oasis7-Session-Certificate";
+    let upload = "Content-Type, X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate, X-Oasis7-Upload-Token";
+    for (path, method, requested, mode, status) in [
+        (read.as_str(), "GET", get, "ok", 204),
+        (PRESIGN_PATH, "POST", post, "ok", 204),
+        (UPLOAD_PATH, "POST", upload, "ok", 204),
+        (read.as_str(), "GET", upload, "wrong headers", 400),
+        (PRESIGN_PATH, "POST", upload, "wrong headers", 400),
+        (UPLOAD_PATH, "GET", get, "wrong method", 400),
+        (UPLOAD_PATH, "POST", upload, "origin", 403),
+        (UPLOAD_PATH, "POST", upload, "length", 400),
+        (PRESIGN_PATH, "POST", post, "data", 400),
+    ] {
+        let slot = http.admit_native().unwrap();
+        let (profile, mut client) = verified_ring_flight_pair();
+        let (mut socket, mut peer) = tcp_pair();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut input = timed(&mut peer);
+        write_flight_fixture_client_hello(&mut client, &mut socket);
+        let pending = SlotHandshake::start(&mut input, &slot, &profile).unwrap();
+        while client.is_handshaking() {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            client.process_new_packets().unwrap();
+        }
+        let mut block = vec![0x87];
+        field(&mut block, ":method", "OPTIONS");
+        field(&mut block, ":authority", "example:443");
+        field(&mut block, ":path", path);
+        field(
+            &mut block,
+            "origin",
+            if mode == "origin" {
+                "https://other.example"
+            } else {
+                "https://viewer.example"
+            },
+        );
+        field(&mut block, "access-control-request-method", method);
+        field(
+            &mut block,
+            "access-control-request-headers",
+            &requested.to_ascii_lowercase(),
+        );
+        if mode == "length" {
+            field(&mut block, "content-length", "1");
+        }
+        let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+        let [hi, lo] = u16::try_from(block.len()).unwrap().to_be_bytes();
+        let flags = if mode == "data" { 4 } else { 5 };
+        wire.extend_from_slice(&[0, hi, lo, 1, flags, 0, 0, 0, 1]);
+        wire.extend_from_slice(&block);
+        if mode == "data" {
+            wire.extend_from_slice(&[0, 0, 1, 0, 1, 0, 0, 0, 1, 1]);
+        }
+        client.writer().write_all(&wire).unwrap();
+        while client.wants_write() {
+            assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+        }
+        let result = http.serve_h2_data(pending.finish().unwrap(), &syntax, "example:443");
+        assert_eq!(result.map_or_else(|s| s, |_| 204), status, "{path} {mode}");
+        if status == 204 {
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            let mut headers = b"\x89\x0f\x05\x16https://viewer.example\x0f\x2c\x06Origin".to_vec();
+            field(&mut headers, "access-control-allow-methods", method);
+            field(&mut headers, "access-control-allow-headers", requested);
+            let [hi, lo] = u16::try_from(headers.len()).unwrap().to_be_bytes();
+            let mut expected = vec![0, hi, lo, 1, 5, 0, 0, 0, 1];
+            expected.extend_from_slice(&headers);
+            expected.extend_from_slice(&[0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+            assert_eq!(&reply[24..], expected);
+        }
+        drop(slot);
+        assert_eq!(http.active_headers(), 0);
+        assert_eq!(f.budget.used(), baseline);
+    }
+}
+
+#[path = "orthogonal_blob_h2_download_tests.rs"]
+mod download;
