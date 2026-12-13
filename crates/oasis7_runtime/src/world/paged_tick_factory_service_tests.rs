@@ -99,6 +99,15 @@ fn recycle() -> Action {
     }
 }
 
+pub(in super::super) fn service_fifo_case() -> (World, &'static str, &'static str, [Action; 4]) {
+    (
+        world(),
+        BUILDER,
+        ID,
+        [maintain(), pause(), recycle(), maintain()],
+    )
+}
+
 #[test]
 fn latest_lifecycle_matches_hot_through_requested_fallback_pause_and_retirement() {
     let mut source = world();
