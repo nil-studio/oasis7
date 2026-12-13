@@ -1005,7 +1005,8 @@ class RecoveryTests(unittest.TestCase):
                 stream.truncate(2_463_911_046)
             with patch.object(admission.subprocess, 'check_output', return_value='a' * 40):
                 allowed = admission.check_archive(payload, env, client)
-            self.assertTrue(allowed['allowed'])
+            self.assertFalse(allowed['allowed'])
+            self.assertEqual(allowed['reason'], 'ordinary workspace headroom')
             self.assertEqual(allowed['projected_repository_bytes'], 9_772_643_781)
         newer = rust_cache(16, 'ci-shared-native-trusted-v4', dependencies='c', size=2_463_911_046)
         grown = [dict(entry, last_accessed_at=START) if entry['id'] == 7 else entry for entry in remaining]
@@ -1563,6 +1564,20 @@ class TrustTests(unittest.TestCase):
         return {'id': 42, 'head_sha': f'{3:040x}', 'head_branch': 'main',
                 'event': 'push', 'path': '.github/workflows/rust.yml', 'created_at': START,
                 'repository': {'full_name': 'nil-studio/oasis7'}}
+
+    def test_ordinary_recovery_requires_isolated_main_job(self):
+        api = Mock(repository='nil-studio/oasis7')
+        path = '.github/workflows/ordinary-cache.yml'
+        env = dict(self.environment(), GITHUB_JOB='cache-maintenance',
+                   GITHUB_WORKFLOW_REF=f'{api.repository}/{path}@refs/heads/main')
+        api.request.return_value = dict(self.run_metadata(), path=path)
+        self.assertEqual(maintenance.trusted_run_start(api, env, recover=True), START)
+        for change in (dict(GITHUB_JOB='ordinary-cache-retry'), dict(GITHUB_REF='refs/pull/2/merge'),
+                       dict(GITHUB_EVENT_NAME='workflow_dispatch')):
+            with self.assertRaises(maintenance.MaintenanceError):
+                maintenance.trusted_run_start(api, env | change, recover=True)
+        with self.assertRaises(maintenance.MaintenanceError):
+            maintenance.trusted_run_start(api, env, bootstrap=True)
 
     def test_release_recovery_requires_current_planned_main_and_cannot_claim_workspace_keys(self):
         api = Mock(repository='nil-studio/oasis7')

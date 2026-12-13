@@ -608,7 +608,8 @@ class ReleaseCapacityLifecycleTests(unittest.TestCase):
         self.assertFalse(self.native_admission(entries)['allowed'])
         entries = self.remaining(entries, self.recover(entries))
         native = self.native_admission(entries)
-        self.assertTrue(native['allowed'], native)
+        self.assertFalse(native['allowed'], native)
+        self.assertEqual(native['reason'], 'ordinary workspace headroom')
         self.assertEqual(native['archive_bytes'], 2_463_911_046)
         self.assertEqual(native['projected_repository_bytes'], 9_848_575_786)
         self.assertIsNone(native['saved_confirmed'])
@@ -669,7 +670,7 @@ class ReleaseCapacityLifecycleTests(unittest.TestCase):
             ordinary = [item['id'] for item in entries if policy.family_for_key(item['key']) == 'ordinary']
             self.assertEqual(ordinary, [number])
             self.assertEqual(sum(item['size_in_bytes'] for item in entries), 7_384_664_740)
-            self.assertTrue(self.native_admission(entries)['allowed'])
+            self.assertEqual(self.native_admission(entries)['reason'], 'ordinary workspace headroom')
             self.assertEqual(self.recover(entries, f'2026-10-26T{hour:02d}:31:00Z', number)['delete'], [])
             old_id = number
 

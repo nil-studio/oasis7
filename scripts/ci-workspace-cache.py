@@ -186,18 +186,23 @@ def current_key(scope, key):
     return policy.is_current_key(key) and policy.family_for_key(key) == scope
 
 
-def trusted_writer(scope, key):
+def supported_key(scope, key):
+    return current_key(scope, key) or (scope == 'ordinary' and policy.family_for_key(key) == scope
+                                       and key.startswith('ordinary-workspace-v1-'))
+
+
+def trusted_writer(scope, key, *, retry=False):
     repository, sha = os.environ.get('GITHUB_REPOSITORY', ''), os.environ.get('GITHUB_SHA', '')
     event = os.environ.get('GITHUB_EVENT_NAME', '')
     allowed_workflow_refs = {f'{repository}/{wf}@refs/heads/main' for wf in WORKFLOWS}
     if scope == 'ordinary' and event in ('push', 'schedule'):
         allowed_workflow_refs.add(f'{repository}/.github/workflows/ordinary-cache.yml@refs/heads/main')
     if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('GITHUB_REF') != 'refs/heads/main'
-            or os.environ.get('GITHUB_JOB') != WRITERS[scope]
+            or os.environ.get('GITHUB_JOB') != ('ordinary-cache-retry' if retry else WRITERS[scope])
             or event not in ('push', 'schedule', 'workflow_dispatch')
             or os.environ.get('GITHUB_WORKFLOW_SHA') != sha or not re.fullmatch('[0-9a-f]{40}', sha)
             or os.environ.get('GITHUB_WORKFLOW_REF') not in allowed_workflow_refs
-            or not current_key(scope, key) or not key.endswith('-' + sha)
+            or not supported_key(scope, key) or not key.endswith('-' + sha)
             or os.environ.get('ACTIONS_CACHE_MODE', 'write') not in ('write', 'write-only')):
         raise ValueError('workspace staging requires the matching current trusted main Rust writer')
     if event == 'workflow_dispatch':
@@ -396,13 +401,87 @@ def measure_cache(args, report, *, state=None):
     return state
 
 
+def dependency_reserve(api, entries, pending, report):
+    """Estimate unfinished main writers from their most recent nonempty archive."""
+    ceiling = policy.DEPENDENCY_ROTATION_HEADROOM_BYTES
+    prefixes = ['ci-ordinary-image-'] if pending else []
+    writers = {
+        'rust-image-native-cache': maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
+        'ordinary-dependency-warmup': 'ci-ordinary-image-',
+        'web-wasm-cache': 'ci-rust-release-web-',
+        'windows-qualification-cache': 'ci-rust-windows-',
+        'formal-debug-build-trusted': 'ci-formal-debug-',
+        'formal-endpoint-build-trusted': 'ci-formal-endpoint-',
+    }
+    try:
+        for run in api.list_active_runs():
+            if run.get('head_branch') != 'main' or run['path'] not in (*WORKFLOWS, '.github/workflows/rust-cache.yml'):
+                continue
+            for page in range(1, 11):
+                data = api.request('GET', f"/actions/runs/{run['id']}/jobs?per_page=100&page={page}")
+                for job in data['jobs']:
+                    name = job['name'].split(' / ')[-1].split(' (')[0]
+                    if job['status'] == 'completed':
+                        continue
+                    if name == 'rust-image-component-cache':
+                        profile = job['name'].partition(' (')[2].split(',')[0].rstrip(')')
+                        prefixes.append({'native': 'ci-rust-build-components-', 'net': 'ci-rust-wasm-build-',
+                                         'support': 'ci-rust-package-runtime-'}.get(profile, 'unknown-component'))
+                    elif name in writers:
+                        prefixes.append(writers[name])
+                    elif name == WRITERS['ordinary'] and str(run['id']) != os.getenv('GITHUB_RUN_ID'):
+                        prefixes.append('ci-ordinary-image-')
+                if page * 100 >= data['total_count']:
+                    break
+            else:
+                raise ValueError('truncated dependency writer list')
+    except (ValueError, KeyError, TypeError, OSError):
+        report['dependency_reserve_basis'] = 'writer inventory unavailable'
+        return ceiling
+    report['pending_dependency_prefixes'] = prefixes
+    newest = sorted(entries, key=lambda item: item['created_at'], reverse=True)
+    return min(ceiling, sum(next((item['size_in_bytes'] for item in newest
+                                 if item['ref'] == policy.MAIN_REF and item['size_in_bytes'] > 0
+                                 and item['key'].startswith('v0-rust-' + prefix)), ceiling)
+                            for prefix in prefixes))
+
+
+def admit_ordinary(payload, key, budget, report, pending):
+    api = api_client()
+    entries = policy.capacity_context(maintenance, api, budget, report)
+    reserved = dependency_reserve(api, entries, pending, report)
+    report.update(policy.writer_policy(entries, key, report['upload_bound_bytes'],
+                                     report['effective_repository_budget_bytes'],
+                                     reserved_repository_bytes=reserved))
+    if (report.get('reason') in ('dependency rotation headroom', 'repository cache capacity gap',
+                                 'ordinary main family rotation budget')
+            and report['upload_bound_bytes'] <= policy.FAMILIES['ordinary']['max_upload_bytes']
+            and not any(e['ref'] == policy.MAIN_REF and e['key'] == key for e in entries)):
+        report['retry_digest'] = units.digest(payload)
+
+
+def retry_cache(args, budget, report):
+    if not current_key('ordinary', args.key):
+        raise ValueError('retry requires current ordinary schema')
+    trusted_writer('ordinary', args.key, retry=True)
+    folder = temporary(args.cache)
+    payload = folder / ARCHIVE_NAME
+    if (set(folder.iterdir()) != {payload} or payload.is_symlink() or not payload.is_file()
+            or payload.stat().st_size > policy.FAMILIES['ordinary']['max_upload_bytes']
+            or units.digest(payload) != os.environ.get('EXPECTED_DIGEST')):
+        raise ValueError('retry archive does not match the trusted build output')
+    report.update(archive.upload_bound(payload, root=ROOT))
+    admit_ordinary(payload, args.key, budget, report, False)
+    report.pop('retry_digest', None)
+    report['save'] = report['capacity_allowed']
+
+
 def stage_cache(args, budget, report):
     requested = identity(args.scope)
     key = requested['key']
     trusted_writer(args.scope, key)
-    # The trusted schedule/manual-full workflow also writes the shared native
-    # dependency cache later. Keep its rotation space out of workspace uploads;
-    # the dependency writer still admits its actual final archive independently.
+    # Legacy callers without a dependency signal keep the conservative reserve.
+    dynamic = args.scope == 'ordinary' and 'ORDINARY_DEPENDENCY_PENDING' in os.environ
     reserved = (policy.DEPENDENCY_ROTATION_HEADROOM_BYTES
                 if os.environ.get('GITHUB_EVENT_NAME') in ('schedule', 'workflow_dispatch') else 0)
     report['reserved_repository_bytes'] = reserved
@@ -414,7 +493,7 @@ def stage_cache(args, budget, report):
         report.setdefault('reason', 'workspace selection exceeds staging budget or is empty')
         return
     policy.capacity_context(maintenance, api_client(), budget, report)
-    if not report['available_repository_bytes']:
+    if not dynamic and not report['available_repository_bytes']:
         report.update(save=False, reason='repository cache capacity gap')
         return
     cache.mkdir(parents=True, exist_ok=True)
@@ -424,7 +503,7 @@ def stage_cache(args, budget, report):
     payload.unlink(missing_ok=True)
     report['pack_attempts'] = []
     selection_maximum = maximum
-    # At most three local packs; never retry remote writes or capacity failures.
+    # At most three local packs. A capacity handoff never repeats a remote write.
     # Raw bytes do not predict compression. A measured upload miss narrows the
     # ordinary unit selection and is checked again by the same archive bounds.
     for attempt in range(3 if args.scope == 'ordinary' else 1):
@@ -450,22 +529,25 @@ def stage_cache(args, budget, report):
         payload.unlink(missing_ok=True)
         state = bounded_library_state(captured, selection_maximum, report)
     # The preflight observation is not a reservation; staging can take minutes.
-    entries = policy.capacity_context(maintenance, api_client(), budget, report)
-    report.update(policy.save_policy(entries, key, report['upload_bound_bytes'],
-                                     report['effective_repository_budget_bytes'],
-                                     reserved_repository_bytes=reserved))
     if units._cache_inputs(ROOT) != state['inputs']:
         raise ValueError('source inputs changed while packing the workspace cache')
+    if dynamic:
+        admit_ordinary(payload, key, budget, report, os.environ['ORDINARY_DEPENDENCY_PENDING'] != 'false')
+    else:
+        entries = policy.capacity_context(maintenance, api_client(), budget, report)
+        report.update(policy.writer_policy(entries, key, report['upload_bound_bytes'],
+                                         report['effective_repository_budget_bytes'],
+                                         reserved_repository_bytes=reserved))
     report['save'] = report['capacity_allowed']
-    if not report['save']:
+    if not report['save'] and not report.get('retry_digest'):
         payload.unlink(missing_ok=True)
 
 
 def restore_cache(args, report):
     report.update(restored=False, requested_key=args.requested_key, matched_key=args.matched_key,
                   action_cache_hit={'true': True, 'false': False, '': None}.get(args.cache_hit))
-    depth = 2 if args.scope == 'ordinary' else 1
-    if (not current_key(args.scope, args.requested_key) or not current_key(args.scope, args.matched_key)
+    depth = 2 if args.scope == 'ordinary' and current_key('ordinary', args.requested_key) else 1
+    if (not supported_key(args.scope, args.requested_key) or not supported_key(args.scope, args.matched_key)
             or args.requested_key.rsplit('-', depth)[0] != args.matched_key.rsplit('-', depth)[0]):
         raise ValueError('workspace cache miss or incompatible action matched key')
     report['tier'] = ('exact' if args.requested_key == args.matched_key else
@@ -537,7 +619,7 @@ def observe_save(scope, key, report):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('identity', 'probe', 'preflight', 'measure', 'restore', 'stage', 'observe-save'))
+    parser.add_argument('mode', choices=('identity', 'retry', 'probe', 'preflight', 'measure', 'restore', 'stage', 'observe-save'))
     parser.add_argument('--scope', choices=tuple(WRITERS), required=True)
     parser.add_argument('--cache', type=Path)
     parser.add_argument('--state', type=Path)
@@ -553,6 +635,8 @@ def main(argv=None):
     try:
         if args.mode == 'identity':
             report.update(identity(args.scope))
+        elif args.mode == 'retry':
+            retry_cache(args, policy.configured_budget(args.repository_budget_bytes), report)
         elif args.mode == 'probe':
             requested = identity('ordinary')
             report.update(requested)
@@ -562,12 +646,15 @@ def main(argv=None):
         elif args.mode == 'measure':
             measure_cache(args, report)
         elif args.mode == 'restore':
+            if args.scope == 'ordinary' and not current_key('ordinary', args.requested_key):
+                raise ValueError('ordinary workflow requires current schema')
             restore_cache(args, report)
         elif args.mode == 'stage':
             stage_cache(args, policy.configured_budget(args.repository_budget_bytes), report)
         elif args.mode == 'observe-save':
             observe_save(args.scope, args.key, report)
-            if os.environ.get('GITHUB_WORKFLOW_REF', '').endswith('/ordinary-cache.yml@refs/heads/main'):
+            if (os.environ.get('GITHUB_JOB') == 'ordinary-cache-retry'
+                    or os.environ.get('GITHUB_WORKFLOW_REF', '').endswith('/ordinary-cache.yml@refs/heads/main')):
                 for delay in (5, 15):
                     if report['saved_confirmed']:
                         break
@@ -589,7 +676,7 @@ def main(argv=None):
         try:
             with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
                 for key, value in report.items():
-                    if key in ('save', 'decision', 'prefix', 'compat_prefix', 'key', 'saved_confirmed', 'upload_bound_bytes'):
+                    if key in ('save', 'retry_digest', 'decision', 'prefix', 'compat_prefix', 'key', 'saved_confirmed', 'upload_bound_bytes'):
                         stream.write(f'{key}={str(value).lower() if isinstance(value, bool) else value}\n')
         except OSError:
             report['output_write_failed'] = True

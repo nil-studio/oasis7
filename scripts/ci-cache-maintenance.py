@@ -1072,6 +1072,10 @@ def trusted_run_start(api, environment, current_key=None, *, bootstrap=False, re
     if matched_rust is not None:
         workflow, allowed_families, events = (matched_rust,
             {'formal', 'ordinary', 'formal-debug', 'formal-endpoint'}, ('push', 'schedule', 'workflow_dispatch'))
+    elif workflow_ref == f'{api.repository}/.github/workflows/ordinary-cache.yml@{MAIN_REF}':
+        workflow, allowed_families, events = '.github/workflows/ordinary-cache.yml', set(), ('push', 'schedule')
+        if not recover or keys or environment.get('GITHUB_JOB') != 'cache-maintenance':
+            raise MaintenanceError('ordinary producer permits only isolated unanchored recovery')
     elif workflow_ref == f'{api.repository}/{ECS_WORKFLOW_PATH}@{MAIN_REF}':
         workflow, allowed_families, events = ECS_WORKFLOW_PATH, {'ecs'}, ('workflow_dispatch',)
     elif workflow_ref == f'{api.repository}/{RELEASE_WORKFLOW_PATH}@{MAIN_REF}':
@@ -1383,6 +1387,9 @@ def main(argv=None):
                 output.write(render_summary(report) + '\n')
         except OSError:
             report['warnings'].append('could not write cache step summary')
+    if args.apply and args.recover and os.environ.get('GITHUB_OUTPUT') and report['status'] == 'completed':
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+            print('recovered=true', file=stream)
     print(json.dumps(report, indent=2, sort_keys=True))
     for warning in report['warnings']:
         print('::warning::' + warning.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))

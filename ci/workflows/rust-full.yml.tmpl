@@ -2143,6 +2143,8 @@ jobs:
     steps: *formal-merge-steps
 
   cache-maintenance:
+    outputs:
+      recovered: ${{ steps.recover.outputs.recovered }}
     needs: [select, oasis7-test-build-trusted, formal-debug-build-trusted, formal-endpoint-build-trusted]
     if: >-
       always() && !cancelled() &&
@@ -2189,6 +2191,7 @@ jobs:
       - name: Verify the preinstalled cache maintenance Python
         run: python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
       - name: Recover rotation headroom and retain confirmed workspace generations
+        id: recover
         env:
           CACHE_MAINTENANCE_TOKEN: ${{ github.token }}
           ORDINARY_RESULT: ${{ needs.oasis7-test-build-trusted.result }}
@@ -2213,6 +2216,23 @@ jobs:
             args+=(--current-key "$FORMAL_ENDPOINT_KEY")
           fi
           python3 scripts/ci-cache-maintenance.py --recover --apply "${args[@]}"
+
+  ordinary-cache-retry:
+    cache-mode: write
+    needs: [oasis7-test-build-trusted, cache-maintenance]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      needs.oasis7-test-build-trusted.result == 'success' && needs.oasis7-test-build-trusted.outputs.retry_artifact != '' &&
+      needs.cache-maintenance.result == 'success' && needs.cache-maintenance.outputs.recovered == 'true'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    uses: ./.github/workflows/_reusable-ordinary-cache-retry.yml
+    with:
+      artifact: ${{ needs.oasis7-test-build-trusted.outputs.retry_artifact }}
+      digest: ${{ needs.oasis7-test-build-trusted.outputs.retry_digest }}
+      key: ${{ needs.oasis7-test-build-trusted.outputs.cache_key }}
 
   oasis7-required:
     name: oasis7-required (${{ matrix.partition }})

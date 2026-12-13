@@ -94,6 +94,62 @@ class Workspace(unittest.TestCase):
         self.assertFalse(cache.current_key('ordinary', legacy))
         self.assertEqual(cache.policy.family_for_key(legacy), 'ordinary')
 
+    def test_dynamic_dependency_reserve_and_independent_workspace_slot(self):
+        client = api()
+        entries = [entry(key='v0-rust-ci-ordinary-image-example', size_in_bytes=564388573),
+                   entry(2, key='v0-rust-ci-rust-package-runtime-example', size_in_bytes=1506000000)]
+        client.list_active_runs.return_value = []
+        self.assertEqual(cache.dependency_reserve(client, entries, False, {}), 0)
+        self.assertEqual(cache.dependency_reserve(client, entries, True, {}), 564388573)
+        client.list_active_runs.return_value = [dict(id=1, head_branch='main', path='.github/workflows/rust-cache.yml')]
+        client.request.return_value = dict(total_count=2, jobs=[
+            dict(name='rust-image-component-cache (support, image)', status='in_progress'),
+            dict(name='web-wasm-cache', status='completed')])
+        self.assertEqual(cache.dependency_reserve(client, entries, False, {}), 1506000000)
+        client.list_active_runs.side_effect = ValueError('partial inventory')
+        reserve = cache.policy.DEPENDENCY_ROTATION_HEADROOM_BYTES
+        self.assertEqual(cache.dependency_reserve(client, entries, False, {}), reserve)
+        limit = 20_000_000_000
+        self.assertEqual(cache.policy.ordinary_slot(limit), 1342177280)
+        crowded = [entry(key='other', size_in_bytes=16_800_000_000)]
+        decision = cache.policy.writer_policy(crowded, key('formal'), 100, limit,
+                                              reserved_repository_bytes=reserve)
+        self.assertFalse(decision['capacity_allowed'])
+        self.assertEqual(decision['reason'], 'ordinary workspace headroom')
+        self.assertTrue(cache.policy.writer_policy(crowded, key(), 100, limit,
+                                                   reserved_repository_bytes=reserve)['capacity_allowed'])
+
+    def test_capacity_handoff_reuses_only_verified_archive_and_never_requeues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root, state, _ = fixture(base)
+            args = SimpleNamespace(scope='ordinary', cache=base / 'cache', state=state, key=key())
+            client = api([entry(key='other', size_in_bytes=20_000_000_000)])
+            client.list_active_runs.return_value = []
+            with patch.object(cache, 'ROOT', root), patch.object(cache, 'identity', return_value={'key': key()}), \
+                 patch.object(cache, 'api_client', return_value=client), \
+                 patch.dict(os.environ, environment(ORDINARY_DEPENDENCY_PENDING='false'), clear=True):
+                report = {}
+                cache.stage_cache(args, 20_000_000_000, report)
+                self.assertFalse(report['save'])
+                payload = args.cache / cache.ARCHIVE_NAME
+                self.assertEqual(report['retry_digest'], cache.units.digest(payload))
+                with self.assertRaises(ValueError):
+                    cache.retry_cache(args, 20_000_000_000, {})
+                with patch.dict(os.environ, GITHUB_JOB='ordinary-cache-retry', EXPECTED_DIGEST=report['retry_digest']), \
+                     patch.object(cache.archive, 'pack_archive') as pack:
+                    for entries, allowed in ((client.list_caches.return_value, False), ([entry(key=key())], False), ([], True)):
+                        client.list_caches.return_value = entries
+                        second = {}
+                        cache.retry_cache(args, 20_000_000_000, second)
+                        self.assertEqual(second['save'], allowed, second)
+                        self.assertNotIn('retry_digest', second)
+                    payload.write_bytes(b'corrupt')
+                    with self.assertRaisesRegex(ValueError, 'trusted build output'):
+                        cache.retry_cache(args, 20_000_000_000, {})
+                    pack.assert_not_called()
+                    client.delete_cache.assert_not_called()
+
     def test_main_production_reconciles_only_missing_builds(self):
         request = dict(prefix=key()[:-40], key=key())
         self.assertEqual(cache.production_decision(api([entry()]), request), 'present')

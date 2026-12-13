@@ -39,6 +39,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       decision: ${{ steps.probe.outputs.decision }}
+      retry_digest: ${{ steps.ordinary-cache-stage.outputs.retry_digest }}
+      retry_artifact: ${{ steps.ordinary-retry-upload.outputs.artifact-id }}
       cache_key: ${{ steps.ordinary-cache-identity.outputs.key }}
       cache_confirmed: ${{ steps.ordinary-cache-observe.outputs.saved_confirmed }}
     timeout-minutes: 90
@@ -149,10 +151,21 @@ jobs:
           github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-identity.outputs.key != '' &&
           steps.ordinary-workspace-cache.outputs.cache-hit != 'true'
         env:
+          ORDINARY_DEPENDENCY_PENDING: 'false'
           CACHE_INVENTORY_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/ci-workspace-cache.py stage --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
             --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-stage.json"
+      - name: Hold capacity-denied archive for one post-maintenance check
+        id: ordinary-retry-upload
+        if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.retry_digest != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordinary-retry-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
       - name: Save bounded trusted ordinary workspace cache
         id: ordinary-cache-save
         if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.save == 'true'
@@ -179,13 +192,56 @@ jobs:
           if-no-files-found: ignore
           retention-days: 2
 
-  alert:
+  cache-maintenance:
     needs: oasis7-test-build-trusted
+    if: >-
+      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      needs.oasis7-test-build-trusted.outputs.retry_artifact != ''
+    cache-mode: none
+    permissions:
+      contents: read
+      actions: write
+    concurrency:
+      group: ci-cache-maintenance-main
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      recovered: ${{ steps.recover.outputs.recovered }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Recover using protected main snapshots
+        id: recover
+        env:
+          CACHE_MAINTENANCE_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci-cache-maintenance.py --recover --apply
+
+  ordinary-cache-retry:
+    cache-mode: write
+    needs: [oasis7-test-build-trusted, cache-maintenance]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+      needs.oasis7-test-build-trusted.result == 'success' && needs.oasis7-test-build-trusted.outputs.retry_artifact != '' &&
+      needs.cache-maintenance.result == 'success' && needs.cache-maintenance.outputs.recovered == 'true'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    uses: ./.github/workflows/_reusable-ordinary-cache-retry.yml
+    with:
+      artifact: ${{ needs.oasis7-test-build-trusted.outputs.retry_artifact }}
+      digest: ${{ needs.oasis7-test-build-trusted.outputs.retry_digest }}
+      key: ${{ needs.oasis7-test-build-trusted.outputs.cache_key }}
+
+  alert:
+    needs: [oasis7-test-build-trusted, ordinary-cache-retry]
     if: >-
       always() && !cancelled() &&
       (needs.oasis7-test-build-trusted.result != 'success' ||
        (needs.oasis7-test-build-trusted.outputs.decision != 'present' && needs.oasis7-test-build-trusted.outputs.decision != 'deferred' &&
-        needs.oasis7-test-build-trusted.outputs.cache_confirmed != 'true'))
+        needs.oasis7-test-build-trusted.outputs.cache_confirmed != 'true' && needs.ordinary-cache-retry.outputs.confirmed != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions: {}
