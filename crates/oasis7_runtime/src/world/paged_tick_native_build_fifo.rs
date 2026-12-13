@@ -107,6 +107,7 @@ where
                 if !matches!(
                     &front.original.action,
                     Action::BuildFactory { .. }
+                        | Action::ScheduleRecipe { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }

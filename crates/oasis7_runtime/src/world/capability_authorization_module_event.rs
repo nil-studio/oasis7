@@ -29,6 +29,8 @@ use oasis7_world_state::control_page_cbor::{
 mod economic_events;
 #[path = "capability_authorization_gameplay_events.rs"]
 mod gameplay_events;
+#[path = "capability_authorization_recipe_events.rs"]
+mod recipe_events;
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -102,6 +104,7 @@ enum Domain {
     MaterialTransferReroute(u64),
     RouteAvailability(u64),
     RecipeStart(u64),
+    Production(u64),
     ClaimAcquisition(u64),
     ClaimRelease(u64),
     StarterClaim(u64),
@@ -129,6 +132,7 @@ impl Domain {
             | Self::RouteAvailability(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
+            | Self::Production(action_id)
             | Self::RecipeStart(action_id)
             | Self::StarterClaim(action_id)
             | Self::ClaimAcquisition(action_id)
@@ -232,6 +236,13 @@ impl Domain {
                 }) => *action_id == id,
                 _ => false,
             },
+            Self::Production(id) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::FactoryProductionBlocked { action_id, .. }
+                    | crate::DomainEvent::FactoryProductionResumed { job_id: action_id, .. }
+                ) if *action_id == id
+            ),
             Self::RecipeStart(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
@@ -905,35 +916,6 @@ impl TrustedCommandStage<'_> {
                 route(body)
             },
         )
-    }
-
-    pub(in crate::world) fn append_indexed_recipe_start_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        stocks: PreparedNativeActorStocks,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let id = self.append_owned_module_event(
-            io,
-            event,
-            Domain::RecipeStart(action_id),
-            |stage, event| stocks.qualify(stage, io, action_id, event),
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("ordinary Recipe start body"));
-                };
-                apply(body)
-            },
-        )?;
-        stocks.install(self);
-        Ok(id)
     }
 
     pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
