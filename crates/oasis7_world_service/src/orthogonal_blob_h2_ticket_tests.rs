@@ -443,7 +443,7 @@ fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
     for nonce in 1..=16 {
         let bytes = [nonce as u8; 3];
         let (req, raw, cert) = request(&f, &bytes, nonce);
-        let cid = req.cid;
+        let cid = hex::encode(req.cid);
         let response = exchange(&http, &presign(&raw, &cert));
         let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req, None, &response) else {
             panic!("ticket denied")
@@ -509,7 +509,7 @@ fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
             }
             assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 10]);
             assert_eq!(&reply[37..], &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 10]);
-            held.push((cid, client, socket, task));
+            held.push((cid.clone(), client, socket, task));
             assert_eq!(http.active_headers(), 0);
             assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
             assert!(!f.store.has(&cid).unwrap());
