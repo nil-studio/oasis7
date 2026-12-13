@@ -1,3 +1,6 @@
+#[path = "orthogonal_blob_h2_ticket_tests.rs"]
+mod ticket;
+
 use super::*;
 
 #[test]
