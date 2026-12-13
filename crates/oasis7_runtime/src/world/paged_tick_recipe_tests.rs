@@ -687,3 +687,85 @@ fn recipe_projection_refunds_path_storage_when_quote_reservation_fails() {
         );
     }
 }
+
+#[test]
+fn native_production_followup_matches_hot_before_installing_the_recipe() {
+    use crate::world::paged_actions::tests::no_stop;
+    for (stock, power, active, status) in [
+        (4, 3, 0, FactoryProductionStatus::Paused),
+        (4, 3, 0, FactoryProductionStatus::Blocked),
+        (4, 3, 0, FactoryProductionStatus::Idle),
+        (4, 6, 0, FactoryProductionStatus::Idle),
+        (0, 1, 0, FactoryProductionStatus::Idle),
+        (0, 1, 1, FactoryProductionStatus::Running),
+    ] {
+        let mut source = fixture();
+        let prior = &mut source.state.factories.get_mut(FACTORY).unwrap().production;
+        prior.status = status;
+        prior.active_jobs = active;
+        prior.last_blocked_at = Some(0);
+        prior.current_blocker_kind = Some("power_shortage".into());
+        prior.current_blocker_detail = Some("old blocker".into());
+        if stock > 0 {
+            source.state.material_ledgers.insert(
+                MaterialLedgerId::site("input"),
+                BTreeMap::from([("ore".into(), stock)]),
+            );
+        }
+        let id = source.submit_action(schedule(true, power));
+        let mut hot = source.clone();
+        hot.step().unwrap();
+        let mut events = hot
+            .journal
+            .events
+            .iter()
+            .filter(|e| e.caused_by == Some(CausedBy::Action(id)));
+        let result = &events.next().unwrap().body;
+        let expected = events.next().map(|e| &e.body);
+        assert!(events.next().is_none());
+        match (stock, power, active, status) {
+            (_, _, 1, _) | (4, 3, _, FactoryProductionStatus::Idle) => assert!(expected.is_none()),
+            (4, 3, _, _) => assert!(matches!(
+                expected,
+                Some(WorldEventBody::Domain(
+                    DomainEvent::FactoryProductionResumed { .. }
+                ))
+            )),
+            _ => assert!(matches!(
+                expected,
+                Some(WorldEventBody::Domain(
+                    DomainEvent::FactoryProductionBlocked { .. }
+                ))
+            )),
+        }
+        with_frame(source, no_stop, |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let (event, _writes) = frame
+                .prepare_recipe_start(&front.original, None, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(result, &WorldEventBody::Domain(event.value().clone()));
+            let baseline = memory.used();
+            let actual = frame
+                .prepare_production_followup(&front, &event, MAX)
+                .unwrap();
+            assert_eq!(
+                actual
+                    .as_ref()
+                    .map(|x| WorldEventBody::Domain(x.value().clone()))
+                    .as_ref(),
+                expected
+            );
+            drop(actual);
+            assert_eq!(memory.used(), baseline);
+            if expected.is_some() {
+                assert!(
+                    frame
+                        .prepare_production_followup(&front, &event, 1)
+                        .is_err()
+                );
+                assert_eq!(memory.used(), baseline);
+            }
+        });
+    }
+}

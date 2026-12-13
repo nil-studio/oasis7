@@ -247,6 +247,7 @@ export async function renderViewerApp({
   }
   const dispose = mountViewerApp(appRoot);
   const cleanup = () => {
+    core.disposeViewerTransportForTest();
     dispose();
     if (activeCleanup === cleanup) {
       activeCleanup = null;
@@ -278,6 +279,7 @@ export async function renderViewerAppThroughAutoMount({ snapshot = sampleSnapsho
   document.body.appendChild(appRoot);
   await import("../main.jsx");
   const cleanup = () => {
+    core.disposeViewerTransportForTest();
     appRoot.textContent = "";
     if (activeCleanup === cleanup) {
       activeCleanup = null;
@@ -321,11 +323,7 @@ export async function setupConnectedSemanticCore({
   core.injectSnapshot(snapshot);
   core.applySelection({ kind: "agent", id: agentId });
   activeCleanup = () => {
-    for (const socket of sockets) {
-      if (socket.readyState !== socket.CLOSED) {
-        socket.close();
-      }
-    }
+    core.disposeViewerTransportForTest();
     activeCleanup = null;
   };
   return { core, sockets, sentMessages };
@@ -344,10 +342,12 @@ beforeEach(() => {
   document.body.innerHTML = "";
 });
 afterEach(() => {
-  vi.restoreAllMocks();
-  vi.useRealTimers();
-  activeCleanup?.();
-  activeCleanup = null;
-  document.body.innerHTML = "";
+  try {
+    clearActiveCleanup();
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  }
 });
 }

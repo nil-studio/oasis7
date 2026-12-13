@@ -259,7 +259,9 @@ impl World {
             })
     }
 
-    fn classify_factory_production_block(reason: &RejectReason) -> Option<(String, String)> {
+    pub(super) fn classify_factory_production_block(
+        reason: &RejectReason,
+    ) -> Option<(String, String)> {
         match reason {
             RejectReason::InsufficientMaterial { material_kind, .. } => Some((
                 "material_shortage".to_string(),

@@ -193,6 +193,9 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
+#[path = "paged_tick_native_claim_fifo_tests.rs"]
+mod claim_fifo;
+
 struct NoModule;
 impl ModuleSandbox for NoModule {
     fn call(&mut self, _: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
@@ -902,9 +905,10 @@ fn assert_aborted<C: FnMut() -> bool>(
 #[test]
 fn native_build_fifo_rejects_an_earlier_unsupported_original() {
     let (mut world, build) = funded_build();
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: BUILDER.into(),
-        target_agent_id: "later".into(),
+    world.submit_action(Action::CancelModuleArtifactBid {
+        bidder_agent_id: "builder".into(),
+        wasm_hash: "a".repeat(64),
+        bid_order_id: 1,
     });
     world.submit_action(build);
     assert_unsupported(world, "native actor/factory FIFO front");
@@ -914,9 +918,10 @@ fn native_build_fifo_rejects_an_earlier_unsupported_original() {
 fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
     let (mut world, build) = funded_build();
     world.submit_action(build);
-    world.submit_action(Action::ClaimAgent {
-        claimer_agent_id: BUILDER.into(),
-        target_agent_id: "later".into(),
+    world.submit_action(Action::CancelModuleArtifactBid {
+        bidder_agent_id: "builder".into(),
+        wasm_hash: "a".repeat(64),
+        bid_order_id: 1,
     });
     assert_unsupported(world, "native actor/factory FIFO front");
 }
@@ -1065,3 +1070,6 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
         });
     }
 }
+
+#[path = "paged_tick_native_governance_fifo_tests.rs"]
+mod governance;

@@ -119,6 +119,11 @@ where
                         | Action::RegisterAgent { .. }
                         | Action::CollectData { .. }
                         | Action::CollectDataAuthenticated { .. }
+                        | Action::UpdateGameplayPolicy { .. }
+                        | Action::ResolveCrisis { .. }
+                        | Action::OpenGovernanceProposal { .. }
+                        | Action::CastGovernanceVote { .. }
+                        | Action::ValidateProduct { .. }
                         | Action::SetLogisticsRouteAvailability { .. }
                         | Action::TransferMaterial { .. }
                         | Action::TransferResource { .. }
@@ -134,6 +139,9 @@ where
                         | Action::BodyAction { .. }
                         | Action::EmitBodyAttributes { .. }
                         | Action::ExpandBodyInterface { .. }
+                        | Action::ClaimStarterOc { .. }
+                        | Action::ClaimAgent { .. }
+                        | Action::ReleaseAgentClaim { .. }
                 ) {
                     return Err(unsupported("native actor/factory FIFO front"));
                 }

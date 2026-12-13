@@ -2,6 +2,26 @@
 // Original declarations remain the sole wire ABI.
 use super::*;
 
+// Source: crates/oasis7_proto/src/viewer.rs :: AgentChatRequest
+decode_struct!(oasis7_proto::viewer::AgentChatRequest, roundtrip_agent_chat_request {
+    agent_id: ("agent_id", String, required),
+    message: ("message", String, required),
+    player_id: ("player_id", Option<String>, default),
+    public_key: ("public_key", Option<String>, default),
+    auth: ("auth", Option<oasis7_proto::viewer::PlayerAuthProof>, default),
+    intent_tick: ("intent_tick", Option<u64>, default),
+    intent_seq: ("intent_seq", Option<u64>, default),
+    world_id: ("world_id", Option<String>, default),
+    reorg_epoch: ("reorg_epoch", Option<u64>, default),
+    authority_scope: ("authority_scope", Option<String>, default),
+    replaces_intent_id: ("replaces_intent_id", Option<String>, default),
+    canonical_authority: (
+        "canonical_authority",
+        Option<oasis7_proto::viewer::CanonicalAgentChatAuthorityV1>,
+        default
+    ),
+});
+
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: AgentSignerDelegationChangeV1
 decode_struct!(
     crate::world_service_wire::AgentSignerDelegationChangeV1,
@@ -15,6 +35,15 @@ decode_struct!(
         delegate_public_key: ("delegate_public_key", String, required),
         revoked: ("revoked", bool, required),
         nonce: ("nonce", u64, required),
+    }
+);
+
+// Source: crates/oasis7_proto/src/canonical_agent_chat.rs :: CanonicalAgentChatAuthorityV1
+decode_struct!(
+    oasis7_proto::viewer::CanonicalAgentChatAuthorityV1,
+    roundtrip_canonical_agent_chat_authority_v1 {
+        branch_id: ("branch_id", String, required),
+        agent_identity_generation: ("agent_identity_generation", u64, required),
     }
 );
 
@@ -251,6 +280,23 @@ decode_struct!(
         ),
     }
 );
+
+// Source: crates/oasis7_proto/src/viewer.rs :: PlayerAuthProof
+decode_struct!(
+    oasis7_proto::viewer::PlayerAuthProof,
+    roundtrip_player_auth_proof {
+        scheme: ("scheme", oasis7_proto::viewer::PlayerAuthScheme, default),
+        player_id: ("player_id", String, required),
+        public_key: ("public_key", String, required),
+        nonce: ("nonce", u64, required),
+        signature: ("signature", String, required),
+    }
+);
+
+// Source: crates/oasis7_proto/src/viewer/negotiation.rs :: PlayerAuthScheme
+decode_enum!(oasis7_proto::viewer::PlayerAuthScheme, roundtrip_player_auth_scheme, external, "", "", {
+    "ed25519" => Ed25519,
+});
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
