@@ -67,7 +67,10 @@ fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
         assert_eq!(http.active_headers(), 8);
         let (req, raw, cert) = request(&f, b"abc", 1);
         let (client, socket, task) = held.remove(0);
-        let bytes = send(client, socket, &presign(&raw, &cert));
+        let mut padded = presign(&raw, &cert);
+        let pos = padded.windows(9).position(|v| v == b"localhost").unwrap();
+        padded.splice(pos..pos + 9, b"   LocalHost   ".iter().copied());
+        let bytes = send(client, socket, &padded);
         task.join().unwrap().unwrap();
         let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req.clone(), None, &bytes)
         else {

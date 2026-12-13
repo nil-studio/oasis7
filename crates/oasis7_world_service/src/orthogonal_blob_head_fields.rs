@@ -85,6 +85,7 @@ impl HeadFields {
 #[cfg(target_os = "linux")]
 struct Host {
     bytes: [u8; 261],
+    trailing_space: bool,
     len: usize,
 }
 
@@ -93,6 +94,7 @@ impl Default for Host {
     fn default() -> Self {
         Self {
             bytes: [0; 261],
+            trailing_space: false,
             len: 0,
         }
     }
@@ -269,10 +271,18 @@ impl FieldScan {
                         #[cfg(target_os = "linux")]
                         {
                             let host = &mut self.facts.host;
-                            if let Some(target) = host.bytes.get_mut(host.len) {
-                                *target = byte;
+                            // Ignore edge spaces without retaining a potentially
+                            // long suffix. A space inside an authority is invalid.
+                            if byte == b' ' {
+                                host.trailing_space = host.len != 0;
+                            } else if host.trailing_space {
+                                host.len = host.bytes.len() + 1;
+                            } else {
+                                if let Some(target) = host.bytes.get_mut(host.len) {
+                                    *target = byte;
+                                }
+                                host.len += 1;
                             }
-                            host.len += 1;
                         }
                     }
                     FieldValue::ContentEncoding(encoding) => encoding.feed(byte, &ENCODING),
