@@ -383,12 +383,12 @@ fn staged_h2_upload_retains_borrowed_origin_and_leaves_body_framed() {
             .unwrap()
             .first_request_head(&syntax, "EXAMPLE:443", &origins, |_| events += 1)
             .unwrap();
-        let head = head.unwrap();
-        assert_eq!(head.target.authority.as_str(), "example:443");
-        assert_eq!(head.head.method, BlobMethod::Post);
-        assert_eq!(head.head.route, BlobRoute::Upload);
-        assert_eq!(head.head.fields.content_length().unwrap(), 1);
-        assert!(head.head.fields.has_signed_request);
+        let (target, request) = head.request.unwrap();
+        assert_eq!(target.authority.as_str(), "example:443");
+        assert_eq!(request.method, BlobMethod::Post);
+        assert_eq!(request.route, BlobRoute::Upload);
+        assert_eq!(request.fields.content_length().unwrap(), 1);
+        assert!(request.fields.has_signed_request);
         assert_eq!(events, 5);
         assert!(std::ptr::eq(head.origin.unwrap(), origins[0].as_str()));
         let mut remaining = [0; 10];

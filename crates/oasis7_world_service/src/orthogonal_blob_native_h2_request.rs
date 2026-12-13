@@ -22,10 +22,7 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
         expected_authority: &str,
         origins: &'origin [String],
         mut credentials: impl FnMut(AuthorityEvent),
-    ) -> io::Result<(
-        FirstHeaders<'io, 'socket>,
-        Result<StagedH2Head<'origin>, u16>,
-    )> {
+    ) -> io::Result<(FirstHeaders<'io, 'socket>, StagedH2Head<'origin>)> {
         if origins.len() > MAX_ORIGINS {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -56,8 +53,7 @@ enum ValueField {
 }
 
 pub(crate) struct StagedH2Head<'origin> {
-    pub(crate) target: H2RequestTarget,
-    pub(crate) head: Head,
+    pub(crate) request: Result<(H2RequestTarget, Head), u16>,
     pub(crate) origin: Option<&'origin str>,
 }
 
@@ -167,7 +163,21 @@ impl<'origin> H2HeadFields<'origin> {
         }
     }
 
-    fn finish(mut self, expected_authority: &str) -> Result<StagedH2Head<'origin>, u16> {
+    fn finish(self, expected_authority: &str) -> StagedH2Head<'origin> {
+        // As in H1, keep a unique trusted configuration reference for
+        // error responses too. Failed or repeated origins never qualify.
+        let origin = if self.origin_error.is_none() {
+            self.origin
+        } else {
+            None
+        };
+        StagedH2Head {
+            origin,
+            request: self.validate(expected_authority),
+        }
+    }
+
+    fn validate(mut self, expected_authority: &str) -> Result<(H2RequestTarget, Head), u16> {
         if self.invalid {
             return Err(400);
         }
@@ -204,11 +214,7 @@ impl<'origin> H2HeadFields<'origin> {
             route: target.route,
             fields: self.scan.finish(data)?,
         };
-        Ok(StagedH2Head {
-            target,
-            head,
-            origin: self.origin,
-        })
+        Ok((target, head))
     }
 
     fn observe_name(&mut self, bytes: &[u8]) {
@@ -274,7 +280,7 @@ mod tests {
     use super::super::hpack_fields::Origin;
     use super::*;
 
-    fn stage(extra: &[(&[u8], &[u8])], expected: &str) -> Result<(), u16> {
+    fn staged(extra: &[(&[u8], &[u8])], expected: &str) -> (Result<(), u16>, bool) {
         let origins = ["https://ui.example".to_owned()];
         let mut fields = H2HeadFields::new(&origins);
         let required: &[(&[u8], &[u8])] = &[
@@ -293,7 +299,31 @@ mod tests {
             }
             fields.observe(Field::End, |_| {});
         }
-        fields.finish(expected).map(|_| ())
+        let head = fields.finish(expected);
+        (
+            head.request.map(|_| ()),
+            head.origin == Some(origins[0].as_str()),
+        )
+    }
+
+    fn stage(extra: &[(&[u8], &[u8])], expected: &str) -> Result<(), u16> {
+        staged(extra, expected).0
+    }
+
+    #[test]
+    fn retains_only_a_unique_trusted_origin_on_semantic_errors() {
+        let origin = (&b"origin"[..], &b"https://ui.example"[..]);
+        let expected = "example:443";
+        assert_eq!(
+            staged(&[origin, (b"te", b"gzip")], expected),
+            (Err(400), true)
+        );
+        assert_eq!(staged(&[origin], "other"), (Err(421), true));
+        assert_eq!(staged(&[origin, origin], expected), (Err(400), false));
+        assert_eq!(
+            staged(&[(b"origin", b"https://other")], expected),
+            (Err(403), false)
+        );
     }
 
     #[test]
