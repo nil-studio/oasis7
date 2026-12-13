@@ -147,7 +147,7 @@ impl<'profile, 'io, 'socket> SlotHandshake<'profile, 'io, 'socket> {
     }
 
     pub(crate) fn finish(self) -> Result<SlotTraffic<'io, 'socket>, SlotError> {
-        let connection = finish_ring_handshake(self.connection, self.input, self.slot)
+        let mut connection = finish_ring_handshake(self.connection, self.input, self.slot)
             .map_err(SlotError::Input)?;
         let protocol = match connection.native().alpn_protocol() {
             Some(b"http/1.1") => NegotiatedHttp::H1,
