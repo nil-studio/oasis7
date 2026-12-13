@@ -6419,6 +6419,7 @@ dependencies = [
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
  "oasis7_wasm_materializer",
+ "oasis7_wasm_orchestrator",
  "oasis7_wasm_router",
  "oasis7_wasm_store",
  "oasis7_world_incremental",

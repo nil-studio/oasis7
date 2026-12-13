@@ -270,6 +270,7 @@ mod tests {
             artifact_identity: None,
             limits: ModuleLimits {
                 max_gas: 100,
+                max_output_bytes: 10,
                 max_call_rate: 2,
                 max_emits: 1,
                 ..Default::default()
@@ -436,6 +437,7 @@ mod tests {
             .unwrap();
         assert_eq!(candidate.manifest, &manifest);
         assert_eq!(candidate.artifact_bytes, bytes);
+        assert_compiler_adapter(&world, &node, bytes.len());
 
         use oasis7_wasm_abi::rule_plan::{RuleGroupV1, RulePlanLimitsV1};
         let plan = RulePlanV1 {
@@ -536,6 +538,199 @@ mod tests {
         assert!(matches!(
             world.resolve_rule_node_candidate(&node, bytes.len()),
             Err(NodeManifestError::Identity)
+        ));
+        assert_eq!(world.module_cache_len(), cache_len);
+    }
+
+    fn assert_compiler_adapter(world: &World, node: &RuleNodeV1, artifact_len: usize) {
+        use super::super::rule_plan_compile_candidate::{
+            PlanCandidateError, PlanCompileInput, PlanIdentityInput,
+        };
+        use oasis7_wasm_abi::rule_plan::{
+            RuleGroupV1, RuleInputRefV1, RulePlanLimitsV1, RuleSinkV1, RuleWireBoundsV1,
+            encode_rule_plan_v1, rule_plan_hash_v1,
+        };
+        use oasis7_wasm_orchestrator::{
+            ColumnContract, CompileContracts, GroupColumns, GroupResourceBound, InputContract,
+            LogicalUsage, NodeColumns, NodeResourceBound, RequiredSettlement, ResolvedSettlement,
+            SettlementGroup, SettlementLimits, SinkColumns,
+        };
+
+        let d = &node.schema;
+        let from_source = RuleInputRefV1::Source(0);
+        let from_node = RuleInputRefV1::EarlierNode { node: 0, column: 0 };
+        let limits = RulePlanLimitsV1 {
+            groups: 1,
+            nodes: 1,
+            edges: 2,
+            chain: 1,
+            fanout: 1,
+            rows: 1,
+            calls: 1,
+            input_bytes: 10,
+            request_bytes: 20,
+            output_bytes: 10,
+            fuel: 4,
+            work: 5,
+            live_bytes: 100,
+            original_events: 1,
+        };
+        let plan = RulePlanV1 {
+            limits: limits.clone(),
+            groups: vec![RuleGroupV1 {
+                group_id: "g".into(),
+                source: d.clone(),
+                max_rows: 1,
+                nodes: vec![RuleNodeV1 {
+                    inputs: vec![from_source.clone()],
+                    ..node.clone()
+                }],
+                sinks: vec![RuleSinkV1 {
+                    adapter: d.clone(),
+                    inputs: vec![from_node.clone()],
+                }],
+            }],
+        };
+        let bounds = RuleWireBoundsV1 {
+            max_bytes: 4096,
+            max_items: 4096,
+        };
+        let wire = encode_rule_plan_v1(&plan, bounds).unwrap();
+        let expected = rule_plan_hash_v1("v1", [7; 32], [8; 32], &plan, bounds).unwrap();
+        let col = ColumnContract {
+            semantic: "power",
+            unit: "W",
+            min: 0,
+            max: 10,
+        };
+        let source_columns = [col];
+        let node_inputs = [InputContract {
+            column: col,
+            permitted: &from_source,
+        }];
+        let sink_inputs = [InputContract {
+            column: col,
+            permitted: &from_node,
+        }];
+        let node_columns = [NodeColumns {
+            node_id: "n",
+            descriptor: d,
+            inputs: &node_inputs,
+            outputs: &source_columns,
+        }];
+        let sinks = [SinkColumns {
+            descriptor: d,
+            inputs: &sink_inputs,
+        }];
+        let columns = [GroupColumns {
+            group_id: "g",
+            source: d,
+            source_columns: &source_columns,
+            nodes: &node_columns,
+            sinks: &sinks,
+        }];
+        let required = [RequiredSettlement {
+            id: "settle",
+            group_id: "g",
+            read_point: "entry",
+        }];
+        let terminals = [ResolvedSettlement {
+            adapter: d,
+            id: "settle",
+            read_point: "entry",
+            writes: &["power"],
+            must_be_unmodified: &[],
+        }];
+        let settlements = [SettlementGroup {
+            group_id: "g",
+            terminals: &terminals,
+        }];
+        let node_resources = [NodeResourceBound {
+            node_id: "n",
+            instance_id: "i",
+            batches: 1,
+            input_per_call: 10,
+            request_per_call: 20,
+            output_per_call: 10,
+            fuel_per_call: 4,
+            work_per_call: 3,
+            instance_call_limit: 1,
+        }];
+        let resources = [GroupResourceBound {
+            group_id: "g",
+            nodes: &node_resources,
+            other_work: 2,
+            original_events: 1,
+            live_bytes: 80,
+        }];
+        let bindings = [CandidateNodeBinding {
+            group_id: "g",
+            node_id: "n",
+            system_id: "s",
+            instance_id: "i",
+            descriptor: d,
+            metering_schedule_hash: &node.metering_schedule_hash,
+        }];
+        let usage = LogicalUsage {
+            calls: 1,
+            input_bytes: 10,
+            request_bytes: 20,
+            output_bytes: 10,
+            fuel: 4,
+            work: 5,
+            live_bytes: 100,
+            original_events: 1,
+        };
+        let input = || PlanCompileInput {
+            wire_bounds: bounds,
+            host_limits: &limits,
+            host_usage: usage,
+            contracts: CompileContracts {
+                columns: &columns,
+                max_columns: 4,
+                required: &required,
+                settlements: &settlements,
+                ordered_writes: &[],
+                settlement_limits: SettlementLimits {
+                    terminals: 1,
+                    scope_atoms: 1,
+                    ordered_permissions: 0,
+                    comparisons: 0,
+                },
+                resources: &resources,
+                persistent_live_bytes: 20,
+            },
+            bindings: &bindings,
+            node_limits: CandidatePlanLimits {
+                groups: 1,
+                nodes: 1,
+                artifact_bytes: artifact_len,
+                total_artifact_bytes: artifact_len,
+            },
+            identity: PlanIdentityInput {
+                execution_version: "v1",
+                governing_manifest_hash: [7; 32],
+                activation_id: [8; 32],
+                expected_plan_hash: expected,
+            },
+        };
+        let cache_len = world.module_cache_len();
+        let result = world.compile_rule_plan_candidate(&wire, input()).unwrap();
+        assert_eq!(result.compiled.plan(), &plan);
+        assert_eq!(result.compiled.usage(), usage);
+        assert_eq!(result.plan_hash, expected);
+        assert_eq!(result.nodes.artifact_bytes, artifact_len);
+        let mut invalid = input();
+        invalid.identity.activation_id = [9; 32];
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, invalid),
+            Err(PlanCandidateError::PlanIdentity)
+        ));
+        let mut invalid = input();
+        invalid.node_limits.total_artifact_bytes = artifact_len - 1;
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, invalid),
+            Err(PlanCandidateError::Nodes(NodeManifestError::ArtifactLimit))
         ));
         assert_eq!(world.module_cache_len(), cache_len);
     }
