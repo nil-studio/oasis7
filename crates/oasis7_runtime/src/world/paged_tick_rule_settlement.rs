@@ -217,6 +217,12 @@ where
             Action::TransferResource { .. } | Action::EmitResourceTransfer { .. } => {
                 self.publish_resource_transfer(front, settled, maximum)?
             }
+            Action::UpdateGameplayPolicy { .. }
+            | Action::ResolveCrisis { .. }
+            | Action::OpenGovernanceProposal { .. }
+            | Action::CastGovernanceVote { .. } => {
+                self.publish_gameplay_governance_action(front, settled, maximum)?
+            }
             Action::TransferMaterial { .. } => self
                 .publish_material_transfer(front, settled, maximum)?
                 .map(|published| {

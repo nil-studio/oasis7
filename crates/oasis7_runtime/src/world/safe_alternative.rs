@@ -6,7 +6,7 @@ use crate::service_admission::{
     SignedReadRequest,
     safe_alternative::{validate_owner, validate_owner_with_revocation_state},
 };
-use crate::{Action, CausedBy, DomainEvent, WorldEventBody};
+use crate::{Action, CausedBy};
 use oasis7_client_api::safe_alternative::{
     SafeAlternativeCommandV1, SafeAlternativeOperationV1 as Op,
 };
@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 
 #[path = "paged_tick_safe_alternative_guard.rs"]
 pub(in crate::world) mod guard;
+
+#[path = "safe_alternative_terminal.rs"]
+pub(in crate::world) mod terminal;
 
 #[path = "paged_tick_safe_alternative_scope.rs"]
 pub(in crate::world) mod scope;
@@ -630,29 +633,19 @@ impl World {
                     && matches!(e.caused_by,Some(CausedBy::Action(id)) if id==action_id)
             })
             .ok_or_else(|| error("outcome_unknown"))?;
-        let (status, reason) = match &event.body {
-            WorldEventBody::Domain(DomainEvent::AgentMoved { agent_id, from, to }) => {
-                let candidate = r["candidates"]
-                    .as_array()
-                    .and_then(|v| {
-                        v.iter()
-                            .find(|v| v["candidate_id"] == r["confirmation"]["candidate_id"])
-                    })
-                    .ok_or_else(|| error("outcome_unknown"))?;
-                if json!(agent_id) != r["agent_id"]
-                    || json!(from) != r["initial_position"]
-                    || json!(to) != candidate["to"]
-                {
-                    return Err(error("identity_conflict"));
-                }
-                ("applied", Value::Null)
-            }
-            WorldEventBody::Domain(DomainEvent::ActionRejected {
-                action_id: rejected_id,
-                reason,
-            }) if *rejected_id == action_id => ("rejected", json!(reason)),
-            _ => return Err(error("outcome_unknown")),
+        let rejected = terminal::inspect(
+            &r,
+            action_id,
+            event,
+            &mut super::control_prepare::HotSafeAlternativeWork,
+        )?
+        .map_err(error)?;
+        let status = if rejected.is_some() {
+            "rejected"
+        } else {
+            "applied"
         };
+        let reason = rejected.map_or(Value::Null, |reason| json!(reason));
         let outcome =
             json!({"status":status,"action_id":action_id,"event_id":event_id,"reason":reason});
         if !r["outcome"].is_null() && r["outcome"] != outcome {

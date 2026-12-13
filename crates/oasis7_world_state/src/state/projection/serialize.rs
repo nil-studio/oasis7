@@ -97,6 +97,9 @@ pub(super) fn serialize_world_state<S>(
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     tick_votes: Option<&[TickVoteRow<'_>]>,
+    tick_crises: Option<&[CrisisEdit<'_>]>,
+    tick_gameplay_proposals: Option<TickGameplayProposals<'_>>,
+    tick_gameplay_policy: Option<TickGameplayPolicy<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -687,7 +690,9 @@ where
                 &state.pending_material_transits,
             )?;
         }
-        let stage = tick_factory_builds.and_then(|builds| builds.stage);
+        let stage = tick_factory_builds
+            .and_then(|builds| builds.stage)
+            .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
         if stage.is_some() || tick_recipe_fields.is_some() {
             tick_factory_builds::serialize_progress(
                 &state.industry_progress,
@@ -715,9 +720,13 @@ where
     }
     output.serialize_field(
         "gameplay_policy",
-        core_policy_overlay.map_or(&state.gameplay_policy, |overlay| {
-            overlay.projected_policy(state)
-        }),
+        tick_gameplay_policy
+            .map(|fields| fields.policy)
+            .unwrap_or_else(|| {
+                core_policy_overlay.map_or(&state.gameplay_policy, |overlay| {
+                    overlay.projected_policy(state)
+                })
+            }),
     )?;
     if let Some(edits) = tick_data_permissions {
         if !edits.windows(2).all(|pair| pair[0].0 < pair[1].0) {
@@ -824,12 +833,20 @@ where
     } else {
         output.serialize_field("wars", &state.wars)?;
     }
-    if let Some(votes) = tick_votes {
-        output.serialize_field(
-            "governance_votes",
-            &super::tick_governance_votes::TickVoteProjection(&state.governance_votes, votes),
-        )?;
-        output.serialize_field("governance_proposals", &state.governance_proposals)?;
+    if tick_votes.is_some() || tick_gameplay_proposals.is_some() {
+        if let Some(votes) = tick_votes {
+            output.serialize_field(
+                "governance_votes",
+                &super::tick_governance_votes::TickVoteProjection(&state.governance_votes, votes),
+            )?;
+        } else {
+            output.serialize_field("governance_votes", &state.governance_votes)?;
+        }
+        if let Some(proposals) = tick_gameplay_proposals {
+            proposals.serialize_proposals(state, &mut output)?;
+        } else {
+            output.serialize_field("governance_proposals", &state.governance_proposals)?;
+        }
     } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_governance(state, &mut output)?;
     } else {
@@ -860,7 +877,12 @@ where
             &state.governance_identity_profiles,
         )?;
     }
-    if let Some(overlay) = governance_meta_overlay {
+    if let Some(rows) = tick_crises {
+        if !rows.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err(serde::ser::Error::custom("invalid Tick crisis order"));
+        }
+        output.serialize_field("crises", &claims::Rows::new(&state.crises, rows))?;
+    } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_crises(state, &mut output)?;
     } else {
         output.serialize_field("crises", &state.crises)?;

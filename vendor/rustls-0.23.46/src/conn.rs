@@ -1287,6 +1287,31 @@ impl<Data> ConnectionCore<Data> {
             return Ok(state);
         }
 
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let (ContentType::Handshake, Some((kind, body_len))) = (
+            msg.typ,
+            borrowed_plaintext.as_ref().and_then(|plain| plain.expected_ring_handshake),
+        ) {
+            // Finished borrows its body; KeyUpdate is a scalar. Refuse all
+            // other handshake messages before their payload codecs allocate.
+            if msg.payload.first() != Some(&u8::from(kind)) {
+                return Err(self.common_state.send_fatal_alert(
+                    AlertDescription::UnexpectedMessage,
+                    crate::InvalidMessage::UnexpectedMessage("sealed Ring handshake message"),
+                ));
+            }
+            if msg.payload.len() != 4 + body_len {
+                return Err(self.common_state.send_fatal_alert(
+                    AlertDescription::DecodeError,
+                    if msg.payload.len() < 4 + body_len {
+                        crate::InvalidMessage::MessageTooShort
+                    } else {
+                        crate::InvalidMessage::TrailingData("sealed Ring handshake message")
+                    },
+                ));
+            }
+        }
+
         // Now we can fully parse the message payload.
         let msg = match Message::try_from(msg) {
             Ok(msg) => msg,
