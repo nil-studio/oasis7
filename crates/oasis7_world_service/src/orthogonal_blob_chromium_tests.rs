@@ -1,4 +1,4 @@
-//! Linux qualification with an external Chromium and OpenSSL.
+//! Linux qualification with an external Chromium, Python 3 and OpenSSL.
 //! ./scripts/cargo-dev.sh test -p oasis7_world_service --no-default-features --lib chromium_signed -- --ignored
 //! OASIS7_H2_CHROMIUM may select a different Chromium executable.
 use super::*;
@@ -7,25 +7,54 @@ use bounded_rustls::pki_types::PrivateKeyDer;
 use std::{
     fs,
     path::PathBuf,
-    process::{Child, Command},
+    process::{Child, Command, Stdio},
 };
 
 struct Browser(PathBuf, Option<Child>);
+// Keep subreaping local to this fixture, never the shared Rust test runner.
+// EOF on the pipe also requests cleanup if the runner exits unexpectedly.
+const SUPERVISOR: &str = r#"
+import ctypes, os, signal, subprocess, sys, time
+from pathlib import Path
+if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+    raise RuntimeError("cannot supervise browser descendants")
+browser = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL)
+sys.stdin.buffer.read()
+browser.terminate()
+try:
+    browser.wait(timeout=3)
+except subprocess.TimeoutExpired:
+    browser.kill()
+    browser.wait()
+children = Path(f"/proc/self/task/{os.getpid()}/children")
+deadline = time.monotonic() + 4
+while True:
+    try:
+        if os.waitpid(-1, os.WNOHANG)[0]:
+            continue
+    except ChildProcessError:
+        break
+    if time.monotonic() >= deadline:
+        raise RuntimeError("browser descendants did not exit")
+    for pid in children.read_text().split():
+        try:
+            os.kill(int(pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    time.sleep(0.02)
+"#;
+
 impl Drop for Browser {
     fn drop(&mut self) {
-        if let Some(child) = self.1.as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
+        let stopped = self.1.as_mut().is_none_or(|child| {
+            drop(child.stdin.take());
+            child.wait().is_ok_and(|status| status.success())
+        });
+        let removed = fs::remove_dir_all(&self.0);
+        if !std::thread::panicking() {
+            assert!(stopped, "browser supervisor failed");
+            removed.unwrap();
         }
-        // Browser subprocesses may still be closing the disposable profile.
-        for _ in 0..20 {
-            match fs::remove_dir_all(&self.0) {
-                Ok(()) => return,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => return,
-                Err(_) => std::thread::sleep(Duration::from_millis(25)),
-            }
-        }
-        eprintln!("could not remove test profile {:?}", self.0);
     }
 }
 
@@ -195,8 +224,11 @@ async function run(){
 }
 run().catch(String).then(body=>fetch("/result",{method:"POST",body:String(body)}));
 </script>"#.replace("ARGS",&args.to_string());
-    let mut chrome =
-        Command::new(std::env::var_os("OASIS7_H2_CHROMIUM").unwrap_or_else(|| "chromium".into()));
+    let mut chrome = Command::new("python3");
+    chrome
+        .args(["-I", "-c", SUPERVISOR])
+        .arg(std::env::var_os("OASIS7_H2_CHROMIUM").unwrap_or_else(|| "chromium".into()))
+        .stdin(Stdio::piped());
     chrome
         .args([
             "--headless",
