@@ -1,5 +1,5 @@
 use super::*;
-use crate::stage_s1_intent_classification::never_cancel;
+use crate::stage_s1_intent_classification::no_stop;
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::{MaterialLedgerId, ResourceKind};
 use oasis7_cas::{
@@ -243,7 +243,7 @@ fn run_child(dir: &Path, mode: &str) {
             max_key_bytes: 512,
         },
         batches * 1000,
-        never_cancel,
+        no_stop,
     )
     .unwrap();
     let limits = StageS1OriginalLimits {

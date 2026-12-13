@@ -1,6 +1,6 @@
 use super::super::StageS1IntentOwner;
 use super::*;
-use crate::stage_s1_intent_classification::never_cancel;
+use crate::stage_s1_intent_classification::no_stop;
 use ed25519_dalek::SigningKey;
 use oasis7_formal_protocol::{incremental_execution::RootSetV1, incremental_value::ValueIoBudget};
 use oasis7_proto::{
@@ -74,7 +74,7 @@ impl Fixture {
             scope,
             [0; 32],
             WalFence::Local(&lock),
-            &mut context_with_bytes(&memory, &mut quota(), GENESIS_WORK_BYTES, never_cancel),
+            &mut context_with_bytes(&memory, &mut quota(), GENESIS_WORK_BYTES, no_stop),
         )
         .unwrap();
         Self {
@@ -102,7 +102,7 @@ impl Fixture {
         signed: SessionAuthorityOriginal<'_>,
     ) -> (AuthorityOperation, [u8; 32], [u8; 32]) {
         let mut io = quota();
-        let mut ctx = context(&self.memory, &mut io, never_cancel);
+        let mut ctx = context(&self.memory, &mut io, no_stop);
         let parent = self
             .owner
             .qualify_intent_parent(WalFence::Local(&self.lock), &mut ctx)
@@ -329,7 +329,7 @@ fn stage_s1_authority_history_reads_exact_old_originals_from_one_physical_owner(
         (revoked, &revoke, second.clone()),
     ] {
         let baseline = host.memory.used();
-        let proof = host.read(query, 2, never_cancel).unwrap().unwrap();
+        let proof = host.read(query, 2, no_stop).unwrap().unwrap();
         assert_eq!(proof.receipt(), &expected.0);
         assert_eq!(proof.operation_digest, *blake3::hash(bytes).as_bytes());
         assert_eq!(
@@ -352,39 +352,39 @@ fn stage_s1_authority_history_reads_exact_old_originals_from_one_physical_owner(
         SessionAuthorityOriginal::Revoke(&changed_epoch),
     ] {
         assert!(matches!(
-            host.read(changed, 2, never_cancel),
+            host.read(changed, 2, no_stop),
             Err(HostAdmissionError::Invalid(_))
         ));
     }
     let absent = revocation(host.wire, 0, 2);
     assert!(
-        host.read(SessionAuthorityOriginal::Revoke(&absent), 2, never_cancel)
+        host.read(SessionAuthorityOriginal::Revoke(&absent), 2, no_stop)
             .unwrap()
             .is_none()
     );
     let mut other_world = Fixture::new("different-genesis");
     assert!(matches!(
-        other_world.read(registered, 2, never_cancel),
+        other_world.read(registered, 2, no_stop),
         Err(HostAdmissionError::Unauthorized(_))
     ));
     let mut another_owner = Fixture::new(GENESIS);
     assert!(
         another_owner
-            .read(registered, 2, never_cancel)
+            .read(registered, 2, no_stop)
             .unwrap()
             .is_none()
     );
     let mut unsigned = revoke;
     unsigned[127] ^= 1;
     assert!(matches!(
-        host.read(SessionAuthorityOriginal::Revoke(&unsigned), 2, never_cancel),
+        host.read(SessionAuthorityOriginal::Revoke(&unsigned), 2, no_stop),
         Err(HostAdmissionError::Unauthorized(_))
     ));
 
     // A second owner with the same wire World is not the physical fence of
     // this qualified writer, even if an otherwise exact original is supplied.
     let mut io = quota();
-    let mut ctx = context(&host.memory, &mut io, never_cancel);
+    let mut ctx = context(&host.memory, &mut io, no_stop);
     let parent = host
         .owner
         .qualify_intent_parent(WalFence::Local(&host.lock), &mut ctx)
@@ -439,12 +439,8 @@ fn stage_s1_authority_history_never_releases_a_match_after_late_failure() {
 
     // An exact early match cannot escape a later unpaid physical frame.
     assert!(
-        host.read(
-            SessionAuthorityOriginal::Register(&register),
-            1,
-            never_cancel
-        )
-        .is_err()
+        host.read(SessionAuthorityOriginal::Register(&register), 1, no_stop)
+            .is_err()
     );
     assert_eq!(host.memory.used(), baseline);
     assert_eq!(host.committed_files(), originals);
@@ -453,7 +449,7 @@ fn stage_s1_authority_history_never_releases_a_match_after_late_failure() {
     // valid replay even when its bytes, native event and guard are intact.
     host.append(query);
     let duplicate = host.committed_files();
-    assert!(host.read(query, 3, never_cancel).is_err());
+    assert!(host.read(query, 3, no_stop).is_err());
     assert!(host.owner.writer.is_poisoned());
     assert_eq!(host.memory.used(), baseline);
     assert_eq!(host.committed_files(), duplicate);
@@ -474,7 +470,7 @@ fn stage_s1_authority_history_refuses_a_new_epoch_on_the_original_loan() {
             scope,
             [0; 32],
             WalFence::Fenced(&old, 2),
-            &mut context_with_bytes(&memory, &mut quota(), bytes, never_cancel),
+            &mut context_with_bytes(&memory, &mut quota(), bytes, no_stop),
         )
     };
     assert!(matches!(
@@ -487,7 +483,7 @@ fn stage_s1_authority_history_refuses_a_new_epoch_on_the_original_loan() {
     assert_eq!(memory.used(), GENESIS_WORK_BYTES as usize);
 
     let mut io = quota();
-    let mut ctx = context(&memory, &mut io, never_cancel);
+    let mut ctx = context(&memory, &mut io, no_stop);
     let parent = owner
         .qualify_intent_parent(WalFence::Fenced(&old, 2), &mut ctx)
         .unwrap();

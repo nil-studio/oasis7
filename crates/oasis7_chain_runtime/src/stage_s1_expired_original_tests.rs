@@ -87,7 +87,7 @@ fn expired_original_preflight_requires_a_side_effect_free_tombstone_without_cas(
         };
         let mut io = quota();
         let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(16 << 20), 1000, never_cancel).unwrap();
+            ControlPageContext::new(&memory, &mut io, work(16 << 20), 1000, no_stop).unwrap();
         let admitted = host
             .admit_with_assets(
                 intent(world, 1, 0, authority, &signed),
@@ -199,8 +199,7 @@ fn durable_expired_original_reopens_without_cas_and_returns_the_same_receipt() {
     let mut io = quota();
     let (ledger, durable_receipt_bytes) = {
         let mut ctx =
-            ControlPageContext::new(&host.memory, &mut io, work(32 << 20), 1000, never_cancel)
-                .unwrap();
+            ControlPageContext::new(&host.memory, &mut io, work(32 << 20), 1000, no_stop).unwrap();
         let receipts_root = ctx.canonical_sha256(&receipt).unwrap();
         let staged = StageS1OriginalWrite {
             identity: StageS1OriginalExpectation {
@@ -289,8 +288,7 @@ fn durable_expired_original_reopens_without_cas_and_returns_the_same_receipt() {
     let memory = reopened.memory.clone();
     let authority = reopened.authority();
     let mut io = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut io, work(32 << 20), 1000, never_cancel).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(32 << 20), 1000, no_stop).unwrap();
     let history = reopened
         .owner
         .classify_current_intent(

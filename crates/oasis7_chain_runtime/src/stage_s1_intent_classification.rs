@@ -339,7 +339,7 @@ impl PreflightError {
 // Share the generic decoder, WAL and recovery code across non-cancelling
 // Host fixtures. Tests that measure or trigger cancellation keep their probes.
 #[cfg(all(test, unix))]
-fn never_cancel() -> bool {
+fn no_stop() -> bool {
     false
 }
 
