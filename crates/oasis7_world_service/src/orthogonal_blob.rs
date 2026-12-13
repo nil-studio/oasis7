@@ -131,7 +131,7 @@ impl BlobProvider {
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) fn read_account(
+    pub(crate) fn phase_account(
         &self,
         phase: &mut OrdinaryPhase,
         bytes: usize,

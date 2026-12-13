@@ -49,5 +49,24 @@ class PaginationTests(unittest.TestCase):
                 threads.main()
         self.assertEqual(error.exception.code, 1)
 
+class WaitCiTests(unittest.TestCase):
+    def test_wait_ci_contract(self):
+        path = Path(__file__).resolve().parents[1] / 'governance/tests/wait-pr-ci.test.py'
+        test_spec = importlib.util.spec_from_file_location('wait_ci_contract', path)
+        module = importlib.util.module_from_spec(test_spec)
+        with patch.dict(sys.modules, {test_spec.name: module}):
+            test_spec.loader.exec_module(module)
+            suite = unittest.defaultTestLoader.loadTestsFromModule(module)
+            expected = suite.countTestCases()
+            self.assertGreater(expected, 0)
+            stream = io.StringIO()
+            result = unittest.TextTestRunner(stream=stream).run(suite)
+            self.assertTrue(result.wasSuccessful(), stream.getvalue())
+            self.assertEqual(result.testsRun, expected)
+            self.assertFalse(result.skipped, stream.getvalue())
+        print(f'wait_pr_ci_subsuite=scripts/governance/tests/wait-pr-ci.test.py cases={result.testsRun}', flush=True)
+
+
+
 if __name__ == '__main__':
     unittest.main()

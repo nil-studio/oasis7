@@ -19,6 +19,10 @@ impl std::fmt::Display for ChunkRejected {
 impl std::error::Error for ChunkRejected {}
 
 impl BlobUpload<'_> {
+    pub(crate) fn carrier_account(&mut self) -> io::Result<oasis7_transport_storage::Account> {
+        self.provider.phase_account(&mut self._phase, 32 * 1024)
+    }
+
     /// Consume the admitted permit. No verified prefix, even the final chunk,
     /// is publishable if trailing HEADERS or transport framing subsequently fail.
     // dark: #8602

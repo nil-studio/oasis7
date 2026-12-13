@@ -84,7 +84,7 @@ impl<C: CurrentWorld> Download<'_, '_, '_, '_, C> {
 impl<C: CurrentWorld> ReadTransportSink for Download<'_, '_, '_, '_, C> {
     fn begin_phase(&mut self, phase: &mut OrdinaryPhase) -> io::Result<()> {
         // 24 KiB header arena, 4 KiB HPACK and room for account control.
-        let account = self.owner.provider.read_account(phase, 32 * 1024)?;
+        let account = self.owner.provider.phase_account(phase, 32 * 1024)?;
         self.connection
             .as_mut()
             .ok_or(io::ErrorKind::InvalidData)?

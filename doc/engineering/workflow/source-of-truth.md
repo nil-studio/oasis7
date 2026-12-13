@@ -126,6 +126,8 @@ Trace refs: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20；本节落实[语言与
 
 暂停合入限制须在 PR/入口可见（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体可解除。合入前核对当前 source HEAD、全部必需检查（`required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate`）、已解决的评审线程、适用评审、冲突与用户限制；走受保护 Squash 路径并绑定 `--match-head-commit`，禁止 `--admin` 或伪造成功绕过门禁。
 
+CI 等待可单次调用[静默等待器](../../scripts/design.md)，按返回状态继续任务，避免模型循环查询或转发进度。该工具不代替本节的合入前核对。
+
 <a id="ci-priority-label"></a>
 ### 4.3 受控 CI 快车道标签（`ci-priority` 与 `ci-hotfix`）
 

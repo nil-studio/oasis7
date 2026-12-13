@@ -246,6 +246,14 @@ fn check_upload(reset: bool, native: bool) {
         let result = http.serve_h2_data(pending.finish().unwrap(), &syntax, "example:443");
         assert_eq!(result.map(|_| 200).unwrap_or_else(|s| s), status, "{case}");
         if case == "stored" {
+            // The original admission is still in scope, including on reset.
+            assert_eq!(http.active_headers(), 0);
+            assert!(slot.buffer(1).is_err());
+            assert_eq!(f.budget.used(), baseline);
+            let replacement = http.admit_native().unwrap();
+            drop(slot);
+            assert_eq!(http.active_headers(), 1);
+            drop(replacement);
             assert_eq!(f.store.get(&cid).unwrap(), b"abc");
             loop {
                 assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
@@ -266,12 +274,13 @@ fn check_upload(reset: bool, native: bool) {
                     StorageResult::Stored(ticket.clone())
                 );
             }
+        } else {
+            drop(slot);
         }
         assert_eq!(
             f.store.has(&cid).unwrap(),
             matches!(case, "stored" | "repeated")
         );
-        drop(slot);
         assert_eq!(http.active_headers(), 0);
     }
     if native {
@@ -409,3 +418,116 @@ mod download;
 
 #[path = "orthogonal_blob_data_socket_tests.rs"]
 mod socket;
+
+#[test]
+fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
+    use crate::orthogonal_blob_data_http::data_socket::NativeDataSockets;
+    use std::io::Read;
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    f.upload(b"existing");
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(45));
+    let (profile, _) = verified_ring_flight_pair();
+    let sockets = NativeDataSockets::prepare(&http, &profile, "example:443").unwrap();
+    let _scratch = f
+        .provider
+        .reserve_transport_ordinary(
+            PaidHeaderSyntax::startup_bytes() - PaidHeaderSyntax::retained_bytes(),
+        )
+        .unwrap();
+    let baseline = f.budget.used();
+    let mut staged = Vec::new();
+    for nonce in 1..=16 {
+        let bytes = [nonce as u8; 3];
+        let (req, raw, cert) = request(&f, &bytes, nonce);
+        let cid = hex::encode(req.cid);
+        let response = exchange(&http, &presign(&raw, &cert));
+        let StorageResult::Upload(ticket) = verify(&f, &signer, &raw, req, None, &response) else {
+            panic!("ticket denied")
+        };
+        let mut block = vec![0x83, 0x87];
+        field(&mut block, ":authority", "example:443");
+        field(&mut block, ":path", "/v1/blobs/upload");
+        field(&mut block, "content-type", "application/octet-stream");
+        field(&mut block, "content-length", "11");
+        field(&mut block, "x-oasis7-signed-request", &hex::encode(raw));
+        field(
+            &mut block,
+            "x-oasis7-session-certificate",
+            &hex::encode(cert),
+        );
+        field(
+            &mut block,
+            "x-oasis7-upload-token",
+            &format!(
+                "{}.{}",
+                hex::encode(ticket.generation),
+                hex::encode(ticket.token)
+            ),
+        );
+        let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+        let [hi, lo] = u16::try_from(block.len()).unwrap().to_be_bytes();
+        wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
+        wire.extend(block);
+        wire.extend_from_slice(&[
+            0, 0, 10, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, bytes[0], bytes[1],
+        ]);
+        staged.push((cid, wire));
+    }
+    let (get, _) = download::request_block(&f, b"existing");
+    std::thread::scope(|scope| {
+        let owner = &sockets;
+        let mut held = Vec::new();
+        let connect = |wire: &[u8]| {
+            let (_, mut client) = verified_ring_flight_pair();
+            let (mut socket, peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(6)))
+                .unwrap();
+            let task = scope.spawn(move || owner.serve(peer));
+            client.complete_io(&mut socket).unwrap();
+            client.writer().write_all(wire).unwrap();
+            while client.wants_write() {
+                assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            }
+            (client, socket, task)
+        };
+        for (cid, wire) in staged {
+            let (mut client, mut socket, task) = connect(&wire);
+            // SETTINGS + ACK, then connection and stream WINDOW_UPDATE.
+            let mut reply = Vec::new();
+            while reply.len() < 50 {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                let state = client.process_new_packets().unwrap();
+                let start = reply.len();
+                reply.resize(start + state.plaintext_bytes_to_read(), 0);
+                client.reader().read_exact(&mut reply[start..]).unwrap();
+            }
+            assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 10]);
+            assert_eq!(&reply[37..], &[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 10]);
+            held.push((cid.clone(), client, socket, task));
+            assert_eq!(http.active_headers(), 0);
+            assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
+            assert!(!f.store.has(&cid).unwrap());
+        }
+        assert!(f.budget.reserve_ordinary(1).is_err());
+        let (_client, _socket, denied) = connect(&get);
+        assert_eq!(denied.join().unwrap(), Err(429));
+        let guards: Vec<_> = (0..8).map(|_| http.admit_native().unwrap()).collect();
+        assert!(matches!(http.admit_native(), Err(429)));
+        while let Some((cid, client, socket, task)) = held.pop() {
+            drop((client, socket));
+            assert!(task.join().unwrap().is_err());
+            assert_eq!(http.active_headers(), 8);
+            assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
+            assert!(!f.store.has(&cid).unwrap());
+        }
+        drop(guards);
+    });
+    assert_eq!(http.active_headers(), 0);
+    assert_eq!(f.budget.used(), baseline);
+}
