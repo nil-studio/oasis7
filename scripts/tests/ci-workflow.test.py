@@ -2328,13 +2328,27 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
         self.assertIsNotNone(if_match)
         if_expr = if_match.group(1).strip().removeprefix('>-').strip()
         name_expr = raw_name.removeprefix('${{').removesuffix('}}').strip()
+        select_if_match = re.search(r'^    if:\s*(.*?)(?=^    [a-z-]+:|\Z)', JOBS['select'], re.M | re.S)
+        self.assertIsNotNone(select_if_match)
+        select_if_expr = select_if_match.group(1).strip().removeprefix('>-').strip()
 
-        def eval_gh_expr(expr, *, event_name, action='', label='', same_repo=True, draft=False, ref='refs/heads/main', select_result='success'):
+        def eval_gh_expr(expr, *, event_name, action='', label='', same_repo=True, draft=False, ref='refs/heads/main', select_result=None):
+            if select_result is None:
+                select_ran = bool(eval_gh_expr(
+                    select_if_expr, event_name=event_name, action=action,
+                    label=label, same_repo=same_repo, draft=draft, ref=ref,
+                    select_result='skipped',
+                ))
+                select_result = 'success' if select_ran else 'skipped'
             py_expr = ' '.join(expr.split())
             replacements = {
                 'always()': 'True',
+                'cancelled()': 'False',
                 'github.event_name': repr(event_name),
                 'github.ref': repr(ref),
+                'inputs.run_mode': repr(''),
+                'needs.main-fast-admission.result': repr('success'),
+                'needs.main-fast-admission.outputs.run_main_fast': repr('true'),
                 'needs.select.result': repr(select_result),
                 'github.event.action': repr(action),
                 'github.event.label.name': repr(label),
