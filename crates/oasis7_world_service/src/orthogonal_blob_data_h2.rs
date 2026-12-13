@@ -32,6 +32,20 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             .and_then(|opening| opening.first_request_head(syntax, authority, &self.get.origins))
             .map_err(transport)?;
         let (_, head, payloads) = staged.request?;
+        if head.method == read::BlobMethod::Options {
+            let route = head.route;
+            match route {
+                read::BlobRoute::Read(_) => {
+                    read::get_request(head, payloads)?;
+                }
+                read::BlobRoute::Presign | read::BlobRoute::Upload => preflight(&head)?,
+                read::BlobRoute::Other => return Err(404),
+            }
+            return headers
+                .receive_body(syntax, 0, |_| Err(io::ErrorKind::InvalidData.into()))
+                .and_then(|completed| completed.finish_preflight(staged.origin, route))
+                .map_err(transport);
+        }
         let upload = match head.route {
             read::BlobRoute::Presign => false,
             read::BlobRoute::Upload => true,
