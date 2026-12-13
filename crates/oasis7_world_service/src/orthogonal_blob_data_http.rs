@@ -418,6 +418,8 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .provider
                 .start_upload(self.get.current, permit)
                 .map_err(read::storage)?;
+            #[cfg(target_os = "linux")]
+            output.begin_upload(&mut receiver)?;
             drop(admission);
             let total = authority.request().byte_len;
             #[cfg(target_os = "linux")]
