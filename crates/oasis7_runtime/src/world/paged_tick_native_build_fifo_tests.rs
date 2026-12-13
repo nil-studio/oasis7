@@ -523,6 +523,120 @@ fn native_data_fifo_spends_new_stock_only_while_authorized() {
     });
 }
 
+#[test]
+fn native_material_fifo_respects_route_changes_capacity_and_the_single_reroute_receipt() {
+    use super::super::super::material_transit::tests::{OPERATOR, fixture, transfer};
+    use oasis7_world_state::state::WorldStateProjection;
+    let mut source = fixture();
+    source
+        .state
+        .logistics_routes
+        .get_mut("a-route")
+        .unwrap()
+        .owner_agent_id = OPERATOR.into();
+    let toggle = |available| Action::SetLogisticsRouteAvailability {
+        requester_agent_id: OPERATOR.into(),
+        route_id: "a-route".into(),
+        available,
+    };
+    let target = MaterialLedgerId::site("target");
+    let shipment = |auto| transfer(target.clone(), 100, Some("a-route"), auto);
+    let ids = [
+        toggle(false),
+        shipment(false),
+        toggle(true),
+        shipment(false),
+        shipment(true),
+        transfer(target.clone(), 100, None, false),
+        transfer(target.clone(), 0, None, false),
+    ]
+    .map(|action| source.submit_action(action));
+    let mut hot = source.clone();
+    let before = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[before..];
+    let end = events
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(ids[6])))
+        .unwrap()
+        + 1;
+    let results = &events[end - 8..end];
+    for (event, i) in results.iter().zip([0, 1, 2, 3, 4, 4, 5, 6]) {
+        assert_eq!(event.caused_by, Some(CausedBy::Action(ids[i])));
+    }
+    use WorldEventBody::Domain;
+    assert!(matches!(
+        &results[1].body,
+        Domain(DomainEvent::ActionRejected { .. })
+    ));
+    assert!(matches!(
+        &results[3].body,
+        Domain(DomainEvent::MaterialTransitStarted {
+            tariff_electricity_total: 6,
+            ..
+        })
+    ));
+    assert!(matches!(
+        &results[4].body,
+        Domain(DomainEvent::MaterialTransitStarted {
+            tariff_electricity_total: 12,
+            ..
+        })
+    ));
+    assert!(
+        matches!(&results[5].body,Domain(DomainEvent::LogisticsPathRerouted{
+        original_route_ids,effective_route_ids,reroute_count:1,tariff_electricity_total:12,..
+    }) if original_route_ids == &["a-route"] && effective_route_ids == &["b-route"])
+    );
+    assert!(matches!(
+        &results[6].body,
+        Domain(DomainEvent::ActionRejected {
+            reason: crate::RejectReason::MaterialTransitCapacityExceeded { in_flight: 2, .. },
+            ..
+        })
+    ));
+    assert_eq!(hot.ledger_material_balance(&target, "ore"), 8);
+    assert_eq!(
+        hot.agent_resource_balance(OPERATOR, ResourceKind::Electricity)
+            .unwrap(),
+        7
+    );
+    with_phase(source, no_stop, |phase, worker| {
+        let next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("native transit FIFO"));
+        let frame = &next.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), end);
+        for (index, event) in events[..end].iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(frame.control, index, MAX)
+                .unwrap();
+            assert_eq!(actual.value(), event);
+        }
+        let stocks = stage
+            .indexed_state_root_fields(frame.control)
+            .unwrap()
+            .agent_resources;
+        assert_eq!(stocks[OPERATOR].resources.get(ResourceKind::Electricity), 7);
+        frame.control.with_io(|_, _, _, ctx| {
+            let fields = frame.transit.projection(&frame.materials, ctx).unwrap();
+            let projected =
+                WorldStateProjection::borrowed(&frame.base.state).with_tick_material_replay(fields);
+            let paid = serde_json::to_value(projected).unwrap();
+            let expected = serde_json::to_value(&hot.state).unwrap();
+            for key in [
+                "logistics_routes",
+                "pending_material_transits",
+                "material_ledgers",
+                "direct_material_transfer_receipts",
+            ] {
+                assert_eq!(paid[key], expected[key], "{key}");
+            }
+        });
+    });
+}
+
 fn assert_aborted<C: FnMut() -> bool>(
     control: &IndexedCommandControl<'_, '_, '_, Pages, Pages, C>,
 ) {
@@ -536,10 +650,9 @@ fn assert_aborted<C: FnMut() -> bool>(
 #[test]
 fn native_build_fifo_rejects_an_earlier_unsupported_original() {
     let (mut world, build) = funded_build();
-    world.submit_action(Action::SetLogisticsRouteAvailability {
-        requester_agent_id: BUILDER.into(),
-        route_id: "later".into(),
-        available: true,
+    world.submit_action(Action::ClaimAgent {
+        claimer_agent_id: BUILDER.into(),
+        target_agent_id: "later".into(),
     });
     world.submit_action(build);
     assert_unsupported(world, "native actor/factory FIFO front");
@@ -549,10 +662,9 @@ fn native_build_fifo_rejects_an_earlier_unsupported_original() {
 fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
     let (mut world, build) = funded_build();
     world.submit_action(build);
-    world.submit_action(Action::SetLogisticsRouteAvailability {
-        requester_agent_id: BUILDER.into(),
-        route_id: "later".into(),
-        available: true,
+    world.submit_action(Action::ClaimAgent {
+        claimer_agent_id: BUILDER.into(),
+        target_agent_id: "later".into(),
     });
     assert_unsupported(world, "native actor/factory FIFO front");
 }

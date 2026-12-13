@@ -28,10 +28,10 @@ use oasis7_world_state::{
 };
 use std::{cell::Cell, path::Path, sync::atomic::AtomicBool};
 
-const OPERATOR: &str = "transit-operator";
+pub(in super::super) const OPERATOR: &str = "transit-operator";
 const MAX: usize = 1 << 20;
 
-fn fixture() -> World {
+pub(in super::super) fn fixture() -> World {
     let mut world = World::new();
     let mut agent = AgentCell::new(AgentState::new(OPERATOR, GeoPos::new(0, 0, 0)), 0);
     agent
@@ -73,7 +73,7 @@ fn fixture() -> World {
     world
 }
 
-fn transfer(
+pub(in super::super) fn transfer(
     to: MaterialLedgerId,
     distance_km: i64,
     route: Option<&str>,
