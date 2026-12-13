@@ -133,12 +133,12 @@ impl RetainedAuthorityOriginal {
     }
 }
 
-struct AuthorityKey {
-    kind: StageS1OriginalKind,
-    actor: [u8; 32],
-    epoch: u32,
-    sequence: u64,
-    registration_window: Option<std::ops::RangeInclusive<u64>>,
+pub(super) struct AuthorityKey {
+    pub(super) kind: StageS1OriginalKind,
+    pub(super) actor: [u8; 32],
+    pub(super) epoch: u32,
+    pub(super) sequence: u64,
+    pub(super) registration_window: Option<std::ops::RangeInclusive<u64>>,
 }
 
 impl IntentParent<'_> {
@@ -259,7 +259,7 @@ impl IntentParent<'_> {
     }
 }
 
-fn authority_key<'wire, C: FnMut() -> bool>(
+pub(super) fn authority_key<'wire, C: FnMut() -> bool>(
     query: SessionAuthorityOriginal<'wire>,
     world: [u8; 16],
     ctx: &mut ControlPageContext<'_, C>,
@@ -278,6 +278,7 @@ fn authority_key<'wire, C: FnMut() -> bool>(
             };
             let cert = original.certificate();
             if cert.world_id != world
+                || cert.allowed_scope_mask & !oasis7_proto::orthogonal_intent::KNOWN_SCOPE_MASK != 0
                 || original
                     .verify(
                         cert.issued_at_tick,

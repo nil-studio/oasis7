@@ -153,6 +153,8 @@ def trusted_writer(environment, api):
     rust_full = formal_image or family in ('shared-native', 'windows-qualification', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
     component_image = family in COMPONENT_IMAGE_FAMILIES
     ordinary_image = family == 'ordinary-image'
+    if ordinary_image and environment.get('GITHUB_JOB') == 'ordinary-dependency-warmup':
+        job = 'ordinary-dependency-warmup'
     image_push_writer = component_image or family in ('rust-image-native', 'release-web-image')
     events = (('push', 'schedule', 'workflow_dispatch') if ordinary_image or image_push_writer else
               ('schedule', 'workflow_dispatch') if rust_full else ('workflow_dispatch',))

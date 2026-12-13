@@ -1677,16 +1677,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 if name in ('viewer-js-required', 'viewer-performance-report'):
                     viewer_cache_kind(job)
                     continue
-                if name == 'oasis7-test-build-candidate' and '    container:' in job:
-                    trusted_image = re.search(
-                        r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$',
-                        JOBS['oasis7-test-build-trusted'], re.M,
-                    )
-                    self.assertIsNotNone(trusted_image)
-                    self.assertIn(
-                        f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{trusted_image[1]}' || 'ci-shared-native-trusted-v4' }}}}\n",
-                        job, name,
-                    )
+                if name in ('oasis7-test-build-candidate', 'oasis7-required') and '    container:' in job and 'ci-ordinary-image-' in job:
+                    tdig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$', JOBS['oasis7-test-build-trusted'], re.M)
+                    self.assertIsNotNone(tdig)
+                    self.assertIn(f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{tdig[1]}' || 'ci-shared-native-trusted-v4' }}}}\n", job, name)
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
                     continue
                 if name == 'full-regression' and ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in job
@@ -1787,6 +1781,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             if 'Swatinem/rust-cache@' in job and name in {g.replace('_', '-') for g in CONFIG['groups']}:
                 if name in ('viewer-js-required', 'viewer-performance-report'):
                     viewer_cache_kind(job)
+                elif name == 'oasis7-required' and 'ci-ordinary-image-' in job:
+                    tdig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$', JOBS['oasis7-test-build-trusted'], re.M)
+                    self.assertTrue(tdig and f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{tdig[1]}' || 'ci-shared-native-trusted-v4' }}}}\n" in job)
+                    self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job)
                 else:
                     namespace = rust_image_cache_namespace(name, job) or 'ci-shared-native-trusted-v4'
                     self.assertIn('shared-key: ' + namespace + '\n', job)

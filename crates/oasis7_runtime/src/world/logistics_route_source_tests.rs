@@ -37,6 +37,7 @@ impl Graph {
                 .get(id)
                 .copied()
                 .unwrap_or(row.reserved_capacity_units),
+            available: row.available,
         }
     }
 }

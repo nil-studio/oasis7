@@ -260,6 +260,7 @@ fn sparse_transfer_and_factory_edits_share_latest_balances_and_projection() {
         normalized_world,
         material_balances,
         route_reservations: &BTreeMap::new(),
+        route_availability: &BTreeMap::new(),
         completed_routes: &Default::default(),
         direct_receipts: &BTreeMap::new(),
         pending_transits: &BTreeMap::new(),

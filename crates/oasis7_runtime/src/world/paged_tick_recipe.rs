@@ -48,6 +48,7 @@ impl RecipeStartRejection<'_> {
 mod native;
 
 struct Replay<'rows, 'base, 'work, 'ctx, C> {
+    policy: &'rows crate::GameplayPolicyState,
     factories: &'rows FactoryRows<'base>,
     agents: &'rows AgentRows<'base>,
     materials: &'rows MaterialRows<'base>,
@@ -281,6 +282,7 @@ where
                     };
                     self.factories.qualify(ctx)?;
                     let mut read = Replay {
+                        policy: self.latest_gameplay_policy(ctx)?,
                         factories: &self.factories,
                         agents: &self.agents,
                         materials: &self.materials,

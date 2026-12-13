@@ -263,11 +263,6 @@ impl FactoryRows<'_> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
             let completed = self.built.len();
-            if completed != 0 && self.recipes.pending_len() != 0 {
-                return Err(PagedActionError::Unsupported(
-                    "paid factory completion with staged Recipe",
-                ));
-            }
             let count = self
                 .base
                 .state
@@ -307,11 +302,16 @@ impl FactoryRows<'_> {
                     continue;
                 };
                 ctx.charge_work(1, std::mem::size_of::<TickFactoryFields<'_>>() as u64)?;
+                let recipe_start = read
+                    .recipe_production()
+                    .map(|production| self.recipes.project_production(id, production, ctx))
+                    .transpose()?;
                 rows.push(TickFactoryFields {
                     id,
                     factory: read.factory,
                     durability_ppm: read.durability_ppm,
-                    paused: completed != 0 && read.paused,
+                    paused: read.paused && (completed != 0 || recipe_start.is_some()),
+                    recipe_start,
                 });
                 if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
                     receipts.push((id.as_str(), receipt));

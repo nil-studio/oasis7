@@ -315,6 +315,9 @@ from pathlib import Path
 args = sys.argv[1:]
 with Path(os.environ['CARGO_FIXTURE_RECORD']).open('a') as record:
     record.write(json.dumps(args) + '\\n')
+if 'CARGO_FIXTURE_JOBS_RECORD' in os.environ:
+    with Path(os.environ['CARGO_FIXTURE_JOBS_RECORD']).open('a') as jobs_rec:
+        jobs_rec.write(json.dumps(os.environ.get('CARGO_BUILD_JOBS')) + '\\n')
 assert args[:5] == ['test', '-p', 'oasis7_runtime', '--lib', '--features']
 assert args[7:] == ['--', '--format', 'pretty', '--color', 'never']
 failed_selector = 'tests::reward_asset_settlement_action::'
@@ -359,6 +362,30 @@ print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 1 filt
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertIn('Usage:', result.stdout)
             self.assertEqual(record.read_text(), '')
+
+            jobs_record = root / 'jobs.jsonl'
+            base_jobs_env = {k: v for k, v in env.items() if k != 'CARGO_BUILD_JOBS'}
+            base_jobs_env['CARGO_FIXTURE_JOBS_RECORD'] = str(jobs_record)
+            base_jobs_env['CARGO_FIXTURE_MODE'] = 'valid'
+            for gha, job, tier, expected_jobs in (
+                ('true', 'full-regression', 'full', '1'),
+                ('true', 'candidate-full-regression', 'full', '1'),
+                ('true', 'full-regression', 'required', None),
+                ('true', 'oasis7-required', 'full', None),
+                ('', 'full-regression', 'full', None),
+            ):
+                record.write_text('')
+                jobs_record.write_text('')
+                res = subprocess.run(
+                    ['bash', str(HERE / 'main-token-regression.sh'), tier],
+                    env=dict(base_jobs_env, GITHUB_ACTIONS=gha, GITHUB_JOB=job),
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(
+                    {json.loads(line) for line in jobs_record.read_text().splitlines()},
+                    {expected_jobs},
+                )
 
     def test_module_release_dry_run_shows_chain_and_runtime_targets_without_cargo(self):
         bash_version = subprocess.check_output(['bash', '-c', 'echo "${BASH_VERSINFO[0]}"'], text=True)

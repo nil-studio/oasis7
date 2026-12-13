@@ -250,3 +250,43 @@ fn latest_view_uses_funded_inputs_and_can_cancel_at_the_final_plan() {
     assert!(world.governance_votes.is_empty());
     assert_eq!(world.agents[VOTER].last_active, 2);
 }
+
+#[test]
+fn proposal_only_projection_preserves_retained_votes_and_rejects_duplicate_outer_keys() {
+    use crate::state::{TickGameplayProposals, WorldStateProjection};
+
+    let mut base = world();
+    base.governance_votes.insert(
+        PROPOSAL.into(),
+        GovernanceVoteState {
+            proposal_key: "legacy-vote".into(),
+            votes_by_agent: BTreeMap::new(),
+            tallies: BTreeMap::from([("yes".into(), 9)]),
+            total_weight: 9,
+            last_updated_at: 4,
+        },
+    );
+    let mut opened = proposal();
+    opened.proposal_key = "new-inner".into();
+    let mut expected = base.clone();
+    expected
+        .governance_proposals
+        .insert("new-outer".into(), opened.clone());
+    let rows = [("new-outer", &opened)];
+    let projected =
+        WorldStateProjection::borrowed(&base).with_tick_gameplay_proposals(TickGameplayProposals {
+            opened: &rows,
+            finalized: &[],
+        });
+    assert_eq!(
+        serde_cbor::to_vec(&projected).unwrap(),
+        serde_cbor::to_vec(&expected).unwrap()
+    );
+    let duplicate = [rows[0], rows[0]];
+    let projected =
+        WorldStateProjection::borrowed(&base).with_tick_gameplay_proposals(TickGameplayProposals {
+            opened: &duplicate,
+            finalized: &[],
+        });
+    assert!(serde_cbor::to_vec(&projected).is_err());
+}
