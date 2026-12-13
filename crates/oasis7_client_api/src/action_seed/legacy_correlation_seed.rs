@@ -48,18 +48,15 @@ decode_struct!(
 );
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: CognitionCausalProposalV1
-decode_struct!(
-    crate::world_service_wire::CognitionCausalProposalV1,
-    roundtrip_cognition_causal_proposal_v1 {
-        expected_consequence: ("expected_consequence", serde_json::Value, required),
-        alternative: ("alternative", serde_json::Value, required),
-        stakes: ("stakes", serde_json::Value, required),
-        reason: ("reason", Option<String>, default),
-        evidence_refs: ("evidence_refs", Vec<String>, required),
-        correction_refs: ("correction_refs", Vec<String>, required),
-        dissent: ("dissent", Option<String>, default),
-    }
-);
+decode_struct!(crate::world_service_wire::CognitionCausalProposalV1, roundtrip_cognition_causal_proposal_v1 {
+    expected_consequence: ("expected_consequence", serde_json::Value, required),
+    alternative: ("alternative", serde_json::Value, required),
+    stakes: ("stakes", serde_json::Value, required),
+    reason: ("reason", Option<String>, default),
+    evidence_refs: ("evidence_refs", Vec<String>, required),
+    correction_refs: ("correction_refs", Vec<String>, required),
+    dissent: ("dissent", Option<String>, default),
+});
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: CognitionIntentV1
 decode_struct!(crate::world_service_wire::CognitionIntentV1, roundtrip_cognition_intent_v1 {
