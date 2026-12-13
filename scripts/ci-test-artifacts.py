@@ -2779,6 +2779,10 @@ def ordinary_runtime_compiler_environment(env, resources):
     # path into build-script fingerprints (e.g. oasis7_chain_runtime/build.rs).
     if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
         return serial, 'serial_trusted_cache_writer'
+    # The exclusive rustc gate still allowed concurrent Cargo units to exhaust
+    # Candidate memory. Bound the entire graph for the selected heavy variants.
+    if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate':
+        return serial, 'serial_candidate_runtime_libtest'
     # Never replace a configured workspace wrapper or increase an explicit
     # serial setting. Without local locking, retain #9001's serial behavior.
     if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
@@ -5971,7 +5975,7 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 
 
 def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
-                            package=_PRIMARY_RUNTIME_PACKAGE, exclusive_worker=True):
+                            package=_PRIMARY_RUNTIME_PACKAGE, exclusive_worker=True, costs=None):
     """Isolate exact cases without changing coverage or partition ownership."""
     if exclusive_cases is None:
         exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
@@ -5988,11 +5992,23 @@ def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
             continue
         # Exact skips and exact singleton jobs partition this same validated
         # nonignored inventory, even when another test contains a whole name.
+        estimates = {}
+        if costs and 'estimated_ms' in entry:
+            for variant in _ordinary_cost_variants(binary.get('variant'), full_tier=_is_full_tier_ordinary_binary(binary, None)):
+                for name in exclusive:
+                    key = (package, 'lib', package, variant, 'exact', name)
+                    if key in costs:
+                        estimates.setdefault(name, costs[key])
         if tests - set(exclusive):
+            if estimates:
+                entry = dict(entry, estimated_ms=max(0, entry['estimated_ms'] - sum(estimates.values())))
             expanded.append(dict(entry, skip_exact=sorted(set(entry.get('skip_exact', ())) | set(exclusive)),
                                  count=len(tests) - len(exclusive)))
-        expanded.extend(dict(binary=entry['binary'], name=name, ignored=False, exclusive=exclusive_worker)
-                        for name in exclusive)
+        for name in exclusive:
+            single = dict(binary=entry['binary'], name=name, ignored=False, exclusive=exclusive_worker)
+            if name in estimates:
+                single['estimated_ms'] = estimates[name]
+            expanded.append(single)
     return expanded
 
 
@@ -6314,6 +6330,10 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
                 or any(not names for names in entry_selected.values())):
             raise ValueError('incomplete or overlapping runtime case partitions')
         measured_total = sum(case_weights.values())
+        # The required batch baseline predates the isolated cognition cases.
+        # Charge them only when present. Full-tier totals already include them.
+        if not full_tier and binary['package'] == SLOW_RUNTIME_PACKAGE:
+            batch_ms += sum(case_weights[name] for name in entry_cases & SLOW_RUNTIME_CASES)
         residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
         light_set = {name for name in ordered if case_weights[name] == 0}
         owner_residuals = {owner: 0 for owner in eligible}
@@ -6476,7 +6496,7 @@ def ordinary_v1_job_sort_key(job, binaries):
 
 
 # Isolate slow cases only after partition ownership and inventory validation.
-SLOW_RUNTIME_PACKAGE = _DEFAULT_SCOPE_CONFIG['ordinary_fast_targets']['runtime-lib']['package']
+SLOW_RUNTIME_PACKAGE = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
 SLOW_RUNTIME_CASES = frozenset((
     'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
     'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
@@ -6511,7 +6531,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
         if artifact_partition and ordinary_partition.startswith('native-'):
             entries = expand_ordinary_batches(entries, manifest['binaries'],
                                               exclusive_cases=SLOW_RUNTIME_CASES, package=SLOW_RUNTIME_PACKAGE,
-                                              exclusive_worker=False)
+                                              exclusive_worker=False, costs=_ordinary_bundle_cost_lookup(plan, manifest))
         # Original ordinary environment did not contain formal-process child paths.
         for variable in list(env):
             if variable.startswith('OASIS7_FORMAL_') or variable in ('OASIS7_CHAIN_RUNTIME_BIN', 'OASIS7_NODE_LIFECYCLE_TEST_BIN'):

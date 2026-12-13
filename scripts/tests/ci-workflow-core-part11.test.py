@@ -352,6 +352,8 @@ class WorkflowCorePart11(unittest.TestCase):
                 self.assertNotIn('ordinary_host_docker_partitions', expr_match.group(1))
             static_steps = [int(s) for s in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', required_job, re.M)]
             self.assertTrue(static_steps, f'{rel_path}:oasis7-required must keep bounded setup step timeout')
+            plain = required_job.split('      - name: Execute selected group\n', 1)[1].split('      - name:', 1)[0]
+            plain_expr = re.search(r'^        timeout-minutes: (\$\{\{.+?\}\})', plain, re.M)[1]
             host_cases = ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']) if has_host_docker else ([],)
             policy_cases = (False, True, None)
             deferred_cases = ('[]', '["builtin_test_modules"]') if has_host_docker else ('[]',)
@@ -374,9 +376,11 @@ class WorkflowCorePart11(unittest.TestCase):
                     'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
                 }
                 actual = self.ordinary_timeout_minutes(expr_match.group(1), values)
+                self.assertEqual(self.ordinary_timeout_minutes(plain_expr, values), actual - 3)
                 if owner.startswith('native-'):
                     runtime_values = {**values, 'fromJSON(needs.select.outputs.plan).oasis7_required_packages': ['oasis7_runtime']}
                     self.assertEqual(self.ordinary_timeout_minutes(expr_match.group(1), runtime_values), 50)
+                    self.assertEqual(self.ordinary_timeout_minutes(plain_expr, runtime_values), 47)
                 cold_native_fallback = (
                     owner in ('native-0', 'native-1', 'native-2', 'native-3')
                     and (policy_changed is not False
@@ -406,7 +410,7 @@ class WorkflowCorePart11(unittest.TestCase):
         job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
         plain = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                      if 'name: Execute selected group\n' in step)
-        self.assertNotIn('timeout-minutes:', plain)
+        self.assertIn('timeout-minutes:', plain)
         expr = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', job, re.M)[1]
 
         def budget(overrides):
@@ -592,7 +596,7 @@ class WorkflowCorePart11(unittest.TestCase):
         names = ('Execute selected group', 'Execute selected host-Docker group')
         steps = {name: next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                             if 'name: ' + name + '\n' in step) for name in names}
-        self.assertNotIn('timeout-minutes:', steps[names[0]])
+        self.assertIn('timeout-minutes:', steps[names[0]])
         step_expr = re.search(r'^        timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', steps[names[1]], re.M)[1]
         run = next(node for node in ast.parse((ROOT / 'scripts/ci_process_runner.py').read_text()).body
                    if isinstance(node, ast.FunctionDef) and node.name == 'run')
@@ -635,7 +639,9 @@ class WorkflowCorePart11(unittest.TestCase):
             job_minutes = self.ordinary_timeout_minutes(job_expr, bindings)
             with self.subTest(execution=execution, host_parts=host_parts,
                               policy_changed=policy_changed, deferred=deferred, owner=owner):
-                self.assertLess(inner_seconds, job_minutes * 60)
+                self.assertLess(inner_seconds, (job_minutes - 3) * 60)
+                if owner.startswith('native-'):
+                    self.assertLess(artifacts.SLOW_RUNTIME_TIMEOUT_SECONDS, 47 * 60)
                 if owner in host_parts:
                     runtime = {**bindings, 'fromJSON(needs.select.outputs.plan).oasis7_required_packages': ['oasis7_runtime']}
                     self.assertEqual(self.ordinary_timeout_minutes(step_expr, runtime), 47)

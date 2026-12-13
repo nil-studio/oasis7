@@ -683,12 +683,12 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
         required = ['oasis7_runtime/test_tier_required']
         for variant, selector, features, expected_jobs in (
-            ('required', ['--tests'], required, '2'),
+            ('required', ['--tests'], required, '1'),
             ('required', ['--tests', '-j2'], required, '4'),
             ('required', ['--test', 'incremental_full_scales'], required, '4'),
-            ('required-fast-0', ['--lib', '--no-default-features'], [], '2'),
+            ('required-fast-0', ['--lib', '--no-default-features'], [], '1'),
             ('required-full-fast-8', ['--test', 'pr_fast_runtime', '--test', 'pr_fast_incremental',
-                                      '--lib', '--no-default-features'], [], '2'),
+                                      '--lib', '--no-default-features'], [], '1'),
         ):
             args = ['test', '-p', 'oasis7_runtime', *selector]
             if features:
@@ -699,7 +699,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             with self.subTest(variant=variant, selector=selector), tempfile.TemporaryDirectory() as work, \
                  patch.dict(os.environ, environment), \
                  patch.object(artifacts, 'build_variants', return_value=[(variant, args, features)]), \
-                 patch.object(artifacts, 'visible_build_memory', return_value={'memory.events.oom_kill': 2}), \
+                 patch.object(artifacts, 'visible_build_memory', return_value={'memory.events.oom_kill': 2, 'memory.peak': 12345}), \
                  patch.object(artifacts.sys, 'platform', 'linux'), \
                  patch.object(artifacts.shutil, 'which', return_value='/usr/bin/flock'), \
                  patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(out):
@@ -713,19 +713,19 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                     'cargo', *args, '--locked', '--message-format=json-render-diagnostics'])
                 child_env = popen.call_args.kwargs['env']
                 self.assertEqual(child_env['CARGO_BUILD_JOBS'], expected_jobs)
-                self.assertEqual('RUSTC_WRAPPER' in child_env, expected_jobs == '2')
+                self.assertNotIn('RUSTC_WRAPPER', child_env)
                 ordinary_env = {key: value for key, value in child_env.items() if key != 'RUSTC_WRAPPER'}
                 self.assertEqual(artifacts.compiler_environment(ordinary_env),
                                  artifacts.compiler_environment(artifacts.build_environment('ordinary')))
             receipts = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
                         if line.startswith('ordinary_runtime_libtest_memory=')]
-            if expected_jobs == '2':
+            if expected_jobs == '1':
                 self.assertEqual([row['phase'] for row in receipts], ['before', 'after'])
-                self.assertTrue(all(row['compiler_scheduling'] == 'exclusive_runtime_libtest'
+                self.assertTrue(all(row['compiler_scheduling'] == 'serial_candidate_runtime_libtest'
                                     for row in receipts))
-                self.assertEqual(receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2})
+                self.assertEqual(receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2, 'memory.peak': 12345})
                 self.assertEqual(receipts[1]['exit_code'], 73)
-                self.assertEqual(receipts[1]['exclusive_compiler_starts'], 0)
+                self.assertIsNone(receipts[1]['exclusive_compiler_starts'])
                 self.assertGreaterEqual(receipts[1]['elapsed_seconds'], 0)
             else:
                 self.assertEqual([row['phase'] for row in receipts], ['before', 'after'])
@@ -946,9 +946,9 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
     def test_runtime_compiler_keeps_serial_fallback(self):
         with ExitStack() as resources, patch.object(artifacts.shutil, 'which', return_value=None):
             env, scheduling = artifacts.ordinary_runtime_compiler_environment(
-                self.standard_candidate, resources)
+                {}, resources)
         self.assertEqual(scheduling, 'serial_fallback')
-        self.assertEqual(env, self.standard_candidate | {'CARGO_BUILD_JOBS': '1'})
+        self.assertEqual(env, {'CARGO_BUILD_JOBS': '1'})
 
     @unittest.skipUnless(sys.platform == 'linux' and shutil.which('flock'), 'requires Linux flock')
     def test_runtime_library_tests_drain_compilers_without_serializing_normal_units(self):

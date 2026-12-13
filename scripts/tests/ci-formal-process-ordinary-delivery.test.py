@@ -703,7 +703,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
     def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
         snapshot_cases = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
         chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain'] + snapshot_cases
-        runtime_cases = [f'rt_{i}' for i in range(10)] + ['ignored_rt']
+        runtime_cases = [f'rt_{i}' for i in range(10)] + sorted(artifacts.SLOW_RUNTIME_CASES) + ['ignored_rt']
         plan = {
             'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
             'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
@@ -740,6 +740,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         }
         with unittest.mock.patch.object(artifacts, 'ORDINARY_EXCLUSIVE_RUNTIME_CASES', frozenset({'exclusive_chain'})):
             all_covered = []
+            slow_owners = set()
             for owner in ('native-0', 'native-1', 'native-2', 'native-3'):
                 entries = artifacts.targeted_ordinary_artifact_entries(manifest, owner, plan=plan)
                 # Both chain_runtime and oasis7_runtime libs must appear in every shard.
@@ -753,12 +754,15 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                         selected = active - set(e.get('skip', ())) - set(e.get('skip_exact', ()))
                     else:
                         selected = {e['name']}
+                    if selected & artifacts.SLOW_RUNTIME_CASES:
+                        slow_owners.add(owner)
                     all_covered.extend((e['binary'], c) for c in selected)
+            self.assertEqual(len(slow_owners), 3)
             expected = (
                 [('runtime-tests', f'chain_{i}') for i in range(12)]
                 + [('runtime-tests', name) for name in snapshot_cases]
                 + [('runtime-tests', 'exclusive_chain')]
-                + [('required-test-oasis7_runtime-lib-oasis7_runtime', f'rt_{i}') for i in range(10)]
+                + [('required-test-oasis7_runtime-lib-oasis7_runtime', case) for case in runtime_cases if case != 'ignored_rt']
                 + [('other-integration', 'it_one')]
             )
             self.assertCountEqual(all_covered, expected)
