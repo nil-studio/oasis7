@@ -311,6 +311,7 @@ impl FactoryRows<'_> {
                     factory: read.factory,
                     durability_ppm: read.durability_ppm,
                     paused: read.paused && (completed != 0 || recipe_start.is_some()),
+                    followup: Default::default(),
                     recipe_start,
                 });
                 if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
