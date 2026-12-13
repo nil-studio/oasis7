@@ -178,9 +178,9 @@ pub(super) enum PrepareIntentError {
 }
 
 impl<'owner> IntentParent<'owner> {
-    /// Registering a session changes the original writer's height but consumes
+    /// Changing session authority changes the original writer's height but consumes
     /// neither an Intent sequence nor a CAS reference.
-    pub(super) fn persist_registration<C: FnMut() -> bool>(
+    pub(super) fn persist_authority<C: FnMut() -> bool>(
         self,
         staged: &StageS1OriginalWrite<'_>,
         limits: StageS1OriginalLimits,
@@ -198,8 +198,16 @@ impl<'owner> IntentParent<'owner> {
             return Err(invalid);
         };
         let tick = append.tip().tick().checked_add(1).ok_or(invalid)?;
-        if operation.kind != StageS1OriginalKind::Register
-            || staged.consumed.iter().next().is_some()
+        if !matches!(
+            (operation.kind, &operation.receipt),
+            (
+                StageS1OriginalKind::Register,
+                StageS1OriginalReceipt::Register(_)
+            ) | (
+                StageS1OriginalKind::Revoke,
+                StageS1OriginalReceipt::Revoke(_)
+            )
+        ) || staged.consumed.iter().next().is_some()
             || !matches_parent(append.tip(), &staged.identity, tick)
             || !watermarks.uses_paid_budget(ctx.memory_budget())
         {

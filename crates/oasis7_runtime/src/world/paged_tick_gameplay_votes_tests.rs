@@ -19,7 +19,17 @@ const MAXIMUM: usize = 1 << 20;
 const POOL_SIZE: usize = 256 << 20;
 
 fn world(votes: &[(&str, u32)]) -> World {
+    electorate(votes, false)
+}
+
+fn electorate(votes: &[(&str, u32)], peer: bool) -> World {
     let mut world = World::new();
+    if peer {
+        world.state.agents.insert(
+            "peer".into(),
+            AgentCell::new(AgentState::new("peer", GeoPos::new(1, 0, 0)), 0),
+        );
+    }
     world.state.agents.insert(
         VOTER.into(),
         AgentCell::new(AgentState::new(VOTER, GeoPos::new(0, 0, 0)), 0),
@@ -147,6 +157,7 @@ fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
                         let latest = VoteRead {
                             agents: &frame.agents,
                             votes: &frame.gameplay_votes,
+                            proposals: &frame.gameplay_proposals,
                             proposal: None,
                         };
                         let mut read = ReplayRead {
@@ -374,6 +385,168 @@ fn vote_root_precharges_both_nested_edit_vectors_before_borrowing() {
                     assert!(projected.is_err());
                 }
                 assert_eq!(memory.used(), before);
+            },
+        );
+    }
+}
+
+fn tied_world(time: u64, votes: &[(&str, u32)]) -> World {
+    let mut source = electorate(votes, true);
+    source.state.time = time;
+    for (voter, option) in [(VOTER, "no"), ("peer", "yes")] {
+        source
+            .state
+            .apply_domain_event(
+                &DomainEvent::GovernanceVoteCast {
+                    voter_agent_id: voter.into(),
+                    proposal_key: PROPOSAL.into(),
+                    option: option.into(),
+                    weight: 3,
+                },
+                time,
+            )
+            .unwrap();
+    }
+    source
+}
+
+#[test]
+fn paid_finalization_reads_the_last_due_ballot_and_native_tie_order() {
+    let mut source = tied_world(11, &[("yes", 2)]);
+    source.chain_resource_manifest.world_id = "vote-tail-world".into();
+    source.chain_resource_manifest.chain_id = "vote-tail-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("d".repeat(64));
+    for key in ["first", "second", "tomorrow"] {
+        let mut proposal = source.state.governance_proposals[PROPOSAL].clone();
+        proposal.proposal_key = key.into();
+        if key == "tomorrow" {
+            proposal.closes_at = 13;
+        }
+        source
+            .state
+            .governance_proposals
+            .insert(key.into(), proposal);
+    }
+    let mut retained = source.state.governance_votes[PROPOSAL].clone();
+    retained.proposal_key = "second".into();
+    source
+        .state
+        .governance_votes
+        .insert("second".into(), retained);
+    let mut hot = source.clone();
+    super::super::build_factory::tests::with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            assert_eq!(hot.state.time, 12);
+            let expected_tie = hot.prepared_governance_finalization_events_for_test(12);
+            let tie = frame
+                .prepare_gameplay_finalization(PROPOSAL, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            assert_eq!(tie.value(), &expected_tie[0]);
+            assert!(matches!(
+                tie.value(),
+                DomainEvent::GovernanceProposalFinalized { winning_option: Some(option), winning_weight: 3, total_weight: 6, passed: true, .. }
+                    if option == "no"
+            ));
+
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let event = hot.action_to_event(&front.original).unwrap();
+            let accepted = frame
+                .contribute_gameplay_vote(&front, None, MAXIMUM, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(event, WorldEventBody::Domain(accepted.value().clone()));
+            hot.state
+                .apply_domain_event(accepted.value(), hot.state.time)
+                .unwrap();
+            let expected = hot.prepared_governance_finalization_events_for_test(12);
+            let actual = frame
+                .prepare_gameplay_finalization(PROPOSAL, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            assert_eq!(actual.value(), &expected[0]);
+            assert!(matches!(
+                actual.value(),
+                DomainEvent::GovernanceProposalFinalized { winning_option: Some(option), winning_weight: 5, total_weight: 5, passed: true, .. }
+                    if option == "yes"
+            ));
+            assert!(
+                frame
+                    .prepare_gameplay_finalization("none", MAXIMUM)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(expected.len(), 3);
+            for event in expected {
+                hot.append_event(WorldEventBody::Domain(event), None)
+                    .unwrap();
+            }
+            frame.publish_gameplay_finalizations(MAXIMUM).unwrap();
+            frame.publish_gameplay_finalizations(MAXIMUM).unwrap();
+            let stage = frame.commands.stage.as_ref().unwrap();
+            assert_eq!(stage.private_event_count(), hot.journal.events.len());
+            for (index, expected) in hot.journal.events.iter().enumerate() {
+                assert_eq!(
+                    stage
+                        .clone_private_tick_event(frame.control, index, MAXIMUM)
+                        .unwrap()
+                        .value(),
+                    expected
+                );
+            }
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
+            assert!(!hot.state.governance_votes.contains_key("first"));
+            assert_eq!(hot.state.governance_votes["second"].last_updated_at, 12);
+            assert!(
+                frame
+                    .prepare_gameplay_finalization(PROPOSAL, MAXIMUM)
+                    .unwrap()
+                    .is_none()
+            );
+        },
+    );
+}
+
+#[test]
+fn paid_finalization_matches_native_deadline_quorum_and_threshold() {
+    for (now, quorum, threshold, expected) in [
+        (11, 1, 5_000, None),
+        (12, 6, 5_000, Some(true)),
+        (12, 7, 5_000, Some(false)),
+        (13, 6, 5_001, Some(false)),
+    ] {
+        let mut source = tied_world(now - 1, &[]);
+        let proposal = source.state.governance_proposals.get_mut(PROPOSAL).unwrap();
+        proposal.quorum_weight = quorum;
+        proposal.pass_threshold_bps = threshold;
+        let hot = source.prepared_governance_finalization_events_for_test(now);
+        super::super::build_factory::tests::with_frame(
+            source,
+            || false,
+            |frame, _| {
+                let actual = frame
+                    .prepare_gameplay_finalization(PROPOSAL, MAXIMUM)
+                    .unwrap();
+                assert_eq!(actual.as_ref().map(|event| event.value()), hot.first());
+                assert_eq!(
+                    actual.as_ref().map(|event| {
+                        let DomainEvent::GovernanceProposalFinalized { passed, .. } = event.value()
+                        else {
+                            panic!("expected governance finalization")
+                        };
+                        *passed
+                    }),
+                    expected
+                );
             },
         );
     }

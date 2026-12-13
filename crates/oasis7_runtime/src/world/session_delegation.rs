@@ -65,7 +65,7 @@ impl World {
     }
 }
 
-pub(super) fn session_authority_view(
+pub(crate) fn session_authority_view(
     row: oasis7_world_state::session_delegation::SessionAuthorityView<'_>,
     world_id: [u8; 16],
     actor: [u8; 32],
@@ -110,7 +110,7 @@ pub(crate) fn wire_id(world: &World) -> Result<[u8; 16], WorldError> {
     authority_wire_id(world).map_err(deny)
 }
 
-pub(super) fn authority_wire_id(world: &World) -> Result<[u8; 16], &'static str> {
+pub(crate) fn authority_wire_id(world: &World) -> Result<[u8; 16], &'static str> {
     let manifest = &world.chain_resource_manifest;
     let genesis = manifest
         .genesis_ref

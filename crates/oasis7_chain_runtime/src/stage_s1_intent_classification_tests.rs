@@ -66,7 +66,7 @@ impl Fixture {
         let owner = {
             let mut io = quota();
             let mut ctx =
-                ControlPageContext::new(&memory, &mut io, work(32 << 20), 1000, || false).unwrap();
+                ControlPageContext::new(&memory, &mut io, work(32 << 20), 1000, no_stop).unwrap();
             StageS1IntentOwner::create_genesis(
                 &directory.0.join("wal"),
                 scope,
@@ -279,7 +279,7 @@ fn commit_original_from(
     let consumed = [None::<([u8; 32], u64, u8)>; 8];
     let mut io = quota();
     let mut ctx =
-        ControlPageContext::new(&host.memory, &mut io, work(8 << 20), 1000, || false).unwrap();
+        ControlPageContext::new(&host.memory, &mut io, work(8 << 20), 1000, no_stop).unwrap();
     // Encode the frozen Host original tuple independently of the readback.
     let inner = ctx
         .canonical_bytes(
@@ -343,7 +343,7 @@ fn read_history(
     assert!(matches!(query.path(), IntentPath::HistoryRequired));
     let mut read_io = quota();
     let mut read =
-        ControlPageContext::new(&host.memory, &mut read_io, work(read_work), 1000, || false)
+        ControlPageContext::new(&host.memory, &mut read_io, work(read_work), 1000, no_stop)
             .unwrap();
     query.read_retained_original(
         WalFence::Local(&host.lock),
@@ -446,7 +446,7 @@ fn recover_original_ledger_from(
     roots: &RootSetV1,
 ) -> Result<RecoveredIntentLedger, HostAdmissionError> {
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(memory, &mut io, work(16 << 20), 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(memory, &mut io, work(16 << 20), 1000, no_stop).unwrap();
     RecoveredIntentLedger::recover(
         &directory.0.join("wal"),
         IntentRecoveryGenesis {
@@ -687,7 +687,7 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
     let baseline = memory.used();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(1 << 20), 1000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(1 << 20), 1000, no_stop).unwrap();
 
     let signed = host.encoded(world, 41, 40, "expired");
     {
@@ -795,7 +795,7 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     refs.push(item).unwrap();
     let signed = host.encoded_with_refs(world, 2, 2, "fresh at its inclusive expiry", refs);
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(2 << 20), 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(2 << 20), 1000, no_stop).unwrap();
     for (source, failure) in [
         (&foreign, RetentionError::Invalid),
         (&separate_scope, RetentionError::Invalid),
@@ -1028,7 +1028,7 @@ fn fresh_original_preflight_binds_the_actual_wal_parent_and_physical_asset_lease
         {
             let mut io = quota();
             let mut ctx =
-                ControlPageContext::new(&memory, &mut io, work(16 << 20), 1000, || false).unwrap();
+                ControlPageContext::new(&memory, &mut io, work(16 << 20), 1000, no_stop).unwrap();
             let admitted = host
                 .admit_with_assets(
                     intent(world, 1, 4, authority, &signed),
@@ -1060,7 +1060,7 @@ fn fresh_original_preflight_binds_the_actual_wal_parent_and_physical_asset_lease
                 assert_eq!(image.ledger(), ledger);
                 let mut read_io = quota();
                 let mut read =
-                    ControlPageContext::new(&memory, &mut read_io, work(16 << 20), 1000, || false)
+                    ControlPageContext::new(&memory, &mut read_io, work(16 << 20), 1000, no_stop)
                         .unwrap();
                 let original = read
                     .decode_stage_s1_original_record(
@@ -1089,7 +1089,7 @@ fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
     let memory = host.memory.clone();
     let baseline = memory.used();
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, no_stop).unwrap();
     let signed = host.encoded(world, 1, 1, "watermarked");
     let stale_authority = SessionAuthorityView {
         current_tick: 0,
@@ -1135,7 +1135,7 @@ fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
 
     let foreign_memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut ctx =
-        ControlPageContext::new(&foreign_memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+        ControlPageContext::new(&foreign_memory, &mut io, work(1 << 20), 1000, no_stop).unwrap();
     assert!(matches!(
         host.admit(intent(world, 1, 1, authority, &signed), authority, &mut ctx),
         Err(HostAdmissionError::Persistence(_))
@@ -1143,7 +1143,7 @@ fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
     assert!(ctx.is_poisoned());
     drop(ctx);
 
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(64), 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(64), 1000, no_stop).unwrap();
     assert!(matches!(
         host.admit(intent(world, 1, 1, authority, &signed), authority, &mut ctx),
         Err(HostAdmissionError::Persistence(_))
@@ -1178,7 +1178,7 @@ fn advanced_writer_without_its_watermark_publication_requires_recovery() {
     let signed = host.encoded(world, 2, 3, "already durable writer endpoint");
     let memory = host.memory.clone();
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, no_stop).unwrap();
     assert!(matches!(
         host.admit(intent(world, 2, 3, authority, &signed), authority, &mut ctx),
         Err(HostAdmissionError::RecoveryRequired)

@@ -262,12 +262,12 @@ pub(super) fn compute_local_scarcity_delay_ticks(
     if deficit_ratio_bps >= 7_000 { 2 } else { 1 }
 }
 
-pub(in crate::world) fn governance_tax_bps_for_material_quotes(world: &World) -> u16 {
-    world
-        .state
-        .gameplay_policy
+pub(in crate::world) fn governance_tax_bps_for_material_quotes(
+    policy: &crate::GameplayPolicyState,
+) -> u16 {
+    policy
         .electricity_tax_bps
-        .saturating_add(world.state.gameplay_policy.data_tax_bps)
+        .saturating_add(policy.data_tax_bps)
         .min(10_000)
 }
 
@@ -288,7 +288,7 @@ pub(crate) fn build_material_market_quotes(
         return Vec::new();
     }
 
-    let governance_tax_bps = governance_tax_bps_for_material_quotes(world);
+    let governance_tax_bps = governance_tax_bps_for_material_quotes(&world.state.gameplay_policy);
     let mut quotes = Vec::with_capacity(requested_by_kind.len());
     for (kind, requested_amount) in requested_by_kind {
         let transit_loss_bps = material_transit_loss_bps_for_kind(world, kind.as_str());

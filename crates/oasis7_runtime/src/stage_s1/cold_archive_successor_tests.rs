@@ -1,6 +1,6 @@
 use super::*;
 use crate::stage_s1::SealedWalSegment;
-use oasis7_cas::archive_manifest::ArchiveBundleV1;
+use oasis7_cas::archive_manifest::{ArchiveBundleV1, ArchiveManifestPrefixSelection};
 
 fn full_wal_work() -> AnchorRecoveryWork {
     AnchorRecoveryWork {
@@ -79,7 +79,7 @@ fn derived_archive_successor_uses_selected_checkpoint_and_real_sealed_originals(
         max_map_keys: 4096,
         max_key_bytes: 4096,
     };
-    let (parent_cid, c_cid, prefix, successor, sealed_roots) = {
+    let (parent_cid, c_cid, prefix, digest, successor, sealed_roots) = {
         let lock = LocalFlockSequencer::acquire(root).unwrap();
         let store = LocalCasStore::new(root.join("cas"));
         let mut q = quota();
@@ -148,11 +148,53 @@ fn derived_archive_successor_uses_selected_checkpoint_and_real_sealed_originals(
         writer
             .commit_prepared(frame, warm_ledger, WalFence::Local(&lock))
             .unwrap();
-        (parent_cid, *c_cid.as_bytes(), prefix, successor, roots)
+        (
+            parent_cid,
+            *c_cid.as_bytes(),
+            prefix,
+            digest,
+            successor,
+            roots,
+        )
     };
 
-    let lock = LocalFlockSequencer::acquire(root).unwrap();
+    // Observe the retained bytes outside the live writer. Even a valid,
+    // continuous fork in this same store must not replace its selected prefix.
     let store = LocalCasStore::new(root.join("cas"));
+    let fork = ArchiveManifestV1::new(
+        scope.scope_digest(),
+        [4; 32],
+        None,
+        vec![ArchiveSegmentV1 {
+            end_receipts_root: [99; 32],
+            ..prefix
+        }],
+    )
+    .unwrap();
+    let fork_cid = store
+        .persist_archive_manifest("archive", &fork, 1, &memory)
+        .unwrap();
+    assert_ne!(fork_cid, digest);
+    let observe = |manifest_cid| {
+        store
+            .read_retained_archive_prefix(
+                ArchiveManifestPrefixSelection {
+                    pin_scope: "archive",
+                    wal_scope: scope.scope_digest(),
+                    manifest_cid,
+                },
+                1,
+                &memory,
+                CheckpointReadBudget {
+                    physical_bytes: &mut (1 << 20),
+                    charge_work: &mut |_, _| Ok(()),
+                },
+            )
+            .unwrap()
+    };
+    let retained = observe(digest);
+    let other = observe(fork_cid);
+    let lock = LocalFlockSequencer::acquire(root).unwrap();
     let parent = ArchivedOriginalParent {
         checkpoint_cid: parent_cid,
         durable_tick: 0,
@@ -278,8 +320,50 @@ fn derived_archive_successor_uses_selected_checkpoint_and_real_sealed_originals(
     assert_eq!(read_originals(), original_files);
 
     // Exercise the existing retained reader against the derived row.
-    let manifest =
-        ArchiveManifestV1::new(scope.scope_digest(), [4; 32], None, vec![prefix, entry]).unwrap();
+    let mut prepare = |observed: &_, maximum, cancel_at: Option<usize>| {
+        let mut q = quota();
+        let polls = Cell::new(0);
+        let mut ctx = ControlPageContext::new(&memory, &mut q, paid(), 1000, || {
+            polls.set(polls.get() + 1);
+            Some(polls.get()) == cancel_at
+        })
+        .unwrap();
+        polls.set(0);
+        let result = cut.prepare_next_archive_manifest(
+            observed,
+            successor,
+            maximum,
+            ArchivedOriginalWork {
+                physical_bytes: &mut (1 << 20),
+                frame_work: &mut full_wal_work(),
+                original_limits: LIMITS,
+            },
+            &mut ctx,
+        );
+        assert_eq!(ctx.is_poisoned(), result.is_err());
+        (result, polls.get())
+    };
+    let before = memory.used();
+    assert!(matches!(
+        prepare(&other, 2, None).0,
+        Err(ColdArchiveCutError::Archive(_))
+    ));
+    assert!(matches!(
+        prepare(&retained, 1, None).0,
+        Err(ColdArchiveCutError::Archive(_))
+    ));
+    assert_eq!(memory.used(), before);
+    let (manifest, polls) = prepare(&retained, 2, None);
+    let manifest = manifest.unwrap();
+    assert_eq!(manifest.previous_manifest_cid(), Some(digest));
+    assert_eq!(manifest.segments(), &[prefix, entry]);
+    assert_eq!(memory.used() - before, manifest.reserved_bytes());
+    assert!(matches!(
+        prepare(&retained, 2, Some(polls)).0,
+        Err(ColdArchiveCutError::Control(_))
+    ));
+    assert_eq!(memory.used() - before, manifest.reserved_bytes());
+    assert_eq!(read_originals(), original_files);
     let cid = store
         .persist_archive_manifest("archive", &manifest, 2, &memory)
         .unwrap();

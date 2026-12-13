@@ -58,12 +58,14 @@ mod factory_service;
 #[path = "paged_tick_gameplay_alliance.rs"]
 mod gameplay_alliance;
 pub(in crate::world) use gameplay_alliance::AlliancePublication;
+#[path = "paged_tick_gameplay_crisis.rs"]
+mod gameplay_crisis;
 #[path = "paged_tick_gameplay_meta.rs"]
 mod gameplay_meta;
 #[path = "paged_tick_gameplay_policy.rs"]
 mod gameplay_policy;
 #[path = "paged_tick_gameplay_proposal.rs"]
-mod gameplay_proposal;
+pub(in crate::world) mod gameplay_proposal;
 #[path = "paged_tick_gameplay_proposal_snapshot.rs"]
 mod gameplay_proposal_snapshot;
 #[path = "paged_tick_gameplay_votes.rs"]
@@ -131,6 +133,8 @@ mod starter_claims;
 // dark: #8600
 #[path = "paged_tick_stage_s1_authority.rs"]
 mod stage_s1_authority;
+#[path = "paged_tick_safe_binding.rs"]
+mod safe_binding;
 #[path = "paged_tick_state_root.rs"]
 mod state_root;
 #[path = "paged_tick_threat_heatmap.rs"]
@@ -153,9 +157,12 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
     pending_builds: build_factory::PendingBuildRows<'frame>,
+    gameplay_policy: Option<oasis7_proto::memory_budget::ReservedValue<crate::GameplayPolicyState>>,
+    crises: gameplay_crisis::CrisisRows<'frame>,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     war_declarations: war_declarations::WarDeclarations,
     wars: gameplay_war_publication::WarRows,
+    gameplay_proposals: gameplay_proposal::GameplayProposalRows<'frame>,
     alliances: alliance_rows::AllianceRows<'frame>,
     alliance_history: gameplay_alliance::MembershipHistory<'frame>,
     materials: materials::MaterialRows<'frame>,
@@ -258,7 +265,13 @@ where
             wars: gameplay_war_publication::WarRows::default(),
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
             alliance_history: gameplay_alliance::MembershipHistory::new(&state.world.state),
+            gameplay_policy: None,
+            crises: gameplay_crisis::CrisisRows::new(&state.world.state, &state.memory),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
+                &state.world.state,
+                &state.memory,
+            ),
+            gameplay_proposals: gameplay_proposal::GameplayProposalRows::new(
                 &state.world.state,
                 &state.memory,
             ),
