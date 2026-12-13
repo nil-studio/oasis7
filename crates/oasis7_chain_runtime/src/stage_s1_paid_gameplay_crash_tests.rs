@@ -66,7 +66,9 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         return;
     }
     #[cfg(target_os = "linux")]
-    exercise_crash_window("tls-commit");
+    for mode in ["tls-commit", "tls-window"] {
+        exercise_crash_window(mode);
+    }
     for mode in [
         "commit",
         "installed",
@@ -106,8 +108,8 @@ fn exercise_crash_window(mode: &str) {
     };
 
     #[cfg(target_os = "linux")]
-    if mode == "tls-commit" {
-        return tls_crash::exercise(&dir.0, child);
+    if matches!(mode, "tls-commit" | "tls-window") {
+        return tls_crash::exercise(&dir.0, child, mode == "tls-window");
     }
     let mut first = child(mode);
     let original_pid = first.0.id();
@@ -215,6 +217,7 @@ fn run_child(dir: &Path, mode: &str) {
     let commit = matches!(
         mode,
         "tls-commit"
+            | "tls-window"
             | "authority"
             | "commit"
             | "installed"
@@ -223,7 +226,10 @@ fn run_child(dir: &Path, mode: &str) {
             | "group"
             | "group-sync"
     );
-    let with_expired = matches!(mode, "after-expired" | "recover-expired");
+    let with_expired = matches!(
+        mode,
+        "after-expired" | "recover-expired" | "tls-window" | "tls-window-recover"
+    );
     // Tick one is registration. The third window exercises real client
     // sequences 1..=42 without injecting a synthetic watermark.
     let paid_tick: u64 = if with_expired {
@@ -609,9 +615,17 @@ fn run_child(dir: &Path, mode: &str) {
         )
         .unwrap();
         #[cfg(target_os = "linux")]
-        if mode == "tls-commit" {
+        if matches!(mode, "tls-commit" | "tls-window") {
             drop(scope);
-            tls_crash::serve(dir, &mut host, true, &mut anchor_work, limits, &mut ctx);
+            tls_crash::serve(
+                dir,
+                &mut host,
+                true,
+                with_expired,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            );
             panic!("first TLS response escaped the crash window");
         }
         if let Some(group) = group {
@@ -934,8 +948,16 @@ fn run_child(dir: &Path, mode: &str) {
         );
         let digest = ctx.root_digest(&host.roots).unwrap();
         #[cfg(target_os = "linux")]
-        if mode == "tls-recover" {
-            tls_crash::serve(dir, &mut host, false, &mut anchor_work, limits, &mut ctx);
+        if matches!(mode, "tls-recover" | "tls-window-recover") {
+            tls_crash::serve(
+                dir,
+                &mut host,
+                false,
+                with_expired,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            );
             assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
             assert_each_build_paid_once(
                 host.world.as_deref().unwrap(),
