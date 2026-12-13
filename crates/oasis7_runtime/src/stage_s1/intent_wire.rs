@@ -1,6 +1,8 @@
 //! Shared exact Stage S1 signed-wire checks. The caller must supply current
 //! session data from its own authority and determine the admission outcome.
-use super::host_contract::{SessionAuthorityView, VerifiedIntent};
+use super::host_contract::{
+    DelegationLimits, HostAdmissionError, SessionAuthorityView, VerifiedIntent,
+};
 use oasis7_proto::{
     memory_budget::MemoryClass,
     orthogonal_intent::{
@@ -96,6 +98,92 @@ pub fn retained_intent_has_identity<C: FnMut() -> bool>(
         (header.world, header.actor, header.epoch, header.sequence)
             == (world, actor, epoch, sequence)
     }) && intent_tail(bytes).is_ok())
+}
+
+impl From<SignedIntentWireError> for HostAdmissionError {
+    fn from(failure: SignedIntentWireError) -> Self {
+        match failure {
+            Invalid => Self::Invalid("signed intent wire binding"),
+            Unauthorized => Self::Unauthorized("current session signature/authority"),
+            SignedIntentWireError::Control(error) => {
+                Self::Persistence(std::io::Error::other(error))
+            }
+        }
+    }
+}
+
+/// Bind an untrusted original to the Runtime session at the current writer
+/// height. No caller-supplied certificate or decoded action enters this path.
+/// The caller still owns fencing, deduplication and fresh-only asset admission.
+// dark: #8601
+pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
+    world: &crate::World,
+    writer: &super::anchored_writer::QualifiedIntentAppend<'_>,
+    bytes: &'wire [u8],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(VerifiedIntent<'wire>, BlobRefList), HostAdmissionError> {
+    if !has_intent_original_prefix(bytes) {
+        return Err(Invalid.into());
+    }
+    ctx.charge_work(3, ACTION_OFFSET as u64 + 1)
+        .map_err(SignedIntentWireError::Control)?;
+    let header = intent_header(bytes)?;
+    let writer_world = writer.tip().world();
+    if header.world != writer_world || header.sequence == 0 {
+        return Err(Invalid.into());
+    }
+    // Bound the trailing region before consulting the registry. The full
+    // signature verifier below authenticates these bytes, including expiry.
+    intent_tail(bytes)?;
+    let manifest = world.chain_resource_manifest();
+    let genesis = manifest.genesis_ref.as_deref().unwrap_or_default();
+    // Use the paid registry lookup, including tree comparisons, and
+    // account for the complete retained certificate before verifying it.
+    ctx.charge_work(
+        8,
+        (2 * (manifest.world_id.len() + genesis.len()) + 64) as u64,
+    )
+    .map_err(SignedIntentWireError::Control)?;
+    if crate::world::session_delegation::authority_wire_id(world)
+        .map_err(HostAdmissionError::Invalid)?
+        != writer_world
+    {
+        return Err(Invalid.into());
+    }
+    let row = ctx
+        .read_retained_stage_s1_session_authority(
+            &world.capability_revocation_state().session_delegations,
+            header.actor,
+        )
+        .map_err(SignedIntentWireError::Control)?
+        .ok_or(HostAdmissionError::Unauthorized(
+            "no current gameplay session",
+        ))?;
+    ctx.charge_work(12, 8 * row.certificate_bytes.len() as u64 + 96)
+        .map_err(SignedIntentWireError::Control)?;
+    let authority = crate::world::session_delegation::session_authority_view(
+        row,
+        writer_world,
+        header.actor,
+        writer.tip().tick(),
+    )
+    .map_err(HostAdmissionError::Invalid)?;
+    let intent = VerifiedIntent {
+        world_wire_id: writer_world,
+        actor_pubkey: header.actor,
+        session_epoch: header.epoch,
+        client_seq: header.sequence,
+        max_tick_expiry: header.expiry,
+        signed_bytes: bytes,
+        delegation: DelegationLimits {
+            session_pubkey: authority.session_pubkey,
+            certificate_digest: authority.certificate_digest,
+            allowed_scope_mask: authority.allowed_scope_mask,
+            max_quota_spend: authority.max_quota_spend,
+        },
+    };
+    let refs = verify_current_intent(writer_world, &intent, authority, ctx)?;
+    Ok((intent, refs))
 }
 
 /// Verify the original fixed fields and strict signature against current data
