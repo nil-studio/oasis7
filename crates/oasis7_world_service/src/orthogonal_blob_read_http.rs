@@ -26,6 +26,9 @@ use std::{
 )]
 #[path = "orthogonal_authority_read_http.rs"]
 mod authority_read_http;
+#[cfg(target_os = "linux")]
+// dark: #8602
+pub use authority_read_http::NativeResumeReply;
 #[path = "orthogonal_blob_compact_fields.rs"]
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]

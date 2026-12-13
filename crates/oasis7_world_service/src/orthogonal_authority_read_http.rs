@@ -157,6 +157,67 @@ impl<'slot> AuthorityQuery<'slot, '_> {
     }
 }
 
+/// One response from the trusted Host. Release body credit before the slot.
+// dark: #8602
+pub struct NativeResumeReply<'a> {
+    body: oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+    _slot: Admission<'a>,
+}
+
+impl NativeResumeReply<'_> {
+    /// Write once. The transport must close the connection even on partial output.
+    // dark: #8602
+    pub fn write_to(self, output: &mut impl Write) -> io::Result<()> {
+        write!(
+            output,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.body.len()
+        )?;
+        output.write_all(&self.body)
+    }
+}
+
+impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
+    /// One Native GET on a deadline-bound reader. The trusted writer must
+    /// recheck authority and sign the durable result for this exact original.
+    /// No writer or World loan is retained during response I/O.
+    // dark: #8602
+    pub fn prepare_native_resume(
+        &self,
+        input: &mut impl Read,
+        sign: impl FnOnce(
+            &crate::orthogonal_auth::AuthorizedResume<'_>,
+        ) -> std::result::Result<
+            oasis7_proto::memory_budget::ReservedValue<Vec<u8>>,
+            u16,
+        >,
+    ) -> std::result::Result<NativeResumeReply<'_>, u16> {
+        use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES;
+        let slot = self.admit()?;
+        let body = {
+            let query = read_resume_get(input, &slot)?;
+            let authorized = self
+                .current
+                .with_current(|world| {
+                    query
+                        .authorize(world)
+                        .map_err(|_| BlobError::Authority("resume refused".into()))
+                })
+                .map_err(storage)?;
+            sign(&authorized)?
+        };
+        if body.is_empty()
+            || body.capacity() > MAX_RESPONSE_BYTES
+            || body.reserved_bytes() < body.capacity()
+            || body.reserved_bytes() > MAX_RESPONSE_BYTES
+            || !self.provider.owns_resume_credit(&body)
+        {
+            return Err(503);
+        }
+        Ok(NativeResumeReply { body, _slot: slot })
+    }
+}
+
 #[cfg(test)]
 #[path = "orthogonal_authority_read_http_tests.rs"]
 mod tests;
