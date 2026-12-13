@@ -18,7 +18,7 @@ fn one_writer_qualifies_an_ordered_prefix_without_publishing_provisional_sequenc
     let overflow = host.encoded(world, 43, 45, "over capacity");
     let mut prefix_io = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut prefix_io, work(16 << 20), 1000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut prefix_io, work(16 << 20), 1000, no_stop).unwrap();
     let context_backing = memory.used();
     let mut prefix = host
         .owner
@@ -120,7 +120,7 @@ fn full_wire_capacity_accepts_128_signed_originals_without_installing_watermarks
     let mut io = quota();
     let mut paid = work(32 << 20);
     paid.visits_remaining = 4_000_000;
-    let mut ctx = ControlPageContext::new(&memory, &mut io, paid, 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, paid, 1000, no_stop).unwrap();
     let context_backing = memory.used();
     let fence = || WalFence::Local(&host.lock);
     for capacity in [0, 129] {
@@ -302,7 +302,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             32 << 20
         };
         let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(bytes), 1000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut io, work(bytes), 1000, no_stop).unwrap();
         let mut prefix = host
             .owner
             .begin_intent_prefix(3, WalFence::Local(&host.lock), &mut ctx)
@@ -327,7 +327,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             let prepared = prepared.unwrap();
             let mut compare_io = quota();
             let mut compare =
-                ControlPageContext::new(&memory, &mut compare_io, work(16 << 20), 1000, || false)
+                ControlPageContext::new(&memory, &mut compare_io, work(16 << 20), 1000, no_stop)
                     .unwrap();
             let encoded = compare
                 .encode_stage_s1_original_record(&staged, HISTORY_LIMITS)

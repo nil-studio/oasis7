@@ -1,9 +1,11 @@
 //! Stream the top-level namespace and direct Value-tree pages into a private file.
 use super::{SnapshotRoots, SnapshotView};
+use crate::control_page_cbor::{ControlPageContext, ControlPageError};
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, RootSetV1},
     incremental_state::{
-        MerkleNodeReader, STATE_MAX_PAGE_BYTES, StateScanBudget, StateScanContext, StateScanError,
+        MerkleNodeReader, STATE_MAX_PAGE_BYTES, StateDataWorkspaceV1, StateScanBudget,
+        StateScanContext, StateScanError,
     },
     incremental_value::{
         VALUE_MAX_NODE_BYTES, ValueIoBudget, ValueNodeReader, ValueNodeWriter, ValueReadContext,
@@ -40,18 +42,12 @@ pub struct CheckpointNamespacePrefix {
 }
 
 impl CheckpointNamespacePrefix {
-    /// Restore the directly captured pages from an authenticated prefix
-    /// descriptor to a private staging sink. The allowance pays reader work;
-    /// the sink funds its own writes. A failure can leave provisional pages
-    /// but returns no RootSet that can be used to attach them.
-    // dark: #8601
-    pub fn restore_pages(
+    fn read_image<'a>(
         &self,
-        source: &mut File,
-        sink: &mut impl ValueNodeWriter,
+        source: &'a mut File,
         memory: &MemoryBudget,
         work: &mut impl FnMut(u64, u64) -> io::Result<()>,
-    ) -> io::Result<ReservedValue<RootSetV1>> {
+    ) -> io::Result<(ImageReader<'a>, ReservedValue<RootSetV1>)> {
         work(2, 0)?;
         let metadata = source.metadata()?;
         if !metadata.is_file() || metadata.len() != self.byte_len {
@@ -78,19 +74,30 @@ impl CheckpointNamespacePrefix {
         if blake3::hash(canonical) != self.root_set_digest {
             return Err(invalid("checkpoint namespace root digest"));
         }
-        let mut work_error = None;
-        let roots = RootSetV1::from_canonical_bytes_bounded_with_work(
-            canonical,
-            memory,
-            MemoryClass::Ordinary,
-            &mut |visits, bytes| {
-                work(visits, bytes).map_err(|error| {
-                    work_error = Some(error);
-                    ExecutionError::Aborted
-                })
-            },
-        )
-        .map_err(|error| work_error.unwrap_or_else(|| io::Error::other(error)))?;
+        let roots = codec_work(work, |debit| {
+            RootSetV1::from_canonical_bytes_bounded_with_work(
+                canonical,
+                memory,
+                MemoryClass::Ordinary,
+                debit,
+            )
+        })?;
+        Ok((image, roots))
+    }
+
+    /// Restore the directly captured pages from an authenticated prefix
+    /// descriptor to a private staging sink. The allowance pays reader work;
+    /// the sink funds its own writes. A failure can leave provisional pages
+    /// but returns no RootSet that can be used to attach them.
+    // dark: #8601
+    pub fn restore_pages(
+        &self,
+        source: &mut File,
+        sink: &mut impl ValueNodeWriter,
+        memory: &MemoryBudget,
+        work: &mut impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<ReservedValue<RootSetV1>> {
+        let (mut image, roots) = self.read_image(source, memory, work)?;
 
         loop {
             let mut tag = [0; 1];
@@ -126,16 +133,251 @@ impl CheckpointNamespacePrefix {
             sink.put_node(id, charge.retain(bytes))
                 .map_err(io::Error::other)?;
         }
-        work(1, 1)?;
-        if image.remaining != 0
-            || image.source.read(&mut [0])? != 0
-            || image.digest.finalize() != self.blake3
+        image.finish(self.blake3, work)?;
+        Ok(roots)
+    }
+
+    /// Verify the private immutable image's ordered direct State/Value closure.
+    /// This stages no pages, returns no roots and proves no indirect typed closure.
+    /// Use continuing Work without warming legacy caches; errors poison it.
+    // dark: #8601
+    pub fn verify_direct_closure<C: FnMut() -> bool>(
+        &self,
+        source: &mut File,
+        work: &mut CheckpointNamespacePrefixWork,
+        ctx: &mut ControlPageContext<'_, C>,
+        cancelled: impl FnMut() -> bool,
+    ) -> io::Result<()> {
+        let verify = |ctx: &mut ControlPageContext<'_, C>| -> io::Result<()> {
+            let cancelled = RefCell::new(cancelled);
+            ctx.qualify_owned_control_allocations()
+                .map_err(control_io)?;
+            let memory = ctx.memory_budget().clone();
+            let ctx = RefCell::new(ctx);
+            let charge = |visits, bytes| {
+                if (cancelled.borrow_mut())() {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                ctx.borrow_mut()
+                    .charge_work(visits, bytes)
+                    .map_err(control_io)
+            };
+            let root_limit = || io::Error::other("checkpoint verification root work allowance");
+            let (image, roots) = self.read_image(source, &memory, &mut |visits, bytes| {
+                let remaining = work
+                    .root_visits_remaining
+                    .checked_sub(visits)
+                    .ok_or_else(root_limit)?;
+                let available = work
+                    .root_bytes_remaining
+                    .checked_sub(bytes)
+                    .ok_or_else(root_limit)?;
+                charge(visits, bytes)?;
+                work.root_visits_remaining = remaining;
+                work.root_bytes_remaining = available;
+                Ok(())
+            })?;
+            let workspace = codec_work(&mut &charge, |debit| {
+                StateDataWorkspaceV1::new(&memory, MemoryClass::Ordinary, debit)
+            })?;
+            let verifier = VerifyingSource {
+                image: RefCell::new(image),
+                work: &charge,
+                state_error: RefCell::new(None),
+                memory: &memory,
+            };
+            let mut state = StateScanContext {
+                source: &verifier,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut work.state,
+            };
+            let mut values = ValueReadContext {
+                source: &verifier,
+                memory: &memory,
+                class: MemoryClass::Ordinary,
+                io: &mut work.values,
+            };
+            let stop = || (cancelled.borrow_mut())();
+            for root in &roots.state {
+                let walked = state.visit_entries_paid(
+                    &workspace,
+                    root,
+                    |entry| {
+                        charge(1, 0)?; // Value closure setup
+                        values
+                            .verify_closure(&entry.value, work.max_logical_value_bytes, stop)
+                            .map(drop)
+                            .map_err(|error| control_io(error.into()))
+                    },
+                    stop,
+                    &mut |visits, bytes| charge(visits, bytes).map_err(StateScanError::Visitor),
+                );
+                if let Some(error) = verifier.state_error.take() {
+                    return Err(error);
+                }
+                walked.map_err(|error| match error {
+                    StateScanError::Visitor(error) => error,
+                    StateScanError::Cancelled => io::ErrorKind::Interrupted.into(),
+                    StateScanError::Invalid(reason) => invalid(reason),
+                    error => io::Error::other(error),
+                })?;
+            }
+            let mut image = verifier.image.into_inner();
+            let mut end = [0];
+            image.read(&mut end, &mut &charge)?;
+            if end[0] != END_OF_PAGES {
+                return Err(invalid("extra checkpoint namespace record"));
+            }
+            image.finish(self.blake3, &mut &charge)?;
+            charge(0, 0)
+        };
+        ctx.contribute(|ctx| verify(ctx).map_err(|error| ValueTreeError::Io(error).into()))
+            .map_err(control_io)
+    }
+}
+
+type CodecDebit<'a> = dyn FnMut(u64, u64) -> Result<(), ExecutionError> + 'a;
+
+fn codec_work<T>(
+    work: &mut impl FnMut(u64, u64) -> io::Result<()>,
+    run: impl FnOnce(&mut CodecDebit<'_>) -> Result<T, ExecutionError>,
+) -> io::Result<T> {
+    let mut original = None;
+    let result = run(&mut |visits, bytes| {
+        work(visits, bytes).map_err(|error| {
+            original = Some(error);
+            ExecutionError::Aborted
+        })
+    });
+    original.map_or_else(|| result.map_err(io::Error::other), Err)
+}
+
+fn control_io(error: ControlPageError) -> io::Error {
+    match error {
+        ControlPageError::Value(ValueTreeError::Io(error)) => error,
+        ControlPageError::Value(ValueTreeError::Cancelled) => io::ErrorKind::Interrupted.into(),
+        error => io::Error::other(error),
+    }
+}
+
+struct VerifyingSource<'file, 'work, W> {
+    image: RefCell<ImageReader<'file>>,
+    work: W,
+    state_error: RefCell<Option<io::Error>>,
+    memory: &'work MemoryBudget,
+}
+
+struct StatePage(ReservedValue<Vec<u8>>);
+
+impl AsRef<[u8]> for StatePage {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl<W: Fn(u64, u64) -> io::Result<()>> VerifyingSource<'_, '_, W> {
+    fn read_page(
+        &self,
+        kind: u8,
+        expected: &[u8; 32],
+        maximum: usize,
+        overhead: usize,
+    ) -> io::Result<ReservedValue<Vec<u8>>> {
+        let mut image = self.image.borrow_mut();
+        let mut work = &self.work;
+        let mut tag = [0];
+        image.read(&mut tag, &mut work)?;
+        if tag[0] != kind {
+            return Err(invalid("missing or wrong-type checkpoint namespace record"));
+        }
+        let mut prefix = [0; 36];
+        image.read(&mut prefix, &mut work)?;
+        if &prefix[..32] != expected {
+            return Err(invalid("unexpected checkpoint namespace page ID"));
+        }
+        let length = u32::from_be_bytes(prefix[32..].try_into().unwrap()) as usize;
+        if length == 0
+            || length as u64 > image.remaining
+            || (kind == STATE_PAGE && length > STATE_MAX_PAGE_BYTES)
+            || (kind == VALUE_PAGE && (length != maximum || length > VALUE_MAX_NODE_BYTES))
         {
-            return Err(invalid(
-                "checkpoint namespace image digest or trailing bytes",
+            return Err(invalid("checkpoint namespace page length"));
+        }
+        if length > maximum {
+            return Err(io::Error::other("checkpoint State page read allowance"));
+        }
+        if kind == VALUE_PAGE {
+            // Exact bounded wire length. Cover the separate content hash,
+            // fixed codec work and decode/check/stack of each 40-byte child.
+            let n = length as u64;
+            let visits = 16 + n.div_ceil(64) + n.div_ceil(1024) + 4 * n.div_ceil(40);
+            work(visits, n.checked_mul(5).ok_or_else(output_limit)?)?;
+        }
+        work(1, length as u64)?;
+        let charge = self
+            .memory
+            .reserve(
+                length.checked_add(overhead).ok_or_else(output_limit)?,
+                MemoryClass::Ordinary,
+            )
+            .map_err(io::Error::other)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(length).map_err(io::Error::other)?;
+        if bytes.capacity() > length {
+            return Err(invalid("checkpoint namespace page capacity"));
+        }
+        bytes.resize(length, 0);
+        image.read(&mut bytes, &mut work)?;
+        // The exact same native walker as export checks the content hash,
+        // node shape and reachable children. No second content checksum here.
+        Ok(charge.retain(bytes))
+    }
+}
+
+impl<W: Fn(u64, u64) -> io::Result<()>> MerkleNodeReader for VerifyingSource<'_, '_, W> {
+    type Node = StatePage;
+
+    fn allocation_budget(&self) -> Option<&MemoryBudget> {
+        Some(self.memory)
+    }
+
+    fn allocation_class(&self) -> Option<MemoryClass> {
+        Some(MemoryClass::Ordinary)
+    }
+
+    fn read_node(&self, id: &str, maximum: usize) -> Result<Option<Self::Node>, String> {
+        let mut expected = [0; 32];
+        hex::decode_to_slice(id, &mut expected).map_err(|error| error.to_string())?;
+        self.read_page(STATE_PAGE, &expected, maximum, 0)
+            .map(|page| Some(StatePage(page)))
+            .map_err(|error| {
+                self.state_error.replace(Some(error));
+                "checkpoint image state page read".into()
+            })
+    }
+}
+
+impl<W: Fn(u64, u64) -> io::Result<()>> ValueNodeReader for VerifyingSource<'_, '_, W> {
+    fn read_node(
+        &self,
+        id: &[u8; 32],
+        maximum: usize,
+        memory: &MemoryBudget,
+        class: MemoryClass,
+    ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
+        if !memory.same_pool(self.memory) || class != MemoryClass::Ordinary {
+            return Err(ValueTreeError::Invalid(
+                "checkpoint verification pool/class",
             ));
         }
-        Ok(roots)
+        // Reserve the Arc allocation as well as Vec backing before either
+        // allocation. There is no secondary copy or retained page index.
+        type Page = ReservedValue<Vec<u8>>;
+        let arc = size_of::<Page>() + 2 * size_of::<usize>() + align_of::<Page>() - 1;
+        self.read_page(VALUE_PAGE, id, maximum, arc)
+            .map(Arc::new)
+            .map_err(ValueTreeError::Io)
     }
 }
 
@@ -146,6 +388,23 @@ struct ImageReader<'a> {
 }
 
 impl ImageReader<'_> {
+    fn finish(
+        &mut self,
+        expected: blake3::Hash,
+        work: &mut impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<()> {
+        work(1, 1)?;
+        if self.remaining != 0
+            || self.source.read(&mut [0])? != 0
+            || self.digest.finalize() != expected
+        {
+            return Err(invalid(
+                "checkpoint namespace image digest or trailing bytes",
+            ));
+        }
+        Ok(())
+    }
+
     fn read(
         &mut self,
         bytes: &mut [u8],
@@ -395,3 +654,7 @@ fn output_limit() -> io::Error {
 fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
+
+#[cfg(all(test, unix))]
+#[path = "snapshot_checkpoint_namespace_prefix_tests.rs"]
+mod tests;

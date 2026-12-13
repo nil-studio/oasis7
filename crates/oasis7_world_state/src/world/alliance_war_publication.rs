@@ -15,6 +15,79 @@ use super::economy_data_publication::SparseMapProjection;
 
 const MIN_MEMBERS: usize = 2;
 
+/// Exact original fields of one native war declaration.
+pub struct WarDeclarationFields<'a> {
+    pub war_id: &'a str,
+    pub initiator: &'a str,
+    pub aggressor: &'a str,
+    pub defender: &'a str,
+    objective: &'a str,
+    intensity: u32,
+    pub electricity: i64,
+    pub data: i64,
+}
+
+impl<'a> WarDeclarationFields<'a> {
+    pub fn from_event(event: &'a DomainEvent) -> Option<Self> {
+        let DomainEvent::WarDeclared {
+            initiator_agent_id,
+            war_id,
+            aggressor_alliance_id,
+            defender_alliance_id,
+            objective,
+            intensity,
+            mobilization_electricity_cost,
+            mobilization_data_cost,
+        } = event
+        else {
+            return None;
+        };
+        Some(Self {
+            war_id,
+            initiator: initiator_agent_id,
+            aggressor: aggressor_alliance_id,
+            defender: defender_alliance_id,
+            objective,
+            intensity: *intensity,
+            electricity: *mobilization_electricity_cost,
+            data: *mobilization_data_cost,
+        })
+    }
+
+    pub fn text(&self) -> [&'a str; 5] {
+        [
+            self.war_id,
+            self.initiator,
+            self.aggressor,
+            self.defender,
+            self.objective,
+        ]
+    }
+
+    pub fn own(&self, now: WorldTime) -> WarState {
+        WarState {
+            war_id: self.war_id.to_owned(),
+            initiator_agent_id: self.initiator.to_owned(),
+            aggressor_alliance_id: self.aggressor.to_owned(),
+            defender_alliance_id: self.defender.to_owned(),
+            objective: self.objective.to_owned(),
+            intensity: self.intensity,
+            active: true,
+            declared_mobilization_electricity_cost: self.electricity,
+            declared_mobilization_data_cost: self.data,
+            max_duration_ticks: 6_u64.saturating_add(u64::from(self.intensity) * 2),
+            aggressor_score: 0,
+            defender_score: 0,
+            concluded_at: None,
+            winner_alliance_id: None,
+            loser_alliance_id: None,
+            settlement_summary: None,
+            participant_outcomes: Vec::new(),
+            declared_at: now,
+        }
+    }
+}
+
 /// Original conclusion fields over a retained war declaration.
 #[derive(Debug, Clone, Copy)]
 pub struct WarConclusionFields<'a> {
@@ -305,10 +378,9 @@ impl PreparedAllianceWarEvent {
                 war_id,
                 aggressor_alliance_id,
                 defender_alliance_id,
-                objective,
-                intensity,
                 mobilization_electricity_cost,
                 mobilization_data_cost,
+                ..
             } => {
                 if !state.alliances.contains_key(aggressor_alliance_id) {
                     return Err(invalid(format!(
@@ -333,29 +405,9 @@ impl PreparedAllianceWarEvent {
                     })?;
                 initiator.last_active = now;
                 agents.insert(initiator_agent_id.clone(), initiator);
-                wars.insert(
-                    war_id.clone(),
-                    WarState {
-                        war_id: war_id.clone(),
-                        initiator_agent_id: initiator_agent_id.clone(),
-                        aggressor_alliance_id: aggressor_alliance_id.clone(),
-                        defender_alliance_id: defender_alliance_id.clone(),
-                        objective: objective.clone(),
-                        intensity: *intensity,
-                        active: true,
-                        declared_mobilization_electricity_cost: *mobilization_electricity_cost,
-                        declared_mobilization_data_cost: *mobilization_data_cost,
-                        max_duration_ticks: 6_u64.saturating_add(u64::from(*intensity) * 2),
-                        aggressor_score: 0,
-                        defender_score: 0,
-                        concluded_at: None,
-                        winner_alliance_id: None,
-                        loser_alliance_id: None,
-                        settlement_summary: None,
-                        participant_outcomes: Vec::new(),
-                        declared_at: now,
-                    },
-                );
+                let declaration = WarDeclarationFields::from_event(event)
+                    .expect("matched original war declaration");
+                wars.insert(war_id.clone(), declaration.own(now));
             }
             DomainEvent::WarConcluded { .. } => {
                 let (war_id, conclusion) = WarConclusionFields::from_event(event, now)
@@ -642,6 +694,7 @@ mod tests {
         let settled = [(key, conclusion)];
         let reputation = [("absent", &2), ("active", &6)];
         let projected = WorldStateProjection::borrowed(&base).with_tick_wars(TickWarFields {
+            declared: &[],
             settled: &settled,
             reputation: &reputation,
         });
@@ -657,6 +710,7 @@ mod tests {
         assert!(
             serde_cbor::to_vec(&WorldStateProjection::borrowed(&base).with_tick_wars(
                 TickWarFields {
+                    declared: &[],
                     settled: &[("absent", conclusion)],
                     reputation: &[]
                 }

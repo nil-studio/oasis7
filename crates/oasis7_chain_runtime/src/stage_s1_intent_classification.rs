@@ -97,6 +97,39 @@ impl StageS1IntentOwner {
         let parent = self.qualify_intent_parent(fence, ctx)?;
         let world = parent.append.tip().world();
         let blob_refs = verify_current_intent(world, &intent, authority, ctx)?;
+        Self::classify_authenticated(parent, intent, blob_refs, ctx)
+    }
+
+    fn classify_gameplay_wire<'owner, 'wire, C: FnMut() -> bool>(
+        &'owner mut self,
+        fence: WalFence<'_>,
+        runtime: &oasis7_runtime::World,
+        installed_height: u64,
+        bytes: &'wire [u8],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ClassifiedIntent<'owner, 'wire>, HostAdmissionError> {
+        let parent = self.qualify_intent_parent(fence, ctx)?;
+        let tip = parent.append.tip();
+        if installed_height != tip.tick() {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let (intent, blob_refs) =
+            oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire(
+                runtime,
+                &parent.append,
+                bytes,
+                ctx,
+            )?;
+        Self::classify_authenticated(parent, intent, blob_refs, ctx)
+    }
+
+    fn classify_authenticated<'owner, 'wire, C: FnMut() -> bool>(
+        parent: IntentParent<'owner>,
+        intent: VerifiedIntent<'wire>,
+        blob_refs: BlobRefList,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ClassifiedIntent<'owner, 'wire>, HostAdmissionError> {
+        let world = parent.append.tip().world();
         let sequence = ctx
             .contribute(|ctx| -> Result<_, PreflightError> {
                 // The existing entry key hashes fixed world and actor bytes with its
@@ -334,6 +367,13 @@ impl PreflightError {
             Self::Io(error) => error,
         })
     }
+}
+
+// Share the generic decoder, WAL and recovery code across non-cancelling
+// Host fixtures. Tests that measure or trigger cancellation keep their probes.
+#[cfg(all(test, unix))]
+fn no_stop() -> bool {
+    false
 }
 
 #[cfg(all(test, unix))]
