@@ -275,7 +275,7 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         };
         let owner =
             ResumeOwner::recover(host, LocalCasStore::new(dir.join("cas")), proof, ctx).unwrap();
-        let http = ResumeHttp::new(&owner, &service, Duration::from_secs(2)).unwrap();
+        let http = ResumeHttp::new(&owner, &service, Duration::from_secs(10)).unwrap();
         let admitted = memory.used();
         let wire = format!(
             "GET {} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",
@@ -297,6 +297,15 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         let mut received = Vec::new();
         reply.write_to(&mut received).unwrap();
         assert_eq!(memory.used(), admitted);
+        let before_tls = work.metadata_ops;
+        let tls_reply = tls_resume(&http, wire.as_bytes(), work, limits, ctx);
+        let segments = before
+            .keys()
+            .filter(|p| p.extension().is_some_and(|ext| ext == "seg"))
+            .count() as u64;
+        assert_eq!(before_tls - work.metadata_ops, tls_scan_metadata(segments));
+        assert_eq!(memory.used(), admitted);
+        assert_eq!(tls_reply, received);
         let (headers, body) = std::str::from_utf8(&received)
             .unwrap()
             .split_once("\r\n\r\n")
@@ -388,4 +397,74 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         }
     }
     assert_eq!(wal_bytes(&wal), before);
+}
+
+#[cfg(target_os = "linux")]
+fn tls_resume<C: FnMut() -> bool>(
+    http: &resume_http::ResumeHttp<'_, '_, '_>,
+    request: &[u8],
+    work: &mut AnchorRecoveryWork,
+    limits: StageS1OriginalLimits,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Vec<u8> {
+    use oasis7_world_service::orthogonal_blob_data_http::NativeTlsProfile;
+    use rustls::{
+        ClientConfig, ClientConnection, RootCertStore, StreamOwned,
+        crypto::ring::{default_provider, kx_group::SECP256R1},
+        pki_types::{PrivatePkcs8KeyDer, ServerName},
+    };
+    use std::net::{TcpListener, TcpStream};
+    // Fresh test-only leaf. The client trusts only this certificate and checks localhost.
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ED25519).unwrap();
+    let leaf = rcgen::CertificateParams::new(vec!["localhost".to_owned()])
+        .unwrap()
+        .self_signed(&key)
+        .unwrap();
+    let profile = NativeTlsProfile::new(
+        vec![leaf.der().clone()],
+        PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+        vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+    )
+    .unwrap();
+    let mut roots = RootCertStore::empty();
+    roots.add(leaf.der().clone()).unwrap();
+    let mut crypto = default_provider();
+    crypto.kx_groups = vec![SECP256R1];
+    let mut config = ClientConfig::builder_with_provider(Arc::new(crypto))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let client =
+        ClientConnection::new(Arc::new(config), ServerName::try_from("localhost").unwrap())
+            .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = http
+        .listen_with_cas(listener, &profile, "localhost")
+        .unwrap();
+    let socket = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(12)))
+        .unwrap();
+    socket
+        .set_write_timeout(Some(Duration::from_secs(12)))
+        .unwrap();
+    thread::scope(|scope| {
+        let recv = scope.spawn(move || {
+            let mut stream = StreamOwned::new(client, socket);
+            stream.write_all(request).unwrap();
+            stream.flush().unwrap();
+            assert_eq!(stream.conn.alpn_protocol(), Some(b"http/1.1".as_slice()));
+            let mut received = Vec::new();
+            stream
+                .take(65536 + 1024)
+                .read_to_end(&mut received)
+                .unwrap();
+            received
+        });
+        endpoint.serve_next(work, limits, ctx).unwrap();
+        recv.join().unwrap()
+    })
 }
