@@ -88,7 +88,9 @@ pub struct TypedStructure {
 
 fn reserve_counts(len: usize) -> Result<Vec<u64>, ColumnError> {
     let mut values = Vec::new();
-    values.try_reserve_exact(len).map_err(|_| ColumnError::Limit)?;
+    values
+        .try_reserve_exact(len)
+        .map_err(|_| ColumnError::Limit)?;
     values.resize(len, 0);
     Ok(values)
 }
@@ -187,7 +189,9 @@ pub(crate) fn validate_columns_decoded(
     }
     let mut used_columns = 0;
     let mut references = Vec::new();
-    references.try_reserve_exact(resolved.len()).map_err(|_| ColumnError::Limit)?;
+    references
+        .try_reserve_exact(resolved.len())
+        .map_err(|_| ColumnError::Limit)?;
     for (group, descriptors) in plan.groups.iter().zip(resolved) {
         if group.group_id != descriptors.group_id
             || &group.source != descriptors.source
@@ -196,12 +200,21 @@ pub(crate) fn validate_columns_decoded(
         {
             return Err(ColumnError::DescriptorMismatch);
         }
-        charge_columns(&mut used_columns, descriptors.source_columns.len(), max_columns)?;
-        if descriptors.source_columns.iter().any(|column| !column.valid()) {
+        charge_columns(
+            &mut used_columns,
+            descriptors.source_columns.len(),
+            max_columns,
+        )?;
+        if descriptors
+            .source_columns
+            .iter()
+            .any(|column| !column.valid())
+        {
             return Err(ColumnError::InvalidContract);
         }
         for (node, schema) in group.nodes.iter().zip(descriptors.nodes) {
-            if node.node_id != schema.node_id || &node.schema != schema.descriptor
+            if node.node_id != schema.node_id
+                || &node.schema != schema.descriptor
                 || node.inputs.len() != schema.inputs.len()
             {
                 return Err(ColumnError::DescriptorMismatch);
@@ -223,7 +236,9 @@ pub(crate) fn validate_columns_decoded(
             source: reserve_counts(descriptors.source_columns.len())?,
             outputs: Vec::new(),
         };
-        counts.outputs.try_reserve_exact(descriptors.nodes.len())
+        counts
+            .outputs
+            .try_reserve_exact(descriptors.nodes.len())
             .map_err(|_| ColumnError::Limit)?;
         for schema in descriptors.nodes {
             counts.outputs.push(reserve_counts(schema.outputs.len())?);
@@ -232,7 +247,13 @@ pub(crate) fn validate_columns_decoded(
             check_inputs(&node.inputs, schema.inputs, descriptors, index, &mut counts)?;
         }
         for (sink, schema) in group.sinks.iter().zip(descriptors.sinks) {
-            check_inputs(&sink.inputs, schema.inputs, descriptors, group.nodes.len(), &mut counts)?;
+            check_inputs(
+                &sink.inputs,
+                schema.inputs,
+                descriptors,
+                group.nodes.len(),
+                &mut counts,
+            )?;
         }
         references.push(counts);
     }
@@ -245,48 +266,112 @@ mod tests {
 
     #[test]
     fn contracts_require_semantics_units_and_contained_range() {
-        let narrow = ColumnContract { semantic: "power", unit: "W", min: 1, max: 20 };
-        let broad = ColumnContract { min: 0, max: 100, ..narrow };
+        let narrow = ColumnContract {
+            semantic: "power",
+            unit: "W",
+            min: 1,
+            max: 20,
+        };
+        let broad = ColumnContract {
+            min: 0,
+            max: 100,
+            ..narrow
+        };
         assert!(broad.accepts(narrow));
         assert!(!narrow.accepts(broad));
-        assert!(!broad.accepts(ColumnContract { unit: "kW", ..narrow }));
-        assert!(!broad.accepts(ColumnContract { semantic: "energy", ..narrow }));
+        assert!(!broad.accepts(ColumnContract {
+            unit: "kW",
+            ..narrow
+        }));
+        assert!(!broad.accepts(ColumnContract {
+            semantic: "energy",
+            ..narrow
+        }));
         assert!(!ColumnContract { min: 21, ..narrow }.valid());
     }
 
     #[test]
     fn exact_permissions_and_per_column_counts() {
-        let descriptor = RuleDescriptorRefV1 { id: "d".into(), version: "1".into(), hash: [0; 32] };
+        let descriptor = RuleDescriptorRefV1 {
+            id: "d".into(),
+            version: "1".into(),
+            hash: [0; 32],
+        };
         let source = RuleInputRefV1::Source(0);
         let parent = RuleInputRefV1::EarlierNode { node: 0, column: 1 };
-        let column = ColumnContract { semantic: "power", unit: "W", min: 0, max: 100 };
+        let column = ColumnContract {
+            semantic: "power",
+            unit: "W",
+            min: 0,
+            max: 100,
+        };
         let nodes = [NodeColumns {
-            node_id: "a", descriptor: &descriptor, inputs: &[], outputs: &[column, column],
+            node_id: "a",
+            descriptor: &descriptor,
+            inputs: &[],
+            outputs: &[column, column],
         }];
         let source_columns = [column];
         let group = GroupColumns {
-            group_id: "g", source: &descriptor, source_columns: &source_columns,
-            nodes: &nodes, sinks: &[],
+            group_id: "g",
+            source: &descriptor,
+            source_columns: &source_columns,
+            nodes: &nodes,
+            sinks: &[],
         };
-        let mut counts = GroupReferenceCounts { source: vec![0], outputs: vec![vec![0, 0]] };
-        let source_target = InputContract { column, permitted: &source };
+        let mut counts = GroupReferenceCounts {
+            source: vec![0],
+            outputs: vec![vec![0, 0]],
+        };
+        let source_target = InputContract {
+            column,
+            permitted: &source,
+        };
         count_ref(&source, &source_target, &group, 0, &mut counts).unwrap();
-        let parent_target = InputContract { column, permitted: &parent };
+        let parent_target = InputContract {
+            column,
+            permitted: &parent,
+        };
         for _ in 0..2 {
             count_ref(&parent, &parent_target, &group, 1, &mut counts).unwrap();
         }
         assert_eq!(counts.source, vec![1]);
         assert_eq!(counts.outputs, vec![vec![0, 2]]);
-        assert_eq!(count_ref(&source, &parent_target, &group, 1, &mut counts),
-            Err(ColumnError::Permission));
-        assert_eq!(count_ref(&parent, &parent_target, &group, 0, &mut counts),
-            Err(ColumnError::InvalidReference));
+        assert_eq!(
+            count_ref(&source, &parent_target, &group, 1, &mut counts),
+            Err(ColumnError::Permission)
+        );
+        assert_eq!(
+            count_ref(&parent, &parent_target, &group, 0, &mut counts),
+            Err(ColumnError::InvalidReference)
+        );
         let missing = RuleInputRefV1::Source(1);
-        assert_eq!(count_ref(&missing, &InputContract { column, permitted: &missing },
-            &group, 1, &mut counts), Err(ColumnError::InvalidReference));
-        assert_eq!(count_ref(&source, &InputContract {
-            column: ColumnContract { max: 99, ..column }, permitted: &source,
-        }, &group, 1, &mut counts), Err(ColumnError::Incompatible));
+        assert_eq!(
+            count_ref(
+                &missing,
+                &InputContract {
+                    column,
+                    permitted: &missing
+                },
+                &group,
+                1,
+                &mut counts
+            ),
+            Err(ColumnError::InvalidReference)
+        );
+        assert_eq!(
+            count_ref(
+                &source,
+                &InputContract {
+                    column: ColumnContract { max: 99, ..column },
+                    permitted: &source,
+                },
+                &group,
+                1,
+                &mut counts
+            ),
+            Err(ColumnError::Incompatible)
+        );
         assert_eq!(counts.source, vec![1]);
         assert_eq!(counts.outputs, vec![vec![0, 2]]);
     }

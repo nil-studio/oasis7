@@ -4,9 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::rule_plan::{
-    RuleDescriptorRefV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1,
-};
+use crate::rule_plan::{RuleDescriptorRefV1, RulePlanV1, RuleWireBoundsV1, decode_rule_plan_v1};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettlementError {
@@ -98,8 +96,10 @@ pub(crate) fn validate_decoded(
     }
     let mut permissions = BTreeSet::new();
     for permission in allowed {
-        if !valid_id(permission.earlier) || !valid_id(permission.later)
-            || !valid_id(permission.atom) || permission.earlier == permission.later
+        if !valid_id(permission.earlier)
+            || !valid_id(permission.later)
+            || !valid_id(permission.atom)
+            || permission.earlier == permission.later
             || !permissions.insert((permission.earlier, permission.later, permission.atom))
         {
             return Err(SettlementError::WriteConflict);
@@ -121,8 +121,10 @@ pub(crate) fn validate_decoded(
             if &sink.adapter != terminal.adapter {
                 return Err(SettlementError::DescriptorMismatch);
             }
-            if !valid_id(terminal.id) || !ids.insert(terminal.id)
-                || requirement.id != terminal.id || requirement.group_id != contract.group_id
+            if !valid_id(terminal.id)
+                || !ids.insert(terminal.id)
+                || requirement.id != terminal.id
+                || requirement.group_id != contract.group_id
             {
                 return Err(SettlementError::Coverage);
             }
@@ -130,7 +132,11 @@ pub(crate) fn validate_decoded(
                 return Err(SettlementError::ReadPoint);
             }
             charge(&mut atoms, terminal.writes.len(), limits.scope_atoms)?;
-            charge(&mut atoms, terminal.must_be_unmodified.len(), limits.scope_atoms)?;
+            charge(
+                &mut atoms,
+                terminal.must_be_unmodified.len(),
+                limits.scope_atoms,
+            )?;
             for atom in terminal.must_be_unmodified {
                 if !valid_id(atom) || previous.contains_key(atom) {
                     return Err(SettlementError::ReadPoint);
@@ -175,26 +181,52 @@ mod tests {
     use crate::rule_plan::{RuleGroupV1, RulePlanLimitsV1, RuleSinkV1};
 
     fn descriptor() -> RuleDescriptorRefV1 {
-        RuleDescriptorRefV1 { id: "d".into(), version: "1".into(), hash: [0; 32] }
+        RuleDescriptorRefV1 {
+            id: "d".into(),
+            version: "1".into(),
+            hash: [0; 32],
+        }
     }
 
     fn plan(d: &RuleDescriptorRefV1) -> RulePlanV1 {
         let group = |id: &str| RuleGroupV1 {
-            group_id: id.into(), source: d.clone(), max_rows: 1, nodes: vec![],
-            sinks: vec![RuleSinkV1 { adapter: d.clone(), inputs: vec![] }],
+            group_id: id.into(),
+            source: d.clone(),
+            max_rows: 1,
+            nodes: vec![],
+            sinks: vec![RuleSinkV1 {
+                adapter: d.clone(),
+                inputs: vec![],
+            }],
         };
         RulePlanV1 {
             limits: RulePlanLimitsV1 {
-                groups: 2, nodes: 2, edges: 2, chain: 2, fanout: 2, rows: 2,
-                calls: 2, input_bytes: 100, request_bytes: 100, output_bytes: 100,
-                fuel: 100, work: 100, live_bytes: 100, original_events: 2,
+                groups: 2,
+                nodes: 2,
+                edges: 2,
+                chain: 2,
+                fanout: 2,
+                rows: 2,
+                calls: 2,
+                input_bytes: 100,
+                request_bytes: 100,
+                output_bytes: 100,
+                fuel: 100,
+                work: 100,
+                live_bytes: 100,
+                original_events: 2,
             },
             groups: vec![group("a"), group("b")],
         }
     }
 
     fn limits() -> SettlementLimits {
-        SettlementLimits { terminals: 2, scope_atoms: 4, ordered_permissions: 2, comparisons: 1 }
+        SettlementLimits {
+            terminals: 2,
+            scope_atoms: 4,
+            ordered_permissions: 2,
+            comparisons: 1,
+        }
     }
 
     #[test]
@@ -202,37 +234,92 @@ mod tests {
         let d = descriptor();
         let plan = plan(&d);
         let required = [
-            RequiredSettlement { id: "first", group_id: "a", read_point: "entry" },
-            RequiredSettlement { id: "second", group_id: "b", read_point: "after-first" },
+            RequiredSettlement {
+                id: "first",
+                group_id: "a",
+                read_point: "entry",
+            },
+            RequiredSettlement {
+                id: "second",
+                group_id: "b",
+                read_point: "after-first",
+            },
         ];
         let first = [ResolvedSettlement {
-            adapter: &d, id: "first", read_point: "entry", writes: &["x"], must_be_unmodified: &[],
+            adapter: &d,
+            id: "first",
+            read_point: "entry",
+            writes: &["x"],
+            must_be_unmodified: &[],
         }];
         let second = [ResolvedSettlement {
-            adapter: &d, id: "second", read_point: "after-first", writes: &["x"], must_be_unmodified: &[],
+            adapter: &d,
+            id: "second",
+            read_point: "after-first",
+            writes: &["x"],
+            must_be_unmodified: &[],
         }];
         let groups = [
-            SettlementGroup { group_id: "a", terminals: &first },
-            SettlementGroup { group_id: "b", terminals: &second },
+            SettlementGroup {
+                group_id: "a",
+                terminals: &first,
+            },
+            SettlementGroup {
+                group_id: "b",
+                terminals: &second,
+            },
         ];
-        let permission = [OrderedWrite { earlier: "first", later: "second", atom: "x" }];
-        assert_eq!(validate_decoded(&plan, &required, &groups, &permission, limits()), Ok(()));
-        assert_eq!(validate_decoded(&plan, &required, &groups, &[], limits()),
-            Err(SettlementError::WriteConflict));
-        assert_eq!(validate_decoded(&plan, &required[..1], &groups, &permission, limits()),
-            Err(SettlementError::Coverage));
-        assert_eq!(validate_decoded(&plan, &required, &groups, &permission,
-            SettlementLimits { comparisons: 0, ..limits() }), Err(SettlementError::Limit));
+        let permission = [OrderedWrite {
+            earlier: "first",
+            later: "second",
+            atom: "x",
+        }];
+        assert_eq!(
+            validate_decoded(&plan, &required, &groups, &permission, limits()),
+            Ok(())
+        );
+        assert_eq!(
+            validate_decoded(&plan, &required, &groups, &[], limits()),
+            Err(SettlementError::WriteConflict)
+        );
+        assert_eq!(
+            validate_decoded(&plan, &required[..1], &groups, &permission, limits()),
+            Err(SettlementError::Coverage)
+        );
+        assert_eq!(
+            validate_decoded(
+                &plan,
+                &required,
+                &groups,
+                &permission,
+                SettlementLimits {
+                    comparisons: 0,
+                    ..limits()
+                }
+            ),
+            Err(SettlementError::Limit)
+        );
 
         let blocked = [ResolvedSettlement {
-            adapter: &d, id: "second", read_point: "after-first", writes: &["x"],
+            adapter: &d,
+            id: "second",
+            read_point: "after-first",
+            writes: &["x"],
             must_be_unmodified: &["x"],
         }];
         let groups = [
-            SettlementGroup { group_id: "a", terminals: &first },
-            SettlementGroup { group_id: "b", terminals: &blocked },
+            SettlementGroup {
+                group_id: "a",
+                terminals: &first,
+            },
+            SettlementGroup {
+                group_id: "b",
+                terminals: &blocked,
+            },
         ];
-        assert_eq!(validate_decoded(&plan, &required, &groups, &permission, limits()),
-            Err(SettlementError::ReadPoint));
+        assert_eq!(
+            validate_decoded(&plan, &required, &groups, &permission, limits()),
+            Err(SettlementError::ReadPoint)
+        );
     }
 }

@@ -79,7 +79,8 @@ fn earlier(reference: &RuleInputRefV1, before: usize) -> Result<Option<usize>, G
     match reference {
         RuleInputRefV1::Source(_) => Ok(None),
         RuleInputRefV1::EarlierNode { node, .. } => {
-            let index = usize::try_from(*node).map_err(|_| GraphError::MissingOrForwardReference)?;
+            let index =
+                usize::try_from(*node).map_err(|_| GraphError::MissingOrForwardReference)?;
             if index >= before {
                 return Err(GraphError::MissingOrForwardReference);
             }
@@ -129,7 +130,9 @@ pub(crate) fn compile_decoded(
         return Err(GraphError::Limit);
     }
     let mut groups = Vec::new();
-    groups.try_reserve_exact(plan.groups.len()).map_err(|_| GraphError::Limit)?;
+    groups
+        .try_reserve_exact(plan.groups.len())
+        .map_err(|_| GraphError::Limit)?;
     let mut group_ids = BTreeSet::new();
     let mut total_nodes = 0;
     let mut total_edges = 0;
@@ -143,26 +146,36 @@ pub(crate) fn compile_decoded(
         let edge_start = total_edges;
         let mut node_ids = BTreeSet::new();
         let mut nodes = Vec::new();
-        nodes.try_reserve_exact(group.nodes.len()).map_err(|_| GraphError::Limit)?;
+        nodes
+            .try_reserve_exact(group.nodes.len())
+            .map_err(|_| GraphError::Limit)?;
         for (index, node) in group.nodes.iter().enumerate() {
             if !node_ids.insert(node.node_id.as_str()) {
                 return Err(GraphError::DuplicateId);
             }
-            let parent_depth = register_edges(
-                &node.inputs, index, &mut nodes, &mut total_edges, limits,
-            )?;
+            let parent_depth =
+                register_edges(&node.inputs, index, &mut nodes, &mut total_edges, limits)?;
             let depth = sum(parent_depth, 1)?;
             if depth > limits.chain {
                 return Err(GraphError::Limit);
             }
-            nodes.push(StructuralNode { depth, consumers: 0 });
+            nodes.push(StructuralNode {
+                depth,
+                consumers: 0,
+            });
         }
         let mut reachable = Vec::new();
-        reachable.try_reserve_exact(nodes.len()).map_err(|_| GraphError::Limit)?;
+        reachable
+            .try_reserve_exact(nodes.len())
+            .map_err(|_| GraphError::Limit)?;
         reachable.resize(nodes.len(), false);
         for sink in &group.sinks {
             register_edges(
-                &sink.inputs, nodes.len(), &mut nodes, &mut total_edges, limits,
+                &sink.inputs,
+                nodes.len(),
+                &mut nodes,
+                &mut total_edges,
+                limits,
             )?;
             for input in &sink.inputs {
                 if let Some(index) = earlier(input, nodes.len())? {
@@ -184,9 +197,17 @@ pub(crate) fn compile_decoded(
         if reachable.contains(&false) {
             return Err(GraphError::UnreachableNode);
         }
-        groups.push(StructuralGroup { nodes, edges: total_edges - edge_start });
+        groups.push(StructuralGroup {
+            nodes,
+            edges: total_edges - edge_start,
+        });
     }
-    Ok(StructuralPlan { groups, nodes: total_nodes, edges: total_edges, max_rows: total_rows })
+    Ok(StructuralPlan {
+        groups,
+        nodes: total_nodes,
+        edges: total_edges,
+        max_rows: total_rows,
+    })
 }
 
 #[cfg(test)]
@@ -199,26 +220,50 @@ mod tests {
 
     fn limits() -> RulePlanLimitsV1 {
         RulePlanLimitsV1 {
-            groups: 2, nodes: 8, edges: 20, chain: 4, fanout: 8,
-            rows: 8, calls: 32, input_bytes: 4096, request_bytes: 4096,
-            output_bytes: 4096, fuel: 4096, work: 4096, live_bytes: 4096,
+            groups: 2,
+            nodes: 8,
+            edges: 20,
+            chain: 4,
+            fanout: 8,
+            rows: 8,
+            calls: 32,
+            input_bytes: 4096,
+            request_bytes: 4096,
+            output_bytes: 4096,
+            fuel: 4096,
+            work: 4096,
+            live_bytes: 4096,
             original_events: 8,
         }
     }
 
     fn descriptor() -> RuleDescriptorRefV1 {
-        RuleDescriptorRefV1 { id: "d".into(), version: "1".into(), hash: [0; 32] }
+        RuleDescriptorRefV1 {
+            id: "d".into(),
+            version: "1".into(),
+            hash: [0; 32],
+        }
     }
 
     fn node(id: &str, inputs: Vec<RuleInputRefV1>) -> RuleNodeV1 {
         RuleNodeV1 {
-            node_id: id.into(), system_id: "s".into(), instance_id: id.into(),
-            module_id: id.into(), module_version: "1".into(),
-            module_manifest_hash: [1; 32], wasm_hash: [2; 32],
-            interface_version: "wasm-1".into(), metering_schedule_hash: [3; 32],
-            schema: descriptor(), inputs,
+            node_id: id.into(),
+            system_id: "s".into(),
+            instance_id: id.into(),
+            module_id: id.into(),
+            module_version: "1".into(),
+            module_manifest_hash: [1; 32],
+            wasm_hash: [2; 32],
+            interface_version: "wasm-1".into(),
+            metering_schedule_hash: [3; 32],
+            schema: descriptor(),
+            inputs,
             batch_limits: RuleBatchLimitsV1 {
-                rows: 4, input_bytes: 128, request_bytes: 256, output_bytes: 128, batches: 4,
+                rows: 4,
+                input_bytes: 128,
+                request_bytes: 256,
+                output_bytes: 128,
+                batches: 4,
             },
         }
     }
@@ -231,7 +276,9 @@ mod tests {
         RulePlanV1 {
             limits: limits(),
             groups: vec![RuleGroupV1 {
-                group_id: "g".into(), source: descriptor(), max_rows: 4,
+                group_id: "g".into(),
+                source: descriptor(),
+                max_rows: 4,
                 nodes: vec![
                     node("a", vec![RuleInputRefV1::Source(0)]),
                     node("b", vec![RuleInputRefV1::Source(1)]),
@@ -247,7 +294,10 @@ mod tests {
     }
 
     fn compile(plan: &RulePlanV1) -> Result<StructuralPlan, GraphError> {
-        let bounds = RuleWireBoundsV1 { max_bytes: 16384, max_items: 16384 };
+        let bounds = RuleWireBoundsV1 {
+            max_bytes: 16384,
+            max_items: 16384,
+        };
         let wire = encode_rule_plan_v1(plan, bounds).unwrap();
         compile_structure(&wire, bounds, &limits())
     }
@@ -258,12 +308,27 @@ mod tests {
         assert_eq!(graph.nodes, 4);
         assert_eq!(graph.edges, 9);
         assert_eq!(graph.max_rows, 4);
-        assert_eq!(graph.groups[0].nodes, vec![
-            StructuralNode { depth: 1, consumers: 3 },
-            StructuralNode { depth: 1, consumers: 1 },
-            StructuralNode { depth: 2, consumers: 2 },
-            StructuralNode { depth: 3, consumers: 1 },
-        ]);
+        assert_eq!(
+            graph.groups[0].nodes,
+            vec![
+                StructuralNode {
+                    depth: 1,
+                    consumers: 3
+                },
+                StructuralNode {
+                    depth: 1,
+                    consumers: 1
+                },
+                StructuralNode {
+                    depth: 2,
+                    consumers: 2
+                },
+                StructuralNode {
+                    depth: 3,
+                    consumers: 1
+                },
+            ]
+        );
     }
 
     #[test]
