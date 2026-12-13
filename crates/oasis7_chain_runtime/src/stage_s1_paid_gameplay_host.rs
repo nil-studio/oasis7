@@ -39,6 +39,11 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+struct ResumeSigningKeys<'a> {
+    public: &'a str,
+    private: &'a str,
+}
+
 pub(super) struct PaidGameplayHost<'lock> {
     fence: &'lock LocalFlockSequencer,
     owner: StageS1IntentOwner,
@@ -381,8 +386,10 @@ impl<'lock> PaidGameplayHost<'lock> {
         body.resize(MAX_RESPONSE_BYTES, 0u8);
         let used = self.write_signed_resume(
             original,
-            service_public_key,
-            private_key_hex,
+            ResumeSigningKeys {
+                public: service_public_key,
+                private: private_key_hex,
+            },
             anchor_work,
             limits,
             ctx,
@@ -396,8 +403,7 @@ impl<'lock> PaidGameplayHost<'lock> {
     fn write_signed_resume<C: FnMut() -> bool>(
         &mut self,
         original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
-        service_public_key: &str,
-        private_key_hex: &str,
+        keys: ResumeSigningKeys<'_>,
         anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
@@ -407,6 +413,10 @@ impl<'lock> PaidGameplayHost<'lock> {
             ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
         };
         use oasis7_world_service::orthogonal_auth::WorldAuthority;
+        let ResumeSigningKeys {
+            public: service_public_key,
+            private: private_key_hex,
+        } = keys;
         if body.len() != MAX_RESPONSE_BYTES {
             return Err(persistence("resume output backing size"));
         }

@@ -113,8 +113,10 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             }
             host.write_signed_resume(
                 original,
-                &hex::encode(self.service.verifying_key().to_bytes()),
-                &hex::encode(self.service.to_bytes()),
+                ResumeSigningKeys {
+                    public: &hex::encode(self.service.verifying_key().to_bytes()),
+                    private: &hex::encode(self.service.to_bytes()),
+                },
                 work,
                 limits,
                 ctx,
