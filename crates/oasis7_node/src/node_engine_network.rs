@@ -717,13 +717,15 @@ impl PosNodeEngine {
                 return Ok(());
             }
         }
-        let Some(mut proposal) = self.pending.clone() else {
+        let Some(proposal) = self.pending.as_ref() else {
             return Ok(());
         };
         if proposal.height != message.height || proposal.block_hash != message.block_hash {
             return Ok(());
         }
-        if message.slot != proposal.slot || message.epoch != proposal.epoch {
+        let proposal_slot = proposal.slot;
+        let proposal_epoch = proposal.epoch;
+        if message.slot != proposal_slot || message.epoch != proposal_epoch {
             self.inbound_rejected_attestation_epoch_mismatch = self
                 .inbound_rejected_attestation_epoch_mismatch
                 .saturating_add(1);
@@ -733,12 +735,12 @@ impl PosNodeEngine {
                 message.validator_id,
                 message.slot,
                 message.epoch,
-                proposal.slot,
-                proposal.epoch
+                proposal_slot,
+                proposal_epoch
             ));
             return Ok(());
         }
-        let expected_target_epoch = self.slot_epoch(proposal.slot);
+        let expected_target_epoch = self.slot_epoch(proposal_slot);
         if message.target_epoch != expected_target_epoch {
             self.inbound_rejected_attestation_epoch_mismatch = self
                 .inbound_rejected_attestation_epoch_mismatch
@@ -749,22 +751,28 @@ impl PosNodeEngine {
                 message.validator_id,
                 expected_target_epoch,
                 message.target_epoch,
-                proposal.slot
+                proposal_slot
             ));
             return Ok(());
         }
 
-        self.insert_attestation(
-            &mut proposal,
+        // The shared single-attestation transition checks all fallible
+        // conditions before mutation. Borrow the original proposal rather
+        // than cloning its Action backing and children for each vote.
+        let proposal = self.pending.as_mut().expect("validated pending proposal");
+        core_insert_attestation(
+            &self.validators,
+            self.total_stake,
+            self.required_stake,
+            proposal,
             &message.validator_id,
             message.approve,
             message.voted_at_ms,
             message.source_epoch,
             message.target_epoch,
             message.reason.clone(),
-        )?;
-        self.pending = Some(proposal);
-        Ok(())
+        )
+        .map_err(node_pos_error)
     }
 
     pub(super) fn ingest_consensus_network_messages(
