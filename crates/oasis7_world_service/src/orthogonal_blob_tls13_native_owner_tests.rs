@@ -257,12 +257,19 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
         second.extend_from_slice(&[0, 0, 0, 4, 1, 0, 0, 0, 0]);
         second.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 5, 0, 0, 128, 0]);
         second.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 42]);
+        second.extend_from_slice(&[0, 0, 2, 0xf0, 0, 0, 0, 0, 0, 0xaa, 0xbb]);
+        second.extend_from_slice(&[0, 0, 5, 2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 15]);
+        // Stream 1 depends on itself. Its fields must stay private but
+        // its x: old table insertion must be visible on stream 3.
+        second.extend_from_slice(&[
+            0, 0, 12, 1, 36, 0, 0, 0, 1, 0, 0, 0, 1, 15, 0x40, 1, b'x', 3, b'o', b'l', b'd',
+        ]);
         // Padded, prioritized HEADERS. Split the indexed literal x: ok
         // between frames, then refer to dynamic index 62 in this block.
-        second.extend_from_slice(&[0, 0, 14, 1, 0x28, 0, 0, 0, 1, 1, 0, 0, 0, 0, 15]);
+        second.extend_from_slice(&[0, 0, 14, 1, 0x28, 0, 0, 0, 3, 1, 0, 0, 0, 0, 15]);
         second.extend_from_slice(&[0x82, 0x87, 0x84, 0x40, 1, b'x', 2, 0]);
-        let mut third = vec![0, 0, 3, 9, 4, 0, 0, 0, 1, b'o', b'k', 0xbe];
-        let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'!'];
+        let mut third = vec![0, 0, 4, 9, 4, 0, 0, 0, 3, b'o', b'k', 0xbe, 0xbf];
+        let data = [0, 0, 1, 0, 1, 0, 0, 0, 3, b'!'];
         third.extend_from_slice(&data);
         for fragment in [first, second, third] {
             client.writer().write_all(&fragment).unwrap();
@@ -287,12 +294,13 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
         assert_eq!(next.opening.maximum_frame, 32768);
         assert!(!next.opening.awaiting_ack);
         assert_eq!(next.opening.connection.available(), 65535 + 42);
-        assert_eq!(next.stream, 1);
+        assert_eq!(next.stream, 3);
         assert!(!next.end_stream);
-        assert_eq!(fields.len(), 5);
+        assert_eq!(fields.len(), 6);
         assert_eq!(fields[0], (b":method".to_vec(), b"GET".to_vec()));
         assert_eq!(fields[3], (b"x".to_vec(), b"ok".to_vec()));
         assert_eq!(fields[4], fields[3]);
+        assert_eq!(fields[5], (b"x".to_vec(), b"old".to_vec()));
         assert_eq!(next.table.get(62).unwrap(), (&b"x"[..], &b"ok"[..]));
         let mut body = [0; 10];
         next.opening.traffic.read_exact(&mut body).unwrap();
@@ -313,6 +321,7 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
             ]
         );
         assert_eq!(reply[24..41], pong);
-        assert_eq!(reply[41..], [0, 0, 0, 4, 1, 0, 0, 0, 0]);
+        assert_eq!(reply[50..], [0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 1]);
+        assert_eq!(reply[41..50], [0, 0, 0, 4, 1, 0, 0, 0, 0]);
     });
 }

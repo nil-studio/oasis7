@@ -5,6 +5,7 @@ use super::{
     hpack_fields::NativeFieldBlock,
 };
 use bounded_h2::unbuffered::{FRAME_HEADER_BYTES, HPACK_DYNAMIC_TABLE_BYTES, HpackDynamicTable};
+use bounded_h2::{Reason, unbuffered::ControlFrame};
 use std::io::{self, Read};
 
 const LIST_LIMIT: usize = 16 * 1024;
@@ -25,10 +26,9 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
     pub(crate) fn first_headers(
         self,
         syntax: &PaidHeaderSyntax,
-        receive: impl FnMut(Field<'_>) -> io::Result<()>,
+        mut receive: impl FnMut(Field<'_>) -> io::Result<()>,
     ) -> io::Result<FirstHeaders<'io, 'socket>> {
-        let (mut opening, first) = self.next_input()?;
-        let slot = opening.traffic.slot;
+        let slot = self.traffic.slot;
         let mut bytes = slot
             .buffer(HPACK_DYNAMIC_TABLE_BYTES)
             .map_err(|_| io::ErrorKind::OutOfMemory)?;
@@ -36,15 +36,58 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
             .extend_zeroed(HPACK_DYNAMIC_TABLE_BYTES)
             .map_err(|_| io::ErrorKind::OutOfMemory)?;
         let mut table = HpackDynamicTable::new(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
-        let block = NativeFieldBlock::new(&mut table, syntax.syntax())?;
-        let stream = stream_id(first);
-        read_block(&mut opening.traffic, first, block, receive)?;
-        Ok(FirstHeaders {
-            opening,
-            table,
-            stream,
-            end_stream: first[4] & 1 != 0,
-        })
+        let mut opening = self;
+        let mut last_stream = 0;
+        loop {
+            let first;
+            (opening, first) = opening.next_input()?;
+            let stream = stream_id(first);
+            let length = u32::from_be_bytes([0, first[0], first[1], first[2]]) as usize;
+            match first[3] {
+                2 if length == 5 && stream != 0 => {
+                    let mut priority = [0; 5];
+                    opening.traffic.read_exact(&mut priority)?;
+                    let parent =
+                        u32::from_be_bytes([priority[0], priority[1], priority[2], priority[3]])
+                            & 0x7fff_ffff;
+                    if parent == stream {
+                        opening.traffic = opening.traffic.send_control(ControlFrame::Reset {
+                            stream_id: stream,
+                            reason: Reason::PROTOCOL_ERROR,
+                        })?;
+                    }
+                    continue;
+                }
+                10..=255 => {
+                    // Unknown extensions are opaque only between header blocks.
+                    let mut discard = [0; 256];
+                    let mut left = length;
+                    while left > 0 {
+                        let n = left.min(discard.len());
+                        opening.traffic.read_exact(&mut discard[..n])?;
+                        left -= n;
+                    }
+                    continue;
+                }
+                1 if stream > last_stream && stream & 1 != 0 => {}
+                _ => return Err(io::ErrorKind::InvalidData.into()),
+            }
+            let block = NativeFieldBlock::new(&mut table, syntax.syntax())?;
+            if read_block(&mut opening.traffic, first, block, &mut receive)? {
+                return Ok(FirstHeaders {
+                    opening,
+                    table,
+                    stream,
+                    end_stream: first[4] & 1 != 0,
+                });
+            }
+            // The rejected stream still advances the compression context.
+            last_stream = stream;
+            opening.traffic = opening.traffic.send_control(ControlFrame::Reset {
+                stream_id: stream,
+                reason: Reason::PROTOCOL_ERROR,
+            })?;
+        }
     }
 }
 
@@ -57,7 +100,8 @@ fn read_block(
     first: Header,
     mut block: NativeFieldBlock<'_, '_, '_>,
     mut receive: impl FnMut(Field<'_>) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<bool> {
+    let mut deliver = true;
     let invalid = io::ErrorKind::InvalidData;
     let stream = stream_id(first);
     if first[3] != 1 || stream & 1 == 0 {
@@ -89,9 +133,7 @@ fn read_block(
                 input.read_exact(&mut scratch[..5])?;
                 let parent = u32::from_be_bytes([scratch[0], scratch[1], scratch[2], scratch[3]])
                     & 0x7fff_ffff;
-                if parent == stream {
-                    return Err(invalid.into());
-                }
+                deliver = parent != stream;
             }
         }
         while remaining > 0 {
@@ -104,13 +146,14 @@ fn read_block(
                     Field::End => 0,
                 };
                 list = list.checked_sub(size).ok_or(invalid)?;
-                receive(field)
+                if deliver { receive(field) } else { Ok(()) }
             })?;
             remaining -= n;
         }
         input.read_exact(&mut scratch[..padding])?;
         if header[4] & 4 != 0 {
-            return block.finish();
+            block.finish()?;
+            return Ok(deliver);
         }
         input.read_exact(&mut header)?;
         if header[3] != 9 || stream_id(header) != stream {
@@ -147,7 +190,8 @@ pub(crate) mod tests {
         assert!(decode(header(1, 4), &[0x80]).is_err());
         assert!(decode(header(1, 4), &[0x40]).is_err());
         assert!(decode(header(1, 12), &[1]).is_err());
-        assert!(decode(header(5, 36), &[0, 0, 0, 1, 0]).is_err());
+        assert!(!decode(header(5, 36), &[0, 0, 0, 1, 0]).unwrap());
+        assert!(decode(header(0, 0), &[0, 0, 0, 0xf0, 0, 0, 0, 0, 1]).is_err());
         assert!(decode(header(0, 0), &[0, 0, 0, 9, 4, 0, 0, 0, 3]).is_err());
         assert!(decode(header(0, 0), &[0, 0, 8, 6, 0, 0, 0, 0, 0]).is_err());
         // Indexed :method GET has a list charge of 32+7+3 per occurrence.
