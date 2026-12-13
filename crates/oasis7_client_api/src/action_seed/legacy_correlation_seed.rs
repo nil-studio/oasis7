@@ -70,48 +70,45 @@ decode_struct!(
 );
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: CognitionContinuationProposalV1
-decode_struct!(
-    oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1,
-    roundtrip_cognition_continuation_proposal_v1 {
-        schema_version: ("schema_version", u16, default),
-        continuation_proposal_id: ("continuation_proposal_id", String, required),
-        world_id: ("world_id", String, required),
-        branch_id: ("branch_id", String, default),
-        finality_epoch: ("finality_epoch", u64, default),
-        finality_block_hash: ("finality_block_hash", Option<String>, default),
-        finality_status: ("finality_status", String, default),
-        reorg_epoch: ("reorg_epoch", u64, default),
-        runtime_manifest_hash: ("runtime_manifest_hash", String, default),
-        agent_id: ("agent_id", String, required),
-        agent_session_id: ("agent_session_id", String, required),
-        agent_turn_id: ("agent_turn_id", String, required),
-        decision_request_id: ("decision_request_id", String, required),
-        origin_turn_id: ("origin_turn_id", String, required),
-        origin_request_digest: ("origin_request_digest", String, required),
-        action_or_plan_kind: ("action_or_plan_kind", String, default),
-        proposal_digest: ("proposal_digest", String, required),
-        action_or_envelope_digest: ("action_or_envelope_digest", Option<String>, default),
-        baseline_observation_digest: ("baseline_observation_digest", String, default),
-        goal_digest: ("goal_digest", String, default),
-        policy_digest: ("policy_digest", String, default),
-        policy_revision: ("policy_revision", u64, default),
-        precondition_summary: ("precondition_summary", String, default),
-        wake_conditions: (
-            "wake_conditions",
-            Vec<oasis7_agent_api::legacy_scheduler::WakeConditionV1>,
-            required
-        ),
-        next_wake_tick: ("next_wake_tick", Option<u64>, default),
-        remaining_budget: (
-            "remaining_budget",
-            oasis7_agent_api::legacy_scheduler::ContinuationBudgetV1,
-            required
-        ),
-        valid_until_tick: ("valid_until_tick", Option<u64>, default),
-        precondition_digest: ("precondition_digest", String, required),
-        source: ("source", String, default),
-    }
-);
+decode_struct!(oasis7_agent_api::legacy_scheduler::CognitionContinuationProposalV1, roundtrip_cognition_continuation_proposal_v1 {
+    schema_version: ("schema_version", u16, default),
+    continuation_proposal_id: ("continuation_proposal_id", String, required),
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, default),
+    finality_epoch: ("finality_epoch", u64, default),
+    finality_block_hash: ("finality_block_hash", Option<String>, default),
+    finality_status: ("finality_status", String, default),
+    reorg_epoch: ("reorg_epoch", u64, default),
+    runtime_manifest_hash: ("runtime_manifest_hash", String, default),
+    agent_id: ("agent_id", String, required),
+    agent_session_id: ("agent_session_id", String, required),
+    agent_turn_id: ("agent_turn_id", String, required),
+    decision_request_id: ("decision_request_id", String, required),
+    origin_turn_id: ("origin_turn_id", String, required),
+    origin_request_digest: ("origin_request_digest", String, required),
+    action_or_plan_kind: ("action_or_plan_kind", String, default),
+    proposal_digest: ("proposal_digest", String, required),
+    action_or_envelope_digest: ("action_or_envelope_digest", Option<String>, default),
+    baseline_observation_digest: ("baseline_observation_digest", String, default),
+    goal_digest: ("goal_digest", String, default),
+    policy_digest: ("policy_digest", String, default),
+    policy_revision: ("policy_revision", u64, default),
+    precondition_summary: ("precondition_summary", String, default),
+    wake_conditions: (
+        "wake_conditions",
+        Vec<oasis7_agent_api::legacy_scheduler::WakeConditionV1>,
+        required
+    ),
+    next_wake_tick: ("next_wake_tick", Option<u64>, default),
+    remaining_budget: (
+        "remaining_budget",
+        oasis7_agent_api::legacy_scheduler::ContinuationBudgetV1,
+        required
+    ),
+    valid_until_tick: ("valid_until_tick", Option<u64>, default),
+    precondition_digest: ("precondition_digest", String, required),
+    source: ("source", String, default),
+});
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: CognitionContinuationResumeRequestV1
 decode_struct!(
