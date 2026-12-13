@@ -135,6 +135,7 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
 
 
 INLINE_RUNTIME_PR_TIMEOUT_CONTEXT = {
+    'fromJSON(needs.select.outputs.plan).oasis7_required_packages': [],
     'github.event_name': 'pull_request',
     'github.event.pull_request.head.repo.full_name': 'nil-studio/oasis7',
     'github.repository': 'nil-studio/oasis7',
@@ -373,6 +374,9 @@ class WorkflowCorePart11(unittest.TestCase):
                     'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
                 }
                 actual = self.ordinary_timeout_minutes(expr_match.group(1), values)
+                if owner.startswith('native-'):
+                    runtime_values = {**values, 'fromJSON(needs.select.outputs.plan).oasis7_required_packages': ['oasis7_runtime']}
+                    self.assertEqual(self.ordinary_timeout_minutes(expr_match.group(1), runtime_values), 50)
                 cold_native_fallback = (
                     owner in ('native-0', 'native-1', 'native-2', 'native-3')
                     and (policy_changed is not False
@@ -633,6 +637,9 @@ class WorkflowCorePart11(unittest.TestCase):
                               policy_changed=policy_changed, deferred=deferred, owner=owner):
                 self.assertLess(inner_seconds, job_minutes * 60)
                 if owner in host_parts:
+                    runtime = {**bindings, 'fromJSON(needs.select.outputs.plan).oasis7_required_packages': ['oasis7_runtime']}
+                    self.assertEqual(self.ordinary_timeout_minutes(step_expr, runtime), 47)
+                    self.assertEqual(artifacts.SLOW_RUNTIME_TIMEOUT_SECONDS, 1200)
                     step_minutes = self.ordinary_timeout_minutes(step_expr, bindings)
                     cold = (
                         execution == 'inline'

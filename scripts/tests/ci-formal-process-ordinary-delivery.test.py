@@ -673,6 +673,33 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
 
 
 class UniversalSplittableLibShardingTests(unittest.TestCase):
+    def test_native_runtime_slow_cases_have_independent_deadlines(self):
+        slow = sorted(artifacts.SLOW_RUNTIME_CASES)
+        similar = slow[0] + '_extra'
+        binary = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                      tests=slow + [similar], ignored_tests=[], path='runtime', cwd='.')
+        plan = dict(ordinary_artifact_partition_version=2, test_policy_changed=False,
+                    ordinary_execution_contract=dict(deferred_host_docker_wasm_fixtures=[]))
+        entry = dict(binary='lib', batch=True, batch_label='lib[1/2]', skip_exact=[slow[0]])
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            def stub(name, value):
+                return stack.enter_context(patch.object(artifacts, name, return_value=value))
+            stub('load', (dict(binaries={'lib': binary}), {}))
+            stub('native_ordinary_partitions', ['native-1'])
+            stub('ordinary_artifact_entries', [entry])
+            stub('fast_plan', None)
+            runner = stub('execute_inline_jobs', None)
+            artifacts.execute(Path(tmp), 'ordinary', Path(tmp) / 'results', plan=plan, ordinary_partition='native-1')
+            jobs = {j['name']: j for j in runner.call_args.args[0]}
+            self.assertEqual(set(jobs), {'lib[1/2]', *slow[1:]})
+            for case in slow[1:]:
+                self.assertEqual(jobs[case]['command'][1:], ['--exact', case])
+                self.assertEqual(jobs[case]['timeout_seconds'], 1200)
+            rest = jobs['lib[1/2]']
+            self.assertEqual(rest['timeout_seconds'], 600)
+            self.assertEqual(rest['command'][1:], ['--exact'] + [arg for c in slow for arg in ('--skip', c)])
+            self.assertEqual(sum(j['count'] for j in jobs.values()), 3)
+
     def test_splits_multiple_splittable_lib_harnesses_with_complete_disjoint_cases(self):
         snapshot_cases = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
         chain_cases = [f'chain_{i}' for i in range(12)] + ['ignored_chain', 'exclusive_chain'] + snapshot_cases

@@ -5970,7 +5970,8 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 )
 
 
-def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
+def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
+                            package=_PRIMARY_RUNTIME_PACKAGE, exclusive_worker=True):
     """Isolate exact cases without changing coverage or partition ownership."""
     if exclusive_cases is None:
         exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
@@ -5981,7 +5982,7 @@ def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
         exclusive = sorted(tests & exclusive_cases) if (
             entry.get('batch') and binary.get('target_kind') == ['lib']
-            and binary.get('package') == binary.get('target') == _PRIMARY_RUNTIME_PACKAGE) else []
+            and binary.get('package') == binary.get('target') == package) else []
         if not exclusive:
             expanded.append(entry)
             continue
@@ -5990,7 +5991,7 @@ def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
         if tests - set(exclusive):
             expanded.append(dict(entry, skip_exact=sorted(set(entry.get('skip_exact', ())) | set(exclusive)),
                                  count=len(tests) - len(exclusive)))
-        expanded.extend(dict(binary=entry['binary'], name=name, ignored=False, exclusive=True)
+        expanded.extend(dict(binary=entry['binary'], name=name, ignored=False, exclusive=exclusive_worker)
                         for name in exclusive)
     return expanded
 
@@ -6474,6 +6475,18 @@ def ordinary_v1_job_sort_key(job, binaries):
     return (-elapsed_ms, -(job['count'] or 0))
 
 
+# Isolate slow cases only after partition ownership and inventory validation.
+SLOW_RUNTIME_PACKAGE = _DEFAULT_SCOPE_CONFIG['ordinary_fast_targets']['runtime-lib']['package']
+SLOW_RUNTIME_CASES = frozenset((
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
+    'world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix',
+    'world::cognition_expiry::scheduler_writes::tests::'
+    'scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images',
+))
+SLOW_RUNTIME_TIMEOUT_SECONDS = 1200
+
+
 def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=None, *, parallel_ordinary=False):
     from ci_process_runner import run
     # An omitted partition retains the local full-bundle execution path.
@@ -6495,6 +6508,10 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                    if artifact_partition else ordinary_entries(manifest))
         if not (artifact_partition and plan['ordinary_artifact_partition_version'] == 2):
             entries = expand_ordinary_batches(entries, manifest['binaries'])
+        if artifact_partition and ordinary_partition.startswith('native-'):
+            entries = expand_ordinary_batches(entries, manifest['binaries'],
+                                              exclusive_cases=SLOW_RUNTIME_CASES, package=SLOW_RUNTIME_PACKAGE,
+                                              exclusive_worker=False)
         # Original ordinary environment did not contain formal-process child paths.
         for variable in list(env):
             if variable.startswith('OASIS7_FORMAL_') or variable in ('OASIS7_CHAIN_RUNTIME_BIN', 'OASIS7_NODE_LIFECYCLE_TEST_BIN'):
@@ -6568,6 +6585,11 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
             if formal or shard
             else DEFAULT_HARNESS_TIMEOUT_SECONDS
         )
+        if (artifact_partition and ordinary_partition.startswith('native-')
+                and harness_timeout == ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS
+                and entry.get('name') in SLOW_RUNTIME_CASES and not entry.get('ignored')
+                and binary_meta.get('package') == SLOW_RUNTIME_PACKAGE and binary_meta.get('target_kind') == ['lib']):
+            harness_timeout = SLOW_RUNTIME_TIMEOUT_SECONDS
         job = dict(command=command, cwd=cwd, env=test_env, suite=logical_suite,
                    name=name, count=count, binary=entry.get('binary'), _entry=entry)
         if harness_timeout != DEFAULT_HARNESS_TIMEOUT_SECONDS:
