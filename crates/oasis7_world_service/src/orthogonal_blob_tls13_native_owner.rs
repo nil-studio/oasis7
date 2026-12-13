@@ -266,25 +266,31 @@ impl<'io> SlotTraffic<'io, '_> {
                 }
                 InputState::Open => {}
             }
-            let mut wire = PendingTls13Record::next(self.input)
-                .map_err(record_error)?
-                .ok_or(io::ErrorKind::UnexpectedEof)?
-                .read_whole_with_prefix(self.slot, self.traffic.prefix_len())
-                .map_err(record_error)?;
-            self.state = match self
-                .traffic
-                .receive(&mut wire)
-                .map_err(|_| io::ErrorKind::InvalidData)?
-            {
-                RingApplicationRecord::Plaintext(range) if !range.is_empty() => {
-                    InputState::Buffered(wire, range)
-                }
-                RingApplicationRecord::PeerClosed => InputState::PeerClosed,
-                RingApplicationRecord::Control | RingApplicationRecord::Plaintext(_) => {
-                    InputState::Open
-                }
-            };
+            self.receive_one()?;
         }
+    }
+
+    fn receive_one(&mut self) -> io::Result<()> {
+        self.state = InputState::Failed;
+        let mut wire = PendingTls13Record::next(self.input)
+            .map_err(record_error)?
+            .ok_or(io::ErrorKind::UnexpectedEof)?
+            .read_whole_with_prefix(self.slot, self.traffic.prefix_len())
+            .map_err(record_error)?;
+        self.state = match self
+            .traffic
+            .receive(&mut wire)
+            .map_err(|_| io::ErrorKind::InvalidData)?
+        {
+            RingApplicationRecord::Plaintext(range) if !range.is_empty() => {
+                InputState::Buffered(wire, range)
+            }
+            RingApplicationRecord::PeerClosed => InputState::PeerClosed,
+            RingApplicationRecord::Control | RingApplicationRecord::Plaintext(_) => {
+                InputState::Open
+            }
+        };
+        Ok(())
     }
 }
 
@@ -363,3 +369,6 @@ impl SlotTraffic<'_, '_> {
         self.input.remaining().map(|_| ())
     }
 }
+
+#[path = "orthogonal_blob_native_h1.rs"]
+mod h1;
