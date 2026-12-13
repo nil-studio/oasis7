@@ -179,7 +179,7 @@ impl Serialize for WorldStateProjection<'_> {
                     if let Some(builds) = self
                         .tick_factory_builds
                         .as_ref()
-                        .filter(|builds| !builds.settled.is_empty())
+                        .filter(|builds| !builds.settled.is_empty() || !builds.recycled.is_empty())
                     {
                         return !builds.matches_factory_rows(self.state, rows);
                     }

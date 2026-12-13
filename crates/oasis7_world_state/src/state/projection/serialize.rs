@@ -114,7 +114,7 @@ where
             || (builds.settled.is_empty()
                 && (!builds.receipts.is_empty() || builds.stage.is_some()))
             || (builds.stage.is_some() && core_policy_overlay.is_some())
-            || (!builds.settled.is_empty()
+            || ((!builds.settled.is_empty() || !builds.recycled.is_empty())
                 && tick_overlay.is_none_or(|overlay| overlay.factories.is_none()))
     }) {
         return Err(serde::ser::Error::custom(
@@ -297,6 +297,7 @@ where
         )
         - usize::from(
             state.factory_recycle_receipts.is_empty()
+                && tick_factory_builds.is_none_or(|fields| fields.recycled.is_empty())
                 && industry_overlay.is_none_or(|v| !v.has_recycle_receipt()),
         )
         - usize::from(
@@ -609,10 +610,11 @@ where
         } else {
             output.serialize_field("factories", &state.factories)?;
         }
-        output.serialize_field("retired_factory_ids", &state.retired_factory_ids)?;
         if let Some(builds) = tick_factory_builds {
+            builds.serialize_retired(state, &mut output)?;
             builds.serialize_jobs(state, &mut output)?;
         } else {
+            output.serialize_field("retired_factory_ids", &state.retired_factory_ids)?;
             output.serialize_field(
                 "settled_factory_build_ids",
                 &state.settled_factory_build_ids,
@@ -675,7 +677,9 @@ where
                 &state.recipe_completion_receipts,
             )?;
         }
-        if !state.factory_recycle_receipts.is_empty() {
+        if let Some(builds) = tick_factory_builds.filter(|fields| !fields.recycled.is_empty()) {
+            builds.serialize_recycled(state, &mut output)?;
+        } else if !state.factory_recycle_receipts.is_empty() {
             output.serialize_field("factory_recycle_receipts", &state.factory_recycle_receipts)?;
         }
     }
