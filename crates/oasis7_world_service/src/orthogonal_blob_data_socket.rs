@@ -31,17 +31,86 @@ impl<'a, 'world, C: CurrentWorld> NativeDataSockets<'a, 'world, C> {
         })
     }
 
-    // Status is for the socket owner. In particular, never send a plaintext
-    // HTTP error before ALPN or retry the other protocol after a failed write.
-    pub(crate) fn serve(&self, mut socket: TcpStream) -> Result<()> {
-        let slot = self.service.admit_native()?;
+    fn admit(&self, socket: TcpStream) -> Result<AdmittedDataSocket<'_, 'a, 'world, C>> {
         let deadline = Instant::now() + self.service.get.timeout;
+        let slot = self.service.admit_native()?;
+        Ok(AdmittedDataSocket {
+            socket,
+            owner: self,
+            deadline,
+            slot,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn serve(&self, socket: TcpStream) -> Result<()> {
+        self.admit(socket)?.serve()
+    }
+}
+
+/// Opt-in TLS data endpoint over an already bound listener. Both negotiated
+/// protocols use the same signed service, ticket history and admission pool.
+pub struct NativeDataListener<'a, 'world, C> {
+    listener: std::net::TcpListener,
+    sockets: NativeDataSockets<'a, 'world, C>,
+}
+
+impl<'a, 'world, C: CurrentWorld> NativeDataListener<'a, 'world, C> {
+    /// Prepare the shared HPACK storage before accepting any socket. The
+    /// caller supplies the TLS identity and the exact configured HTTP authority.
+    pub fn new(
+        listener: std::net::TcpListener,
+        service: &'a BlobDataHttp<'world, C>,
+        profile: &'a RingTls13ServerProfile,
+        authority: &'a str,
+    ) -> std::result::Result<Self, u16> {
+        Ok(Self {
+            listener,
+            sockets: NativeDataSockets::prepare(service, profile, authority)?,
+        })
+    }
+
+    /// Preserves the listener's blocking mode. None means an accepted socket
+    /// was closed at capacity before TLS. WouldBlock remains an I/O error.
+    pub fn accept(&self) -> io::Result<Option<AdmittedDataSocket<'_, 'a, 'world, C>>> {
+        let (socket, _) = self.listener.accept()?;
+        match self.sockets.admit(socket) {
+            Ok(admitted) => Ok(Some(admitted)),
+            Err(429) => Ok(None),
+            Err(_) => Err(io::ErrorKind::Other.into()),
+        }
+    }
+}
+
+/// Single-use handoff. Dropping it before dispatch closes the socket and
+/// returns the header slot. Queue time counts against the request deadline.
+#[must_use]
+pub struct AdmittedDataSocket<'listener, 'a, 'world, C> {
+    socket: TcpStream,
+    owner: &'listener NativeDataSockets<'a, 'world, C>,
+    deadline: Instant,
+    slot: read::Admission<'listener>,
+}
+
+impl<C: CurrentWorld> AdmittedDataSocket<'_, '_, '_, C> {
+    /// Serve one TLS request. Status is local to the dispatcher. Never send
+    /// a plaintext HTTP error or attempt a second protocol on this socket.
+    pub fn serve(self) -> std::result::Result<(), u16> {
+        let Self {
+            mut socket,
+            owner,
+            deadline,
+            slot,
+        } = self;
+        if Instant::now() >= deadline {
+            return Err(408);
+        }
         socket.set_nonblocking(false).map_err(|_| 503_u16)?;
         let mut input = Timed {
             socket: &mut socket,
             deadline,
         };
-        let traffic = SlotHandshake::start(&mut input, &slot, self.profile)
+        let traffic = SlotHandshake::start(&mut input, &slot, owner.profile)
             .and_then(SlotHandshake::finish)
             .map_err(|error| match error {
                 SlotError::Storage => 503_u16,
@@ -49,10 +118,12 @@ impl<'a, 'world, C: CurrentWorld> NativeDataSockets<'a, 'world, C> {
                 _ => 400,
             })?;
         match traffic.protocol() {
-            NegotiatedHttp::H1 => self.service.serve_h1_data(traffic, self.authority),
-            NegotiatedHttp::H2 => self
-                .service
-                .serve_h2_data(traffic, &self.syntax, self.authority),
+            NegotiatedHttp::H1 => owner.service.serve_h1_data(traffic, owner.authority),
+            NegotiatedHttp::H2 => {
+                owner
+                    .service
+                    .serve_h2_data(traffic, &owner.syntax, owner.authority)
+            }
             NegotiatedHttp::Other => Err(400),
         }
     }
