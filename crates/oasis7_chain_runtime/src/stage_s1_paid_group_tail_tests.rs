@@ -149,7 +149,7 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     };
     use oasis7_client_api::{
         orthogonal_response::{
-            ControlKind, ControlResult, ExpectedResponse, sign_response, verify_response,
+            ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, verify_response,
         },
         world_service::sign_read_request,
     };
@@ -197,18 +197,68 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         )
         .unwrap()
     };
-    let (height, resume) = host
-        .resume_authorized(&authorized, work, limits, ctx)
+    use oasis7_proto::memory_budget::MemoryClass;
+    let public = hex::encode(service.verifying_key().to_bytes());
+    let secret = hex::encode(service.to_bytes());
+    let memory = ctx.memory_budget().clone();
+    let baseline = memory.used();
+    let limit = memory
+        .reserve(usize::MAX, MemoryClass::Ordinary)
+        .err()
+        .unwrap()
+        .admission_limit;
+    let pressure = memory
+        .reserve(
+            limit - baseline - MAX_RESPONSE_BYTES + 1,
+            MemoryClass::Ordinary,
+        )
         .unwrap();
-    // The test plays the transport and client roles outside the writer loan.
-    let signed = sign_response(
-        &expected(authorized.original()),
-        height,
-        ControlResult::Resume((*resume).clone()),
-        &hex::encode(service.to_bytes()),
-    )
-    .unwrap();
-    let response = serde_json::to_vec(&signed).unwrap();
+    let frames = work.frames;
+    assert!(
+        host.signed_resume_response(&authorized, &public, &secret, work, limits, ctx)
+            .is_err()
+    );
+    assert_eq!(work.frames, frames);
+    drop(pressure);
+    {
+        let mut io = ValueIoBudget {
+            nodes_remaining: 1000,
+            read_bytes_remaining: 16 << 20,
+            write_bytes_remaining: 16 << 20,
+        };
+        let mut short = ControlPageContext::new(
+            &memory,
+            &mut io,
+            CanonicalCborWorkV1 {
+                visits_remaining: 262_144 - 1,
+                bytes_remaining: 64 << 20,
+                max_depth: 64,
+                max_map_keys: 64,
+                max_key_bytes: 512,
+            },
+            1000,
+            no_stop,
+        )
+        .unwrap();
+        let Err(err) =
+            host.signed_resume_response(&authorized, &public, &secret, work, limits, &mut short)
+        else {
+            panic!("short signing budget accepted")
+        };
+        assert!(
+            format!("{err:?}").contains("control consumer visits"),
+            "{err:?}"
+        );
+        assert!(short.is_poisoned());
+        assert_eq!(work.frames, frames);
+    }
+    assert_eq!(memory.used(), baseline);
+    let response = host
+        .signed_resume_response(&authorized, &public, &secret, work, limits, ctx)
+        .unwrap();
+    assert!(response.uses_budget(&memory));
+    assert_eq!(response.reserved_bytes(), MAX_RESPONSE_BYTES);
+    assert_eq!(memory.used(), baseline + MAX_RESPONSE_BYTES);
     let mut different = raw.clone();
     different.push(b' ');
     assert!(verify_response(&expected(&different), &response).is_err());
@@ -216,7 +266,12 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         .unwrap()
         .into_resume(cert.actor_id, cert.session_epoch)
         .unwrap();
-    assert_eq!(verified.payload().current_tick.get(), height);
+    drop(response);
+    assert_eq!(memory.used(), baseline);
+    let height = verified.payload().current_tick.get();
+    let ControlResult::Resume(resume) = &verified.payload().result else {
+        panic!("expected resume response")
+    };
     let slot = &host.owner.watermarks.slots()[0];
     assert_eq!(height, host.owner.writer.last_tick());
     assert_eq!(height, host.owner.watermark_tick);

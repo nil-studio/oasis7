@@ -355,24 +355,86 @@ impl<'lock> PaidGameplayHost<'lock> {
             .resume_view(actor, requested_epoch, ctx)
     }
 
-    /// Keep the current authority, retained proofs and watermark on a single
-    /// writer loan. The caller must sign with the height returned here.
+    /// Bind the exact authenticated bytes and durable height under one writer loan.
+    /// Keep the output allocation charged until the transport drops it.
     // dark: #8601
-    // dark: #8601
-    pub(super) fn resume_authorized<C: FnMut() -> bool>(
+    pub(super) fn signed_resume_response<C: FnMut() -> bool>(
         &mut self,
         original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
+        service_public_key: &str,
+        private_key_hex: &str,
         anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(u64, ReservedValue<ResumeResult>), HostAdmissionError> {
-        self.resume_records(
+    ) -> Result<ReservedValue<Vec<u8>>, HostAdmissionError> {
+        use oasis7_client_api::orthogonal_response::{
+            ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
+        };
+        use oasis7_world_service::orthogonal_auth::WorldAuthority;
+        if service_public_key.len() != 64 || private_key_hex.len() != 64 {
+            return Err(persistence("invalid resume service key length"));
+        }
+        let output = ctx
+            .memory_budget()
+            .reserve(MAX_RESPONSE_BYTES, MemoryClass::Ordinary)
+            .map_err(persistence)?;
+        // Fixed resume schema: each seven-field receipt has three 32-byte
+        // arrays. Allow 256 nodes per receipt (including keys/containers),
+        // 12 passes for cloning, encoding, normalization, small-map sorting
+        // and strict recheck, plus 64K visits for the envelope, bounded
+        // original and both signature images (including 128-byte blocks).
+        const VISITS: u64 =
+            12 * 256 * oasis7_client_api::orthogonal_response::MAX_RESUME_RECORDS as u64 + 65536;
+        // 128 bytes per expanded node at 64 records for materialized
+        // values, plus four wire buffers for the copy and signing images.
+        const SCRATCH: usize =
+            128 * 256 * oasis7_client_api::orthogonal_response::MAX_RESUME_RECORDS
+                + 4 * MAX_RESPONSE_BYTES;
+        let _scratch = ctx
+            .memory_budget()
+            .reserve(SCRATCH, MemoryClass::Ordinary)
+            .map_err(persistence)?;
+        ctx.charge_work(VISITS, SCRATCH as u64)
+            .map_err(persistence)?;
+        let (height, resume) = self.resume_records(
             original.request(),
             original.session(),
             anchor_work,
             limits,
             ctx,
+        )?;
+        let world = self
+            .world
+            .as_deref()
+            .ok_or(HostAdmissionError::RecoveryRequired)?;
+        let authority = WorldAuthority::at_host_tick(world, height).map_err(persistence)?;
+        let expected = ExpectedResponse::new(
+            ControlKind::Resume,
+            authority.identity().clone(),
+            service_public_key.to_owned(),
+            original.original(),
         )
+        .map_err(persistence)?;
+        let signed = sign_response(
+            &expected,
+            height,
+            ControlResult::Resume((*resume).clone()),
+            private_key_hex,
+        )
+        .map_err(persistence)?;
+        let mut body = Vec::new();
+        body.try_reserve_exact(MAX_RESPONSE_BYTES)
+            .map_err(persistence)?;
+        if body.capacity() != MAX_RESPONSE_BYTES {
+            return Err(persistence("resume response allocation exceeded budget"));
+        }
+        body.resize(MAX_RESPONSE_BYTES, 0u8);
+        let mut out = std::io::Cursor::new(body.as_mut_slice());
+        serde_json::to_writer(&mut out, &signed).map_err(persistence)?;
+        let used = out.position() as usize;
+        body.truncate(used);
+        ctx.charge_work(1, used as u64).map_err(persistence)?;
+        Ok(output.retain(body))
     }
 
     fn resume_records<C: FnMut() -> bool>(
