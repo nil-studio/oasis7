@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 from pathlib import Path
@@ -30,6 +31,7 @@ if str(_GOV_DIR) not in sys.path:
 from ci_baseline.cost_telemetry import NON_SUCCESS_OUTCOMES, parse_utc_timestamp  # type: ignore[import-not-found]
 from ci_baseline.phase4_readiness import (  # type: ignore[import-not-found]
     DEFAULT_MIN_SAMPLES,
+    audit_control_plane_lock_history,
     evaluate_phase_exit_gates,
     normalize_github_actions_runs,
     parse_slice_from_subject,
@@ -502,25 +504,379 @@ def convert_actions_runs_to_health_and_phase4(
         window_label=window_label,
         min_samples=min_samples,
     )
-    readiness = evaluate_phase_exit_gates(telemetry_report)
     return {
         "health_toml": "\n".join(toml_lines),
         "merged_ordinary_code_prs": merged_ordinary_prs,
-        "phase_exit_evaluation": readiness,
+        "phase_exit_evaluation": evaluate_phase_exit_gates(telemetry_report),
         "run_count": len(raw_runs),
         "telemetry_report": telemetry_report,
     }
 
 
-def _resolve_oasis7_ci_binary(repo_root: Path, temp_dir: Path) -> Path:
+_CONTROL_PLANE_FULL_PREFIXES: tuple[str, ...] = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo/",
+    ".github/",
+    "ci/",
+    "docker/",
+    "scripts/",
+    "third_party/",
+    "vendor/",
+)
+
+
+def infer_cache_state_from_live_jobs(jobs: Sequence[Mapping[str, Any]]) -> str:
+    """Infer warm vs cold cache state from live GitHub REST API job/step records."""
+    for job in jobs:
+        if not isinstance(job, Mapping):
+            continue
+        j_conc = str(job.get("conclusion") or "").strip().lower()
+        if j_conc == "skipped":
+            continue
+        j_name = str(job.get("name") or "")
+        if "test-build-trusted" in j_name and j_conc == "success":
+            return "warm"
+        steps = job.get("steps")
+        if not isinstance(steps, Sequence):
+            continue
+        for step in steps:
+            if not isinstance(step, Mapping):
+                continue
+            s_name = str(step.get("name") or "")
+            s_conc = str(step.get("conclusion") or "").strip().lower()
+            if s_conc != "success":
+                continue
+            if (
+                "Restore compatible inline ordinary workspace cache" in s_name
+                or "rust-cache" in s_name.lower()
+                or "Unpack exact ordinary consumption closure" in s_name
+            ):
+                return "warm"
+    return "cold"
+
+
+def classify_live_pr_change_class(
+    run: Mapping[str, Any],
+    *,
+    changed_files: Sequence[str] = (),
+) -> str:
+    """Classify a `rust.yml` pull_request run into §9.2 `pr_class` without business crate literals."""
+    title = str(run.get("displayTitle") or run.get("title") or "").strip()
+    slice_type = parse_slice_from_subject(title)
+    if slice_type == "CI-Release":
+        return "engine-release"
+    if slice_type == "Docs":
+        return "docs-only"
+
+    clean_files = [str(f).strip("/") for f in changed_files if str(f).strip("/")]
+    if clean_files and all(
+        f.startswith("doc/") or f.startswith(".agents/") or f.endswith(".md")
+        for f in clean_files
+    ):
+        return "docs-only"
+
+    jobs_raw = run.get("jobs")
+    jobs: Sequence[Mapping[str, Any]] = (
+        [j for j in jobs_raw if isinstance(j, Mapping)]
+        if isinstance(jobs_raw, Sequence) and not isinstance(jobs_raw, (str, bytes))
+        else ()
+    )
+    rust_baseline_skipped = False
+    artifact_builder_executed = False
+    for job in jobs:
+        j_name = str(job.get("name") or "")
+        j_conc = str(job.get("conclusion") or "").strip().lower()
+        if j_name == "rust-baseline" and j_conc == "skipped":
+            rust_baseline_skipped = True
+        if "test-build-candidate /" in j_name and j_name.endswith("test-build-candidate"):
+            if j_conc not in ("", "skipped"):
+                artifact_builder_executed = True
+
+    if rust_baseline_skipped and not artifact_builder_executed and not clean_files:
+        return "docs-only"
+    if artifact_builder_executed:
+        return "cross-workspace-full-pr"
+    if any(
+        f == p.rstrip("/") or (p.endswith("/") and f.startswith(p))
+        for f in clean_files
+        for p in _CONTROL_PLANE_FULL_PREFIXES
+    ):
+        return "cross-workspace-full-pr"
+    return "ordinary-code-pr"
+
+
+def enrich_actions_runs_with_pr_metadata(
+    raw_runs: Sequence[Mapping[str, Any]],
+    pr_records: Sequence[Mapping[str, Any]] = (),
+    *,
+    since_created_at: str | float | int | None = None,
+    infer_step_cache_evidence: bool = False,
+) -> list[dict[str, Any]]:
+    """Join raw GitHub Actions runs against PR metadata and optionally filter to post-cutover runs."""
+    min_created_s: float | None = (
+        parse_utc_timestamp(since_created_at, field_name="since_created_at")
+        if since_created_at is not None
+        else None
+    )
+
+    by_sha: dict[str, Mapping[str, Any]] = {}
+    by_branch: dict[str, Mapping[str, Any]] = {}
+    by_num: dict[int, Mapping[str, Any]] = {}
+    for pr in pr_records:
+        if not isinstance(pr, Mapping):
+            continue
+        num = pr.get("number")
+        if type(num) is int and num > 0:
+            by_num[num] = pr
+        sha = str(pr.get("headRefOid") or pr.get("head_sha") or "").strip()
+        if sha:
+            by_sha[sha] = pr
+        branch = str(pr.get("headRefName") or pr.get("head_branch") or "").strip()
+        if branch:
+            by_branch.setdefault(branch, pr)
+
+    enriched: list[dict[str, Any]] = []
+    for item in raw_runs:
+        if not isinstance(item, Mapping):
+            raise ValueError("each run in raw_runs must be a mapping")
+        rec = dict(item)
+        created_val = rec.get("createdAt") or rec.get("created_at") or rec.get("workflow_created_at")
+        if min_created_s is not None:
+            if not created_val:
+                continue
+            if parse_utc_timestamp(created_val, field_name="created_at") < min_created_s:
+                continue
+
+        wf_low = str(rec.get("workflow") or rec.get("workflowName") or rec.get("name") or "").lower()
+        event_low = str(rec.get("event") or "").strip().lower()
+        is_rust_pr = ("cache" not in wf_low and "image" not in wf_low and "full" not in wf_low and event_low == "pull_request")
+
+        matched_pr: Mapping[str, Any] | None = None
+        raw_num = rec.get("pr_number", rec.get("pull_request_number"))
+        if type(raw_num) is int and raw_num in by_num:
+            matched_pr = by_num[raw_num]
+        if matched_pr is None:
+            r_sha = str(rec.get("headSha") or rec.get("head_sha") or "").strip()
+            if r_sha and r_sha in by_sha:
+                matched_pr = by_sha[r_sha]
+        if matched_pr is None:
+            r_branch = str(rec.get("headBranch") or rec.get("headRefName") or rec.get("head_branch") or "").strip()
+            if r_branch and r_branch in by_branch:
+                matched_pr = by_branch[r_branch]
+
+        changed_files: list[str] = []
+        if matched_pr is not None:
+            p_num = matched_pr.get("number")
+            if type(p_num) is int and p_num > 0:
+                rec.setdefault("pr_number", p_num)
+            merged_at = matched_pr.get("mergedAt", matched_pr.get("merged_at"))
+            if isinstance(merged_at, str) and merged_at.strip():
+                rec["mergedAt"] = merged_at
+                rec["merged"] = True
+            elif matched_pr.get("merged") is True:
+                rec["merged"] = True
+            p_title = str(matched_pr.get("title") or "").strip()
+            if p_title:
+                rec["displayTitle"] = p_title
+            raw_files = matched_pr.get("files")
+            if isinstance(raw_files, Sequence) and not isinstance(raw_files, (str, bytes)):
+                for f_item in raw_files:
+                    if isinstance(f_item, Mapping):
+                        f_path = str(f_item.get("path") or f_item.get("filename") or "").strip()
+                        if f_path:
+                            changed_files.append(f_path)
+                    elif isinstance(f_item, str) and f_item.strip():
+                        changed_files.append(f_item.strip())
+            raw_labels = matched_pr.get("labels")
+            if isinstance(raw_labels, Sequence) and not isinstance(raw_labels, (str, bytes)):
+                for l_item in raw_labels:
+                    l_name = (
+                        str(l_item.get("name") or "")
+                        if isinstance(l_item, Mapping)
+                        else str(l_item)
+                    )
+                    if "priority" in l_name.lower():
+                        rec.setdefault("runner_class", "priority-larger")
+
+        if is_rust_pr and not rec.get("pr_class"):
+            rec["pr_class"] = classify_live_pr_change_class(rec, changed_files=changed_files)
+
+        if infer_step_cache_evidence and not rec.get("cache_state"):
+            has_explicit = _parse_restore_evidence_flag(rec) is not None
+            jobs_seq = rec.get("jobs")
+            if not has_explicit and isinstance(jobs_seq, Sequence) and not isinstance(jobs_seq, (str, bytes)):
+                job_maps = [j for j in jobs_seq if isinstance(j, Mapping)]
+                for jm in job_maps:
+                    if _parse_restore_evidence_flag(jm) is not None:
+                        has_explicit = True
+                        break
+                    for st in (jm.get("steps") or ()):
+                        if isinstance(st, Mapping) and _parse_restore_evidence_flag(st) is not None:
+                            has_explicit = True
+                            break
+                if not has_explicit:
+                    rec["cache_state"] = infer_cache_state_from_live_jobs(job_maps)
+
+        enriched.append(rec)
+    return enriched
+
+
+def fetch_github_actions_runs(
+    gh_repo: str,
+    *,
+    rust_limit: int = 120,
+    other_limit: int = 30,
+    pr_limit: int = 200,
+    since_created_at: str | float | int | None = None,
+    gh_bin: str = "gh",
+) -> list[dict[str, Any]]:
+    """Fetch completed 4-pool GitHub Actions runs, attempt jobs, and PR metadata via `gh` CLI."""
+    if not gh_repo or "/" not in gh_repo:
+        raise ValueError(f"gh_repo must be '<owner>/<repo>', got {gh_repo!r}")
+
+    def _gh_json(*args: str) -> Any:
+        out = subprocess.check_output([gh_bin, *args], text=True)
+        return json.loads(out)
+
+    workflows = (
+        ("rust.yml", max(1, int(rust_limit))),
+        ("rust-full.yml", max(1, int(other_limit))),
+        ("rust-cache.yml", max(1, int(other_limit))),
+        ("ci-base-images.yml", min(15, max(1, int(other_limit)))),
+    )
+    min_created_s: float | None = (
+        parse_utc_timestamp(since_created_at, field_name="since_created_at")
+        if since_created_at is not None
+        else None
+    )
+
+    queued_runs: list[tuple[str, Mapping[str, Any]]] = []
+    for wf_file, limit in workflows:
+        per_page = min(100, limit)
+        pages = (limit + per_page - 1) // per_page
+        collected = 0
+        for page in range(1, pages + 1):
+            doc = _gh_json(
+                "api",
+                f"repos/{gh_repo}/actions/workflows/{wf_file}/runs?status=completed&per_page={per_page}&page={page}",
+            )
+            batch = doc.get("workflow_runs") if isinstance(doc, Mapping) else None
+            if not isinstance(batch, Sequence) or not batch:
+                break
+            for r_obj in batch:
+                if not isinstance(r_obj, Mapping):
+                    continue
+                c_iso = r_obj.get("created_at")
+                if min_created_s is not None and c_iso:
+                    if parse_utc_timestamp(c_iso, field_name="created_at") < min_created_s:
+                        continue
+                queued_runs.append((wf_file, r_obj))
+                collected += 1
+                if collected >= limit:
+                    break
+            if collected >= limit:
+                break
+
+    if not queued_runs:
+        return []
+
+    pr_records = _gh_json(
+        "pr",
+        "list",
+        "-R",
+        gh_repo,
+        "--state",
+        "all",
+        "--limit",
+        str(max(1, int(pr_limit))),
+        "--json",
+        "number,title,headRefOid,headRefName,mergedAt,files,labels",
+    )
+    if not isinstance(pr_records, Sequence):
+        pr_records = ()
+
+    def _fetch_jobs(pair: tuple[str, Mapping[str, Any]]) -> dict[str, Any]:
+        wf_file, r_obj = pair
+        run_id = int(r_obj["id"])
+        attempt = int(r_obj.get("run_attempt") or 1)
+        jobs_doc = _gh_json(
+            "api",
+            f"repos/{gh_repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
+        )
+        raw_jobs = jobs_doc.get("jobs") if isinstance(jobs_doc, Mapping) else ()
+        norm_jobs = []
+        if isinstance(raw_jobs, Sequence):
+            for j in raw_jobs:
+                if not isinstance(j, Mapping):
+                    continue
+                norm_jobs.append(
+                    {
+                        "name": j.get("name"),
+                        "conclusion": j.get("conclusion"),
+                        "startedAt": j.get("started_at"),
+                        "completedAt": j.get("completed_at"),
+                        "labels": j.get("labels") or [],
+                        "steps": [
+                            {"name": s.get("name"), "conclusion": s.get("conclusion")}
+                            for s in (j.get("steps") or ())
+                            if isinstance(s, Mapping)
+                        ],
+                    }
+                )
+        prs = r_obj.get("pull_requests")
+        embed_pr = (
+            int(prs[0]["number"])
+            if isinstance(prs, Sequence) and prs and isinstance(prs[0], Mapping) and prs[0].get("number")
+            else None
+        )
+        rec: dict[str, Any] = {
+            "databaseId": run_id,
+            "workflow": wf_file,
+            "event": r_obj.get("event") or "pull_request",
+            "displayTitle": r_obj.get("display_title") or r_obj.get("name") or wf_file,
+            "conclusion": r_obj.get("conclusion") or "failure",
+            "createdAt": r_obj.get("created_at"),
+            "startedAt": r_obj.get("run_started_at") or r_obj.get("created_at"),
+            "updatedAt": r_obj.get("updated_at"),
+            "run_attempt": attempt,
+            "headSha": r_obj.get("head_sha"),
+            "headBranch": r_obj.get("head_branch"),
+            "jobs": norm_jobs,
+        }
+        if embed_pr is not None:
+            rec["pr_number"] = embed_pr
+        return rec
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        hydrated = list(pool.map(_fetch_jobs, queued_runs))
+
+    return enrich_actions_runs_with_pr_metadata(
+        hydrated,
+        pr_records,
+        since_created_at=since_created_at,
+        infer_step_cache_evidence=True,
+    )
+
+
+def _resolve_oasis7_ci_binary(
+    repo_root: Path,
+    temp_dir: Path,
+    *,
+    cache_root: Path | None = None,
+    max_bootstrap_seconds: float = 30.0,
+) -> Path:
+    eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-live-health-cache")
     bundle_dir = repo_root / "third_party" / "oasis7-ci"
     if (bundle_dir / "RELEASE_MANIFEST.json").is_file() and (
         bundle_dir / ".cargo" / "config.toml"
     ).is_file():
         return resolve_or_bootstrap_binary(
             bundle_dir=bundle_dir,
-            cache_root=temp_dir / "cache",
+            cache_root=eff_cache,
             prebuilt_bin_dir=Path("/opt/oasis7-ci"),
+            max_bootstrap_seconds=max_bootstrap_seconds,
         ).binary_path
     staged_bundle = temp_dir / "staged-bundle"
     clean_src = temp_dir / "clean-source"
@@ -541,8 +897,9 @@ def _resolve_oasis7_ci_binary(repo_root: Path, temp_dir: Path) -> Path:
     )
     return resolve_or_bootstrap_binary(
         bundle_dir=staged_bundle,
-        cache_root=temp_dir / "cache",
+        cache_root=eff_cache,
         prebuilt_bin_dir=Path("/nonexistent-oasis7-ci"),
+        max_bootstrap_seconds=max_bootstrap_seconds,
     ).binary_path
 
 
@@ -553,6 +910,11 @@ def run_live_health_bridge(
     window_label: str = "live-actions-window",
     min_samples: int = DEFAULT_MIN_SAMPLES,
     binary_path: Path | None = None,
+    cache_root: Path | None = None,
+    max_bootstrap_seconds: float = 30.0,
+    baseline_report: Mapping[str, Any] | None = None,
+    advisory_audit: Mapping[str, Any] | None = None,
+    extra_governance_prereq_prs: int = 0,
 ) -> dict[str, Any]:
     """Convert raw Actions runs and execute `oasis7-ci health --input <toml> --json`."""
     root = Path(repo_root)
@@ -565,9 +927,24 @@ def run_live_health_bridge(
         window_label=window_label,
         min_samples=min_samples,
     )
+    readiness = evaluate_phase_exit_gates(
+        converted["telemetry_report"],
+        baseline_report=baseline_report,
+        advisory_audit=advisory_audit,
+        extra_governance_prereq_prs=extra_governance_prereq_prs,
+    )
     with tempfile.TemporaryDirectory(prefix="oasis7-ci-live-health-") as tmp_str:
         tmp_dir = Path(tmp_str)
-        bin_exe = binary_path if binary_path is not None else _resolve_oasis7_ci_binary(root, tmp_dir)
+        bin_exe = (
+            binary_path
+            if binary_path is not None
+            else _resolve_oasis7_ci_binary(
+                root,
+                tmp_dir,
+                cache_root=cache_root,
+                max_bootstrap_seconds=max_bootstrap_seconds,
+            )
+        )
         toml_path = tmp_dir / "runs_telemetry.toml"
         toml_path.write_text(converted["health_toml"], encoding="utf-8")
         proc = subprocess.run(
@@ -583,36 +960,103 @@ def run_live_health_bridge(
             )
         rust_health = json.loads(proc.stdout)
 
-    return {
+    result: dict[str, Any] = {
         "schema_version": 1,
         "window_label": window_label,
         "run_count": converted["run_count"],
         "merged_ordinary_code_prs": converted["merged_ordinary_code_prs"],
         "oasis7_ci_health": rust_health,
         "telemetry_report": converted["telemetry_report"],
-        "phase_exit_evaluation": converted["phase_exit_evaluation"],
+        "phase_exit_evaluation": readiness,
     }
+    if advisory_audit is not None:
+        result["advisory_control_plane_audit"] = dict(advisory_audit)
+    return result
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
-    parser.add_argument(
+    src_group = parser.add_mutually_exclusive_group(required=True)
+    src_group.add_argument(
         "--runs-json",
         type=Path,
-        required=True,
+        default=None,
         help="Path to JSON array (or {'runs': [...]}) of GitHub Actions workflow runs.",
     )
+    src_group.add_argument(
+        "--fetch-repo",
+        type=str,
+        default=None,
+        help="Fetch live completed 4-pool GitHub Actions runs & PR metadata from '<owner>/<repo>' via gh CLI.",
+    )
+    parser.add_argument(
+        "--pr-metadata-json",
+        type=Path,
+        default=None,
+        help="Optional PR list JSON to join with --runs-json for PR numbers, merge evidence, and file scope.",
+    )
+    parser.add_argument(
+        "--since-created-at",
+        type=str,
+        default=None,
+        help="Optional ISO-8601 UTC lower bound (e.g. post-Phase-3 cutover timestamp) for included runs.",
+    )
+    parser.add_argument("--rust-limit", type=int, default=120)
+    parser.add_argument("--other-limit", type=int, default=30)
+    parser.add_argument("--save-fetched-runs", type=Path, default=None)
+    parser.add_argument("--baseline-report", type=Path, default=None)
+    parser.add_argument("--advisory-audit-count", type=int, default=None)
     parser.add_argument("--window-label", type=str, default="live-actions-window")
     parser.add_argument("--min-samples", type=int, default=DEFAULT_MIN_SAMPLES)
+    parser.add_argument("--max-bootstrap-seconds", type=float, default=30.0)
     parser.add_argument("--binary-path", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    raw_doc = json.loads(args.runs_json.read_text(encoding="utf-8"))
-    runs_seq = raw_doc.get("runs") if isinstance(raw_doc, Mapping) else raw_doc
-    if not isinstance(runs_seq, Sequence) or isinstance(runs_seq, (str, bytes)):
-        raise SystemExit("--runs-json must contain a JSON list or {'runs': [...]}")
+    if args.fetch_repo is not None:
+        runs_seq: Sequence[Mapping[str, Any]] = fetch_github_actions_runs(
+            args.fetch_repo,
+            rust_limit=args.rust_limit,
+            other_limit=args.other_limit,
+            since_created_at=args.since_created_at,
+        )
+        if args.save_fetched_runs is not None:
+            args.save_fetched_runs.parent.mkdir(parents=True, exist_ok=True)
+            args.save_fetched_runs.write_text(
+                json.dumps({"runs": list(runs_seq)}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+    else:
+        assert args.runs_json is not None
+        raw_doc = json.loads(args.runs_json.read_text(encoding="utf-8"))
+        loaded = raw_doc.get("runs") if isinstance(raw_doc, Mapping) else raw_doc
+        if not isinstance(loaded, Sequence) or isinstance(loaded, (str, bytes)):
+            raise SystemExit("--runs-json must contain a JSON list or {'runs': [...]}")
+        runs_seq = loaded
+        if args.pr_metadata_json is not None or args.since_created_at is not None:
+            pr_docs = (
+                json.loads(args.pr_metadata_json.read_text(encoding="utf-8"))
+                if args.pr_metadata_json is not None
+                else ()
+            )
+            runs_seq = enrich_actions_runs_with_pr_metadata(
+                runs_seq,
+                pr_docs if isinstance(pr_docs, Sequence) else (),
+                since_created_at=args.since_created_at,
+                infer_step_cache_evidence=(args.pr_metadata_json is not None),
+            )
+
+    baseline_doc = (
+        json.loads(args.baseline_report.read_text(encoding="utf-8"))
+        if args.baseline_report is not None
+        else None
+    )
+    advisory_doc = (
+        audit_control_plane_lock_history(args.repo_root, count=args.advisory_audit_count)
+        if args.advisory_audit_count is not None
+        else None
+    )
 
     report = run_live_health_bridge(
         args.repo_root,
@@ -620,6 +1064,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         window_label=args.window_label,
         min_samples=args.min_samples,
         binary_path=args.binary_path,
+        max_bootstrap_seconds=args.max_bootstrap_seconds,
+        baseline_report=baseline_doc,
+        advisory_audit=advisory_doc,
     )
     encoded = json.dumps(report, sort_keys=True, indent=2) + "\n"
     if args.output is not None:

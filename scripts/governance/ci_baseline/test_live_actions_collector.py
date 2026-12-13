@@ -15,7 +15,10 @@ if str(_GOV_DIR) not in sys.path:
     sys.path.insert(0, str(_GOV_DIR))
 
 from ci_baseline.live_actions_collector import (  # type: ignore[import-not-found]
+    classify_live_pr_change_class,
     convert_actions_runs_to_health_and_phase4,
+    enrich_actions_runs_with_pr_metadata,
+    fetch_github_actions_runs,
     main as collector_main,
     run_live_health_bridge,
 )
@@ -293,6 +296,132 @@ class LiveActionsCollectorTests(unittest.TestCase):
             payload = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["window_label"], "single-run-smoke")
             self.assertEqual(payload["oasis7_ci_health"]["total_runs"], 1)
+
+    def test_pr_metadata_enrichment_scope_stratification_and_since_filter(self) -> None:
+        base_dt = datetime(2026, 12, 13, 8, 0, 0, tzinfo=timezone.utc)
+        pre_cutover = _make_ordinary_run(6001, base_dt=base_dt, duration_s=1500, warm=None)
+        pre_cutover["headSha"] = "a" * 40
+
+        inline_code = _make_ordinary_run(6010, base_dt=base_dt, duration_s=410, warm=None)
+        inline_code["headSha"] = "b" * 40
+
+        docs_pr = _make_ordinary_run(6011, base_dt=base_dt, duration_s=180, warm=None)
+        docs_pr["headBranch"] = "task/docs-update"
+
+        heavy_fanout = _make_ordinary_run(6012, base_dt=base_dt, duration_s=1400, warm=None)
+        heavy_fanout["headSha"] = "c" * 40
+        heavy_fanout["jobs"] = [
+            *list(heavy_fanout["jobs"]),  # type: ignore[arg-type]
+            {
+                "name": "test-build-candidate / test-build-candidate",
+                "conclusion": "success",
+                "startedAt": _iso(base_dt + timedelta(minutes=6012, seconds=5)),
+                "completedAt": _iso(base_dt + timedelta(minutes=6012, seconds=600)),
+                "steps": [],
+            },
+        ]
+
+        pr_records = [
+            {
+                "number": 9301,
+                "title": "[Slice: Dark] Add bounded module projection",
+                "headRefOid": "b" * 40,
+                "headRefName": "task/mod-proj",
+                "mergedAt": "2026-12-13T09:00:00Z",
+                "files": [{"path": "crates/alpha_leaf/src/lib.rs"}],
+                "labels": [],
+            },
+            {
+                "number": 9302,
+                "title": "Update engineering workflow guide",
+                "headRefOid": "d" * 40,
+                "headRefName": "task/docs-update",
+                "mergedAt": "2026-12-13T09:05:00Z",
+                "files": [{"path": "doc/engineering/note.md"}],
+                "labels": [],
+            },
+            {
+                "number": 9303,
+                "title": "[Slice: Adapter] Cross-workspace lockfile refresh",
+                "headRefOid": "c" * 40,
+                "headRefName": "task/lock-refresh",
+                "mergedAt": "2026-12-13T09:10:00Z",
+                "files": [{"path": "Cargo.lock"}],
+                "labels": [{"name": "ci-priority"}],
+            },
+        ]
+
+        cutoff_iso = _iso(base_dt + timedelta(minutes=6005))
+        enriched = enrich_actions_runs_with_pr_metadata(
+            [pre_cutover, inline_code, docs_pr, heavy_fanout],
+            pr_records,
+            since_created_at=cutoff_iso,
+            infer_step_cache_evidence=True,
+        )
+        self.assertEqual([r["databaseId"] for r in enriched], [6010, 6011, 6012])
+        self.assertEqual(enriched[0]["pr_number"], 9301)
+        self.assertTrue(enriched[0]["merged"])
+        self.assertEqual(enriched[0]["pr_class"], "ordinary-code-pr")
+        self.assertEqual(enriched[0]["cache_state"], "warm")
+
+        self.assertEqual(enriched[1]["pr_number"], 9302)
+        self.assertEqual(enriched[1]["pr_class"], "docs-only")
+
+        self.assertEqual(enriched[2]["pr_number"], 9303)
+        self.assertEqual(enriched[2]["pr_class"], "cross-workspace-full-pr")
+        self.assertEqual(enriched[2]["runner_class"], "priority-larger")
+        self.assertEqual(
+            classify_live_pr_change_class({"displayTitle": "[Slice: CI-Release] Cut over engine"}),
+            "engine-release",
+        )
+
+    def test_fetch_github_actions_runs_with_stub_gh_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gh_stub = root / "gh"
+            gh_stub.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "args = sys.argv[1:]\n"
+                "if args[0] == 'pr':\n"
+                "    print(json.dumps([{'number': 9401, 'title': '[Slice: Dark] Fast targeted change',\n"
+                "        'headRefOid': 'e'*40, 'headRefName': 'task/fast',\n"
+                "        'mergedAt': '2026-12-13T09:30:00Z',\n"
+                "        'files': [{'path': 'crates/sample_mod/src/lib.rs'}], 'labels': []}]))\n"
+                "elif 'workflows/rust.yml/runs' in args[1]:\n"
+                "    print(json.dumps({'workflow_runs': [{'id': 7001, 'run_attempt': 1,\n"
+                "        'event': 'pull_request', 'display_title': 'Fast targeted change',\n"
+                "        'conclusion': 'success', 'created_at': '2026-12-13T09:10:00Z',\n"
+                "        'run_started_at': '2026-12-13T09:10:05Z', 'updated_at': '2026-12-13T09:16:45Z',\n"
+                "        'head_sha': 'e'*40, 'head_branch': 'task/fast', 'pull_requests': []}]}))\n"
+                "elif '/jobs' in args[1]:\n"
+                "    print(json.dumps({'jobs': [\n"
+                "        {'name': 'rust-baseline', 'conclusion': 'success',\n"
+                "         'started_at': '2026-12-13T09:10:05Z', 'completed_at': '2026-12-13T09:14:00Z',\n"
+                "         'labels': ['ubuntu-24.04'],\n"
+                "         'steps': [{'name': 'Restore compatible inline ordinary workspace cache', 'conclusion': 'success'}]},\n"
+                "        {'name': 'required-gate', 'conclusion': 'success',\n"
+                "         'started_at': '2026-12-13T09:16:40Z', 'completed_at': '2026-12-13T09:16:45Z',\n"
+                "         'labels': ['ubuntu-24.04'], 'steps': []}\n"
+                "    ]}))\n"
+                "else:\n"
+                "    print(json.dumps({'workflow_runs': []}))\n",
+                encoding="utf-8",
+            )
+            gh_stub.chmod(0o755)
+            fetched = fetch_github_actions_runs(
+                "nil-studio/oasis7",
+                rust_limit=5,
+                other_limit=2,
+                pr_limit=10,
+                since_created_at="2026-12-13T09:00:00Z",
+                gh_bin=str(gh_stub),
+            )
+            self.assertEqual(len(fetched), 1)
+            self.assertEqual(fetched[0]["pr_number"], 9401)
+            self.assertTrue(fetched[0]["merged"])
+            self.assertEqual(fetched[0]["pr_class"], "ordinary-code-pr")
+            self.assertEqual(fetched[0]["cache_state"], "warm")
 
 
 if __name__ == "__main__":
