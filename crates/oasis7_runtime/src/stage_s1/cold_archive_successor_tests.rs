@@ -442,7 +442,7 @@ fn three_archive_publications_survive_each_gc_and_restore_the_latest_checkpoint(
     let mut ledger = initial;
     let mut base = parent_cid;
     let mut previous = None;
-    let mut published = Vec::new();
+    let mut published: Vec<ArchiveInventoryV2> = Vec::new();
     let mut writer =
         AnchoredWriter::create_genesis(&wal, scope, initial, WalFence::Local(&lock)).unwrap();
     for tick in 1..=3 {
@@ -531,8 +531,8 @@ fn three_archive_publications_survive_each_gc_and_restore_the_latest_checkpoint(
         assert!(store.prune_orphan_blobs().unwrap() > 0);
         let reopened = LocalCasStore::new(root.join("cas"));
         assert!(!reopened.has(&orphan).unwrap());
-        // Every prior inventory still covers segment 1. Its bytes remain
-        // available, but the live writer must reject that old selection.
+        // All segments covered by prior inventories remain
+        // available, but the live writer must reject every stale selection.
         {
             let mut check = |candidate: &ArchiveInventoryV2, index, physical: &mut u64| {
                 verify_retired_archive_original(
@@ -554,12 +554,14 @@ fn three_archive_publications_survive_each_gc_and_restore_the_latest_checkpoint(
                 )
             };
             for stale in &published {
-                let mut physical = 1 << 20;
-                assert_eq!(
-                    check(stale, 1, &mut physical),
-                    Err(WorldError::Io("retired original Inventory changed".into()))
-                );
-                assert_eq!(physical, 1 << 20);
+                for index in 1..=stale.retired_up_to_index() {
+                    let mut physical = 1 << 20;
+                    assert_eq!(
+                        check(stale, index, &mut physical),
+                        Err(WorldError::Io("retired original Inventory changed".into()))
+                    );
+                    assert_eq!(physical, 1 << 20);
+                }
             }
             for index in 1..=tick {
                 let mut physical = 1 << 20;
