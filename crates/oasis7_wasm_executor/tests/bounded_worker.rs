@@ -830,7 +830,10 @@ mod baseline {
 
     #[test]
     fn sampled_status_rejects_missing_or_wrong_units() {
-        assert_eq!(status_kib("VmRSS: 123 kB\nVmHWM: 456 kB", "VmRSS:"), Some(123));
+        assert_eq!(
+            status_kib("VmRSS: 123 kB\nVmHWM: 456 kB", "VmRSS:"),
+            Some(123)
+        );
         assert_eq!(status_kib("VmRSS: 123 bytes", "VmRSS:"), None);
         assert_eq!(status_kib("VmHWM: 456 kB", "VmRSS:"), None);
     }
@@ -919,8 +922,10 @@ mod baseline {
                             false
                         },
                         &mut |visits, bytes| {
-                            diagnostic_work_visits = diagnostic_work_visits.checked_add(visits).unwrap();
-                            diagnostic_work_bytes = diagnostic_work_bytes.checked_add(bytes).unwrap();
+                            diagnostic_work_visits =
+                                diagnostic_work_visits.checked_add(visits).unwrap();
+                            diagnostic_work_bytes =
+                                diagnostic_work_bytes.checked_add(bytes).unwrap();
                             true
                         },
                     )
