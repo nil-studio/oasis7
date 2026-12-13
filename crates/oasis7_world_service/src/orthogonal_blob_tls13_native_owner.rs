@@ -156,3 +156,45 @@ impl SlotTraffic<'_, '_> {
         Ok((wire, record))
     }
 }
+
+// Space for the record header, inner content type, tag, and a pending
+// KeyUpdate response ahead of the application or close record.
+const REPLY_OVERHEAD: usize = 64;
+const REPLY_CHUNK: usize = 1024;
+
+impl SlotTraffic<'_, '_> {
+    /// Consume the state on failure. A partial TCP write cannot be retried
+    /// with the same record sequence number.
+    pub(crate) fn write_application(mut self, bytes: &[u8]) -> io::Result<Self> {
+        for chunk in bytes.chunks(REPLY_CHUNK) {
+            self.send_record(Some(chunk))?;
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn close(mut self) -> io::Result<()> {
+        let result = self.send_record(None);
+        let shutdown = self.input.socket.shutdown(std::net::Shutdown::Write);
+        result.and(shutdown)
+    }
+
+    fn send_record(&mut self, application: Option<&[u8]>) -> io::Result<()> {
+        use std::io::Write;
+        self.input.remaining()?;
+        let capacity = application.map_or(0, <[u8]>::len) + REPLY_OVERHEAD;
+        let mut wire = self
+            .slot
+            .buffer(capacity)
+            .map_err(|_| io::ErrorKind::OutOfMemory)?;
+        wire.extend_zeroed(capacity)
+            .map_err(|_| io::ErrorKind::OutOfMemory)?;
+        let length = match application {
+            Some(chunk) => self.traffic.write(chunk, &mut wire),
+            None => self.traffic.close_notify(&mut wire),
+        }
+        .map_err(|_| io::ErrorKind::InvalidData)?;
+        self.input.write_all(&wire[..length])?;
+        self.input.remaining()?;
+        Ok(())
+    }
+}
