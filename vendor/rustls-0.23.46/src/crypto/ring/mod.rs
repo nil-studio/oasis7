@@ -26,6 +26,25 @@ pub(crate) mod ticketer;
 pub(crate) mod tls12;
 pub(crate) mod tls13;
 
+/// Select inline transcript storage only for ring's exact built-in providers.
+pub(crate) fn inline_transcript_hash(
+    provider: &'static dyn crate::crypto::hash::Hash,
+) -> Option<ring_like::digest::Context> {
+    use ring_like::digest;
+
+    // The built-in providers own distinct statics with interior mutability.
+    // Compare their data address, independent of vtable duplication.
+    let address = (provider as *const dyn crate::crypto::hash::Hash).cast::<()>();
+    let algorithm = if address == (&hash::SHA256 as *const hash::Hash).cast::<()>() {
+        &digest::SHA256
+    } else if address == (&hash::SHA384 as *const hash::Hash).cast::<()>() {
+        &digest::SHA384
+    } else {
+        return None;
+    };
+    Some(digest::Context::new(algorithm))
+}
+
 /// A `CryptoProvider` backed by the [*ring*] crate.
 ///
 /// [*ring*]: https://github.com/briansmith/ring
@@ -182,6 +201,58 @@ pub static ALL_KX_GROUPS: &[&dyn SupportedKxGroup] =
 
 #[cfg(feature = "std")]
 pub use ticketer::Ticketer;
+
+#[cfg(feature = "std")]
+pub(crate) struct FundedKeyExchange {
+    pub(crate) exchange: Option<crate::crypto::CompletedKeyExchange>,
+    _public_credit: crate::record_layer::NativeAllocationCredit,
+    _secret_credit: crate::record_layer::NativeAllocationCredit,
+}
+
+#[cfg(feature = "std")]
+pub(crate) enum FundedKeyExchangeError {
+    Tls(Error),
+    Backing(crate::record_layer::RingBackingError),
+}
+
+#[cfg(feature = "std")]
+pub(crate) fn start_and_complete_funded(
+    group: crate::NamedGroup,
+    peer: &[u8],
+    mut acquire: impl FnMut(usize) -> Result<
+        crate::record_layer::NativeAllocationCredit,
+        crate::record_layer::RingBackingError,
+    >,
+) -> Result<FundedKeyExchange, FundedKeyExchangeError> {
+    use crate::crypto::{ActiveKeyExchange, SharedSecret};
+    use crate::{NamedGroup, PeerMisbehaved};
+
+    let invalid = || FundedKeyExchangeError::Tls(PeerMisbehaved::InvalidKeyShare.into());
+    let selected = match group {
+        NamedGroup::X25519 => &kx::X25519_GROUP,
+        NamedGroup::secp256r1 => &kx::SECP256R1_GROUP,
+        NamedGroup::secp384r1 => &kx::SECP384R1_GROUP,
+        _ => return Err(invalid()),
+    };
+    let key = selected.start_unboxed().map_err(FundedKeyExchangeError::Tls)?;
+    let public_credit = acquire(key.pub_key().len()).map_err(FundedKeyExchangeError::Backing)?;
+    let pub_key = key.pub_key().to_vec();
+    let (private, peer) = key.into_agreement(peer).map_err(FundedKeyExchangeError::Tls)?;
+    let (secret_credit, secret) = ring_like::agreement::agree_ephemeral(private, &peer, |secret| {
+        let credit = acquire(secret.len()).map_err(FundedKeyExchangeError::Backing)?;
+        Ok::<_, FundedKeyExchangeError>((credit, SharedSecret::from(secret)))
+    })
+    .map_err(|_| invalid())??;
+    Ok(FundedKeyExchange {
+        exchange: Some(crate::crypto::CompletedKeyExchange {
+            group,
+            pub_key,
+            secret,
+        }),
+        _public_credit: public_credit,
+        _secret_credit: secret_credit,
+    })
+}
 
 /// Compatibility shims between ring 0.16.x and 0.17.x API
 mod ring_shim {

@@ -295,7 +295,7 @@ fn blocked_route_path_plan(
         return None;
     }
     let first = path.first()?.row;
-    let path_unavailable = path.edges().any(|route| !route.row.available);
+    let path_unavailable = path.edges().any(|route| !route.available);
     let route_ids = path
         .edges()
         .map(|route| route.id.to_owned())

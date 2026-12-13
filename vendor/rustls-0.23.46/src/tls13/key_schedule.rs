@@ -9,7 +9,6 @@ use crate::crypto::cipher::{AeadKey, Iv, MessageDecrypter, Tls13AeadAlgorithm};
 use crate::crypto::tls13::{Hkdf, HkdfExpander, OkmBlock, OutputLengthError, expand};
 use crate::crypto::{SharedSecret, hash, hmac};
 use crate::error::Error;
-use crate::msgs::message::Message;
 use crate::suites::PartiallyExtractedSecrets;
 use crate::{ConnectionTrafficSecrets, KeyLog, Tls13CipherSuite, quic};
 
@@ -289,6 +288,10 @@ impl KeyScheduleHandshake {
     ) {
         debug_assert_eq!(common.side, Side::Server);
         let secret = &self.client_handshake_traffic_secret;
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if common.record_layer.has_ring_key_backing() {
+            return self.ks.set_native_ring_decrypter(secret, common, skip_requested);
+        }
         match skip_requested {
             None => self.ks.set_decrypter(secret, common),
             Some(max_early_data_size) => common
@@ -530,7 +533,7 @@ impl KeyScheduleTraffic {
         common: &mut CommonState,
     ) -> Result<(), Error> {
         common.check_aligned_handshake()?;
-        common.send_msg_encrypt(Message::build_key_update_request().into());
+        common.enqueue_key_update_request()?;
         let secret = self.next_application_traffic_secret(common.side);
         self.ks.set_encrypter(&secret, common);
         // Sending the request with the exhausted keys asked for another update,
@@ -759,6 +762,20 @@ impl KeyScheduleSuite {
         let key = derive_traffic_key(expander.as_ref(), self.suite.aead_alg);
         let iv = derive_traffic_iv(expander.as_ref());
 
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if common.record_layer.has_ring_key_backing() {
+            let encrypter = crate::crypto::ring::tls13::native_encrypter(
+                self.suite.common.suite,
+                key,
+                iv,
+            );
+            common.record_layer.set_ring_encrypter(
+                encrypter,
+                self.suite.common.confidentiality_limit,
+            );
+            return;
+        }
+
         common
             .record_layer
             .set_message_encrypter(
@@ -768,9 +785,34 @@ impl KeyScheduleSuite {
     }
 
     fn set_decrypter(&self, secret: &OkmBlock, common: &mut CommonState) {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if common.record_layer.has_ring_key_backing() {
+            return self.set_native_ring_decrypter(secret, common, None);
+        }
         common
             .record_layer
             .set_message_decrypter(self.derive_decrypter(secret));
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn set_native_ring_decrypter(
+        &self,
+        secret: &OkmBlock,
+        common: &mut CommonState,
+        trial: Option<usize>,
+    ) {
+        let expander = self
+            .suite
+            .hkdf_provider
+            .expander_for_okm(secret);
+        let key = derive_traffic_key(expander.as_ref(), self.suite.aead_alg);
+        let iv = derive_traffic_iv(expander.as_ref());
+        let decrypter = crate::crypto::ring::tls13::native_decrypter(
+            self.suite.common.suite,
+            key,
+            iv,
+        );
+        common.record_layer.set_ring_decrypter(decrypter, trial);
     }
 
     fn derive_decrypter(&self, secret: &OkmBlock) -> Box<dyn MessageDecrypter> {

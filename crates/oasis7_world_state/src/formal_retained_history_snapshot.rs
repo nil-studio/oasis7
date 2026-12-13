@@ -120,7 +120,7 @@ impl VerifiedFormalRetainedHistoryParentV1 {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 impl VerifiedFormalRetainedHistoryParentV1 {
     /// Synthetic token for execution tests only; this does not test qualification.
     pub fn for_test_governance_snapshot(

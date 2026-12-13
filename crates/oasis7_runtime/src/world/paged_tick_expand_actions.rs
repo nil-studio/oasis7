@@ -165,12 +165,12 @@ where
 
 /// Retain the exact original reducer diagnostic as the whole Frame's fatal
 /// cause. Both its root and text are admitted before formatting/allocation.
-pub(super) fn reject_consumption<C: FnMut() -> bool>(
+pub(super) fn reject_consumption<T, C: FnMut() -> bool>(
     agent_id: &str,
     reason: oasis7_world_state::agent_state::InterfaceConsumptionFailure<'_>,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<(), PagedActionError> {
+) -> Result<T, PagedActionError> {
     ctx.qualify_owned_control_allocations()?;
     let message =
         oasis7_world_state::state::core_policy_transition::BodyInterfaceConsumptionError {

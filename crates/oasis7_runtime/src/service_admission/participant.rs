@@ -204,20 +204,40 @@ pub fn validate_registry(world: &World) -> Result<(), String> {
 pub fn namespace_was_authorized(world: &World, namespace: &GameIdentityNamespaceV1) -> bool {
     namespace_was_authorized_in_state(world.capability_revocation_state(), namespace)
 }
-pub(crate) fn namespace_was_authorized_in_state(rev: &crate::capability_authorization::CapabilityRevocationState, namespace: &GameIdentityNamespaceV1) -> bool {
+pub(crate) fn namespace_was_authorized_in_state(
+    rev: &crate::capability_authorization::CapabilityRevocationState,
+    namespace: &GameIdentityNamespaceV1,
+) -> bool {
+    match namespace_was_authorized_with(rev, namespace, |left, right| {
+        Ok::<_, std::convert::Infallible>(left == right)
+    }) {
+        Ok(result) => result,
+        Err(never) => match never {},
+    }
+}
+
+pub(crate) fn namespace_was_authorized_with<E>(
+    rev: &crate::capability_authorization::CapabilityRevocationState,
+    namespace: &GameIdentityNamespaceV1,
+    mut equal: impl FnMut(&GameIdentityNamespaceV1, &GameIdentityNamespaceV1) -> Result<bool, E>,
+) -> Result<bool, E> {
     let registry = &rev.participants;
-    registry
-        .policy
-        .as_ref()
-        .is_some_and(|p| &p.identity_namespace == namespace)
-        || registry
-            .policy_history
-            .iter()
-            .any(|a| &a.policy.identity_namespace == namespace)
-        || registry
-            .devlocal_policy_history
-            .iter()
-            .any(|a| &a.request.policy.identity_namespace == namespace)
+    if let Some(policy) = &registry.policy
+        && equal(&policy.identity_namespace, namespace)?
+    {
+        return Ok(true);
+    }
+    for policy in &registry.policy_history {
+        if equal(&policy.policy.identity_namespace, namespace)? {
+            return Ok(true);
+        }
+    }
+    for policy in &registry.devlocal_policy_history {
+        if equal(&policy.request.policy.identity_namespace, namespace)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// New effects additionally require enabled registration; receipt reads do not.

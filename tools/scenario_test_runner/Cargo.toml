@@ -8,3 +8,10 @@ oasis7_simulator = { path = "../../crates/oasis7_simulator" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde-saphyr = { version = "2", default-features = false, features = ["deserialize"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["scenario-runner"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

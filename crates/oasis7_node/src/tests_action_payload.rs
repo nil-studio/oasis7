@@ -1006,6 +1006,12 @@ fn runtime_drains_committed_action_batches_for_viewer_consumers() {
 
     let payload_b = serde_cbor::to_vec(&serde_json::json!({"kind": "b"})).expect("payload b");
     let payload_a = serde_cbor::to_vec(&serde_json::json!({"kind": "a"})).expect("payload a");
+    let expected = vec![
+        NodeConsensusAction::from_payload(1, runtime.config.player_id.clone(), payload_a.clone())
+            .expect("original a"),
+        NodeConsensusAction::from_payload(2, runtime.config.player_id.clone(), payload_b.clone())
+            .expect("original b"),
+    ];
     runtime
         .submit_consensus_action_payload(2, payload_b)
         .expect("submit action b");
@@ -1029,6 +1035,7 @@ fn runtime_drains_committed_action_batches_for_viewer_consumers() {
         .map(|action| action.action_id)
         .collect();
     assert_eq!(ordered_ids, vec![1, 2]);
+    assert_eq!(with_actions.actions, expected);
 }
 
 #[test]

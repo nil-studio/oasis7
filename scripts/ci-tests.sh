@@ -286,6 +286,7 @@ PY_VIEWER
 
 run_oasis7_package_tests() {
   local features="$1" raw_packages package package_args=() scope_config="${driver_dir:-scripts}/ci-required-scope.json"
+  local includes_runtime=0 cargo_jobs=()
   shift
   raw_packages="$("${ci_python:-python3}" - "$scope_config" <<'PY_PACKAGES'
 import json, pathlib, sys
@@ -300,13 +301,28 @@ for pkg in packages:
 PY_PACKAGES
   )" || return
   while IFS= read -r package; do
-    [[ -z "$package" ]] || package_args+=(-p "$package")
+    [[ -n "$package" ]] || continue
+    package_args+=(-p "$package")
+    if [[ "$package" == oasis7_runtime ]]; then
+      includes_runtime=1
+    fi
   done <<< "$raw_packages"
   if [[ ${#package_args[@]} -eq 0 ]]; then
     echo "Empty oasis7_required_packages in $scope_config" >&2
     return 2
   fi
-  run_cargo test "${package_args[@]}" "$@" --features "$features"
+  # Hosted Full regression banks share one Cargo invocation across many large
+  # libtests on standard Ubuntu runners. Bound concurrent rustc work without
+  # splitting features.
+  if [[ "${GITHUB_ACTIONS:-}" == true &&
+        ( "${GITHUB_JOB:-}" == candidate-full-regression || "${GITHUB_JOB:-}" == full-regression ) &&
+        "${tier:-}" == full-extended &&
+        "$includes_runtime" == 1 &&
+        "$features" == test_tier_full,wasmtime,viewer_live_integration &&
+        "$#" == 1 && "$1" == --tests ]]; then
+    cargo_jobs=(--jobs 1)
+  fi
+  run_cargo test "${package_args[@]}" "${cargo_jobs[@]}" "$@" --features "$features"
 }
 
 run_oasis7_test_tier_with_viewer() {
@@ -2269,7 +2285,8 @@ run_required_gate_checks() {
   run python3 ./scripts/check-ci-scope-paths.py
   run python3 ./scripts/tests/check-governance-hygiene.test.py
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
-    run git diff --check "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
+    run "$ci_python" -I "$driver_dir/check-governance-hygiene-whitespace.py" \
+      "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
   else
     run git diff --check
   fi
@@ -2463,6 +2480,29 @@ run_rust_baseline() {
       env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
       env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
       env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
+    )
+  fi
+  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN RING_PREGENERATE_ASM RUSTC_WRAPPER
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-ring-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$stage/target"
+      cd "$stage"
+      cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
+      cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
+      cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+      if [[ -f ./dual-link/Cargo.toml ]]; then
+        cargo fetch --locked --manifest-path ./dual-link/Cargo.toml
+        cargo run --locked --offline --release --manifest-path ./dual-link/Cargo.toml
+        binary="$CARGO_TARGET_DIR/release/gateway-ring-dual-link-proof"
+        readelf -h "$binary"
+        nm --defined-only "$binary" > "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]ring_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]oasis7_ring_rsa_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+      fi
     )
   fi
   if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then

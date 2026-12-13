@@ -16,6 +16,17 @@ use crate::error::Error;
 use crate::sync::Arc;
 use crate::x509::{wrap_concat_in_sequence, wrap_in_octet_string};
 
+const ECDSA_P256: SignatureScheme = SignatureScheme::ECDSA_NISTP256_SHA256;
+const ECDSA_P384: SignatureScheme = SignatureScheme::ECDSA_NISTP384_SHA384;
+const ED25519: SignatureScheme = SignatureScheme::ED25519;
+const RSA_PSS_SHA512: SignatureScheme = SignatureScheme::RSA_PSS_SHA512;
+const RSA_PSS_SHA384: SignatureScheme = SignatureScheme::RSA_PSS_SHA384;
+const RSA_PSS_SHA256: SignatureScheme = SignatureScheme::RSA_PSS_SHA256;
+
+pub(crate) const TLS13_SIGNING_SCHEMES: [SignatureScheme; 6] = [
+    RSA_PSS_SHA512, RSA_PSS_SHA384, RSA_PSS_SHA256, ECDSA_P256, ECDSA_P384, ED25519,
+];
+
 /// Parse `der` as any supported key encoding/type, returning
 /// the first which works.
 pub fn any_supported_type(der: &PrivateKeyDer<'_>) -> Result<Arc<dyn SigningKey>, Error> {
@@ -45,7 +56,7 @@ pub fn any_supported_type(der: &PrivateKeyDer<'_>) -> Result<Arc<dyn SigningKey>
 pub fn any_ecdsa_type(der: &PrivateKeyDer<'_>) -> Result<Arc<dyn SigningKey>, Error> {
     if let Ok(ecdsa_p256) = EcdsaSigningKey::new(
         der,
-        SignatureScheme::ECDSA_NISTP256_SHA256,
+        ECDSA_P256,
         &signature::ECDSA_P256_SHA256_ASN1_SIGNING,
     ) {
         return Ok(Arc::new(ecdsa_p256));
@@ -53,7 +64,7 @@ pub fn any_ecdsa_type(der: &PrivateKeyDer<'_>) -> Result<Arc<dyn SigningKey>, Er
 
     if let Ok(ecdsa_p384) = EcdsaSigningKey::new(
         der,
-        SignatureScheme::ECDSA_NISTP384_SHA384,
+        ECDSA_P384,
         &signature::ECDSA_P384_SHA384_ASN1_SIGNING,
     ) {
         return Ok(Arc::new(ecdsa_p384));
@@ -74,7 +85,7 @@ pub fn any_eddsa_type(der: &PrivatePkcs8KeyDer<'_>) -> Result<Arc<dyn SigningKey
     // TODO: Add support for Ed448
     Ok(Arc::new(Ed25519SigningKey::new(
         der,
-        SignatureScheme::ED25519,
+        ED25519,
     )?))
 }
 
@@ -88,9 +99,9 @@ pub struct RsaSigningKey {
 }
 
 static ALL_RSA_SCHEMES: &[SignatureScheme] = &[
-    SignatureScheme::RSA_PSS_SHA512,
-    SignatureScheme::RSA_PSS_SHA384,
-    SignatureScheme::RSA_PSS_SHA256,
+    RSA_PSS_SHA512,
+    RSA_PSS_SHA384,
+    RSA_PSS_SHA256,
     SignatureScheme::RSA_PKCS1_SHA512,
     SignatureScheme::RSA_PKCS1_SHA384,
     SignatureScheme::RSA_PKCS1_SHA256,

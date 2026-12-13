@@ -29,12 +29,39 @@ use crate::unbuffered::{EncryptError, InsufficientSizeError};
 use crate::vecbuf::ChunkVecBuffer;
 use crate::{quic, record_layer};
 
+#[cfg(all(feature = "ring", feature = "std"))]
+const RING_KEY_UPDATE_WIRE_BYTES: usize = 5 + 5 + 1 + 16;
+#[cfg(all(feature = "ring", feature = "std"))]
+const RING_ALERT_WIRE_BYTES: usize = 5 + 2 + 1 + 16;
+
+enum QueuedKeyUpdate {
+    Buffered(Vec<u8>),
+    #[cfg(all(feature = "ring", feature = "std"))]
+    Ring([u8; RING_KEY_UPDATE_WIRE_BYTES]),
+}
+
+impl QueuedKeyUpdate {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Buffered(bytes) => bytes,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            Self::Ring(bytes) => bytes,
+        }
+    }
+}
+
 /// Connection state common to both client and server connections.
 pub struct CommonState {
     pub(crate) negotiated_version: Option<ProtocolVersion>,
     pub(crate) handshake_kind: Option<HandshakeKind>,
     pub(crate) side: Side,
     pub(crate) record_layer: record_layer::RecordLayer,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) native_state_credit: Option<NativeServerStateCredit>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    native_state_generation: u64,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) native_start_backing: Option<crate::sync::Arc<dyn record_layer::RingServerAllocation>>,
     pub(crate) suite: Option<SupportedCipherSuite>,
     pub(crate) kx_state: KxState,
     pub(crate) alpn_protocol: Option<ProtocolName>,
@@ -53,7 +80,11 @@ pub struct CommonState {
     message_fragmenter: MessageFragmenter,
     pub(crate) received_plaintext: ChunkVecBuffer,
     pub(crate) sendable_tls: ChunkVecBuffer,
-    queued_key_update_message: Option<Vec<u8>>,
+    queued_key_update_message: Option<QueuedKeyUpdate>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    native_ring_control: bool,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    native_ring_fatal_alert: Option<[u8; RING_ALERT_WIRE_BYTES]>,
 
     /// Protocol whose key schedule should be used. Unused for TLS < 1.3.
     pub(crate) protocol: Protocol,
@@ -72,6 +103,12 @@ impl CommonState {
             handshake_kind: None,
             side,
             record_layer: record_layer::RecordLayer::new(),
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_state_credit: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_state_generation: 0,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_start_backing: None,
             suite: None,
             kx_state: KxState::default(),
             alpn_protocol: None,
@@ -89,6 +126,10 @@ impl CommonState {
             received_plaintext: ChunkVecBuffer::new(Some(DEFAULT_RECEIVED_PLAINTEXT_LIMIT)),
             sendable_tls: ChunkVecBuffer::new(Some(DEFAULT_BUFFER_LIMIT)),
             queued_key_update_message: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_ring_control: false,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            native_ring_fatal_alert: None,
             protocol: Protocol::Tcp,
             quic: quic::Quic::default(),
             enable_secret_extraction: false,
@@ -193,6 +234,102 @@ impl CommonState {
 
     pub(crate) fn is_tls13(&self) -> bool {
         matches!(self.negotiated_version, Some(ProtocolVersion::TLSv1_3))
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn native_layout_credit(
+        &self,
+        layout: core::alloc::Layout,
+    ) -> Result<Option<record_layer::NativeAllocationCredit>, record_layer::RingBackingError> {
+        match &self.native_start_backing {
+            Some(allocator) => Ok(Some(record_layer::NativeAllocationCredit::acquire(
+                allocator.clone(),
+                layout,
+            )?)),
+            None => self.record_layer.acquire_native_state(layout),
+        }
+    }
+
+    pub(crate) fn admit_tls13_server_state<T>(
+        &mut self,
+    ) -> Result<ServerStateAdmission<T>, ServerStateAdmissionError> {
+        let admission = ServerStateAdmission {
+            generation: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            credit: None,
+            state: core::marker::PhantomData,
+        };
+        #[cfg(all(feature = "ring", feature = "std"))]
+        let admission = {
+            if self.native_state_credit.is_some() {
+                return Err(ServerStateAdmissionError::Unavailable);
+            }
+            let credit = self.native_layout_credit(core::alloc::Layout::new::<T>())
+                .map_err(ServerStateAdmissionError::Backing)?;
+            match credit {
+                Some(credit) => {
+                    let generation = self
+                        .native_state_generation
+                        .checked_add(1)
+                        .ok_or(ServerStateAdmissionError::Unavailable)?;
+                    self.native_state_generation = generation;
+                    ServerStateAdmission {
+                        generation: Some(generation),
+                        credit: Some(NativeServerStateCredit { generation, _credit: credit, wrapper: None }),
+                        ..admission
+                    }
+                }
+                None => admission,
+            }
+        };
+        Ok(admission)
+    }
+
+    pub(crate) fn has_native_read_owner(&self) -> bool {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        return self.native_start_backing.is_some() || self.record_layer.has_ring_key_backing();
+        #[cfg(not(all(feature = "ring", feature = "std")))]
+        false
+    }
+
+    pub(crate) fn discard_native_handshake_state_credit(&mut self) {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        {
+            self.native_state_credit = None;
+        }
+    }
+
+    pub(crate) fn allocate_tls13_server_state<T>(
+        &mut self,
+        admission: ServerStateAdmission<T>,
+        state: T,
+    ) -> Box<T> {
+        let boxed = Box::new(state);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        {
+            self.native_state_credit = admission.credit;
+        }
+        #[cfg(not(all(feature = "ring", feature = "std")))]
+        let _ = admission;
+        boxed
+    }
+
+    pub(crate) fn allocate_tls13_retry_wrapper<T>(
+        &mut self,
+        admission: ServerStateAdmission<T>,
+        state: T,
+    ) -> Box<T> {
+        let boxed = Box::new(state);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(admitted) = admission.credit {
+            self.native_state_credit
+                .as_mut()
+                .expect("admitted inner retry state")
+                .wrapper = Some(admitted._credit);
+        }
+        #[cfg(not(all(feature = "ring", feature = "std")))]
+        let _ = admission;
+        boxed
     }
 
     pub(crate) fn process_main_protocol<Data>(
@@ -514,8 +651,11 @@ impl CommonState {
     }
 
     pub(crate) fn perhaps_write_key_update(&mut self) {
-        if let Some(message) = self.queued_key_update_message.take() {
-            self.sendable_tls.append(message);
+        match self.queued_key_update_message.take() {
+            Some(QueuedKeyUpdate::Buffered(message)) => {
+                self.sendable_tls.append(message);
+            }
+            pending => self.queued_key_update_message = pending,
         }
     }
 
@@ -640,6 +780,23 @@ impl CommonState {
         err: impl Into<Error>,
     ) -> Error {
         debug_assert!(!self.sent_fatal_alert);
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if self.native_ring_control {
+            let payload = [AlertLevel::Fatal.into(), desc.into()];
+            let alert = OutboundPlainMessage {
+                typ: ContentType::Alert,
+                version: ProtocolVersion::TLSv1_2,
+                payload: payload.as_slice().into(),
+            };
+            // Terminal state cleanup may release the keys before the caller
+            // drains output. Seal while that epoch's write key still lives.
+            let mut wire = [0; RING_ALERT_WIRE_BYTES];
+            let written = self.record_layer.encrypt_outgoing_to(alert, &mut wire);
+            ::core::assert_eq!(written, wire.len());
+            self.native_ring_fatal_alert = Some(wire);
+            self.sent_fatal_alert = true;
+            return err.into();
+        }
         let m = Message::build_alert(AlertLevel::Fatal, desc);
         self.send_msg(m, self.record_layer.is_encrypting());
         self.sent_fatal_alert = true;
@@ -692,7 +849,7 @@ impl CommonState {
         };
         // Keep the original queue ordering. An already encrypted KeyUpdate
         // follows older queued records and precedes the alert under the new key.
-        let key_update_bytes = self.queued_key_update_message.as_ref().map_or(0, Vec::len);
+        let key_update_bytes = self.queued_key_update_message.as_ref().map_or(0, |message| message.bytes().len());
         let required_size = self
             .sendable_tls
             .len()
@@ -703,13 +860,33 @@ impl CommonState {
         }
         let mut written = self.write_fragments(outgoing_tls, [].into_iter());
         if let Some(key_update) = self.queued_key_update_message.take() {
-            outgoing_tls[written..written + key_update_bytes].copy_from_slice(&key_update);
+            outgoing_tls[written..written + key_update_bytes].copy_from_slice(key_update.bytes());
             written += key_update_bytes;
         }
         written += self.record_layer.encrypt_outgoing_to(alert, &mut outgoing_tls[written..]);
         self.sent_fatal_alert = true;
         self.has_sent_close_notify = true;
         Ok(written)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn write_native_ring_failure_alert(
+        &mut self,
+        outgoing_tls: &mut [u8],
+    ) -> Result<usize, EncryptError> {
+        let Some(alert) = self.native_ring_fatal_alert else {
+            return Ok(0);
+        };
+        let required_size = self.sendable_tls.len()
+            + self.queued_key_update_message.as_ref().map_or(0, |update| update.bytes().len())
+            + alert.len();
+        if outgoing_tls.len() < required_size {
+            return Err(InsufficientSizeError { required_size }.into());
+        }
+        let written = self.write_fragments(outgoing_tls, [].into_iter());
+        outgoing_tls[written..written + alert.len()].copy_from_slice(&alert);
+        self.native_ring_fatal_alert = None;
+        Ok(written + alert.len())
     }
 
     fn send_warning_alert_no_log(&mut self, desc: AlertDescription) {
@@ -723,6 +900,10 @@ impl CommonState {
         fragments: impl Iterator<Item = OutboundPlainMessage<'a>>,
     ) -> Result<(), EncryptError> {
         let mut required_size = self.sendable_tls.len();
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(QueuedKeyUpdate::Ring(wire)) = &self.queued_key_update_message {
+            required_size += wire.len();
+        }
 
         for m in fragments {
             required_size += m.encoded_len(&self.record_layer);
@@ -750,6 +931,13 @@ impl CommonState {
             let len = message.len();
             outgoing_tls[written..written + len].copy_from_slice(&message);
             written += len;
+        }
+
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let Some(QueuedKeyUpdate::Ring(wire)) = self.queued_key_update_message.as_ref() {
+            outgoing_tls[written..written + wire.len()].copy_from_slice(wire);
+            written += wire.len();
+            self.queued_key_update_message = None;
         }
 
         for m in fragments {
@@ -823,12 +1011,51 @@ impl CommonState {
     }
 
     pub(crate) fn enqueue_key_update_notification(&mut self) {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if self.native_ring_control {
+            self.enqueue_native_ring_key_update(KeyUpdateRequest::UpdateNotRequested);
+            return;
+        }
         let message = PlainMessage::from(Message::build_key_update_notify());
-        self.queued_key_update_message = Some(
+        self.queued_key_update_message = Some(QueuedKeyUpdate::Buffered(
             self.record_layer
                 .encrypt_outgoing(message.borrow_outbound())
                 .encode(),
-        );
+        ));
+    }
+
+    pub(crate) fn enqueue_key_update_request(&mut self) -> Result<(), Error> {
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if self.native_ring_control {
+            // A queued update already advanced the write epoch. Never replace
+            // that record if a caller asks to rotate again before sending it.
+            if self.queued_key_update_message.is_some() {
+                return Err(Error::EncryptError);
+            }
+            self.enqueue_native_ring_key_update(KeyUpdateRequest::UpdateRequested);
+            return Ok(());
+        }
+        self.send_msg_encrypt(Message::build_key_update_request().into());
+        Ok(())
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn enqueue_native_ring_key_update(&mut self, request: KeyUpdateRequest) {
+        let update = [u8::from(HandshakeType::KeyUpdate), 0, 0, 1, u8::from(request)];
+        let message = OutboundPlainMessage {
+            typ: ContentType::Handshake,
+            version: ProtocolVersion::TLSv1_2,
+            payload: update.as_slice().into(),
+        };
+        let mut wire = [0; RING_KEY_UPDATE_WIRE_BYTES];
+        let written = self.record_layer.encrypt_outgoing_to(message, &mut wire);
+        ::core::assert_eq!(written, wire.len());
+        self.queued_key_update_message = Some(QueuedKeyUpdate::Ring(wire));
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn use_native_ring_control(&mut self) {
+        self.native_ring_control = true;
     }
 
     pub(crate) fn received_tls13_change_cipher_spec(&mut self) -> Result<(), Error> {
@@ -953,7 +1180,53 @@ impl IoState {
     }
 }
 
+#[cfg(all(feature = "ring", feature = "std"))]
+pub(crate) struct NativeServerStateCredit {
+    pub(crate) generation: u64,
+    _credit: record_layer::NativeAllocationCredit,
+    wrapper: Option<record_layer::NativeAllocationCredit>,
+}
+
+pub(crate) enum ServerStateAdmissionError {
+    #[cfg(all(feature = "ring", feature = "std"))]
+    Unavailable,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    Backing(record_layer::RingBackingError),
+}
+
+impl From<ServerStateAdmissionError> for Error {
+    fn from(error: ServerStateAdmissionError) -> Self {
+        match error {
+            #[cfg(all(feature = "ring", feature = "std"))]
+            ServerStateAdmissionError::Unavailable | ServerStateAdmissionError::Backing(_) => {
+                Self::EncryptError
+            }
+        }
+    }
+}
+
+pub(crate) struct ServerStateAdmission<T> {
+    generation: Option<u64>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    credit: Option<NativeServerStateCredit>,
+    state: core::marker::PhantomData<T>,
+}
+
+impl<T> ServerStateAdmission<T> {
+    pub(crate) fn native_generation(&self) -> Option<u64> {
+        self.generation
+    }
+}
+
 pub(crate) trait State<Data>: Send + Sync {
+    fn requires_streamed_client_hello(&self) -> bool {
+        false
+    }
+
+    fn native_generation(&self) -> Option<u64> {
+        None
+    }
+
     fn handle<'m>(
         self: Box<Self>,
         cx: &mut Context<'_, Data>,
@@ -961,6 +1234,26 @@ pub(crate) trait State<Data>: Send + Sync {
     ) -> Result<Box<dyn State<Data> + 'm>, Error>
     where
         Self: 'm;
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn start_ring_client_hello(
+        &self,
+        _header: &[u8; 4],
+    ) -> Result<crate::hash_hs::RingClientHelloHashes, Error> {
+        Err(Error::HandshakeNotComplete)
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    fn handle_ring_client_hello(
+        self: Box<Self>,
+        _cx: &mut Context<'_, Data>,
+        _hello: crate::unbuffered::RingClientHello<'_>,
+        _hashes: crate::hash_hs::RingClientHelloHashes,
+        _key: &crate::sign::CertifiedKey,
+        _output: Option<&mut crate::server::RingHandshakeOutput<'_>>,
+    ) -> Result<Box<dyn State<Data>>, Error> {
+        Err(Error::HandshakeNotComplete)
+    }
 
     fn export_keying_material(
         &self,
@@ -1014,6 +1307,8 @@ impl<Data> Context<'_, Data> {
 pub(crate) struct BorrowedPlaintext {
     pub(crate) input: Locator,
     pub(crate) record: Option<Range<usize>>,
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) expected_ring_handshake: Option<(HandshakeType, usize)>,
 }
 
 /// Side of the connection.

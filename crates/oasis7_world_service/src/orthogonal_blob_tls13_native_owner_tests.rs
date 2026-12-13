@@ -1,0 +1,277 @@
+use super::*;
+
+#[test]
+fn one_prepaid_header_slot_funds_native_state_and_wire_through_application() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    const FIRST: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    with_slot(|_, slot| {
+        let capacity = slot.test_buffer_capacity();
+        for complete in [false, true] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            {
+                let held = slot.buffer(capacity).unwrap();
+                assert!(matches!(
+                    SlotHandshake::start(&mut transport, slot, &profile),
+                    Err(crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotError::Storage)
+                ));
+                drop(held);
+            }
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            assert!(slot.buffer(capacity).is_err());
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            if complete {
+                client.writer().write_all(FIRST).unwrap();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            socket.shutdown(Shutdown::Write).unwrap();
+            if complete {
+                let mut traffic = pending.finish().unwrap();
+                assert!(slot.buffer(capacity).is_err());
+                let mut preface = [0; FIRST.len()];
+                traffic.read_exact(&mut preface).unwrap();
+                assert_eq!(preface, FIRST);
+            } else {
+                assert!(pending.finish().is_err());
+            }
+            assert!(slot.buffer(capacity).is_ok());
+        }
+    });
+}
+
+#[test]
+fn prepaid_application_response_round_trips_multiple_records_and_authenticated_eof() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    with_slot(|_, slot| {
+        for deny_output in [true, false] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            while client.wants_write() {
+                assert!(client.write_tls(&mut socket).unwrap() > 0);
+            }
+            let traffic = pending.finish().unwrap();
+            let response = std::array::from_fn::<_, 2057, _>(|i| (i % 251) as u8);
+            if deny_output {
+                let mut held = Vec::new();
+                while let Ok(reservation) = slot.buffer(1024) {
+                    held.push(reservation);
+                }
+                assert!(
+                    matches!(traffic.write_application(&response), Err(error) if error.kind() == io::ErrorKind::OutOfMemory)
+                );
+                drop(held);
+            } else {
+                traffic
+                    .write_application(&response)
+                    .unwrap()
+                    .close()
+                    .unwrap();
+                loop {
+                    assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                    if client.process_new_packets().unwrap().peer_has_closed() {
+                        break;
+                    }
+                }
+                let mut received = Vec::new();
+                client.reader().read_to_end(&mut received).unwrap();
+                assert_eq!(received, response);
+                // Rustls can report EOF from close_notify alone. Check TCP independently.
+                assert_eq!(socket.read(&mut [0; 1]).unwrap(), 0);
+            }
+            assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        }
+    });
+}
+
+#[test]
+fn prepaid_input_keeps_record_suffix_and_requires_authenticated_eof() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    with_slot(|_, slot| {
+        for notify in [true, false] {
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            for part in [b"abcde".as_slice(), b"fghijk"] {
+                client.writer().write_all(part).unwrap();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            if notify {
+                client.send_close_notify();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            socket.shutdown(Shutdown::Write).unwrap();
+            let mut stream = pending.finish().unwrap();
+            let mut head = [0; 2];
+            stream.read_exact(&mut head).unwrap();
+            assert_eq!(&head, b"ab");
+            assert_eq!(stream.read(&mut []).unwrap(), 0);
+            let mut tail = [0; 9];
+            stream.read_exact(&mut tail).unwrap();
+            assert_eq!(&tail, b"cdefghijk");
+            if notify {
+                assert_eq!(stream.read(&mut head).unwrap(), 0);
+                assert_eq!(stream.read(&mut head).unwrap(), 0);
+                stream.close().unwrap();
+            } else {
+                assert_eq!(
+                    stream.read(&mut head).unwrap_err().kind(),
+                    io::ErrorKind::UnexpectedEof
+                );
+                assert_eq!(
+                    stream.read(&mut head).unwrap_err().kind(),
+                    io::ErrorKind::BrokenPipe
+                );
+                assert!(stream.write_application(b"no").is_err());
+            }
+            assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        }
+    });
+}
+
+#[test]
+fn negotiated_http_head_preserves_upload_suffix_and_never_consumes_h2() {
+    use crate::orthogonal_blob_read_http::{
+        BlobMethod, BlobRoute, CorsHeaders, tls13_input::native_owner::SlotHandshake,
+    };
+    use std::io::Read;
+    with_slot(|_, slot| {
+        for protocol in [b"http/1.1".as_slice(), b"h2"] {
+            let (profile, mut client) = verified_ring_pair_for(protocol);
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            assert_eq!(client.alpn_protocol(), Some(protocol));
+            let fragments: &[&[u8]] = if protocol == b"h2" {
+                &[b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"]
+            } else {
+                &[
+                    b"POST /v1/blobs/upload HTTP/1.1\r\nHost: localhost\r\nContent-Len",
+                    b"gth: 4\r\n\r\nbody",
+                ]
+            };
+            for part in fragments {
+                client.writer().write_all(part).unwrap();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            let mut stream = pending.finish().unwrap();
+            let mut cors = CorsHeaders::default();
+            let parsed = stream.read_http_head(&[], true, &mut cors);
+            if protocol == b"h2" {
+                assert!(matches!(parsed, Err(400)));
+                let mut preface = [0; 24];
+                stream.read_exact(&mut preface).unwrap();
+                assert_eq!(preface, fragments[0]);
+            } else {
+                let (head, _) = parsed.unwrap();
+                assert_eq!(head.method, BlobMethod::Post);
+                assert_eq!(head.route, BlobRoute::Upload);
+                assert_eq!(head.fields.content_length().unwrap(), 4);
+                assert!(matches!(
+                    stream.read_http_head(&[], true, &mut cors),
+                    Err(400)
+                ));
+                let mut body = [0; 4];
+                stream.read_exact(&mut body).unwrap();
+                assert_eq!(&body, b"body");
+            }
+            stream.close().unwrap();
+        }
+    });
+}
+
+#[test]
+fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    with_slot(|_, slot| {
+        let (profile, mut client) = verified_ring_flight_pair();
+        let (mut socket, mut peer) = tcp_pair();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut transport = timed(&mut peer);
+        write_flight_fixture_client_hello(&mut client, &mut socket);
+        let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+        while client.is_handshaking() {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            client.process_new_packets().unwrap();
+        }
+        let ping = [0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        let mut first = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        first.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0]);
+        let mut second = vec![0, 16, 0];
+        second.extend_from_slice(&ping);
+        for fragment in [first, second] {
+            client.writer().write_all(&fragment).unwrap();
+            while client.wants_write() {
+                assert!(client.write_tls(&mut socket).unwrap() > 0);
+            }
+        }
+        let (mut stream, settings) = pending.finish().unwrap().open_http2().unwrap();
+        assert_eq!(settings.initial_window_size(), Some(4096));
+        let mut later = [0; 17];
+        stream.read_exact(&mut later).unwrap();
+        assert_eq!(later, ping);
+        stream.close().unwrap();
+        loop {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            if client.process_new_packets().unwrap().peer_has_closed() {
+                break;
+            }
+        }
+        let mut reply = Vec::new();
+        client.reader().read_to_end(&mut reply).unwrap();
+        assert_eq!(
+            reply,
+            [
+                0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0, 0
+            ]
+        );
+    });
+}

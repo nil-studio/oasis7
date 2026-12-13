@@ -47,8 +47,30 @@ impl UnbufferedConnectionCommon<ServerConnectionData> {
         let plaintext = BorrowedPlaintext {
             input: Locator::new(incoming_tls),
             record: None,
+            #[cfg(all(feature = "ring", feature = "std"))]
+            expected_ring_handshake: None,
         };
         self.process_server_records(incoming_tls, Some(plaintext))
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn process_ring_records<'c, 'i>(
+        &'c mut self,
+        incoming_tls: &'i mut [u8],
+        expected: crate::HandshakeType,
+        body_len: usize,
+    ) -> UnbufferedStatus<'c, 'i, ServerConnectionData> {
+        let plaintext = BorrowedPlaintext {
+            input: Locator::new(incoming_tls),
+            record: None,
+            expected_ring_handshake: Some((expected, body_len)),
+        };
+        self.process_server_records(incoming_tls, Some(plaintext))
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    pub(crate) fn ring_write_traffic(&mut self) -> WriteTraffic<'_, ServerConnectionData> {
+        WriteTraffic { conn: self }
     }
 
     fn process_server_records<'c, 'i>(
@@ -146,7 +168,7 @@ impl<Data> UnbufferedConnectionCommon<Data> {
 
                 match self
                     .core
-                    .process_msg(msg, state, None, plaintext.as_mut())
+                    .process_unbuffered_message(msg, state, plaintext.as_mut())
                 {
                     Ok(new) => state = new,
 

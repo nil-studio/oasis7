@@ -26,3 +26,10 @@ web-sys = { version = "0.3", features = ["Request"] }
 
 [lints]
 workspace = true
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L2"
+capabilities = ["cloudflare-worker", "browser-dom"]
+forbidden_transitive_capabilities = ["host-docker"]
+required_lanes = ["workspace-support", "clippy-strict", "unit-tests"]

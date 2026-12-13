@@ -54,10 +54,9 @@ fn fixture_with_initial_finality(formal: bool, finality_hash: Option<String>) ->
                 Ok(None)
             }
         }
-        let root = world.state().retained_history_root.clone().unwrap();
         let snapshot_bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
         let parent =
-            crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(root, &snapshot_bytes);
+            crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_bytes);
         world
             .attach_verified_formal_history(parent, std::sync::Arc::new(EmptyHistoryNodes))
             .unwrap();
@@ -840,13 +839,8 @@ impl oasis7_formal_protocol::controlled_authority::formal::business_index::Busin
 }
 fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
     let nodes = TaskHistoryNodes::default();
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
-    );
-    world
-        .attach_verified_formal_history(parent, std::sync::Arc::new(nodes.clone()))
-        .unwrap();
+    // Keep the fixture's earlier verified parent while compacting the actual
+    // candidate Tick. Qualify the resulting snapshot after applying the plan.
     let plan = world.prepare_formal_retention_candidate().unwrap();
     let delta = plan.delta.as_ref().unwrap();
     for node in &delta.node_writes {
@@ -857,14 +851,27 @@ fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
             .insert(node.digest.clone(), node.bytes.clone());
     }
     world.apply_formal_retention_plan(&plan).unwrap();
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(nodes.clone()))
         .unwrap();
     nodes
+}
+
+fn begin_task_history_successor(world: &mut World) -> crate::RuntimeCommittedTickContext {
+    let parent = world.state().time;
+    let context = crate::RuntimeCommittedTickContext {
+        height: parent + 1,
+        slot: parent,
+        epoch: 0,
+        node_block_hash: "a".repeat(64),
+        action_root: "task-history-successor".into(),
+        authority_node_id: world.tick_consensus_authority_source().into(),
+        committed_at_unix_ms: 0,
+    };
+    world.begin_formal_execution_tick(&context).unwrap();
+    context
 }
 
 #[test]
@@ -895,9 +902,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
             < 41
     );
     assert_eq!(current_control(&world, "agent").unwrap().unwrap(), expected);
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     let mut restored = World::from_verified_formal_snapshot(
         world.snapshot(),
@@ -910,6 +915,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
         current_control(&restored, "agent").unwrap().unwrap(),
         expected
     );
+    let successor = begin_task_history_successor(&mut restored);
     let next = goal_result(
         &restored,
         goal_request(&private, &expected, "after-cold"),
@@ -917,6 +923,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
         43,
     );
     restored.record_world_service_result(next).unwrap();
+    restored.finish_formal_administrative_tick(&successor).unwrap();
     assert_eq!(
         current_control(&restored, "agent")
             .unwrap()

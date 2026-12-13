@@ -1,0 +1,95 @@
+//! Independent frozen legacy Scheduler corpus across both concrete envelopes.
+use super::*;
+use oasis7_client_api::legacy_world_service::WorldServicePayloadV1;
+use oasis7_client_api::world_service::{
+    RequestCorrelation, SubmitIntentRequest, request_digest, signing_bytes, verify_read_request,
+};
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::CanonicalCborWorkV1;
+use serde_json::Value;
+
+#[test]
+fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
+    let baseline: Value = serde_json::from_str(include_str!(
+        "../../oasis7_client_api/tests/fixtures/legacy_scheduler_baseline.json"
+    ))
+    .unwrap();
+    let records = baseline["records"].as_array().unwrap();
+    assert_eq!(records.len(), 19);
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    for record in records {
+        let original = record["json"].as_str().unwrap();
+        let payload: WorldServicePayloadV1 = serde_json::from_str(original).unwrap();
+        let correlation: RequestCorrelation =
+            serde_json::from_value(record["correlation"].clone()).unwrap();
+        let request = SubmitIntentRequest {
+            contract_version: 1,
+            correlation,
+            deadline_unix_ms: None,
+            signed_payload: payload,
+        };
+        let envelopes = [
+            ConsensusActionPayloadEnvelope {
+                version: 1,
+                gameplay_submission_origin: None,
+                auth: None,
+                body: ConsensusActionPayloadBody::WorldServiceIntent {
+                    request: request.clone(),
+                },
+            },
+            ConsensusActionPayloadEnvelope::from_runtime_action(
+                runtime::Action::WorldServiceIntent {
+                    request: serde_json::to_value(&request).unwrap(),
+                },
+            ),
+        ];
+        for envelope in envelopes {
+            let expected = oasis7_wasm_abi::encode_canonical_cbor(&envelope).unwrap();
+            let mut work = CanonicalCborWorkV1 {
+                visits_remaining: 100_000_000,
+                bytes_remaining: 1 << 30,
+                max_depth: 64,
+                max_map_keys: 4096,
+                max_key_bytes: 4096,
+            };
+            let paid = encode_paid_canonical_consensus_payload_v1(
+                &envelope,
+                &memory,
+                &mut work,
+                &mut || false,
+                expected.len(),
+            )
+            .unwrap();
+            assert_eq!(paid.as_slice(), expected);
+            assert!(paid.uses_budget(&memory));
+            let decoded = decode_consensus_action_payload_envelope(paid.as_slice()).unwrap();
+            assert_eq!(decoded, envelope);
+            let restored: SubmitIntentRequest<WorldServicePayloadV1> = match decoded.body {
+                ConsensusActionPayloadBody::WorldServiceIntent { request } => request,
+                ConsensusActionPayloadBody::RuntimeAction {
+                    action: runtime::Action::WorldServiceIntent { request },
+                } => serde_json::from_value(request).unwrap(),
+                _ => panic!("expected a legacy service request"),
+            };
+            assert_eq!(restored, request);
+            assert_eq!(
+                serde_json::to_string(&restored.signed_payload).unwrap(),
+                original
+            );
+            let WorldServicePayloadV1::Scheduler(signed) = &restored.signed_payload else {
+                panic!("expected scheduler fixture");
+            };
+            verify_read_request("scheduler", signed).unwrap();
+            assert_eq!(
+                hex::encode(signing_bytes("scheduler", &signed.request).unwrap()),
+                record["signing_hex"]
+            );
+            assert_eq!(
+                request_digest("intent", &restored.signed_payload).unwrap(),
+                record["digest"]
+            );
+            drop(paid);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}

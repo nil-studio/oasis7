@@ -3,7 +3,7 @@
 - 状态：active
 - 专业 owner：`repository_health_engineer`；涉及门禁判定、受信 `policy_sha` 边界或分支保护变更时由独立评审者审读
 - 通用流程与切片规范：[开发流程规范](../../engineering/workflow/source-of-truth.md)、[暗发布切片、契约锁边界与熔断规范](../../engineering/workflow/pr-slicing-and-circuit-breaker.md)
-- 分层选测与控制面设计：[CI 分级执行 PRD](ci-tiered-execution.prd.md)、[CI 分级执行设计](ci-tiered-execution.design.md)、[PR 快速反馈与周期完整回归设计](ci-pr-fast-and-periodic-full-design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md)
+- 分层选测与控制面设计：[CI 分级执行 PRD](ci-tiered-execution.prd.md)、[CI 分级执行设计](ci-tiered-execution.design.md)、[PR 快速反馈与周期完整回归设计](ci-pr-fast-and-periodic-full-design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md)、[版本化 CI 独立基础包与五层防回退设计](ci-versioned-foundation-package.design.md)
 - 安全扫描与测试操作入口：[CodeQL 设计](codeql-integration.design.md)、[CodeQL 操作与排障](codeql-operations.md)、[testing-manual.md](../../../testing-manual.md)、[CI 实施与验证手册](ci-execution-validation.manual.md)
 
 ## 定位与权威边界
