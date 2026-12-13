@@ -2640,7 +2640,7 @@ def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
     try:
         events = (cgroup / 'memory.events').read_text(encoding='ascii').splitlines()
     except (OSError, ValueError):
-        return result
+        events = ()
     for event in events:
         fields = event.split()
         if len(fields) == 2 and fields[0] in ('max', 'oom', 'oom_kill', 'oom_group_kill'):
@@ -2650,6 +2650,24 @@ def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
                 continue
             if counter >= 0:
                 result['memory.events.' + fields[0]] = counter
+    # Invocation watermarks include restored workspace file cache. These
+    # instantaneous counters are not per-compiler RSS or peaks.
+    try:
+        rows = (cgroup / 'memory.stat').read_text(encoding='ascii').splitlines()
+    except (OSError, ValueError):
+        rows = ()
+    for row in rows:
+        fields = row.split()
+        if len(fields) != 2 or fields[0] not in (
+                'anon', 'file', 'kernel', 'shmem', 'inactive_file', 'active_file',
+                'slab_reclaimable', 'slab_unreclaimable'):
+            continue
+        try:
+            counter = int(fields[1])
+        except ValueError:
+            continue
+        if counter >= 0:
+            result['memory.stat.' + fields[0]] = counter
     return result
 
 
@@ -2684,6 +2702,9 @@ flock -u 8
 exec 8>&-
 if [[ "$lock_mode" == -x ]]; then
     printf '.\n' >>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/libtest-starts" || true
+    # Diagnostic only; the existing exclusive lock establishes start order.
+    # Do not record compiler arguments, paths or environment.
+    printf '%s\n' "$CARGO_PKG_NAME" >>"$OASIS7_ORDINARY_RUSTC_GATE_DIR/libtest-owners" || true
 fi
 # Keep the compiler lock across exec, including the link it drives.
 exec "$compiler" "$@"
@@ -2796,6 +2817,33 @@ def ordinary_runtime_exclusive_starts(env, scheduling):
     except FileNotFoundError:
         return 0  # A cache hit does not start rustc.
     except OSError:
+        return None
+
+
+def ordinary_runtime_exclusive_owners(env, scheduling, expected_starts):
+    """Bounded diagnostic owner order; never a coverage or cache receipt."""
+    if scheduling != 'exclusive_runtime_libtest' or expected_starts is None:
+        return None
+    if expected_starts == 0:
+        return []
+    if not 0 < expected_starts <= 64:
+        return None
+    try:
+        path = Path(env['OASIS7_ORDINARY_RUSTC_GATE_DIR']) / 'libtest-owners'
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(path, flags), 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 4096:
+                return None
+            raw = stream.read(4097)
+            if len(raw) != info.st_size or not raw.endswith(b'\n'):
+                return None
+        names = raw.decode('ascii').splitlines()
+        allowed = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', ())
+        if len(names) != expected_starts or any(name not in allowed for name in names):
+            return None
+        return names
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
@@ -3556,8 +3604,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             binaries[logical]['libraries'].append('lib/' + library.name)
             exit_code = process.wait()
             if limit_runtime_jobs:
-                memory_result.update(exit_code=exit_code,
-                                     exclusive_compiler_starts=ordinary_runtime_exclusive_starts(variant_env, policy))
+                starts = ordinary_runtime_exclusive_starts(variant_env, policy)
+                memory_result.update(exit_code=exit_code, exclusive_compiler_starts=starts,
+                                     exclusive_compiler_owners=ordinary_runtime_exclusive_owners(
+                                         variant_env, policy, starts))
             if unit_profile is not None:
                 unit_profile.end(exit_code)
             if exit_code != 0:
