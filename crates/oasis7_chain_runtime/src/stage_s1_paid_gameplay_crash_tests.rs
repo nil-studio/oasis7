@@ -404,14 +404,19 @@ fn run_child(dir: &Path, mode: &str) {
                 .prepare_stage_s1_paid_session_registration(&certificate.encode(), 1)
                 .unwrap()
                 .install();
-            let (verified, _) = oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire(
-                &registered,
-                world_id,
-                1,
-                &bytes,
-                &mut ctx,
-            )
-            .unwrap();
+            let (verified, _) = {
+                let parent = host
+                    .owner
+                    .qualify_intent_parent(WalFence::Local(&lock), &mut ctx)
+                    .unwrap();
+                oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire(
+                    &registered,
+                    &parent.append,
+                    &bytes,
+                    &mut ctx,
+                )
+                .unwrap()
+            };
             assert!(matches!(
                 registered.prepare_stage_s1_leased_gameplay(
                     &verified, &request.action.player_id,

@@ -116,8 +116,7 @@ impl StageS1IntentOwner {
         let (intent, blob_refs) =
             oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire(
                 runtime,
-                tip.world(),
-                tip.tick(),
+                &parent.append,
                 bytes,
                 ctx,
             )?;

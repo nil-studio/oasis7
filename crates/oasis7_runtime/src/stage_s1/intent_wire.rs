@@ -118,8 +118,7 @@ impl From<SignedIntentWireError> for HostAdmissionError {
 // dark: #8601
 pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
     world: &crate::World,
-    writer_world: [u8; 16],
-    writer_tick: u64,
+    writer: &super::anchored_writer::QualifiedIntentAppend<'_>,
     bytes: &'wire [u8],
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(VerifiedIntent<'wire>, BlobRefList), HostAdmissionError> {
@@ -129,6 +128,7 @@ pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
     ctx.charge_work(3, ACTION_OFFSET as u64 + 1)
         .map_err(SignedIntentWireError::Control)?;
     let header = intent_header(bytes)?;
+    let writer_world = writer.tip().world();
     if header.world != writer_world || header.sequence == 0 {
         return Err(Invalid.into());
     }
@@ -137,19 +137,37 @@ pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
     intent_tail(bytes)?;
     let manifest = world.chain_resource_manifest();
     let genesis = manifest.genesis_ref.as_deref().unwrap_or_default();
-    // Canonical world identity, lookup and fixed 116+64 byte certificate
-    // decode and digest. The session row remains borrowed from the World.
+    // Use the paid registry lookup, including tree comparisons, and
+    // account for the complete retained certificate before verifying it.
     ctx.charge_work(
         8,
-        (manifest.world_id.len() + genesis.len() + 32 + 2 * (116 + 64)) as u64,
+        (2 * (manifest.world_id.len() + genesis.len()) + 64) as u64,
     )
     .map_err(SignedIntentWireError::Control)?;
-    let authority = world
-        .stage_s1_session_authority(writer_world, header.actor, writer_tick)
-        .map_err(HostAdmissionError::Execution)?
+    if crate::world::session_delegation::authority_wire_id(world)
+        .map_err(HostAdmissionError::Invalid)?
+        != writer_world
+    {
+        return Err(Invalid.into());
+    }
+    let row = ctx
+        .read_retained_stage_s1_session_authority(
+            &world.capability_revocation_state().session_delegations,
+            header.actor,
+        )
+        .map_err(SignedIntentWireError::Control)?
         .ok_or(HostAdmissionError::Unauthorized(
             "no current gameplay session",
         ))?;
+    ctx.charge_work(12, 8 * row.certificate_bytes.len() as u64 + 96)
+        .map_err(SignedIntentWireError::Control)?;
+    let authority = crate::world::session_delegation::session_authority_view(
+        row,
+        writer_world,
+        header.actor,
+        writer.tip().tick(),
+    )
+    .map_err(HostAdmissionError::Invalid)?;
     let intent = VerifiedIntent {
         world_wire_id: writer_world,
         actor_pubkey: header.actor,
