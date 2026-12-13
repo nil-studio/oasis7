@@ -390,8 +390,24 @@ fn h2_trailers_terminate_complete_data_and_retain_dynamic_entries() {
     }
 }
 
+#[test]
+fn h2_paid_upload_publishes_only_after_verified_chunk_and_clean_end() {
+    for case in [
+        BodyCase::Upload,
+        BodyCase::BadChunk,
+        BodyCase::LatePseudo,
+        BodyCase::BadLength,
+    ] {
+        exercise_h2_body("example:443", "0102", case);
+    }
+}
+
 #[derive(Clone, Copy)]
 enum BodyCase {
+    Upload,
+    BadChunk,
+    LatePseudo,
+    BadLength,
     Single,
     Multiple,
     Window(u32, u8),
@@ -428,7 +444,20 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
             client.process_new_packets().unwrap();
         }
         let multiple = matches!(case, BodyCase::Multiple);
+        let upload = matches!(
+            case,
+            BodyCase::Upload | BodyCase::BadChunk | BodyCase::LatePseudo | BodyCase::BadLength
+        );
         let length_two = multiple || matches!(case, BodyCase::Short);
+        let length = if matches!(case, BodyCase::BadLength) {
+            "8"
+        } else if upload {
+            "9"
+        } else if length_two {
+            "2"
+        } else {
+            "1"
+        };
         let fault = match case {
             BodyCase::Window(increment, reason) => Some((increment, reason)),
             _ => None,
@@ -437,7 +466,7 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
         for (name, value) in [
             (":authority", "example:443"),
             (":path", "/v1/blobs/upload"),
-            ("content-length", if length_two { "2" } else { "1" }),
+            ("content-length", length),
             ("origin", origins[0].as_str()),
             ("x-oasis7-signed-request", signed),
             ("x-oasis7-session-certificate", "abcd"),
@@ -483,7 +512,22 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
                 | BodyCase::Pseudo
                 | BodyCase::NoEnd
         );
-        if trailers {
+        if upload {
+            // Break the 8-byte LE header across DATA frames. Only the
+            // separately validated trailing HEADERS ends the stream.
+            wire.extend_from_slice(&[0, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+            let byte = if matches!(case, BodyCase::BadChunk) {
+                b'q'
+            } else {
+                b'z'
+            };
+            wire.extend_from_slice(&[0, 0, 6, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, byte]);
+            if matches!(case, BodyCase::LatePseudo) {
+                wire.extend_from_slice(&[0, 0, 1, 1, 5, 0, 0, 0, 1, 0x82]);
+            } else {
+                wire.extend_from_slice(&[0, 0, 0, 1, 5, 0, 0, 0, 1]);
+            }
+        } else if trailers {
             wire.extend_from_slice(&[0, 0, 1, 0, 0, 0, 0, 0, 1, b'z']);
             match case {
                 BodyCase::Indexed => {
@@ -531,11 +575,44 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
         assert_eq!(request.route, BlobRoute::Upload);
         assert_eq!(
             request.fields.content_length().unwrap(),
-            if length_two { 2 } else { 1 }
+            length.parse::<u64>().unwrap()
         );
         assert!(request.fields.has_signed_request);
         assert_eq!(&*payloads.certificate.unwrap().unwrap(), &[0xab, 0xcd]);
         let decoded = payloads.signed_request.unwrap();
+        if upload {
+            use crate::orthogonal_blob::BlobAdmission;
+            use oasis7_cas::BlobStore;
+            // Test the post-admission handoff with an independently signed
+            // permit. The HPACK fixture credentials are not authentication.
+            let current = &storage.current;
+            let BlobAdmission::Upload(permit) = storage
+                .provider
+                .presign(current, storage.authorize(b"z"))
+                .unwrap()
+            else {
+                panic!("fresh upload")
+            };
+            let writer = storage.provider.start_upload(current, permit).unwrap();
+            let cid = hex::encode(blake3::hash(b"z").as_bytes());
+            let staged = writer.stage_h2(
+                current,
+                connection,
+                &syntax,
+                request.fields.content_length().unwrap(),
+                || Ok(()),
+            );
+            assert!(!storage.store.has(&cid).unwrap());
+            if matches!(case, BodyCase::Upload) {
+                let (writer, done) = staged.unwrap();
+                writer.finish(current).unwrap();
+                assert_eq!(storage.store.get(&cid).unwrap(), b"z");
+                done.headers.opening.traffic.close().unwrap();
+            } else {
+                assert!(staged.is_err());
+            }
+            return;
+        }
         if trailers {
             let mut body = Vec::new();
             let result = connection.receive_body(
