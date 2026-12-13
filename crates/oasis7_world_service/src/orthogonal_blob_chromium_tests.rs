@@ -186,17 +186,16 @@ fn signed_two_chunk_get() {
     drop(endpoint);
     drop(http);
     if let Some(binary) = std::env::var_os("OASIS7_H2_CHROMIUM") {
-        chromium_get(f, data, signer, key, binary);
+        drop(f);
+        chromium_roundtrip(data, signer, key, binary);
     }
 }
 
-fn chromium_get(
-    f: Storage,
-    data: Vec<u8>,
-    signer: SigningKey,
-    key: String,
-    binary: std::ffi::OsString,
-) {
+fn chromium_roundtrip(data: Vec<u8>, signer: SigningKey, key: String, binary: std::ffi::OsString) {
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
     let frontend = TcpListener::bind("127.0.0.1:0").unwrap();
     let gateway = TcpListener::bind("127.0.0.1:0").unwrap();
     frontend.set_nonblocking(true).unwrap();
@@ -283,10 +282,45 @@ fn chromium_get(
         .lines()
         .find_map(|line| line.strip_prefix("X-Oasis7-Session-Certificate: "))
         .unwrap();
-    let args = serde_json::json!({"url":format!("https://{authority}{path}"),"headers":{"x-oasis7-session-certificate":cert,"x-oasis7-signed-request":hex::encode(&original)}});
+    let (mut req, _, _) = request(&f, &data, 2);
+    let left = leaf_hash(0, &data[..262144]);
+    let right = leaf_hash(1, &data[262144..]);
+    let mut parent = blake3::Hasher::new_derive_key("oasis7.cas.parent.v1");
+    parent.update(&left);
+    parent.update(&right);
+    req.proof_root = *parent.finalize().as_bytes();
+    let upload_raw = raw(PRESIGN_PATH, &req, 8);
+    let args = serde_json::json!({"upload":hex::encode(&upload_raw),"left":left,"right":right,"url":format!("https://{authority}{path}"),"headers":{"x-oasis7-session-certificate":cert,"x-oasis7-signed-request":hex::encode(&original)}});
     let page=r#"<!doctype html><link rel=icon href=data:,><script>
-const {url,headers}=ARGS;
+const {url,headers,upload,left,right}=ARGS;
+const hex=bytes=>bytes.map(n=>n.toString(16).padStart(2,"0")).join("");
+const certificate={"x-oasis7-session-certificate":headers["x-oasis7-session-certificate"]};
+async function post(path,headers,body){
+ const res=await fetch(new URL(path,url),{method:"POST",headers,body,duplex:"half"});
+ if(res.status!==200) throw Error(path+" "+res.status);
+ return res.text();
+}
+function presign(){
+ return post("/v1/blobs/presign",{...certificate,"content-type":"application/json"},
+   Uint8Array.from(upload.match(/../g),pair=>parseInt(pair,16)));
+}
+function stream(){
+ let offset=0;
+ return new ReadableStream({pull(controller){
+  if(offset===0)controller.enqueue(Uint8Array.of(0,0,0,0,0,0,4,0,...right));
+  if(offset===262144)controller.enqueue(Uint8Array.of(1,0,0,0,1,0,0,0,...left));
+  const bytes=new Uint8Array(Math.min(16384,262145-offset));
+  for(let i=0;i<bytes.length;i++)bytes[i]=offset++%251;
+  controller.enqueue(bytes);
+  if(offset===262145)controller.close();
+ }});
+}
 async function run(){
+ const grant=await presign();
+ const ticket=JSON.parse(grant).payload.result.value;
+ const stored=await post("/v1/blobs/upload",{...certificate,"content-type":"application/octet-stream",
+   "x-oasis7-signed-request":upload,"x-oasis7-upload-token":hex(ticket.generation)+"."+hex(ticket.token)},stream());
+ const existing=await presign();
  const res=await fetch(url,{headers});
  if(res.status!==200 || res.headers.get("content-type")!=="application/octet-stream") throw Error(res.status);
  const reader=res.body.getReader();
@@ -298,7 +332,7 @@ async function run(){
   for(const byte of value) if(byte!==n++%251) throw Error("content");
  }
  if(n!==262145 || chunks<2) throw Error("length");
- return res.headers.get("x-oasis7-blob-metadata");
+ return JSON.stringify([grant,stored,existing,res.headers.get("x-oasis7-blob-metadata")]);
 }
 run().catch(String).then(body=>fetch("/result",{method:"POST",body:String(body)}));
 </script>"#.replace("ARGS",&args.to_string());
@@ -365,8 +399,49 @@ run().catch(String).then(body=>fetch("/result",{method:"POST",body:String(body)}
             _ => panic!("unexpected data admission failure"),
         }
     };
-    assert_eq!(served, 2, "expected OPTIONS and GET, received {report}");
-    let metadata = hex::decode(&report).unwrap();
+    let [grant, stored, existing, header]: [String; 4] = serde_json::from_str(&report)
+        .unwrap_or_else(|_| panic!("browser roundtrip failed after {served} responses"));
+    // Three preflights and four requests. The second presign may repeat OPTIONS.
+    assert!((7..=8).contains(&served));
+    let expected = ExpectedStorageReply::new(
+        f.provider.identity().clone(),
+        key.clone(),
+        &upload_raw,
+        req.clone(),
+        None,
+    )
+    .unwrap();
+    let StorageResult::Upload(ticket) = expected
+        .verify(grant.as_bytes())
+        .unwrap()
+        .payload()
+        .result
+        .clone()
+    else {
+        panic!("missing ticket")
+    };
+    let ack = ExpectedStorageReply::new(
+        f.provider.identity().clone(),
+        key.clone(),
+        &upload_raw,
+        req.clone(),
+        Some(ticket.clone()),
+    )
+    .unwrap();
+    assert_eq!(
+        ack.verify(stored.as_bytes()).unwrap().payload().result,
+        StorageResult::Stored(ticket)
+    );
+    assert_eq!(
+        expected
+            .verify(existing.as_bytes())
+            .unwrap()
+            .payload()
+            .result,
+        StorageResult::AlreadyPresent
+    );
+    assert_eq!(f.store.get(&hex::encode(req.cid)).unwrap(), data);
+    let metadata = hex::decode(&header).unwrap();
     ExpectedReadMetadata::new(
         f.provider.identity(),
         &key,
