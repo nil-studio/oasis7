@@ -197,7 +197,7 @@ pub(in crate::world) fn bootstrap_with_roots(
     roots: &RootSetV1,
 ) -> PagedActionWorld<Pages> {
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     PagedActionWorld::bootstrap(
         Box::new(world),
         roots,
@@ -210,7 +210,7 @@ pub(in crate::world) fn bootstrap_with_roots(
 }
 fn snapshot(owner: &PagedActionWorld<Pages>, p: &Pages) -> Snapshot {
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     (*owner.snapshot(&mut ctx, 16 << 20).unwrap()).clone()
 }
 
@@ -238,7 +238,7 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     });
     let owner = bootstrap(world, &pages);
     let mut read_quota = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut read_quota, work(), 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut read_quota, work(), 1000, no_stop).unwrap();
     let before_capture = pages.reads.load(Ordering::SeqCst);
     let retained = owner.capture_stage_s1_checkpoint_view(&mut ctx).unwrap();
     assert!(std::ptr::eq(retained.roots(), owner.roots()));
@@ -441,7 +441,7 @@ fn apply(
     let fence = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(base, [8; 32], p, &p.memory, limits()).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let prepared = owner
         .prepare(&mut tx, &mut p.clone(), &mut ctx, requests, 1 << 20)
         .unwrap();
@@ -482,7 +482,7 @@ fn actual_public_owner_preserves_hot_snapshot_commitment_governance_recipe_and_r
     assert!(cold.state().world.pending_actions.is_empty());
     assert_eq!(snapshot(&cold, &p), before);
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     assert_eq!(
         cold.commitment_envelope_v2(&mut ctx, 16 << 20).unwrap(),
         original_envelope
@@ -583,7 +583,7 @@ fn invalid_recipe_prepare_is_atomic_and_exact_seal_witness_rejects_another_trans
     let fence = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 10000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 10000, no_stop).unwrap();
     let (_, o) = recipe();
     assert!(
         cold.prepare(
@@ -605,7 +605,7 @@ fn invalid_recipe_prepare_is_atomic_and_exact_seal_witness_rejects_another_trans
     let mut tx =
         ExecutionTransaction::begin(parent(roots.clone()), [8; 32], &p, &memory, limits()).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 10000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 10000, no_stop).unwrap();
     let prepared = cold
         .prepare(
             &mut tx,
@@ -649,7 +649,7 @@ fn bootstrap_failure_returns_original_world_and_foreign_context_never_reads_sour
     let mut cold = bootstrap(*hot, &p);
     let foreign = MemoryBudget::new(128 << 20, 0).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&foreign, &mut q, work(), 10000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&foreign, &mut q, work(), 10000, no_stop).unwrap();
     let n = p.reads.load(Ordering::SeqCst);
     let mut tx =
         ExecutionTransaction::begin(parent(cold.roots().clone()), [8; 32], &p, &memory, limits())
@@ -721,7 +721,7 @@ fn effects_bootstrap_keeps_the_same_world_and_failure_returns_all_hot_originals(
     let mut q = quota();
     let mut short = work();
     short.visits_remaining = 0;
-    let mut ctx = ControlPageContext::new(&memory, &mut q, short, 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, short, 1_000_000, no_stop).unwrap();
     let (owner, _) = owner
         .bootstrap_effects(&mut p.clone(), &mut ctx)
         .err()
@@ -731,7 +731,7 @@ fn effects_bootstrap_keeps_the_same_world_and_failure_returns_all_hot_originals(
     assert_eq!(std::ptr::from_ref(&*owner.state().world), address);
     assert!(Arc::ptr_eq(&owner.state().roots, &roots));
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let owner = owner
         .bootstrap_effects(&mut p.clone(), &mut ctx)
         .map_err(|(_, e)| e)
@@ -781,7 +781,7 @@ fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees
     let roots = Arc::clone(&owner.state().roots);
     let address = std::ptr::from_ref(&*owner.state().world);
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let baseline = memory.used();
     let source_reads = p.reads.load(Ordering::SeqCst);
     let (owner, error) = owner
@@ -844,7 +844,7 @@ fn owner_state_fee_outlives_the_world_source_and_box_storage() {
     let observed = Arc::new(AtomicUsize::new(0));
     let source = Arc::new(Probe { pages: p.clone(), expected, observed: observed.clone() });
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let owner = PagedActionWorld::bootstrap(Box::default(),
         &RootSetV1::empty("owner-drop-probe".into(), [9;32]).unwrap(),
         source.clone(), &mut p.clone(), &mut ctx).map_err(|(_, error)| error).unwrap();
