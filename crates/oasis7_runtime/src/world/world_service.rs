@@ -1,5 +1,5 @@
 #[path = "paged_safe_alternative_replay.rs"]
-mod paged_safe_alternative_replay;
+pub(in crate::world) mod paged_safe_alternative_replay;
 use super::World;
 use super::control_prepare::HotControlProjection;
 use super::transition::RootInstallContext;

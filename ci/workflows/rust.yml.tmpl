@@ -1488,6 +1488,50 @@ jobs:
             cp scripts/cargo-dev-architecture.py "$authority/checker.py"
           fi
           python3 -I "$authority/checker.py" --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --plan-file "$RUNNER_TEMP/selection.json"
+      - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
+        env:
+          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          authority="$(mktemp -d "$RUNNER_TEMP/oasis7-ci-reconcile.XXXXXX")"
+          trap 'rm -rf -- "$authority"' EXIT
+          if git cat-file -e "${POLICY_SHA}:scripts/governance/ci_shadow/git_ref_reconcile.py" 2>/dev/null; then
+            git archive "$POLICY_SHA" scripts/governance scripts/ci_engine ci/policy.toml | tar -x -C "$authority"
+            reconcile_mode="$(python3 -I - "$authority/ci/policy.toml" "$GITHUB_WORKSPACE/ci/policy.toml" <<'PY_MODE'
+          import sys, tomllib
+          from pathlib import Path
+          def is_active(p: str) -> bool:
+              f = Path(p)
+              if not f.is_file() or f.is_symlink():
+                  return False
+              doc = tomllib.loads(f.read_text(encoding="utf-8"))
+              flags = doc.get("feature_flags")
+              return isinstance(flags, dict) and flags.get("active_reconcile") is True
+          print("enforce" if (is_active(sys.argv[1]) or is_active(sys.argv[2])) else "shadow")
+          PY_MODE
+            )"
+            trusted_bin=""
+            if [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+              trusted_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
+            fi
+            if [[ -n "$trusted_bin" ]]; then
+              python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --candidate-root "$GITHUB_WORKSPACE" \
+                --policy-ref "$POLICY_SHA" \
+                --binary-path "$trusted_bin" \
+                --mode "$reconcile_mode"
+            else
+              python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --candidate-root "$GITHUB_WORKSPACE" \
+                --policy-ref "$POLICY_SHA" \
+                --mode "$reconcile_mode"
+            fi
+          fi
       - name: Execute selected architecture profiles
         id: architecture-checks
         env:
@@ -2377,20 +2421,23 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     # Leave room for a cold Runtime lib build and its tests on the standard inline PR runner.
     # The plain step shares the job deadline; host-Docker retains its own step deadline.
-    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority')) && fromJSON(needs.select.outputs.plan).execution_profile == 'pr-fast' && fromJSON(needs.select.outputs.plan).scope == 'targeted' && fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' && contains(fromJSON('["all","oasis7_runtime"]'), matrix.partition) && !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) && needs.select.outputs.ordinary_runtime_lib_selected == 'true') && 70 || (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (fromJSON(needs.select.outputs.plan).test_policy_changed != false || needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), 'native-1')))) && 50 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 30 || (contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) && 20 || 16)) }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority')) && fromJSON(needs.select.outputs.plan).execution_profile == 'pr-fast' && fromJSON(needs.select.outputs.plan).scope == 'targeted' && fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' && contains(fromJSON('["all","oasis7_runtime"]'), matrix.partition) && !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) && needs.select.outputs.ordinary_runtime_lib_selected == 'true') && 70 || (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false || needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), 'native-1')))) && 50 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 30 || (contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) && 20 || 16)) }}
     permissions:
       contents: read
       packages: read
     container:
       image: >-
-        ${{ needs.select.outputs.ordinary_build_image == 'true' &&
-            !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) &&
-            fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
-            fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
-            fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 &&
-            contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) &&
-            '@@OASIS7_CI:IMAGE:ci_rust_build@@' || '' }}
-      options: --user 1001:1001 --init
+        ${{ !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) &&
+            ((fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' &&
+              needs.select.outputs.ordinary_candidate_image == 'true' &&
+              '@@OASIS7_CI:IMAGE:ci_rust_ordinary_builder@@') ||
+             (fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline' &&
+              needs.select.outputs.ordinary_build_image == 'true' &&
+              fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
+              fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 &&
+              contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) &&
+              '@@OASIS7_CI:IMAGE:ci_rust_build@@')) || '' }}
+      options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
       credentials:
@@ -2406,7 +2453,7 @@ jobs:
       - name: Configure mold for Linux host linking
         uses: ./.github/actions/setup-linux-mold
         with:
-          install-dir: ${{ job.container.id && format('{0}/oasis7-ordinary-native-mold', runner.temp) || '' }}
+          install-dir: ${{ (job.container.id && fromJSON(needs.select.outputs.plan).ordinary_execution != 'inline') && format('{0}/oasis7-ordinary-native-mold', runner.temp) || '' }}
       - uses: @@OASIS7_CI:CHECKOUT_ACTION@@ # v7.0.1
         if: ${{ needs.select.outputs.tested_sha == '' || github.workflow_sha != needs.select.outputs.tested_sha }}
         with:
@@ -2426,6 +2473,8 @@ jobs:
         shell: bash
         env:
           EXPECTED_TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+          ORDINARY_INLINE: ${{ fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' }}
+          EXPECTED_ORDINARY_IMAGE: @@OASIS7_CI:IMAGE:ci_rust_ordinary_builder@@
         run: |
           set -euo pipefail
           canonical=/home/runner/work/oasis7/oasis7
@@ -2449,6 +2498,10 @@ jobs:
           rustup target list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx "$OASIS7_WASM_TARGET"
           pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
           test -x "$CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"
+          if [[ "${ORDINARY_INLINE:-false}" == true ]]; then
+            test "$CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER" = /opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc
+            printf 'ImageOS=ubuntu24\nORDINARY_BUILD_IMAGE=%s\n' "$EXPECTED_ORDINARY_IMAGE" >> "$GITHUB_ENV"
+          fi
           lsof -v
           zstd --version
           # Run the existing artifact commands under the producer's exact path.
@@ -2502,13 +2555,17 @@ jobs:
              matrix.partition == 'native-2' || matrix.partition == 'native-3'))
         with:
           save-if: false
-          shared-key: ci-shared-native-trusted-v4
+          shared-key: ${{ job.container.id && 'ci-ordinary-image-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_ordinary_builder@@' || 'ci-shared-native-trusted-v4' }}
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
+          cache-provider: github
           cache-on-failure: false
       - name: Identify inline ordinary workspace cache
         id: ordinary-cache-identity
         if: fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' && needs.select.outputs.ordinary_runtime_fast_bundle_v1 != 'true'
+        shell: bash
+        env:
+          BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
         run: python3 scripts/ci-workspace-cache.py identity --scope ordinary
       - name: Restore compatible inline ordinary workspace cache
         id: ordinary-workspace-cache
@@ -2520,7 +2577,9 @@ jobs:
           restore-keys: ${{ steps.ordinary-cache-identity.outputs.prefix }}
       - name: Validate and restore inline ordinary workspace units
         if: fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' && needs.select.outputs.ordinary_runtime_fast_bundle_v1 != 'true'
+        shell: bash
         env:
+          BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
           REQUESTED_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
           MATCHED_KEY: ${{ steps.ordinary-workspace-cache.outputs.cache-matched-key }}
           CACHE_HIT: ${{ steps.ordinary-workspace-cache.outputs.cache-hit }}
@@ -2588,6 +2647,7 @@ jobs:
             --partition-archive "$RUNNER_TEMP/ordinary-archives/$ORDINARY_PARTITION.tar.gz" \
             --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests" "${extra_unpack_args[@]}"
       - name: Execute selected group
+        timeout-minutes: ${{ (github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority')) && fromJSON(needs.select.outputs.plan).execution_profile == 'pr-fast' && fromJSON(needs.select.outputs.plan).scope == 'targeted' && fromJSON(needs.select.outputs.plan).fast_execution_version == 1 && fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' && contains(fromJSON('["all","oasis7_runtime"]'), matrix.partition) && !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) && needs.select.outputs.ordinary_runtime_lib_selected == 'true') && 67 || (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false || needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), 'native-1')))) && 47 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 27 || (contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) && 17 || 13)) }}
         if: >-
           !contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition)
         shell: bash
@@ -2603,7 +2663,7 @@ jobs:
       - name: Execute selected host-Docker group
         if: >-
           contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition)
-        timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || fromJSON(needs.select.outputs.plan).test_policy_changed != false || needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), 'native-1')) && 47 || 15 }}
+        timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || fromJSON(needs.select.outputs.plan).test_policy_changed != false || needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), 'native-1') || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime'))) && 47 || 15 }}
         shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
@@ -3905,6 +3965,31 @@ jobs:
             --bundle-dir third_party/oasis7-ci \
             --prebuilt-bin-dir /opt/oasis7-ci \
             -- verify-workflows --policy ci/policy.toml --workflows-dir .github/workflows --check
+      - name: Emit read-only oasis7-ci Sub-3b planner and Sub-3c Tier-2 shadow reports
+        if: needs.select.outputs.run_workflow_governance == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full'
+        env:
+          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+          RANGE_BASE: ${{ needs.select.outputs.range_base }}
+          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ && "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ -f scripts/governance/ci_replay/live_shadow_plan.py ]] && [[ -f scripts/governance/ci_baseline/tier2_live_bridge.py ]]; then
+            base_ref="${RANGE_BASE:-$POLICY_SHA}"
+            if ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
+              base_ref="$POLICY_SHA"
+            fi
+            python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
+              --repo-root "$GITHUB_WORKSPACE" \
+              --base-ref "$base_ref" \
+              --head-ref "$TESTED_SHA" \
+              --policy-ref "$POLICY_SHA" \
+              --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" || echo "::notice::Sub-3b read-only shadow plan diagnostic non-fatal"
+            python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
+              --repo-root "$GITHUB_WORKSPACE" \
+              --execution-mode shadow \
+              --output "$RUNNER_TEMP/oasis7-ci-sub3c-shadow-tier2.json" || echo "::notice::Sub-3c read-only shadow tier2 diagnostic non-fatal"
+          fi
       - name: Verify preinstalled operational contract tools
         if: >-
           (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 4 ||

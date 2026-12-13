@@ -11,7 +11,7 @@ pub(in crate::world) fn industrial_registration_rejection(
 
 use super::super::capability_authorization::CapabilityInvocationContext;
 use super::super::{
-    Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EpochSettlementReport,
+    Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, EpochSettlementReport,
     GovernanceEvent, GovernanceIdentityPenaltyRecord, GovernanceIdentityProfileState,
     MainTokenConfig, MainTokenFeeKind,
     MainTokenGenesisAllocationBucketState, MainTokenGenesisAllocationPlan,
@@ -40,14 +40,14 @@ pub(super) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
 pub(super) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
 pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
 pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
-const WAR_MAX_INTENSITY: u32 = 10;
+pub(super) const WAR_MAX_INTENSITY: u32 = 10;
 pub(super) const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
 pub(super) const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
 const WAR_DECLARE_BASE_ELECTRICITY_COST: i64 = 12;
 const WAR_DECLARE_ELECTRICITY_COST_PER_INTENSITY: i64 = 4;
 const WAR_DECLARE_BASE_DATA_COST: i64 = 8;
 const WAR_DECLARE_DATA_COST_PER_INTENSITY: i64 = 3;
-const CRISIS_BASE_IMPACT_PER_SEVERITY: i64 = 10;
+
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 
 pub(super) fn canonical_alliance_id(id: &str) -> &str {
@@ -234,20 +234,10 @@ impl World {
             _ => None,
         };
         if organization.is_some_and(|id| {
-            self.state.world_rules.as_ref().is_some_and(|r| {
-                (matches!(&envelope.action, Action::DissolveAlliance { .. })
-                    && r.organization_continuity.registrations.contains_key(id))
-                    || self.state.organization_risk_frozen(id)
-                    || r.organization_cases.values().any(|c| {
-                        c.organization_id == id
-                            && c.phase
-                                != crate::world_rules::OrganizationProtectionPhaseV1::Resolved
-                    })
-                    || matches!(&envelope.action, Action::DissolveAlliance { .. })
-                        && r.organization_estate
-                            .values()
-                            .any(|d| d.organization_id == id && !d.disposed)
-            })
+            self.state.organization_alliance_action_protected(
+                id,
+                matches!(&envelope.action, Action::DissolveAlliance { .. }),
+            )
         }) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,

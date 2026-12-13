@@ -212,6 +212,7 @@ impl FactoryRows<'_> {
     pub(in super::super) fn before_factory_built<C: FnMut() -> bool>(
         &self,
         now: u64,
+        policy: &crate::GameplayPolicyState,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<(crate::IndustryStage, u64)>> {
         self.qualify(ctx)?;
@@ -244,8 +245,7 @@ impl FactoryRows<'_> {
                 stable = factory_has_canonical_stable_line(factory);
             }
         }
-        let governed =
-            state.gameplay_policy.electricity_tax_bps > 0 || state.gameplay_policy.data_tax_bps > 0;
+        let governed = policy.electricity_tax_bps > 0 || policy.data_tax_bps > 0;
         let next = industry_stage_for_progress(
             stable,
             completed,

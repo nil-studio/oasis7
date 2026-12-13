@@ -480,6 +480,7 @@ impl AgentRows<'_> {
     pub(super) fn projection<'view, C: FnMut() -> bool>(
         &'view self,
         resources: &'view BTreeMap<String, oasis7_world_state::state::CommandAgentResourceUpdate>,
+        recipes: Option<&'view super::recipe_rows::RecipeRows>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<BorrowedTickAgents<'view>, PagedActionError> {
         ctx.contribute(|ctx| {
@@ -572,6 +573,10 @@ impl AgentRows<'_> {
                 }
                 ctx.charge_work(4, std::mem::size_of::<u64>() as u64)?;
                 let last_active = read.last_active_with_stock(stock.map(|stock| stock.last_active));
+                let recipe_activity = recipes
+                    .map(|recipes| recipes.activity(id, ctx))
+                    .transpose()?
+                    .flatten();
                 let (mailbox, appended) = read.mailbox.projection_parts(ctx)?;
                 ctx.charge_work(
                     1,
@@ -582,6 +587,7 @@ impl AgentRows<'_> {
                     cell: read.cell,
                     pos: read.position(),
                     last_active,
+                    activity: recipe_activity.or(read.cell.activity.as_ref()),
                     resources: stock.map_or(&read.cell.state.resources, |stock| &stock.resources),
                     resource_edits,
                     body_view: read.body_view(),

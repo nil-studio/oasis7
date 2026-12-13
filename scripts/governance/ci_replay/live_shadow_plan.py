@@ -15,6 +15,7 @@ from collections.abc import Mapping, Sequence
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,84 @@ def _resolve_pinned_rust_build_image(repo_root: Path) -> str:
     return _FALLBACK_RUST_BUILD_IMAGE
 
 
+_CROSS_READER_CACHE: dict[tuple[str, str, tuple[tuple[str, str], ...]], dict[str, set[str]]] = {}
+
+
+def _discover_cross_member_source_readers(
+    repo_root: Path,
+    policy_ref: str,
+    member_path_by_pkg: Mapping[str, str],
+) -> dict[str, set[str]]:
+    """Discover cross-crate `.rs` source/test file readers (`include_str!`/`CARGO_MANIFEST_DIR`) at `policy_ref`."""
+    rev_proc = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{policy_ref}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    commit_key = rev_proc.stdout.strip() if rev_proc.returncode == 0 else policy_ref
+    sig = tuple(sorted(member_path_by_pkg.items()))
+    cache_key = (str(repo_root), commit_key, sig)
+    cached = _CROSS_READER_CACHE.get(cache_key)
+    if cached is not None:
+        return {k: set(v) for k, v in cached.items()}
+
+    dir_to_pkg = {m_dir: pkg for pkg, m_dir in sig if m_dir}
+    top_roots = sorted({m_dir.split("/", 1)[0] for m_dir in dir_to_pkg if "/" in m_dir})
+    if not dir_to_pkg or not top_roots:
+        return {}
+    roots_alt = "|".join(re.escape(r) for r in top_roots)
+    pattern = rf'"(\.\./)*(({roots_alt})/[A-Za-z0-9_-]+|[A-Za-z0-9_-]+)/(src|tests|Cargo\.toml|build\.rs)'
+    grep_proc = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "grep",
+            "-I",
+            "--no-color",
+            "-E",
+            pattern,
+            commit_key,
+            "--",
+            "*.rs",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    edges: dict[str, set[str]] = {}
+    if grep_proc.returncode == 0:
+        sorted_dirs = sorted(dir_to_pkg.items(), key=lambda kv: -len(kv[0]))
+        for raw_line in grep_proc.stdout.splitlines():
+            parts = raw_line.split(":", 2)
+            if len(parts) < 3:
+                continue
+            _, rel_file, content = parts
+            if content.lstrip().startswith("//"):
+                continue
+            owner_pkg: str | None = None
+            for m_dir, pkg in sorted_dirs:
+                if rel_file.startswith(m_dir + "/"):
+                    owner_pkg = pkg
+                    break
+            if owner_pkg is None:
+                continue
+            for m_dir, target_pkg in sorted_dirs:
+                if target_pkg == owner_pkg:
+                    continue
+                leaf = m_dir.rsplit("/", 1)[-1]
+                if (
+                    f'"{m_dir}/' in content
+                    or f"/{m_dir}/" in content
+                    or f"../{leaf}/" in content
+                ):
+                    edges.setdefault(owner_pkg, set()).add(target_pkg)
+
+    _CROSS_READER_CACHE[cache_key] = {k: set(v) for k, v in edges.items()}
+    return edges
+
+
 def _compute_monotonic_rings(
     pkg_names: Sequence[str],
     deps_by_pkg: Mapping[str, set[str]],
@@ -137,6 +216,57 @@ def _compute_monotonic_rings(
     return memo_ring
 
 
+
+_COMMENT_OR_STR_RE = re.compile(
+    r"//[^\n]*|/\*[\s\S]*?\*/|\"(?:\\.|[^\"\\])*\"",
+    re.MULTILINE,
+)
+_ATTR_OR_MOD_SIG_RE = re.compile(
+    r"#\s*!?\s*\[[^\]]*\](?:\s*(?:pub(?:\s*\([^)]*\))?\s+|async\s+|unsafe\s+|const\s+)*(?:fn|mod|struct|enum|impl|use|type|trait)\s+[A-Za-z0-9_#]+)?"
+    r"|\bmod\s+[A-Za-z0-9_#]+\s*;"
+    r"|\binclude\s*!\s*\([^)]*\)",
+    re.MULTILINE,
+)
+_CFG_OR_IGNORE_RE = re.compile(r"#\s*!?\s*\[\s*(?:cfg|cfg_attr|ignore)\b")
+
+
+def _rust_test_policy_signature(source_text: str) -> tuple[tuple[str, ...], bool]:
+    stripped = _COMMENT_OR_STR_RE.sub(" ", source_text)
+    has_cfg_or_ignore = bool(_CFG_OR_IGNORE_RE.search(stripped))
+    tokens = tuple(" ".join(m.group(0).split()) for m in _ATTR_OR_MOD_SIG_RE.finditer(stripped))
+    return tokens, has_cfg_or_ignore
+
+
+def _has_rust_test_policy_diff(
+    repo_root: Path,
+    base_ref: str | None,
+    head_ref: str | None,
+    changed_paths: Sequence[str],
+    member_path_by_pkg: Mapping[str, str],
+    vendor_patches: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    if not base_ref or not head_ref:
+        return False
+    valid_prefixes = tuple(f"{p.rstrip('/')}/" for p in member_path_by_pkg.values()) + tuple(
+        f"{str(vp.get('path_prefix', '')).rstrip('/')}/"
+        for vp in vendor_patches.values()
+        if vp.get("path_prefix")
+    )
+    if not valid_prefixes:
+        return False
+    rs_paths = [p for p in changed_paths if p.endswith(".rs") and p.startswith(valid_prefixes)]
+    for rel_path in rs_paths:
+        before = _git_blob_text(repo_root, base_ref, rel_path) or ""
+        after = _git_blob_text(repo_root, head_ref, rel_path) or ""
+        if before == after:
+            continue
+        sig_before, cfg_before = _rust_test_policy_signature(before)
+        sig_after, cfg_after = _rust_test_policy_signature(after)
+        if sig_before != sig_after or cfg_before or cfg_after:
+            return True
+    return False
+
+
 def build_live_plan_request_toml(
     repo_root: Path | str,
     *,
@@ -145,6 +275,8 @@ def build_live_plan_request_toml(
     sample_id: str = "live-diff",
     profile: str = "pr-fast",
     flags: Mapping[str, bool] | None = None,
+    base_ref: str | None = None,
+    head_ref: str | None = None,
 ) -> str:
     """Build a strongly-typed `oasis7-ci plan` request TOML from trusted `policy_ref` blobs."""
     root = Path(repo_root)
@@ -210,14 +342,19 @@ def build_live_plan_request_toml(
                 pinned_rings[pkg_name] = _RING_LABELS.index(meta_ci["ring"])
 
     ws_pkg_names = set(member_path_by_pkg.keys())
+    normal_deps_by_pkg: dict[str, set[str]] = {name: set() for name in ws_pkg_names}
     deps_by_pkg: dict[str, set[str]] = {name: set() for name in ws_pkg_names}
 
     for pkg_name, m_toml in raw_member_tomls.items():
-        sections_to_scan: list[Mapping[str, Any]] = []
+        normal_sections: list[Mapping[str, Any]] = []
+        dev_sections: list[Mapping[str, Any]] = []
         for sec_name in ("dependencies", "build-dependencies"):
             sec_tbl = m_toml.get(sec_name)
             if isinstance(sec_tbl, Mapping):
-                sections_to_scan.append(sec_tbl)
+                normal_sections.append(sec_tbl)
+        dev_tbl = m_toml.get("dev-dependencies")
+        if isinstance(dev_tbl, Mapping):
+            dev_sections.append(dev_tbl)
         target_tbl = m_toml.get("target")
         if isinstance(target_tbl, Mapping):
             for cfg_tbl in target_tbl.values():
@@ -225,21 +362,33 @@ def build_live_plan_request_toml(
                     for sec_name in ("dependencies", "build-dependencies"):
                         sec_tbl = cfg_tbl.get(sec_name)
                         if isinstance(sec_tbl, Mapping):
-                            sections_to_scan.append(sec_tbl)
+                            normal_sections.append(sec_tbl)
+                    cfg_dev_tbl = cfg_tbl.get("dev-dependencies")
+                    if isinstance(cfg_dev_tbl, Mapping):
+                        dev_sections.append(cfg_dev_tbl)
 
-        for sec_tbl in sections_to_scan:
-            for dep_key, spec in sec_tbl.items():
-                if isinstance(spec, Mapping):
-                    lookup = str(spec.get("package") or dep_key)
-                    dep_name = ws_dep_aliases.get(lookup, lookup) if spec.get("workspace") is True else lookup
-                else:
-                    dep_name = dep_key
-                if dep_name in ws_pkg_names and dep_name != pkg_name:
-                    deps_by_pkg[pkg_name].add(dep_name)
-                if dep_name in vendor_patches:
-                    vendor_patches[dep_name]["direct_consumers"].add(pkg_name)
+        for is_normal, sec_group in ((True, normal_sections), (False, dev_sections)):
+            for sec_tbl in sec_group:
+                for dep_key, spec in sec_tbl.items():
+                    if isinstance(spec, Mapping):
+                        lookup = str(spec.get("package") or dep_key)
+                        dep_name = ws_dep_aliases.get(lookup, lookup) if spec.get("workspace") is True else lookup
+                    else:
+                        dep_name = dep_key
+                    if dep_name in ws_pkg_names and dep_name != pkg_name:
+                        deps_by_pkg[pkg_name].add(dep_name)
+                        if is_normal:
+                            normal_deps_by_pkg[pkg_name].add(dep_name)
+                    if dep_name in vendor_patches:
+                        vendor_patches[dep_name]["direct_consumers"].add(pkg_name)
 
-    rings_by_pkg = _compute_monotonic_rings(sorted(ws_pkg_names), deps_by_pkg, pinned_rings)
+    for reader_pkg, read_targets in _discover_cross_member_source_readers(
+        root, policy_ref, member_path_by_pkg
+    ).items():
+        if reader_pkg in deps_by_pkg:
+            deps_by_pkg[reader_pkg].update(t for t in read_targets if t in ws_pkg_names and t != reader_pkg)
+
+    rings_by_pkg = _compute_monotonic_rings(sorted(ws_pkg_names), normal_deps_by_pkg, pinned_rings)
 
     raw_scope_cfg = _git_blob_text(root, policy_ref, "scripts/ci-required-scope.json")
     scope_cfg: Mapping[str, Any] = json.loads(raw_scope_cfg) if raw_scope_cfg else {}
@@ -271,6 +420,13 @@ def build_live_plan_request_toml(
         or p.endswith("/Cargo.toml")
         or p.startswith(".github/workflows/")
         for p in clean_changed
+    ) or _has_rust_test_policy_diff(
+        root,
+        base_ref,
+        head_ref,
+        clean_changed,
+        member_path_by_pkg,
+        vendor_patches,
     )
 
     lines: list[str] = [
@@ -369,6 +525,31 @@ def build_live_plan_request_toml(
         )
         if sp_id is not None:
             lines.append(f"support_profile = {_toml_quote(sp_id)}")
+
+    sp_owner_by_id: dict[str, str] = {}
+    for pkg_name in sorted(ws_pkg_names):
+        cap = pkg_caps.get(pkg_name) if isinstance(pkg_caps.get(pkg_name), Mapping) else {}
+        sp_raw = cap.get("support_profile")
+        if isinstance(sp_raw, Mapping) and isinstance(sp_raw.get("profile_id"), str):
+            sp_owner_by_id[sp_raw["profile_id"]] = pkg_name
+
+    sp_paths_map = scope_cfg.get("workspace_support_profile_paths")
+    if isinstance(sp_paths_map, Mapping):
+        for prof_id, prof_globs in sorted(sp_paths_map.items()):
+            owner_pkg = sp_owner_by_id.get(str(prof_id))
+            if owner_pkg and isinstance(prof_globs, Sequence) and not isinstance(prof_globs, (str, bytes)):
+                g_items = [str(g) for g in prof_globs if isinstance(g, str) and g not in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"}]
+                if g_items:
+                    lines.extend(
+                        [
+                            "",
+                            "[[route_rules]]",
+                            f"globs = {_toml_str_list(g_items)}",
+                            'groups = ["workspace_support"]',
+                            f"packages = {_toml_str_list([owner_pkg])}",
+                            "test_policy = false",
+                        ]
+                    )
 
     scoped_ctrl = scope_cfg.get("scoped_control_paths")
     if isinstance(scoped_ctrl, Mapping):
@@ -517,6 +698,8 @@ def run_live_plan_for_diff(
         sample_id=sample_id,
         profile=profile,
         flags=flags,
+        base_ref=base_ref,
+        head_ref=head_ref,
     )
     bin_file = _resolve_frozen_binary(root, binary_path=binary_path, cache_root=cache_root)
 

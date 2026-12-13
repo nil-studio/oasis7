@@ -1,18 +1,24 @@
 //! Fund the exact UpdateGameplayPolicy outcome from current Actor and governance rows.
-use super::{FrontData, TickFrame, agents::pay_lookup, build_factory::MapGrowth};
+use super::{
+    TickFrame,
+    agents::{PreparedBuildActor, pay_lookup},
+    build_factory::MapGrowth,
+};
 use crate::world::{
     gameplay_policy_admission::{PolicyDenial, PolicyRequest, authorizes, initial_checks},
     paged_actions::PagedActionError,
     paid_diagnostic,
 };
+use crate::{DomainEvent, GameplayPolicyState, IndustryStage};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
+use oasis7_proto::memory_budget::{
+    MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
+};
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEnvelope,
-    RejectReasonParts, TickTextList,
+    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
 };
 use std::{collections::BTreeSet, mem::size_of};
 
@@ -21,6 +27,12 @@ type Result<T> = std::result::Result<T, PagedActionError>;
 struct Names<'a> {
     ordered: BTreeSet<&'a str>,
     nodes: Option<MemoryReservation>,
+}
+
+pub(super) struct PreparedGameplayPolicy {
+    policy: ReservedValue<GameplayPolicyState>,
+    progress: Option<(IndustryStage, u64)>,
+    operator: PreparedBuildActor,
 }
 
 fn normalize<'a, C: FnMut() -> bool>(
@@ -65,23 +77,14 @@ where
     // dark: #8600 hands the original result to the funded policy reducer.
     pub(super) fn prepare_gameplay_policy(
         &self,
-        front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        selected: &crate::ActionEnvelope,
         maximum: usize,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(2, size_of::<crate::ActionEnvelope>() as u64)?;
-            if !front.original.uses_budget(ctx.memory_budget())
-                || selected.is_some_and(|value| {
-                    value.envelope().id != front.original.id
-                        || !value.uses_budget(ctx.memory_budget())
-                })
-            {
-                return Err(invalid());
-            }
-            let action_id = front.original.id;
-            let action = selected.map_or(&front.original.action, |value| &value.envelope().action);
+            let action_id = selected.id;
+            let action = &selected.action;
             let Some(request) = PolicyRequest::from_action(action) else {
                 return Ok(None);
             };
@@ -150,6 +153,99 @@ where
             )?))
         })
     }
+
+    pub(super) fn latest_gameplay_policy(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<&GameplayPolicyState> {
+        ctx.charge_work(1, 0)?;
+        if let Some(policy) = &self.gameplay_policy {
+            if !policy.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            return Ok(policy);
+        }
+        Ok(&self.base.state.gameplay_policy)
+    }
+
+    pub(super) fn latest_forbidden_locations<'a>(
+        &'a self,
+        fallback: &'a [String],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<&'a [String]> {
+        if self.gameplay_policy.is_none() {
+            return Ok(fallback);
+        }
+        Ok(&self.latest_gameplay_policy(ctx)?.forbidden_location_ids)
+    }
+
+    pub(super) fn install_gameplay_policy(&mut self, writes: PreparedGameplayPolicy) {
+        self.gameplay_policy = Some(writes.policy);
+        self.factories.apply_industry_stage(writes.progress);
+        writes.operator.apply(&mut self.agents);
+    }
+
+    pub(super) fn prepare_gameplay_policy_writes(
+        &self,
+        event: &OwnedTickDomainEvent,
+        maximum: usize,
+    ) -> Result<Option<PreparedGameplayPolicy>> {
+        let DomainEvent::GameplayPolicyUpdated {
+            operator_agent_id,
+            electricity_tax_bps,
+            data_tax_bps,
+            power_trade_fee_bps,
+            max_open_contracts_per_agent,
+            blocked_agents,
+            forbidden_location_ids,
+        } = event.value()
+        else {
+            return if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
+                Ok(None)
+            } else {
+                Err(invalid())
+            };
+        };
+        let now = self.clock.time();
+        self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let bytes = blocked_agents
+                .iter()
+                .chain(forbidden_location_ids)
+                .try_fold(size_of::<GameplayPolicyState>(), |bytes, text| {
+                    ctx.charge_work(1, text.len() as u64)?;
+                    bytes
+                        .checked_add(size_of::<String>())
+                        .and_then(|bytes| bytes.checked_add(text.len()))
+                        .ok_or_else(invalid)
+                })?;
+            if bytes > maximum {
+                return Err(invalid());
+            }
+            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+            let ranked = *electricity_tax_bps > 0 || *data_tax_bps > 0;
+            let progress = self
+                .factories
+                .prepare_industry_progress(None, ranked, now, ctx)?;
+            let operator = self
+                .agents
+                .prepare_build_actor(operator_agent_id, None, now, ctx)?;
+            let policy = fee.retain(GameplayPolicyState {
+                electricity_tax_bps: *electricity_tax_bps,
+                data_tax_bps: *data_tax_bps,
+                power_trade_fee_bps: *power_trade_fee_bps,
+                max_open_contracts_per_agent: *max_open_contracts_per_agent,
+                blocked_agents: blocked_agents.clone(),
+                forbidden_location_ids: forbidden_location_ids.clone(),
+                updated_at: now,
+            });
+            Ok(Some(PreparedGameplayPolicy {
+                policy,
+                progress,
+                operator,
+            }))
+        })
+    }
 }
 
 fn reject<C: FnMut() -> bool>(
@@ -187,7 +283,7 @@ fn invalid() -> PagedActionError {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::build_factory::tests::with_frame;
     use crate::{Action, AgentCell, DomainEvent, World, WorldEventBody, agent_state::AgentState};
     use oasis7_agent_api::world_action::GeoPos;
@@ -204,9 +300,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ordinary_policy_admission_matches_hot_first_denials_and_canonical_names() {
-        const MAX: usize = 8 << 20;
+    fn authorized_world() -> World {
         let mut source = World::new();
         for actor in ["operator", "other"] {
             source.state.agents.insert(
@@ -214,9 +308,14 @@ mod tests {
                 AgentCell::new(AgentState::new(actor, GeoPos::new(1, 0, 0)), 0),
             );
         }
+        authorize(&mut source, "operator");
+        source
+    }
+
+    pub(in super::super) fn authorize(source: &mut World, operator: &str) {
         for event in [
             DomainEvent::GovernanceProposalOpened {
-                proposer_agent_id: "operator".into(),
+                proposer_agent_id: operator.into(),
                 proposal_key: "policy".into(),
                 title: "policy".into(),
                 description: String::new(),
@@ -236,6 +335,12 @@ mod tests {
         ] {
             source.state.apply_domain_event(&event, 0).unwrap();
         }
+    }
+
+    #[test]
+    fn ordinary_policy_admission_matches_hot_first_denials_and_canonical_names() {
+        const MAX: usize = 8 << 20;
+        let mut source = authorized_world();
         for proposed in [
             action("absent", 10_001, 0, &["missing"]),
             action("other", 10_001, 0, &["missing"]),
@@ -259,7 +364,7 @@ mod tests {
                 for index in 0..6 {
                     let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                     let event = frame
-                        .prepare_gameplay_policy(&front, None, MAX)
+                        .prepare_gameplay_policy(&front.original, MAX)
                         .unwrap()
                         .unwrap();
                     let expected = hot.action_to_event(&front.original).unwrap();
@@ -272,6 +377,99 @@ mod tests {
                         ));
                     }
                 }
+            },
+        );
+    }
+
+    #[test]
+    fn published_policy_updates_progress_and_blocks_the_next_move() {
+        const MAX: usize = 8 << 20;
+        let mut source = authorized_world();
+        source.state.industry_progress.stage = crate::IndustryStage::ScaleOut;
+        let mut policy = action("operator", 10_000, 64, &[]);
+        let Action::UpdateGameplayPolicy {
+            forbidden_location_ids,
+            ..
+        } = &mut policy
+        else {
+            unreachable!();
+        };
+        forbidden_location_ids.push("9:8:7".into());
+        source.submit_action(policy);
+        source.submit_action(Action::MoveAgent {
+            agent_id: "operator".into(),
+            to: GeoPos::new(9, 8, 7),
+        });
+        use super::super::rule_frame::TickRulePrefix;
+        use super::ControlPageContext;
+        use crate::world::capability_authorization_command_stage::RawCommandWorker;
+        use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+        use std::{path::Path, sync::atomic::AtomicBool};
+        let treasury = source.state.resources.clone();
+        let mut hot = source.clone();
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+                let prefix = || TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                };
+                let cancelled = AtomicBool::new(false);
+                let mut worker = RawCommandWorker {
+                    executable: WorkerExecutableV1::FixturePath(Path::new(
+                        "no-gameplay-rule-module",
+                    )),
+                    limits: WorkerLimitsV1 {
+                        address_space_bytes: MAX as u64,
+                        max_request_bytes: MAX as u64,
+                        max_output_bytes: MAX as u64,
+                        wall_time_ms: 1000,
+                    },
+                    cancelled: &cancelled,
+                    maximum_owned: MAX,
+                };
+                for index in 0..2 {
+                    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                    let body = hot.action_to_event(&front.original).unwrap();
+                    hot.preflight_domain_event(&body).unwrap();
+                    hot.append_action_accepted_event(&front.original).unwrap();
+                    let id = hot
+                        .append_event(body, Some(crate::CausedBy::Action(front.original.id)))
+                        .unwrap();
+                    let settled = frame
+                        .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], MAX)
+                        .unwrap_or_else(|_| panic!("policy Rule admission"));
+                    let published = frame
+                        .dispatch_settled_action(&front, &mut Some(settled), MAX)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(published.result().id, id);
+                    assert_eq!(
+                        &*frame.prefix_state_root(MAX).unwrap(),
+                        &hot.current_state_root_hash().unwrap(),
+                        "policy front {index}",
+                    );
+                    let stage = frame.commands.stage.as_ref().unwrap();
+                    assert_eq!(
+                        stage.indexed_lifecycle_fields_for_test().2,
+                        hot.journal.events.as_slice()
+                    );
+                }
+                assert_eq!(
+                    hot.state.industry_progress.stage,
+                    crate::IndustryStage::Bootstrap
+                );
+                assert_eq!(
+                    hot.state.industry_progress.stage_updated_at,
+                    frame.clock.time()
+                );
+                assert!(matches!(
+                    hot.journal.events.last().unwrap().body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. }),
+                ));
             },
         );
     }

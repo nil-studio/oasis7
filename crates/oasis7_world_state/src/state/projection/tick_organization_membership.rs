@@ -48,13 +48,14 @@ impl<'a> TickOrganizationSettlement<'a> {
     }
 }
 
-pub(super) fn project_settlement_rules<'a>(
+pub(super) fn project_tick_rules<'a>(
     base: &'a WorldRulesStateV1,
+    membership: Option<&'a TickOrganizationMembership<'a>>,
     settlements: &'a [TickOrganizationSettlement<'a>],
 ) -> impl Serialize + 'a {
     Rules {
         base,
-        edits: &[],
+        edits: membership.map_or(&[][..], |membership| membership.edits),
         settlements,
     }
 }
@@ -68,6 +69,10 @@ pub struct TickOrganizationMembership<'a> {
 impl<'a> TickOrganizationMembership<'a> {
     pub fn new(edits: &'a [TickOrganizationMembershipRow<'a>]) -> Self {
         Self { edits }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.edits.is_empty()
     }
 
     pub fn project<'state>(

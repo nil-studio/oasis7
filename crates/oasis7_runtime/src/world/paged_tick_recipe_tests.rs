@@ -10,7 +10,10 @@ use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_cell::AgentCell,
     agent_state::AgentState,
-    state::{FactoryProductionState, FactoryState},
+    state::{
+        FactoryProductionSnapshot, FactoryProductionState, FactoryState, TickStateOverlay,
+        WorldStateProjection,
+    },
 };
 use std::{cell::Cell, collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
@@ -100,6 +103,20 @@ fn schedule(path: bool, power: i64) -> Action {
 #[test]
 fn native_recipe_reads_latest_transfer_path_power_and_factory_status() {
     let mut source = fixture();
+    let production = &mut source.state.factories.get_mut(FACTORY).unwrap().production;
+    production.last_completed_at = Some(7);
+    production.last_blocked_at = Some(8);
+    production.last_resumed_at = Some(9);
+    production.current_blocker_kind = Some("power".into());
+    production.current_blocker_detail = Some("retained evidence".into());
+    production.current_blocker_action_id = Some(50);
+    production.completed_jobs = 5;
+    production.last_completed_recipe_id = Some("earlier-recipe".into());
+    production.same_recipe_repeat_count = 3;
+    production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
+        recipe_id: "earlier-recipe".into(),
+        ..Default::default()
+    });
     source.submit_action(Action::TransferMaterial {
         requester_agent_id: BUILDER.into(),
         from_ledger: MaterialLedgerId::site("source"),
@@ -220,6 +237,48 @@ fn native_recipe_reads_latest_transfer_path_power_and_factory_status() {
                     assert_eq!(
                         recipe.quote("ore", ctx)?,
                         hot.state.industry_progress.latest_market_quotes.get("ore")
+                    );
+                    let pending = recipe.project_pending(&frame.base.state, ctx)?.unwrap();
+                    let factories = frame.factories.projection(ctx)?;
+                    let projected = WorldStateProjection::borrowed(&frame.base.state)
+                        .with_tick_overlay(TickStateOverlay {
+                            time: frame.clock.time(),
+                            agents: &[],
+                            materials: None,
+                            factories: Some(&factories.rows),
+                        })
+                        .with_tick_pending_recipe_jobs(pending.fields());
+                    let projected = serde_json::to_string(&projected).unwrap();
+                    let hot_wire = serde_json::to_string(&hot.state).unwrap();
+                    let factory_wire = serde_json::to_string(&hot.state.factories).unwrap();
+                    let pending_wire =
+                        serde_json::to_string(&hot.state.pending_recipe_jobs).unwrap();
+                    for entry in [
+                        format!("\"factories\":{factory_wire}"),
+                        format!("\"pending_recipe_jobs\":{pending_wire}"),
+                    ] {
+                        assert!(hot_wire.contains(&entry));
+                        assert!(
+                            projected.contains(&entry),
+                            "missing canonical section {entry}"
+                        );
+                    }
+                    let mut retained = frame.base.state.clone();
+                    let mut expected = hot.state.pending_recipe_jobs.clone();
+                    for id in [0, 10] {
+                        let mut job = hot.state.pending_recipe_jobs[&job_id].clone();
+                        job.job_id = id;
+                        retained.pending_recipe_jobs.insert(id, job.clone());
+                        expected.insert(id, job);
+                    }
+                    assert!(0 < job_id && job_id < 10);
+                    let projected = WorldStateProjection::borrowed(&retained)
+                        .with_tick_pending_recipe_jobs(pending.fields());
+                    let pending_wire = serde_json::to_string(&expected).unwrap();
+                    assert!(
+                        serde_json::to_string(&projected)
+                            .unwrap()
+                            .contains(&format!("\"pending_recipe_jobs\":{pending_wire}"))
                     );
                     Ok(())
                 })
@@ -399,7 +458,43 @@ fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
 
 #[test]
 fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
+    assert_recipe_prefix(3, 1, false);
+}
+
+#[test]
+fn repeated_recipe_replaces_activity_path_and_quote_in_the_same_tick() {
+    assert_recipe_prefix(4, 2, false);
+}
+
+#[test]
+fn policy_override_normalizes_materials_and_prices_the_next_recipe() {
+    assert_recipe_prefix(3, 1, true);
+}
+
+fn assert_recipe_prefix(quantity: i64, accepted: usize, policy_first: bool) {
     let mut source = fixture();
+    let replacement = if policy_first {
+        super::super::gameplay_policy::tests::authorize(&mut source, BUILDER);
+        source.state.materials.insert("legacy-copper".into(), 4);
+        Action::UpdateGameplayPolicy {
+            operator_agent_id: BUILDER.into(),
+            electricity_tax_bps: 432,
+            data_tax_bps: 321,
+            power_trade_fee_bps: 0,
+            max_open_contracts_per_agent: 2,
+            blocked_agents: Vec::new(),
+            forbidden_location_ids: Vec::new(),
+        }
+    } else {
+        schedule(true, 2)
+    };
+    let path = source
+        .state
+        .completed_logistics_paths
+        .get_mut("path")
+        .unwrap();
+    path.settled_amount = quantity;
+    path.remaining_recipe_amount = quantity;
     source.state.material_ledgers.insert(
         MaterialLedgerId::site("input"),
         BTreeMap::from([("ore".into(), 4)]),
@@ -434,7 +529,7 @@ fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                 let settled = if index == 0 {
                     frame
-                        .settle_rule_override_for_test(&front, schedule(true, 2), &treasury, MAX)
+                        .settle_rule_override_for_test(&front, replacement.clone(), &treasury, MAX)
                         .unwrap()
                 } else {
                     frame
@@ -456,7 +551,7 @@ fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
                         crate::ActionOverrideRecord {
                             action_id: front.original.id,
                             original_action: front.original.action.clone(),
-                            override_action: schedule(true, 2),
+                            override_action: replacement.clone(),
                         },
                         Some(crate::CausedBy::Action(front.original.id)),
                     )
@@ -527,12 +622,68 @@ fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
                         Ok(())
                     })
                     .unwrap();
+                let root = frame.prefix_state_root(8 << 20).unwrap();
+                assert_eq!(
+                    &*root,
+                    &hot.current_state_root_hash().unwrap(),
+                    "recipe front {index}"
+                );
             }
-            assert_eq!(hot.state.pending_recipe_jobs.len(), 1);
+            if policy_first {
+                assert_eq!(
+                    hot.state.industry_progress.latest_market_quotes["ore"].governance_tax_bps,
+                    753
+                );
+            }
+            assert_eq!(hot.state.pending_recipe_jobs.len(), accepted);
             assert_eq!(
                 hot.state.completed_logistics_paths["path"].remaining_recipe_amount,
-                1
+                quantity - 2 * accepted as i64
             );
         },
     );
+}
+
+#[test]
+fn recipe_projection_refunds_path_storage_when_quote_reservation_fails() {
+    let bytes = size_of::<(&str, &i64)>() + size_of::<(&str, &crate::MaterialMarketQuote)>();
+    for available in [bytes, bytes - 1] {
+        let mut source = fixture();
+        source.state.material_ledgers.insert(
+            MaterialLedgerId::site("input"),
+            BTreeMap::from([("ore".into(), 4)]),
+        );
+        source.submit_action(schedule(true, 2));
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let event = frame
+                    .contribute_schedule_recipe(&front, MAX, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert!(matches!(event.value(), DomainEvent::RecipeStarted { .. }));
+                let _filler = memory
+                    .reserve(POOL_SIZE - memory.used() - available, MemoryClass::Ordinary)
+                    .unwrap();
+                let before = memory.used();
+                let projected = frame.contribute(|ctx| {
+                    frame
+                        .factories
+                        .recipes
+                        .project_fields(&frame.base.state, ctx)
+                });
+                if available == bytes {
+                    let rows = projected.unwrap().unwrap();
+                    assert_eq!(rows.fields().remaining, &[("path", &1)]);
+                    assert_eq!(rows.fields().quotes[0].0, "ore");
+                    assert_eq!(memory.used() - before, bytes);
+                } else {
+                    assert!(projected.is_err());
+                }
+                assert_eq!(memory.used(), before);
+            },
+        );
+    }
 }
