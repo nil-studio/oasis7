@@ -65,6 +65,7 @@ impl World {
     pub fn replay_stage_s1_paid_group<C: FnMut() -> bool>(
         self: Box<Self>,
         record: &StageS1OriginalRecord,
+        maximum_event: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedPaidGroup, WorldError> {
         let metadata = record.metadata();
@@ -77,10 +78,14 @@ impl World {
             Admission::Replay,
             ctx,
         )?;
-        if group.events() != record.events() || group.tail() != metadata.tail {
+        if group.tail() != metadata.tail
+            || !same_journal(group.events(), record.events(), maximum_event, ctx)?
+        {
             return Err(invalid("group journal differs from durable originals"));
         }
         for (op, actual) in metadata.operations.iter().zip(group.operations()) {
+            ctx.charge_work(12, (2 * size_of::<StageS1OriginalOperation>()) as u64)
+                .map_err(|_| invalid("group replay operation work"))?;
             let (StageS1OriginalReceipt::Intent(saved), StageS1OriginalReceipt::Intent(receipt)) =
                 (&op.receipt, &actual.receipt)
             else {
@@ -177,6 +182,16 @@ impl World {
             let action_id = if original.max_tick_expiry < tick {
                 None
             } else {
+                // Both the builder check and its owner key resolution can
+                // walk all participant bindings before falling back to claims.
+                let bindings = &self.capability_revocation_state.participants.bindings;
+                for binding in bindings.values() {
+                    ctx.charge_work(
+                        2,
+                        2 * (binding.agent_id.len() + original.action.target_agent_id.len()) as u64,
+                    )
+                    .map_err(|_| invalid("group participant work"))?;
+                }
                 self.verify_paid_builder(&original, &intent)?;
                 for reference in original.blob_refs.iter() {
                     let visits = 1 + union.iter().count() as u64;
@@ -305,4 +320,63 @@ impl World {
             tail_start: cursor,
         })
     }
+}
+
+// Decode fees cover only the retained record. Compare canonical bytes under
+// the continuing work budget, retaining at most one pair of event encodings.
+fn same_journal<C: FnMut() -> bool>(
+    actual: &[WorldEvent],
+    saved: &[WorldEvent],
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<bool, WorldError> {
+    if actual.len() != saved.len() {
+        return Ok(false);
+    }
+    for (left, right) in actual.iter().zip(saved) {
+        let left = ctx
+            .canonical_bytes(left, maximum)
+            .map_err(|_| invalid("group candidate event work"))?;
+        let right = ctx
+            .canonical_bytes(right, maximum)
+            .map_err(|_| invalid("group retained event work"))?;
+        ctx.charge_work(1, (left.len() + right.len()) as u64)
+            .map_err(|_| invalid("group replay comparison work"))?;
+        if left.as_slice() != right.as_slice() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[test]
+fn replay_comparison_charges_nested_event_bytes_and_releases_scratch() {
+    use crate::world::paged_actions::tests::{no_stop, quota, work};
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure};
+    let event = |suffix| WorldEvent {
+        id: 1,
+        time: 1,
+        caused_by: None,
+        body: WorldEventBody::ModuleCallFailed(ModuleCallFailure {
+            module_id: "module".into(),
+            trace_id: "trace".into(),
+            code: ModuleCallErrorCode::Trap,
+            detail: format!("{}{suffix}", "x".repeat(8192)),
+        }),
+    };
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let actual = [event('a')];
+    let saved = [event('b')];
+    let check = |bytes| {
+        let mut allowance = work();
+        allowance.bytes_remaining = bytes;
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, allowance, 32, no_stop).unwrap();
+        same_journal(&actual, &saved, 1 << 20, &mut ctx)
+    };
+    assert!(check(4096).is_err());
+    assert_eq!(memory.used(), 0);
+    assert!(!check(4 << 20).unwrap());
+    assert_eq!(memory.used(), 0);
 }

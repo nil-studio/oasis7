@@ -268,7 +268,7 @@ impl<'lock> PaidGameplayHost<'lock> {
                     }
                 } else {
                     let pending = current
-                        .replay_stage_s1_paid_group(original, ctx)
+                        .replay_stage_s1_paid_group(original, limits.event_bytes, ctx)
                         .map_err(|error| io::Error::other(format!("{error:?}")))?;
                     let root = ctx
                         .canonical_sha256(pending.receipts())
