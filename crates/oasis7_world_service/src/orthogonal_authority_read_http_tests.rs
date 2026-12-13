@@ -5,7 +5,7 @@ use crate::orthogonal_blob_read_http::{BlobReadHttp, HTTP_ADMISSION_BYTES};
 use crate::orthogonal_world_fixture as fixture_world;
 use ed25519_dalek::SigningKey;
 use oasis7_cas::{LocalCasStore, verified_retention::INDEX_BYTES};
-use oasis7_client_api::orthogonal_control::MAX_CONTROL_BYTES;
+use oasis7_client_api::orthogonal_control::{MAX_CONTROL_BYTES, ResumeRequest};
 use oasis7_client_api::{
     orthogonal_response::{ControlKind, ControlResult, ExpectedResponse, verify_response},
     world_service::sign_read_request,
@@ -302,6 +302,23 @@ fn resume_get_retains_both_originals_and_requires_the_current_session() {
         let read = |data: String| read_resume_get(&mut Cursor::new(data.into_bytes()), slot);
         let room = slot.test_buffer_capacity();
         let authority = WorldAuthority::at_host_tick(&current.world, current.tick).unwrap();
+        let valid = String::from_utf8(sign(8)).unwrap();
+        for invalid in [
+            format!("{}{{}}", valid),
+            valid.replacen('{', r#"{"signature_hex":"", "#, 1),
+            valid.replacen('{', r#"{"extra":1,"#, 1),
+            valid.replacen(r#""nonce":"#, r#""nonce":"1","nonce":"#, 1),
+            format!(r#"{{"request":[{}0]}}"#, "0,".repeat(2000)),
+        ] {
+            assert!(invalid.len() <= MAX_CONTROL_BYTES);
+            assert_eq!(read(wire(invalid.as_bytes(), &header)).err(), Some(400));
+            assert!(
+                authority
+                    .authorize_resume_original(invalid.as_bytes(), &cert.encode())
+                    .is_err()
+            );
+            assert!(slot.buffer(room).is_ok());
+        }
         let held = slot.buffer(room - MAX_CONTROL_BYTES - 256 + 1).unwrap();
         assert_eq!(read(wire(&raw, &header)).err(), Some(503));
         drop(held);

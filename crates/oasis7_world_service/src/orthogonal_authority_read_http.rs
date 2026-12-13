@@ -6,7 +6,7 @@ use super::{
     header_framing::HeaderProgress, read_header_into, storage,
 };
 use crate::orthogonal_blob::{BlobError, CurrentWorld};
-use oasis7_client_api::orthogonal_control::{AuthorityRequest, ResumeRequest, decode_control};
+use oasis7_client_api::orthogonal_control::{AuthorityRequest, decode_control};
 use std::io::{self, Cursor, Read, Write};
 
 const AUTHORITY_GET: &[u8] = b"GET /v1/sessions/authority HTTP/1.1\r\n";
@@ -82,7 +82,7 @@ pub(super) fn read_resume_get<'slot>(
     let certificate = fields.certificate.ok_or(400_u16)??;
     oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
         .map_err(|_| 400_u16)?;
-    decode_control::<ResumeRequest>(&original).map_err(|_| 400_u16)?;
+    crate::orthogonal_auth::decode_resume(&original).map_err(|_| 400_u16)?;
     Ok(ResumeQuery {
         original,
         certificate,
