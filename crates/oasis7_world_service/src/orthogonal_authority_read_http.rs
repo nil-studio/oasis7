@@ -77,7 +77,10 @@ pub(super) fn read_resume_get<'slot>(
     input: &mut impl Read,
     admission: &'slot Admission<'_>,
 ) -> Result<ResumeQuery<'slot>> {
-    let fields = read_get(input, admission, RESUME_GET)?;
+    resume_fields(read_get(input, admission, RESUME_GET)?)
+}
+
+fn resume_fields(fields: AuthorityPayloads<'_>) -> Result<ResumeQuery<'_>> {
     let original = fields.signed_request.ok_or(400_u16)??;
     let certificate = fields.certificate.ok_or(400_u16)??;
     oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
@@ -168,13 +171,17 @@ impl NativeResumeReply<'_> {
     /// Write once. The transport must close the connection even on partial output.
     // dark: #8602
     pub fn write_to(self, output: &mut impl Write) -> io::Result<()> {
-        write!(
-            output,
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            self.body.len()
-        )?;
-        output.write_all(&self.body)
+        write_resume(output, &self.body)
     }
+}
+
+pub(crate) fn write_resume(output: &mut impl Write, body: &[u8]) -> io::Result<()> {
+    write!(
+        output,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    output.write_all(body)
 }
 
 impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
@@ -190,43 +197,57 @@ impl<C: CurrentWorld> super::BlobReadHttp<'_, C> {
             &mut [u8],
         ) -> std::result::Result<usize, u16>,
     ) -> std::result::Result<NativeResumeReply<'_>, u16> {
-        use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES;
         let slot = self.admit()?;
-        let body = {
-            let query = read_resume_get(input, &slot)?;
-            let authorized = self
-                .current
-                .with_current(|world| {
-                    if world.identity() != self.provider.identity() {
-                        return Err(BlobError::Authority("resume world differs".into()));
-                    }
-                    query
-                        .authorize(world)
-                        .map_err(|_| BlobError::Authority("resume refused".into()))
-                })
-                .map_err(storage)?;
-            // Only the provider mints output credit. The Host borrows a
-            // fixed slice and cannot substitute a Recovery or foreign lease.
-            let credit = self
-                .provider
-                .reserve_transport_ordinary(MAX_RESPONSE_BYTES)
-                .map_err(storage)?;
-            let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(MAX_RESPONSE_BYTES)
-                .map_err(|_| 503_u16)?;
-            if bytes.capacity() != MAX_RESPONSE_BYTES {
-                return Err(503);
-            }
-            bytes.resize(MAX_RESPONSE_BYTES, 0u8);
-            let used = sign(&authorized, &mut bytes)?;
-            if used == 0 || used > MAX_RESPONSE_BYTES {
-                return Err(503);
-            }
-            bytes.truncate(used);
-            credit.downgrade().retain(bytes)
-        };
+        let query = read_resume_get(input, &slot)?;
+        let body = self.sign_resume(query, sign)?;
         Ok(NativeResumeReply { body, _slot: slot })
+    }
+
+    pub(crate) fn prepare_resume_fields(
+        &self,
+        fields: AuthorityPayloads<'_>,
+        sign: impl FnOnce(&crate::orthogonal_auth::AuthorizedResume<'_>, &mut [u8]) -> Result<usize>,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<Vec<u8>>> {
+        self.sign_resume(resume_fields(fields)?, sign)
+    }
+
+    fn sign_resume(
+        &self,
+        query: ResumeQuery<'_>,
+        sign: impl FnOnce(&crate::orthogonal_auth::AuthorizedResume<'_>, &mut [u8]) -> Result<usize>,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<Vec<u8>>> {
+        use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES;
+        let authorized = self
+            .current
+            .with_current(|world| {
+                if world.identity() != self.provider.identity() {
+                    return Err(BlobError::Authority("resume world differs".into()));
+                }
+                query
+                    .authorize(world)
+                    .map_err(|_| BlobError::Authority("resume refused".into()))
+            })
+            .map_err(storage)?;
+        // Only the provider mints output credit. The Host borrows a
+        // fixed slice and cannot substitute a Recovery or foreign lease.
+        let credit = self
+            .provider
+            .reserve_transport_ordinary(MAX_RESPONSE_BYTES)
+            .map_err(storage)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(MAX_RESPONSE_BYTES)
+            .map_err(|_| 503_u16)?;
+        if bytes.capacity() != MAX_RESPONSE_BYTES {
+            return Err(503);
+        }
+        bytes.resize(MAX_RESPONSE_BYTES, 0u8);
+        let used = sign(&authorized, &mut bytes)?;
+        if used == 0 || used > MAX_RESPONSE_BYTES {
+            return Err(503);
+        }
+        bytes.truncate(used);
+        Ok(credit.downgrade().retain(bytes))
     }
 }
 

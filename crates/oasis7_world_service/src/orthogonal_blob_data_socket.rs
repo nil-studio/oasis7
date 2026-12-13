@@ -96,6 +96,23 @@ impl<C: CurrentWorld> AdmittedDataSocket<'_, '_, '_, C> {
     /// Serve one TLS request. Status is local to the dispatcher. Never send
     /// a plaintext HTTP error or attempt a second protocol on this socket.
     pub fn serve(self) -> std::result::Result<(), u16> {
+        self.dispatch(None)
+    }
+
+    /// Opt in to Native resume alongside the existing CAS routes. The trusted
+    /// writer rechecks current authority and signs into the prepaid slice.
+    // dark: #8602
+    pub fn serve_with_resume(
+        self,
+        mut sign: impl FnMut(
+            &crate::orthogonal_auth::AuthorizedResume<'_>,
+            &mut [u8],
+        ) -> std::result::Result<usize, u16>,
+    ) -> std::result::Result<(), u16> {
+        self.dispatch(Some(&mut sign))
+    }
+
+    fn dispatch(self, resume: Option<ResumeSigner<'_>>) -> Result<()> {
         let Self {
             mut socket,
             owner,
@@ -118,7 +135,14 @@ impl<C: CurrentWorld> AdmittedDataSocket<'_, '_, '_, C> {
                 _ => 400,
             })?;
         match traffic.protocol() {
-            NegotiatedHttp::H1 => owner.service.serve_h1_data(traffic, owner.authority),
+            NegotiatedHttp::H1 => match resume {
+                Some(sign) => {
+                    owner
+                        .service
+                        .serve_h1_with_resume(traffic, owner.authority, Some(sign))
+                }
+                None => owner.service.serve_h1_data(traffic, owner.authority),
+            },
             NegotiatedHttp::H2 => {
                 owner
                     .service

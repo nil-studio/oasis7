@@ -282,3 +282,95 @@ fn send_upload(
 
 #[path = "orthogonal_blob_chromium_tests.rs"]
 mod chromium;
+
+#[test]
+fn native_resume_reuses_the_eighth_tls_slot_and_rejects_before_signing() {
+    use oasis7_client_api::{orthogonal_control::ResumeRequest, orthogonal_response::ControlKind};
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(10));
+    let (profile, _) = verified_ring_pair_for(b"http/1.1");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let endpoint = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let baseline = f.budget.used();
+    let (req, _, certificate) = request(&f, b"abc", 1);
+    let path = ControlKind::Resume.path();
+    let sign = |seed| {
+        raw(
+            path,
+            ResumeRequest {
+                actor_pubkey: req.actor_pubkey,
+                world_wire_id: req.world_wire_id,
+                session_epoch: req.session_epoch,
+                requested_session_epoch: req.session_epoch,
+                nonce: 1u64.into(),
+            },
+            seed,
+        )
+    };
+    let mut original = sign(8);
+    original.resize(4096, b' ');
+    let wire = |bytes: &[u8], extra: &str| {
+        format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n{extra}\r\n",
+            hex::encode(bytes),
+            hex::encode(&certificate)
+        )
+    };
+    let held: Vec<_> = (0..7)
+        .map(|_| {
+            let peer = TcpStream::connect(address).unwrap();
+            (peer, endpoint.accept().unwrap().unwrap())
+        })
+        .collect();
+    for (input, enabled, expected) in [
+        (wire(&original, ""), false, 404),
+        (wire(&sign(7), ""), true, 403),
+        (wire(&original, "Content-Length: 1\r\n"), true, 400),
+        (wire(&[b' '; 4097], ""), true, 413),
+        (wire(&original, ""), true, 200),
+    ] {
+        let (mut client, mut socket) = handshake(address, b"http/1.1");
+        let admitted = endpoint.accept().unwrap().unwrap();
+        assert_eq!(http.active_headers(), 8);
+        let reply = std::thread::scope(|scope| {
+            let task = scope.spawn(move || {
+                client.complete_io(&mut socket).unwrap();
+                send(client, socket, input.as_bytes())
+            });
+            if enabled {
+                admitted
+                    .serve_with_resume(|verified, body| {
+                        assert_eq!(expected, 200);
+                        assert_eq!(http.active_headers(), 8);
+                        assert_eq!(verified.original(), original.as_slice());
+                        body[..2049].fill(b' ');
+                        body[..2].copy_from_slice(b"{}");
+                        Ok(2049)
+                    })
+                    .unwrap();
+            } else {
+                admitted.serve().unwrap();
+            }
+            task.join().unwrap()
+        });
+        assert!(reply.starts_with(format!("HTTP/1.1 {expected} ").as_bytes()));
+        if expected == 200 {
+            let (head, body) = std::str::from_utf8(&reply)
+                .unwrap()
+                .split_once("\r\n\r\n")
+                .unwrap();
+            assert!(head.contains("Content-Length: 2049"));
+            assert_eq!(body.len(), 2049);
+            assert_eq!(body.trim(), "{}");
+        }
+        assert_eq!(http.active_headers(), 7);
+        assert_eq!(f.budget.used(), baseline);
+    }
+    drop(held);
+    assert_eq!(http.active_headers(), 0);
+}

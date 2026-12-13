@@ -29,6 +29,14 @@ mod authority_read_http;
 #[cfg(target_os = "linux")]
 // dark: #8602
 pub use authority_read_http::NativeResumeReply;
+#[cfg(target_os = "linux")]
+pub(crate) use authority_read_http::write_resume;
+impl CorsHeaders<'_> {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_origin(&self) -> bool {
+        self.0.is_some()
+    }
+}
 #[path = "orthogonal_blob_compact_fields.rs"]
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
@@ -149,6 +157,7 @@ impl<'slot> AuthorityPayloads<'slot> {
         };
         match (method, route) {
             (BlobMethod::Get | BlobMethod::Options, BlobRoute::Read(_)) => {}
+            (BlobMethod::Get, BlobRoute::Resume) if data => {}
             (BlobMethod::Post, BlobRoute::Upload) if data => {}
             (BlobMethod::Post, BlobRoute::Presign)
                 if data && field == AuthorityField::Certificate => {}
