@@ -62,7 +62,9 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
                     // DATA already in flight at reset still consumes the
                     // connection window, including any padding. We have no
                     // open request yet and refund each full frame immediately.
-                    discard_frame(&mut opening.traffic, length)?;
+                    if !discard_reset_data(&mut opening.traffic, first)? {
+                        return opening.traffic.reject_opening(Reason::PROTOCOL_ERROR);
+                    }
                     if length != 0 {
                         opening.traffic =
                             opening.traffic.send_control(ControlFrame::WindowUpdate {
@@ -97,6 +99,26 @@ impl<'io, 'socket> H2Opening<'io, 'socket> {
             })?;
         }
     }
+}
+
+fn discard_reset_data(input: &mut impl Read, header: Header) -> io::Result<bool> {
+    use bounded_h2::unbuffered::DataFrameHeader;
+    let Ok(Some(data)) = DataFrameHeader::read(&header, FRAME_LIMIT) else {
+        return Ok(false);
+    };
+    let length = data.flow_controlled_len();
+    let first = if data.is_padded() && length > 0 {
+        let mut byte = [0; 1];
+        input.read_exact(&mut byte)?;
+        Some(byte[0])
+    } else {
+        None
+    };
+    if data.body_range(first).is_err() {
+        return Ok(false);
+    }
+    discard_frame(input, length - usize::from(first.is_some()))?;
+    Ok(true)
 }
 
 fn discard_frame(input: &mut impl Read, mut left: usize) -> io::Result<()> {
@@ -184,6 +206,16 @@ fn read_block(
 pub(crate) mod tests {
     use super::*;
     use bounded_h2::unbuffered::HpackHeaderSyntax;
+    #[test]
+    fn reset_data_checks_padding_before_refunding_connection_credit() {
+        let header = |n| [0, 0, n, 0, 8, 0, 0, 0, 1];
+        let mut bytes = &[2, 1, 0, 0, 42][..];
+        assert!(!discard_reset_data(&mut bytes, header(0)).unwrap());
+        assert!(!discard_reset_data(&mut bytes, header(2)).unwrap());
+        assert!(discard_reset_data(&mut bytes, header(3)).unwrap());
+        assert_eq!(bytes, &[42]);
+    }
+
     // Exercise the same framing reader with the real paid table through
     // the slot fixture. These limits count decoded fields, not wire bytes.
     pub(crate) fn malformed(slot: &super::super::super::Admission<'_>, syntax: &HpackHeaderSyntax) {

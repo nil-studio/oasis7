@@ -65,7 +65,7 @@ impl<'io, 'socket> SlotTraffic<'io, 'socket> {
         self.write_application(&wire[..length])
     }
 
-    fn reject_opening<T>(self, reason: Reason) -> io::Result<T> {
+    pub(super) fn reject_opening<T>(self, reason: Reason) -> io::Result<T> {
         self.send_control(ControlFrame::GoAway {
             last_stream_id: 0,
             reason,
