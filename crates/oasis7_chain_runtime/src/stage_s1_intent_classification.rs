@@ -336,6 +336,13 @@ impl PreflightError {
     }
 }
 
+// Share the generic decoder, WAL and recovery code across non-cancelling
+// Host fixtures. Tests that measure or trigger cancellation keep their probes.
+#[cfg(all(test, unix))]
+fn no_stop() -> bool {
+    false
+}
+
 #[cfg(all(test, unix))]
 #[path = "stage_s1_intent_classification_tests.rs"]
 mod tests;

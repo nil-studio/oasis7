@@ -422,8 +422,7 @@ impl<'lock> PaidGameplayHost<'lock> {
             if !matches!(
                 decoded.action.action_id.as_str(),
                 ACTION_BUILD_SMELTER_MK1 | ACTION_BUILD_ASSEMBLER_MK1
-            ) || decoded.blob_refs.iter().next().is_some()
-            {
+            ) {
                 return Err(HostAdmissionError::Invalid(
                     "unsupported paid gameplay original",
                 ));
@@ -433,11 +432,12 @@ impl<'lock> PaidGameplayHost<'lock> {
             self.world
                 .take()
                 .expect("live gameplay candidate checked")
-                .prepare_stage_s1_paid_gameplay(
+                .prepare_stage_s1_leased_gameplay(
                     original,
                     &decoded.action.player_id,
                     action,
                     commit_tick,
+                    asset.lease(),
                 )
         }
         .map_err(HostAdmissionError::Execution)?;
