@@ -1,5 +1,10 @@
 """Real tools/oasis7-ci shadow parity harness and Python v0.x <-> Rust bidirectional admission drill."""
 
+from .git_ref_reconcile import (
+    extract_trusted_baseline_graph_from_git_ref,
+    resolve_effective_reconcile_mode,
+    run_git_ref_reconcile,
+)
 from .shadow_parity import (
     CANONICAL_CI_VERSION,
     PYTHON_V0_ROLLBACK_CI_VERSION,
@@ -27,5 +32,8 @@ __all__ = [
     "main",
     "run_curated_corpus_r4_shadow_diff",
     "run_real_engine_bidirectional_admission_drill",
+    "extract_trusted_baseline_graph_from_git_ref",
+    "resolve_effective_reconcile_mode",
+    "run_git_ref_reconcile",
     "run_shadow_parity_suite",
 ]

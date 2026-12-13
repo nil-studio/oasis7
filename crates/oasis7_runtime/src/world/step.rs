@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 pub(super) const ACCEPTED_ACTION_NOTE: &str = "accepted_for_gameplay_processing";
 
 #[derive(Debug, Clone, Default)]
-struct FactoryProductionFollowupContext {
+pub(super) struct FactoryProductionFollowupContext {
     active_jobs: u16,
     current_status: Option<FactoryProductionStatus>,
     blocked_at: Option<WorldTime>,
@@ -238,7 +238,7 @@ impl World {
         preview_state.apply_domain_event(event, self.state.time)
     }
 
-    fn factory_production_followup_context(
+    pub(super) fn factory_production_followup_context(
         &self,
         envelope: &ActionEnvelope,
     ) -> Option<FactoryProductionFollowupContext> {
@@ -259,7 +259,9 @@ impl World {
             })
     }
 
-    fn classify_factory_production_block(reason: &RejectReason) -> Option<(String, String)> {
+    pub(super) fn classify_factory_production_block(
+        reason: &RejectReason,
+    ) -> Option<(String, String)> {
         match reason {
             RejectReason::InsufficientMaterial { material_kind, .. } => Some((
                 "material_shortage".to_string(),
@@ -373,7 +375,7 @@ impl World {
         }
     }
 
-    fn append_factory_production_followup_event(
+    pub(super) fn append_factory_production_followup_event(
         &mut self,
         envelope: &ActionEnvelope,
         event_body: &WorldEventBody,

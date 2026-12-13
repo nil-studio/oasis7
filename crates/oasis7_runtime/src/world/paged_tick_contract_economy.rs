@@ -78,6 +78,33 @@ impl ContractEconomy {
         Ok(lookup(&self.parties, id, ctx)?.and_then(|row| row.score))
     }
 
+    pub(super) fn contribute_score<C: FnMut() -> bool>(
+        &mut self,
+        id: &str,
+        score: i64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        let previous = lookup(&self.parties, id, ctx)?;
+        let count = self
+            .parties
+            .len()
+            .checked_add(usize::from(previous.is_none()))
+            .ok_or_else(invalid)?;
+        let value = PartyEconomy {
+            score: Some(score),
+            window: previous.and_then(|party| party.window),
+        };
+        let growth = MapGrowth::prepare::<String, Update<PartyEconomy>, _>(
+            count,
+            self.party_nodes.as_ref(),
+            ctx,
+        )?;
+        let update = prepare_update(id, value, count, ctx)?;
+        growth.apply(&mut self.party_nodes);
+        insert(&mut self.parties, update);
+        Ok(())
+    }
+
     pub(super) fn window<C: FnMut() -> bool>(
         &self, id: &str, ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<RewardWindow>> {
@@ -233,7 +260,7 @@ impl ContractRows<'_> {
         if !std::ptr::eq(self.base, base) {
             return Err(invalid());
         }
-        if self.patches.is_empty() {
+        if self.patches.is_empty() && self.economy.parties.is_empty() {
             return Ok(None);
         }
         let economy = &self.economy;

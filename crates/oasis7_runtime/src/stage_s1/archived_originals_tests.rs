@@ -34,6 +34,8 @@ use std::{
 
 #[path = "retired_archive_original_tests.rs"]
 mod retirement;
+#[path = "cold_archive_successor_tests.rs"]
+mod successor;
 
 const LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
     payload_bytes: 1 << 20,

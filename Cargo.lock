@@ -6531,6 +6531,7 @@ dependencies = [
  "ciborium",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
 ]
 
 [[package]]
@@ -6569,6 +6570,13 @@ dependencies = [
  "oasis7_proto",
  "reqwest 0.13.5",
  "sha2 0.11.0",
+]
+
+[[package]]
+name = "oasis7_wasm_orchestrator"
+version = "0.1.0"
+dependencies = [
+ "oasis7_wasm_abi",
 ]
 
 [[package]]

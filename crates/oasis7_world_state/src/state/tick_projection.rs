@@ -19,6 +19,7 @@ pub struct TickAgentFields<'a> {
     pub cell: &'a AgentCell,
     pub pos: oasis7_agent_api::world_action::GeoPos,
     pub last_active: u64,
+    pub activity: Option<&'a crate::agent_cell::AgentActivityV1>,
     pub resources: &'a ResourceStock,
     pub resource_edits: TickAgentResourceEdits,
     pub body_view: &'a crate::agent_state::BodyKernelView,
@@ -32,7 +33,10 @@ pub struct TickFactoryFields<'a> {
     pub id: &'a str,
     pub factory: &'a FactoryState,
     pub durability_ppm: i64,
+    /// True only if the most recent pause is newer than any staged block.
     pub paused: bool,
+    pub followup: super::factory_durability_projection::TickProductionFollowup<'a>,
+    pub recipe_start: Option<super::factory_durability_projection::TickRecipeProduction<'a>>,
 }
 impl Serialize for TickFactoryFields<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -41,6 +45,8 @@ impl Serialize for TickFactoryFields<'_> {
             self.durability_ppm,
         )
         .with_paused_production(self.paused)
+        .with_recipe_start(self.recipe_start)
+        .with_followup(self.followup)
         .serialize(serializer)
     }
 }
@@ -114,18 +120,18 @@ impl Serialize for TickAgentFields<'_> {
             state: _,
             mailbox: _,
             last_active: _,
-            activity,
+            activity: _,
             intent,
         } = self.cell;
         let mut out = serializer.serialize_struct(
             "AgentCell",
-            3 + usize::from(activity.is_some()) + usize::from(intent.is_some()),
+            3 + usize::from(self.activity.is_some()) + usize::from(intent.is_some()),
         )?;
         out.serialize_field("state", &State(self))?;
         out.serialize_field("mailbox", &Mailbox(self))?;
         out.serialize_field("last_active", &self.last_active)?;
-        if activity.is_some() {
-            out.serialize_field("activity", activity)?;
+        if self.activity.is_some() {
+            out.serialize_field("activity", &self.activity)?;
         }
         if intent.is_some() {
             out.serialize_field("intent", intent)?;

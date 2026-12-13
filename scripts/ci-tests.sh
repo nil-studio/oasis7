@@ -311,10 +311,11 @@ PY_PACKAGES
     echo "Empty oasis7_required_packages in $scope_config" >&2
     return 2
   fi
-  # The hosted candidate-full bank shares one Cargo invocation across many
-  # large libtests. Bound concurrent rustc work without splitting its features.
+  # Hosted Full regression banks share one Cargo invocation across many large
+  # libtests on standard Ubuntu runners. Bound concurrent rustc work without
+  # splitting features.
   if [[ "${GITHUB_ACTIONS:-}" == true &&
-        "${GITHUB_JOB:-}" == candidate-full-regression &&
+        ( "${GITHUB_JOB:-}" == candidate-full-regression || "${GITHUB_JOB:-}" == full-regression ) &&
         "${tier:-}" == full-extended &&
         "$includes_runtime" == 1 &&
         "$features" == test_tier_full,wasmtime,viewer_live_integration &&
@@ -776,6 +777,7 @@ run_oasis7_workspace_support_crate_tests() {
     -p oasis7_formal_fixture_support \
     -p oasis7_wasm_abi \
     -p oasis7_wasm_build \
+    -p oasis7_wasm_orchestrator \
     -p oasis7_wasm_router \
     -p oasis7_wasm_sdk \
     -p oasis7_wasm_store \

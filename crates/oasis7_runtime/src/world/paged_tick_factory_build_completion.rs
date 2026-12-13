@@ -123,7 +123,11 @@ where
                                 maximum,
                                 ctx,
                             )?,
-                            progress: self.factories.before_factory_built(now, ctx)?,
+                            progress: self.factories.before_factory_built(
+                                now,
+                                self.latest_gameplay_policy(ctx)?,
+                                ctx,
+                            )?,
                         })
                     })
                     .transpose()?;

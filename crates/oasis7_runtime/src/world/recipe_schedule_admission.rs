@@ -552,7 +552,9 @@ impl<'a> RecipeRead<'a> for Hot<'a> {
         Ok(material_transit_loss_bps_for_kind(self.0, kind))
     }
     fn market_tax_bps(&mut self) -> Result<u16, Self::Error> {
-        Ok(governance_tax_bps_for_material_quotes(self.0))
+        Ok(governance_tax_bps_for_material_quotes(
+            &self.0.state.gameplay_policy,
+        ))
     }
     fn product_stage(&mut self, id: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error> {
         Ok(self

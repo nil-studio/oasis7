@@ -16,8 +16,7 @@ use oasis7_world_state::{
     world_rules::{
         OrganizationActivityCloseDelta, OrganizationActivityStage, OrganizationAvailabilityDelta,
         OrganizationAvailabilityError, OrganizationAvailabilityRead, OrganizationCaseDelta,
-        OrganizationDepositDelta,
-        OrganizationRegistrationDelta, WorldRuleReceiptV1,
+        OrganizationDepositDelta, OrganizationRegistrationDelta, WorldRuleReceiptV1,
     },
 };
 use std::{mem::size_of, sync::Arc};
@@ -402,6 +401,24 @@ impl<'a> OrganizationRows<'a> {
         Ok(views)
     }
 
+    pub(super) fn war_risk_frozen<C: FnMut() -> bool>(
+        &self,
+        alliances: [&str; 2],
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        let views = self.views(None, &[], maximum, ctx)?;
+        let read = OrganizationAvailabilityRead::from_world(&self.base.state)
+            .with_staged(&views.availability)
+            .with_staged_activity(&views.activity);
+        for id in alliances {
+            if ctx.paid_organization_risk_frozen(read, id)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn prepare(
         &self,
         event: &DomainEvent,
@@ -524,7 +541,14 @@ impl<'a> OrganizationRows<'a> {
             match delta {
                 Ok(Some(delta)) => {
                     let target = if material_edits.is_none() {
-                        MailboxTarget::read(event, &self.base.state, &views.activity, actors, maximum, ctx)?
+                        MailboxTarget::read(
+                            event,
+                            &self.base.state,
+                            &views.activity,
+                            actors,
+                            maximum,
+                            ctx,
+                        )?
                     } else {
                         None
                     };
@@ -567,10 +591,13 @@ impl<'a> OrganizationRows<'a> {
             {
                 return Err(invalid());
             }
-            let mut structural =
-                prepared
-                    .delta
-                    .install_backing(&self.base.state, &self.entries, false, maximum, ctx)?;
+            let mut structural = prepared.delta.install_backing(
+                &self.base.state,
+                &self.entries,
+                false,
+                maximum,
+                ctx,
+            )?;
             let mut strings = prepared.delta.install_strings(maximum, ctx)?;
             let body = prepared.body.take().expect("prepared organization event");
             let mut mailbox = Publication::prepare(
@@ -715,7 +742,8 @@ impl OrganizationInstall {
                 .expect("same-pool prepaid organization state");
         }
         for row in self.writes {
-            row.delta.write(&mut world.state, row.strings, row.shared_custody);
+            row.delta
+                .write(&mut world.state, row.strings, row.shared_custody);
             row.mailbox.write(&mut world.state);
         }
         Ok(())

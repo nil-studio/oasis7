@@ -2,6 +2,7 @@
 use super::*;
 pub(in crate::world) struct IndexedStateRootFields<'a> {
     pub now: u64,
+    pub events: &'a [WorldEvent],
     pub base: &'a World,
     pub module_states: &'a BTreeMap<String, Vec<u8>>,
     pub visuals: &'a BTreeMap<String, ModuleVisualEntity>,
@@ -48,6 +49,7 @@ impl TrustedCommandStage<'_> {
                     }
                     Ok(IndexedStateRootFields {
                         now: self.now,
+                        events: self.events.as_slice(),
                         base: self.base,
                         module_states: &self.module_states,
                         visuals: &self.module_visual_entities,

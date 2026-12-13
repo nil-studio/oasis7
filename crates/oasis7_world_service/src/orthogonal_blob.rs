@@ -15,6 +15,14 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+// dark: #8602
+#[cfg(target_os = "linux")]
+#[allow(
+    dead_code,
+    reason = "dark: #8602 native H2 upload precedes listener routing"
+)]
+#[path = "orthogonal_blob_native_h2_upload.rs"]
+mod h2_upload;
 #[path = "orthogonal_blob_read_sink.rs"]
 mod read_sink;
 pub(crate) use read_sink::ReadTransportSink;

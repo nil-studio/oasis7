@@ -2,25 +2,21 @@ use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, ModuleSandbox, ModuleSubscriptionStage,
 };
 use serde::Deserialize;
-use std::cmp::Ordering;
 
 use super::super::{
     CrisisStatus, DomainEvent, EconomicContractFulfillmentKind, EconomicContractStatus,
     GovernanceProposalStatus, ModuleRole, WarParticipantOutcome, WorldError, WorldEvent,
     WorldEventBody,
 };
-use super::World;
+use super::{
+    World,
+    war_settlement::{self, Summary, WarScores, WarSpoils},
+};
 use oasis7_agent_api::world_action::ResourceKind;
 
 const CRISIS_AUTO_INTERVAL_TICKS: u64 = 8;
 const CRISIS_DEFAULT_DURATION_TICKS: u64 = 6;
 const CRISIS_TIMEOUT_PENALTY_PER_SEVERITY: i64 = 10;
-const WAR_SCORE_PER_MEMBER: i64 = 10;
-const WAR_SCORE_REPUTATION_DIVISOR: i64 = 10;
-const WAR_WINNER_REPUTATION_PER_INTENSITY: i64 = 2;
-const WAR_LOSER_REPUTATION_PER_INTENSITY: i64 = 3;
-const WAR_LOSER_ELECTRICITY_PENALTY_PER_INTENSITY: i64 = 6;
-const WAR_LOSER_DATA_PENALTY_PER_INTENSITY: i64 = 4;
 const CONTRACT_EXPIRY_COUNTERPARTY_PENALTY_DIVISOR: i64 = 2;
 const GAMEPLAY_LIFECYCLE_EMIT_KIND: &str = "gameplay.lifecycle.directives";
 
@@ -454,27 +450,16 @@ impl World {
             .crises
             .values()
             .any(|crisis| crisis.status == CrisisStatus::Active);
-        if !has_active_crisis && now > 0 && now.is_multiple_of(CRISIS_AUTO_INTERVAL_TICKS) {
-            let sequence = now / CRISIS_AUTO_INTERVAL_TICKS;
-            let severity = ((sequence % 3) + 1) as u32;
-            let kind = match severity {
-                1 => "supply_shock",
-                2 => "solar_storm",
-                _ => "network_outage",
-            }
-            .to_string();
-            let crisis_id = format!("crisis.auto.{now}");
-            let expires_at = now
-                .saturating_add(CRISIS_DEFAULT_DURATION_TICKS)
-                .saturating_add(u64::from(severity));
-            return Some(DomainEvent::CrisisSpawned {
-                crisis_id,
-                kind,
-                severity,
-                expires_at,
-            });
+        if has_active_crisis {
+            return None;
         }
-        None
+        let (kind, severity, expires_at) = crisis_spawn_terms(now)?;
+        Some(DomainEvent::CrisisSpawned {
+            crisis_id: format!("crisis.auto.{now}"),
+            kind: kind.into(),
+            severity,
+            expires_at,
+        })
     }
 
     fn prepare_crisis_timeout_events_at(&self, now: u64) -> Vec<DomainEvent> {
@@ -489,8 +474,7 @@ impl World {
         due_timeouts
             .into_iter()
             .map(|(crisis_id, severity)| {
-                let penalty_impact =
-                    -i64::from(severity).saturating_mul(CRISIS_TIMEOUT_PENALTY_PER_SEVERITY);
+                let penalty_impact = crisis_timeout_impact(severity);
                 DomainEvent::CrisisTimedOut {
                     crisis_id,
                     penalty_impact,
@@ -524,66 +508,39 @@ impl World {
             .state
             .wars
             .values()
-            .filter(|war| {
-                war.active
-                    && now
-                        >= war
-                            .declared_at
-                            .saturating_add(war.max_duration_ticks.max(1))
-            })
-            .min_by(|left, right| left.war_id.cmp(&right.war_id))
-            .cloned()?;
-        let aggressor_members = self
-            .state
-            .alliances
-            .get(&war.aggressor_alliance_id)
-            .map(|alliance| alliance.members.len() as i64)
-            .unwrap_or(0);
-        let defender_members = self
-            .state
-            .alliances
-            .get(&war.defender_alliance_id)
-            .map(|alliance| alliance.members.len() as i64)
-            .unwrap_or(0);
-        let aggressor_reputation =
-            self.alliance_reputation_total(war.aggressor_alliance_id.as_str());
-        let defender_reputation = self.alliance_reputation_total(war.defender_alliance_id.as_str());
-        let aggressor_score = aggressor_members
-            .saturating_mul(WAR_SCORE_PER_MEMBER)
-            .saturating_add(i64::from(war.intensity))
-            .saturating_add(aggressor_reputation.saturating_div(WAR_SCORE_REPUTATION_DIVISOR));
-        let defender_score = defender_members
-            .saturating_mul(WAR_SCORE_PER_MEMBER)
-            .saturating_add(defender_reputation.saturating_div(WAR_SCORE_REPUTATION_DIVISOR));
-        let (winner_alliance_id, loser_alliance_id) = match aggressor_score.cmp(&defender_score) {
-            Ordering::Greater | Ordering::Equal => (
-                war.aggressor_alliance_id.clone(),
-                war.defender_alliance_id.clone(),
-            ),
-            Ordering::Less => (
-                war.defender_alliance_id.clone(),
-                war.aggressor_alliance_id.clone(),
-            ),
+            .filter(|war| war_settlement::due(war, now))
+            .min_by(|left, right| left.war_id.cmp(&right.war_id))?;
+        let strength = |id: &str| {
+            (
+                self.state
+                    .alliances
+                    .get(id)
+                    .map_or(0, |alliance| alliance.members.len()),
+                self.alliance_reputation_total(id),
+            )
         };
-        let participant_outcomes = self.build_war_participant_outcomes(
-            winner_alliance_id.as_str(),
-            loser_alliance_id.as_str(),
+        let scores = WarScores::new(
+            strength(&war.aggressor_alliance_id),
+            strength(&war.defender_alliance_id),
             war.intensity,
         );
-        let summary = format!(
-            "auto settlement: aggressor_score={} defender_score={} aggressor_reputation={} defender_reputation={} outcome_count={}",
-            aggressor_score,
-            defender_score,
-            aggressor_reputation,
-            defender_reputation,
-            participant_outcomes.len()
-        );
-        Some(DomainEvent::WarConcluded {
-            war_id: war.war_id,
+        let (winner_alliance_id, loser_alliance_id) = if scores.aggressor_wins() {
+            (&war.aggressor_alliance_id, &war.defender_alliance_id)
+        } else {
+            (&war.defender_alliance_id, &war.aggressor_alliance_id)
+        };
+        let participant_outcomes = self.build_war_participant_outcomes(
             winner_alliance_id,
             loser_alliance_id,
-            aggressor_score,
-            defender_score,
+            war.intensity,
+        );
+        let summary = Summary(&scores, participant_outcomes.len()).to_string();
+        Some(DomainEvent::WarConcluded {
+            war_id: war.war_id.clone(),
+            winner_alliance_id: winner_alliance_id.clone(),
+            loser_alliance_id: loser_alliance_id.clone(),
+            aggressor_score: scores.aggressor,
+            defender_score: scores.defender,
             summary,
             participant_outcomes,
         })
@@ -631,78 +588,39 @@ impl World {
         loser_alliance_id: &str,
         intensity: u32,
     ) -> Vec<WarParticipantOutcome> {
-        let intensity = i64::from(intensity.max(1));
-        let loser_electricity_penalty = intensity
-            .saturating_mul(WAR_LOSER_ELECTRICITY_PENALTY_PER_INTENSITY)
-            .max(1);
-        let loser_data_penalty = intensity
-            .saturating_mul(WAR_LOSER_DATA_PENALTY_PER_INTENSITY)
-            .max(1);
-        let loser_reputation_delta = intensity
-            .saturating_mul(WAR_LOSER_REPUTATION_PER_INTENSITY)
-            .saturating_neg();
-        let winner_reputation_delta = intensity.saturating_mul(WAR_WINNER_REPUTATION_PER_INTENSITY);
-
         let loser_members = self.alliance_members_sorted(loser_alliance_id);
         let winner_members = self.alliance_members_sorted(winner_alliance_id);
         let mut outcomes = Vec::new();
-        let mut total_electricity_spoils = 0_i64;
-        let mut total_data_spoils = 0_i64;
+        let mut spoils = WarSpoils::new(intensity);
 
         for member in loser_members {
-            let available_electricity = self
+            let stock = self
                 .state
                 .agents
                 .get(member.as_str())
-                .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
-                .unwrap_or(0)
-                .max(0);
-            let available_data = self
-                .state
-                .agents
-                .get(member.as_str())
-                .map(|cell| cell.state.resources.get(ResourceKind::Data))
-                .unwrap_or(0)
-                .max(0);
-            let electricity_loss = available_electricity.min(loser_electricity_penalty);
-            let data_loss = available_data.min(loser_data_penalty);
-            total_electricity_spoils = total_electricity_spoils.saturating_add(electricity_loss);
-            total_data_spoils = total_data_spoils.saturating_add(data_loss);
+                .map(|cell| &cell.state.resources);
+            let available = |kind| stock.map_or(0, |stock| stock.get(kind));
+            let [electricity_delta, data_delta, reputation_delta] = spoils.record_loss(
+                available(ResourceKind::Electricity),
+                available(ResourceKind::Data),
+            );
             outcomes.push(WarParticipantOutcome {
                 agent_id: member,
-                electricity_delta: electricity_loss.saturating_neg(),
-                data_delta: data_loss.saturating_neg(),
-                reputation_delta: loser_reputation_delta,
+                electricity_delta,
+                data_delta,
+                reputation_delta,
             });
         }
 
-        if !winner_members.is_empty() {
-            let winner_count = i64::try_from(winner_members.len()).unwrap_or(1).max(1);
-            let base_electricity_gain = total_electricity_spoils.saturating_div(winner_count);
-            let base_data_gain = total_data_spoils.saturating_div(winner_count);
-            let mut electricity_remainder = total_electricity_spoils
-                .saturating_sub(base_electricity_gain.saturating_mul(winner_count));
-            let mut data_remainder =
-                total_data_spoils.saturating_sub(base_data_gain.saturating_mul(winner_count));
-
-            for member in winner_members {
-                let mut electricity_gain = base_electricity_gain;
-                let mut data_gain = base_data_gain;
-                if electricity_remainder > 0 {
-                    electricity_gain = electricity_gain.saturating_add(1);
-                    electricity_remainder = electricity_remainder.saturating_sub(1);
-                }
-                if data_remainder > 0 {
-                    data_gain = data_gain.saturating_add(1);
-                    data_remainder = data_remainder.saturating_sub(1);
-                }
-                outcomes.push(WarParticipantOutcome {
-                    agent_id: member,
-                    electricity_delta: electricity_gain,
-                    data_delta: data_gain,
-                    reputation_delta: winner_reputation_delta,
-                });
-            }
+        spoils.split(winner_members.len());
+        for member in winner_members {
+            let [electricity_delta, data_delta, reputation_delta] = spoils.next_gain();
+            outcomes.push(WarParticipantOutcome {
+                agent_id: member,
+                electricity_delta,
+                data_delta,
+                reputation_delta,
+            });
         }
 
         outcomes.sort_by(|left, right| left.agent_id.cmp(&right.agent_id));
@@ -720,6 +638,27 @@ impl World {
         }
         Ok(())
     }
+}
+
+/// Terms generated at the same clock by both ordinary Tick and Hot.
+pub(super) fn crisis_spawn_terms(now: u64) -> Option<(&'static str, u32, u64)> {
+    if now == 0 || !now.is_multiple_of(CRISIS_AUTO_INTERVAL_TICKS) {
+        return None;
+    }
+    let severity = ((now / CRISIS_AUTO_INTERVAL_TICKS % 3) + 1) as u32;
+    let kind = match severity {
+        1 => "supply_shock",
+        2 => "solar_storm",
+        _ => "network_outage",
+    };
+    let expires_at = now
+        .saturating_add(CRISIS_DEFAULT_DURATION_TICKS)
+        .saturating_add(u64::from(severity));
+    Some((kind, severity, expires_at))
+}
+
+pub(super) fn crisis_timeout_impact(severity: u32) -> i64 {
+    -i64::from(severity.max(1)).saturating_mul(CRISIS_TIMEOUT_PENALTY_PER_SEVERITY)
 }
 
 #[cfg(test)]
