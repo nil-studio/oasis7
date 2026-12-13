@@ -311,6 +311,118 @@ jobs:
           PY
           else
             run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
+            if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null && [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+              python3 -I - "$policy_sha" "$range_base" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" <<'PY_RUST_PLAN'
+          import io, json, subprocess, sys, tarfile, tomllib
+          from pathlib import Path
+
+          policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str = sys.argv[1:9]
+          rust_auth = Path(auth_str) / 'rust-plan'
+          rust_auth.mkdir(parents=True, exist_ok=True)
+          for tree_rel in ('ci/policy.toml', 'scripts/governance'):
+              listing = subprocess.check_output(['git', 'ls-tree', '-r', policy_sha, '--', tree_rel], text=True)
+              for line in listing.splitlines():
+                  if not line:
+                      continue
+                  meta, rel = line.split('\t', 1)
+                  mode, obj_type, _ = meta.split(' ', 2)
+                  if mode not in ('100644', '100755') or obj_type != 'blob':
+                      raise SystemExit(f'untrusted rust-plan tree entry: {mode} {rel}')
+          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, 'ci/policy.toml', 'scripts/governance'])
+          with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode='r:') as tar:
+              for m in tar.getmembers():
+                  parts = Path(m.name).parts
+                  if not (m.isfile() or m.isdir()) or '..' in parts or Path(m.name).is_absolute():
+                      raise SystemExit(f'untrusted rust-plan archive member: {m.name}')
+              tar.extractall(rust_auth, filter='data')
+
+          def load_policy(path: Path) -> dict:
+              if not path.is_file() or path.is_symlink():
+                  return {}
+              return tomllib.loads(path.read_text(encoding='utf-8'))
+
+          pol_doc = load_policy(rust_auth / 'ci' / 'policy.toml')
+          cand_doc = load_policy(Path(ws_str) / 'ci' / 'policy.toml')
+          pol_ff = pol_doc.get('feature_flags') if isinstance(pol_doc.get('feature_flags'), dict) else {}
+          cand_ff = cand_doc.get('feature_flags') if isinstance(cand_doc.get('feature_flags'), dict) else {}
+          pol_active = pol_doc.get('carrier_kind') == 'rust-cli-v1' and pol_ff.get('enable_rust_planner') is True
+          cand_active = cand_doc.get('carrier_kind') == 'rust-cli-v1' and cand_ff.get('enable_rust_planner') is True
+
+          sys.path.insert(0, str(rust_auth / 'scripts' / 'governance'))
+          from ci_replay.live_shadow_plan import run_live_plan_for_diff
+          from ci_replay.normalizer import normalize_v0_planner_output
+          from ci_replay.obligation_auditor import audit_sample
+          from ci_replay.replay_runner import _changed_paths_from_git
+
+          active = False
+          if pol_active:
+              active = True
+              if cand_doc and not cand_active:
+                  changed, diff_err = _changed_paths_from_git(Path(ws_str), range_base, tested_sha)
+                  only_release = diff_err is None and bool(changed) and all(
+                      p in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
+                      or p.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
+                      for p in changed
+                  )
+                  if only_release:
+                      active = False
+          elif cand_active:
+              active = True
+
+          if active:
+              sel_path = Path(tmp_str) / 'selection.json'
+              out_txt = Path(tmp_str) / 'selection-outputs.txt'
+              def fail_closed(msg: str) -> None:
+                  sel_path.unlink(missing_ok=True)
+                  out_txt.unlink(missing_ok=True)
+                  raise SystemExit(f'oasis7-ci plan authoritative gate failed: {msg}')
+
+              eff_flags = {
+                  'enable_inline_container_cache': bool(pol_ff.get('enable_inline_container_cache') is True or cand_ff.get('enable_inline_container_cache') is True),
+                  'enable_rust_planner': True,
+                  'enable_evidence_compile_dedup': bool(pol_ff.get('enable_evidence_compile_dedup') is True),
+              }
+              sample_id = f'select-{profile}'
+              res = run_live_plan_for_diff(
+                  Path(ws_str),
+                  base_ref=range_base,
+                  head_ref=tested_sha,
+                  policy_ref=policy_sha,
+                  profile=profile,
+                  sample_id=sample_id,
+                  flags=eff_flags,
+                  binary_path=Path('/opt/oasis7-ci/0.1.1/bin/oasis7-ci'),
+              )
+              raw_plan = res.get('raw_rust_plan') if isinstance(res.get('raw_rust_plan'), dict) else {}
+              if (
+                  res.get('returncode') != 0
+                  or raw_plan.get('status') != 'ok'
+                  or raw_plan.get('rejected') is True
+                  or raw_plan.get('authority_mode') != 'rust-authoritative'
+                  or raw_plan.get('active_cutover') is not True
+              ):
+                  fail_closed(json.dumps({'returncode': res.get('returncode'), 'status': raw_plan.get('status'), 'rejected': raw_plan.get('rejected'), 'rejection_reason': raw_plan.get('rejection_reason'), 'authority_mode': raw_plan.get('authority_mode')}, sort_keys=True))
+              v0_plan = json.loads(sel_path.read_text(encoding='utf-8'))
+              aud = audit_sample(
+                  {
+                      'sample_id': sample_id,
+                      'profile': profile,
+                      'base_sha': range_base,
+                      'head_sha': tested_sha,
+                      'changed_paths': res.get('changed_paths') or [],
+                      'preserved_material_complete': True,
+                      'expected_obligations': {'allow_scope_escalation': True},
+                  },
+                  normalize_v0_planner_output(sample_id, v0_plan),
+                  res.get('normalized'),
+              )
+              if aud.get('status') != 'passed' or aud.get('coverage_regression_count', 0) != 0:
+                  fail_closed(json.dumps(aud, sort_keys=True))
+              (Path(tmp_str) / 'oasis7-ci-plan.json').write_text(json.dumps(res, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+              with Path(summary_str).open('a', encoding='utf-8') as sf:
+                  sf.write(f"Rust Planner Authority: oasis7-ci {raw_plan.get('engine_version')} ({raw_plan.get('authority_mode')}, scope={raw_plan.get('scope')}, audit=passed)\n")
+          PY_RUST_PLAN
+            fi
           fi
           # Keep every trusted scheduling output, but carry the complete plan
           # only in its file. A separate step publishes its scheduling view.
@@ -3528,12 +3640,28 @@ jobs:
             if ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
               base_ref="$POLICY_SHA"
             fi
-            python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
-              --repo-root "$GITHUB_WORKSPACE" \
-              --base-ref "$base_ref" \
-              --head-ref "$TESTED_SHA" \
-              --policy-ref "$POLICY_SHA" \
-              --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" || echo "::notice::Sub-3b read-only shadow plan diagnostic non-fatal"
+            if python3 -I -c 'import pathlib, sys, tomllib; p = pathlib.Path("ci/policy.toml"); doc = tomllib.loads(p.read_text(encoding="utf-8")) if (p.is_file() and not p.is_symlink()) else {}; ff = doc.get("feature_flags") or {}; sys.exit(0 if (doc.get("carrier_kind") == "rust-cli-v1" and ff.get("enable_rust_planner") is True) else 1)'; then
+              python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --base-ref "$base_ref" \
+                --head-ref "$TESTED_SHA" \
+                --policy-ref "$POLICY_SHA" \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json"
+              python3 -I - "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" <<'PY_VERIFY_PLAN'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          raw = payload.get("raw_rust_plan") or {}
+          if raw.get("status") != "ok" or raw.get("rejected") is True or raw.get("authority_mode") != "rust-authoritative" or raw.get("active_cutover") is not True:
+              raise SystemExit(f"expected rust-authoritative plan output, got: {raw.get('authority_mode')} / status={raw.get('status')}")
+          PY_VERIFY_PLAN
+            else
+              python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --base-ref "$base_ref" \
+                --head-ref "$TESTED_SHA" \
+                --policy-ref "$POLICY_SHA" \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" || echo "::notice::Sub-3b read-only shadow plan diagnostic non-fatal"
+            fi
             python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
               --repo-root "$GITHUB_WORKSPACE" \
               --execution-mode shadow \
