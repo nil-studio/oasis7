@@ -253,12 +253,62 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         assert_eq!(work.frames, frames);
     }
     assert_eq!(memory.used(), baseline);
-    let response = host
-        .signed_resume_response(&authorized, &public, &secret, work, limits, ctx)
-        .unwrap();
-    assert!(response.uses_budget(&memory));
-    assert_eq!(response.reserved_bytes(), MAX_RESPONSE_BYTES);
-    assert_eq!(memory.used(), baseline + MAX_RESPONSE_BYTES);
+    let response = {
+        let response = host
+            .signed_resume_response(&authorized, &public, &secret, work, limits, ctx)
+            .unwrap();
+        assert!(response.uses_budget(&memory));
+        assert_eq!(response.reserved_bytes(), MAX_RESPONSE_BYTES);
+        assert_eq!(memory.used(), baseline + MAX_RESPONSE_BYTES);
+        response
+    };
+    #[cfg(target_os = "linux")]
+    {
+        use oasis7_world_service::orthogonal_blob::CurrentWorld;
+        use resume_http::{ResumeHttp, ResumeOwner};
+        let proof = Recovery {
+            checkpoint: RetentionCheckpoint {
+                commit_tick: host.owner.writer.last_tick(),
+                root_digest: ctx.root_digest(&host.roots).unwrap(),
+            },
+            references: std::iter::empty::<BlobDescriptor>(),
+        };
+        let owner =
+            ResumeOwner::recover(host, LocalCasStore::new(dir.join("cas")), proof, ctx).unwrap();
+        let http = ResumeHttp::new(&owner, &service, Duration::from_secs(2)).unwrap();
+        let admitted = memory.used();
+        let wire = format!(
+            "GET {} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",
+            ControlKind::Resume.path(),
+            hex::encode(&raw),
+            hex::encode(&certificate)
+        );
+        let mut input = wire.as_bytes();
+        let reply = http.prepare(&mut input, work, limits, ctx).unwrap();
+        assert!(input.is_empty());
+        assert_eq!(memory.used(), admitted + MAX_RESPONSE_BYTES);
+        // The producer has released its writer before any response bytes.
+        owner
+            .with_current(|now| {
+                assert_eq!(now.identity(), &identity);
+                Ok(())
+            })
+            .unwrap();
+        let mut received = Vec::new();
+        reply.write_to(&mut received).unwrap();
+        assert_eq!(memory.used(), admitted);
+        let (headers, body) = std::str::from_utf8(&received)
+            .unwrap()
+            .split_once("\r\n\r\n")
+            .unwrap();
+        assert!(headers.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(
+            headers
+                .lines()
+                .any(|line| line == format!("Content-Length: {}", body.len()))
+        );
+        assert_eq!(body.as_bytes(), response.as_slice());
+    };
     let mut different = raw.clone();
     different.push(b' ');
     assert!(verify_response(&expected(&different), &response).is_err());

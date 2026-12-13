@@ -294,8 +294,8 @@ fn run_child(dir: &Path, mode: &str) {
     };
     let mut anchor_work = AnchorRecoveryWork {
         metadata_ops: batches * 1000,
-        // Recover once, scan resume, read 40 and 41, then retry 42 twice.
-        frames: (6 * paid_tick).max(32),
+        // Recover once, scan direct and HTTP resume, read 40 and 41, then retry 42 twice.
+        frames: (7 * paid_tick).max(32),
         bytes: batches * (16 << 20),
     };
     let page_dir = dir.join("pages");
@@ -904,6 +904,14 @@ fn run_child(dir: &Path, mode: &str) {
             &request,
         );
         let digest = ctx.root_digest(&host.roots).unwrap();
+        group_tail::check_resume_before_retry(
+            dir,
+            &mut host,
+            &certificate,
+            &mut anchor_work,
+            limits,
+            &mut ctx,
+        );
         let scope = VerifiedAssetScope::recover(
             cas.clone(),
             &memory,
@@ -918,14 +926,6 @@ fn run_child(dir: &Path, mode: &str) {
             paid_tick,
         )
         .unwrap();
-        group_tail::check_resume_before_retry(
-            dir,
-            &mut host,
-            &certificate,
-            &mut anchor_work,
-            limits,
-            &mut ctx,
-        );
         assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         if grouped {
             let mut bytes = Vec::new();
