@@ -22,6 +22,7 @@ export function createViewerWsTransportModule({
   failPendingAgentChatAck, failPendingPromptControlAck, failPendingGameplayActionAck,
   stopHostedSessionRefreshLoop, syncHostedSessionRefreshLoop,
 }) {
+  let disposed = false;
   let reconnectTimer = null;
   let helloAckTimer = null;
   let initialSnapshotRequested = false;
@@ -66,7 +67,7 @@ export function createViewerWsTransportModule({
 
   function scheduleInitialSnapshotRetry() {
     clearInitialSnapshotRetryTimer();
-    if (currentConnectionSnapshotReceived) return;
+    if (disposed || currentConnectionSnapshotReceived) return;
     if (initialSnapshotRetryCount >= 8) {
       initialSnapshotReadFailed = true;
       state.lastError = "World snapshot unavailable. Refresh the snapshot to retry.";
@@ -78,7 +79,7 @@ export function createViewerWsTransportModule({
     initialSnapshotRetryTimer = window.setTimeout(() => {
       initialSnapshotRetryTimer = null;
       const socket = getSocket();
-      if (currentConnectionSnapshotReceived || !socket || socket.readyState !== WebSocket.OPEN) return;
+      if (disposed || currentConnectionSnapshotReceived || !socket || socket.readyState !== WebSocket.OPEN) return;
       initialSnapshotRetryCount += 1;
       try { sendInitialSnapshotRequest(); } catch (_) {} finally { scheduleInitialSnapshotRetry(); }
     }, retryDelay);
@@ -100,7 +101,7 @@ export function createViewerWsTransportModule({
   }
 
   function handleViewerMessage(message, sourceSocket = null) {
-    if (sourceSocket && getSocket() !== sourceSocket) return;
+    if (disposed || (sourceSocket && getSocket() !== sourceSocket)) return;
     if (message?.request_auth_nonce != null) {
       for (const key of ["ack", "error", "quote"]) if (message[key]) message[key].request_auth_nonce = message.request_auth_nonce;
     }
@@ -122,10 +123,20 @@ export function createViewerWsTransportModule({
           sendInitialSnapshotRequest();
           scheduleInitialSnapshotRetry();
         }
-        void ensureHostedPlayerAuthAvailable().then(() => {
-          void syncHostedPlayerSessionOnConnect().catch((error) => { state.auth.error = String(error); render(); });
-          render();
-        }).catch((error) => { state.auth.error = String(error); render(); });
+        {
+          const owner = getSocket();
+          const stillCurrent = () => !disposed && getSocket() === owner;
+          const reportAuthError = (error) => {
+            if (!stillCurrent()) return;
+            state.auth.error = String(error);
+            render();
+          };
+          void ensureHostedPlayerAuthAvailable().then(() => {
+            if (!stillCurrent()) return;
+            void syncHostedPlayerSessionOnConnect().catch(reportAuthError);
+            render();
+          }).catch(reportAuthError);
+        }
         break;
       case "live_control_state": liveControlState.receive(message.state); break;
       case "snapshot": handleSnapshot(message.snapshot); break;
@@ -228,6 +239,8 @@ export function createViewerWsTransportModule({
   // cannot start a replacement connection. Cancel while the timer owner
   // (including a test's fake clock) is still alive.
   function dispose() {
+    if (disposed) return;
+    disposed = true;
     if (reconnectTimer !== null) {
       window.clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -243,6 +256,7 @@ export function createViewerWsTransportModule({
   }
 
   function connect() {
+    if (disposed) return;
     invalidateAuthConnection();
     const currentSocket = getSocket();
     if (currentSocket) { try { currentSocket.close(); } catch (_) {} }

@@ -298,6 +298,13 @@ describe("viewer claim and recovery flows", () => {
     expect(within(recommendedCard).getByText(/Refresh the snapshot to confirm whether the blocker is still present/i)).toBeInTheDocument();
   }, HEAVY_UI_TEST_TIMEOUT_MS);
 
+  it("allows test-build teardown even when the fixture omits the test API query", async () => {
+    const { cleanup } = await renderViewerApp({
+      search: "/software_safe.html?connect=0&hosted_bootstrap=0&locale=en",
+    });
+    expect(() => cleanup()).not.toThrow();
+  }, HEAVY_UI_TEST_TIMEOUT_MS);
+
   it("disposes a pending snapshot retry and reconnect before resetting the test clock", async () => {
     vi.useFakeTimers();
     const { sockets, sentMessages } = installMockWebSocket();

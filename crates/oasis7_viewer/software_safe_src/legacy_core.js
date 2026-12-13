@@ -1115,7 +1115,7 @@ function updatePixelWorldRuntimeMeta(meta = {}) {
 // Test harnesses own a core instance and must tear down its transport before
 // module reset, mock restoration or destruction of their browser environment.
 export function disposeViewerTransportForTest() {
-  if (!isTestApiEnabled()) throw new Error("Viewer test teardown requires test_api=1");
+  if (__OASIS7_VISUAL_TEST__ !== true) throw new Error("Viewer test teardown requires a test build");
   disposeViewerWsTransport();
   clearEmptyEntitySnapshotRefreshTimer();
 }
