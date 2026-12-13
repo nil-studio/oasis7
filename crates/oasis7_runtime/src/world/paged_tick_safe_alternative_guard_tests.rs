@@ -5,7 +5,7 @@ use crate::{Action, ActionEnvelope};
 use oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Op;
 use serde_json::json;
 use std::cell::RefCell;
-fn bound_fixture() -> (World, ActionEnvelope) {
+pub(in crate::world) fn bound_fixture() -> (World, ActionEnvelope) {
     let (mut world, private) = fixture();
     let record = world
         .apply_authenticated_safe_alternative(&proposal(&private, "guard-order"))

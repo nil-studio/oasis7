@@ -188,7 +188,10 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) collect_data_nonces: &'a super::collect_data::NonceRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
     pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
+    pub(super) gameplay_policy: Option<&'a ReservedValue<crate::GameplayPolicyState>>,
+    pub(super) crises: &'a super::gameplay_crisis::CrisisRows<'base>,
     pub(super) gameplay_votes: &'a super::gameplay_votes::GameplayVoteRows<'base>,
+    pub(super) gameplay_proposals: &'a super::gameplay_proposal::GameplayProposalRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) transit: &'a TransitRows<'base>,
@@ -223,7 +226,10 @@ where
         collect_data_nonces,
         claims,
         claim_tokens,
+        gameplay_policy,
+        crises,
         gameplay_votes,
+        gameplay_proposals,
         agents,
         materials,
         transit,
@@ -296,10 +302,14 @@ where
                 let nonces = collect_data_nonces.project(&world.state, maximum_projection, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
+                let crises = crises.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
+                let gameplay_proposals =
+                    gameplay_proposals.project(&world.state, maximum_projection, ctx)?;
+                let industry_stage = factories.industry_stage_update();
                 let factories = factories.projection(ctx)?;
                 let pending_builds = pending_builds.project(&world.state, ctx)?;
                 ctx.charge_work(1, 0)?;
@@ -429,6 +439,17 @@ where
                         factories: Some(&factories.rows),
                     })
                     .with_tick_module_fields(modules.fields());
+                if let Some(policy) = gameplay_policy {
+                    if !policy.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid(
+                            "tick gameplay policy root source",
+                        ));
+                    }
+                    // Completed builds already lend the latest stage. A policy-only
+                    // update must not fabricate a settled factory or a receipt.
+                    let stage = industry_stage.filter(|_| factories.progress.is_none());
+                    projection = projection.with_tick_gameplay_policy(policy, stage);
+                }
                 if !pending_builds.started.is_empty() || !pending_builds.settled.is_empty() {
                     projection = projection.with_tick_factory_builds(TickFactoryBuildFields {
                         started: pending_builds.started,
@@ -477,8 +498,14 @@ where
                 if let Some(claim_tokens) = &claim_tokens {
                     projection = projection.with_tick_claim_tokens(claim_tokens.fields());
                 }
+                if let Some(rows) = &crises {
+                    projection = projection.with_tick_crises(rows);
+                }
                 if let Some(votes) = &gameplay_votes {
                     projection = projection.with_tick_vote_rows(&votes.rows);
+                }
+                if let Some(proposals) = &gameplay_proposals {
+                    projection = projection.with_tick_gameplay_proposals(proposals.fields());
                 }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
@@ -533,7 +560,10 @@ where
                 collect_data_nonces: &self.collect_data_nonces,
                 claims: &self.claims,
                 claim_tokens: &self.starter_claims,
+                gameplay_policy: self.gameplay_policy.as_ref(),
+                crises: &self.crises,
                 gameplay_votes: &self.gameplay_votes,
+                gameplay_proposals: &self.gameplay_proposals,
                 agents: &self.agents,
                 materials: &self.materials,
                 transit: &self.transit,

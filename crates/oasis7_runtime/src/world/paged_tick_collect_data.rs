@@ -434,4 +434,4 @@ fn collect_data_denied<C: FnMut() -> bool>(
 
 #[cfg(test)]
 #[path = "paged_tick_collect_data_tests.rs"]
-mod tests;
+pub(super) mod tests;

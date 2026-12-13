@@ -1,5 +1,5 @@
 #[path = "cognition_persistence_authority.rs"]
-mod cognition_persistence_authority;
+pub(in crate::world) mod cognition_persistence_authority;
 #[path = "cognition_persistence_readback.rs"]
 mod cognition_persistence_readback;
 #[path = "cognition_persistence_recovery.rs"]
@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 const PROJECTION_SCHEMA: &str = "cognition-persistence.v1";
 const JOURNAL_SCHEMA: &str = "cognition-journal.v1";
 const WORLD_COMMIT_SCHEMA: &str = "world-commit-record.v1";
-const RUNTIME_BINDING_DIGEST_DOMAIN: &str = "oasis7.runtime.manifest.v1";
+pub(in crate::world) const RUNTIME_BINDING_DIGEST_DOMAIN: &str = "oasis7.runtime.manifest.v1";
 
 fn enroll_cognition_commit_retention(
     projection: &mut JsonValue,

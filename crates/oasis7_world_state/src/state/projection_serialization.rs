@@ -10,7 +10,7 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, serializer,
+            None, None, None, None, None, serializer,
         )
     }
 }
@@ -47,6 +47,19 @@ impl Serialize for WorldStateProjection<'_> {
         {
             return Err(serde::ser::Error::custom("invalid Tick recipe projections"));
         }
+        if let Some(fields) = self.tick_gameplay_policy
+            && (self.core_policy_overlay.is_some()
+                || fields.stage.is_some()
+                    && (self.industry_overlay.is_some()
+                        || self
+                            .tick_factory_builds
+                            .as_ref()
+                            .is_some_and(|builds| builds.stage.is_some())))
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting Tick gameplay policy projections",
+            ));
+        }
         if let Some(claims) = &self.tick_claim_fields
             && (!claims.ordered_keys()
                 || self.agent_claim_terminal_overlay.is_some()
@@ -70,6 +83,20 @@ impl Serialize for WorldStateProjection<'_> {
         {
             return Err(serde::ser::Error::custom(
                 "invalid Tick claim token field projection",
+            ));
+        }
+        if self.tick_crises.is_some()
+            && matches!(
+                self.governance_meta_overlay,
+                Some(
+                    crate::world::governance_meta_publication::PreparedGovernanceMetaEvent::Crisis(
+                        _
+                    )
+                )
+            )
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting Tick crisis projections",
             ));
         }
         if (self.tick_votes.is_some() || self.tick_gameplay_proposals.is_some())
@@ -259,7 +286,9 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_claim_tokens.as_ref(),
             self.tick_organization_membership,
             self.tick_votes,
+            self.tick_crises,
             self.tick_gameplay_proposals,
+            self.tick_gameplay_policy,
             serializer,
         )
     }

@@ -1,5 +1,8 @@
 //! Bind a private checkpoint prefix and its original suffix to one reopened writer.
 use super::{super::sequencer::LocalFlockSequencer, retired_archive_original::read_extent, *};
+use oasis7_cas::archive_manifest::{
+    ArchiveManifestPrefixSelection, ArchiveManifestV1, RetainedArchivePrefix,
+};
 use oasis7_cas::{PinnedCheckpoint, archive_manifest::ArchiveBundleV1};
 use oasis7_world_state::{
     control_page_cbor::ControlPageError, snapshot_view::CheckpointNamespacePrefix,
@@ -76,6 +79,39 @@ impl ColdArchiveCut<'_, '_> {
 
     pub fn observed_wal_tick(&self) -> u64 {
         self.writer.last_tick()
+    }
+
+    /// The worker observes the retained prefix before acquiring the writer.
+    /// Only the reopened inventory can select that prefix. The caller cannot
+    /// supply the next row, its ledger boundary, or the previous manifest CID.
+    /// A prepared manifest neither renews pins nor authorizes retirement.
+    // dark: #8601
+    pub fn prepare_next_archive_manifest<C: FnMut() -> bool>(
+        &mut self,
+        prefix: &RetainedArchivePrefix<'_>,
+        bundle: ArchiveBundleV1,
+        maximum_segments: usize,
+        work: ArchivedOriginalWork<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<ArchiveManifestV1>, ColdArchiveCutError> {
+        let entry = self.prepare_next_sealed_entry(bundle, work, ctx)?;
+        ctx.contribute(|ctx| {
+            let memory = ctx.memory_budget().clone();
+            let proposal = prefix.prepare_successor(
+                self.store,
+                ArchiveManifestPrefixSelection {
+                    pin_scope: self.pin_scope,
+                    wal_scope: self.scope.scope_digest(),
+                    manifest_cid: self.inventory.archive_manifest_digest(),
+                },
+                entry,
+                maximum_segments,
+                &memory,
+                &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
+            )?;
+            ctx.charge_work(1, 0)?;
+            Ok(proposal)
+        })
     }
 
     /// Derive data for the next O7AM index entry, not permission to publish it.
