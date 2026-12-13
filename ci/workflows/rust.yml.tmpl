@@ -375,10 +375,19 @@ jobs:
                   out_txt.unlink(missing_ok=True)
                   raise SystemExit(f'oasis7-ci plan authoritative gate failed: {msg}')
 
+              cand_only_release = False
+              if cand_doc:
+                  changed_rel, diff_rel_err = _changed_paths_from_git(Path(ws_str), range_base, tested_sha)
+                  cand_only_release = diff_rel_err is None and bool(changed_rel) and all(
+                      rp in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
+                      or rp.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
+                      for rp in changed_rel
+                  )
+              eff_dedup = bool(cand_ff.get('enable_evidence_compile_dedup') is True) if (cand_doc and cand_only_release) else bool(pol_ff.get('enable_evidence_compile_dedup') is True or cand_ff.get('enable_evidence_compile_dedup') is True)
               eff_flags = {
                   'enable_inline_container_cache': bool(pol_ff.get('enable_inline_container_cache') is True or cand_ff.get('enable_inline_container_cache') is True),
                   'enable_rust_planner': True,
-                  'enable_evidence_compile_dedup': bool(pol_ff.get('enable_evidence_compile_dedup') is True),
+                  'enable_evidence_compile_dedup': eff_dedup,
               }
               sample_id = f'select-{profile}'
               res = run_live_plan_for_diff(
@@ -416,6 +425,18 @@ jobs:
               )
               if aud.get('status') != 'passed' or aud.get('coverage_regression_count', 0) != 0:
                   fail_closed(json.dumps(aud, sort_keys=True))
+              r_flags = raw_plan.get('rollout_flags') if isinstance(raw_plan.get('rollout_flags'), dict) else {}
+              dedup_cnt = raw_plan.get('deduped_count')
+              dedup_rcpts = raw_plan.get('dedup_receipts')
+              comp_chks = raw_plan.get('compile_checks')
+              if eff_dedup and (
+                  r_flags.get('enable_evidence_compile_dedup') is not True
+                  or type(dedup_cnt) is not int
+                  or not isinstance(dedup_rcpts, list)
+                  or not isinstance(comp_chks, list)
+                  or (len(comp_chks) == 0 and (dedup_cnt != 0 or len(dedup_rcpts) != 0))
+              ):
+                  fail_closed(json.dumps({'rollout_flags': r_flags, 'deduped_count': dedup_cnt, 'receipt_count': len(dedup_rcpts) if isinstance(dedup_rcpts, list) else -1}, sort_keys=True))
               (Path(tmp_str) / 'oasis7-ci-plan.json').write_text(json.dumps(res, sort_keys=True, indent=2) + '\n', encoding='utf-8')
               with Path(summary_str).open('a', encoding='utf-8') as sf:
                   sf.write(f"Rust Planner Authority: oasis7-ci {raw_plan.get('engine_version')} ({raw_plan.get('authority_mode')}, scope={raw_plan.get('scope')}, audit=passed)\n")
@@ -4104,6 +4125,13 @@ jobs:
           raw = payload.get("raw_rust_plan") or {}
           if raw.get("status") != "ok" or raw.get("rejected") is True or raw.get("authority_mode") != "rust-authoritative" or raw.get("active_cutover") is not True:
               raise SystemExit(f"expected rust-authoritative plan output, got: {raw.get('authority_mode')} / status={raw.get('status')}")
+          import tomllib as _tl
+          pol_p = pathlib.Path("ci/policy.toml")
+          pol_ff = (_tl.loads(pol_p.read_text(encoding="utf-8")).get("feature_flags") or {}) if (pol_p.is_file() and not pol_p.is_symlink()) else {}
+          if pol_ff.get("enable_evidence_compile_dedup") is True:
+              r_ff = raw.get("rollout_flags") or {}
+              if r_ff.get("enable_evidence_compile_dedup") is not True or type(raw.get("deduped_count")) is not int or not isinstance(raw.get("dedup_receipts"), list):
+                  raise SystemExit(f"expected active evidence compile dedup contract, got: {r_ff}")
           PY_VERIFY_PLAN
             else
               python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
