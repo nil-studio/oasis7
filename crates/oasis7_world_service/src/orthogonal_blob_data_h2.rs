@@ -167,11 +167,16 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             .restrict_deadline(deadline)
             .map_err(transport)?;
         drop(authorized);
-        let upload = self
+        let mut upload = self
             .get
             .provider
             .start_upload(self.get.current, permit.ok_or(409_u16)?)
             .map_err(read::storage)?;
+        // Keep the phase account available through the signed ACK. The
+        // consumed connection drops before this guard also on reset or error.
+        let _carrier = headers
+            .promote_upload(upload.carrier_account().map_err(transport)?)
+            .map_err(transport)?;
         let (upload, completed) = upload
             .stage_h2(self.get.current, headers, syntax, length, || {
                 check(deadline)
