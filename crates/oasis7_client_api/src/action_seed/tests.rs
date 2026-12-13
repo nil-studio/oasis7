@@ -266,6 +266,61 @@ fn actual_legacy_game_control_branches_cover_all_operations() {
     assert_eq!(cases, 4);
 }
 
+#[test]
+fn actual_legacy_chat_and_gameplay_branches_preserve_original_values() {
+    use crate::legacy_world_service::WorldServicePayloadV1;
+    use oasis7_proto::viewer::{AgentChatRequest, CanonicalAgentChatAuthorityV1, PlayerAuthProof};
+
+    let absent = <AgentChatRequest as Fixture>::fixture();
+    let mut present = absent.clone();
+    present.player_id = Some("player".into());
+    present.public_key = Some("key".into());
+    present.auth = Some(<PlayerAuthProof as Fixture>::fixture());
+    present.intent_tick = Some(u64::MAX);
+    present.intent_seq = Some(9);
+    present.world_id = Some("world".into());
+    present.reorg_epoch = Some(3);
+    present.authority_scope = Some("scope".into());
+    present.replaces_intent_id = Some("previous".into());
+    present.canonical_authority = Some(CanonicalAgentChatAuthorityV1 {
+        branch_id: "branch".into(),
+        agent_identity_generation: 8,
+    });
+    for value in [
+        WorldServicePayloadV1::AgentChat(absent),
+        WorldServicePayloadV1::AgentChat(present),
+        WorldServicePayloadV1::GameplayJson(vec![]),
+        WorldServicePayloadV1::GameplayJson(vec![0, 127, 128, 255]),
+    ] {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(2, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "agent_chat" => AgentChatRequest::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::AgentChat),
+                    "gameplay_json" => Vec::<u8>::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameplayJson),
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

@@ -90,6 +90,19 @@ impl DedupTable {
             bucket = (bucket + 1) & (BUCKETS - 1);
         }
     }
+    /// Read the latest installed result without guessing the client sequence.
+    /// This is a watermark, not an authenticated historical receipt.
+    // dark: #8601
+    pub fn lookup_metered(
+        &self,
+        key: &[u8; 16],
+        epoch: u32,
+        work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
+    ) -> std::io::Result<Option<DedupSlot64>> {
+        let index = self.buckets[self.bucket_metered(key, epoch, work)?];
+        Ok(index.checked_sub(1).map(|i| self.slots[i as usize]))
+    }
+
     pub fn classify(&self, key: &[u8; 16], epoch: u32, seq: u64) -> SequenceDecision {
         let index = self.buckets[self.bucket(key, epoch)];
         self.classify_index(index, seq)

@@ -12,6 +12,31 @@ pub(crate) struct CompletedBody<'io, 'socket> {
 }
 
 impl<'io, 'socket> FirstHeaders<'io, 'socket> {
+    fn skip_auxiliary(mut self, header: Header) -> io::Result<Self> {
+        let size = u32::from_be_bytes([0, header[0], header[1], header[2]]);
+        match header[3] {
+            10..=255 => discard_frame(&mut self.opening.traffic, size as usize)?,
+            2 if size == 5 && stream_id(header) != 0 => {
+                let mut priority = [0; 5];
+                self.opening.traffic.read_exact(&mut priority)?;
+                let parent = u32::from_be_bytes(priority[..4].try_into().unwrap()) & 0x7fff_ffff;
+                if parent == stream_id(header) {
+                    self.opening.traffic =
+                        self.opening.traffic.send_control(ControlFrame::Reset {
+                            stream_id: parent,
+                            reason: bounded_h2::Reason::PROTOCOL_ERROR,
+                        })?;
+                    if parent == self.stream {
+                        self.opening.traffic.close()?;
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                }
+            }
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+        Ok(self)
+    }
+
     /// Provisional bytes only. Publish at the caller after successful return.
     /// Framing, sink or transport failures drop the connection and its table.
     // dark: #8602
@@ -31,24 +56,7 @@ impl<'io, 'socket> FirstHeaders<'io, 'socket> {
                 .next_input_for(Some((self.stream, &mut send)))?;
             let size = u32::from_be_bytes([0, header[0], header[1], header[2]]);
             match header[3] {
-                10..=255 => discard_frame(&mut self.opening.traffic, size as usize)?,
-                2 if size == 5 && stream_id(header) != 0 => {
-                    let mut priority = [0; 5];
-                    self.opening.traffic.read_exact(&mut priority)?;
-                    let parent =
-                        u32::from_be_bytes(priority[..4].try_into().unwrap()) & 0x7fff_ffff;
-                    if parent == stream_id(header) {
-                        self.opening.traffic =
-                            self.opening.traffic.send_control(ControlFrame::Reset {
-                                stream_id: parent,
-                                reason: bounded_h2::Reason::PROTOCOL_ERROR,
-                            })?;
-                        if parent == self.stream {
-                            self.opening.traffic.close()?;
-                            return Err(invalid.into());
-                        }
-                    }
-                }
+                2 | 10..=255 => self = self.skip_auxiliary(header)?,
                 1 if stream_id(header) == self.stream => {
                     // Decode on the original dynamic table, even for an
                     // empty block. No trailer changes the admitted request.
@@ -267,3 +275,7 @@ mod tests {
         assert_eq!(remaining, 512);
     }
 }
+
+// dark: #8602
+#[path = "orthogonal_blob_native_h2_reply.rs"]
+mod reply;

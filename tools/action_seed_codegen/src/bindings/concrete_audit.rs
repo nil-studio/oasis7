@@ -59,6 +59,11 @@ impl Graph {
         };
         for (variant, ty) in [
             (
+                "AgentChat",
+                syn::parse_quote!(oasis7_proto::viewer::AgentChatRequest),
+            ),
+            ("GameplayJson", syn::parse_quote!(Vec<u8>)),
+            (
                 "Delegation",
                 syn::parse_quote!(SignedReadRequest<AgentSignerDelegationChangeV1>),
             ),
