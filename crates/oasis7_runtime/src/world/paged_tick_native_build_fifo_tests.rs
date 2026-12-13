@@ -1,6 +1,7 @@
 use super::super::FactoryDepreciationRoute;
 use super::*;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::tests::{
     Pages, bootstrap_with_roots, limits, pages, parent, quota, work,
 };
@@ -143,7 +144,7 @@ fn with_phase<C: FnMut() -> bool>(
     let mut sink = pages.clone();
     let mut q = quota();
     let mut bootstrap_ctx =
-        ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let owner = owner
         .bootstrap_effects(&mut sink, &mut bootstrap_ctx)
         .map_err(|(_, error)| error)
@@ -241,61 +242,173 @@ fn native_build_fifo_drains_mixed_originals_after_nonempty_depreciation() {
     assert!(!hot.state.factories.contains_key(FACTORY));
     let ledger = MaterialLedgerId::agent(BUILDER);
 
-    with_phase(
-        world,
-        || false,
-        |phase, worker| {
-            let next = phase
-                .drain_native_fifo(worker, MAX)
-                .unwrap_or_else(|_| panic!("actual indexed native build"));
-            let frame = &next.frame;
-            let control = frame.control;
-            let stage = frame.commands.stage.as_ref().unwrap();
-            let stocks = stage
-                .indexed_state_root_fields(control)
-                .unwrap()
-                .agent_resources;
-            assert_eq!(stage.private_event_count(), end);
-            for (n, expected) in native[..end].iter().enumerate() {
-                let actual = stage.clone_private_tick_event(control, n, MAX).unwrap();
-                assert_eq!(actual.value(), expected);
-            }
-            control.with_io(|tx, source, _, ctx| {
-                assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 0);
-                let jobs = frame
-                    .pending_builds
-                    .project(&frame.base.state, ctx)
+    with_phase(world, no_stop, |phase, worker| {
+        let next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("actual indexed native build"));
+        let frame = &next.frame;
+        let control = frame.control;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        let stocks = stage
+            .indexed_state_root_fields(control)
+            .unwrap()
+            .agent_resources;
+        assert_eq!(stage.private_event_count(), end);
+        for (n, expected) in native[..end].iter().enumerate() {
+            let actual = stage.clone_private_tick_event(control, n, MAX).unwrap();
+            assert_eq!(actual.value(), expected);
+        }
+        control.with_io(|tx, source, _, ctx| {
+            assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 0);
+            let jobs = frame
+                .pending_builds
+                .project(&frame.base.state, ctx)
+                .unwrap();
+            assert_eq!(jobs.started.len(), 1);
+            assert!(jobs.settled.is_empty());
+            assert_eq!(
+                &*jobs.started[&action_id],
+                &hot.state.pending_factory_builds[&action_id]
+            );
+            let wear = frame.factories.read(WEAR, ctx).unwrap().unwrap();
+            assert_eq!(
+                wear.durability_ppm(),
+                hot.state.factories[WEAR].durability_ppm
+            );
+            // The retained page stays unchanged; the canonical charge is
+            // in the same Stage row later paid business and modules read.
+            let base = frame.agents.resources(BUILDER, ctx).unwrap().unwrap();
+            assert_eq!(base.get(ResourceKind::Electricity), 42);
+            let power = stocks[BUILDER].resources.get(ResourceKind::Electricity);
+            assert_eq!(power, 32);
+            let hot_power = hot.agent_resource_balance(BUILDER, ResourceKind::Electricity);
+            assert_eq!(hot_power.unwrap(), power);
+            for stack in &cost {
+                let balance = frame
+                    .materials
+                    .raw_balance(&ledger, &stack.kind, ctx)
                     .unwrap();
-                assert_eq!(jobs.started.len(), 1);
-                assert!(jobs.settled.is_empty());
-                assert_eq!(
-                    &*jobs.started[&action_id],
-                    &hot.state.pending_factory_builds[&action_id]
-                );
-                let wear = frame.factories.read(WEAR, ctx).unwrap().unwrap();
-                assert_eq!(
-                    wear.durability_ppm(),
-                    hot.state.factories[WEAR].durability_ppm
-                );
-                // The retained page stays unchanged; the canonical charge is
-                // in the same Stage row later paid business and modules read.
-                let base = frame.agents.resources(BUILDER, ctx).unwrap().unwrap();
-                assert_eq!(base.get(ResourceKind::Electricity), 42);
-                let power = stocks[BUILDER].resources.get(ResourceKind::Electricity);
-                assert_eq!(power, 32);
-                let hot_power = hot.agent_resource_balance(BUILDER, ResourceKind::Electricity);
-                assert_eq!(hot_power.unwrap(), power);
-                for stack in &cost {
-                    let balance = frame
-                        .materials
-                        .raw_balance(&ledger, &stack.kind, ctx)
-                        .unwrap();
-                    assert_eq!(balance, 1);
-                    assert_eq!(hot.ledger_material_balance(&ledger, &stack.kind), balance);
-                }
-            });
+                assert_eq!(balance, 1);
+                assert_eq!(hot.ledger_material_balance(&ledger, &stack.kind), balance);
+            }
+        });
+    });
+}
+
+#[test]
+fn native_actor_and_service_fifo_preserves_policy_and_recycled_state() {
+    use super::super::super::factory_service::tests::service_fifo_case;
+    use oasis7_agent_api::world_action::Observation;
+    let (mut source, operator, factory, [maintain, pause, recycle, retired]) = service_fifo_case();
+    source.state.gameplay_policy.forbidden_location_ids = vec!["9:8:7".into()];
+    let view = source.state.agents[operator].state.body_view.clone();
+    let allowed = GeoPos::new(4, 5, 6);
+    let ids = [
+        Action::RegisterAgent {
+            agent_id: "new".into(),
+            pos: GeoPos::new(0, 0, 0),
         },
+        maintain,
+        Action::MoveAgent {
+            agent_id: "new".into(),
+            to: allowed,
+        },
+        Action::MoveAgent {
+            agent_id: "new".into(),
+            to: GeoPos::new(9, 8, 7),
+        },
+        pause,
+        Action::QueryObservation {
+            agent_id: "new".into(),
+        },
+        Action::EmitObservation {
+            observation: Observation {
+                time: 1,
+                agent_id: "new".into(),
+                pos: allowed,
+                visibility_range_cm: 140,
+                visible_agents: vec![],
+            },
+        },
+        Action::BodyAction {
+            agent_id: "new".into(),
+            kind: "sense".into(),
+            payload: serde_json::json!({"mode":"test"}),
+        },
+        Action::EmitBodyAttributes {
+            agent_id: operator.into(),
+            view,
+            reason: "latest".into(),
+        },
+        Action::ExpandBodyInterface {
+            agent_id: "new".into(),
+            interface_module_item_id: "absent".into(),
+        },
+        recycle,
+        retired,
+    ]
+    .map(|action| source.submit_action(action));
+    let mut hot = source.clone();
+    let before = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let native = &hot.journal.events[before..];
+    let end = native
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(ids[11])))
+        .unwrap()
+        + 1;
+    let results = &native[end - ids.len()..end];
+    for (event, id) in results.iter().zip(ids) {
+        assert_eq!(event.caused_by, Some(CausedBy::Action(id)));
+    }
+    assert!(matches!(
+        &results[1].body,
+        WorldEventBody::Domain(DomainEvent::FactoryMaintained { .. })
+    ));
+    assert!(matches!(
+        &results[2].body,
+        WorldEventBody::Domain(DomainEvent::AgentMoved { .. })
+    ));
+    assert!(
+        matches!(&results[3].body,WorldEventBody::Domain(DomainEvent::ActionRejected{reason:crate::RejectReason::RuleDenied{notes},..}) if notes==&["move denied by gameplay forbidden_location_ids: 9:8:7"])
     );
+    assert!(matches!(
+        &results[4].body,
+        WorldEventBody::Domain(DomainEvent::FactoryProductionPaused { .. })
+    ));
+    assert!(matches!(
+        &results[11].body,
+        WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+    ));
+    assert!(hot.state.factory_recycle_receipts.contains_key(factory));
+    with_phase(source, no_stop, |phase, worker| {
+        let next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("actor and service FIFO"));
+        let frame = &next.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), end);
+        for (index, expected) in native[..end].iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(frame.control, index, MAX)
+                .unwrap();
+            assert_eq!(actual.value(), expected);
+        }
+        frame.control.with_io(|tx, source, _, ctx| {
+            assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 0);
+            assert_eq!(
+                frame.agents.read("new", ctx).unwrap().unwrap().position(),
+                allowed
+            );
+            assert!(frame.factories.read(factory, ctx).unwrap().is_none());
+            assert!(frame.factories.service_retired(factory, ctx).unwrap());
+            let output = MaterialLedgerId::site("output");
+            assert_eq!(
+                frame.materials.raw_balance(&output, "ore", ctx).unwrap(),
+                hot.ledger_material_balance(&output, "ore")
+            );
+        });
+    });
 }
 
 fn assert_aborted<C: FnMut() -> bool>(
@@ -311,21 +424,27 @@ fn assert_aborted<C: FnMut() -> bool>(
 #[test]
 fn native_build_fifo_rejects_an_earlier_unsupported_original() {
     let (mut world, build) = funded_build();
-    world.submit_action(Action::QueryObservation {
-        agent_id: BUILDER.into(),
+    world.submit_action(Action::TransferResource {
+        from_agent_id: BUILDER.into(),
+        to_agent_id: "later".into(),
+        kind: ResourceKind::Electricity,
+        amount: 1,
     });
     world.submit_action(build);
-    assert_unsupported(world, "native factory/registration FIFO front");
+    assert_unsupported(world, "native actor/factory FIFO front");
 }
 
 #[test]
 fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
     let (mut world, build) = funded_build();
     world.submit_action(build);
-    world.submit_action(Action::QueryObservation {
-        agent_id: BUILDER.into(),
+    world.submit_action(Action::TransferResource {
+        from_agent_id: BUILDER.into(),
+        to_agent_id: "later".into(),
+        kind: ResourceKind::Electricity,
+        amount: 1,
     });
-    assert_unsupported(world, "native factory/registration FIFO front");
+    assert_unsupported(world, "native actor/factory FIFO front");
 }
 
 #[test]
@@ -356,7 +475,7 @@ fn native_build_fifo_rejects_real_safe_alternative_binding() {
     let protected_id = accepted["authorization"]["action_id"].as_u64();
     assert_eq!(protected_id, Some(actual.id));
     assert!(world.safe_alternative_action_guard(actual).is_ok());
-    assert_unsupported(world, "native factory/registration SafeAlternative");
+    assert_unsupported(world, "native actor/factory SafeAlternative");
 }
 
 #[test]
@@ -396,20 +515,16 @@ fn native_build_fifo_rejects_a_matching_active_rule() {
         },
     );
     world.submit_action(build);
-    assert_unsupported(world, "native factory/registration module/rule profile");
+    assert_unsupported(world, "native actor/factory module/rule profile");
 }
 
 fn assert_unsupported(world: World, expected: &'static str) {
-    with_phase(
-        world,
-        || false,
-        |phase, worker| {
-            let control = phase.frame.control;
-            assert!(matches!(phase.drain_native_fifo(worker, MAX),
+    with_phase(world, no_stop, |phase, worker| {
+        let control = phase.frame.control;
+        assert!(matches!(phase.drain_native_fifo(worker, MAX),
             Err(NativeBuildFifoFailure::Control(PagedActionError::Unsupported(actual))) if actual == expected));
-            assert_aborted(control);
-        },
-    );
+        assert_aborted(control);
+    });
 }
 
 #[test]
@@ -448,39 +563,31 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
         FormalBoundedContextV1, FormalBoundedWorkV1,
     };
     for branch in [false, true] {
-        with_phase(
-            World::new(),
-            || false,
-            |phase, worker| {
-                let io = phase.frame.control;
-                let _child = io
-                    .with_control(|tx, source, sink, ctx| {
-                        if branch {
-                            let work = FormalBoundedWorkV1::new(100_000, 16 << 20).unwrap();
-                            let mut stop = || false;
-                            let mut common =
-                                FormalBoundedContextV1::new(ctx.memory_budget(), &work, &mut stop);
-                            let child = tx
-                                .begin_staged_branch_v1(
-                                    &mut common,
-                                    &tx.guard(),
-                                    &tx.parent_fence(),
-                                )
-                                .unwrap();
-                            Ok(Some(child))
-                        } else {
-                            let same = read_action_owner_metadata(tx, source, ctx)?;
-                            write_action_owner_metadata(tx, source, sink, ctx, same)?;
-                            Ok(None)
-                        }
-                    })
-                    .unwrap();
-                assert!(matches!(
-                    phase.drain_native_fifo(worker, MAX),
-                    Err(Control(Execution(ExecutionError::StaleGuard)))
-                ));
-                assert_aborted(io);
-            },
-        );
+        with_phase(World::new(), no_stop, |phase, worker| {
+            let io = phase.frame.control;
+            let _child = io
+                .with_control(|tx, source, sink, ctx| {
+                    if branch {
+                        let work = FormalBoundedWorkV1::new(100_000, 16 << 20).unwrap();
+                        let mut stop = || false;
+                        let mut common =
+                            FormalBoundedContextV1::new(ctx.memory_budget(), &work, &mut stop);
+                        let child = tx
+                            .begin_staged_branch_v1(&mut common, &tx.guard(), &tx.parent_fence())
+                            .unwrap();
+                        Ok(Some(child))
+                    } else {
+                        let same = read_action_owner_metadata(tx, source, ctx)?;
+                        write_action_owner_metadata(tx, source, sink, ctx, same)?;
+                        Ok(None)
+                    }
+                })
+                .unwrap();
+            assert!(matches!(
+                phase.drain_native_fifo(worker, MAX),
+                Err(Control(Execution(ExecutionError::StaleGuard)))
+            ));
+            assert_aborted(io);
+        });
     }
 }
