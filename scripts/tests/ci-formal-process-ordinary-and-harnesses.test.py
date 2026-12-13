@@ -732,6 +732,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 self.assertEqual(receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2})
                 self.assertEqual(receipts[1]['exit_code'], 73)
                 self.assertEqual(receipts[1]['exclusive_compiler_starts'], 0)
+                self.assertEqual(receipts[1]['exclusive_compiler_owners'], [])
                 self.assertGreaterEqual(receipts[1]['elapsed_seconds'], 0)
             else:
                 self.assertEqual(receipts, [])
@@ -1025,6 +1026,8 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 release('later')
                 self.assertEqual(jobs['later'].wait(timeout=5), 0)
                 self.assertEqual(artifacts.ordinary_runtime_exclusive_starts(env, scheduling), 2)
+                self.assertEqual(artifacts.ordinary_runtime_exclusive_owners(env, scheduling, 2),
+                                 ['oasis7_runtime', 'oasis7_chain_runtime'])
             finally:
                 for name in jobs:
                     release(name)
@@ -1074,6 +1077,38 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             warm = build(plain, 'isolated')
             self.assertTrue(all(r['fresh'] for r in warm))
             self.assertEqual(identity(isolated), identity(warm))
+
+    def test_exclusive_owner_diagnostics_reject_incomplete_unknown_and_oversized_records(self):
+        with tempfile.TemporaryDirectory() as work:
+            env = {'OASIS7_ORDINARY_RUSTC_GATE_DIR': work}
+            policy = 'exclusive_runtime_libtest'
+            path = Path(work) / 'libtest-owners'
+            pick = artifacts.ordinary_runtime_exclusive_owners
+            self.assertEqual(pick(env, policy, 0), [])
+            self.assertIsNone(pick(env, policy, 1))
+            for raw in (b'oasis7_runtime', b'unknown\n', b'oasis7_runtime\n' * 300, b'\xff\n'):
+                path.write_bytes(raw)
+                self.assertIsNone(pick(env, policy, 1))
+            path.write_bytes(b'oasis7_runtime\noasis7_chain_runtime\n')
+            self.assertIsNone(pick(env, policy, 1))
+            self.assertIsNone(pick(env, 'serial_fallback', 2))
+            self.assertEqual(pick(env, policy, 2), ['oasis7_runtime', 'oasis7_chain_runtime'])
+            path.unlink()
+            target = Path(work) / 'outside-record'
+            target.write_bytes(b'oasis7_runtime\n')
+            path.symlink_to(target)
+            self.assertIsNone(pick(env, policy, 1))
+
+    def test_visible_build_memory_stat_is_independent_of_events(self):
+        with tempfile.TemporaryDirectory() as work:
+            cgroup = Path(work)
+            (cgroup / 'memory.stat').write_text(
+                'anon 4096\nfile 8192\ninactive_file 1024\nactive_file -1\n'
+                'kernel invalid\nshmem 256\nunknown 99\n')
+            self.assertEqual(artifacts.visible_build_memory(cgroup), {
+                'memory.stat.anon': 4096, 'memory.stat.file': 8192,
+                'memory.stat.inactive_file': 1024, 'memory.stat.shmem': 256,
+            })
 
     def test_visible_build_memory_skips_missing_or_unreadable_fields(self):
         with tempfile.TemporaryDirectory() as work:
