@@ -5,6 +5,7 @@ use crate::orthogonal_blob_read_http::{BlobReadHttp, HTTP_ADMISSION_BYTES};
 use crate::orthogonal_world_fixture as fixture_world;
 use ed25519_dalek::SigningKey;
 use oasis7_cas::{LocalCasStore, verified_retention::INDEX_BYTES};
+use oasis7_client_api::orthogonal_control::{MAX_CONTROL_BYTES, ResumeRequest};
 use oasis7_client_api::{
     orthogonal_response::{ControlKind, ControlResult, ExpectedResponse, verify_response},
     world_service::sign_read_request,
@@ -263,5 +264,93 @@ fn exhausted_authority_admission_and_an_unrelated_owner_do_not_produce_a_reply()
         );
         assert_eq!(current.views.get(), 1);
         assert_eq!(current.world.snapshot(), before);
+    });
+}
+
+#[test]
+fn resume_get_retains_both_originals_and_requires_the_current_session() {
+    let (world, cert) = fixture_world::registered_world(SCOPE_PROJECTION_READ, 100);
+    let sign = |seed: u8| {
+        serde_json::to_vec(
+            &sign_read_request(
+                ControlKind::Resume.path(),
+                ResumeRequest {
+                    actor_pubkey: cert.actor_id,
+                    world_wire_id: cert.world_id,
+                    session_epoch: cert.session_epoch,
+                    requested_session_epoch: cert.session_epoch,
+                    nonce: 1u64.into(),
+                },
+                &hex::encode([seed; 32]),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let mut raw = sign(8);
+    raw.resize(MAX_CONTROL_BYTES, b' ');
+    let certificate = hex::encode(cert.encode());
+    let header = format!("X-Oasis7-Session-Certificate: {certificate}\r\n");
+    let wire = |body: &[u8], extra: &str| {
+        format!(
+            "GET {} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\n{extra}\r\n",
+            ControlKind::Resume.path(),
+            hex::encode(body)
+        )
+    };
+    with_slot(world, 2, |current, slot, _, _| {
+        let read = |data: String| read_resume_get(&mut Cursor::new(data.into_bytes()), slot);
+        let room = slot.test_buffer_capacity();
+        let authority = WorldAuthority::at_host_tick(&current.world, current.tick).unwrap();
+        let valid = String::from_utf8(sign(8)).unwrap();
+        for invalid in [
+            format!("{}{{}}", valid),
+            valid.replacen('{', r#"{"signature_hex":"", "#, 1),
+            valid.replacen('{', r#"{"extra":1,"#, 1),
+            valid.replacen(r#""nonce":"#, r#""nonce":"1","nonce":"#, 1),
+            format!(r#"{{"request":[{}0]}}"#, "0,".repeat(2000)),
+        ] {
+            assert!(invalid.len() <= MAX_CONTROL_BYTES);
+            assert_eq!(read(wire(invalid.as_bytes(), &header)).err(), Some(400));
+            assert!(
+                authority
+                    .authorize_resume_original(invalid.as_bytes(), &cert.encode())
+                    .is_err()
+            );
+            assert!(slot.buffer(room).is_ok());
+        }
+        let held = slot.buffer(room - MAX_CONTROL_BYTES - 256 + 1).unwrap();
+        assert_eq!(read(wire(&raw, &header)).err(), Some(503));
+        drop(held);
+        let query = read(wire(&raw, &header)).unwrap();
+        assert!(matches!(
+            slot.buffer(room - MAX_CONTROL_BYTES - 256 + 1),
+            Err(503)
+        ));
+        assert_eq!(
+            query.authorize(&authority).unwrap().original(),
+            raw.as_slice()
+        );
+        drop(query);
+        assert_eq!(
+            read(wire(&sign(7), &header))
+                .unwrap()
+                .authorize(&authority)
+                .err(),
+            Some(403)
+        );
+        for (data, status) in [
+            (wire(&raw, ""), 400),
+            (wire(&raw, &header.repeat(2)), 400),
+            (wire(&raw, &header.to_uppercase()), 400),
+            (wire(&raw, "X-Oasis7-Session-Certificate: 00\r\n"), 400),
+            (wire(&raw, &format!("{header}Content-Length: 1\r\n")), 400),
+            (wire(&raw, &header).replace("resume ", "resume?x=1 "), 400),
+            (wire(b"{", &header), 400),
+            (wire(&[b' '; MAX_CONTROL_BYTES + 1], &header), 413),
+        ] {
+            assert_eq!(read(data).err(), Some(status));
+            assert!(slot.buffer(room).is_ok());
+        }
     });
 }

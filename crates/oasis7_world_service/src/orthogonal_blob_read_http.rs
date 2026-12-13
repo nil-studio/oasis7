@@ -151,6 +151,18 @@ impl<'slot> AuthorityPayloads<'slot> {
                 if data && field == AuthorityField::Certificate => {}
             _ => return,
         }
+        self.observe_control(event, admission, active);
+    }
+
+    fn observe_control(
+        &mut self,
+        event: AuthorityEvent,
+        admission: &'slot Admission<'_>,
+        active: &mut Option<HexPayload<'slot>>,
+    ) {
+        let field = match event {
+            AuthorityEvent::Value(field, _) | AuthorityEvent::End(field) => field,
+        };
         let limit = match field {
             AuthorityField::SignedRequest => 4096,
             AuthorityField::Certificate => 256,
