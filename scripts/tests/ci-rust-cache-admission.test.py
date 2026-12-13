@@ -886,7 +886,7 @@ class DualWorkflowIdentityTests(unittest.TestCase):
         ws_cache = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ws_cache)
         sha = 'a' * 40
-        key = f'ordinary-workspace-v1-{"0" * 64}-{sha}'
+        key = f'ordinary-workspace-v2-{"a" * 64}-{"0" * 64}-{sha}'
         for wf in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
             env = {
                 'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REPOSITORY': 'nil-studio/oasis7',

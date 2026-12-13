@@ -236,6 +236,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'full-node-long': 360,
                 'summary': 5,
             },
+            '.github/workflows/ordinary-cache.yml': {'oasis7-test-build-trusted': 90, 'alert': 3},
             '.github/workflows/rust-cache.yml': {
                 'browser-archive-cache': 4,
                 'rust-image-native-cache': 16,

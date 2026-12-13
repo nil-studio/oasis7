@@ -1,0 +1,199 @@
+name: Ordinary workspace cache
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '9,39 * * * *'
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+concurrency:
+  group: ordinary-workspace-production-main
+  cancel-in-progress: false
+
+cache-mode: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  PYTHONDONTWRITEBYTECODE: "1"
+  CI_CACHE_REPOSITORY_BUDGET_BYTES: "20000000000"
+  CARGO_NET_RETRY: 10
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  RUST_TOOLCHAIN: 1.96.0
+  TRUNK_VERSION: 0.21.14
+  OASIS7_WASM_TOOLCHAIN: nightly-2025-12-11
+  OASIS7_WASM_TARGET: wasm32-unknown-unknown
+  OASIS7_WASM_BUILD_STD: "1"
+  OASIS7_WASM_BUILD_STD_COMPONENTS: std,panic_abort
+
+jobs:
+  oasis7-test-build-trusted:
+    cache-mode: write
+    if: github.ref == 'refs/heads/main' && github.workflow_sha == github.sha
+    runs-on: ubuntu-24.04
+    outputs:
+      decision: ${{ steps.probe.outputs.decision }}
+      cache_key: ${{ steps.ordinary-cache-identity.outputs.key }}
+      cache_confirmed: ${{ steps.ordinary-cache-observe.outputs.saved_confirmed }}
+    timeout-minutes: 90
+    env:
+      ImageOS: ubuntu24
+      ORDINARY_ARTIFACT_CHECKOUT: /home/runner/work/oasis7/oasis7
+      ORDINARY_BUILD_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0
+      volumes:
+        - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out workflow linker setup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: ${{ github.sha != '' && github.workflow_sha == github.sha && '0' || '1' }}
+          sparse-checkout: ${{ (github.sha == '' || github.workflow_sha != github.sha) && '.github/actions/setup-linux-mold' || '' }}
+      - name: Verify trusted ordinary image and source
+        run: |
+          set -euo pipefail
+          export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
+          cd -- "$ORDINARY_ARTIFACT_CHECKOUT"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$ORDINARY_ARTIFACT_CHECKOUT"
+          python3 scripts/ci-test-artifacts.py ordinary-image-preflight
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          test "$(rustc --version | cut -d ' ' -f 2)" = "$RUST_TOOLCHAIN"
+          rustup component list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx clippy-x86_64-unknown-linux-gnu
+          rustup component list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx rustfmt-x86_64-unknown-linux-gnu
+          rustup component list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx rust-src
+          rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx wasm32-unknown-unknown
+          rustup target list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx "$OASIS7_WASM_TARGET"
+          pkg-config --exists wayland-client xkbcommon x11 xi xcursor xrandr xinerama alsa libudev
+          zstd --version
+          cat > "$RUNNER_TEMP/ordinary-image-cwd.bash" <<'ORDINARY_CWD'
+          export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
+          cd -- "$ORDINARY_ARTIFACT_CHECKOUT" || exit 1
+          ORDINARY_CWD
+          chmod 600 "$RUNNER_TEMP/ordinary-image-cwd.bash"
+          printf 'BASH_ENV=%s\n' "$RUNNER_TEMP/ordinary-image-cwd.bash" >> "$GITHUB_ENV"
+      - name: Configure mold for Linux host linking
+        uses: ./.github/actions/setup-linux-mold
+      - name: Stabilize Rust cache toolchains
+        shell: bash
+        run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
+      - name: Check main inventory and active Rust writers
+        id: probe
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci-workspace-cache.py probe --scope ordinary --report "$RUNNER_TEMP/ordinary-cache-probe.json"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: ordinary-dependencies
+        if: steps.probe.outputs.decision == 'produce'
+        with:
+          shared-key: ci-ordinary-image-676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0
+          add-rust-environment-hash-key: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
+          cache-provider: github
+          save-if: false
+      - name: Identify ordinary workspace cache
+        id: ordinary-cache-identity
+        if: steps.probe.outputs.decision == 'produce'
+        run: python3 scripts/ci-workspace-cache.py identity --scope ordinary --report "$RUNNER_TEMP/ordinary-cache-identity.json"
+      - name: Ensure the build uses the probed fingerprint
+        if: steps.probe.outputs.decision == 'produce'
+        env:
+          PROBED: ${{ steps.probe.outputs.key }}
+          REQUESTED: ${{ steps.ordinary-cache-identity.outputs.key }}
+        run: test -n "$PROBED" && test "$PROBED" = "$REQUESTED"
+      - name: Restore compatible ordinary workspace cache
+        id: ordinary-workspace-cache
+        if: steps.ordinary-cache-identity.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
+          key: ${{ steps.ordinary-cache-identity.outputs.key }}
+          restore-keys: |
+            ${{ steps.ordinary-cache-identity.outputs.prefix }}
+            ${{ steps.ordinary-cache-identity.outputs.compat_prefix }}
+      - name: Validate and restore ordinary workspace units
+        if: steps.probe.outputs.decision == 'produce'
+        env:
+          REQUESTED_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
+          MATCHED_KEY: ${{ steps.ordinary-workspace-cache.outputs.cache-matched-key }}
+          CACHE_HIT: ${{ steps.ordinary-workspace-cache.outputs.cache-hit }}
+        run: |
+          python3 scripts/ci-workspace-cache.py restore --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
+            --requested-key "$REQUESTED_KEY" --matched-key "$MATCHED_KEY" --cache-hit "$CACHE_HIT" \
+            --report "$RUNNER_TEMP/ordinary-cache-restore.json"
+      - name: Build canonical ordinary units without test delivery
+        if: steps.probe.outputs.decision == 'produce' && steps.ordinary-workspace-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 scripts/ci-test-artifacts.py build --scope ordinary --bundle "$RUNNER_TEMP/native-tests" --cache-state "$RUNNER_TEMP/ordinary-cache-state.json"
+      - name: Stage bounded ordinary workspace units
+        id: ordinary-cache-stage
+        if: >-
+          github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-identity.outputs.key != '' &&
+          steps.ordinary-workspace-cache.outputs.cache-hit != 'true'
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/ci-workspace-cache.py stage --scope ordinary --cache "$RUNNER_TEMP/ordinary-workspace-cache" \
+            --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-stage.json"
+      - name: Save bounded trusted ordinary workspace cache
+        id: ordinary-cache-save
+        if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.save == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
+          key: ${{ steps.ordinary-cache-identity.outputs.key }}
+      - name: Confirm ordinary workspace cache
+        id: ordinary-cache-observe
+        if: >-
+          github.job == 'oasis7-test-build-trusted' &&
+          ((steps.ordinary-cache-stage.outputs.save == 'true' && steps.ordinary-cache-save.outcome == 'success') ||
+           steps.ordinary-workspace-cache.outputs.cache-hit == 'true')
+        env:
+          CACHE_INVENTORY_TOKEN: ${{ github.token }}
+          CACHE_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
+        run: python3 scripts/ci-workspace-cache.py observe-save --scope ordinary --key "$CACHE_KEY" --report "$RUNNER_TEMP/ordinary-cache-save.json"
+      - name: Upload ordinary workspace cache diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordinary-workspace-cache-report-${{ github.sha }}
+          path: ${{ runner.temp }}/ordinary-cache-*
+          if-no-files-found: ignore
+          retention-days: 2
+
+  alert:
+    needs: oasis7-test-build-trusted
+    if: >-
+      always() && !cancelled() &&
+      (needs.oasis7-test-build-trusted.result != 'success' ||
+       (needs.oasis7-test-build-trusted.outputs.decision != 'present' && needs.oasis7-test-build-trusted.outputs.decision != 'deferred' &&
+        needs.oasis7-test-build-trusted.outputs.cache_confirmed != 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions: {}
+    env:
+      CACHE_KEY: ${{ needs.oasis7-test-build-trusted.outputs.cache_key }}
+    steps:
+      - name: Fail visibly when production or inventory verification failed
+        run: |
+          echo "::error title=Ordinary workspace cache failed::Check probe, build, admission and main inventory for $GITHUB_SHA"
+          printf 'Main cache unconfirmed for %s (%s). [Inspect diagnostics](%s/%s/actions/runs/%s)\n' "$GITHUB_SHA" "$CACHE_KEY" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          exit 1

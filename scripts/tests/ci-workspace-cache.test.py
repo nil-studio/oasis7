@@ -19,6 +19,8 @@ spec.loader.exec_module(cache)
 
 
 def key(scope='ordinary', source='b'):
+    if scope == 'ordinary':
+        return 'ordinary-workspace-v2-' + 'a' * 64 + '-' + 'e' * 64 + '-' + source * 40
     version = 'v3' if scope == 'formal' else 'v1'
     return f'{scope}-workspace-{version}-' + 'a' * 64 + '-' + source * 40
 
@@ -75,6 +77,61 @@ def fixture(directory, scope='ordinary'):
 
 
 class Workspace(unittest.TestCase):
+    def test_ordinary_fingerprint_contract(self):
+        def identify(packages, features, flags='-C debuginfo=0'):
+            args = ['build', *(a for pkg in packages for a in ('-p', pkg)), '--features', ','.join(features)]
+            return cache.ordinary_identity(dict(member_manifests=[], variants=[('required', args, features)],
+                                                environment={'RUSTFLAGS': flags}), 'b' * 40)
+
+        base = identify('ab', ['viewer', 'test'])
+        self.assertEqual(base, identify('ba', ['test', 'viewer']))
+        self.assertNotIn('debuginfo', json.dumps(base))
+        changed = identify('ab', ['test'])
+        self.assertNotEqual(changed['prefix'], base['prefix'])
+        self.assertEqual(changed['compat_prefix'], base['compat_prefix'])
+        self.assertNotEqual(identify('ab', ['test'], 'new')['compat_prefix'], base['compat_prefix'])
+        legacy = 'ordinary-workspace-v1-' + 'a' * 64 + '-' + 'b' * 40
+        self.assertFalse(cache.current_key('ordinary', legacy))
+        self.assertEqual(cache.policy.family_for_key(legacy), 'ordinary')
+
+    def test_main_production_reconciles_only_missing_builds(self):
+        request = dict(prefix=key()[:-40], key=key())
+        self.assertEqual(cache.production_decision(api([entry()]), request), 'present')
+        client = api([entry(ref='refs/pull/7/merge'), entry(2, size_in_bytes=0),
+                      entry(3, key=key().replace('e' * 64, 'd' * 64))])
+        client.list_active_runs.return_value = []
+        self.assertEqual(cache.production_decision(client, request), 'produce')
+        client.list_active_runs.return_value = [dict(id=12, path=cache.WORKFLOW, head_sha='b' * 40,
+                                                      head_branch='main', event='push')]
+        with patch.dict(os.environ, GITHUB_EVENT_NAME='push'):
+            self.assertEqual(cache.production_decision(client, request), 'deferred')
+        with patch.dict(os.environ, GITHUB_EVENT_NAME='schedule'):
+            client.request.side_effect = [dict(total_count=0, jobs=[]), dict(total_count=101, jobs=[]),
+                dict(total_count=101, jobs=[dict(name='build / oasis7-test-build-trusted', status='in_progress')])]
+            self.assertEqual(cache.production_decision(client, request), 'produce')
+            self.assertEqual(cache.production_decision(client, request), 'deferred')
+        ref = 'nil-studio/oasis7/.github/workflows/ordinary-cache.yml@refs/heads/main'
+        with patch.dict(os.environ, environment(GITHUB_WORKFLOW_REF=ref), clear=True):
+            cache.trusted_writer('ordinary', key())
+            with patch.dict(os.environ, GITHUB_EVENT_NAME='pull_request'), self.assertRaises(ValueError):
+                cache.trusted_writer('ordinary', key())
+
+    def test_producer_tracks_trusted_environment_and_restore_order(self):
+        workflows = cache.ROOT / '.github/workflows'
+        producer = (workflows / 'ordinary-cache.yml').read_text()
+        reusable = (workflows / '_reusable-rust-ordinary-builds.yml').read_text()
+        trusted = reusable.split('  oasis7-test-build-trusted:\n')[1]
+        self.assertEqual(producer.split('\nenv:\n')[1].split('\njobs:')[0].strip(),
+                         reusable.split('\nenv:\n')[1].split('\njobs:')[0].strip())
+        self.assertEqual(producer.split('    timeout-minutes: 90')[1].split('    steps:')[0],
+                         trusted.split('    timeout-minutes: 90')[1].split('    steps:')[0])
+        for text, count in ((producer, 1), (reusable, 2)):
+            self.assertEqual(text.count('outputs.prefix }}\n            ${{ steps.ordinary-cache-identity.outputs.compat_prefix }}'), count)
+        self.assertIn('cancel-in-progress: false', producer)
+        self.assertIn('save-if: false', producer)
+        self.assertIn("outputs.cache_confirmed != 'true'", producer)
+        self.assertIn('exit 1', producer)
+
     def test_formal_components_have_exact_writer_and_reader_boundaries(self):
         scopes = ('formal-debug', 'formal-endpoint')
         for scope in scopes:
@@ -172,8 +229,8 @@ class Workspace(unittest.TestCase):
                         with self.subTest(scope=scope, variable=variable), patch.dict(os.environ, {variable: 'changed'}):
                             self.assertNotEqual(cache.identity(scope)['prefix'], baseline)
                     ordinary_stable = (
-                        ('Cargo.lock',
-                         'scripts/ci-test-artifacts.py',
+                        ('Cargo.lock', 'scripts/ci-workspace-cache.py', 'scripts/ci-cache-archive.py',
+                         'scripts/ci-rust-cache-toolchains.py', 'scripts/ci-test-artifacts.py',
                          'scripts/ci-formal-process-suites.json',
                          'crates/leaf/Cargo.toml')
                         if getattr(cache, 'ORDINARY_STABLE_IDENTITY', False)
@@ -1007,15 +1064,24 @@ class RealCargoCompact(unittest.TestCase):
                 self.assertTrue(all(not unit['fresh'] for unit in cold_units))
                 state_path = base / 'state.json'
                 state_path.write_text(json.dumps(state))
+                saved = {'key': key(scope)}
+                requested = {'key': key(scope, 'c')}
+                if scope == 'ordinary':
+                    def variant(package, source):
+                        return cache.ordinary_identity(dict(member_manifests=['leaf/Cargo.toml'],
+                            variants=[('required', ['build', '-p', package], [])]), source * 40)
+                    saved = variant('compact_base', 'b')
+                    requested = variant('compact_leaf', 'c')
                 args = SimpleNamespace(scope=scope, state=state_path, cache=base / 'cache',
-                                       requested_key=key(scope, 'c'), matched_key=key(scope), cache_hit='false')
-                with patch.object(cache, 'ROOT', root), patch.object(cache, 'identity', return_value={'key': key(scope)}), \
+                                       requested_key=requested['key'], matched_key=saved['key'], cache_hit='false')
+                with patch.object(cache, 'ROOT', root), patch.object(cache, 'identity', return_value=saved) as identify, \
                      patch.object(cache, 'api_client', return_value=api()), \
                      patch.dict(os.environ, environment(scope)):
                     report = {}
                     cache.stage_cache(args, 10_000_000_000, report)
                     self.assertTrue(report['save'], report)
                     self.assertEqual((args.cache / cache.ARCHIVE_NAME).read_bytes()[:4], b'\x28\xb5\x2f\xfd')
+                    identify.return_value = requested
                     for changed in (False, True):
                         shutil.rmtree(root / 'target')
                         for name in (*sources, 'Cargo.lock'):
@@ -1030,6 +1096,8 @@ class RealCargoCompact(unittest.TestCase):
                         self.assertTrue(restored['restored'], restored)
                         self.assertEqual(restored['changed_inputs'], int(changed))
                         if scope == 'ordinary':
+                            self.assertEqual(restored['tier'], 'compat')
+                            self.assertEqual(restored['changed_components'], ['build.variants'])
                             self.assertFalse((root / 'target/debug/compact_leaf').exists())
                         warm_units, value = build()
                         self.assertEqual(value, '9' if changed else '7')

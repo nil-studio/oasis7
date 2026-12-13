@@ -196,7 +196,7 @@ jobs:
           cache-on-failure: false
       - name: Identify ordinary workspace cache
         id: ordinary-cache-identity
-        run: python3 scripts/ci-workspace-cache.py identity --scope ordinary
+        run: python3 scripts/ci-workspace-cache.py identity --scope ordinary --report "$RUNNER_TEMP/ordinary-cache-identity.json"
       - name: Restore compatible ordinary workspace cache
         id: ordinary-workspace-cache
         if: steps.ordinary-cache-identity.outputs.key != ''
@@ -204,7 +204,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
           key: ${{ steps.ordinary-cache-identity.outputs.key }}
-          restore-keys: ${{ steps.ordinary-cache-identity.outputs.prefix }}
+          restore-keys: |
+            ${{ steps.ordinary-cache-identity.outputs.prefix }}
+            ${{ steps.ordinary-cache-identity.outputs.compat_prefix }}
       - name: Validate and restore ordinary workspace units
         env:
           REQUESTED_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}
@@ -536,7 +538,7 @@ jobs:
           cache-on-failure: false
       - name: Identify ordinary workspace cache
         id: ordinary-cache-identity
-        run: python3 scripts/ci-workspace-cache.py identity --scope ordinary
+        run: python3 scripts/ci-workspace-cache.py identity --scope ordinary --report "$RUNNER_TEMP/ordinary-cache-identity.json"
       - name: Restore compatible ordinary workspace cache
         id: ordinary-workspace-cache
         if: steps.ordinary-cache-identity.outputs.key != ''
@@ -544,7 +546,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/ordinary-workspace-cache/workspace-units.tar.zst
           key: ${{ steps.ordinary-cache-identity.outputs.key }}
-          restore-keys: ${{ steps.ordinary-cache-identity.outputs.prefix }}
+          restore-keys: |
+            ${{ steps.ordinary-cache-identity.outputs.prefix }}
+            ${{ steps.ordinary-cache-identity.outputs.compat_prefix }}
       - name: Validate and restore ordinary workspace units
         env:
           REQUESTED_KEY: ${{ steps.ordinary-cache-identity.outputs.key }}

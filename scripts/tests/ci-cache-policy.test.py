@@ -22,7 +22,7 @@ def load(name, filename):
 
 policy = load('workspace_policy', 'ci-cache-policy.py')
 maintenance = load('workspace_maintenance', 'ci-cache-maintenance.py')
-PREFIXES = {'formal': 'formal-workspace-v3', 'ordinary': 'ordinary-workspace-v1', 'ecs': 'ecs-workspace-v2',
+PREFIXES = {'formal': 'formal-workspace-v3', 'ordinary': 'ordinary-workspace-v2-' + 'f' * 64, 'ecs': 'ecs-workspace-v2',
             'formal-debug': 'formal-debug-workspace-v1', 'formal-endpoint': 'formal-endpoint-workspace-v1'}
 REPOSITORY_LIMIT = 10_000_000_000
 OBSERVED_FIXED_BYTES = 3_960_422_714

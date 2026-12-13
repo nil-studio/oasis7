@@ -192,7 +192,7 @@ class RetentionTests(unittest.TestCase):
 class WorkspaceRetentionTests(unittest.TestCase):
     @staticmethod
     def entry(number, name='ecs', compatibility='a', **changes):
-        prefix = {'ecs': 'ecs-workspace-v2', 'ordinary': 'ordinary-workspace-v1',
+        prefix = {'ecs': 'ecs-workspace-v2', 'ordinary': 'ordinary-workspace-v2-' + 'f' * 64,
                   'formal': 'formal-workspace-v3', 'formal-debug': 'formal-debug-workspace-v1',
                   'formal-endpoint': 'formal-endpoint-workspace-v1'}[name]
         return cache(number, key=f'{prefix}-{compatibility * 64}-{number:040x}', **changes)
