@@ -224,3 +224,54 @@ fn negotiated_http_head_preserves_upload_suffix_and_never_consumes_h2() {
         }
     });
 }
+
+#[test]
+fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use std::io::Read;
+    with_slot(|_, slot| {
+        let (profile, mut client) = verified_ring_flight_pair();
+        let (mut socket, mut peer) = tcp_pair();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut transport = timed(&mut peer);
+        write_flight_fixture_client_hello(&mut client, &mut socket);
+        let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+        while client.is_handshaking() {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            client.process_new_packets().unwrap();
+        }
+        let ping = [0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        let mut first = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+        first.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0]);
+        let mut second = vec![0, 16, 0];
+        second.extend_from_slice(&ping);
+        for fragment in [first, second] {
+            client.writer().write_all(&fragment).unwrap();
+            while client.wants_write() {
+                assert!(client.write_tls(&mut socket).unwrap() > 0);
+            }
+        }
+        let (mut stream, settings) = pending.finish().unwrap().open_http2().unwrap();
+        assert_eq!(settings.initial_window_size(), Some(4096));
+        let mut later = [0; 17];
+        stream.read_exact(&mut later).unwrap();
+        assert_eq!(later, ping);
+        stream.close().unwrap();
+        loop {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            if client.process_new_packets().unwrap().peer_has_closed() {
+                break;
+            }
+        }
+        let mut reply = Vec::new();
+        client.reader().read_to_end(&mut reply).unwrap();
+        assert_eq!(
+            reply,
+            [
+                0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0, 0
+            ]
+        );
+    });
+}

@@ -319,3 +319,6 @@ impl SlotTraffic<'_, '_> {
         Ok(())
     }
 }
+
+#[path = "orthogonal_blob_native_h2_preface.rs"]
+mod h2_preface;
