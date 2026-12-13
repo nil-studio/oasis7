@@ -831,22 +831,20 @@ fn native_production_followup_matches_hot_before_installing_the_recipe() {
 }
 
 #[test]
-fn paid_block_then_pause_keeps_time_but_not_text_for_resume() {
+fn paid_resume_distinguishes_rejected_blocked_pause_from_accepted_idle_pause() {
     use crate::world::paged_actions::tests::no_stop;
-    for pause in [false, true] {
+    for (block, pause) in [(true, false), (true, true), (false, true)] {
         let mut source = fixture();
         source.state.material_ledgers.insert(
             MaterialLedgerId::site("input"),
             BTreeMap::from([("ore".into(), 4)]),
         );
-        source
-            .state
-            .factories
-            .get_mut(FACTORY)
-            .unwrap()
-            .production
-            .status = FactoryProductionStatus::Idle;
-        source.submit_action(schedule(true, 6));
+        let production = &mut source.state.factories.get_mut(FACTORY).unwrap().production;
+        production.status = FactoryProductionStatus::Idle;
+        production.last_blocked_at = Some(0);
+        if block {
+            source.submit_action(schedule(true, 6));
+        }
         if pause {
             source.submit_action(Action::PauseFactoryProduction {
                 requester_agent_id: BUILDER.into(),
@@ -870,24 +868,26 @@ fn paid_block_then_pause_keeps_time_but_not_text_for_resume() {
             .unwrap();
         with_frame(source, no_stop, |frame, _| {
             let now = frame.clock.time();
-            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
-            let (rejected, writes) = frame
-                .prepare_recipe_start(&front.original, None, MAX, |_, _| Ok(true))
-                .unwrap()
-                .unwrap();
-            assert!(writes.is_none());
-            let blocked = frame
-                .prepare_production_followup(&front, &rejected, MAX)
-                .unwrap()
-                .unwrap();
-            let update = frame
-                .contribute(|ctx| {
-                    frame
-                        .factories
-                        .prepare_production_fields(blocked.value(), now, MAX, ctx)
-                })
-                .unwrap();
-            update.apply(&mut frame.factories.service);
+            if block {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let (rejected, writes) = frame
+                    .prepare_recipe_start(&front.original, None, MAX, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert!(writes.is_none());
+                let blocked = frame
+                    .prepare_production_followup(&front, &rejected, MAX)
+                    .unwrap()
+                    .unwrap();
+                let update = frame
+                    .contribute(|ctx| {
+                        frame
+                            .factories
+                            .prepare_production_fields(blocked.value(), now, MAX, ctx)
+                    })
+                    .unwrap();
+                update.apply(&mut frame.factories.service);
+            }
             if pause {
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                 let paused = frame
@@ -895,8 +895,9 @@ fn paid_block_then_pause_keeps_time_but_not_text_for_resume() {
                     .unwrap()
                     .unwrap();
                 assert!(matches!(
-                    paused.value(),
-                    DomainEvent::FactoryProductionPaused { .. }
+                    (block, paused.value()),
+                    (true, DomainEvent::ActionRejected { .. })
+                        | (false, DomainEvent::FactoryProductionPaused { .. })
                 ));
             }
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
@@ -918,9 +919,9 @@ fn paid_block_then_pause_keeps_time_but_not_text_for_resume() {
             else {
                 panic!()
             };
-            assert_eq!(*previous_blocked_at, Some(now));
-            assert_eq!(previous_blocker_kind.is_none(), pause);
-            assert_eq!(previous_blocker_detail.is_none(), pause);
+            assert_eq!(*previous_blocked_at, Some(if block { now } else { 0 }));
+            assert_eq!(previous_blocker_kind.is_some(), block);
+            assert_eq!(previous_blocker_detail.is_some(), block);
         });
     }
 }
