@@ -45,6 +45,19 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             &["CanonicalAgentChatAuthorityV1"][..],
         ),
         (
+            "crates/oasis7_agent_api/src/legacy_scheduler.rs",
+            &[
+                "CognitionContextDigestsV1",
+                "CognitionContinuationProposalV1",
+                "CognitionContinuationResumeRequestV1",
+                "CognitionWakeDispositionV1",
+                "ContinuationBudgetV1",
+                "ContinuationStatusV1",
+                "PreconditionSubjectV1",
+                "WakeConditionV1",
+            ][..],
+        ),
+        (
             "crates/oasis7_agent_api/src/world_cognition.rs",
             &[
                 "RuntimeCognitionBaseBindingV1",
@@ -85,6 +98,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "SubmitIntentRequest",
         "AgentChatRequest",
         "CognitionCausalProposalV1",
+        "CognitionContextDigestsV1",
+        "CognitionContinuationResumeRequestV1",
+        "CognitionWakeDispositionV1",
         "RuntimeCognitionCommitRequestV1",
         "RuntimeCognitionResponseArtifactV1",
         "AgentSignerDelegationChangeV1",
@@ -191,6 +207,14 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "RuntimeCognitionResponseArtifactV1" => {
                 Some("crates/oasis7_agent_api/src/world_cognition.rs")
             }
+            "CognitionContextDigestsV1"
+            | "CognitionContinuationProposalV1"
+            | "CognitionContinuationResumeRequestV1"
+            | "CognitionWakeDispositionV1"
+            | "ContinuationBudgetV1"
+            | "ContinuationStatusV1"
+            | "PreconditionSubjectV1"
+            | "WakeConditionV1" => Some("crates/oasis7_agent_api/src/legacy_scheduler.rs"),
             "CanonicalAgentChatAuthorityV1" => {
                 Some("crates/oasis7_proto/src/canonical_agent_chat.rs")
             }
@@ -224,6 +248,25 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ..Attrs::default()
                 },
             )
+        } else if name == "ContinuationStatusV1" {
+            let Decl::Enum(variants) = decl else {
+                return Err("continuation status shape changed".into());
+            };
+            if variants.variants.iter().any(|v| !matches!(v.fields, Fields::Unit)) {
+                return Err("continuation status must remain a unit enum".into());
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "CognitionWakeDispositionV1" {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err("wake disposition shape changed".into());
+            }
+            (Site::Enum(name), Attrs::default())
         } else if name == "SafeAlternativeOperationV1" {
             if !matches!(decl, Decl::Enum(_)) {
                 return Err("SafeAlternative operation shape changed".into());
@@ -291,6 +334,36 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let default_only = field_id.is_some_and(|id| match name.as_str() {
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
+                "CognitionContinuationProposalV1" => matches!(
+                    id.to_string().as_str(),
+                    "schema_version"
+                    | "branch_id"
+                    | "finality_epoch"
+                    | "finality_block_hash"
+                    | "finality_status"
+                    | "reorg_epoch"
+                    | "runtime_manifest_hash"
+                    | "action_or_plan_kind"
+                    | "action_or_envelope_digest"
+                    | "baseline_observation_digest"
+                    | "goal_digest"
+                    | "policy_digest"
+                    | "policy_revision"
+                    | "precondition_summary"
+                    | "next_wake_tick"
+                    | "valid_until_tick"
+                    | "source"
+                ),
+                "WakeConditionV1" => matches!(
+                    id.to_string().as_str(),
+                    "logical_tick"
+                    | "event_digest"
+                    | "receipt_id"
+                    | "subject"
+                    | "path_or_rule"
+                    | "operator"
+                    | "expected_value_bytes"
+                ),
                 _ => false,
             });
             let expected_field = if skip_none {
