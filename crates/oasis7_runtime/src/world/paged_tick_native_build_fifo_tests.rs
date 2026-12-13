@@ -1065,3 +1065,6 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
         });
     }
 }
+
+#[path = "paged_tick_native_governance_fifo_tests.rs"]
+mod governance;

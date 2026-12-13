@@ -194,7 +194,7 @@ fn run_child(dir: &Path, mode: &str) {
     let paid_tick: u64 = if with_expired {
         43
     } else if authority {
-        3
+        4
     } else {
         COMMIT
     };
@@ -369,29 +369,59 @@ fn run_child(dir: &Path, mode: &str) {
                 Err(HostAdmissionError::Unauthorized(_))
             ));
             assert_eq!(host.owner.writer.last_tick(), 1);
+            let scope = VerifiedAssetScope::create_new(
+                LocalCasStore::new(dir.join("cas")),
+                &memory,
+                world_id,
+            )
+            .unwrap();
+            let paid = host
+                .submit(
+                    &request.encode().unwrap(),
+                    &scope,
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx,
+                )
+                .unwrap();
+            assert_eq!(paid.commit_tick.get(), 2);
+            fs::write(dir.join("paid-hash"), paid.receipt_hash).unwrap();
+            let game_only = host
+                .qualified_authority(world_id, certificate.actor_id, &mut ctx)
+                .unwrap()
+                .1
+                .unwrap();
+            assert!(matches!(
+                host.resume_verified(world_id, certificate.actor_id, &game_only, 0, &mut ctx),
+                Err(HostAdmissionError::Unauthorized(_))
+            ));
             let removed = host
                 .apply_session(Revoke(&revoked), &mut anchor_work, limits, &mut ctx)
                 .unwrap();
             assert_eq!(registered.commit_tick.get(), 1);
-            assert_eq!(removed.commit_tick.get(), 2);
+            assert_eq!(removed.commit_tick.get(), 3);
             assert_eq!(removed.session_epoch, 1);
             fs::write(proof, serde_cbor::to_vec(&[registered, removed]).unwrap()).unwrap();
             return;
         }
         let actor = certificate.actor_id;
         let row = host
-            .world
-            .as_ref()
+            .qualified_authority(world_id, actor, &mut ctx)
             .unwrap()
-            .stage_s1_session_authority(world_id, actor, 2)
-            .unwrap()
+            .1
             .unwrap();
+        assert_eq!(row.current_tick, 3);
+        assert!(matches!(
+            host.resume_verified(world_id, actor, &row, 0, &mut ctx),
+            Err(HostAdmissionError::Unauthorized(_))
+        ));
         assert!(!row.active);
         assert_eq!(row.next_registration_epoch, Some(1));
         assert_eq!(row.next_revocation_nonce, Some(2));
         let mut successor = certificate.clone();
         successor.session_epoch = 1;
         successor.session_pubkey = SigningKey::from_bytes(&[91; 32]).verifying_key().to_bytes();
+        successor.allowed_scope_mask |= oasis7_proto::orthogonal_intent::SCOPE_PROJECTION_READ;
         successor.sign(&master).unwrap();
         let installed = host
             .apply_session(
@@ -401,7 +431,7 @@ fn run_child(dir: &Path, mode: &str) {
                 &mut ctx,
             )
             .unwrap();
-        assert_eq!(installed.commit_tick.get(), 3);
+        assert_eq!(installed.commit_tick.get(), 4);
         let before = wal_bytes(&wal);
         let digest = ctx.root_digest(&host.roots).unwrap();
         let receipts: [AuthorityOperation; 2] =
@@ -421,20 +451,56 @@ fn run_child(dir: &Path, mode: &str) {
                 .unwrap();
             assert_eq!(&actual, expected);
         }
-        assert_eq!(host.owner.writer.last_tick(), 3);
-        assert_eq!(host.owner.watermark_tick, 3);
-        assert!(host.owner.watermarks.slots().is_empty());
+        assert_eq!(host.owner.writer.last_tick(), 4);
+        assert_eq!(host.owner.watermark_tick, 4);
+        assert_eq!(host.owner.watermarks.slots().len(), 1);
         assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         assert_eq!(wal_bytes(&wal), before);
         let active = host
-            .world
-            .as_ref()
+            .qualified_authority(world_id, actor, &mut ctx)
             .unwrap()
-            .stage_s1_session_authority(world_id, actor, 3)
-            .unwrap()
+            .1
             .unwrap();
         assert!(active.active);
         assert_eq!(active.session_pubkey, successor.session_pubkey);
+        let mut stale = active;
+        stale.session_pubkey = certificate.session_pubkey;
+        let mut mismatched = active;
+        mismatched.certificate_digest[0] ^= 1;
+        let mut other_world = world_id;
+        other_world[0] ^= 1;
+        for (id, key, auth, epoch) in [
+            (other_world, actor, active, 0),
+            (world_id, [0; 32], active, 0),
+            (world_id, actor, stale, 0),
+            (world_id, actor, mismatched, 0),
+            (world_id, actor, active, 2),
+        ] {
+            assert!(matches!(
+                host.resume_verified(id, key, &auth, epoch, &mut ctx),
+                Err(HostAdmissionError::Unauthorized(_))
+            ));
+        }
+        assert_eq!(
+            host.resume_verified(world_id, actor, &active, 1, &mut ctx)
+                .unwrap()
+                .slot,
+            None
+        );
+        let original = host
+            .resume_verified(world_id, actor, &active, 0, &mut ctx)
+            .unwrap();
+        assert_eq!(original.current_tick, 4);
+        let slot = original.slot.unwrap();
+        assert_eq!(slot.last_seq, 1);
+        assert_eq!(slot.session_epoch, 0);
+        assert_eq!(slot.outcome_code, 0);
+        assert_eq!(
+            slot.receipt_hash.as_slice(),
+            fs::read(dir.join("paid-hash")).unwrap()
+        );
+        assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+        assert_eq!(wal_bytes(&wal), before);
         return;
     }
     let cas = LocalCasStore::new(dir.join("cas"));
@@ -493,6 +559,54 @@ fn run_child(dir: &Path, mode: &str) {
                     )
                     .unwrap();
                 }
+            }
+            // Exercise ordered admission at the real signed watermark before
+            // committing 41 and 42 separately in this crash fixture.
+            {
+                use PrefixAdmissionError::{Admission, History, Pending};
+                let next = request.encode().unwrap();
+                let prior = fs::read(dir.join("signed-40")).unwrap();
+                let mut changed = request.clone();
+                changed.client_seq = 41;
+                changed.sign(&session).unwrap();
+                let changed = changed.encode().unwrap();
+                let mut forged = next.clone();
+                *forged.last_mut().unwrap() ^= 1;
+                let before = wal_bytes(&wal);
+                let baseline = memory.used();
+                assert!(matches!(
+                    host.admit_ordered_wires(&[&prior], &scope, &mut ctx),
+                    Err(History(0))
+                ));
+                assert!(matches!(
+                    host.admit_ordered_wires(&[wire, &next, wire], &scope, &mut ctx),
+                    Err(Pending(2))
+                ));
+                assert!(matches!(
+                    host.admit_ordered_wires(&[wire, &next, &changed], &scope, &mut ctx),
+                    Err(Admission(HostAdmissionError::Invalid(
+                        "different signed Stage S1 original for pending sequence"
+                    )))
+                ));
+                assert!(matches!(
+                    host.admit_ordered_wires(&[wire, &forged], &scope, &mut ctx),
+                    Err(Admission(HostAdmissionError::Unauthorized(_)))
+                ));
+                let admitted = host
+                    .admit_ordered_wires(&[wire, &next], &scope, &mut ctx)
+                    .unwrap()
+                    .into_inputs();
+                assert_eq!(admitted.commit_tick, 42);
+                assert_eq!(admitted.ordered.len(), 2);
+                assert!(admitted.ordered[0].fresh_blob_refs().is_none());
+                assert_eq!(admitted.ordered[1].original().signed_bytes, next);
+                assert!(admitted.lease.is_some());
+                assert_eq!(admitted.authorized_refs.iter().count(), 0);
+                drop(admitted);
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(host.owner.writer.last_tick(), 41);
+                assert_eq!(host.owner.watermarks.slots()[0].last_seq, 40);
+                assert_eq!(wal_bytes(&wal), before);
             }
             fs::write(dir.join("signed-41"), wire).unwrap();
             let before = host

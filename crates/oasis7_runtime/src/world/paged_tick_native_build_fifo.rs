@@ -119,6 +119,11 @@ where
                         | Action::RegisterAgent { .. }
                         | Action::CollectData { .. }
                         | Action::CollectDataAuthenticated { .. }
+                        | Action::UpdateGameplayPolicy { .. }
+                        | Action::ResolveCrisis { .. }
+                        | Action::OpenGovernanceProposal { .. }
+                        | Action::CastGovernanceVote { .. }
+                        | Action::ValidateProduct { .. }
                         | Action::SetLogisticsRouteAvailability { .. }
                         | Action::TransferMaterial { .. }
                         | Action::TransferResource { .. }
