@@ -253,7 +253,6 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         assert_eq!(work.frames, frames);
     }
     assert_eq!(memory.used(), baseline);
-    #[cfg(not(target_os = "linux"))]
     let response = {
         let response = host
             .signed_resume_response(&authorized, &public, &secret, work, limits, ctx)
@@ -264,7 +263,7 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         response
     };
     #[cfg(target_os = "linux")]
-    let response = {
+    {
         use oasis7_world_service::orthogonal_blob::CurrentWorld;
         use resume_http::{ResumeHttp, ResumeOwner};
         let proof = Recovery {
@@ -308,7 +307,7 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
                 .lines()
                 .any(|line| line == format!("Content-Length: {}", body.len()))
         );
-        body.as_bytes().to_vec()
+        assert_eq!(body.as_bytes(), response.as_slice());
     };
     let mut different = raw.clone();
     different.push(b' ');
