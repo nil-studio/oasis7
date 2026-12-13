@@ -103,7 +103,9 @@ pub fn plan_group_batches(
     }
     let count = usize::try_from(count).map_err(|_| PortError::Limit)?;
     let mut batches = Vec::new();
-    batches.try_reserve_exact(count).map_err(|_| PortError::Limit)?;
+    batches
+        .try_reserve_exact(count)
+        .map_err(|_| PortError::Limit)?;
     let mut first = 0;
     while first < rows {
         let size = width.min(rows - first);
@@ -163,10 +165,18 @@ pub fn borrow_frozen_rows<'a>(
     if cells > max_cells || columns.len() > max_cells {
         return Err(PortError::Limit);
     }
-    if columns.iter().any(|&column| source.column(column).is_none()) {
+    if columns
+        .iter()
+        .any(|&column| source.column(column).is_none())
+    {
         return Err(PortError::InvalidData);
     }
-    Ok(SourceProjection { source, columns, first, end })
+    Ok(SourceProjection {
+        source,
+        columns,
+        first,
+        end,
+    })
 }
 
 /// Materialize the same checked projection only when a consumer needs an
@@ -180,11 +190,15 @@ pub fn project_frozen_rows(
     let view = borrow_frozen_rows(source, columns, batch, max_cells)?;
     let rows = view.row_count();
     let mut output = Vec::new();
-    output.try_reserve_exact(view.column_count()).map_err(|_| PortError::Limit)?;
+    output
+        .try_reserve_exact(view.column_count())
+        .map_err(|_| PortError::Limit)?;
     for position in 0..view.column_count() {
         let values = view.column(position).ok_or(PortError::InvalidData)?;
         let mut projected = Vec::new();
-        projected.try_reserve_exact(rows).map_err(|_| PortError::Limit)?;
+        projected
+            .try_reserve_exact(rows)
+            .map_err(|_| PortError::Limit)?;
         projected.extend_from_slice(values);
         output.push(projected);
     }
@@ -204,9 +218,18 @@ mod tests {
                 output_bytes: 100,
                 batches: 4,
             },
-            input: ByteBound { fixed: 4, per_row: 4 },
-            request: ByteBound { fixed: 10, per_row: 4 },
-            output: ByteBound { fixed: 10, per_row: 4 },
+            input: ByteBound {
+                fixed: 4,
+                per_row: 4,
+            },
+            request: ByteBound {
+                fixed: 10,
+                per_row: 4,
+            },
+            output: ByteBound {
+                fixed: 10,
+                per_row: 4,
+            },
         }
     }
 
@@ -216,11 +239,14 @@ mod tests {
         let mut b = node();
         b.limits.output_bytes = 22;
         let ranges = plan_group_batches(8, &[a, b], 4).unwrap();
-        assert_eq!(ranges, vec![
-            BatchRange { first: 0, rows: 3 },
-            BatchRange { first: 3, rows: 3 },
-            BatchRange { first: 6, rows: 2 },
-        ]);
+        assert_eq!(
+            ranges,
+            vec![
+                BatchRange { first: 0, rows: 3 },
+                BatchRange { first: 3, rows: 3 },
+                BatchRange { first: 6, rows: 2 },
+            ]
+        );
     }
 
     #[test]
@@ -228,15 +254,26 @@ mod tests {
         let mut n = node();
         assert!(plan_group_batches(0, &[n.clone()], 1).unwrap().is_empty());
         assert_eq!(plan_group_batches(4, &[n.clone()], 1).unwrap().len(), 1);
-        assert_eq!(plan_group_batches(5, &[n.clone()], 1), Err(PortError::Limit));
+        assert_eq!(
+            plan_group_batches(5, &[n.clone()], 1),
+            Err(PortError::Limit)
+        );
         n.limits.input_bytes = 7;
         assert_eq!(plan_group_batches(1, &[n], 1), Err(PortError::Limit));
     }
 
     #[test]
     fn canonical_width_transitions() {
-        for (value, len) in [(23, 1), (24, 2), (255, 2), (256, 3), (65_535, 3),
-            (65_536, 5), (4_294_967_296, 9), (u64::MAX, 9)] {
+        for (value, len) in [
+            (23, 1),
+            (24, 2),
+            (255, 2),
+            (256, 3),
+            (65_535, 3),
+            (65_536, 5),
+            (4_294_967_296, 9),
+            (u64::MAX, 9),
+        ] {
             assert_eq!(canonical_head_len(value), len);
         }
     }
@@ -251,18 +288,44 @@ mod tests {
         assert_eq!(borrowed.column_count(), 3);
         assert_eq!(borrowed.column(0), Some(&[2, 3][..]));
         assert_eq!(borrowed.column(1), Some(&[9, 8][..]));
-        assert_eq!(borrowed.column(0).unwrap().as_ptr(), borrowed.column(2).unwrap().as_ptr());
+        assert_eq!(
+            borrowed.column(0).unwrap().as_ptr(),
+            borrowed.column(2).unwrap().as_ptr()
+        );
         assert_eq!(borrowed.global_row(0), Some(1));
         assert_eq!(borrowed.global_row(1), Some(2));
         assert_eq!(borrowed.global_row(2), None);
-        assert!(matches!(borrow_frozen_rows(&rows, &columns, batch, 5), Err(PortError::Limit)));
-        assert!(matches!(borrow_frozen_rows(&rows, &[2], batch, 2), Err(PortError::InvalidData)));
+        assert!(matches!(
+            borrow_frozen_rows(&rows, &columns, batch, 5),
+            Err(PortError::Limit)
+        ));
+        assert!(matches!(
+            borrow_frozen_rows(&rows, &[2], batch, 2),
+            Err(PortError::InvalidData)
+        ));
         let result = project_frozen_rows(&rows, &[1, 0, 1], batch, 6).unwrap();
         assert_eq!(result.column(0), Some(&[2, 3][..]));
         assert_eq!(result.column(1), Some(&[9, 8][..]));
         assert_eq!(result.column(2), Some(&[2, 3][..]));
-        assert_eq!(project_frozen_rows(&rows, &[1, 0, 1], batch, 5), Err(PortError::Limit));
-        assert_eq!(project_frozen_rows(&rows, &[2], batch, 2), Err(PortError::InvalidData));
-        assert_eq!(project_frozen_rows(&rows, &[0], BatchRange { first: u64::MAX, rows: 1 }, 1), Err(PortError::Limit));
+        assert_eq!(
+            project_frozen_rows(&rows, &[1, 0, 1], batch, 5),
+            Err(PortError::Limit)
+        );
+        assert_eq!(
+            project_frozen_rows(&rows, &[2], batch, 2),
+            Err(PortError::InvalidData)
+        );
+        assert_eq!(
+            project_frozen_rows(
+                &rows,
+                &[0],
+                BatchRange {
+                    first: u64::MAX,
+                    rows: 1
+                },
+                1
+            ),
+            Err(PortError::Limit)
+        );
     }
 }
