@@ -1,9 +1,10 @@
 //! Real native ClaimAgent event preparation ahead of atomic monetary replay.
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     claims::{ClaimRows, PreparedAcquiredClaim},
     materials::{MaterialRows, PreparedBuildMaterials},
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
     starter_claims::{ClaimTokenWrite, PreparedTokens, StarterRows},
 };
 use crate::world::{
@@ -14,9 +15,10 @@ use crate::world::{
     paid_diagnostic,
 };
 use crate::{
-    Action, AgentClaimControlSourceV1, AgentClaimState, DomainEvent, MainTokenAccountBalance,
-    MainTokenSupplyState, MaterialLedgerId, RestrictedStarterClaimGrantState,
-    RestrictedStarterClaimGrantStatus, WorldState, WorldTime, gameplay_state::StarterOcClaimState,
+    Action, AgentClaimControlSourceV1, AgentClaimState, CausedBy, DomainEvent,
+    MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId, RejectReason,
+    RestrictedStarterClaimGrantState, RestrictedStarterClaimGrantStatus, WorldState, WorldTime,
+    gameplay_state::StarterOcClaimState,
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -26,7 +28,7 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::{
     control_page_cbor::{
         ControlPageContext, ControlPageError, DomainEventParts, OwnedTickDomainEvent,
-        RejectReasonParts, TickTextList,
+        RejectReasonParts, TickEventMeta, TickTextList,
     },
     util::{JsonHashWorkErrorV1, hash_json_with_work_v1},
     world::{
@@ -262,12 +264,102 @@ fn acquire_body<C: FnMut() -> bool>(
     )?)
 }
 
+pub(super) struct ClaimAcquisitionRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl ClaimAcquisitionRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    // dark: #8600
+    pub(super) fn publish_claim_acquisition<'front>(
+        &mut self,
+        front: &'front FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((body, writes)) = self.prepare_acquisition_transition(
+            selected,
+            AcquisitionStages::default(),
+            maximum,
+            |_, _| Ok(true),
+        )?
+        else {
+            return Ok(None);
+        };
+        let origin = settled.into_origin();
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
+        }
+        self.ensure_tick_journal_stage()?;
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted claim acquisition Stage");
+        let index = self.contribute(|ctx| {
+            ctx.charge_work(1, size_of::<usize>() as u64)?;
+            Ok(stage.private_event_count())
+        })?;
+        let Some(writes) = writes else {
+            let rejection = self.contribute(|ctx| {
+                ctx.charge_work(3, size_of::<u64>() as u64)?;
+                match body.value() {
+                    DomainEvent::ActionRejected { action_id, reason }
+                        if *action_id == front.original.id =>
+                    {
+                        Ok(ClaimAcquisitionRejection { front, reason })
+                    }
+                    _ => Err(PagedActionError::Invalid(
+                        "native claim acquisition refusal",
+                    )),
+                }
+            })?;
+            let outcome = self.prepare_claim_acquisition_rejected(front, &rejection, maximum)?;
+            drop(body);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some((PublishedActionResult { id, index }, origin)));
+        };
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let (event, mailbox) = self.contribute(|ctx| {
+            ctx.charge_work(2, 0)?;
+            let recipient = body
+                .value()
+                .agent_id()
+                .ok_or(PagedActionError::Invalid("claim acquisition recipient"))?;
+            let mailbox = self
+                .agents
+                .prepare_mailbox_data(recipient, body.value(), maximum, ctx)?
+                .ok_or(PagedActionError::Invalid("claim acquisition actor missing"))?;
+            let event = ctx.wrap_tick_domain_event(meta, body, maximum)?;
+            Ok((event, mailbox))
+        })?;
+        let id = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted claim acquisition Stage")
+            .append_indexed_claim_acquisition(self.control, front.original.id, event)?;
+        self.install_acquisition(writes);
+        mailbox.apply(&mut self.agents);
+        Ok(Some((PublishedActionResult { id, index }, origin)))
+    }
+
     /// Prepare native acquisition and every monetary/control write, then
     /// submit them for exactly one accepted FIFO position.
     // dark: #8600
@@ -278,13 +370,34 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
-            ctx.qualify_owned_control_allocations()?;
+        self.contribute(|ctx| {
             if !front.original.uses_budget(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid(CAPACITY));
             }
-            if !matches!(&front.original.action, Action::ClaimAgent { .. }) {
+            Ok(())
+        })?;
+        let prepared =
+            self.prepare_acquisition_transition(&front.original, staged, maximum, admit)?;
+        let Some((event, writes)) = prepared else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            self.install_acquisition(writes);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_acquisition_transition(
+        &self,
+        selected: &crate::ActionEnvelope,
+        staged: AcquisitionStages<'_>,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedClaimWrites>)>> {
+        let now = self.clock.time();
+        self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            if !matches!(&selected.action, Action::ClaimAgent { .. }) {
                 return Ok(None);
             }
 
@@ -302,7 +415,7 @@ where
                 ctx,
             };
             let Some(event) = prepare_quote(
-                front,
+                selected,
                 world.governance_epoch_for_time(now),
                 maximum,
                 &mut read,
@@ -314,7 +427,7 @@ where
                 &mut read,
                 &self.claims,
                 &self.materials,
-                (front.original.id, event.value()),
+                (selected.id, event.value()),
                 now,
                 maximum,
             )? {
@@ -322,17 +435,14 @@ where
                 Err(rejection) => (rejection, None),
             };
             Ok(admit(&event, read.ctx)?.then_some((event, writes)))
-        })?;
-        let Some((event, writes)) = prepared else {
-            return Ok(None);
-        };
-        if let Some(writes) = writes {
-            writes.claim.apply(&mut self.claims);
-            writes.tokens.apply(&mut self.starter_claims);
-            writes.actor.apply(&mut self.agents);
-            writes.materials.apply(&mut self.materials);
-        }
-        Ok(Some(event))
+        })
+    }
+
+    fn install_acquisition(&mut self, writes: PreparedClaimWrites) {
+        writes.claim.apply(&mut self.claims);
+        writes.tokens.apply(&mut self.starter_claims);
+        writes.actor.apply(&mut self.agents);
+        writes.materials.apply(&mut self.materials);
     }
 
     #[cfg(test)]
@@ -351,8 +461,11 @@ where
                 staged,
                 ctx,
             };
+            if !front.original.uses_budget(read.ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid(CAPACITY));
+            }
             prepare_quote(
-                front,
+                &front.original,
                 world.governance_epoch_for_time(self.clock.time()),
                 maximum,
                 &mut read,
@@ -362,19 +475,16 @@ where
 }
 
 fn prepare_quote<C: FnMut() -> bool>(
-    front: &FrontData,
+    selected: &crate::ActionEnvelope,
     epoch: u64,
     maximum: usize,
     read: &mut PaidAcquisition<'_, '_, '_, '_, C>,
 ) -> Result<Option<OwnedTickDomainEvent>> {
     read.ctx.qualify_owned_control_allocations()?;
-    if !front.original.uses_budget(read.ctx.memory_budget()) {
-        return Err(PagedActionError::Invalid(CAPACITY));
-    }
     let Action::ClaimAgent {
         claimer_agent_id,
         target_agent_id,
-    } = &front.original.action
+    } = &selected.action
     else {
         return Ok(None);
     };
@@ -386,7 +496,7 @@ fn prepare_quote<C: FnMut() -> bool>(
         .reserve(1024, MemoryClass::Ordinary)?;
     let event = match decide_acquisition(claimer_agent_id, target_agent_id, read)? {
         Ok(decision) => acquire_body(&decision, epoch, maximum, read.ctx)?,
-        Err(denial) => rejection(front.original.id, denial, maximum, read.ctx)?,
+        Err(denial) => rejection(selected.id, denial, maximum, read.ctx)?,
     };
     Ok(Some(event))
 }
@@ -694,4 +804,4 @@ fn prepare_writes<C: FnMut() -> bool>(
 
 #[cfg(test)]
 #[path = "paged_tick_claim_acquisition_tests.rs"]
-mod tests;
+pub(super) mod tests;
