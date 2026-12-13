@@ -89,7 +89,15 @@ pub(crate) struct SlotHandshake<'profile, 'io, 'socket> {
     slot: &'io Admission<'io>,
 }
 
+enum InputState<'slot> {
+    Open,
+    Buffered(Tls13WireRecord<'slot>, std::ops::Range<usize>),
+    PeerClosed,
+    Failed,
+}
+
 pub(crate) struct SlotTraffic<'io, 'socket> {
+    state: InputState<'io>,
     traffic: RingTls13Traffic,
     _controller: AllocationLease,
     input: &'io mut Timed<'socket>,
@@ -132,6 +140,7 @@ impl<'profile, 'io, 'socket> SlotHandshake<'profile, 'io, 'socket> {
         let connection = finish_ring_handshake(self.connection, self.input, self.slot)
             .map_err(SlotError::Input)?;
         Ok(SlotTraffic {
+            state: InputState::Open,
             traffic: connection.into_traffic().map_err(SlotError::Tls)?,
             _controller: self.controller,
             input: self.input,
@@ -140,20 +149,61 @@ impl<'profile, 'io, 'socket> SlotHandshake<'profile, 'io, 'socket> {
     }
 }
 
-impl SlotTraffic<'_, '_> {
-    /// A read error ends this connection. The returned wire holds its
-    /// admission until the caller finishes consuming the plaintext range.
-    pub(crate) fn read_record(
-        &mut self,
-    ) -> Result<(Tls13WireRecord<'_>, RingApplicationRecord), SlotError> {
-        let mut read = || -> Result<_, RecordReadError> {
-            PendingTls13Record::next(self.input)?
-                .ok_or_else(|| RecordReadError::Io(io::ErrorKind::UnexpectedEof.into()))?
+fn record_error(error: RecordReadError) -> io::Error {
+    match error {
+        RecordReadError::Io(error) => error,
+        RecordReadError::Storage => io::ErrorKind::OutOfMemory.into(),
+        _ => io::ErrorKind::InvalidData.into(),
+    }
+}
+
+impl io::Read for SlotTraffic<'_, '_> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if output.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            // All failures are terminal. In particular a TCP EOF cannot
+            // silently stand in for an authenticated close_notify.
+            match std::mem::replace(&mut self.state, InputState::Failed) {
+                InputState::Failed => return Err(io::ErrorKind::BrokenPipe.into()),
+                InputState::PeerClosed => {
+                    self.state = InputState::PeerClosed;
+                    return Ok(0);
+                }
+                InputState::Buffered(wire, mut range) => {
+                    self.input.remaining()?;
+                    let count = output.len().min(range.len());
+                    output[..count].copy_from_slice(&wire[range.start..range.start + count]);
+                    range.start += count;
+                    self.state = if range.is_empty() {
+                        InputState::Open
+                    } else {
+                        InputState::Buffered(wire, range)
+                    };
+                    return Ok(count);
+                }
+                InputState::Open => {}
+            }
+            let mut wire = PendingTls13Record::next(self.input)
+                .map_err(record_error)?
+                .ok_or(io::ErrorKind::UnexpectedEof)?
                 .read_whole_with_prefix(self.slot, self.traffic.prefix_len())
-        };
-        let mut wire = read().map_err(|error| SlotError::Input(error.into()))?;
-        let record = self.traffic.receive(&mut wire).map_err(SlotError::Tls)?;
-        Ok((wire, record))
+                .map_err(record_error)?;
+            self.state = match self
+                .traffic
+                .receive(&mut wire)
+                .map_err(|_| io::ErrorKind::InvalidData)?
+            {
+                RingApplicationRecord::Plaintext(range) if !range.is_empty() => {
+                    InputState::Buffered(wire, range)
+                }
+                RingApplicationRecord::PeerClosed => InputState::PeerClosed,
+                RingApplicationRecord::Control | RingApplicationRecord::Plaintext(_) => {
+                    InputState::Open
+                }
+            };
+        }
     }
 }
 
@@ -180,6 +230,9 @@ impl SlotTraffic<'_, '_> {
 
     fn send_record(&mut self, application: Option<&[u8]>) -> io::Result<()> {
         use std::io::Write;
+        if matches!(self.state, InputState::Failed) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
         self.input.remaining()?;
         let capacity = application.map_or(0, <[u8]>::len) + REPLY_OVERHEAD;
         let mut wire = self
