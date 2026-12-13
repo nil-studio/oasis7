@@ -43,7 +43,8 @@ fn native_h1_signed_storage_download_and_no_publication_with_extra_bytes() {
         if suffix == "fin" {
             socket.shutdown(std::net::Shutdown::Write).unwrap();
         }
-        http.serve_h1_data(pending.finish().unwrap()).unwrap();
+        http.serve_h1_data(pending.finish().unwrap(), "localhost")
+            .unwrap();
         let mut reply = Vec::new();
         loop {
             assert_ne!(client.read_tls(&mut socket).unwrap(), 0);

@@ -372,3 +372,7 @@ impl SlotTraffic<'_, '_> {
 
 #[path = "orthogonal_blob_native_h1.rs"]
 mod h1;
+
+pub(crate) fn valid_authority(value: &str) -> bool {
+    h2_request_target::H2RequestAuthority::parse(value.as_bytes()).is_some()
+}

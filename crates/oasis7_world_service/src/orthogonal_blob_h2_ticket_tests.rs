@@ -406,3 +406,6 @@ fn native_h2_preflight_reuses_route_policy_and_ends_in_headers() {
 
 #[path = "orthogonal_blob_h2_download_tests.rs"]
 mod download;
+
+#[path = "orthogonal_blob_data_socket_tests.rs"]
+mod socket;
