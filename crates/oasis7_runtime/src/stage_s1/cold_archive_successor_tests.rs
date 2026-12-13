@@ -457,9 +457,10 @@ fn three_archive_publications_survive_each_gc_and_restore_the_latest_checkpoint(
         let (sealed, bundle) = retain_sealed_cut(&mut writer, &lock, &store, tick, &mut ctx);
         let dir = root.join(format!("round-{tick}"));
         fs::create_dir(&dir).unwrap();
-        let (cid, _) = retain_namespace(
+        let (cid, _) = retain_namespace_in_shard(
             &store,
             &dir,
+            &format!("namespace-{tick}"),
             &next,
             &memory,
             &mut ctx,
@@ -593,7 +594,7 @@ fn three_archive_publications_survive_each_gc_and_restore_the_latest_checkpoint(
         ColdArchiveSource {
             genesis_ref: "genesis",
             pin_scope: "archive",
-            checkpoint_shard: "namespace-latest",
+            checkpoint_shard: "namespace-3",
             first_segment: 1,
             maximum_segments: 3,
             max_checkpoint_bytes: 1 << 20,
