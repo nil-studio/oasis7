@@ -353,61 +353,52 @@ decode_struct!(
 );
 
 // Source: crates/oasis7_agent_api/src/world_cognition.rs :: RuntimeCognitionBaseBindingV1
-decode_struct!(
-    oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1,
-    roundtrip_runtime_cognition_base_binding_v1 {
-        world_id: ("world_id", String, required),
-        branch_id: ("branch_id", String, required),
-        finality_epoch: ("finality_epoch", u64, required),
-        finality_block_hash: ("finality_block_hash", Option<String>, default),
-        finality_status: ("finality_status", String, required),
-        base_tick: ("base_tick", u64, required),
-        base_world_hash: ("base_world_hash", String, required),
-        reorg_epoch: ("reorg_epoch", u64, required),
-        runtime_manifest_hash: ("runtime_manifest_hash", String, required),
-    }
-);
+decode_struct!(oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1, roundtrip_runtime_cognition_base_binding_v1 {
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    finality_block_hash: ("finality_block_hash", Option<String>, default),
+    finality_status: ("finality_status", String, required),
+    base_tick: ("base_tick", u64, required),
+    base_world_hash: ("base_world_hash", String, required),
+    reorg_epoch: ("reorg_epoch", u64, required),
+    runtime_manifest_hash: ("runtime_manifest_hash", String, required),
+});
 
 // Source: crates/oasis7_agent_api/src/world_cognition.rs :: RuntimeCognitionCommitRequestV1
-decode_struct!(
-    oasis7_agent_api::world_cognition::RuntimeCognitionCommitRequestV1,
-    roundtrip_runtime_cognition_commit_request_v1 {
-        agent_id: ("agent_id", String, required),
-        agent_session_id: ("agent_session_id", String, required),
-        agent_turn_id: ("agent_turn_id", String, required),
-        decision_request_id: ("decision_request_id", String, required),
-        retry_seq: ("retry_seq", u64, required),
-        transport_attempt: ("transport_attempt", u64, required),
-        request_digest: ("request_digest", String, required),
-        observation_digest: ("observation_digest", String, required),
-        context_digest: ("context_digest", String, required),
-        capability_snapshot_hash: ("capability_snapshot_hash", String, required),
-        authority_context_hash: ("authority_context_hash", String, required),
-        captured_base_binding: (
-            "captured_base_binding",
-            oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1,
-            required
-        ),
-    }
-);
+decode_struct!(oasis7_agent_api::world_cognition::RuntimeCognitionCommitRequestV1, roundtrip_runtime_cognition_commit_request_v1 {
+    agent_id: ("agent_id", String, required),
+    agent_session_id: ("agent_session_id", String, required),
+    agent_turn_id: ("agent_turn_id", String, required),
+    decision_request_id: ("decision_request_id", String, required),
+    retry_seq: ("retry_seq", u64, required),
+    transport_attempt: ("transport_attempt", u64, required),
+    request_digest: ("request_digest", String, required),
+    observation_digest: ("observation_digest", String, required),
+    context_digest: ("context_digest", String, required),
+    capability_snapshot_hash: ("capability_snapshot_hash", String, required),
+    authority_context_hash: ("authority_context_hash", String, required),
+    captured_base_binding: (
+        "captured_base_binding",
+        oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1,
+        required
+    ),
+});
 
 // Source: crates/oasis7_agent_api/src/world_cognition.rs :: RuntimeCognitionResponseArtifactV1
-decode_struct!(
-    oasis7_agent_api::world_cognition::RuntimeCognitionResponseArtifactV1,
-    roundtrip_runtime_cognition_response_artifact_v1 {
-        schema_version: ("schema_version", u16, required),
-        context_discriminator: ("context_discriminator", String, required),
-        context_version: ("context_version", u16, required),
-        agent_session_id: ("agent_session_id", String, required),
-        agent_turn_id: ("agent_turn_id", String, required),
-        decision_request_id: ("decision_request_id", String, required),
-        retry_seq: ("retry_seq", u64, required),
-        transport_attempt: ("transport_attempt", u64, required),
-        request_digest: ("request_digest", String, required),
-        response_digest: ("response_digest", String, required),
-        artifact_digest: ("artifact_digest", String, required),
-    }
-);
+decode_struct!(oasis7_agent_api::world_cognition::RuntimeCognitionResponseArtifactV1, roundtrip_runtime_cognition_response_artifact_v1 {
+    schema_version: ("schema_version", u16, required),
+    context_discriminator: ("context_discriminator", String, required),
+    context_version: ("context_version", u16, required),
+    agent_session_id: ("agent_session_id", String, required),
+    agent_turn_id: ("agent_turn_id", String, required),
+    decision_request_id: ("decision_request_id", String, required),
+    retry_seq: ("retry_seq", u64, required),
+    transport_attempt: ("transport_attempt", u64, required),
+    request_digest: ("request_digest", String, required),
+    response_digest: ("response_digest", String, required),
+    artifact_digest: ("artifact_digest", String, required),
+});
 
 // Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeCommandV1
 decode_struct!(
