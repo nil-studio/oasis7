@@ -206,3 +206,6 @@ fn bounded_json_headers_use_hpack_lengths_and_refuse_invalid_metadata() {
     assert!(json_headers(&mut buffer, Some("bad\r\n"), 1).is_err());
     assert!(json_headers(&mut buffer, Some(&"a".repeat(513)), 1).is_err());
 }
+
+#[path = "orthogonal_blob_native_h2_download.rs"]
+mod download;

@@ -484,6 +484,10 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
             return Ok(None);
         }
+        self.authorize_read(request).map(Some)
+    }
+
+    fn authorize_read(&self, request: Request<'_>) -> Result<PreparedRead> {
         // The closed typed envelope checks unknown and duplicate fields before
         // giving the request to the strict signature and session authority.
         let raw = request.raw();
@@ -526,11 +530,11 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             token.request().byte_len,
         )
         .map_err(|_| 503_u16)?;
-        Ok(Some(PreparedRead {
+        Ok(PreparedRead {
             token,
             expected,
             tick,
-        }))
+        })
     }
 
     pub(crate) fn serve_read(
