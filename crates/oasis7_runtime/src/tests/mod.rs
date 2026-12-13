@@ -297,3 +297,5 @@ const _: () = {
         crate::World::step_governance_fixture,
     );
 };
+
+// #9193 S1a: paired reducer test ownership measurement.
