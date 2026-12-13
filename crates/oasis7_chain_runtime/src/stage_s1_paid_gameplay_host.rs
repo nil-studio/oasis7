@@ -1,4 +1,4 @@
-//! A single-action Stage S1 writer, tied to the actual Runtime candidate.
+//! A Stage S1 starter gameplay writer, tied to the actual Runtime candidate.
 use super::{
     AssetAdmissionError, HostAdmissionError, IntentPath, StageS1IntentOwner,
     paid_gameplay_root::{GameplayCommitment, encode_roots, project_gameplay},
@@ -8,7 +8,7 @@ use super::{
 };
 use crate::stage_s1_snapshot_source::RetainedPageSource;
 use oasis7_cas::verified_retention::VerifiedAssetScope;
-use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt};
+use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt, ResumeResult};
 use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
 use oasis7_formal_protocol::incremental_execution::RootSetV1;
 use oasis7_proto::{
@@ -19,7 +19,7 @@ use oasis7_runtime::{
     World,
     stage_s1::{
         anchored_writer::{AnchorRecoveryWork, WalFence, WalScope},
-        host_contract::{ResumeView, SessionAuthorityView, actor_key_digest},
+        host_contract::{ResumeView, SessionAuthorityView},
         paid_gameplay::PreparedPaidGameplay,
         sequencer::LocalFlockSequencer,
     },
@@ -123,6 +123,7 @@ impl DurableGameplay<'_> {
 }
 
 impl<'lock> PaidGameplayHost<'lock> {
+    #[cfg(test)]
     /// All wires must be authenticated and ordered before taking any lease.
     // dark: #8601
     pub(super) fn admit_ordered_wires<'owner, 'wire, 'cas, 'run, 'budget, C: FnMut() -> bool>(
@@ -132,16 +133,33 @@ impl<'lock> PaidGameplayHost<'lock> {
         ctx: &'run mut ControlPageContext<'budget, C>,
     ) -> Result<AssetAdmittedPrefix<'owner, 'wire, 'cas, 'run, 'budget, C>, PrefixAdmissionError>
     {
+        Self::admit_at(
+            &mut self.owner,
+            self.world.as_deref(),
+            self.roots.height,
+            self.fence,
+            wires,
+            scope,
+            ctx,
+        )
+    }
+
+    fn admit_at<'owner, 'wire, 'cas, 'run, 'budget, C: FnMut() -> bool>(
+        owner: &'owner mut StageS1IntentOwner,
+        live: Option<&World>,
+        height: u64,
+        fence: &LocalFlockSequencer,
+        wires: &[&'wire [u8]],
+        scope: &'cas VerifiedAssetScope,
+        ctx: &'run mut ControlPageContext<'budget, C>,
+    ) -> Result<AssetAdmittedPrefix<'owner, 'wire, 'cas, 'run, 'budget, C>, PrefixAdmissionError>
+    {
         use PrefixAdmissionError::{Admission, History, Pending};
-        let world = self
-            .world
-            .as_deref()
-            .ok_or(Admission(HostAdmissionError::RecoveryRequired))?;
-        let mut prefix = self
-            .owner
-            .begin_intent_prefix(wires.len(), WalFence::Local(self.fence), ctx)
+        let world = live.ok_or(Admission(HostAdmissionError::RecoveryRequired))?;
+        let mut prefix = owner
+            .begin_intent_prefix(wires.len(), WalFence::Local(fence), ctx)
             .map_err(Admission)?;
-        if self.roots.height.checked_add(1) != Some(prefix.commit_tick()) {
+        if height.checked_add(1) != Some(prefix.commit_tick()) {
             return Err(Admission(HostAdmissionError::RecoveryRequired));
         }
         for (index, bytes) in wires.iter().enumerate() {
@@ -219,39 +237,43 @@ impl<'lock> PaidGameplayHost<'lock> {
                     .take()
                     .ok_or_else(|| io::Error::other("missing replay candidate"))?;
                 let metadata = original.metadata();
-                let [operation] = metadata.operations else {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "paid gameplay operation count",
-                    ));
-                };
-                let (after, receipts_root) = match &operation.receipt {
-                    StageS1OriginalReceipt::Register(receipt) => (
-                        current
-                            .replay_stage_s1_paid_session_registration(original)
-                            .map_err(|error| io::Error::other(format!("{error:?}")))?,
-                        ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
-                    ),
-                    StageS1OriginalReceipt::Intent(receipt) => {
-                        ctx.charge_work(16, (4 * operation.original.len()) as u64)
-                            .map_err(io::Error::other)?;
-                        let _decode_fee = ctx
-                            .memory_budget()
-                            .reserve(4 * MAX_INTENT_BYTES, MemoryClass::Ordinary)
-                            .map_err(io::Error::other)?;
-                        (
+                let (after, receipts_root) = if let [operation] = metadata.operations {
+                    match &operation.receipt {
+                        StageS1OriginalReceipt::Register(receipt) => (
                             current
-                                .replay_stage_s1_paid_gameplay(original)
+                                .replay_stage_s1_paid_session_registration(original)
                                 .map_err(|error| io::Error::other(format!("{error:?}")))?,
                             ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
-                        )
+                        ),
+                        StageS1OriginalReceipt::Intent(receipt) => {
+                            ctx.charge_work(16, (4 * operation.original.len()) as u64)
+                                .map_err(io::Error::other)?;
+                            let _decode_fee = ctx
+                                .memory_budget()
+                                .reserve(4 * MAX_INTENT_BYTES, MemoryClass::Ordinary)
+                                .map_err(io::Error::other)?;
+                            (
+                                current
+                                    .replay_stage_s1_paid_gameplay(original)
+                                    .map_err(|error| io::Error::other(format!("{error:?}")))?,
+                                ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
+                            )
+                        }
+                        StageS1OriginalReceipt::Revoke(receipt) => (
+                            current
+                                .replay_stage_s1_paid_session_revocation(original)
+                                .map_err(|error| io::Error::other(format!("{error:?}")))?,
+                            ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
+                        ),
                     }
-                    StageS1OriginalReceipt::Revoke(receipt) => (
-                        current
-                            .replay_stage_s1_paid_session_revocation(original)
-                            .map_err(|error| io::Error::other(format!("{error:?}")))?,
-                        ctx.canonical_sha256(receipt).map_err(io::Error::other)?,
-                    ),
+                } else {
+                    let pending = current
+                        .replay_stage_s1_paid_group(original, limits.event_bytes, ctx)
+                        .map_err(|error| io::Error::other(format!("{error:?}")))?;
+                    let root = ctx
+                        .canonical_sha256(pending.receipts())
+                        .map_err(io::Error::other)?;
+                    (pending.install().0, root)
                 };
                 let commitment = pages
                     .project(&after, metadata.tick, ctx)
@@ -329,8 +351,46 @@ impl<'lock> PaidGameplayHost<'lock> {
         requested_epoch: u32,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ResumeView, HostAdmissionError> {
+        self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?
+            .resume_view(actor, requested_epoch, ctx)
+    }
+
+    /// Keep the current authority, retained proofs and watermark on a single
+    /// writer loan. The caller must sign with the height returned here.
+    // dark: #8601
+    pub(super) fn resume_records<C: FnMut() -> bool>(
+        &mut self,
+        request: &oasis7_client_api::orthogonal_control::ResumeRequest,
+        authenticated: &SessionAuthorityView,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(u64, ReservedValue<ResumeResult>), HostAdmissionError> {
+        ctx.charge_work(1, size_of_val(request) as u64)
+            .map_err(persistence)?;
+        if request.session_epoch != authenticated.active_session_epoch || request.nonce.get() == 0 {
+            return Err(HostAdmissionError::Unauthorized(
+                "paid resume request binding",
+            ));
+        }
+        let world_id = request.world_wire_id;
+        let actor = request.actor_pubkey;
+        let requested_epoch = request.requested_session_epoch;
+        let fence = WalFence::Local(self.fence);
+        let parent = self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?;
+        parent.read_resume_records(actor, requested_epoch, fence, anchor_work, limits, ctx)
+    }
+
+    fn qualify_resume<'a, C: FnMut() -> bool>(
+        &'a mut self,
+        world_id: [u8; 16],
+        actor: [u8; 32],
+        authenticated: &SessionAuthorityView,
+        requested_epoch: u32,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<super::IntentParent<'a>, HostAdmissionError> {
         let (parent, current) = self.qualified_authority(world_id, actor, ctx)?;
-        let current = current
+        current
             .filter(|row| {
                 row.active
                     && row.active_session_epoch == authenticated.active_session_epoch
@@ -342,20 +402,7 @@ impl<'lock> PaidGameplayHost<'lock> {
                     && requested_epoch <= row.active_session_epoch
             })
             .ok_or(HostAdmissionError::Unauthorized("paid resume session"))?;
-        ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
-            .map_err(persistence)?;
-        let slot = parent
-            .watermarks
-            .lookup_metered(
-                &actor_key_digest(world_id, actor),
-                requested_epoch,
-                &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
-            )
-            .map_err(persistence)?;
-        Ok(ResumeView {
-            current_tick: current.current_tick,
-            slot,
-        })
+        Ok(parent)
     }
 
     /// Return the durable operation unchanged, even if the actor has since
@@ -689,3 +736,6 @@ fn asset_error(error: AssetAdmissionError) -> HostAdmissionError {
 #[cfg(all(test, unix))]
 #[path = "stage_s1_paid_gameplay_crash_tests.rs"]
 mod crash_tests;
+
+#[path = "stage_s1_paid_group_host.rs"]
+mod group;

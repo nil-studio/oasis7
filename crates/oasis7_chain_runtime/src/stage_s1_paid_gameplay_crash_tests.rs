@@ -60,7 +60,7 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         run_child(&dir, mode.to_str().unwrap());
         return;
     }
-    for mode in ["commit", "installed", "after-expired", "pruned"] {
+    for mode in ["commit", "installed", "after-expired", "pruned", "group"] {
         exercise_crash_window(mode);
     }
 }
@@ -121,6 +121,8 @@ fn exercise_crash_window(mode: &str) {
 
     let mut restarted = child(if mode == "after-expired" {
         "recover-expired"
+    } else if mode == "group" {
+        "recover-group"
     } else {
         "recover"
     });
@@ -183,10 +185,11 @@ fn paid_authority_reopens_revoked_session_and_preserves_old_receipts_after_rekey
 }
 
 fn run_child(dir: &Path, mode: &str) {
+    let grouped = matches!(mode, "group" | "recover-group");
     let authority = matches!(mode, "authority" | "recover-authority");
     let commit = matches!(
         mode,
-        "authority" | "commit" | "installed" | "after-expired" | "pruned"
+        "authority" | "commit" | "installed" | "after-expired" | "pruned" | "group"
     );
     let with_expired = matches!(mode, "after-expired" | "recover-expired");
     // Tick one is registration. The third window exercises real client
@@ -208,7 +211,7 @@ fn run_child(dir: &Path, mode: &str) {
     let snapshot = dir.join("genesis-snapshot");
     let journal = dir.join("genesis-journal");
     let world = if commit {
-        let world = initial_world(with_expired);
+        let world = initial_world(with_expired || grouped);
         let mut snapshot = fs::File::create(snapshot).unwrap();
         serde_cbor::to_writer(&mut snapshot, &world.snapshot()).unwrap();
         snapshot.sync_all().unwrap();
@@ -228,6 +231,7 @@ fn run_child(dir: &Path, mode: &str) {
     let manifest = world.chain_resource_manifest();
     let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
     let (certificate, mut request) = sign_original(world_id);
+    let group = grouped.then(|| factory_group_wires(&mut request));
     let expired_wire = with_expired.then(|| {
         use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
         let session = SigningKey::from_bytes(&[90; 32]);
@@ -499,6 +503,43 @@ fn run_child(dir: &Path, mode: &str) {
             slot.receipt_hash.as_slice(),
             fs::read(dir.join("paid-hash")).unwrap()
         );
+        let mut query = oasis7_client_api::orthogonal_control::ResumeRequest {
+            world_wire_id: world_id,
+            actor_pubkey: actor,
+            session_epoch: 0,
+            nonce: 1u64.into(),
+            requested_session_epoch: 0,
+        };
+        assert!(matches!(
+            host.resume_records(&query, &active, &mut anchor_work, limits, &mut ctx),
+            Err(HostAdmissionError::Unauthorized(_))
+        ));
+        query.session_epoch = active.active_session_epoch;
+        let (height, retained) = host
+            .resume_records(&query, &active, &mut anchor_work, limits, &mut ctx)
+            .unwrap();
+        assert_eq!(height, 4);
+        assert_eq!(retained.last_committed_seq.unwrap().get(), 1);
+        let [record] = retained.records.as_slice() else {
+            panic!("one paid intent before rekey")
+        };
+        assert_eq!(record.actor_pubkey, actor);
+        assert_eq!(record.session_epoch, 0);
+        assert_eq!(record.client_seq.get(), 1);
+        assert_eq!(record.commit_tick.get(), 2);
+        assert_eq!(record.receipt_hash, slot.receipt_hash);
+        assert_eq!(
+            record.original_intent_digest,
+            *blake3::hash(&request.encode().unwrap()).as_bytes()
+        );
+        drop(retained);
+        query.requested_session_epoch = 1;
+        let (_, empty) = host
+            .resume_records(&query, &active, &mut anchor_work, limits, &mut ctx)
+            .unwrap();
+        assert_eq!(empty.last_committed_seq, None);
+        assert!(empty.records.is_empty());
+        drop(empty);
         assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         assert_eq!(wal_bytes(&wal), before);
         return;
@@ -529,6 +570,40 @@ fn run_child(dir: &Path, mode: &str) {
             &mut ctx,
         )
         .unwrap();
+        if let Some(group) = group {
+            let wires = group.each_ref().map(Vec::as_slice);
+            fs::write(&request_path, serde_cbor::to_vec(&group).unwrap()).unwrap();
+            let before = host.world.as_ref().unwrap().state().time;
+            let receipts = host
+                .submit_factory_group(&wires, &scope, limits, &mut ctx)
+                .unwrap();
+            assert_eq!(host.owner.writer.last_tick(), COMMIT);
+            assert_eq!(host.owner.watermark_tick, COMMIT);
+            assert_eq!(host.owner.watermarks.slots()[0].last_seq, 3);
+            assert_eq!(host.world.as_ref().unwrap().state().time, before + 1);
+            assert_eq!(receipts.len(), 3);
+            for (index, receipt) in receipts.iter().enumerate() {
+                assert_eq!(receipt.client_seq.get(), index as u64 + 1);
+                assert_eq!(receipt.commit_tick.get(), COMMIT);
+                assert_eq!(receipt.outcome_code, u16::from(index == 1));
+                assert_eq!(
+                    receipt.original_intent_digest,
+                    *blake3::hash(wires[index]).as_bytes()
+                );
+            }
+            assert_each_build_paid_once(
+                host.world.as_deref().unwrap(),
+                &initial_material,
+                initial_electricity,
+                &request,
+            );
+            fs::write(
+                dir.join("original-receipt"),
+                ctx.canonical_bytes(&*receipts, 8192).unwrap().as_slice(),
+            )
+            .unwrap();
+            wait_for_kill(dir);
+        }
         if let Some(wire) = &expired_wire {
             let session = SigningKey::from_bytes(&[90; 32]);
             let mut prefix = request.clone();
@@ -803,6 +878,34 @@ fn run_child(dir: &Path, mode: &str) {
             paid_tick,
         )
         .unwrap();
+        if grouped {
+            let mut bytes = Vec::new();
+            std::io::stdin()
+                .take((3 * MAX_INTENT_BYTES + 64) as u64)
+                .read_to_end(&mut bytes)
+                .unwrap();
+            let originals: [Vec<u8>; 3] = serde_cbor::from_slice(&bytes).unwrap();
+            for _ in 0..2 {
+                let receipts = originals.each_ref().map(|wire| {
+                    host.submit(wire, &scope, &mut anchor_work, limits, &mut ctx)
+                        .unwrap()
+                });
+                let ack = ctx.canonical_bytes(&receipts, 8192).unwrap();
+                assert_eq!(
+                    ack.as_slice(),
+                    fs::read(dir.join("original-receipt")).unwrap()
+                );
+                assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+                assert_each_build_paid_once(
+                    host.world.as_deref().unwrap(),
+                    &initial_material,
+                    initial_electricity,
+                    &request,
+                );
+                fs::write(dir.join("ack"), ack.as_slice()).unwrap();
+            }
+            return;
+        }
         let mut wire = Vec::new();
         std::io::stdin()
             .take((MAX_INTENT_BYTES + 1) as u64)
@@ -1009,7 +1112,7 @@ fn assert_each_build_paid_once(
             _ => None,
         })
         .collect();
-    let expected: &[&str] = if request.client_seq == 42 {
+    let expected: &[&str] = if matches!(request.client_seq, 3 | 42) {
         &["site-smelter", "site-assembler"]
     } else {
         assert_eq!(world.state().pending_factory_builds.len(), 1);
@@ -1043,4 +1146,26 @@ fn assert_each_build_paid_once(
         .unwrap()
         .unwrap();
     assert_eq!(authority.cumulative_quota_spend, spend);
+}
+
+fn factory_group_wires(request: &mut IntentEnvelope) -> [Vec<u8>; 3] {
+    use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+    let first = request.encode().unwrap();
+    let session = SigningKey::from_bytes(&[90; 32]);
+    let mut expired = request.clone();
+    expired.client_seq = 2;
+    expired.max_tick_expiry = 1;
+    expired
+        .blob_refs
+        .push(BlobRef {
+            cid: [7; 32],
+            byte_len: 20,
+            kind: BlobKind::Blueprint,
+        })
+        .unwrap();
+    expired.sign(&session).unwrap();
+    request.client_seq = 3;
+    request.action.action_id = ACTION_BUILD_ASSEMBLER_MK1.into();
+    request.sign(&session).unwrap();
+    [first, expired.encode().unwrap(), request.encode().unwrap()]
 }

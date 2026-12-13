@@ -1,3 +1,6 @@
+#[path = "orthogonal_blob_h1_data_tests.rs"]
+mod h1_data;
+
 #[path = "orthogonal_blob_h2_ticket_tests.rs"]
 mod ticket;
 

@@ -22,6 +22,13 @@ use std::{
 )]
 #[path = "orthogonal_blob_data_h2.rs"]
 mod data_h2;
+#[cfg(target_os = "linux")]
+#[allow(
+    dead_code,
+    reason = "dark: #8602 socket owner precedes production listener"
+)]
+#[path = "orthogonal_blob_data_socket.rs"]
+pub(crate) mod data_socket;
 
 type Result<T> = read::Result<T>;
 const HISTORY: usize = 64;
@@ -246,8 +253,14 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             };
             let mut started = false;
             let mut cors = CorsHeaders::default();
-            if let Err(status) = self.serve(&mut output, &mut started, &mut cors)
-                && !started
+            if let Err(status) = self.get.admit().and_then(|slot| {
+                self.serve(
+                    &mut output,
+                    &mut started,
+                    &mut cors,
+                    read::H1Slot::Plain(slot),
+                )
+            }) && !started
             {
                 write!(
                     output,
@@ -264,17 +277,36 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let closed = socket.shutdown(Shutdown::Both);
         result.and(closed)
     }
+    #[cfg(target_os = "linux")]
+    // dark: #8602 native ALPN dispatch precedes the production listener.
+    #[allow(dead_code, reason = "dark: #8602")]
+    pub(crate) fn serve_h1_data(
+        &self,
+        traffic: read::tls13_input::native_owner::SlotTraffic<'_, '_>,
+        authority: &str,
+    ) -> Result<()> {
+        let (mut output, slot) = traffic.into_h1(authority)?;
+        let mut started = false;
+        let mut cors = CorsHeaders::default();
+        if let Err(status) = self.serve(&mut output, &mut started, &mut cors, slot) {
+            if started {
+                return Err(status);
+            }
+            write!(output,"HTTP/1.1 {status} Rejected\r\n{cors}Content-Length: 0\r\nConnection: close\r\n{}\r\n",if status==429 {"Retry-After: 1\r\n"} else {""}).map_err(|_|408_u16)?;
+        }
+        output.close().map_err(|_| 408_u16)
+    }
+
     fn serve<'origin>(
         &'origin self,
-        output: &mut Timed<'_>,
+        output: &mut impl read::H1Carrier,
         started: &mut bool,
         cors: &mut CorsHeaders<'origin>,
+        admission: read::H1Slot<'_>,
     ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
-        let admission = self.get.admit()?;
         self.cleanup()?;
-        let (head, mut authorities) =
-            read::read_head(output, &self.get.origins, &admission, true)?.parse(cors)?;
+        let (head, mut authorities) = output.head(admission.slot(), &self.get.origins, cors)?;
         if !matches!(
             head.route,
             read::BlobRoute::Presign | read::BlobRoute::Upload
@@ -294,7 +326,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
             };
-            read::no_extra(output)?;
+            output.check_end()?;
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
             return Ok(());
@@ -337,10 +369,10 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let raw = staged_raw.map_or_else(
             || -> Result<_> {
                 let length = length as usize;
-                let mut raw = admission.buffer(length)?;
+                let mut raw = admission.slot().buffer(length)?;
                 raw.extend_zeroed(length)?;
                 output.read_exact(&mut raw).map_err(|_| 408_u16)?;
-                read::no_extra(output)?;
+                output.check_end()?;
                 Ok(raw)
             },
             Ok,
@@ -367,7 +399,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             key,
             authority.original_digest(),
             supplied,
-            &mut output.deadline,
+            output.deadline_mut(),
         )?;
         let expected = ExpectedStorageReply::new(
             self.get.provider.identity().clone(),
@@ -389,7 +421,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             drop(admission);
             let total = authority.request().byte_len;
             #[cfg(target_os = "linux")]
-            let deadline = output.deadline;
+            let deadline = *output.deadline_mut();
             let consume = |receiver: &mut crate::orthogonal_blob::BlobUpload<'_>,
                            chunk: &mut [u8]| {
                 read_upload_chunks(output, total, chunk, |bytes, siblings| {
@@ -421,7 +453,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 consume(&mut receiver, &mut chunk)?;
             }
             drop(authority);
-            read::no_extra(output)?;
+            output.check_end()?;
             #[cfg(target_os = "linux")]
             receiver
                 .finish_transport_with_funded_ack(
@@ -489,7 +521,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     }
     fn reply(
         &self,
-        output: &mut Timed<'_>,
+        output: &mut impl read::H1Carrier,
         started: &mut bool,
         cors: &CorsHeaders<'_>,
         expected: &ExpectedStorageReply,
@@ -540,7 +572,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
 
     #[cfg(target_os = "linux")]
     fn write_funded_reply(
-        output: &mut Timed<'_>,
+        output: &mut impl read::H1Carrier,
         started: &mut bool,
         cors: &CorsHeaders<'_>,
         signed: &SignedServiceResponse<StorageReply>,
@@ -565,7 +597,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     }
 
     fn write_reply(
-        output: &mut Timed<'_>,
+        output: &mut impl read::H1Carrier,
         started: &mut bool,
         cors: &CorsHeaders<'_>,
         bytes: &[u8],

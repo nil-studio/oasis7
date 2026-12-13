@@ -1,7 +1,6 @@
 //! Bind one staged original to the authenticated writer and its input policy.
 use super::{
-    AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent,
-    prefix::{AdmittedPrefixInputs, AssetAdmittedPrefix},
+    AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent, prefix::AdmittedPrefixInputs,
 };
 use oasis7_cas::verified_retention::RetentionError;
 use oasis7_cas::verified_retention::{MeteredAssetLeaseError, PreparedConsumedAssetLease};
@@ -130,13 +129,13 @@ impl DurableIntentPrefix<'_> {
     }
 }
 
-#[cfg(test)]
 impl<'owner, C: FnMut() -> bool> PreparedIntentPrefix<'owner, '_, '_, '_, '_, C> {
+    #[cfg(test)]
     pub(super) fn observe_ledger(&self) -> [u8; 32] {
         self.wal.ledger
     }
 
-    pub(super) fn persist_originals_fixture(
+    pub(super) fn persist_originals(
         self,
         fence: super::WalFence<'_>,
     ) -> Result<DurableIntentPrefix<'owner>, PersistIntentPrefixError> {
@@ -341,7 +340,7 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
 }
 
 impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
-    AssetAdmittedPrefix<'owner, '_, 'cas, 'run, 'budget, C>
+    AdmittedPrefixInputs<'owner, '_, 'cas, 'run, 'budget, C>
 {
     /// Bind the one candidate frame's exact FIFO and asset subset before the
     /// original, native watermark plan and physical lease can travel together.
@@ -363,7 +362,7 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
             authorized_refs,
             lease,
             ctx,
-        } = self.into_inputs();
+        } = self;
         let tip = append.tip();
         let slot_bytes = ordered.len() * size_of::<DedupSlot64>();
         ctx.charge_work(
