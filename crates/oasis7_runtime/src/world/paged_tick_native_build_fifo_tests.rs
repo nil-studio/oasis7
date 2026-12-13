@@ -194,18 +194,20 @@ impl ModuleSandbox for NoModule {
 }
 
 #[test]
-fn native_build_fifo_advances_one_real_front_after_nonempty_depreciation() {
+fn native_build_fifo_drains_mixed_originals_after_nonempty_depreciation() {
     let (mut world, build) = funded_build();
     let Action::BuildFactory { spec, .. } = &build else {
         unreachable!()
     };
     let cost = spec.build_cost.clone();
-    let action_id = world.submit_action(build);
-    world.submit_action(Action::RegisterAgent {
+    let action_id = world.submit_action(build.clone());
+    let registration = Action::RegisterAgent {
         agent_id: "later".into(),
         pos: GeoPos::new(0, 0, 0),
-    });
-    let later = world.pending_actions.back().unwrap().clone();
+    };
+    let registered = world.submit_action(registration.clone());
+    let duplicate_build = world.submit_action(build);
+    let duplicate_registration = world.submit_action(registration);
     let mut hot = world.clone();
     let journal_start = hot.journal.events.len();
     hot.step_with_modules(&mut NoModule).unwrap();
@@ -218,6 +220,19 @@ fn native_build_fifo_advances_one_real_front_after_nonempty_depreciation() {
     });
     let (index, start) = starts.next().unwrap();
     assert!(starts.next().is_none());
+    assert!(matches!(
+        &native[index + 1].body,
+        WorldEventBody::Domain(DomainEvent::AgentRegistered { .. })
+    ));
+    assert_eq!(
+        native[index + 1].caused_by,
+        Some(CausedBy::Action(registered))
+    );
+    for (offset, expected) in [(2, duplicate_build), (3, duplicate_registration)] {
+        assert!(matches!(&native[index+offset].body,
+            WorldEventBody::Domain(DomainEvent::ActionRejected {action_id,..}) if *action_id == expected));
+    }
+    let end = index + 4;
     assert_eq!(start.caused_by, Some(CausedBy::Action(action_id)));
     assert!(matches!(&native[0].body, WorldEventBody::Domain(
         DomainEvent::FactoryDurabilityChanged { factory_id, .. }) if factory_id == WEAR));
@@ -231,30 +246,22 @@ fn native_build_fifo_advances_one_real_front_after_nonempty_depreciation() {
         || false,
         |phase, worker| {
             let next = phase
-                .advance_native_build(worker, MAX)
+                .drain_native_fifo(worker, MAX)
                 .unwrap_or_else(|_| panic!("actual indexed native build"));
             let frame = &next.frame;
             let control = frame.control;
-            assert_eq!(
-                (next.action_id, next.result.id, next.result.index),
-                (action_id, start.id, index)
-            );
             let stage = frame.commands.stage.as_ref().unwrap();
             let stocks = stage
                 .indexed_state_root_fields(control)
                 .unwrap()
                 .agent_resources;
-            assert_eq!(stage.private_event_count(), index + 1);
-            for (n, expected) in native[..=index].iter().enumerate() {
+            assert_eq!(stage.private_event_count(), end);
+            for (n, expected) in native[..end].iter().enumerate() {
                 let actual = stage.clone_private_tick_event(control, n, MAX).unwrap();
                 assert_eq!(actual.value(), expected);
             }
             control.with_io(|tx, source, _, ctx| {
-                assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 1);
-                let queued = read_indexed_action_front(tx, source, ctx, MAX)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(*queued, later);
+                assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 0);
                 let jobs = frame
                     .pending_builds
                     .project(&frame.base.state, ctx)
@@ -308,7 +315,17 @@ fn native_build_fifo_rejects_an_earlier_unsupported_original() {
         agent_id: BUILDER.into(),
     });
     world.submit_action(build);
-    assert_unsupported(world, "native BuildFactory FIFO front");
+    assert_unsupported(world, "native factory/registration FIFO front");
+}
+
+#[test]
+fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
+    let (mut world, build) = funded_build();
+    world.submit_action(build);
+    world.submit_action(Action::QueryObservation {
+        agent_id: BUILDER.into(),
+    });
+    assert_unsupported(world, "native factory/registration FIFO front");
 }
 
 #[test]
@@ -339,7 +356,7 @@ fn native_build_fifo_rejects_real_safe_alternative_binding() {
     let protected_id = accepted["authorization"]["action_id"].as_u64();
     assert_eq!(protected_id, Some(actual.id));
     assert!(world.safe_alternative_action_guard(actual).is_ok());
-    assert_unsupported(world, "native BuildFactory SafeAlternative");
+    assert_unsupported(world, "native factory/registration SafeAlternative");
 }
 
 #[test]
@@ -379,7 +396,7 @@ fn native_build_fifo_rejects_a_matching_active_rule() {
         },
     );
     world.submit_action(build);
-    assert_unsupported(world, "native BuildFactory module/rule profile");
+    assert_unsupported(world, "native factory/registration module/rule profile");
 }
 
 fn assert_unsupported(world: World, expected: &'static str) {
@@ -388,7 +405,7 @@ fn assert_unsupported(world: World, expected: &'static str) {
         || false,
         |phase, worker| {
             let control = phase.frame.control;
-            assert!(matches!(phase.advance_native_build(worker, MAX),
+            assert!(matches!(phase.drain_native_fifo(worker, MAX),
             Err(NativeBuildFifoFailure::Control(PagedActionError::Unsupported(actual))) if actual == expected));
             assert_aborted(control);
         },
@@ -407,7 +424,7 @@ fn native_build_fifo_short_original_and_cancel_leave_no_continuation() {
             |phase, worker| {
                 let control = phase.frame.control;
                 halted.set(cancel);
-                let failure = phase.advance_native_build(worker, if cancel { MAX } else { 1 });
+                let failure = phase.drain_native_fifo(worker, if cancel { MAX } else { 1 });
                 use NativeBuildFifoFailure::Control;
                 use PagedActionError::Page;
                 assert!(match failure {
@@ -459,7 +476,7 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
                     })
                     .unwrap();
                 assert!(matches!(
-                    phase.advance_native_build(worker, MAX),
+                    phase.drain_native_fifo(worker, MAX),
                     Err(Control(Execution(ExecutionError::StaleGuard)))
                 ));
                 assert_aborted(io);
