@@ -292,9 +292,6 @@ mod tests {
             ),
             Err(UsageBodyErrorV1::Interrupted)
         ));
-        assert_eq!(
-            usage_body_len_v1(u64::MAX),
-            Err(UsageFrameErrorV1::Length)
-        );
+        assert_eq!(usage_body_len_v1(u64::MAX), Err(UsageFrameErrorV1::Length));
     }
 }

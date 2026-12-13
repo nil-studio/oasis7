@@ -70,7 +70,13 @@ pub(super) fn child_call<V: NativeEnvironmentVerifierV1>(
     if metered {
         #[cfg(feature = "wasmtime")]
         {
-            return super::usage_transport::child_measured_call(&executor, &request, bytes, output_max, || verifier.after(&descriptor, &guard));
+            return super::usage_transport::child_measured_call(
+                &executor,
+                &request,
+                bytes,
+                output_max,
+                || verifier.after(&descriptor, &guard),
+            );
         }
         #[cfg(not(feature = "wasmtime"))]
         {

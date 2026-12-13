@@ -12,6 +12,8 @@ use oasis7_wasm_abi::{
 ))]
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[path = "bounded_worker_child.rs"]
+mod child;
 #[cfg(all(
     feature = "wasmtime",
     target_os = "linux",
@@ -19,8 +21,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 ))]
 #[path = "bounded_worker_usage.rs"]
 mod usage_transport;
-#[path = "bounded_worker_child.rs"]
-mod child;
 pub use child::{worker_main_v1, worker_main_with_native_verifier_v1};
 #[path = "bounded_worker_native_bound.rs"]
 mod native_bound;
@@ -494,7 +494,11 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
     #[cfg(feature = "wasmtime")]
     let response_max = if metered {
         crate::worker_usage_frame::usage_body_len_v1(output_max).map_err(|_| {
-            failure(r, ModuleCallErrorCode::OutputTooLarge, "worker usage frame bound")
+            failure(
+                r,
+                ModuleCallErrorCode::OutputTooLarge,
+                "worker usage frame bound",
+            )
         })?
     } else {
         output_max
@@ -617,7 +621,8 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         )
     })?;
     #[cfg(feature = "wasmtime")]
-    let request_hash: Option<[u8; 32]> = writer.digest.take().map(|digest| digest.finalize().into());
+    let request_hash: Option<[u8; 32]> =
+        writer.digest.take().map(|digest| digest.finalize().into());
     drop(writer);
     let program = executable::path(&host.executable).map_err(|_| {
         failure(
@@ -879,12 +884,20 @@ fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
         }
         WorkerResponseTarget::Usage(receiver) => {
             let hash = request_hash.ok_or_else(|| {
-                failure(r, ModuleCallErrorCode::InvalidOutput, "missing request digest")
+                failure(
+                    r,
+                    ModuleCallErrorCode::InvalidOutput,
+                    "missing request digest",
+                )
             })?;
             return receiver
-                .receive(&mut result, length, hash, &mut || {
-                    host.cancelled.load(Ordering::Acquire) || cancelled()
-                }, work)
+                .receive(
+                    &mut result,
+                    length,
+                    hash,
+                    &mut || host.cancelled.load(Ordering::Acquire) || cancelled(),
+                    work,
+                )
                 .map(|()| None);
         }
         WorkerResponseTarget::Raw(sink) => sink,

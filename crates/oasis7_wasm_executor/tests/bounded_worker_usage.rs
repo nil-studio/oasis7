@@ -37,9 +37,12 @@ struct Allocator<'a>(&'a Pool);
 impl<'a> CanonicalCborAllocator for Allocator<'a> {
     type Charge = Charge<'a>;
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0.used.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-            n.checked_add(bytes).filter(|n| *n <= self.0.limit)
-        }).map_err(|_| CanonicalCborStreamError::ResourceLimited("usage fixture pool"))?;
+        self.0
+            .used
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                n.checked_add(bytes).filter(|n| *n <= self.0.limit)
+            })
+            .map_err(|_| CanonicalCborStreamError::ResourceLimited("usage fixture pool"))?;
         Ok(Charge(self.0, bytes))
     }
 }
@@ -81,7 +84,9 @@ fn sealed_fixture<'a>(allocator: &Allocator<'a>) -> (File, Charge<'a>) {
     }
     let mut source = File::open(executable()).unwrap();
     let length = source.metadata().unwrap().len();
-    let charge = allocator.reserve(usize::try_from(length).unwrap().checked_add(4096).unwrap()).unwrap();
+    let charge = allocator
+        .reserve(usize::try_from(length).unwrap().checked_add(4096).unwrap())
+        .unwrap();
     // SAFETY: fixed C string and Linux memfd flags, identical to the existing worker fixture.
     let fd = unsafe { memfd_create(c"oasis7-usage-fixture".as_ptr(), 3) };
     assert!(fd >= 0);
@@ -104,10 +109,14 @@ fn request(infinite: bool) -> ModuleCallRequest {
         r#"(module (memory (export "memory") 1) (data (i32.const 16) "\a0")
         (func (export "alloc") (param i32) (result i32) i32.const 1024)
         (func (export "call") (param i32 i32) (result i32 i32) {body}))"#
-    )).unwrap();
+    ))
+    .unwrap();
     ModuleCallRequest {
         module_id: "usage-fixture".into(),
-        wasm_hash: Sha256::digest(&wasm).iter().map(|byte| format!("{byte:02x}")).collect(),
+        wasm_hash: Sha256::digest(&wasm)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
         trace_id: "usage-process".into(),
         entrypoint: "call".into(),
         input: vec![0xa0],
@@ -161,7 +170,9 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     let mut second = Sink::default();
     assert_eq!(
-        worker.call_to_typed_with_usage_v1(&req, &mut second, &mut || false, &mut |_, _| true).unwrap(),
+        worker
+            .call_to_typed_with_usage_v1(&req, &mut second, &mut || false, &mut |_, _| true)
+            .unwrap(),
         actual
     );
     assert_eq!(second.bytes, first.bytes);
@@ -171,8 +182,16 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
 
     let mut refused = Sink::default();
     assert!(matches!(
-        worker.call_to_typed_with_usage_v1(&request(true), &mut refused, &mut || false, &mut |_, _| true),
-        Err(WorkerExecutionErrorV1::Vm(ModuleCallFailure { code: ModuleCallErrorCode::OutOfFuel, .. }))
+        worker.call_to_typed_with_usage_v1(
+            &request(true),
+            &mut refused,
+            &mut || false,
+            &mut |_, _| true
+        ),
+        Err(WorkerExecutionErrorV1::Vm(ModuleCallFailure {
+            code: ModuleCallErrorCode::OutOfFuel,
+            ..
+        }))
     ));
     assert_eq!(refused.calls, 0);
     assert!(matches!(

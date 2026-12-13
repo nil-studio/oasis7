@@ -43,11 +43,19 @@ impl ReceiveUsage for UsageReceiver<'_> {
             .and_then(|count| usize::try_from(count).ok())
             .ok_or_else(|| failure(request, ModuleCallErrorCode::InvalidOutput, "usage length"))?;
         if cancelled() || !work(1, count as u64) {
-            return Err(failure(request, ModuleCallErrorCode::Interrupted, "usage buffer work"));
+            return Err(failure(
+                request,
+                ModuleCallErrorCode::Interrupted,
+                "usage buffer work",
+            ));
         }
         let mut output = Vec::new();
         output.try_reserve_exact(count).map_err(|_| {
-            failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage buffer allocation")
+            failure(
+                request,
+                ModuleCallErrorCode::SandboxUnavailable,
+                "usage buffer allocation",
+            )
         })?;
         output.resize(count, 0);
         let usage = read_usage_body_v1(
@@ -82,14 +90,32 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
     ) -> Result<WasmExecutionUsageV1, WorkerExecutionErrorV1> {
-        if !work(4, (4096 + request.module_id.len().min(256) + request.trace_id.len().min(256)) as u64) {
-            return Err(host_failure(failure(request, ModuleCallErrorCode::Interrupted, "usage admission")));
+        if !work(
+            4,
+            (4096 + request.module_id.len().min(256) + request.trace_id.len().min(256)) as u64,
+        ) {
+            return Err(host_failure(failure(
+                request,
+                ModuleCallErrorCode::Interrupted,
+                "usage admission",
+            )));
         }
         if request.limits.max_gas == 0 {
-            return Err(host_failure(failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage requires explicit fuel")));
+            return Err(host_failure(failure(
+                request,
+                ModuleCallErrorCode::SandboxUnavailable,
+                "usage requires explicit fuel",
+            )));
         }
-        if !matches!(self.executable, WorkerExecutableV1::SealedFd(_) | WorkerExecutableV1::NativeBoundSealedFd { .. }) {
-            return Err(host_failure(failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage requires sealed executable")));
+        if !matches!(
+            self.executable,
+            WorkerExecutableV1::SealedFd(_) | WorkerExecutableV1::NativeBoundSealedFd { .. }
+        ) {
+            return Err(host_failure(failure(
+                request,
+                ModuleCallErrorCode::SandboxUnavailable,
+                "usage requires sealed executable",
+            )));
         }
         let _charge = self
             .admit_component(request, USAGE_PREFIX_BYTES_V1 as u64, cancelled, work)
@@ -107,25 +133,44 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         let outcome = match &self.executable {
             WorkerExecutableV1::NativeBoundSealedFd { descriptor, .. } => {
                 if descriptor.is_empty() || descriptor.len() > 1 << 20 {
-                    return Err(host_failure(failure(request, ModuleCallErrorCode::SandboxUnavailable, "native-bound descriptor limit")));
+                    return Err(host_failure(failure(
+                        request,
+                        ModuleCallErrorCode::SandboxUnavailable,
+                        "native-bound descriptor limit",
+                    )));
                 }
                 run_shared_response(
-                    self, request,
-                    &native_bound::NativeBoundRequestV1 { request, descriptor },
+                    self,
+                    request,
+                    &native_bound::NativeBoundRequestV1 {
+                        request,
+                        descriptor,
+                    },
                     WorkerResponseTarget::Usage(&mut receiver),
                     protocol("--oasis7-native-bound-usage-worker-v1"),
-                    cancelled, work,
+                    cancelled,
+                    work,
                 )
             }
             WorkerExecutableV1::SealedFd(_) => run_shared_response(
-                self, request, request,
+                self,
+                request,
+                request,
                 WorkerResponseTarget::Usage(&mut receiver),
-                protocol("usage-v1"), cancelled, work,
+                protocol("usage-v1"),
+                cancelled,
+                work,
             ),
             WorkerExecutableV1::FixturePath(_) => unreachable!("sealed executable checked above"),
         };
         match outcome {
-            Ok(None) => receiver.usage.ok_or_else(|| host_failure(failure(request, ModuleCallErrorCode::InvalidOutput, "missing usage"))),
+            Ok(None) => receiver.usage.ok_or_else(|| {
+                host_failure(failure(
+                    request,
+                    ModuleCallErrorCode::InvalidOutput,
+                    "missing usage",
+                ))
+            }),
             Ok(Some(vm)) => Err(WorkerExecutionErrorV1::Vm(vm)),
             Err(error) => Err(host_failure(error)),
         }
@@ -133,7 +178,8 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
 }
 
 pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &'static str> {
-    let request: ModuleCallRequest = serde_cbor::from_slice(bytes).map_err(|_| "usage request decode")?;
+    let request: ModuleCallRequest =
+        serde_cbor::from_slice(bytes).map_err(|_| "usage request decode")?;
     if request.module_id.len() > 256
         || request.trace_id.len() > 256
         || request.entrypoint.len() > 256
@@ -150,7 +196,8 @@ pub(super) fn child_unbound_usage(bytes: &[u8], output_max: u64) -> Result<(), &
         max_cache_entries: 1,
         compiled_cache_dir: None,
         ..crate::WasmExecutorConfig::default()
-    }).map_err(|_| "usage worker engine init")?;
+    })
+    .map_err(|_| "usage worker engine init")?;
     child_measured_call(&executor, &request, bytes, output_max, || Ok(()))
 }
 
@@ -166,10 +213,18 @@ pub(super) fn child_measured_call(
     let mut output = Vec::new();
     let result = executor.call_with_trusted_usage_v1(request, |bytes| {
         if bytes.len() as u64 > output_max {
-            return Err(failure(request, ModuleCallErrorCode::OutputTooLarge, "usage output bound"));
+            return Err(failure(
+                request,
+                ModuleCallErrorCode::OutputTooLarge,
+                "usage output bound",
+            ));
         }
         output.try_reserve_exact(bytes.len()).map_err(|_| {
-            failure(request, ModuleCallErrorCode::SandboxUnavailable, "usage child output allocation")
+            failure(
+                request,
+                ModuleCallErrorCode::SandboxUnavailable,
+                "usage child output allocation",
+            )
         })?;
         output.extend_from_slice(bytes);
         Ok(())
@@ -181,7 +236,9 @@ pub(super) fn child_measured_call(
             let length = usage_body_len_v1(usage.output_bytes).map_err(|_| "usage length")?;
             let mut writer = std::io::stdout().lock();
             writer.write_all(&[0]).map_err(|_| "usage output header")?;
-            writer.write_all(&length.to_be_bytes()).map_err(|_| "usage output length")?;
+            writer
+                .write_all(&length.to_be_bytes())
+                .map_err(|_| "usage output length")?;
             write_usage_body_v1(&mut writer, hash, &output, usage).map_err(|_| "usage output")?;
             writer.flush().map_err(|_| "usage output flush")
         }
@@ -194,7 +251,10 @@ pub(super) fn child_measured_call(
             while !error.detail.is_char_boundary(length) {
                 length -= 1;
             }
-            native_bound::write_native_response(encode_failure(&error.code), &error.detail.as_bytes()[..length])
+            native_bound::write_native_response(
+                encode_failure(&error.code),
+                &error.detail.as_bytes()[..length],
+            )
         }
     }
 }

@@ -182,8 +182,16 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
             return Err("native-bound regex worker feature unavailable");
         }
     }
-    if matches!(mode.as_deref(), Some("native-bound-v1" | "native-bound-usage-v1")) {
-        return super::native_bound::child_call(&bytes, output_max, verifier, mode.as_deref() == Some("native-bound-usage-v1"));
+    if matches!(
+        mode.as_deref(),
+        Some("native-bound-v1" | "native-bound-usage-v1")
+    ) {
+        return super::native_bound::child_call(
+            &bytes,
+            output_max,
+            verifier,
+            mode.as_deref() == Some("native-bound-usage-v1"),
+        );
     }
     if mode.as_deref() == Some("usage-v1") {
         #[cfg(feature = "wasmtime")]
