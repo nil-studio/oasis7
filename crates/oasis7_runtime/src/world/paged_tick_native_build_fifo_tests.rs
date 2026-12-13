@@ -498,11 +498,13 @@ fn native_contract_fifo_settles_data_once_against_the_latest_grant() {
     // Reconstruct only the Hot prefix. Later cycles and due jobs do not
     // belong in the root inspected here.
     let mut prefix = source.clone();
-    prefix.state.time = hot.state.time;
+    prefix.state.time = events[0].time;
     for event in &events[..end] {
-        if let Domain(body) = &event.body {
-            prefix.state.apply_domain_event(body, event.time).unwrap();
-        }
+        // Hot publication routes the same mailbox deliveries as the paid Stage.
+        let id = prefix
+            .append_event(event.body.clone(), event.caused_by.clone())
+            .unwrap();
+        assert_eq!(id, event.id);
     }
     let root = prefix.current_state_root_hash().unwrap();
     with_phase(source, no_stop, |phase, worker| {
