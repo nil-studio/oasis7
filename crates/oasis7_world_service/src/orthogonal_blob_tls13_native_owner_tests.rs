@@ -247,18 +247,32 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
         first.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0]);
         let mut second = vec![0, 16, 0];
         second.extend_from_slice(&ping);
+        let mut pong = ping;
+        pong[4] = 1;
+        second.extend_from_slice(&pong);
+        second.extend_from_slice(&[0, 0, 0, 4, 1, 0, 0, 0, 0]);
+        second.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 5, 0, 0, 128, 0]);
+        second.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 42]);
+        let headers = [0, 0, 3, 1, 5, 0, 0, 0, 1];
+        second.extend_from_slice(&headers);
+        second.extend_from_slice(&[0x82, 0x87, 0x84]);
         for fragment in [first, second] {
             client.writer().write_all(&fragment).unwrap();
             while client.wants_write() {
                 assert!(client.write_tls(&mut socket).unwrap() > 0);
             }
         }
-        let (mut stream, settings) = pending.finish().unwrap().open_http2().unwrap();
-        assert_eq!(settings.initial_window_size(), Some(4096));
-        let mut later = [0; 17];
-        stream.read_exact(&mut later).unwrap();
-        assert_eq!(later, ping);
-        stream.close().unwrap();
+        let opening = pending.finish().unwrap().open_http2().unwrap();
+        let (mut next, header) = opening.next_input().unwrap();
+        assert_eq!(next.initial_window, 4096);
+        assert_eq!(next.maximum_frame, 32768);
+        assert!(!next.awaiting_ack);
+        assert_eq!(next.connection.available(), 65535 + 42);
+        assert_eq!(header, headers);
+        let mut body = [0; 3];
+        next.traffic.read_exact(&mut body).unwrap();
+        assert_eq!(body, [0x82, 0x87, 0x84]);
+        next.traffic.close().unwrap();
         loop {
             assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
             if client.process_new_packets().unwrap().peer_has_closed() {
@@ -268,10 +282,12 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
         let mut reply = Vec::new();
         client.reader().read_to_end(&mut reply).unwrap();
         assert_eq!(
-            reply,
+            reply[..24],
             [
                 0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0, 0
             ]
         );
+        assert_eq!(reply[24..41], pong);
+        assert_eq!(reply[41..], [0, 0, 0, 4, 1, 0, 0, 0, 0]);
     });
 }
