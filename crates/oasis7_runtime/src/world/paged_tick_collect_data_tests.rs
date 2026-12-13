@@ -150,8 +150,7 @@ fn compare_paid_collection(source: World, count: usize, verify: impl FnOnce(&Wor
     );
 }
 
-#[test]
-fn signed_collection_keeps_original_refusal_order_and_advances_only_accepted_nonces() {
+pub(in super::super) fn signed_collection_case() -> World {
     use oasis7_proto::collect_data_auth::sign_authorization;
     let mut source = World::new();
     for (id, electricity) in [("collector", 7), ("other", 100)] {
@@ -209,6 +208,12 @@ fn signed_collection_keeps_original_refusal_order_and_advances_only_accepted_non
             signature,
         });
     }
+    source
+}
+
+#[test]
+fn signed_collection_keeps_original_refusal_order_and_advances_only_accepted_nonces() {
+    let source = signed_collection_case();
     compare_paid_collection(source, 6, |hot| {
         use crate::{RejectReason, WorldEventBody};
         let results = hot
