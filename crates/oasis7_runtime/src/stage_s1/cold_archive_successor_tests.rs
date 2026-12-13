@@ -442,6 +442,7 @@ fn three_archive_publications_survive_each_gc_and_restore_the_latest_checkpoint(
     let mut ledger = initial;
     let mut base = parent_cid;
     let mut previous = None;
+    let mut published: Vec<ArchiveInventoryV2> = Vec::new();
     let mut writer =
         AnchoredWriter::create_genesis(&wal, scope, initial, WalFence::Local(&lock)).unwrap();
     for tick in 1..=3 {
@@ -530,6 +531,45 @@ fn three_archive_publications_survive_each_gc_and_restore_the_latest_checkpoint(
         assert!(store.prune_orphan_blobs().unwrap() > 0);
         let reopened = LocalCasStore::new(root.join("cas"));
         assert!(!reopened.has(&orphan).unwrap());
+        // All segments covered by prior inventories remain
+        // available, but the live writer must reject every stale selection.
+        {
+            let mut check = |candidate: &ArchiveInventoryV2, index, physical: &mut u64| {
+                verify_retired_archive_original(
+                    &reopened,
+                    RetiredOriginalSelection {
+                        pin_scope: "archive",
+                        wal_scope: scope,
+                        maximum_segments: count,
+                        index,
+                    },
+                    LiveArchiveBoundary {
+                        writer: &mut writer,
+                        inventory: candidate,
+                        fence: WalFence::Local(&lock),
+                    },
+                    physical,
+                    &mut full_wal_work(),
+                    &mut ctx,
+                )
+            };
+            for stale in &published {
+                for index in 1..=stale.retired_up_to_index() {
+                    let mut physical = 1 << 20;
+                    assert_eq!(
+                        check(stale, index, &mut physical),
+                        Err(WorldError::Io("retired original Inventory changed".into()))
+                    );
+                    assert_eq!(physical, 1 << 20);
+                }
+            }
+            for index in 1..=tick {
+                let mut physical = 1 << 20;
+                check(&inventory, index, &mut physical).unwrap();
+                assert!(physical < 1 << 20);
+            }
+        }
+        published.push(inventory);
         let mut seen = 0;
         let endpoint = scan_archived_originals(
             &reopened,
