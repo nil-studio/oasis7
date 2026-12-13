@@ -193,12 +193,19 @@ class Contracts(unittest.TestCase):
             client.diagnose(retry_err)
         self.assertTrue(retry_err["log_unavailable"])
 
-        generic_exit = "\n".join([f"step line {i}" for i in range(10)] + [
-            "missing lockfile entry for solid-js@2.0.4",
-            "##[error]Process completed with exit code 1.",
-            "##[group]Run actions/upload-artifact@v4",
-        ])
+        generic_exit = "\n".join(
+            ["##[group]Run earlier step", "test result: ok. 1 passed; 0 failed; 0 ignored"]
+            + ["##[group]Run failing step"]
+            + [f"step line {i}" for i in range(10)]
+            + [
+                "missing lockfile entry for solid-js@2.0.4",
+                "##[error]Process completed with exit code 1.",
+                "##[group]Run actions/upload-artifact@v4",
+            ]
+        )
         ex = ci.excerpt(generic_exit)["log_excerpt"]
+        self.assertNotIn("0 failed", ex)
+        self.assertNotIn("upload-artifact", ex)
         self.assertIn("missing lockfile entry for solid-js@2.0.4", ex)
         self.assertIn("##[error]Process completed with exit code 1.", ex)
 
