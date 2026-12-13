@@ -195,7 +195,7 @@ class Workspace(unittest.TestCase):
                     with patch.object(cache.units, 'build_variants', return_value=[('different', ['build'], [])]):
                         self.assertNotEqual(cache.identity(scope)['prefix'], baseline)
                 if getattr(cache, 'ORDINARY_STABLE_IDENTITY', False):
-                    # Adding a new workspace member manifest path still rotates ordinary prefix.
+                    # Incomplete metadata cannot prove independence, so retain all paths.
                     extra_manifest = root / 'crates/extra/Cargo.toml'
                     extra_manifest.parent.mkdir(parents=True, exist_ok=True)
                     extra_manifest.write_text('extra')
@@ -215,6 +215,18 @@ class Workspace(unittest.TestCase):
                 (root / 'Cargo.toml').unlink()
                 with self.assertRaises(FileNotFoundError):
                     cache.identity('ordinary')
+
+    def test_ordinary_members_follow_local_nonmembers_and_require_explicit_roots(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(cache, 'ROOT', Path(directory)):
+            packages = [dict(name=name, manifest_path=str(cache.ROOT / name / 'Cargo.toml'), dependencies=[])
+                        for name in ('app', 'leaf', 'unused')]
+            packages[0]['dependencies'].append(dict(name='bridge', rename='alias'))
+            (cache.ROOT / 'Cargo.lock').write_text(
+                '[[package]]\nname="bridge"\ndependencies=["leaf 0.1.0"]\n')
+            self.assertEqual(cache.ordinary_members(packages, [('test', ['test', '--package', 'app'], [])]),
+                             {'app/Cargo.toml', 'leaf/Cargo.toml'})
+            for args in (['test'], ['test', '--workspace'], ['test', '-p', 'unknown']):
+                self.assertIsNone(cache.ordinary_members(packages, [('test', args, [])]))
 
     def test_only_matching_trusted_main_lane_can_stage(self):
         for scope in ('ordinary', 'formal', 'formal-debug', 'formal-endpoint'):
@@ -788,6 +800,70 @@ class BoundedWorkspace(unittest.TestCase):
 @unittest.skipUnless(all(shutil.which(tool) for tool in ('cargo', 'rustc', 'zstd')),
                      'compact workspace smoke requires Cargo, rustc and zstd')
 class RealCargoCompact(unittest.TestCase):
+    def test_ordinary_unrelated_member_preserves_prefix_and_real_cargo_reuse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root = base / 'repo'
+            variants = [('required', ['test', '-p', 'app'], [])]
+
+            def write(name, content):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+
+            def member(name, deps=''):
+                write(f'{name}/Cargo.toml', f'[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n' + deps)
+                write(f'{name}/src/lib.rs', 'pub fn value() -> u32 { 7 }\n')
+
+            def workspace(members, resolver='2'):
+                write('Cargo.toml', f'[workspace]\nmembers={json.dumps(members)}\nresolver="{resolver}"\n')
+                subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True, capture_output=True)
+
+            def build():
+                data = subprocess.check_output(['cargo', 'build', '--offline', '--locked', '-p', 'app',
+                                                '--message-format=json'], cwd=root, text=True)
+                return [m for m in map(json.loads, data.splitlines()) if m['reason'] == 'compiler-artifact']
+
+            for script in ('ci-workspace-cache.py', 'ci-cache-archive.py', 'ci-rust-cache-toolchains.py',
+                           'ci-test-artifacts.py', 'ci-formal-process-suites.json'):
+                write('scripts/' + script, script)
+            member('app', '[dependencies]\nalias={package="leaf",path="../leaf"}\n')
+            member('leaf')
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+                            'commit', '-q', '--allow-empty', '-m', 'fixture'], cwd=root, check=True)
+            with patch.object(cache, 'ROOT', root), patch.object(cache.units, 'build_variants', return_value=variants), \
+                 patch.dict(os.environ, CARGO_INCREMENTAL='0'):
+                for name in ('CARGO_TARGET_DIR', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER'):
+                    os.environ.pop(name, None)
+                workspace(['app', 'leaf'])
+                prefix = cache.identity('ordinary')['prefix']
+                formal = cache.identity('formal')['prefix']
+                state = cache.units.cache_begin(root, selection='libraries')
+                for message in build():
+                    cache.units.cache_record(state, message)
+                cache.units.cache_finish(state)
+                saved = base / 'saved'
+                self.assertTrue(cache.units.cache_stage(state, saved)['save'])
+                shutil.rmtree(root / 'target')
+                member('extra')
+                workspace(['app', 'leaf', 'extra'])
+                self.assertEqual(cache.identity('ordinary')['prefix'], prefix)
+                self.assertNotEqual(cache.identity('formal')['prefix'], formal)
+                self.assertFalse(cache.units.cache_restore(root, saved)['restored'])
+                result = cache.units.cache_restore(root, saved, unrelated_members=cache.unrelated_ordinary_members)
+                self.assertTrue(result['restored'], result)
+                self.assertEqual(result['refreshed_input_scopes'], ['extra'])
+                self.assertEqual({m['target']['name']: m['fresh'] for m in build()}, {'app': True, 'leaf': True})
+                workspace(['app', 'leaf', 'extra'], resolver='1')
+                self.assertNotEqual(cache.identity('ordinary')['prefix'], prefix)
+                workspace(['app', 'leaf', 'extra'])
+                member('leaf', '[build-dependencies]\nextra={path="../extra"}\n')
+                workspace(['app', 'leaf', 'extra'])
+                self.assertNotEqual(cache.identity('ordinary')['prefix'], prefix)
+                self.assertFalse(cache.units.cache_restore(
+                    root, saved, unrelated_members=cache.unrelated_ordinary_members)['restored'])
+
     def test_baseline_survives_later_feature_variant_and_cargo_checks_changed_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()

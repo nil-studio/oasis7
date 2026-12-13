@@ -17,6 +17,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,20 +48,65 @@ def temporary(path):
     return units._cache_location(path, ROOT, (ROOT / 'target').resolve())
 
 
+def workspace_packages():
+    return json.loads(subprocess.check_output(
+        ['cargo', 'metadata', '--locked', '--no-deps', '--format-version=1'],
+        cwd=ROOT, text=True))['packages']
+
+
+def ordinary_members(packages, variants):
+    """Return the conservative local dependency closure, or None for implicit selection."""
+    by_name = {pkg.get('name'): pkg for pkg in packages}
+    if None in by_name or len(by_name) != len(packages) or not variants:
+        return None
+    pending = []
+    for _, args, _ in variants:
+        roots = [value for flag, value in zip(args, args[1:]) if flag in ('-p', '--package')]
+        if not roots or '--workspace' in args or '--all' in args or any(
+                arg.startswith(('--package=', '-p')) and arg != '-p' for arg in args):
+            return None
+        if any(name not in by_name for name in roots):
+            return None
+        pending.extend(roots)
+    # --no-deps reports renamed, optional, target, dev and build dependencies
+    # under their original names. Follow local non-members (including patches)
+    # via the lock graph too. Name collisions conservatively widen the set.
+    edges = {name: {dep['name'] for dep in pkg['dependencies']} for name, pkg in by_name.items()}
+    with (ROOT / 'Cargo.lock').open('rb') as handle:
+        for package in tomllib.load(handle)['package']:
+            if 'source' not in package:
+                edges.setdefault(package['name'], set()).update(
+                    dep.split(' ', 1)[0] for dep in package.get('dependencies', []))
+    selected = set()
+    while pending:
+        name = pending.pop()
+        if name in selected:
+            continue
+        selected.add(name)
+        pending.extend(dep for dep in edges[name] if dep in edges and dep not in selected)
+    return {str(Path(by_name[name]['manifest_path']).relative_to(ROOT)) for name in selected & by_name.keys()}
+
+
+def unrelated_ordinary_members():
+    packages = workspace_packages()
+    selected = ordinary_members(packages, units.build_variants('ordinary'))
+    if selected is None:
+        return set()
+    return {str(Path(pkg['manifest_path']).relative_to(ROOT)) for pkg in packages} - selected
+
+
 def identity(scope):
-    metadata = json.loads(subprocess.check_output(
-        ['cargo', 'metadata', '--locked', '--no-deps', '--format-version=1'], cwd=ROOT, text=True))
-    # Hash effective compiler inputs and restore semantics, not orchestration
-    # or capacity policy. Writer authorization still checks WORKFLOW separately.
-    # For `ordinary` scope, avoid hashing unrelated Formal suite config, the
-    # full ci-test-artifacts.py script (tracked via CACHE_SCHEMA instead),
-    # Cargo.lock, or workspace-member Cargo.toml contents (tracked by path list
-    # here while cache_restore refreshes mtimes for modified manifests/lockfile
-    # so Cargo safely recompiles affected crates on restore-keys fallback).
+    packages = workspace_packages()
+    variants = units.build_variants(scope)
     files = {'Cargo.toml', 'scripts/ci-workspace-cache.py',
              'scripts/ci-cache-archive.py', 'scripts/ci-rust-cache-toolchains.py'}
-    member_manifests = sorted(
-        str(Path(package['manifest_path']).relative_to(ROOT)) for package in metadata['packages'])
+    member_manifests = sorted(str(Path(pkg['manifest_path']).relative_to(ROOT)) for pkg in packages)
+    selected = ordinary_members(packages, variants) if scope == 'ordinary' else None
+    if selected is not None:
+        # Explicit package selection supersedes member discovery. Preserve resolver,
+        # patches, profiles, shared dependencies and all other root settings.
+        member_manifests = sorted(selected)
+        files.remove('Cargo.toml')
     if scope != 'ordinary':
         files.update(('Cargo.lock', 'scripts/ci-test-artifacts.py', 'scripts/ci-formal-process-suites.json'))
         files.update(member_manifests)
@@ -75,13 +121,17 @@ def identity(scope):
         rustc=subprocess.check_output(['rustc', '-vV'], cwd=ROOT, text=True),
         cargo=subprocess.check_output(['cargo', '-V'], cwd=ROOT, text=True),
         wasm_rustc=subprocess.check_output(['rustc', '+' + wasm, '-vV'], cwd=ROOT, text=True) if wasm else None,
-        variants=units.build_variants(scope),
+        variants=variants,
         environment={key: value for key, value in env.items()
                      if (key.startswith(('CARGO_', 'RUST', 'OASIS7_WASM', 'CC_', 'CXX_', 'AR_', 'PKG_CONFIG'))
                          or key in ('CC', 'CXX', 'AR', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS',
                                     'LDFLAGS', 'LIBRARY_PATH', 'CPATH'))
                      and key not in ('CARGO_BUILD_JOBS', 'CARGO_TERM_COLOR', 'CARGO_NET_RETRY')},
         files={name: units.digest(ROOT / name) for name in sorted(files)})
+    if selected is not None:
+        manifest = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))
+        manifest.get('workspace', {}).pop('members', None)
+        configuration['root_manifest'] = manifest
     if scope == 'ordinary' and os.environ.get('ORDINARY_BUILD_IMAGE'):
         configuration['image'] = units.ordinary_build_image()
     digest = hashlib.sha256(json.dumps(configuration, sort_keys=True).encode()).hexdigest()
@@ -375,7 +425,8 @@ def restore_cache(args, report):
         raise ValueError('workspace cache archive is missing or contains extra files')
     with tempfile.TemporaryDirectory(prefix='workspace-restore-', dir=cache.parent) as directory:
         report.update(archive.unpack_archive(cache / ARCHIVE_NAME, Path(directory), maximum))
-        report.update(units.cache_restore(ROOT, Path(directory), maximum, consume_source=True))
+        report.update(units.cache_restore(ROOT, Path(directory), maximum, consume_source=True,
+            unrelated_members=unrelated_ordinary_members if args.scope == 'ordinary' else None))
 
 
 def observe_save(scope, key, report):
