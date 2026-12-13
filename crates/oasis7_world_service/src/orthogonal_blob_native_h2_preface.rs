@@ -54,7 +54,7 @@ fn read_initial_settings(input: &mut impl Read) -> io::Result<Result<PeerSetting
     if header[3] != 4 || stream != 0 || header[4] & 1 != 0 {
         return Ok(Err(Reason::PROTOCOL_ERROR));
     }
-    if length > INITIAL_MAX_FRAME || length % 6 != 0 {
+    if length > INITIAL_MAX_FRAME || !length.is_multiple_of(6) {
         return Ok(Err(Reason::FRAME_SIZE_ERROR));
     }
     let mut body = SettingsBody::new(length, false).map_err(|_| io::ErrorKind::InvalidData)?;
