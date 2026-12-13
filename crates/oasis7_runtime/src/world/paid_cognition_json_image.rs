@@ -1,4 +1,4 @@
-//! Paid temporary native JSON rendering for the two closed Cognition DTOs.
+//! Paid temporary native JSON rendering for closed Cognition and terminal outcome DTOs.
 use crate::world::paged_actions::PagedActionError;
 use oasis7_proto::memory_budget::{
     MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
@@ -27,7 +27,7 @@ fn btree(entries: usize) -> Result<usize> {
     requested_btree_bytes::<String, Value>(entries).ok_or_else(allocation)
 }
 
-/// Call only with a closed native Cognition serde model and the repository's
+/// Call only with a closed native serde model and the repository's
 /// pinned JSON allocation layout. Allow one extra small scalar map member.
 pub(super) fn admit_json_render<T: Serialize, C: FnMut() -> bool>(
     source: &T,
