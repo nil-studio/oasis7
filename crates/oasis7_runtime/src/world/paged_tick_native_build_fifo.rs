@@ -113,6 +113,8 @@ where
                         | Action::RegisterAgent { .. }
                         | Action::CollectData { .. }
                         | Action::CollectDataAuthenticated { .. }
+                        | Action::SetLogisticsRouteAvailability { .. }
+                        | Action::TransferMaterial { .. }
                         | Action::TransferResource { .. }
                         | Action::EmitResourceTransfer { .. }
                         | Action::GrantDataAccess { .. }
