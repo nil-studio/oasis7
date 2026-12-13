@@ -47,7 +47,7 @@ where
             let Some(factory) = self.factories.read(original_factory, ctx)? else {
                 return Ok(None);
             };
-            let body = match outcome.value() {
+            match outcome.value() {
                 DomainEvent::ActionRejected { action_id, reason } => {
                     if *action_id != front.original.id {
                         return Err(invalid());
@@ -60,7 +60,7 @@ where
                     else {
                         return Ok(None);
                     };
-                    return Ok(Some(ctx.construct_tick_domain_event_body(
+                    Ok(Some(ctx.construct_tick_domain_event_body(
                         DomainEventParts::FactoryProductionBlocked {
                             action_id: *action_id,
                             requester_agent_id: requester,
@@ -70,7 +70,7 @@ where
                             blocker_detail: &detail,
                         },
                         maximum,
-                    )?));
+                    )?))
                 }
                 DomainEvent::RecipeStarted {
                     job_id,
@@ -87,24 +87,22 @@ where
                     ) {
                         return Ok(None);
                     }
-                    let prior = &factory.factory().production;
-                    // A staged pause clears text but preserves last_blocked_at.
-                    let retained = (!factory.stable_history_cleared()).then_some(prior);
-                    DomainEventParts::FactoryProductionResumed {
-                        job_id: *job_id,
-                        requester_agent_id: requester,
-                        factory_id,
-                        recipe_id,
-                        previous_blocked_at: &prior.last_blocked_at,
-                        previous_blocker_kind: retained
-                            .and_then(|row| row.current_blocker_kind.as_deref()),
-                        previous_blocker_detail: retained
-                            .and_then(|row| row.current_blocker_detail.as_deref()),
-                    }
+                    let (blocked_at, kind, detail) = factory.blocker_history();
+                    Ok(Some(ctx.construct_tick_domain_event_body(
+                        DomainEventParts::FactoryProductionResumed {
+                            job_id: *job_id,
+                            requester_agent_id: requester,
+                            factory_id,
+                            recipe_id,
+                            previous_blocked_at: &blocked_at,
+                            previous_blocker_kind: kind,
+                            previous_blocker_detail: detail,
+                        },
+                        maximum,
+                    )?))
                 }
-                _ => return Ok(None),
-            };
-            Ok(Some(ctx.construct_tick_domain_event_body(body, maximum)?))
+                _ => Ok(None),
+            }
         })
     }
 }

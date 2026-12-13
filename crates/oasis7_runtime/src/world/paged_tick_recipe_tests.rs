@@ -713,6 +713,7 @@ fn native_production_followup_matches_hot_before_installing_the_recipe() {
             );
         }
         let id = source.submit_action(schedule(true, power));
+        let mut prefix = source.clone();
         let mut hot = source.clone();
         hot.step().unwrap();
         let mut events = hot
@@ -738,7 +739,7 @@ fn native_production_followup_matches_hot_before_installing_the_recipe() {
                 ))
             )),
         }
-        with_frame(source, no_stop, |frame, memory| {
+        with_frame(source.clone(), no_stop, |frame, memory| {
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let (event, _writes) = frame
                 .prepare_recipe_start(&front.original, None, MAX, |_, _| Ok(true))
@@ -766,6 +767,160 @@ fn native_production_followup_matches_hot_before_installing_the_recipe() {
                 );
                 assert_eq!(memory.used(), baseline);
             }
+        });
+        with_frame(source, no_stop, |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let (event, writes) = frame
+                .prepare_recipe_start(&front.original, None, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            let actual = frame
+                .prepare_production_followup(&front, &event, MAX)
+                .unwrap();
+            if let Some(followup) = actual.as_ref() {
+                let now = frame.clock.time();
+                if let Some(writes) = writes {
+                    prefix.state.apply_domain_event(event.value(), now).unwrap();
+                    writes.apply(
+                        &mut frame.factories,
+                        &mut frame.agents,
+                        &mut frame.materials,
+                    );
+                }
+                prefix
+                    .state
+                    .apply_domain_event(followup.value(), now)
+                    .unwrap();
+                let fields = frame
+                    .contribute(|ctx| {
+                        frame
+                            .factories
+                            .prepare_production_fields(followup.value(), now, MAX, ctx)
+                    })
+                    .unwrap();
+                fields.apply(&mut frame.factories.service);
+                frame
+                    .contribute(|ctx| {
+                        let factory = frame.factories.read(FACTORY, ctx)?.unwrap();
+                        let expected = &prefix.state.factories[FACTORY];
+                        assert_eq!(factory.production_status(), expected.production.status);
+                        assert_eq!(
+                            factory.blocker_history(),
+                            (
+                                expected.production.last_blocked_at,
+                                expected.production.current_blocker_kind.as_deref(),
+                                expected.production.current_blocker_detail.as_deref(),
+                            )
+                        );
+                        let projection = frame.factories.projection(ctx)?;
+                        let row = projection
+                            .rows
+                            .iter()
+                            .find(|row| row.id == FACTORY)
+                            .unwrap();
+                        assert_eq!(
+                            serde_json::to_vec(row).unwrap(),
+                            serde_json::to_vec(expected).unwrap()
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+        });
+    }
+}
+
+#[test]
+fn paid_block_then_pause_keeps_time_but_not_text_for_resume() {
+    use crate::world::paged_actions::tests::no_stop;
+    for pause in [false, true] {
+        let mut source = fixture();
+        source.state.material_ledgers.insert(
+            MaterialLedgerId::site("input"),
+            BTreeMap::from([("ore".into(), 4)]),
+        );
+        source
+            .state
+            .factories
+            .get_mut(FACTORY)
+            .unwrap()
+            .production
+            .status = FactoryProductionStatus::Idle;
+        source.submit_action(schedule(true, 6));
+        if pause {
+            source.submit_action(Action::PauseFactoryProduction {
+                requester_agent_id: BUILDER.into(),
+                factory_id: FACTORY.into(),
+                reason: "manual".into(),
+            });
+        }
+        source.submit_action(schedule(true, 3));
+        let mut hot = source.clone();
+        hot.step().unwrap();
+        let expected = hot
+            .journal
+            .events
+            .iter()
+            .find_map(|event| match &event.body {
+                WorldEventBody::Domain(body @ DomainEvent::FactoryProductionResumed { .. }) => {
+                    Some(body)
+                }
+                _ => None,
+            })
+            .unwrap();
+        with_frame(source, no_stop, |frame, _| {
+            let now = frame.clock.time();
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let (rejected, writes) = frame
+                .prepare_recipe_start(&front.original, None, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(writes.is_none());
+            let blocked = frame
+                .prepare_production_followup(&front, &rejected, MAX)
+                .unwrap()
+                .unwrap();
+            let update = frame
+                .contribute(|ctx| {
+                    frame
+                        .factories
+                        .prepare_production_fields(blocked.value(), now, MAX, ctx)
+                })
+                .unwrap();
+            update.apply(&mut frame.factories.service);
+            if pause {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let paused = frame
+                    .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert!(matches!(
+                    paused.value(),
+                    DomainEvent::FactoryProductionPaused { .. }
+                ));
+            }
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let (started, _) = frame
+                .prepare_recipe_start(&front.original, None, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            let resumed = frame
+                .prepare_production_followup(&front, &started, MAX)
+                .unwrap()
+                .unwrap();
+            assert_eq!(resumed.value(), expected);
+            let DomainEvent::FactoryProductionResumed {
+                previous_blocked_at,
+                previous_blocker_kind,
+                previous_blocker_detail,
+                ..
+            } = resumed.value()
+            else {
+                panic!()
+            };
+            assert_eq!(*previous_blocked_at, Some(now));
+            assert_eq!(previous_blocker_kind.is_none(), pause);
+            assert_eq!(previous_blocker_detail.is_none(), pause);
         });
     }
 }

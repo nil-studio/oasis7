@@ -12,7 +12,7 @@ use crate::world::World;
 use crate::{DomainEvent, WorldState};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::state::factory_durability_projection::{
-    FactoryDurabilityProjection, normalized_factory_durability_ppm,
+    FactoryDurabilityProjection, TickProductionFollowup, normalized_factory_durability_ppm,
 };
 use oasis7_world_state::state::{FactoryBuildPowerObligationV1, FactoryState, TickFactoryFields};
 use std::collections::BTreeMap;
@@ -37,6 +37,7 @@ pub(super) struct FactoryRead<'a> {
     factory: &'a FactoryState,
     durability_ppm: i64,
     paused: bool,
+    followup: TickProductionFollowup<'a>,
     recipe: Option<RecipeProduction>,
 }
 
@@ -54,13 +55,32 @@ impl<'a> FactoryRead<'a> {
             crate::FactoryProductionStatus::Running
         } else if self.paused {
             crate::FactoryProductionStatus::Paused
+        } else if self.followup.blocked.is_some() {
+            crate::FactoryProductionStatus::Blocked
         } else {
             self.factory.production.status
         }
     }
 
     pub(super) fn stable_history_cleared(&self) -> bool {
-        self.paused
+        self.paused || self.followup.blocked.is_some()
+    }
+
+    pub(super) fn blocker_history(&self) -> (Option<u64>, Option<&'a str>, Option<&'a str>) {
+        let base = &self.factory.production;
+        let block = self.followup.blocked;
+        let at = block.map(|row| row.at).or(base.last_blocked_at);
+        if self.paused || self.followup.resumed_at.is_some() {
+            (at, None, None)
+        } else if let Some(block) = block {
+            (at, Some(block.kind), Some(block.detail))
+        } else {
+            (
+                at,
+                base.current_blocker_kind.as_deref(),
+                base.current_blocker_detail.as_deref(),
+            )
+        }
     }
 
     pub(super) fn recipe_production(&self) -> Option<RecipeProduction> {
@@ -147,6 +167,7 @@ impl<'a> FactoryRows<'a> {
             Ok(Some(FactoryRead {
                 factory,
                 paused: service.is_some_and(|row| row.paused()),
+                followup: service.map(|row| row.followup()).unwrap_or_default(),
                 recipe: self.recipes.production(factory_id, ctx)?,
                 durability_ppm: update.map_or(factory.durability_ppm, |value| value.value),
             }))
@@ -310,8 +331,8 @@ impl FactoryRows<'_> {
                     id,
                     factory: read.factory,
                     durability_ppm: read.durability_ppm,
-                    paused: read.paused && (completed != 0 || recipe_start.is_some()),
-                    followup: Default::default(),
+                    paused: read.paused,
+                    followup: read.followup,
                     recipe_start,
                 });
                 if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
