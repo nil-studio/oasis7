@@ -1,4 +1,5 @@
 //! Terminal storage response for one fully received request.
+use super::super::super::h2_preface::Until;
 use super::{CompletedBody, ControlFrame, DataFrameHeader, SendWindow, stream_id};
 use bounded_h2::unbuffered::encode_response_head;
 use oasis7_client_api::orthogonal_blob_upload::MAX_DATA_REPLY;
@@ -42,12 +43,51 @@ fn json_headers(out: &mut [u8], origin: Option<&str>, length: usize) -> io::Resu
 }
 
 impl CompletedBody<'_, '_> {
+    fn poll_reply(mut self, until: Until) -> io::Result<Self> {
+        loop {
+            let next;
+            (self.headers.opening, next) = self
+                .headers
+                .opening
+                .read_controls(Some((self.headers.stream, &mut self.send)), until)?;
+            if let Some(frame) = next {
+                if frame[3] == 3
+                    && stream_id(frame) == self.headers.stream
+                    && frame[..3] == [0, 0, 4]
+                {
+                    self.headers.opening.traffic.read_exact(&mut [0; 4])?;
+                    self.headers.opening.traffic.close()?;
+                    return Err(io::ErrorKind::ConnectionReset.into());
+                }
+                if frame[3] == 7 && stream_id(frame) == 0 {
+                    let n = u32::from_be_bytes([0, frame[0], frame[1], frame[2]]) as usize;
+                    if n < 8 {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    let mut fixed = [0; 8];
+                    self.headers.opening.traffic.read_exact(&mut fixed)?;
+                    super::discard_frame(&mut self.headers.opening.traffic, n - 8)?;
+                    // A graceful peer GOAWAY rules out new server streams,
+                    // not a response on this already accepted client stream.
+                    if fixed[4..] != [0; 4] {
+                        return Err(io::ErrorKind::ConnectionAborted.into());
+                    }
+                } else {
+                    self.headers = self.headers.skip_auxiliary(frame)?;
+                }
+                continue;
+            }
+            return Ok(self);
+        }
+    }
+
     /// The caller supplies the already signed bytes and matched origin.
     /// The single-stream carrier sends no further responses on this socket.
     // dark: #8602
     pub(crate) fn finish_json(mut self, origin: Option<&str>, mut body: &[u8]) -> io::Result<()> {
         let invalid = io::ErrorKind::InvalidData;
         let stream = NonZeroU32::new(self.headers.stream).ok_or(invalid)?;
+        self = self.poll_reply(Until::BufferedDrained)?;
         let mut block = [0; 576];
         let length = json_headers(&mut block, origin, body.len())?;
         let header = encode_response_head(stream, length, false).map_err(|_| invalid)?;
@@ -58,20 +98,7 @@ impl CompletedBody<'_, '_> {
             .write_application(&header)?
             .write_application(&block[..length])?;
         while !body.is_empty() {
-            let next;
-            (self.headers.opening, next) = self
-                .headers
-                .opening
-                .read_controls(Some((stream.get(), &mut self.send)), true)?;
-            if let Some(frame) = next {
-                if frame[3] == 3 && stream_id(frame) == stream.get() && frame[..3] == [0, 0, 4] {
-                    self.headers.opening.traffic.read_exact(&mut [0; 4])?;
-                    self.headers.opening.traffic.close()?;
-                    return Err(io::ErrorKind::ConnectionReset.into());
-                }
-                self.headers = self.headers.skip_auxiliary(frame)?;
-                continue;
-            }
+            self = self.poll_reply(Until::Credit)?;
             let opening = &mut self.headers.opening.connection;
             let len = body
                 .len()

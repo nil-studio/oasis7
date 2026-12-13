@@ -85,7 +85,26 @@ enum OpeningFrame {
     Next([u8; FRAME_HEADER_BYTES]),
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Until {
+    Frame,
+    BufferedDrained,
+    Credit,
+}
+
 impl H2Opening<'_, '_> {
+    /// Inspect only the current authenticated plaintext. A partial frame
+    /// must not make an otherwise writable response wait for another record.
+    fn has_buffered_frame(&self) -> bool {
+        let super::InputState::Buffered(wire, range) = &self.traffic.state else {
+            return false;
+        };
+        let bytes = &wire[range.clone()];
+        bytes.len() >= FRAME_HEADER_BYTES
+            && bytes.len() - FRAME_HEADER_BYTES
+                >= u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]) as usize
+    }
+
     /// Only connection controls preceding the first stream. Return all other
     /// headers verbatim to the stream parser, including extension frames.
     pub(crate) fn next_input(self) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
@@ -96,7 +115,7 @@ impl H2Opening<'_, '_> {
         self,
         active: Option<(u32, &mut SendWindow)>,
     ) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
-        let (opening, header) = self.read_controls(active, false)?;
+        let (opening, header) = self.read_controls(active, Until::Frame)?;
         Ok((opening, header.ok_or(io::ErrorKind::InvalidData)?))
     }
 
@@ -105,16 +124,21 @@ impl H2Opening<'_, '_> {
     pub(super) fn read_controls(
         mut self,
         mut active: Option<(u32, &mut SendWindow)>,
-        until_credit: bool,
+        until: Until,
     ) -> io::Result<(Self, Option<[u8; FRAME_HEADER_BYTES]>)> {
         loop {
             self.traffic.input.remaining()?;
-            if until_credit
-                && self.connection.available() > 0
-                && active
-                    .as_ref()
-                    .is_some_and(|(_, window)| window.available() > 0)
-            {
+            let writable = match until {
+                Until::Frame => false,
+                Until::BufferedDrained => true,
+                Until::Credit => {
+                    self.connection.available() > 0
+                        && active
+                            .as_ref()
+                            .is_some_and(|(_, window)| window.available() > 0)
+                }
+            };
+            if writable && !self.has_buffered_frame() {
                 return Ok((self, None));
             }
             match read_opening_frame(

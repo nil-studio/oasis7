@@ -636,7 +636,7 @@ fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
         PaidHeaderSyntax, SlotHandshake,
     };
     use std::io::Read;
-    for reset in [false, true] {
+    for (reset, buffered) in [(false, false), (true, false), (true, true)] {
         with_slot_and_connection_credit(PaidHeaderSyntax::startup_bytes(), |_, slot, storage| {
             let syntax = PaidHeaderSyntax::prepare(&storage.provider).unwrap();
             let (profile, mut client) = verified_ring_flight_pair();
@@ -652,8 +652,19 @@ fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
                 client.process_new_packets().unwrap();
             }
             let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
-            wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]);
+            if buffered {
+                wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+            } else {
+                wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]);
+            }
             wire.extend_from_slice(&[0, 0, 3, 1, 5, 0, 0, 0, 3, 0x82, 0x87, 0x84]);
+            if !buffered {
+                client.writer().write_all(&wire).unwrap();
+                while client.wants_write() {
+                    assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+                }
+                wire.clear();
+            }
             wire.extend_from_slice(&[0, 0, 1, 10, 0, 0, 0, 0, 0, 7]);
             wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 3, 0, 0, 0, 2]);
             wire.extend_from_slice(&[0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -661,6 +672,12 @@ fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
                 wire.extend_from_slice(&[0, 0, 4, 3, 0, 0, 0, 0, 3, 0, 0, 0, 8]);
             } else {
                 wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 5]);
+                client.writer().write_all(&wire).unwrap();
+                while client.wants_write() {
+                    assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+                }
+                wire.clear();
+                wire.extend_from_slice(&[0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
                 wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 3]);
             }
             client.writer().write_all(&wire).unwrap();
@@ -676,10 +693,15 @@ fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
                 .unwrap()
                 .receive_body(&syntax, 0, |_| unreachable!())
                 .unwrap();
-            assert_eq!(done.send.available(), 0);
-            // Simulate a prior exhausted connection, independently of the
-            // stream's advertised zero window.
-            done.headers.opening.connection = bounded_h2::unbuffered::SendWindow::new(0).unwrap();
+            if !buffered {
+                assert_eq!(done.send.available(), 0);
+                // Simulate a prior exhausted connection, independently of the
+                // stream's advertised zero window.
+                done.headers.opening.connection =
+                    bounded_h2::unbuffered::SendWindow::new(0).unwrap();
+            } else {
+                assert_eq!(done.send.available(), 65535);
+            }
             let result = done.finish_json(Some("https://ui.example"), b"[123]");
             if reset {
                 assert_eq!(
@@ -700,6 +722,9 @@ fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
             let fields=b"\x88\x0f\x10\x10application/json\x0f\x0d\x015\x0f\x05\x12https://ui.example\x0f\x2c\x06Origin";
             let mut expected = vec![0, 0, fields.len() as u8, 1, 4, 0, 0, 0, 3];
             expected.extend_from_slice(fields);
+            if buffered {
+                expected.clear();
+            }
             expected.extend_from_slice(&[0, 0, 8, 6, 1, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
             if !reset {
                 expected.extend_from_slice(&[0, 0, 2, 0, 0, 0, 0, 0, 3, b'[', b'1']);
