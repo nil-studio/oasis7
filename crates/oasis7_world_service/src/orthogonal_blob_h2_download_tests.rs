@@ -179,3 +179,85 @@ fn signed_h2_download_rechecks_authority_when_both_windows_reopen() {
         assert_eq!(f.budget.used(), baseline);
     }
 }
+
+#[test]
+fn sixteen_zero_window_downloads_return_header_slots_before_data() {
+    use crate::orthogonal_blob_data_http::data_socket::NativeDataSockets;
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let data = b"abc";
+    f.upload(data);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(45));
+    let (profile, _) = verified_ring_flight_pair();
+    let sockets = NativeDataSockets::prepare(&http, &profile, "example:443").unwrap();
+    // Fence off even the temporary HPACK startup scratch.
+    let _scratch = f
+        .provider
+        .reserve_transport_ordinary(
+            PaidHeaderSyntax::startup_bytes() - PaidHeaderSyntax::retained_bytes(),
+        )
+        .unwrap();
+    let baseline = f.budget.used();
+    let (mut wire, original) = request_block(&f, data);
+    wire.splice(24..33, [0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]);
+    // Leave a buffered TLS suffix across the phase transition.
+    wire.extend_from_slice(&[0, 0, 0, 4, 1, 0, 0, 0, 0]);
+    let expected = ExpectedReadMetadata::new(
+        f.provider.identity(),
+        &hex::encode(signer.verifying_key().to_bytes()),
+        &original,
+        *blake3::hash(data).as_bytes(),
+        data.len() as u32,
+    )
+    .unwrap();
+    std::thread::scope(|scope| {
+        let owner = &sockets;
+        let mut held = Vec::new();
+        for n in 1..=17 {
+            let (_, mut client) = verified_ring_flight_pair();
+            let (mut socket, peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(6)))
+                .unwrap();
+            let task = scope.spawn(move || owner.serve(peer));
+            client.complete_io(&mut socket).unwrap();
+            client.writer().write_all(&wire).unwrap();
+            while client.wants_write() {
+                assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            }
+            if n == 17 {
+                assert_eq!(task.join().unwrap(), Err(429));
+                assert!(f.budget.reserve_ordinary(1).is_err());
+                break;
+            }
+            let mut reply = Vec::new();
+            while reply.len() < 33
+                || reply.len() < 33 + usize::from(u16::from_be_bytes([reply[25], reply[26]]))
+            {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                let state = client.process_new_packets().unwrap();
+                let start = reply.len();
+                reply.resize(start + state.plaintext_bytes_to_read(), 0);
+                client.reader().read_exact(&mut reply[start..]).unwrap();
+            }
+            assert_eq!(&reply[27..33], &[1, 4, 0, 0, 0, 1]);
+            expected.verify(&metadata(&reply[33..])).unwrap();
+            assert_eq!(http.active_headers(), 0);
+            assert_eq!(f.budget.used(), baseline + n * 512 * 1024);
+            held.push((socket, client, task));
+        }
+        let guards: Vec<_> = (0..8).map(|_| http.admit_native().unwrap()).collect();
+        assert!(matches!(http.admit_native(), Err(429)));
+        for (socket, client, task) in held {
+            drop((socket, client));
+            assert!(task.join().unwrap().is_err());
+            assert_eq!(http.active_headers(), 8);
+        }
+        drop(guards);
+    });
+    assert_eq!(http.active_headers(), 0);
+    assert_eq!(f.budget.used(), baseline);
+}

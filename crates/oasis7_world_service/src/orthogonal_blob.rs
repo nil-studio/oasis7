@@ -131,6 +131,23 @@ impl BlobProvider {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) fn read_account(
+        &self,
+        phase: &mut OrdinaryPhase,
+        bytes: usize,
+    ) -> io::Result<oasis7_transport_storage::Account> {
+        let credit =
+            phase
+                .transport_credit_from(&self.scope, bytes)
+                .map_err(|error| match error {
+                    PhaseCreditError::Capacity { .. } => io::ErrorKind::WouldBlock,
+                    PhaseCreditError::InvalidScope => io::ErrorKind::InvalidData,
+                })?;
+        self.transport_account(credit)
+            .map_err(|_| io::ErrorKind::OutOfMemory.into())
+    }
+
+    #[cfg(target_os = "linux")]
     pub(crate) fn transport_account(
         &self,
         credit: oasis7_proto::memory_budget::OrdinaryReservation,
