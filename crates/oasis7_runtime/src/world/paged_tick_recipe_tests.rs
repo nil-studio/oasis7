@@ -458,16 +458,36 @@ fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
 
 #[test]
 fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
-    assert_recipe_prefix(3, 1);
+    assert_recipe_prefix(3, 1, false);
 }
 
 #[test]
 fn repeated_recipe_replaces_activity_path_and_quote_in_the_same_tick() {
-    assert_recipe_prefix(4, 2);
+    assert_recipe_prefix(4, 2, false);
 }
 
-fn assert_recipe_prefix(quantity: i64, accepted: usize) {
+#[test]
+fn policy_override_normalizes_materials_and_prices_the_next_recipe() {
+    assert_recipe_prefix(3, 1, true);
+}
+
+fn assert_recipe_prefix(quantity: i64, accepted: usize, policy_first: bool) {
     let mut source = fixture();
+    let replacement = if policy_first {
+        super::super::gameplay_policy::tests::authorize(&mut source, BUILDER);
+        source.state.materials.insert("legacy-copper".into(), 4);
+        Action::UpdateGameplayPolicy {
+            operator_agent_id: BUILDER.into(),
+            electricity_tax_bps: 432,
+            data_tax_bps: 321,
+            power_trade_fee_bps: 0,
+            max_open_contracts_per_agent: 2,
+            blocked_agents: Vec::new(),
+            forbidden_location_ids: Vec::new(),
+        }
+    } else {
+        schedule(true, 2)
+    };
     let path = source
         .state
         .completed_logistics_paths
@@ -509,7 +529,7 @@ fn assert_recipe_prefix(quantity: i64, accepted: usize) {
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                 let settled = if index == 0 {
                     frame
-                        .settle_rule_override_for_test(&front, schedule(true, 2), &treasury, MAX)
+                        .settle_rule_override_for_test(&front, replacement.clone(), &treasury, MAX)
                         .unwrap()
                 } else {
                     frame
@@ -531,7 +551,7 @@ fn assert_recipe_prefix(quantity: i64, accepted: usize) {
                         crate::ActionOverrideRecord {
                             action_id: front.original.id,
                             original_action: front.original.action.clone(),
-                            override_action: schedule(true, 2),
+                            override_action: replacement.clone(),
                         },
                         Some(crate::CausedBy::Action(front.original.id)),
                     )
@@ -607,6 +627,12 @@ fn assert_recipe_prefix(quantity: i64, accepted: usize) {
                     &*root,
                     &hot.current_state_root_hash().unwrap(),
                     "recipe front {index}"
+                );
+            }
+            if policy_first {
+                assert_eq!(
+                    hot.state.industry_progress.latest_market_quotes["ore"].governance_tax_bps,
+                    753
                 );
             }
             assert_eq!(hot.state.pending_recipe_jobs.len(), accepted);

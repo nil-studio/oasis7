@@ -2,7 +2,7 @@
 use oasis7_proto::orthogonal_intent::BlobRefList;
 use oasis7_runtime::stage_s1::{
     host_contract::{HostAdmissionError, SessionAuthorityView, VerifiedIntent},
-    intent_wire::{self, SignedIntentWireError},
+    intent_wire,
 };
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 
@@ -14,19 +14,7 @@ pub(crate) fn verify_current_intent<C: FnMut() -> bool>(
     authority: SessionAuthorityView,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<BlobRefList, HostAdmissionError> {
-    intent_wire::verify_current_intent(actual_world, intent, authority, ctx).map_err(|failure| {
-        match failure {
-            SignedIntentWireError::Invalid => {
-                HostAdmissionError::Invalid("signed intent wire binding")
-            }
-            SignedIntentWireError::Unauthorized => {
-                HostAdmissionError::Unauthorized("current session signature/authority")
-            }
-            SignedIntentWireError::Control(error) => {
-                HostAdmissionError::Persistence(std::io::Error::other(error))
-            }
-        }
-    })
+    intent_wire::verify_current_intent(actual_world, intent, authority, ctx).map_err(Into::into)
 }
 
 #[cfg(test)]

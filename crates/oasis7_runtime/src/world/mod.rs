@@ -67,6 +67,8 @@ mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
 mod cognition_expiry;
+#[path = "paid_cognition_json_image.rs"]
+mod paid_json_image;
 mod cognition_feedback;
 mod cognition_gpd;
 mod cognition_lifecycle_event;
@@ -82,6 +84,7 @@ mod factory_service_admission;
 mod gameplay_alliance_admission;
 mod gameplay_meta_admission;
 mod gameplay_policy_admission;
+mod gameplay_crisis_admission;
 mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
 mod paid_diagnostic;

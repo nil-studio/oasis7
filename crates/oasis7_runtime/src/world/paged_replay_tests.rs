@@ -1,7 +1,7 @@
 //! Actual consuming-owner replay, using an original Hot-produced Journal.
 use super::*;
 use crate::world::paged_actions::tests::{
-    Pages, bootstrap, bootstrap_with_roots, limits as tx_limits, pages, parent, quota, work,
+    Pages, bootstrap, bootstrap_with_roots, limits as tx_limits, no_stop, pages, parent, quota, work,
 };
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 
@@ -39,7 +39,7 @@ fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
 fn bootstrap_replay_effects(value: PagedActionWorld<Pages>, p: &Pages) -> PagedActionWorld<Pages> {
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     value
         .bootstrap_effects(&mut p.clone(), &mut ctx)
         .map_err(|(_, error)| error)
@@ -82,7 +82,7 @@ fn consuming_replay_preserves_original_signed_ack_ids_prefix_and_tick_consensus(
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let prepared = cold
         .prepare_replay(
             &mut tx,
@@ -151,7 +151,7 @@ fn consuming_replay_rejects_changed_retained_prefix_and_poison_prevents_seal() {
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let error = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .err()
@@ -192,7 +192,7 @@ fn consuming_replay_cannot_install_a_sealed_old_simulation_tick() {
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let prepared = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .unwrap();
@@ -355,7 +355,7 @@ fn consuming_replay_late_unknown_ack_preserves_paid_error_and_cannot_seal() {
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let error = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .err()
@@ -389,7 +389,7 @@ fn install_original(
     let mut tx = ExecutionTransaction::begin(base, [8; 32], p, &p.memory, tx_limits()).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let prepared = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, journal, replay_limits())
         .unwrap();
@@ -459,7 +459,7 @@ fn consuming_replay_original_trusted_command_closes_its_pending_context_on_the_r
     );
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
     assert_eq!(&*snapshot, &hot.snapshot());
     assert!(!snapshot.capability_effect_receipt_links.is_empty());
@@ -514,7 +514,7 @@ fn consuming_replay_full_original_command_activity_has_its_own_nonce_commit() {
     );
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
     assert_eq!(&*snapshot, &hot.snapshot());
     assert!(!snapshot.capability_nonce_records.is_empty());
@@ -545,7 +545,7 @@ fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_h
     let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let error = cold
         .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
         .err()
@@ -627,7 +627,7 @@ fn consuming_replay_reconciled_action_counter_is_visible_to_the_next_real_safe_a
     assert_eq!(cold.state().world.next_action_id, hot.next_action_id);
     let mut quota = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
     assert_eq!(&*snapshot, &hot.snapshot());
     assert!(snapshot.pending_actions.iter().any(|a| a.id == before + 1));
@@ -915,7 +915,7 @@ fn signed_stage_s1_replay_qualifies_only_the_actual_authorization_root() {
             ExecutionTransaction::begin(source, [8; 32], &pages, &memory, tx_limits()).unwrap();
         let mut io = quota();
         let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, no_stop).unwrap();
         let operations = [&register, &revoke]
             .into_iter()
             .enumerate()

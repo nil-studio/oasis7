@@ -132,11 +132,23 @@ fn native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics() {
         ],
         Some(Case::ExplicitNull),
     );
+}
+
+#[test]
+fn native_persisted_authority_duplicate_and_malformed_binding_diagnostics() {
     run_graph(
         &[Case::Duplicate, Case::MalformedBinding],
         Some(Case::MalformedBinding),
     );
+}
+
+#[test]
+fn native_persisted_authority_positional_scheduler_original() {
     run_graph(&[Case::Positional], None);
+}
+
+#[test]
+fn native_persisted_authority_in_flight_only_original() {
     run_graph(&[Case::InFlightOnly], None);
 }
 
