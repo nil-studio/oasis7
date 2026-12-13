@@ -37,21 +37,36 @@ impl<'a> TerminalStaging<'a> {
         }
         let rows = u64::try_from(total_rows).map_err(|_| PortError::Limit)?;
         let count = u64::try_from(specs.len()).map_err(|_| PortError::Limit)?;
-        let logical_bytes = rows.checked_mul(count)
+        let logical_bytes = rows
+            .checked_mul(count)
             .and_then(|cells| cells.checked_mul(8))
-            .and_then(|bytes| count.checked_mul(16).and_then(|meta| bytes.checked_add(meta)))
+            .and_then(|bytes| {
+                count
+                    .checked_mul(16)
+                    .and_then(|meta| bytes.checked_add(meta))
+            })
             .ok_or(PortError::Limit)?;
         if logical_bytes > live_limit {
             return Err(PortError::Limit);
         }
         let mut columns = Vec::new();
-        columns.try_reserve_exact(specs.len()).map_err(|_| PortError::Limit)?;
+        columns
+            .try_reserve_exact(specs.len())
+            .map_err(|_| PortError::Limit)?;
         for _ in specs {
             let mut column = Vec::new();
-            column.try_reserve_exact(total_rows).map_err(|_| PortError::Limit)?;
+            column
+                .try_reserve_exact(total_rows)
+                .map_err(|_| PortError::Limit)?;
             columns.push(column);
         }
-        Ok(Self { specs, columns, total_rows, next_row: 0, logical_bytes })
+        Ok(Self {
+            specs,
+            columns,
+            total_rows,
+            next_row: 0,
+            logical_bytes,
+        })
     }
 
     pub(crate) fn is_complete(&self) -> bool {
@@ -75,7 +90,9 @@ impl<'a> TerminalStaging<'a> {
         let first = usize::try_from(batch.first).map_err(|_| PortError::Limit)?;
         let rows = usize::try_from(batch.rows).map_err(|_| PortError::Limit)?;
         let end = first.checked_add(rows).ok_or(PortError::Limit)?;
-        if first != self.next_row || rows == 0 || end > self.total_rows
+        if first != self.next_row
+            || rows == 0
+            || end > self.total_rows
             || columns.len() != self.specs.len()
         {
             return Err(PortError::InvalidData);
@@ -102,15 +119,17 @@ impl<'a> TerminalStaging<'a> {
 
     /// Consume staging only when every original row is present in order.
     /// Repeated values retain independent row positions.
-    pub fn finish(
-        self,
-        cancellation: &mut dyn CancellationPort,
-    ) -> Result<FrozenRows, PortError> {
+    pub fn finish(self, cancellation: &mut dyn CancellationPort) -> Result<FrozenRows, PortError> {
         cancellation.check()?;
         if self.next_row != self.total_rows {
             return Err(PortError::InvalidData);
         }
-        FrozenRows::try_new(self.total_rows, self.columns, self.total_rows, self.specs.len())
+        FrozenRows::try_new(
+            self.total_rows,
+            self.columns,
+            self.total_rows,
+            self.specs.len(),
+        )
     }
 }
 
@@ -136,8 +155,16 @@ mod tests {
         let mut staging = TerminalStaging::new(3, &SPECS, 3, 2, 80).unwrap();
         assert_eq!(staging.logical_bytes(), 80);
         let mut cancel = CancelAfter(100);
-        staging.append(BatchRange { first: 0, rows: 2 }, &[&[7, 7], &[1, 2]], &mut cancel).unwrap();
-        staging.append(BatchRange { first: 2, rows: 1 }, &[&[8], &[3]], &mut cancel).unwrap();
+        staging
+            .append(
+                BatchRange { first: 0, rows: 2 },
+                &[&[7, 7], &[1, 2]],
+                &mut cancel,
+            )
+            .unwrap();
+        staging
+            .append(BatchRange { first: 2, rows: 1 }, &[&[8], &[3]], &mut cancel)
+            .unwrap();
         let output = staging.finish(&mut cancel).unwrap();
         assert_eq!(output.column(0), Some(&[7, 7, 8][..]));
         assert_eq!(output.column(1), Some(&[1, 2, 3][..]));
@@ -145,17 +172,30 @@ mod tests {
 
     #[test]
     fn rejects_wrong_order_range_and_late_cancellation_without_partial_append() {
-        assert!(matches!(TerminalStaging::new(3, &SPECS, 3, 2, 79), Err(PortError::Limit)));
+        assert!(matches!(
+            TerminalStaging::new(3, &SPECS, 3, 2, 79),
+            Err(PortError::Limit)
+        ));
         let mut staging = TerminalStaging::new(2, &SPECS, 2, 2, 64).unwrap();
         let mut cancel = CancelAfter(100);
-        assert_eq!(staging.append(BatchRange { first: 1, rows: 1 }, &[&[7], &[1]], &mut cancel),
-            Err(PortError::InvalidData));
+        assert_eq!(
+            staging.append(BatchRange { first: 1, rows: 1 }, &[&[7], &[1]], &mut cancel),
+            Err(PortError::InvalidData)
+        );
         let batch = BatchRange { first: 0, rows: 1 };
-        assert_eq!(staging.append(batch, &[&[7], &[0]], &mut cancel), Err(PortError::InvalidData));
-        assert_eq!(staging.append(batch, &[&[7], &[1]], &mut CancelAfter(5)),
-            Err(PortError::Cancelled));
+        assert_eq!(
+            staging.append(batch, &[&[7], &[0]], &mut cancel),
+            Err(PortError::InvalidData)
+        );
+        assert_eq!(
+            staging.append(batch, &[&[7], &[1]], &mut CancelAfter(5)),
+            Err(PortError::Cancelled)
+        );
         staging.append(batch, &[&[7], &[1]], &mut cancel).unwrap();
-        assert_eq!(staging.append(batch, &[&[7], &[1]], &mut cancel), Err(PortError::InvalidData));
+        assert_eq!(
+            staging.append(batch, &[&[7], &[1]], &mut cancel),
+            Err(PortError::InvalidData)
+        );
         assert_eq!(staging.finish(&mut cancel), Err(PortError::InvalidData));
     }
 

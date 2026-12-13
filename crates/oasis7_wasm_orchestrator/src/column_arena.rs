@@ -64,9 +64,7 @@ impl<'a> ColumnArena<'a> {
             if consumers > max_consumers {
                 return Err(PortError::Limit);
             }
-            if spec.min > spec.max
-                || spec.consumers.windows(2).any(|pair| pair[0] >= pair[1])
-            {
+            if spec.min > spec.max || spec.consumers.windows(2).any(|pair| pair[0] >= pair[1]) {
                 return Err(PortError::InvalidData);
             }
         }
@@ -78,7 +76,9 @@ impl<'a> ColumnArena<'a> {
             return Err(PortError::Limit);
         }
         let mut slots = Vec::new();
-        slots.try_reserve_exact(specs.len()).map_err(|_| PortError::Limit)?;
+        slots
+            .try_reserve_exact(specs.len())
+            .map_err(|_| PortError::Limit)?;
         for spec in specs {
             slots.push(ColumnSlot {
                 spec: *spec,
@@ -87,7 +87,14 @@ impl<'a> ColumnArena<'a> {
                 values: None,
             });
         }
-        Ok(Self { batch, slots, live: meta, peak: meta, limit: live_limit, failed: false })
+        Ok(Self {
+            batch,
+            slots,
+            live: meta,
+            peak: meta,
+            limit: live_limit,
+            failed: false,
+        })
     }
 
     pub fn live_logical_bytes(&self) -> u64 {
@@ -114,7 +121,11 @@ impl<'a> ColumnArena<'a> {
             return Err(PortError::InvalidData);
         }
         let slot = self.slots.get_mut(column).ok_or(PortError::InvalidData)?;
-        if slot.published || values.iter().any(|&value| value < slot.spec.min || value > slot.spec.max) {
+        if slot.published
+            || values
+                .iter()
+                .any(|&value| value < slot.spec.min || value > slot.spec.max)
+        {
             return Err(PortError::InvalidData);
         }
         if slot.spec.consumers.is_empty() {
@@ -127,7 +138,9 @@ impl<'a> ColumnArena<'a> {
             return Err(PortError::Limit);
         }
         let mut owned = Vec::new();
-        owned.try_reserve_exact(values.len()).map_err(|_| PortError::Limit)?;
+        owned
+            .try_reserve_exact(values.len())
+            .map_err(|_| PortError::Limit)?;
         owned.extend_from_slice(values);
         slot.values = Some(owned);
         slot.published = true;
@@ -177,9 +190,11 @@ impl<'a> ColumnArena<'a> {
     /// All expected outputs must be published and all declared positions
     /// consumed. A dropped or incomplete arena confers no success evidence.
     pub fn finish(self) -> Result<(), PortError> {
-        if self.failed || self.slots.iter().any(|slot| {
-            !slot.published || slot.next != slot.spec.consumers.len() || slot.values.is_some()
-        }) {
+        if self.failed
+            || self.slots.iter().any(|slot| {
+                !slot.published || slot.next != slot.spec.consumers.len() || slot.values.is_some()
+            })
+        {
             return Err(PortError::InvalidData);
         }
         Ok(())
@@ -194,36 +209,63 @@ mod tests {
 
     #[test]
     fn shared_reads_release_only_after_last_declared_position() {
-        let specs = [ColumnSpec { consumers: &[3, 5], min: 0, max: 10 }];
+        let specs = [ColumnSpec {
+            consumers: &[3, 5],
+            min: 0,
+            max: 10,
+        }];
         // 32 slot + 16 consumer metadata + 16 data.
         let mut arena = ColumnArena::new(BATCH, &specs, 1, 2, 64).unwrap();
         assert_eq!(arena.live_logical_bytes(), 48);
-        assert_eq!(arena.consume(BATCH, 0, 3, |_| Ok(())), Err(PortError::InvalidData));
+        assert_eq!(
+            arena.consume(BATCH, 0, 3, |_| Ok(())),
+            Err(PortError::InvalidData)
+        );
         arena.publish(BATCH, 0, &[7, 7]).unwrap();
         assert_eq!(arena.live_logical_bytes(), 64);
-        assert_eq!(arena.consume(BATCH, 0, 5, |_| Ok(())), Err(PortError::Refused));
+        assert_eq!(
+            arena.consume(BATCH, 0, 5, |_| Ok(())),
+            Err(PortError::Refused)
+        );
         let first = arena.consume(BATCH, 0, 3, |values| Ok(values[0])).unwrap();
         assert_eq!(first, 7);
         assert_eq!(arena.live_logical_bytes(), 64);
-        assert_eq!(arena.consume(BATCH, 0, 3, |_| Ok(())), Err(PortError::Refused));
-        arena.consume(BATCH, 0, 5, |values| {
-            assert_eq!(values, &[7, 7]);
-            Ok(())
-        }).unwrap();
+        assert_eq!(
+            arena.consume(BATCH, 0, 3, |_| Ok(())),
+            Err(PortError::Refused)
+        );
+        arena
+            .consume(BATCH, 0, 5, |values| {
+                assert_eq!(values, &[7, 7]);
+                Ok(())
+            })
+            .unwrap();
         assert_eq!(arena.live_logical_bytes(), 48);
         assert_eq!(arena.peak_logical_bytes(), 64);
-        assert_eq!(arena.publish(BATCH, 0, &[7, 7]), Err(PortError::InvalidData));
+        assert_eq!(
+            arena.publish(BATCH, 0, &[7, 7]),
+            Err(PortError::InvalidData)
+        );
         arena.finish().unwrap();
     }
 
     #[test]
     fn rejects_wrong_batch_shape_range_and_insufficient_budget() {
-        let specs = [ColumnSpec { consumers: &[3], min: 1, max: 10 }];
+        let specs = [ColumnSpec {
+            consumers: &[3],
+            min: 1,
+            max: 10,
+        }];
         let mut arena = ColumnArena::new(BATCH, &specs, 1, 1, 55).unwrap();
-        assert_eq!(arena.publish(BatchRange { first: 5, ..BATCH }, 0, &[7, 7]),
-            Err(PortError::InvalidData));
+        assert_eq!(
+            arena.publish(BatchRange { first: 5, ..BATCH }, 0, &[7, 7]),
+            Err(PortError::InvalidData)
+        );
         assert_eq!(arena.publish(BATCH, 0, &[7]), Err(PortError::InvalidData));
-        assert_eq!(arena.publish(BATCH, 0, &[0, 7]), Err(PortError::InvalidData));
+        assert_eq!(
+            arena.publish(BATCH, 0, &[0, 7]),
+            Err(PortError::InvalidData)
+        );
         assert_eq!(arena.publish(BATCH, 0, &[7, 7]), Err(PortError::Limit));
         assert_eq!(arena.live_logical_bytes(), 40);
         assert_eq!(arena.finish(), Err(PortError::InvalidData));
@@ -232,17 +274,30 @@ mod tests {
     #[test]
     fn failed_consumer_does_not_release_and_unused_output_is_not_retained() {
         let specs = [
-            ColumnSpec { consumers: &[3], min: 0, max: 10 },
-            ColumnSpec { consumers: &[], min: 0, max: 10 },
+            ColumnSpec {
+                consumers: &[3],
+                min: 0,
+                max: 10,
+            },
+            ColumnSpec {
+                consumers: &[],
+                min: 0,
+                max: 10,
+            },
         ];
         let mut arena = ColumnArena::new(BATCH, &specs, 2, 1, 88).unwrap();
         arena.publish(BATCH, 1, &[1, 2]).unwrap();
         assert_eq!(arena.live_logical_bytes(), 72);
         arena.publish(BATCH, 0, &[1, 2]).unwrap();
-        assert_eq!(arena.consume(BATCH, 0, 3, |_| Err::<(), _>(PortError::Cancelled)),
-            Err(PortError::Cancelled));
+        assert_eq!(
+            arena.consume(BATCH, 0, 3, |_| Err::<(), _>(PortError::Cancelled)),
+            Err(PortError::Cancelled)
+        );
         assert_eq!(arena.live_logical_bytes(), 88);
-        assert_eq!(arena.consume(BATCH, 0, 3, |_| Ok(())), Err(PortError::Refused));
+        assert_eq!(
+            arena.consume(BATCH, 0, 3, |_| Ok(())),
+            Err(PortError::Refused)
+        );
         assert_eq!(arena.publish(BATCH, 0, &[1, 2]), Err(PortError::Refused));
         assert_eq!(arena.finish(), Err(PortError::InvalidData));
     }
