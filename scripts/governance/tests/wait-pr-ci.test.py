@@ -216,7 +216,7 @@ class Contracts(unittest.TestCase):
         client = Mock()
         client.extra = {"custom-gate"}
         client.read_pr.return_value = self.pr
-        client.required.return_value = {"custom-gate"}, "fixture"
+        client.required.return_value = {"custom-gate", "protected-gate"}, "protection+defaults"
 
         def slow_snapshot(*_):
             clock[0] = 5
@@ -229,7 +229,7 @@ class Contracts(unittest.TestCase):
             out = ci.wait(client, args, 3)
         self.assertEqual(out["code"], 124)
         self.assertTrue(out.get("snapshot_incomplete"))
-        self.assertEqual(out["pending"], [ci.BOUNDARY, "custom-gate", ci.GATE])
+        self.assertEqual(out["pending"], [ci.BOUNDARY, "custom-gate", "protected-gate", ci.GATE])
 
     def simulate(self, deadline, snapshot, heads=None):
         from unittest.mock import Mock

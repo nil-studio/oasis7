@@ -339,6 +339,7 @@ def wait(client, args, deadline):
     errors = 0
     last = {}
     pr = None
+    discovered = None
     while time.monotonic() < deadline:
         try:
             pr = client.read_pr()
@@ -346,6 +347,7 @@ def wait(client, args, deadline):
             if head != pr["headRefOid"]:
                 return dict(code=2, status="superseded", head_sha=head, current=pr["headRefOid"])
             required, source = client.required(pr["baseRefName"])
+            discovered = required
             last = client.snapshot(pr, required)
             last.update(head_sha=head, required_source=source)
             if last["code"] is not None:
@@ -381,8 +383,13 @@ def wait(client, args, deadline):
         time.sleep(max(0, min(delay, deadline-time.monotonic())))
     if "pending" in last:
         return dict(code=124, status="timeout", head_sha=head, pending=last["pending"])
-    gates = {BOUNDARY} if pr and pr.get("isDraft") else {GATE, BOUNDARY}
-    pending = sorted(getattr(client, "extra", set()) | gates)
+    known = set(discovered) if discovered is not None else set(getattr(client, "extra", set()))
+    if pr and pr.get("isDraft"):
+        known.discard(GATE)
+        gates = {BOUNDARY}
+    else:
+        gates = {GATE, BOUNDARY}
+    pending = sorted(known | gates)
     return dict(code=124, status="timeout", head_sha=head, pending=pending, snapshot_incomplete=True)
 
 
