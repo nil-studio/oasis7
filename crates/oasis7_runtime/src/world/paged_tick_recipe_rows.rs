@@ -485,3 +485,61 @@ impl PreparedRecipeRows {
         self.quotes.apply(&mut target.quotes);
     }
 }
+
+pub(super) struct BlockedActivity(PreparedStringRows<AgentActivityV1>);
+
+impl BlockedActivity {
+    pub(super) fn apply(self, recipes: &mut RecipeRows) {
+        self.0.apply(&mut recipes.activities);
+    }
+}
+
+impl RecipeRows {
+    pub(super) fn prepare_blocked_activity<C: FnMut() -> bool>(
+        &self,
+        event: &crate::DomainEvent,
+        now: WorldTime,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<BlockedActivity> {
+        let crate::DomainEvent::FactoryProductionBlocked {
+            action_id,
+            requester_agent_id,
+            factory_id,
+            blocker_kind,
+            blocker_detail,
+            ..
+        } = event
+        else {
+            return Err(invalid());
+        };
+        let bytes = "recipe"
+            .len()
+            .checked_add(factory_id.len())
+            .and_then(|n| n.checked_add(blocker_kind.len()))
+            .and_then(|n| n.checked_add(blocker_detail.len()))
+            .filter(|n| *n <= maximum)
+            .ok_or_else(invalid)?;
+        let writes = self.activities.prepare(
+            || std::iter::once((requester_agent_id.as_str(), ())),
+            |(), ctx| {
+                ctx.charge_work(4, bytes as u64)?;
+                let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                Ok(Admitted::new(
+                    AgentActivityV1::blocked(
+                        "recipe",
+                        *action_id,
+                        factory_id.as_str(),
+                        blocker_kind.as_str(),
+                        blocker_detail.as_str(),
+                        now,
+                    ),
+                    fee,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        Ok(BlockedActivity(writes))
+    }
+}

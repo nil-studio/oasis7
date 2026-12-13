@@ -1125,3 +1125,6 @@ fn native_build_fifo_rejects_a_same_value_write_or_a_branch_change() {
 
 #[path = "paged_tick_native_governance_fifo_tests.rs"]
 mod governance;
+
+#[path = "paged_tick_native_recipe_fifo_tests.rs"]
+mod recipe_fifo;

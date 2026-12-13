@@ -560,17 +560,42 @@ fn assert_recipe_prefix(quantity: i64, accepted: usize, policy_first: bool) {
                 let expected = hot.action_to_event(envelope).unwrap();
                 hot.preflight_domain_event(&expected).unwrap();
                 hot.append_action_accepted_event(&front.original).unwrap();
+                let before = hot.factory_production_followup_context(&front.original);
                 let id = hot
-                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .append_event(
+                        expected.clone(),
+                        Some(crate::CausedBy::Action(front.original.id)),
+                    )
                     .unwrap();
+                hot.append_factory_production_followup_event(
+                    &front.original,
+                    &expected,
+                    before.as_ref(),
+                )
+                .unwrap();
                 let mut pending = Some(settled);
-                let actual = frame
+                let mut actual = frame
                     .dispatch_settled_action(&front, &mut pending, MAX)
                     .unwrap()
                     .unwrap();
                 assert!(pending.is_none());
                 assert!(actual.route_before_post_action());
                 assert_eq!(actual.has_replacement(), index == 0);
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(
+                            &front,
+                            &mut actual,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native recipe event routing")),
+                    0
+                );
                 let events = frame
                     .commands
                     .stage
@@ -924,4 +949,25 @@ fn paid_resume_distinguishes_rejected_blocked_pause_from_accepted_idle_pause() {
             assert_eq!(previous_blocker_detail.is_some(), block);
         });
     }
+}
+
+pub(in super::super) fn recipe_fifo_source() -> (World, &'static str, &'static str, [Action; 3]) {
+    let mut world = fixture();
+    world.state.material_ledgers.insert(
+        MaterialLedgerId::site("input"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    world
+        .state
+        .factories
+        .get_mut(FACTORY)
+        .unwrap()
+        .production
+        .status = FactoryProductionStatus::Idle;
+    (
+        world,
+        FACTORY,
+        BUILDER,
+        [schedule(true, 6), schedule(true, 3), schedule(true, 6)],
+    )
 }
