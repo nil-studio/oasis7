@@ -298,14 +298,33 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         reply.write_to(&mut received).unwrap();
         assert_eq!(memory.used(), admitted);
         let before_tls = work.metadata_ops;
-        let tls_reply = tls_resume(&http, wire.as_bytes(), work, limits, ctx);
+        let originals: [Vec<u8>; 3] = if active.current_tick == COMMIT {
+            serde_cbor::from_slice(&fs::read(dir.join("signed-intent")).unwrap()).unwrap()
+        } else {
+            ["signed-40", "signed-41", "signed-intent"]
+                .map(|name| fs::read(dir.join(name)).unwrap())
+        };
+        let mut requests = vec![wire.into_bytes()];
+        for original in &originals {
+            let mut post = format!(
+                "POST {} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",
+                ControlKind::Intent.path(), original.len(), hex::encode(&certificate)
+            ).into_bytes();
+            post.extend_from_slice(original);
+            requests.push(post);
+        }
+        let replies = tls_sequence(&http, &requests, work, limits, ctx);
+        let tls_reply = &replies[0];
         let segments = before
             .keys()
             .filter(|p| p.extension().is_some_and(|ext| ext == "seg"))
             .count() as u64;
-        assert_eq!(before_tls - work.metadata_ops, tls_scan_metadata(segments));
+        assert_eq!(
+            before_tls - work.metadata_ops,
+            4 * tls_scan_metadata(segments)
+        );
         assert_eq!(memory.used(), admitted);
-        assert_eq!(tls_reply, received);
+        assert_eq!(tls_reply, &received);
         let (headers, body) = std::str::from_utf8(&received)
             .unwrap()
             .split_once("\r\n\r\n")
@@ -317,6 +336,40 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
                 .any(|line| line == format!("Content-Length: {}", body.len()))
         );
         assert_eq!(body.as_bytes(), response.as_slice());
+        let proof = verify_response(&expected(&raw), body.as_bytes())
+            .unwrap()
+            .into_resume(cert.actor_id, cert.session_epoch)
+            .unwrap();
+        assert_eq!(replies.len(), 4);
+        for (original, reply) in originals.iter().zip(&replies[1..]) {
+            let (head, json) = std::str::from_utf8(reply)
+                .unwrap()
+                .split_once("\r\n\r\n")
+                .unwrap();
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+            let binding = ExpectedResponse::new(
+                ControlKind::Intent,
+                identity.clone(),
+                public.clone(),
+                original,
+            )
+            .unwrap();
+            let ack = verify_response(&binding, json.as_bytes()).unwrap();
+            assert_eq!(ack.payload().current_tick.get(), active.current_tick);
+            let ControlResult::Intent(receipt) = &ack.payload().result else {
+                panic!("expected intent ACK")
+            };
+            let seq = IntentEnvelope::decode(original).unwrap().client_seq;
+            assert_eq!(proof.proves(seq, original), Some(receipt));
+        }
+        owner
+            .with_current(|now| {
+                assert_eq!(now.tick(), active.current_tick);
+                let after = now.authorize_resume_original(&raw, &certificate).unwrap();
+                assert_eq!(after.session(), &active);
+                Ok(())
+            })
+            .unwrap();
     };
     let mut different = raw.clone();
     different.push(b' ');
@@ -400,13 +453,13 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
 }
 
 #[cfg(target_os = "linux")]
-fn tls_resume<C: FnMut() -> bool>(
+fn tls_sequence<C: FnMut() -> bool>(
     http: &resume_http::ResumeHttp<'_, '_, '_>,
-    request: &[u8],
+    requests: &[Vec<u8>],
     work: &mut AnchorRecoveryWork,
     limits: StageS1OriginalLimits,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Vec<u8> {
+) -> Vec<Vec<u8>> {
     use oasis7_world_service::orthogonal_blob_data_http::NativeTlsProfile;
     use rustls::{
         ClientConfig, ClientConnection, RootCertStore, StreamOwned,
@@ -436,35 +489,41 @@ fn tls_resume<C: FnMut() -> bool>(
         .with_root_certificates(roots)
         .with_no_client_auth();
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
-    let client =
-        ClientConnection::new(Arc::new(config), ServerName::try_from("localhost").unwrap())
-            .unwrap();
+    let config = Arc::new(config);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let endpoint = http
-        .listen_with_cas(listener, &profile, "localhost")
+        .listen_with_gameplay_and_cas(listener, &profile, "localhost")
         .unwrap();
-    let socket = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
-    socket
-        .set_read_timeout(Some(Duration::from_secs(12)))
-        .unwrap();
-    socket
-        .set_write_timeout(Some(Duration::from_secs(12)))
-        .unwrap();
-    thread::scope(|scope| {
-        let recv = scope.spawn(move || {
-            let mut stream = StreamOwned::new(client, socket);
-            stream.write_all(request).unwrap();
-            stream.flush().unwrap();
-            assert_eq!(stream.conn.alpn_protocol(), Some(b"http/1.1".as_slice()));
-            let mut received = Vec::new();
-            stream
-                .take(65536 + 1024)
-                .read_to_end(&mut received)
+    requests
+        .iter()
+        .map(|request| {
+            let client =
+                ClientConnection::new(config.clone(), ServerName::try_from("localhost").unwrap())
+                    .unwrap();
+            let socket = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(12)))
                 .unwrap();
-            received
-        });
-        endpoint.serve_next(work, limits, ctx).unwrap();
-        recv.join().unwrap()
-    })
+            socket
+                .set_write_timeout(Some(Duration::from_secs(12)))
+                .unwrap();
+            thread::scope(|scope| {
+                let recv = scope.spawn(move || {
+                    let mut stream = StreamOwned::new(client, socket);
+                    stream.write_all(request).unwrap();
+                    stream.flush().unwrap();
+                    assert_eq!(stream.conn.alpn_protocol(), Some(b"http/1.1".as_slice()));
+                    let mut received = Vec::new();
+                    stream
+                        .take(65536 + 1024)
+                        .read_to_end(&mut received)
+                        .unwrap();
+                    received
+                });
+                endpoint.serve_next(work, limits, ctx).unwrap();
+                recv.join().unwrap()
+            })
+        })
+        .collect()
 }

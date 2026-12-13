@@ -39,6 +39,12 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+enum PaidSubmission<'a> {
+    Local(&'a [u8], &'a VerifiedAssetScope),
+    #[cfg(target_os = "linux")]
+    Native(&'a oasis7_world_service::orthogonal_blob_data_http::AuthorizedIntent<'a>),
+}
+
 struct ResumeSigningKeys<'a> {
     public: &'a str,
     private: &'a str,
@@ -687,8 +693,7 @@ impl<'lock> PaidGameplayHost<'lock> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<IntentReceipt, HostAdmissionError> {
         self.submit_with_durability_probe(
-            signed_bytes,
-            scope,
+            PaidSubmission::Local(signed_bytes, scope),
             anchor_work,
             limits,
             ctx,
@@ -699,8 +704,7 @@ impl<'lock> PaidGameplayHost<'lock> {
 
     fn submit_with_durability_probe<C: FnMut() -> bool>(
         &mut self,
-        signed_bytes: &[u8],
-        scope: &VerifiedAssetScope,
+        submission: PaidSubmission<'_>,
         anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
@@ -709,6 +713,13 @@ impl<'lock> PaidGameplayHost<'lock> {
             &mut ControlPageContext<'_, C>,
         ),
     ) -> Result<IntentReceipt, HostAdmissionError> {
+        let (signed_bytes, expected_session, scope) = match submission {
+            PaidSubmission::Local(wire, scope) => (wire, None::<&SessionAuthorityView>, scope),
+            #[cfg(target_os = "linux")]
+            PaidSubmission::Native(request) => {
+                (request.original(), Some(request.session()), request.scope())
+            }
+        };
         let world = self
             .world
             .as_ref()
@@ -720,6 +731,23 @@ impl<'lock> PaidGameplayHost<'lock> {
             signed_bytes,
             ctx,
         )?;
+        // Rebind transport authentication to the exact retained delegation
+        // before either a history lookup or a fresh preparation.
+        if let Some(expected) = expected_session {
+            let actual = classified.original();
+            if !expected.active
+                || expected.current_tick != classified.tip().tick()
+                || expected.active_session_epoch != actual.session_epoch
+                || expected.session_pubkey != actual.delegation.session_pubkey
+                || expected.certificate_digest != actual.delegation.certificate_digest
+                || expected.allowed_scope_mask != actual.delegation.allowed_scope_mask
+                || expected.max_quota_spend != actual.delegation.max_quota_spend
+            {
+                return Err(HostAdmissionError::Unauthorized(
+                    "intent delegation changed",
+                ));
+            }
+        }
         let (commit_tick, expired) = match classified.path() {
             IntentPath::HistoryRequired => {
                 return classified
@@ -842,9 +870,19 @@ fn persistence(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Ho
     HostAdmissionError::Persistence(io::Error::other(error))
 }
 
+#[derive(Debug)]
+struct AssetRefusal(oasis7_cas::verified_retention::RetentionError);
+impl std::fmt::Display for AssetRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "asset refusal: {:?}", self.0)
+    }
+}
+impl std::error::Error for AssetRefusal {}
+
 fn asset_error(error: AssetAdmissionError) -> HostAdmissionError {
     match error {
         AssetAdmissionError::Host(error) => error,
+        AssetAdmissionError::Retention(error) => persistence(AssetRefusal(error)),
         other => persistence(format!("{other:?}")),
     }
 }

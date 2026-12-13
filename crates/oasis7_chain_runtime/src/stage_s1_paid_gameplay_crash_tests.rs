@@ -299,9 +299,11 @@ fn run_child(dir: &Path, mode: &str) {
     };
     let mut anchor_work = AnchorRecoveryWork {
         // The group also replays three originals twice after the three resume reads.
-        metadata_ops: batches * 1000 + u64::from(grouped || with_expired) * tls_scan_metadata(1),
+        metadata_ops: batches * 1000
+            + u64::from(grouped || with_expired) * 4 * tls_scan_metadata(1),
         // Recover once, scan direct, HTTP and TLS resume, read 40 and 41, then retry 42 twice.
-        frames: (8 * paid_tick).max(32),
+        // Replay three more exact originals through the TLS listener.
+        frames: (11 * paid_tick).max(32),
         bytes: batches * (16 << 20),
     };
     let page_dir = dir.join("pages");
@@ -852,8 +854,7 @@ fn run_child(dir: &Path, mode: &str) {
             wait_for_kill(dir);
         }
         host.submit_with_durability_probe(
-            &wire,
-            &scope,
+            PaidSubmission::Local(&wire, &scope),
             &mut anchor_work,
             limits,
             &mut ctx,
