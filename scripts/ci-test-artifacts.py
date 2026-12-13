@@ -5975,7 +5975,7 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 
 
 def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
-                            package=_PRIMARY_RUNTIME_PACKAGE, exclusive_worker=True, costs=None):
+                            package=_PRIMARY_RUNTIME_PACKAGE, exclusive_worker=True, costs=None, plan=None):
     """Isolate exact cases without changing coverage or partition ownership."""
     if exclusive_cases is None:
         exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
@@ -5994,7 +5994,7 @@ def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
         # nonignored inventory, even when another test contains a whole name.
         estimates = {}
         if costs and 'estimated_ms' in entry:
-            for variant in _ordinary_cost_variants(binary.get('variant'), full_tier=_is_full_tier_ordinary_binary(binary, None)):
+            for variant in _ordinary_cost_variants(binary.get('variant'), full_tier=_is_full_tier_ordinary_binary(binary, plan)):
                 for name in exclusive:
                     key = (package, 'lib', package, variant, 'exact', name)
                     if key in costs:
@@ -6294,6 +6294,12 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
             return 0
 
         case_weights = {name: case_cost(name) for name in ordered}
+        measured_total = sum(case_weights.values())
+        # The required batch baseline predates the isolated cognition cases.
+        # Charge them only when present. Full-tier totals already include them.
+        if not full_tier and binary['package'] == SLOW_RUNTIME_PACKAGE:
+            batch_ms += sum(case_weights[name] for name in entry_cases & SLOW_RUNTIME_CASES)
+        residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
         has_case_costs = any(case_weights.values())
         if has_case_costs:
             # Place heaviest known cases first using cumulative shard loads across
@@ -6307,9 +6313,17 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
                 target_owner = min(eligible, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), eligible.index(o)))
                 owner_lists[target_owner].append(name)
                 owner_loads[target_owner] += case_weights[name]
+            # Include the residual share in placement, so a long singleton
+            # does not also inherit an equal share of the unmeasured work.
+            light_counts = dict.fromkeys(eligible, 0)
+            def projected(owner):
+                total = (loads[owner] + owner_loads[owner]) * len(light) + light_counts[owner] * residual_total
+                return (total, len(owner_lists[owner]), eligible.index(owner))
+
             for name in light:
-                target_owner = min(eligible, key=lambda o: (len(owner_lists[o]), loads[o] + owner_loads[o], eligible.index(o)))
+                target_owner = min(eligible, key=projected)
                 owner_lists[target_owner].append(name)
+                light_counts[target_owner] += 1
             while any(not owner_lists[o] for o in eligible):
                 empty_owner = next(o for o in eligible if not owner_lists[o])
                 donor = max(
@@ -6329,12 +6343,6 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
                 or sum(map(len, entry_selected.values())) != len(entry_cases)
                 or any(not names for names in entry_selected.values())):
             raise ValueError('incomplete or overlapping runtime case partitions')
-        measured_total = sum(case_weights.values())
-        # The required batch baseline predates the isolated cognition cases.
-        # Charge them only when present. Full-tier totals already include them.
-        if not full_tier and binary['package'] == SLOW_RUNTIME_PACKAGE:
-            batch_ms += sum(case_weights[name] for name in entry_cases & SLOW_RUNTIME_CASES)
-        residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
         light_set = {name for name in ordered if case_weights[name] == 0}
         owner_residuals = {owner: 0 for owner in eligible}
         if residual_total > 0:
@@ -6405,8 +6413,13 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         eligible = ordinary_environment_lanes(effective_plan, owners, environment, entry['binary'])
         if not eligible:
             raise ValueError('ordinary execution item has no eligible environment lane')
-        owner = min(eligible, key=lambda name: (loads[name], name))
         item_weight = weight(entry)
+        # For nearly tied lanes prefer fewer whole harnesses. Keep the
+        # tolerance below one second so large items still follow LPT.
+        floor = min(loads[name] for name in eligible)
+        tied = [name for name in eligible if loads[name] - floor < 1000] if profile else []
+        owner = min(tied or eligible, key=lambda name: (
+            len(buckets[name]) - sliced_counts[name] if tied else 0, loads[name], name))
         buckets[owner].append(dict(entry, estimated_ms=item_weight) if profile is not None else entry)
         loads[owner] += item_weight
         counts[owner] += count
@@ -6531,7 +6544,8 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
         if artifact_partition and ordinary_partition.startswith('native-'):
             entries = expand_ordinary_batches(entries, manifest['binaries'],
                                               exclusive_cases=SLOW_RUNTIME_CASES, package=SLOW_RUNTIME_PACKAGE,
-                                              exclusive_worker=False, costs=_ordinary_bundle_cost_lookup(plan, manifest))
+                                              exclusive_worker=False, costs=_ordinary_bundle_cost_lookup(plan, manifest),
+                                              plan=plan)
         # Original ordinary environment did not contain formal-process child paths.
         for variable in list(env):
             if variable.startswith('OASIS7_FORMAL_') or variable in ('OASIS7_CHAIN_RUNTIME_BIN', 'OASIS7_NODE_LIFECYCLE_TEST_BIN'):
@@ -6652,7 +6666,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
             costs = _ordinary_bundle_cost_lookup(plan, manifest)
             def _v2_job_sort_key(item):
                 entry = item['_entry']
-                if type(entry.get('estimated_ms')) is int and entry['estimated_ms'] > 0:
+                if type(entry.get('estimated_ms')) is int and entry['estimated_ms'] >= 0:
                     est_ms = entry['estimated_ms']
                 else:
                     binary = manifest['binaries'][entry['binary']]

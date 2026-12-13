@@ -681,6 +681,11 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         plan = dict(ordinary_artifact_partition_version=2, test_policy_changed=False,
                     ordinary_execution_contract=dict(deferred_host_docker_wasm_fixtures=[]))
         entry = dict(binary='lib', batch=True, batch_label='lib[1/2]', skip_exact=[slow[0]])
+        costs = artifacts._ordinary_bundle_cost_lookup(plan, {})
+        split = artifacts.expand_ordinary_batches(
+            [dict(entry, estimated_ms=600000)], {'lib': dict(binary, variant='required')},
+            package='oasis7_runtime', exclusive_cases=artifacts.SLOW_RUNTIME_CASES, costs=costs)
+        self.assertEqual(sorted(item['estimated_ms'] for item in split), [90000, 240000, 270000])
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             def stub(name, value):
                 return stack.enter_context(patch.object(artifacts, name, return_value=value))
