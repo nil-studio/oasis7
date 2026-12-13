@@ -246,9 +246,19 @@ class Github:
         steps = [s["name"] for s in main.get("steps", []) if s["conclusion"] == "failure"]
         if steps:
             result["step"] = steps[0]
+        path = f"actions/jobs/{main['id']}/logs"
         try:
-            log = self.api(f"actions/jobs/{main['id']}/logs")
-        except QueryError:
+            log = self.api(path)
+        except QueryError as error:
+            if "--allow-escape-sequences" not in str(error):
+                result["log_unavailable"] = True
+                return
+            try:
+                log = self.api(path, "--allow-escape-sequences")
+            except (QueryError, Retry):
+                result["log_unavailable"] = True
+                return
+        except Retry:
             result["log_unavailable"] = True
             return
         result.update(excerpt(log))
@@ -256,14 +266,17 @@ class Github:
 
 def excerpt(log):
     lines = []
+    escape_re = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))|[\x00-\x1f\x7f]")
     for line in log.splitlines():
-        clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x1f\x7f]", "", line)
+        clean = escape_re.sub("", line)
         clean = re.sub(r"^\d{4}-\d\d-\d\dT\S+ ", "", clean)
         if clean and not clean.endswith(" ... ok"):
             lines.append(clean)
-    pattern = r"##\[error\]|error\[|panicked at|FAILED|RuntimeError|\berror:"
+    pattern = r"##\[error\]|error\[|panicked at|FAILED|RuntimeError|npm ERR!|AssertionError|\berror:"
     index = next((i for i, line in enumerate(lines) if re.search(pattern, line, re.I)),
                  max(0, len(lines)-8))
+    if index < len(lines) and re.search(r"##\[error\]Process completed with exit code", lines[index], re.I):
+        index = max(0, index - 8)
     return dict(log_excerpt="\n".join(lines[index:index+12]), truncated=len(lines)>12 or index>0)
 
 
@@ -310,6 +323,7 @@ def wait(client, args, deadline):
     grace = None
     errors = 0
     last = {}
+    pr = None
     while time.monotonic() < deadline:
         try:
             pr = client.read_pr()
@@ -350,7 +364,11 @@ def wait(client, args, deadline):
                 raise QueryError(str(error)) from error
             delay = 2**errors
         time.sleep(max(0, min(delay, deadline-time.monotonic())))
-    return dict(code=124, status="timeout", head_sha=head, pending=last.get("pending", []))
+    if "pending" in last:
+        return dict(code=124, status="timeout", head_sha=head, pending=last["pending"])
+    gates = {BOUNDARY} if pr and pr.get("isDraft") else {GATE, BOUNDARY}
+    pending = sorted(getattr(client, "extra", set()) | gates)
+    return dict(code=124, status="timeout", head_sha=head, pending=pending, snapshot_incomplete=True)
 
 
 def positive(value):
