@@ -367,17 +367,52 @@ impl<'lock> PaidGameplayHost<'lock> {
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReservedValue<Vec<u8>>, HostAdmissionError> {
-        use oasis7_client_api::orthogonal_response::{
-            ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
-        };
-        use oasis7_world_service::orthogonal_auth::WorldAuthority;
-        if service_public_key.len() != 64 || private_key_hex.len() != 64 {
-            return Err(persistence("invalid resume service key length"));
-        }
+        use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES;
         let output = ctx
             .memory_budget()
             .reserve(MAX_RESPONSE_BYTES, MemoryClass::Ordinary)
             .map_err(persistence)?;
+        let mut body = Vec::new();
+        body.try_reserve_exact(MAX_RESPONSE_BYTES)
+            .map_err(persistence)?;
+        if body.capacity() != MAX_RESPONSE_BYTES {
+            return Err(persistence("resume response allocation exceeded budget"));
+        }
+        body.resize(MAX_RESPONSE_BYTES, 0u8);
+        let used = self.write_signed_resume(
+            original,
+            service_public_key,
+            private_key_hex,
+            anchor_work,
+            limits,
+            ctx,
+            &mut body,
+        )?;
+        body.truncate(used);
+        Ok(output.retain(body))
+    }
+
+    /// The caller retains the prepaid backing. Never publish a partial write.
+    fn write_signed_resume<C: FnMut() -> bool>(
+        &mut self,
+        original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
+        service_public_key: &str,
+        private_key_hex: &str,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+        body: &mut [u8],
+    ) -> Result<usize, HostAdmissionError> {
+        use oasis7_client_api::orthogonal_response::{
+            ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
+        };
+        use oasis7_world_service::orthogonal_auth::WorldAuthority;
+        if body.len() != MAX_RESPONSE_BYTES {
+            return Err(persistence("resume output backing size"));
+        }
+        if service_public_key.len() != 64 || private_key_hex.len() != 64 {
+            return Err(persistence("invalid resume service key length"));
+        }
         // Fixed resume schema: each seven-field receipt has three 32-byte
         // arrays. Allow 256 nodes per receipt (including keys/containers),
         // 12 passes for cloning, encoding, normalization, small-map sorting
@@ -422,19 +457,11 @@ impl<'lock> PaidGameplayHost<'lock> {
             private_key_hex,
         )
         .map_err(persistence)?;
-        let mut body = Vec::new();
-        body.try_reserve_exact(MAX_RESPONSE_BYTES)
-            .map_err(persistence)?;
-        if body.capacity() != MAX_RESPONSE_BYTES {
-            return Err(persistence("resume response allocation exceeded budget"));
-        }
-        body.resize(MAX_RESPONSE_BYTES, 0u8);
-        let mut out = std::io::Cursor::new(body.as_mut_slice());
+        let mut out = std::io::Cursor::new(body);
         serde_json::to_writer(&mut out, &signed).map_err(persistence)?;
         let used = out.position() as usize;
-        body.truncate(used);
         ctx.charge_work(1, used as u64).map_err(persistence)?;
-        Ok(output.retain(body))
+        Ok(used)
     }
 
     fn resume_records<C: FnMut() -> bool>(
@@ -818,3 +845,7 @@ mod crash_tests;
 
 #[path = "stage_s1_paid_group_host.rs"]
 mod group;
+
+#[cfg(target_os = "linux")]
+#[path = "stage_s1_paid_resume_http.rs"]
+mod resume_http;

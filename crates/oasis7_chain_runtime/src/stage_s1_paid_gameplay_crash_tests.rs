@@ -904,6 +904,14 @@ fn run_child(dir: &Path, mode: &str) {
             &request,
         );
         let digest = ctx.root_digest(&host.roots).unwrap();
+        group_tail::check_resume_before_retry(
+            dir,
+            &mut host,
+            &certificate,
+            &mut anchor_work,
+            limits,
+            &mut ctx,
+        );
         let scope = VerifiedAssetScope::recover(
             cas.clone(),
             &memory,
@@ -918,14 +926,6 @@ fn run_child(dir: &Path, mode: &str) {
             paid_tick,
         )
         .unwrap();
-        group_tail::check_resume_before_retry(
-            dir,
-            &mut host,
-            &certificate,
-            &mut anchor_work,
-            limits,
-            &mut ctx,
-        );
         assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         if grouped {
             let mut bytes = Vec::new();
