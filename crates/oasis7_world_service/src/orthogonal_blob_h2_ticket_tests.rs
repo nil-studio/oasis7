@@ -246,6 +246,14 @@ fn check_upload(reset: bool, native: bool) {
         let result = http.serve_h2_data(pending.finish().unwrap(), &syntax, "example:443");
         assert_eq!(result.map(|_| 200).unwrap_or_else(|s| s), status, "{case}");
         if case == "stored" {
+            // The original admission is still in scope, including on reset.
+            assert_eq!(http.active_headers(), 0);
+            assert!(slot.buffer(1).is_err());
+            assert_eq!(f.budget.used(), baseline);
+            let replacement = http.admit_native().unwrap();
+            drop(slot);
+            assert_eq!(http.active_headers(), 1);
+            drop(replacement);
             assert_eq!(f.store.get(&cid).unwrap(), b"abc");
             loop {
                 assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
@@ -266,12 +274,13 @@ fn check_upload(reset: bool, native: bool) {
                     StorageResult::Stored(ticket.clone())
                 );
             }
+        } else {
+            drop(slot);
         }
         assert_eq!(
             f.store.has(&cid).unwrap(),
             matches!(case, "stored" | "repeated")
         );
-        drop(slot);
         assert_eq!(http.active_headers(), 0);
     }
     if native {

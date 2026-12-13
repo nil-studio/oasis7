@@ -356,7 +356,6 @@ jobs:
             --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-stage.json"
       - name: Hold capacity-denied archive for one post-maintenance check
         id: ordinary-retry-upload
-        continue-on-error: true
         if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.retry_digest != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -365,9 +364,6 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - name: Warn on failed cache handoff without blocking test delivery
-        if: steps.ordinary-retry-upload.outcome == 'failure'
-        run: echo "::warning::Ordinary archive handoff failed. Scheduled production will recheck main."
       - name: Save bounded trusted ordinary workspace cache
         id: ordinary-cache-save
         if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.save == 'true'
@@ -709,7 +705,6 @@ jobs:
             --state "$RUNNER_TEMP/ordinary-cache-state.json" --report "$RUNNER_TEMP/ordinary-cache-stage.json"
       - name: Hold capacity-denied archive for one post-maintenance check
         id: ordinary-retry-upload
-        continue-on-error: true
         if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.retry_digest != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -718,9 +713,6 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - name: Warn on failed cache handoff without blocking test delivery
-        if: steps.ordinary-retry-upload.outcome == 'failure'
-        run: echo "::warning::Ordinary archive handoff failed. Scheduled production will recheck main."
       - name: Save bounded trusted ordinary workspace cache
         id: ordinary-cache-save
         if: github.job == 'oasis7-test-build-trusted' && steps.ordinary-cache-stage.outputs.save == 'true'
