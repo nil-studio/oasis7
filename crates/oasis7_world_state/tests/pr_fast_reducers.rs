@@ -19,3 +19,5 @@ mod tests {
 
 #[path = "session_delegation.rs"]
 mod session_delegation_suite;
+
+// #9193 S1a: paired reducer test ownership measurement.
