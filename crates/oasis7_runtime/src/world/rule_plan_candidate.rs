@@ -6,7 +6,10 @@ use oasis7_wasm_abi::{
     rule_plan::{RuleNodeV1, rule_hash_hex_v1},
 };
 
-use crate::util::hash_json;
+use crate::util::{hash_json, sha256_hex};
+use super::World;
+use oasis7_wasm_abi::rule_plan::RuleHashV1;
+use crate::modules::ModuleRegistry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum NodeManifestError {
@@ -14,6 +17,11 @@ pub(super) enum NodeManifestError {
     ManifestHash,
     UnsupportedContract,
     Limits,
+    MissingInstance,
+    MissingManifest,
+    MissingArtifact,
+    ArtifactLimit,
+    ArtifactHash,
 }
 
 /// Compare a node's declared immutable identity with a resolved manifest.
@@ -56,6 +64,72 @@ pub(super) fn check_node_manifest(
         return Err(NodeManifestError::Limits);
     }
     Ok(())
+}
+
+/// A borrowed, read-only candidate. This does not prove a system assignment,
+/// the activation closure, or the right to invoke or publish.
+pub(super) struct ResolvedRuleNodeCandidate<'a> {
+    pub(super) manifest: &'a ModuleManifest,
+    pub(super) artifact_bytes: &'a [u8],
+}
+
+fn check_artifact_bytes(
+    expected: &RuleHashV1,
+    bytes: &[u8],
+    max_bytes: usize,
+) -> Result<(), NodeManifestError> {
+    if bytes.is_empty() || bytes.len() > max_bytes {
+        return Err(NodeManifestError::ArtifactLimit);
+    }
+    if sha256_hex(bytes) != rule_hash_hex_v1(expected) {
+        return Err(NodeManifestError::ArtifactHash);
+    }
+    Ok(())
+}
+
+impl World {
+    /// Inspect the exact explicit instance in the ordinary World view.
+    /// No module-id singleton fallback, loading, cache promotion or guest call.
+    /// The caller supplies an independently admitted artifact byte bound;
+    /// real execution must also account for the hashing work and memory.
+    pub(super) fn resolve_rule_node_candidate(
+        &self,
+        node: &RuleNodeV1,
+        max_artifact_bytes: usize,
+    ) -> Result<ResolvedRuleNodeCandidate<'_>, NodeManifestError> {
+        let instance = self
+            .state
+            .module_instances
+            .get(&node.instance_id)
+            .ok_or(NodeManifestError::MissingInstance)?;
+        if !instance.active
+            || instance.instance_id != node.instance_id
+            || instance.module_id != node.module_id
+            || instance.module_version != node.module_version
+        {
+            return Err(NodeManifestError::Identity);
+        }
+        let key = ModuleRegistry::record_key(&instance.module_id, &instance.module_version);
+        let record = self
+            .module_registry
+            .records
+            .get(&key)
+            .ok_or(NodeManifestError::MissingManifest)?;
+        let manifest = &record.manifest;
+        check_node_manifest(node, manifest)?;
+        if !self.module_artifacts.contains(&manifest.wasm_hash) {
+            return Err(NodeManifestError::MissingArtifact);
+        }
+        let bytes = self
+            .module_artifact_bytes
+            .get(&manifest.wasm_hash)
+            .ok_or(NodeManifestError::MissingArtifact)?;
+        check_artifact_bytes(&node.wasm_hash, bytes.as_ref(), max_artifact_bytes)?;
+        Ok(ResolvedRuleNodeCandidate {
+            manifest,
+            artifact_bytes: bytes.as_ref(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -162,6 +236,27 @@ mod tests {
         assert_eq!(
             check_node_manifest(&node, &manifest),
             Err(NodeManifestError::Limits)
+        );
+    }
+
+    #[test]
+    fn artifact_bytes_are_bounded_before_identity_check() {
+        let bytes = b"fixture";
+        let mut expected = [0; 32];
+        hex::decode_to_slice(sha256_hex(bytes), &mut expected).unwrap();
+        assert_eq!(check_artifact_bytes(&expected, bytes, bytes.len()), Ok(()));
+        assert_eq!(
+            check_artifact_bytes(&expected, bytes, bytes.len() - 1),
+            Err(NodeManifestError::ArtifactLimit)
+        );
+        assert_eq!(
+            check_artifact_bytes(&expected, b"", bytes.len()),
+            Err(NodeManifestError::ArtifactLimit)
+        );
+        expected[0] ^= 1;
+        assert_eq!(
+            check_artifact_bytes(&expected, bytes, bytes.len()),
+            Err(NodeManifestError::ArtifactHash)
         );
     }
 }
