@@ -297,7 +297,9 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
         let mut received = Vec::new();
         reply.write_to(&mut received).unwrap();
         assert_eq!(memory.used(), admitted);
+        let before_tls = work.metadata_ops;
         let tls_reply = tls_resume(&http, wire.as_bytes(), work, limits, ctx);
+        assert_eq!(before_tls - work.metadata_ops, TLS_SCAN_METADATA);
         assert_eq!(memory.used(), admitted);
         assert_eq!(tls_reply, received);
         let (headers, body) = std::str::from_utf8(&received)
@@ -435,7 +437,9 @@ fn tls_resume<C: FnMut() -> bool>(
             .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let endpoint = http.listen(listener, &profile, "localhost").unwrap();
+    let endpoint = http
+        .listen_with_cas(listener, &profile, "localhost")
+        .unwrap();
     let socket = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(12)))

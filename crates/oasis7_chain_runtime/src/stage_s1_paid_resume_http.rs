@@ -1,4 +1,5 @@
-//! Native resume only. No default listener or background World copy.
+//! Opt-in shared TLS data listener. H1 adds resume to authorized CAS reads and
+//! uploads. H2 serves CAS only. No default bind or background World copy.
 use super::*;
 use ed25519_dalek::SigningKey;
 use oasis7_cas::{
@@ -112,14 +113,15 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         })
     }
 
+    /// Enables authenticated CAS reads, presign and uploads alongside Native resume.
     // dark: #8601
-    pub(in super::super) fn listen<'s>(
+    pub(in super::super) fn listen_with_cas<'s>(
         &'s self,
         listener: std::net::TcpListener,
         profile: &'s NativeTlsProfile,
         authority: &'s str,
-    ) -> Result<ResumeListener<'s, 'a, 'host, 'lock>, u16> {
-        Ok(ResumeListener {
+    ) -> Result<DataResumeListener<'s, 'a, 'host, 'lock>, u16> {
+        Ok(DataResumeListener {
             endpoint: NativeDataListener::new(listener, &self.reader, profile, authority)?,
             http: self,
         })
@@ -157,12 +159,12 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
 
 /// Keep listener, signer and recovered writer inseparable at dispatch.
 // dark: #8601
-pub(in super::super) struct ResumeListener<'s, 'a, 'host, 'lock> {
+pub(in super::super) struct DataResumeListener<'s, 'a, 'host, 'lock> {
     endpoint: NativeDataListener<'s, 'a, ResumeOwner<'host, 'lock>>,
     http: &'s ResumeHttp<'a, 'host, 'lock>,
 }
 
-impl ResumeListener<'_, '_, '_, '_> {
+impl DataResumeListener<'_, '_, '_, '_> {
     /// Accept one connection under the listener's existing blocking mode.
     /// Capacity rejection occurs before TLS and cannot write plaintext.
     // dark: #8601

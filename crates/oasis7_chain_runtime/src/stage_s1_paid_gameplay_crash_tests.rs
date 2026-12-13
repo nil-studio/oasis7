@@ -34,6 +34,8 @@ const DIRECTORY: &str = "OASIS7_STAGE_S1_PAID_CRASH_DIRECTORY";
 const WORLD: &str = "paid-smelter-crash-world";
 const PLAYER: &str = "paid-smelter-builder";
 const COMMIT: u64 = 2;
+// One local cold scan: binding check, two live endpoints, inventory and one segment.
+const TLS_SCAN_METADATA: u64 = 32 + 2 * 32 + 8 + 1;
 const WRITER_DIRECTORY: &str = "writer";
 
 struct CaseDirectory(PathBuf);
@@ -293,7 +295,8 @@ fn run_child(dir: &Path, mode: &str) {
         event_bytes: 1 << 20,
     };
     let mut anchor_work = AnchorRecoveryWork {
-        metadata_ops: batches * 1000,
+        // The group also replays three originals twice after the three resume reads.
+        metadata_ops: batches * 1000 + u64::from(grouped || with_expired) * TLS_SCAN_METADATA,
         // Recover once, scan direct, HTTP and TLS resume, read 40 and 41, then retry 42 twice.
         frames: (8 * paid_tick).max(32),
         bytes: batches * (16 << 20),
