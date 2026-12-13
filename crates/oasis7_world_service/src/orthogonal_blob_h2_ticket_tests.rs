@@ -24,6 +24,16 @@ fn field(block: &mut Vec<u8>, name: &str, value: &str) {
 
 #[test]
 fn h2_claim_binds_original_certificate_and_one_use_ticket_before_publication() {
+    check_upload(false);
+}
+
+#[test]
+fn h2_reset_before_ack_keeps_publication_and_consumes_ticket() {
+    check_upload(true);
+}
+
+fn check_upload(reset: bool) {
+    use std::io::Read;
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
@@ -53,7 +63,7 @@ fn h2_claim_binds_original_certificate_and_one_use_ticket_before_publication() {
         ("different", 409),
         ("length", 400),
         ("certificate", 403),
-        ("stored", 200),
+        ("stored", if reset { 503 } else { 200 }),
         ("repeated", 409),
     ] {
         let slot = http.admit_native().unwrap();
@@ -119,29 +129,37 @@ fn h2_claim_binds_original_certificate_and_one_use_ticket_before_publication() {
         wire.extend_from_slice(&[
             0, 0, 11, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, b'a', b'b', b'c',
         ]);
+        if reset && case == "stored" {
+            wire.extend_from_slice(&[0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, 8]);
+        }
         client.writer().write_all(&wire).unwrap();
         while client.wants_write() {
             assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
         }
-        let mut called = false;
-        let result = http.serve_h2_upload(
-            pending.finish().unwrap(),
-            &syntax,
-            "example:443",
-            |done, origin, body| {
-                called = true;
-                assert_eq!(case, "stored");
-                assert_eq!(origin, Some("https://viewer.example"));
-                assert_eq!(f.store.get(&cid).unwrap(), b"abc");
+        let result = http.serve_h2_upload(pending.finish().unwrap(), &syntax, "example:443");
+        assert_eq!(result.map(|_| 200).unwrap_or_else(|s| s), status, "{case}");
+        if case == "stored" {
+            assert_eq!(f.store.get(&cid).unwrap(), b"abc");
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            // Server SETTINGS, SETTINGS ACK and connection WINDOW_UPDATE.
+            assert_eq!(&reply[24..37], &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 11]);
+            if reset {
+                assert_eq!(reply.len(), 37);
+            } else {
+                let body = signed_response(&reply[37..]);
                 assert_eq!(
                     expected.verify(body).unwrap().payload().result,
                     StorageResult::Stored(ticket.clone())
                 );
-                done.headers.opening.traffic.close()
-            },
-        );
-        assert_eq!(result.map(|_| 200).unwrap_or_else(|s| s), status, "{case}");
-        assert_eq!(called, case == "stored");
+            }
+        }
         assert_eq!(
             f.store.has(&cid).unwrap(),
             matches!(case, "stored" | "repeated")
@@ -150,4 +168,24 @@ fn h2_claim_binds_original_certificate_and_one_use_ticket_before_publication() {
         assert_eq!(http.active_headers(), 0);
     }
     assert_eq!(f.budget.used(), baseline);
+}
+
+fn signed_response(response: &[u8]) -> &[u8] {
+    fn frame(bytes: &[u8], kind: u8, flags: u8, stream: u8) -> (&[u8], &[u8]) {
+        assert_eq!(&bytes[3..9], &[kind, flags, 0, 0, 0, stream]);
+        let len = u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]);
+        bytes[9..].split_at(len as usize)
+    }
+    let (fields, rest) = frame(response, 1, 4, 1);
+    let (body, rest) = frame(rest, 0, 1, 1);
+    let (goaway, rest) = frame(rest, 7, 0, 0);
+    assert_eq!(goaway, &[0, 0, 0, 1, 0, 0, 0, 0]);
+    assert!(rest.is_empty());
+    let mut expected = b"\x88\x0f\x10\x10application/json\x0f\x0d".to_vec();
+    let length = body.len().to_string();
+    expected.push(length.len() as u8);
+    expected.extend_from_slice(length.as_bytes());
+    expected.extend_from_slice(b"\x0f\x05\x16https://viewer.example\x0f\x2c\x06Origin");
+    assert_eq!(fields, expected.as_slice());
+    body
 }
