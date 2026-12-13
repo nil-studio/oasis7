@@ -9,7 +9,11 @@ impl PaidGameplayHost<'_> {
         wires: &[&[u8]],
         scope: &VerifiedAssetScope,
         limits: StageS1OriginalLimits,
-        ctx: &mut ControlPageContext<'_, C>,
+        run: &mut ControlPageContext<'_, C>,
+        #[cfg(all(test, unix))] after_sync: impl FnOnce(
+            &oasis7_runtime::stage_s1::paid_gameplay::PreparedPaidGroup,
+            &mut ControlPageContext<'_, C>,
+        ),
     ) -> Result<ReservedValue<Vec<IntentReceipt>>, PrefixAdmissionError> {
         use PrefixAdmissionError::Admission;
         if wires.len() < 2 {
@@ -24,7 +28,7 @@ impl PaidGameplayHost<'_> {
             self.fence,
             wires,
             scope,
-            ctx,
+            run,
         )?
         .into_inputs();
         let tick = admitted.commit_tick;
@@ -67,6 +71,8 @@ impl PaidGameplayHost<'_> {
             .map_err(|error| Admission(persistence(format!("{error:?}"))))?
             .persist_originals(WalFence::Local(self.fence))
             .map_err(|error| Admission(persist_error(error)))?;
+        #[cfg(all(test, unix))]
+        after_sync(&pending, run);
         let (world, receipts) = pending.install();
         self.world = Some(world);
         self.roots = after.roots;

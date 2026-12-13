@@ -60,7 +60,14 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         run_child(&dir, mode.to_str().unwrap());
         return;
     }
-    for mode in ["commit", "installed", "after-expired", "pruned", "group"] {
+    for mode in [
+        "commit",
+        "installed",
+        "after-expired",
+        "pruned",
+        "group",
+        "group-sync",
+    ] {
         exercise_crash_window(mode);
     }
 }
@@ -119,9 +126,13 @@ fn exercise_crash_window(mode: &str) {
     assert_eq!(first.0.wait().unwrap().signal(), Some(9));
     assert!(!dir.0.join("ack").exists());
 
+    if mode == "group-sync" {
+        group_tail::exercise_damage(&wal, &durable_wal, || child("reject-group-tail"));
+        assert!(!dir.0.join("ack").exists());
+    }
     let mut restarted = child(if mode == "after-expired" {
         "recover-expired"
-    } else if mode == "group" {
+    } else if matches!(mode, "group" | "group-sync") {
         "recover-group"
     } else {
         "recover"
@@ -185,11 +196,14 @@ fn paid_authority_reopens_revoked_session_and_preserves_old_receipts_after_rekey
 }
 
 fn run_child(dir: &Path, mode: &str) {
-    let grouped = matches!(mode, "group" | "recover-group");
+    let grouped = matches!(
+        mode,
+        "group" | "group-sync" | "recover-group" | "reject-group-tail"
+    );
     let authority = matches!(mode, "authority" | "recover-authority");
     let commit = matches!(
         mode,
-        "authority" | "commit" | "installed" | "after-expired" | "pruned" | "group"
+        "authority" | "commit" | "installed" | "after-expired" | "pruned" | "group" | "group-sync"
     );
     let with_expired = matches!(mode, "after-expired" | "recover-expired");
     // Tick one is registration. The third window exercises real client
@@ -231,7 +245,7 @@ fn run_child(dir: &Path, mode: &str) {
     let manifest = world.chain_resource_manifest();
     let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
     let (certificate, mut request) = sign_original(world_id);
-    let group = grouped.then(|| factory_group_wires(&mut request));
+    let group = grouped.then(|| group_tail::factory_group_wires(&mut request));
     let expired_wire = with_expired.then(|| {
         use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
         let session = SigningKey::from_bytes(&[90; 32]);
@@ -575,7 +589,25 @@ fn run_child(dir: &Path, mode: &str) {
             fs::write(&request_path, serde_cbor::to_vec(&group).unwrap()).unwrap();
             let before = host.world.as_ref().unwrap().state().time;
             let receipts = host
-                .submit_factory_group(&wires, &scope, limits, &mut ctx)
+                .submit_factory_group(&wires, &scope, limits, &mut ctx, |pending, ctx| {
+                    if mode == "group-sync" {
+                        assert_eq!(pending.world().state().time, before + 1);
+                        assert_each_build_paid_once(
+                            pending.world(),
+                            &initial_material,
+                            initial_electricity,
+                            &request,
+                        );
+                        fs::write(
+                            dir.join("original-receipt"),
+                            ctx.canonical_bytes(pending.receipts(), 8192)
+                                .unwrap()
+                                .as_slice(),
+                        )
+                        .unwrap();
+                        wait_for_kill(dir);
+                    }
+                })
                 .unwrap();
             assert_eq!(host.owner.writer.last_tick(), COMMIT);
             assert_eq!(host.owner.watermark_tick, COMMIT);
@@ -842,7 +874,7 @@ fn run_child(dir: &Path, mode: &str) {
         .unwrap();
         panic!("first request must reach the newly durable crash probe");
     } else {
-        let mut host = PaidGameplayHost::recover(
+        let recovered = PaidGameplayHost::recover(
             &wal,
             &lock,
             world,
@@ -850,8 +882,16 @@ fn run_child(dir: &Path, mode: &str) {
             &mut anchor_work,
             limits,
             &mut ctx,
-        )
-        .unwrap();
+        );
+        if mode == "reject-group-tail" {
+            let Err(HostAdmissionError::Persistence(error)) = recovered else {
+                panic!("damaged committed group must fail recovery")
+            };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), "CorruptCommittedTailFrame");
+            return;
+        }
+        let mut host = recovered.unwrap();
         assert_eq!(host.owner.writer.last_tick(), paid_tick);
         assert_eq!(
             host.owner.watermarks.slots()[0].last_seq,
@@ -1148,24 +1188,5 @@ fn assert_each_build_paid_once(
     assert_eq!(authority.cumulative_quota_spend, spend);
 }
 
-fn factory_group_wires(request: &mut IntentEnvelope) -> [Vec<u8>; 3] {
-    use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
-    let first = request.encode().unwrap();
-    let session = SigningKey::from_bytes(&[90; 32]);
-    let mut expired = request.clone();
-    expired.client_seq = 2;
-    expired.max_tick_expiry = 1;
-    expired
-        .blob_refs
-        .push(BlobRef {
-            cid: [7; 32],
-            byte_len: 20,
-            kind: BlobKind::Blueprint,
-        })
-        .unwrap();
-    expired.sign(&session).unwrap();
-    request.client_seq = 3;
-    request.action.action_id = ACTION_BUILD_ASSEMBLER_MK1.into();
-    request.sign(&session).unwrap();
-    [first, expired.encode().unwrap(), request.encode().unwrap()]
-}
+#[path = "stage_s1_paid_group_tail_tests.rs"]
+mod group_tail;
