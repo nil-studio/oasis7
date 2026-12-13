@@ -421,15 +421,28 @@ mod socket;
 
 #[test]
 fn sixteen_partial_h2_uploads_exhaust_shared_io_without_publishing() {
-    concurrent_uploads(false);
+    concurrent_uploads(Ending::Disconnect);
 }
 
 #[test]
 fn sixteen_concurrent_h2_publications_return_distinct_verified_receipts() {
-    concurrent_uploads(true);
+    concurrent_uploads(Ending::Publish);
 }
 
-fn concurrent_uploads(publish: bool) {
+#[test]
+fn h2_signed_length_rejects_short_and_long_streams_without_content_length() {
+    concurrent_uploads(Ending::WrongLength);
+}
+
+#[derive(PartialEq, Eq)]
+enum Ending {
+    Disconnect,
+    Publish,
+    WrongLength,
+}
+
+fn concurrent_uploads(ending: Ending) {
+    let publish = ending == Ending::Publish;
     use crate::orthogonal_blob_data_http::data_socket::NativeDataSockets;
     use std::io::Read;
     let f = Storage::with_extra(
@@ -471,7 +484,9 @@ fn concurrent_uploads(publish: bool) {
         field(&mut block, ":path", "/v1/blobs/upload");
         field(&mut block, "origin", "https://viewer.example");
         field(&mut block, "content-type", "application/octet-stream");
-        field(&mut block, "content-length", "11");
+        if ending != Ending::WrongLength {
+            field(&mut block, "content-length", "11");
+        }
         field(&mut block, "x-oasis7-signed-request", &hex::encode(raw));
         field(
             &mut block,
@@ -576,8 +591,22 @@ fn concurrent_uploads(publish: bool) {
                 assert_eq!(http.active_headers(), 8);
                 continue;
             }
-            drop((client, socket));
-            assert!(task.join().unwrap().is_err());
+            if ending == Ending::WrongLength {
+                // The signed body has exactly one byte remaining.
+                let mut frame = vec![0, 0, 0, 0, 1, 0, 0, 0, 1];
+                if held.len() % 2 == 0 {
+                    frame[2] = 2;
+                    frame.extend([bytes[2], 0]);
+                }
+                client.writer().write_all(&frame).unwrap();
+                while client.wants_write() {
+                    assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+                }
+                assert_eq!(task.join().unwrap(), Err(400));
+            } else {
+                drop((client, socket));
+                assert!(task.join().unwrap().is_err());
+            }
             assert_eq!(http.active_headers(), 8);
             assert_eq!(f.budget.used(), baseline + held.len() * 512 * 1024);
             assert!(!f.store.has(&cid).unwrap());
