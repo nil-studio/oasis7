@@ -277,3 +277,6 @@ fn send_upload(
     }
     panic!("missing upload body")
 }
+
+#[path = "orthogonal_blob_chromium_tests.rs"]
+mod chromium;
