@@ -363,3 +363,6 @@ impl SlotTraffic<'_, '_> {
         self.input.remaining().map(|_| ())
     }
 }
+
+#[path = "orthogonal_blob_native_h1.rs"]
+mod h1;
