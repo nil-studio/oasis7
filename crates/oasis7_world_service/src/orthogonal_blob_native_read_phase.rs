@@ -4,23 +4,50 @@ use super::*;
 use bounded_h2::unbuffered::HpackTableBackingTransfer;
 use oasis7_transport_storage::AllocationLeaseTransfer;
 
+pub(crate) struct UploadPhase<'io>(&'io Admission<'io>);
+
+impl Drop for UploadPhase<'_> {
+    fn drop(&mut self) {
+        self.0.finish_phase();
+    }
+}
+
+impl<'io> h2_headers::FirstHeaders<'io, '_> {
+    pub(crate) fn promote_upload(&mut self, account: Account) -> io::Result<UploadPhase<'io>> {
+        let slot = self.opening.traffic.slot;
+        self.promote_storage(account, None)?;
+        Ok(UploadPhase(slot))
+    }
+
+    fn promote_storage(
+        &mut self,
+        account: Account,
+        metadata: Option<&mut super::super::HeaderBytes<'_>>,
+    ) -> io::Result<()> {
+        let table = self
+            .table
+            .prepare_backing_transfer(&account)
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        let signed = metadata
+            .map(|bytes| bytes.prepare_transfer(&account))
+            .transpose()?;
+        let traffic = &mut self.opening.traffic;
+        traffic.move_storage(&account)?;
+        table.commit();
+        if let Some(signed) = signed {
+            signed.commit();
+        }
+        traffic.slot.release_header(account)
+    }
+}
+
 impl h2_headers::data::CompletedBody<'_, '_> {
     pub(super) fn promote_read(
         &mut self,
         metadata: &mut super::super::HeaderBytes<'_>,
         account: Account,
     ) -> io::Result<()> {
-        let table = self
-            .headers
-            .table
-            .prepare_backing_transfer(&account)
-            .map_err(|_| io::ErrorKind::InvalidData)?;
-        let signed = metadata.prepare_transfer(&account)?;
-        let traffic = &mut self.headers.opening.traffic;
-        traffic.move_storage(&account)?;
-        table.commit();
-        signed.commit();
-        traffic.slot.release_header(account)
+        self.headers.promote_storage(account, Some(metadata))
     }
 }
 
