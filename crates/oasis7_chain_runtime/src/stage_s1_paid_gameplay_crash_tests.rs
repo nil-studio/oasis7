@@ -2,7 +2,7 @@ use super::*;
 use ed25519_dalek::SigningKey;
 use oasis7_agent_api::world_action::{MaterialLedgerId, ResourceKind};
 use oasis7_cas::{
-    LocalCasStore,
+    BlobStore, LocalCasStore,
     verified_retention::{BlobDescriptor, Recovery, RetentionCheckpoint},
 };
 use oasis7_distfs::incremental_page_store::PageCompression;
@@ -60,7 +60,7 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         run_child(&dir, mode.to_str().unwrap());
         return;
     }
-    for mode in ["commit", "installed", "after-expired"] {
+    for mode in ["commit", "installed", "after-expired", "pruned"] {
         exercise_crash_window(mode);
     }
 }
@@ -169,7 +169,7 @@ fn wait_for_kill(dir: &Path) -> ! {
 }
 
 fn run_child(dir: &Path, mode: &str) {
-    let commit = matches!(mode, "commit" | "installed" | "after-expired");
+    let commit = matches!(mode, "commit" | "installed" | "after-expired" | "pruned");
     let with_expired = matches!(mode, "after-expired" | "recover-expired");
     // Tick one is registration. The third window exercises real client
     // sequences 1..=42 without injecting a synthetic watermark.
@@ -310,7 +310,7 @@ fn run_child(dir: &Path, mode: &str) {
     .collect();
     if commit {
         let mut host = PaidGameplayHost::create(&wal, &lock, world, pages, &mut ctx).unwrap();
-        let scope = VerifiedAssetScope::create_new(cas, &memory, world_id).unwrap();
+        let scope = VerifiedAssetScope::create_new(cas.clone(), &memory, world_id).unwrap();
         host.register_session(&certificate.encode(), limits, &mut ctx)
             .unwrap();
         if let Some(wire) = &expired_wire {
@@ -389,6 +389,54 @@ fn run_child(dir: &Path, mode: &str) {
             )
             .unwrap();
         }
+        const BLUEPRINT: &[u8] = b"unconsumed starter factory blueprint";
+        if mode == "pruned" {
+            use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+            let item = BlobRef {
+                cid: *blake3::hash(BLUEPRINT).as_bytes(),
+                byte_len: BLUEPRINT.len() as u32,
+                kind: BlobKind::Blueprint,
+            };
+            request.blob_refs.push(item).unwrap();
+            request.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+            let bytes = request.encode().unwrap();
+            // A fresh original needs a real input lease even if its factory
+            // does not consume any of the referenced bytes.
+            assert!(
+                host.submit(
+                    verified(&request, &bytes, &certificate),
+                    &scope,
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx
+                )
+                .is_err()
+            );
+            assert_eq!(host.owner.writer.last_tick(), 1);
+            // An actual lease for an empty set is not a lease for this
+            // signed input, even on the correct world and memory pool.
+            let empty = scope
+                .lease_assets_for_world(&BlobRefList::default(), paid_tick, world_id, &memory)
+                .unwrap();
+            let action = build_runtime_action_from_gameplay_request(&request.action).unwrap();
+            assert!(matches!(
+                host.world.as_ref().unwrap().clone().prepare_stage_s1_leased_gameplay(
+                    &verified(&request, &bytes, &certificate), &request.action.player_id,
+                    action, paid_tick, Some(&empty),
+                ),
+                Err(oasis7_runtime::WorldError::DistributedValidationFailed { reason })
+                    if reason == "factory input lease differs from signed references"
+            ));
+            drop(empty);
+            assert_eq!(cas.put_bytes(BLUEPRINT).unwrap(), hex::encode(item.cid));
+            assert!(
+                scope
+                    .begin_publication(0)
+                    .unwrap()
+                    .commit_existing(item.cid, item.byte_len)
+                    .unwrap()
+            );
+        }
         let wire = request.encode().unwrap();
         fs::write(&request_path, &wire).unwrap();
         let intent = verified(&request, &wire, &certificate);
@@ -412,6 +460,16 @@ fn run_child(dir: &Path, mode: &str) {
                 initial_electricity,
                 &request,
             );
+            if mode == "pruned" {
+                // Drive the CAS retention clock independently to the end of
+                // the original TTL. No synthetic Host ticks or receipts.
+                let cid = hex::encode(blake3::hash(BLUEPRINT).as_bytes());
+                assert!(cas.has(&cid).unwrap());
+                assert_eq!(cas.prune_orphan_blobs().unwrap(), 0);
+                assert_eq!(scope.expire(601).unwrap(), 1);
+                assert_eq!(cas.prune_orphan_blobs().unwrap(), BLUEPRINT.len() as u64);
+                assert!(!cas.has(&cid).unwrap());
+            }
             fs::write(
                 dir.join("original-receipt"),
                 ctx.canonical_bytes(&receipt, 2048).unwrap().as_slice(),
@@ -471,7 +529,7 @@ fn run_child(dir: &Path, mode: &str) {
         );
         let digest = ctx.root_digest(&host.roots).unwrap();
         let scope = VerifiedAssetScope::recover(
-            cas,
+            cas.clone(),
             &memory,
             world_id,
             Some(Recovery {
@@ -513,6 +571,26 @@ fn run_child(dir: &Path, mode: &str) {
                 assert_eq!(host.owner.watermark_tick, paid_tick);
                 assert_eq!(host.owner.watermarks.slots()[0].last_seq, 42);
             }
+        }
+        if let Some(item) = original.blob_refs.iter().next() {
+            assert!(!cas.has(&hex::encode(item.cid)).unwrap());
+            let mut changed = original.clone();
+            changed.max_tick_expiry += 1;
+            changed.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+            let alternate = changed.encode().unwrap();
+            assert!(matches!(
+                host.submit(
+                    verified(&changed, &alternate, &certificate),
+                    &scope,
+                    &mut anchor_work,
+                    limits,
+                    &mut ctx
+                ),
+                Err(HostAdmissionError::Invalid(
+                    "different signed Stage S1 original for committed sequence"
+                ))
+            ));
+            assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         }
         let mut first_reply = None;
         for _ in 0..2 {

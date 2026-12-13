@@ -354,6 +354,15 @@ fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
     original.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
     let wire = original.encode().unwrap();
     let mut intent = verified(&world, &original, &wire);
+    // This exact signed request is fresh at the boundary. Unlike expiry,
+    // the asset-free entry must refuse it without a matching lease.
+    assert!(matches!(
+        Box::new(world.clone()).prepare_stage_s1_paid_gameplay(
+            &intent, &original.action.player_id, factory_action(&original).unwrap(), COMMIT_TICK,
+        ),
+        Err(WorldError::DistributedValidationFailed { reason })
+            if reason == "factory input lease differs from signed references"
+    ));
     let prepare = |intent: &VerifiedIntent<'_>, tick| {
         Box::new(world.clone()).prepare_stage_s1_expired_gameplay(intent, tick)
     };
