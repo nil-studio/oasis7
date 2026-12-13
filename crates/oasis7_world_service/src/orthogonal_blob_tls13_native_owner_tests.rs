@@ -341,6 +341,31 @@ fn staged_h2_payloads_keep_decode_errors_and_release_rejected_requests() {
     check_h2_payloads("other:443", "0102");
 }
 
+#[test]
+fn full_tls_record_with_maximum_signed_request_keeps_body_and_table() {
+    check_h2_payloads("example:443", &"ab".repeat(4096));
+}
+
+#[test]
+fn hpack_tables_exhaust_only_their_prepaid_account() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::PaidHeaderSyntax;
+    with_slot_and_connection_credit(PaidHeaderSyntax::startup_bytes(), |_, slot, storage| {
+        let before = storage.budget.used();
+        let syntax = PaidHeaderSyntax::prepare(&storage.provider).unwrap();
+        assert_eq!(
+            storage.budget.used(),
+            before + PaidHeaderSyntax::retained_bytes()
+        );
+        let tables = std::array::from_fn::<_, 8, _>(|_| syntax.table(slot).unwrap());
+        assert!(
+            matches!(syntax.table(slot), Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory)
+        );
+        assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        drop(tables);
+        assert!(syntax.table(slot).is_ok());
+    });
+}
+
 fn check_h2_payloads(expected: &str, signed: &str) {
     use crate::orthogonal_blob_read_http::{
         BlobMethod, BlobRoute,
@@ -373,15 +398,26 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         ] {
             block.extend_from_slice(&[0, name.len() as u8]);
             block.extend_from_slice(name.as_bytes());
-            block.push(value.len() as u8);
+            if value.len() == 8192 {
+                block.extend_from_slice(&[127, 0x81, 0x3f]);
+            } else {
+                block.push(u8::try_from(value.len()).unwrap());
+            }
             block.extend_from_slice(value.as_bytes());
         }
         let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
         wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
-        wire.extend_from_slice(&[0, 0, u8::try_from(block.len()).unwrap(), 1, 4, 0, 0, 0, 1]);
+        let [hi, lo] = u16::try_from(block.len()).unwrap().to_be_bytes();
+        wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'z'];
         wire.extend_from_slice(&data);
+        if signed.len() == 8192 {
+            // A legal opaque extension after DATA fills this same record.
+            let [hi, lo] = u16::try_from(16384 - wire.len() - 9).unwrap().to_be_bytes();
+            wire.extend_from_slice(&[0, hi, lo, 10, 0, 0, 0, 0, 0]);
+            wire.resize(16384, 0);
+        }
         client.writer().write_all(&wire).unwrap();
         while client.wants_write() {
             assert!(client.write_tls(&mut socket).unwrap() > 0);
@@ -411,6 +447,8 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         let decoded = payloads.signed_request.unwrap();
         if signed == "0102" {
             assert_eq!(&*decoded.unwrap(), &[1, 2]);
+        } else if signed.len() == 8192 {
+            assert_eq!(&*decoded.unwrap(), &[0xab; 4096]);
         } else {
             assert!(matches!(decoded, Err(400)));
         }
