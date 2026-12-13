@@ -4167,7 +4167,8 @@ jobs:
           ):
               raise SystemExit(f"expected active conserved Tier-2 dual-pool partition plan, got: {plan}")
           full_wf = pathlib.Path(".github/workflows/rust-full.yml").read_text(encoding="utf-8")
-          for marker in ("execution_enforcement", "stripped_formal_parallel_cases", "PY_TIER2_ORDINARY", "tier2_partition_artifact", "path: ${{ runner.temp }}/selection.json"):
+          sel_path_marker = "path: $" + "{{ runner.temp }}/selection.json"
+          for marker in ("execution_enforcement", "stripped_formal_parallel_cases", "PY_TIER2_ORDINARY", "tier2_partition_artifact", sel_path_marker):
               if marker not in full_wf:
                   raise SystemExit(f"missing Tier-2 execution consumer marker in rust-full.yml: {marker}")
           formal_doc = json.loads(pathlib.Path("scripts/ci-formal-process-suites.json").read_text(encoding="utf-8"))
