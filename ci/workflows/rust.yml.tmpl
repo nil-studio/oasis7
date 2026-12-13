@@ -4141,10 +4141,35 @@ jobs:
                 --policy-ref "$POLICY_SHA" \
                 --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" || echo "::notice::Sub-3b read-only shadow plan diagnostic non-fatal"
             fi
-            python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
-              --repo-root "$GITHUB_WORKSPACE" \
-              --execution-mode shadow \
-              --output "$RUNNER_TEMP/oasis7-ci-sub3c-shadow-tier2.json" || echo "::notice::Sub-3c read-only shadow tier2 diagnostic non-fatal"
+            if python3 -I -c 'import pathlib, sys, tomllib; p = pathlib.Path("ci/policy.toml"); doc = tomllib.loads(p.read_text(encoding="utf-8")) if (p.is_file() and not p.is_symlink()) else {}; ff = doc.get("feature_flags") or {}; sys.exit(0 if (doc.get("carrier_kind") == "rust-cli-v1" and ff.get("enable_tier2_dual_pool") is True) else 1)'; then
+              python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --execution-mode default \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3c-tier2-plan.json"
+              python3 -I - "$RUNNER_TEMP/oasis7-ci-sub3c-tier2-plan.json" <<'PY_VERIFY_TIER2'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          plan = payload.get("partition_plan") or {}
+          serial = plan.get("serial_timing_pool") or {}
+          if (
+              plan.get("valid") is not True
+              or plan.get("enable_tier2_dual_pool") is not True
+              or plan.get("active_cutover") is not True
+              or plan.get("conservation_verified") is not True
+              or plan.get("disjointness_verified") is not True
+              or plan.get("within_wall_clock_budget") is not True
+              or serial.get("cargo_test_args") != ["--test-threads=1"]
+              or int(plan.get("serial_suite_count") or 0) < 1
+              or int(plan.get("serial_suite_count") or 0) + int(plan.get("parallel_suite_count") or 0) != int(plan.get("discovered_suite_count") or -1)
+          ):
+              raise SystemExit(f"expected active conserved Tier-2 dual-pool partition plan, got: {plan}")
+          PY_VERIFY_TIER2
+            else
+              python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --execution-mode shadow \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3c-shadow-tier2.json" || echo "::notice::Sub-3c read-only shadow tier2 diagnostic non-fatal"
+            fi
           fi
       - name: Verify preinstalled operational contract tools
         if: >-

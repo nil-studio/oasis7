@@ -319,7 +319,7 @@ jobs:
           policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str = sys.argv[1:9]
           rust_auth = Path(auth_str) / 'rust-plan'
           rust_auth.mkdir(parents=True, exist_ok=True)
-          for tree_rel in ('ci/policy.toml', 'scripts/governance'):
+          for tree_rel in ('ci/policy.toml', 'scripts/governance', 'scripts/ci-required-scope.json'):
               listing = subprocess.check_output(['git', 'ls-tree', '-r', policy_sha, '--', tree_rel], text=True)
               for line in listing.splitlines():
                   if not line:
@@ -328,7 +328,7 @@ jobs:
                   mode, obj_type, _ = meta.split(' ', 2)
                   if mode not in ('100644', '100755') or obj_type != 'blob':
                       raise SystemExit(f'untrusted rust-plan tree entry: {mode} {rel}')
-          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, 'ci/policy.toml', 'scripts/governance'])
+          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, 'ci/policy.toml', 'scripts/governance', 'scripts/ci-required-scope.json'])
           with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode='r:') as tar:
               for m in tar.getmembers():
                   parts = Path(m.name).parts
@@ -341,8 +341,19 @@ jobs:
                   return {}
               return tomllib.loads(path.read_text(encoding='utf-8'))
 
+          def load_git_policy(rev: str) -> dict:
+              ls_out = subprocess.run(['git', '-C', ws_str, 'ls-tree', rev, '--', 'ci/policy.toml'], capture_output=True, text=True, check=False)
+              if ls_out.returncode != 0 or not ls_out.stdout.strip():
+                  return {}
+              meta, rel = ls_out.stdout.strip().splitlines()[0].split('\t', 1)
+              mode, obj_type, blob_sha = meta.split(' ', 2)
+              if rel != 'ci/policy.toml' or mode not in ('100644', '100755') or obj_type != 'blob':
+                  return {}
+              raw = subprocess.check_output(['git', '-C', ws_str, 'cat-file', 'blob', blob_sha], text=True)
+              return tomllib.loads(raw)
+
           pol_doc = load_policy(rust_auth / 'ci' / 'policy.toml')
-          cand_doc = load_policy(Path(ws_str) / 'ci' / 'policy.toml')
+          cand_doc = load_git_policy(tested_sha)
           pol_ff = pol_doc.get('feature_flags') if isinstance(pol_doc.get('feature_flags'), dict) else {}
           cand_ff = cand_doc.get('feature_flags') if isinstance(cand_doc.get('feature_flags'), dict) else {}
           pol_active = pol_doc.get('carrier_kind') == 'rust-cli-v1' and pol_ff.get('enable_rust_planner') is True
@@ -442,6 +453,39 @@ jobs:
               (Path(tmp_str) / 'oasis7-ci-plan.json').write_text(json.dumps(res, sort_keys=True, indent=2) + '\n', encoding='utf-8')
               with Path(summary_str).open('a', encoding='utf-8') as sf:
                   sf.write(f"Rust Planner Authority: oasis7-ci {raw_plan.get('engine_version')} ({raw_plan.get('authority_mode')}, scope={raw_plan.get('scope')}, audit=passed)\n")
+              pol_t2 = pol_doc.get('carrier_kind') == 'rust-cli-v1' and pol_ff.get('enable_tier2_dual_pool') is True
+              cand_t2 = cand_doc.get('carrier_kind') == 'rust-cli-v1' and cand_ff.get('enable_tier2_dual_pool') is True
+              t2_active = (cand_t2 if (cand_doc and cand_only_release) else (pol_t2 or cand_t2))
+              if t2_active:
+                  bridge_file = rust_auth / 'scripts' / 'governance' / 'ci_baseline' / 'tier2_live_bridge.py'
+                  if not bridge_file.is_file() or bridge_file.is_symlink():
+                      fail_closed('missing trusted tier2_live_bridge.py in policy_sha')
+                  from ci_baseline.tier2_live_bridge import run_live_tier2_partition_bridge
+                  t2_exec_mode = 'candidate-full' if profile == 'candidate-full' else 'default'
+                  try:
+                      t2_res = run_live_tier2_partition_bridge(
+                          rust_auth,
+                          enable_dual_pool_override=True,
+                          execution_mode=t2_exec_mode,
+                          binary_path=Path('/opt/oasis7-ci/0.1.1/bin/oasis7-ci'),
+                      )
+                  except Exception as exc:
+                      fail_closed(f'tier2_live_bridge execution failed: {exc}')
+                  t2_plan = t2_res.get('partition_plan') if isinstance(t2_res.get('partition_plan'), dict) else {}
+                  t2_serial = t2_plan.get('serial_timing_pool') if isinstance(t2_plan.get('serial_timing_pool'), dict) else {}
+                  if (
+                      t2_plan.get('valid') is not True
+                      or t2_plan.get('enable_tier2_dual_pool') is not True
+                      or t2_plan.get('active_cutover') is not True
+                      or t2_plan.get('conservation_verified') is not True
+                      or t2_plan.get('disjointness_verified') is not True
+                      or t2_plan.get('within_wall_clock_budget') is not True
+                      or t2_serial.get('cargo_test_args') != ['--test-threads=1']
+                  ):
+                      fail_closed(json.dumps({'tier2_dual_pool_gate_failed': t2_plan}, sort_keys=True))
+                  (Path(tmp_str) / 'oasis7-ci-tier2-partition.json').write_text(json.dumps(t2_res, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+                  with Path(summary_str).open('a', encoding='utf-8') as sf:
+                      sf.write(f"Tier-2 Dual-Pool Authority: serial={t2_plan.get('serial_suite_count')} (--test-threads=1), parallel={t2_plan.get('parallel_suite_count')}, total={t2_plan.get('discovered_suite_count')}, budget_ok={t2_plan.get('within_wall_clock_budget')}\n")
           PY_RUST_PLAN
             fi
           fi
@@ -3690,10 +3734,35 @@ jobs:
                 --policy-ref "$POLICY_SHA" \
                 --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" || echo "::notice::Sub-3b read-only shadow plan diagnostic non-fatal"
             fi
-            python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
-              --repo-root "$GITHUB_WORKSPACE" \
-              --execution-mode shadow \
-              --output "$RUNNER_TEMP/oasis7-ci-sub3c-shadow-tier2.json" || echo "::notice::Sub-3c read-only shadow tier2 diagnostic non-fatal"
+            if python3 -I -c 'import pathlib, sys, tomllib; p = pathlib.Path("ci/policy.toml"); doc = tomllib.loads(p.read_text(encoding="utf-8")) if (p.is_file() and not p.is_symlink()) else {}; ff = doc.get("feature_flags") or {}; sys.exit(0 if (doc.get("carrier_kind") == "rust-cli-v1" and ff.get("enable_tier2_dual_pool") is True) else 1)'; then
+              python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --execution-mode default \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3c-tier2-plan.json"
+              python3 -I - "$RUNNER_TEMP/oasis7-ci-sub3c-tier2-plan.json" <<'PY_VERIFY_TIER2'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          plan = payload.get("partition_plan") or {}
+          serial = plan.get("serial_timing_pool") or {}
+          if (
+              plan.get("valid") is not True
+              or plan.get("enable_tier2_dual_pool") is not True
+              or plan.get("active_cutover") is not True
+              or plan.get("conservation_verified") is not True
+              or plan.get("disjointness_verified") is not True
+              or plan.get("within_wall_clock_budget") is not True
+              or serial.get("cargo_test_args") != ["--test-threads=1"]
+              or int(plan.get("serial_suite_count") or 0) < 1
+              or int(plan.get("serial_suite_count") or 0) + int(plan.get("parallel_suite_count") or 0) != int(plan.get("discovered_suite_count") or -1)
+          ):
+              raise SystemExit(f"expected active conserved Tier-2 dual-pool partition plan, got: {plan}")
+          PY_VERIFY_TIER2
+            else
+              python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --execution-mode shadow \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3c-shadow-tier2.json" || echo "::notice::Sub-3c read-only shadow tier2 diagnostic non-fatal"
+            fi
           fi
       - name: Verify preinstalled operational contract tools
         if: >-
