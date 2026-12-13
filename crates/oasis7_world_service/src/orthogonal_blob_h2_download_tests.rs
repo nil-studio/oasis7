@@ -36,7 +36,7 @@ pub(super) fn request_block(f: &Storage, data: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (wire, original)
 }
 
-fn metadata(fields: &[u8]) -> Vec<u8> {
+pub(super) fn metadata(fields: &[u8]) -> Vec<u8> {
     let mut prefix=b"\x88\x0f\x10\x18application/octet-stream\x0f\x05\x16https://viewer.example\x0f\x2c\x06Origin".to_vec();
     let name = "x-oasis7-blob-metadata";
     field(&mut prefix, "access-control-expose-headers", name);
