@@ -163,3 +163,64 @@ fn prepaid_input_keeps_record_suffix_and_requires_authenticated_eof() {
         }
     });
 }
+
+#[test]
+fn negotiated_http_head_preserves_upload_suffix_and_never_consumes_h2() {
+    use crate::orthogonal_blob_read_http::{
+        BlobMethod, BlobRoute, CorsHeaders, tls13_input::native_owner::SlotHandshake,
+    };
+    use std::io::Read;
+    with_slot(|_, slot| {
+        for protocol in [b"http/1.1".as_slice(), b"h2"] {
+            let (profile, mut client) = verified_ring_pair_for(protocol);
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let mut transport = timed(&mut peer);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            assert_eq!(client.alpn_protocol(), Some(protocol));
+            let fragments: &[&[u8]] = if protocol == b"h2" {
+                &[b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"]
+            } else {
+                &[
+                    b"POST /v1/blobs/upload HTTP/1.1\r\nHost: localhost\r\nContent-Len",
+                    b"gth: 4\r\n\r\nbody",
+                ]
+            };
+            for part in fragments {
+                client.writer().write_all(part).unwrap();
+                while client.wants_write() {
+                    assert!(client.write_tls(&mut socket).unwrap() > 0);
+                }
+            }
+            let mut stream = pending.finish().unwrap();
+            let mut cors = CorsHeaders::default();
+            let parsed = stream.read_http_head(&[], true, &mut cors);
+            if protocol == b"h2" {
+                assert!(matches!(parsed, Err(400)));
+                let mut preface = [0; 24];
+                stream.read_exact(&mut preface).unwrap();
+                assert_eq!(preface, fragments[0]);
+            } else {
+                let (head, _) = parsed.unwrap();
+                assert_eq!(head.method, BlobMethod::Post);
+                assert_eq!(head.route, BlobRoute::Upload);
+                assert_eq!(head.fields.content_length().unwrap(), 4);
+                assert!(matches!(
+                    stream.read_http_head(&[], true, &mut cors),
+                    Err(400)
+                ));
+                let mut body = [0; 4];
+                stream.read_exact(&mut body).unwrap();
+                assert_eq!(&body, b"body");
+            }
+            stream.close().unwrap();
+        }
+    });
+}
