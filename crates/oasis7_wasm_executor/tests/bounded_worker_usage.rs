@@ -176,6 +176,28 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         actual
     );
     assert_eq!(second.bytes, first.bytes);
+
+    // The measured Store usage must not be replaced with the fuel limit.
+    // The fixture ignores its input; a larger explicit limit and a distinct
+    // request trace must not change the execution's actual instruction cost.
+    let mut higher_limit = req.clone();
+    higher_limit.limits.max_gas = req.limits.max_gas * 2;
+    higher_limit.trace_id = "usage-process-higher-limit".into();
+    let mut higher_sink = Sink::default();
+    let higher = worker
+        .call_to_typed_with_usage_v1(
+            &higher_limit,
+            &mut higher_sink,
+            &mut || false,
+            &mut |_, _| true,
+        )
+        .unwrap();
+    assert_eq!(higher.fuel_limit, higher_limit.limits.max_gas);
+    assert_eq!(higher.fuel_used, actual.fuel_used);
+    assert_eq!(higher.output_bytes, actual.output_bytes);
+    assert_eq!(higher_sink.calls, 1);
+    assert_eq!(higher_sink.bytes, first.bytes);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     let mut legacy = Sink::default();
     worker.call_to_typed_v1(&req, &mut legacy).unwrap();
     assert_eq!(legacy.bytes, first.bytes);
