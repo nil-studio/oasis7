@@ -1,6 +1,6 @@
 //! Linux qualification with an external Chromium, Python 3 and OpenSSL.
-//! ./scripts/cargo-dev.sh test -p oasis7_world_service --no-default-features --lib chromium_signed -- --ignored
-//! OASIS7_H2_CHROMIUM may select a different Chromium executable.
+//! OASIS7_H2_CHROMIUM=chromium ./scripts/cargo-dev.sh test -p oasis7_world_service --no-default-features --lib signed_two_chunk_get -- --nocapture
+//! The native client always runs. Set the variable to add browser qualification.
 use super::*;
 use crate::orthogonal_blob_data_http::BlobDataHttp;
 use bounded_rustls::pki_types::PrivateKeyDer;
@@ -98,8 +98,7 @@ fn read_report(mut socket: TcpStream, page: &str) -> Option<String> {
 }
 
 #[test]
-#[ignore = "external Linux Chromium and OpenSSL"]
-fn chromium_signed_cross_origin_h2_get() {
+fn signed_two_chunk_get() {
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
@@ -110,14 +109,100 @@ fn chromium_signed_cross_origin_h2_get() {
         f.provider.presign(&f.current, f.authorize(&data)).unwrap(),
         BlobAdmission::Existing(_)
     ));
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let key = hex::encode(signer.verifying_key().to_bytes());
+
+    let http = service(&f, &signer, Duration::from_secs(15));
+    let gateway = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = gateway.local_addr().unwrap();
+    let (profile, mut client) = verified_ring_flight_pair();
+    let endpoint = NativeDataListener::new(gateway, &http, &profile, "example:443").unwrap();
+    let baseline = f.budget.used();
+    let (mut wire, original) = download::request_block(&f, &data);
+    // Advertise 512 KiB of stream credit and add 512 KiB of connection credit.
+    wire.splice(
+        24..33,
+        [
+            0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 8, 0, 0, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 8, 0, 0,
+        ],
+    );
+    let mut socket = TcpStream::connect(address).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(8)))
+        .unwrap();
+    let admitted = endpoint.accept().unwrap().unwrap();
+    let mut reply = Vec::new();
+    std::thread::scope(|scope| {
+        let task = scope.spawn(move || admitted.serve());
+        client.complete_io(&mut socket).unwrap();
+        client.writer().write_all(&wire).unwrap();
+        while client.wants_write() {
+            assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+        }
+        loop {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            let state = client.process_new_packets().unwrap();
+            let start = reply.len();
+            reply.resize(start + state.plaintext_bytes_to_read(), 0);
+            client.reader().read_exact(&mut reply[start..]).unwrap();
+            if state.peer_has_closed() {
+                break;
+            }
+        }
+        task.join().unwrap().unwrap();
+    });
+    let mut frames = &reply[24..];
+    let mut body = Vec::new();
+    let mut metadata = None;
+    loop {
+        let len = u32::from_be_bytes([0, frames[0], frames[1], frames[2]]) as usize;
+        let (payload, rest) = frames[9..].split_at(len);
+        match &frames[3..9] {
+            [1, 4, 0, 0, 0, 1] if metadata.is_none() && body.is_empty() => {
+                metadata = Some(download::metadata(payload))
+            }
+            [0, 0, 0, 0, 0, 1] if metadata.is_some() => body.extend_from_slice(payload),
+            [0, 1, 0, 0, 0, 1] if payload.is_empty() => {
+                assert_eq!(rest, &[0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
+                break;
+            }
+            _ => panic!("unexpected download frame"),
+        }
+        frames = rest;
+    }
+    assert_eq!(body, data);
+    ExpectedReadMetadata::new(
+        f.provider.identity(),
+        &key,
+        &original,
+        *blake3::hash(&data).as_bytes(),
+        data.len() as u32,
+    )
+    .unwrap()
+    .verify(&metadata.unwrap())
+    .unwrap();
+    assert_eq!(http.active_headers(), 0);
+    assert_eq!(f.budget.used(), baseline);
+    drop(endpoint);
+    drop(http);
+    if let Some(binary) = std::env::var_os("OASIS7_H2_CHROMIUM") {
+        chromium_get(f, data, signer, key, binary);
+    }
+}
+
+fn chromium_get(
+    f: Storage,
+    data: Vec<u8>,
+    signer: SigningKey,
+    key: String,
+    binary: std::ffi::OsString,
+) {
     let frontend = TcpListener::bind("127.0.0.1:0").unwrap();
     let gateway = TcpListener::bind("127.0.0.1:0").unwrap();
     frontend.set_nonblocking(true).unwrap();
     gateway.set_nonblocking(true).unwrap();
     let origin = format!("http://{}", frontend.local_addr().unwrap());
     let authority = format!("localhost:{}", gateway.local_addr().unwrap().port());
-    let signer = SigningKey::from_bytes(&[31; 32]);
-    let key = hex::encode(signer.verifying_key().to_bytes());
     let http = BlobDataHttp::new(
         &f.provider,
         &f.current,
@@ -220,7 +305,7 @@ run().catch(String).then(body=>fetch("/result",{method:"POST",body:String(body)}
     let mut chrome = Command::new("python3");
     chrome
         .args(["-I", "-c", SUPERVISOR])
-        .arg(std::env::var_os("OASIS7_H2_CHROMIUM").unwrap_or_else(|| "chromium".into()))
+        .arg(binary)
         .stdin(Stdio::piped());
     chrome
         .args([
