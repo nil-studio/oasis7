@@ -57,9 +57,13 @@ def read_number(path):
         return "max" if value == "max" else None
 
 
-def sample(proc, cgroup):
+CGROUP_COMPOSITION_KEYS = ("anon", "file", "kernel", "shmem", "inactive_file",
+                           "active_file", "slab_reclaimable", "slab_unreclaimable")
+
+
+def sample(proc, cgroup, *, composition=False):
     memory, vmstat = read_fields(proc / "meminfo"), read_fields(proc / "vmstat")
-    return {
+    result = {
         "host": {name: memory.get(key) for name, key in (
             ("mem_total_bytes", "MemTotal"), ("mem_available_bytes", "MemAvailable"),
             ("swap_free_bytes", "SwapFree"))},
@@ -69,6 +73,12 @@ def sample(proc, cgroup):
             ("memory_peak_since_creation_bytes", "memory.peak"))},
         "events": (read_fields(cgroup / "memory.events") or None) if cgroup else None,
     }
+    if composition:
+        fields = read_fields(cgroup / "memory.stat") if cgroup else {}
+        result["memory_stat_bytes"] = {
+            key: fields[key] if type(fields.get(key)) is int and fields[key] >= 0 else None
+            for key in CGROUP_COMPOSITION_KEYS}
+    return result
 
 
 PROCESS_RSS_GROUPS = ("cargo", "rustc", "linker", "other")
@@ -223,6 +233,33 @@ def cgroup_heartbeat(current, events):
     return observed
 
 
+def record_rustc_peak_pressure(report, current):
+    """Retain one bounded, same-iteration snapshot, not exact peak decomposition."""
+    tree = report.get("process_tree", {})
+    latest = tree.get("latest")
+    if tree.get("available") is not True or latest is None:
+        return
+    rss = latest.get("rss_by_group_bytes", {}).get("rustc")
+    if type(rss) is not int or rss <= 0:
+        return
+    previous = report.get("sampled_rustc_peak_pressure")
+    if previous is not None and rss <= previous["rustc_rss_bytes"]:
+        return
+    composition = current.get("memory_stat_bytes", {})
+    def counter(value):
+        return value if type(value) is int and value >= 0 else None
+    report["sampled_rustc_peak_pressure"] = {
+        "sample_index": report["sample_count"],
+        "rustc_rss_bytes": rss,
+        "host_mem_available_bytes": counter(current["host"].get("mem_available_bytes")),
+        "cgroup_memory_current_bytes": counter(current["cgroup"].get("memory_current_bytes")),
+        "memory_stat_bytes": {key: counter(composition.get(key))
+                              for key in CGROUP_COMPOSITION_KEYS},
+        "scope": "Same sampling iteration; readings are sequential, may miss peaks, "
+                 "and cgroup memory.stat fields overlap. Not per-process attribution.",
+    }
+
+
 def write_report(path, report, *, aggregate=False):
     payload = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("ascii")
     if aggregate and len(payload) > AGGREGATE_REPORT_LIMIT:
@@ -271,7 +308,7 @@ def monitor_process(args):
         signal.signal(signum, stop)
     started = time.monotonic()
     cgroup = cgroup_path()
-    initial = sample(Path("/proc"), cgroup)
+    initial = sample(Path("/proc"), cgroup, composition=args.aggregate_process_tree)
     process_tree = (ProcessTree(args.pid, aggregate=args.aggregate_process_tree)
                     if args.pid is not None else None)
     report = {
@@ -294,6 +331,8 @@ def monitor_process(args):
         if process_tree is not None:
             report["process_tree"] = process_tree.sample()
             target_exited = report["process_tree"]["target_exited"] is True
+            if args.aggregate_process_tree:
+                record_rustc_peak_pressure(report, current)
         if args.disk_path is not None:
             try:
                 disk = shutil.disk_usage(args.disk_path)
@@ -306,16 +345,18 @@ def monitor_process(args):
             report["cgroup"]["events"] = cgroup_heartbeat(current, report["cgroup"]["events"])["events"]
         write_report(args.out, report, aggregate=args.aggregate_process_tree)
         if process_tree is not None and (now >= next_heartbeat or report["complete"]):
-            print("native_build_heartbeat=" + json.dumps(dict(label=args.label,
-                elapsed_seconds=report["elapsed_seconds"], complete=report["complete"],
-                host=current["host"], disk=report.get("disk"), swap_pages=current["swap_pages"],
-                cgroup=cgroup_heartbeat(current, report["cgroup"]["events"]),
-                process_tree=report["process_tree"]), sort_keys=True), flush=True)
+            heartbeat = dict(label=args.label, elapsed_seconds=report["elapsed_seconds"],
+                complete=report["complete"], host=current["host"], disk=report.get("disk"),
+                swap_pages=current["swap_pages"], cgroup=cgroup_heartbeat(current, report["cgroup"]["events"]),
+                process_tree=report["process_tree"])
+            if args.aggregate_process_tree:
+                heartbeat["sampled_rustc_peak_pressure"] = report.get("sampled_rustc_peak_pressure")
+            print("native_build_heartbeat=" + json.dumps(heartbeat, sort_keys=True), flush=True)
             next_heartbeat = now + args.heartbeat_seconds
         if report["complete"]:
             return
         time.sleep(1)
-        current = sample(Path("/proc"), cgroup)
+        current = sample(Path("/proc"), cgroup, composition=args.aggregate_process_tree)
 
 
 if __name__ == "__main__":

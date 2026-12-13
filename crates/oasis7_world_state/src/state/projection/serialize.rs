@@ -43,6 +43,7 @@ pub(super) fn serialize_world_state<S>(
     agent_intent_overlay: Option<&crate::world::agent_intent_publication::PreparedAgentIntent>,
     economy_data_overlay: Option<&crate::world::economy_data_publication::PreparedEconomyDataEvent>,
     tick_contract_fields: Option<&TickContractFields<'_>>,
+    tick_data_fields: Option<TickDataFields<'_>>,
     economic_contract_overlay: Option<
         &crate::world::economic_contract_publication::PreparedEconomicContractEvent,
     >,
@@ -87,17 +88,27 @@ pub(super) fn serialize_world_state<S>(
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_factory_builds: Option<&TickFactoryBuildFields<'_>>,
+    tick_recipes: Option<TickRecipes<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
     tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
     tick_wars: Option<&TickWarFields<'_>>,
     tick_alliances: Option<&TickAllianceRows<'_>>,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
+    tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
+    tick_votes: Option<&[TickVoteRow<'_>]>,
+    tick_crises: Option<&[CrisisEdit<'_>]>,
+    tick_gameplay_proposals: Option<TickGameplayProposals<'_>>,
+    tick_gameplay_policy: Option<TickGameplayPolicy<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
+    let tick_pending_recipe_jobs = tick_recipes.and_then(|rows| rows.pending);
+    let tick_recipe_fields = tick_recipes.and_then(|rows| rows.fields);
+    let tick_collect_data_nonces = tick_data_fields.and_then(|fields| fields.nonces);
+    let tick_data_permissions = tick_data_fields.and_then(|fields| fields.permissions);
     if tick_factory_builds.is_some_and(|builds| {
         industry_overlay.is_some()
             || (builds.settled.is_empty()
@@ -266,6 +277,7 @@ where
         )
         - usize::from(
             state.authenticated_collect_data_last_nonces.is_empty()
+                && tick_collect_data_nonces.is_none_or(|rows| rows.is_empty())
                 && economy_data_overlay.is_none_or(|overlay| !overlay.has_projected_nonces(state)),
         )
         - usize::from(
@@ -304,19 +316,25 @@ where
     };
     let mut output = serializer.serialize_struct("WorldState", field_count)?;
     serialize_prefix(&mut output, state, tick_overlay.map(|overlay| overlay.time))?;
+    let tick_settlements =
+        tick_contract_fields.map_or(&[][..], |rows| rows.organization_settlements);
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
-    } else if let Some(contract) =
-        tick_contract_fields.filter(|rows| !rows.organization_settlements.is_empty())
-    {
+    } else if tick_organization_membership.is_some() || !tick_settlements.is_empty() {
         let rules = state.world_rules.as_ref().ok_or_else(|| {
-            serde::ser::Error::custom("missing Tick organization settlement rules")
+            let reason = if tick_organization_membership.is_some() {
+                "missing Tick organization membership rules"
+            } else {
+                "missing Tick organization settlement rules"
+            };
+            serde::ser::Error::custom(reason)
         })?;
         output.serialize_field(
             "world_rules",
-            &super::tick_organization_membership::project_settlement_rules(
+            &super::tick_organization_membership::project_tick_rules(
                 rules,
-                contract.organization_settlements,
+                tick_organization_membership,
+                tick_settlements,
             ),
         )?;
     } else if let Some(continuity) =
@@ -473,7 +491,7 @@ where
         output.serialize_field("material_profiles", &state.material_profiles)?;
     }
     if let Some(overlay) = tick_material_replay {
-        overlay.serialize_logistics(state, &mut output)?;
+        overlay.serialize_logistics(state, tick_recipe_fields.as_ref(), &mut output)?;
     } else if let Some(overlay) = industry_overlay {
         overlay.serialize_logistics(state, &mut output)?;
     } else {
@@ -482,10 +500,7 @@ where
             "completed_logistics_route_ids",
             &state.completed_logistics_route_ids,
         )?;
-        output.serialize_field(
-            "completed_logistics_paths",
-            &state.completed_logistics_paths,
-        )?;
+        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, &mut output)?;
         output.serialize_field(
             "settled_logistics_transit_ids",
             &state.settled_logistics_transit_ids,
@@ -604,7 +619,17 @@ where
             )?;
             output.serialize_field("pending_factory_builds", &state.pending_factory_builds)?;
         }
-        output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
+        if let Some(jobs) = tick_pending_recipe_jobs {
+            output.serialize_field(
+                "pending_recipe_jobs",
+                &tick_material_replay::PatchedRows {
+                    base: &state.pending_recipe_jobs,
+                    changes: jobs,
+                },
+            )?;
+        } else {
+            output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
+        }
         output.serialize_field("settled_recipe_job_ids", &state.settled_recipe_job_ids)?;
     }
     if let Some(overlay) = industry_overlay {
@@ -665,8 +690,16 @@ where
                 &state.pending_material_transits,
             )?;
         }
-        if let Some(builds) = tick_factory_builds.filter(|builds| builds.stage.is_some()) {
-            builds.serialize_progress(state, &mut output)?;
+        let stage = tick_factory_builds
+            .and_then(|builds| builds.stage)
+            .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
+        if stage.is_some() || tick_recipe_fields.is_some() {
+            tick_factory_builds::serialize_progress(
+                &state.industry_progress,
+                stage,
+                tick_recipe_fields.as_ref(),
+                &mut output,
+            )?;
         } else {
             output.serialize_field(
                 "industry_progress",
@@ -687,11 +720,25 @@ where
     }
     output.serialize_field(
         "gameplay_policy",
-        core_policy_overlay.map_or(&state.gameplay_policy, |overlay| {
-            overlay.projected_policy(state)
-        }),
+        tick_gameplay_policy
+            .map(|fields| fields.policy)
+            .unwrap_or_else(|| {
+                core_policy_overlay.map_or(&state.gameplay_policy, |overlay| {
+                    overlay.projected_policy(state)
+                })
+            }),
     )?;
-    if let Some(overlay) = economy_data_overlay {
+    if let Some(edits) = tick_data_permissions {
+        if !edits.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err(serde::ser::Error::custom(
+                "invalid Tick Data permission order",
+            ));
+        }
+        output.serialize_field(
+            "data_access_permissions",
+            &claims::Rows::new(&state.data_access_permissions, edits),
+        )?;
+    } else if let Some(overlay) = economy_data_overlay {
         overlay.serialize_permissions(state, &mut output)?;
     } else {
         output.serialize_field("data_access_permissions", &state.data_access_permissions)?;
@@ -718,7 +765,21 @@ where
     } else if !state.starter_oc_claims.is_empty() {
         output.serialize_field("starter_oc_claims", &state.starter_oc_claims)?;
     }
-    if let Some(overlay) = economy_data_overlay
+    if let Some(edits) = tick_collect_data_nonces.filter(|rows| !rows.is_empty()) {
+        if !edits.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            || edits
+                .iter()
+                .any(|(_, row)| row.is_none_or(|row| row.is_empty()))
+        {
+            return Err(serde::ser::Error::custom(
+                "invalid Tick collection nonce rows",
+            ));
+        }
+        output.serialize_field(
+            "authenticated_collect_data_last_nonces",
+            &claims::Rows::new(&state.authenticated_collect_data_last_nonces, edits),
+        )?;
+    } else if let Some(overlay) = economy_data_overlay
         && overlay.has_projected_nonces(state)
     {
         overlay.serialize_nonces(state, &mut output)?;
@@ -772,7 +833,21 @@ where
     } else {
         output.serialize_field("wars", &state.wars)?;
     }
-    if let Some(overlay) = governance_meta_overlay {
+    if tick_votes.is_some() || tick_gameplay_proposals.is_some() {
+        if let Some(votes) = tick_votes {
+            output.serialize_field(
+                "governance_votes",
+                &super::tick_governance_votes::TickVoteProjection(&state.governance_votes, votes),
+            )?;
+        } else {
+            output.serialize_field("governance_votes", &state.governance_votes)?;
+        }
+        if let Some(proposals) = tick_gameplay_proposals {
+            proposals.serialize_proposals(state, &mut output)?;
+        } else {
+            output.serialize_field("governance_proposals", &state.governance_proposals)?;
+        }
+    } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_governance(state, &mut output)?;
     } else {
         output.serialize_field("governance_votes", &state.governance_votes)?;
@@ -802,7 +877,12 @@ where
             &state.governance_identity_profiles,
         )?;
     }
-    if let Some(overlay) = governance_meta_overlay {
+    if let Some(rows) = tick_crises {
+        if !rows.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return Err(serde::ser::Error::custom("invalid Tick crisis order"));
+        }
+        output.serialize_field("crises", &claims::Rows::new(&state.crises, rows))?;
+    } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_crises(state, &mut output)?;
     } else {
         output.serialize_field("crises", &state.crises)?;

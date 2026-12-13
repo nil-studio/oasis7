@@ -104,25 +104,6 @@ impl TickFactoryBuildFields<'_> {
             },
         )
     }
-
-    pub(super) fn serialize_progress<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        output: &mut S,
-    ) -> Result<(), S::Error> {
-        if let Some((stage, time)) = self.stage {
-            output.serialize_field(
-                "industry_progress",
-                &Progress {
-                    retained: &state.industry_progress,
-                    stage,
-                    time,
-                },
-            )
-        } else {
-            output.serialize_field("industry_progress", &state.industry_progress)
-        }
-    }
 }
 
 struct SettledBuilds<'a> {
@@ -227,7 +208,26 @@ impl Serialize for ConstructionReceipts<'_> {
     }
 }
 
+pub(super) fn serialize_progress<S: SerializeStruct>(
+    retained: &IndustryProgressState,
+    update: Option<(IndustryStage, WorldTime)>,
+    recipe: Option<&super::TickRecipeFields<'_>>,
+    output: &mut S,
+) -> Result<(), S::Error> {
+    let (stage, time) = update.unwrap_or((retained.stage, retained.stage_updated_at));
+    output.serialize_field(
+        "industry_progress",
+        &Progress {
+            retained,
+            stage,
+            time,
+            recipe,
+        },
+    )
+}
+
 struct Progress<'a> {
+    recipe: Option<&'a super::TickRecipeFields<'a>>,
     retained: &'a IndustryProgressState,
     stage: IndustryStage,
     time: WorldTime,
@@ -254,7 +254,17 @@ impl Serialize for Progress<'_> {
         if let Some(milestone) = starter_industrial_milestone {
             output.serialize_field("starter_industrial_milestone", milestone)?;
         }
-        output.serialize_field("latest_market_quotes", latest_market_quotes)?;
+        if let Some(recipe) = self.recipe.filter(|fields| !fields.quotes.is_empty()) {
+            output.serialize_field(
+                "latest_market_quotes",
+                &super::tick_recipe::Quotes {
+                    base: latest_market_quotes,
+                    changes: recipe.quotes,
+                },
+            )?;
+        } else {
+            output.serialize_field("latest_market_quotes", latest_market_quotes)?;
+        }
         output.end()
     }
 }

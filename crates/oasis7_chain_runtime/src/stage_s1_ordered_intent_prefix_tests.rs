@@ -18,7 +18,7 @@ fn one_writer_qualifies_an_ordered_prefix_without_publishing_provisional_sequenc
     let overflow = host.encoded(world, 43, 45, "over capacity");
     let mut prefix_io = quota();
     let mut ctx =
-        ControlPageContext::new(&memory, &mut prefix_io, work(16 << 20), 1000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut prefix_io, work(16 << 20), 1000, no_stop).unwrap();
     let context_backing = memory.used();
     let mut prefix = host
         .owner
@@ -120,7 +120,7 @@ fn full_wire_capacity_accepts_128_signed_originals_without_installing_watermarks
     let mut io = quota();
     let mut paid = work(32 << 20);
     paid.visits_remaining = 4_000_000;
-    let mut ctx = ControlPageContext::new(&memory, &mut io, paid, 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, paid, 1000, no_stop).unwrap();
     let context_backing = memory.used();
     let fence = || WalFence::Local(&host.lock);
     for capacity in [0, 129] {
@@ -207,7 +207,8 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
     let mut host = Fixture::new();
     let memory = host.memory.clone();
     let world = host.world;
-    let authority = host.authority();
+    let mut authority = host.authority();
+    authority.cumulative_quota_spend = authority.max_quota_spend - 7;
     let store = LocalCasStore::new(host.directory.0.join("ordered-original-cas"));
     let scope = VerifiedAssetScope::create_new(store.clone(), &memory, world).unwrap();
     let bytes = b"shared authenticated Fresh asset";
@@ -271,10 +272,17 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
         })
         .unwrap();
     let mut committed = None;
-    for (reorders_originals, selected) in
-        [(true, &consumed), (false, &wrong_kind), (false, &consumed)]
-    {
+    for (reorders_originals, selected, last_spend) in [
+        (true, &consumed, 4),
+        (false, &wrong_kind, 4),
+        (false, &consumed, 5),
+        (false, &consumed, u64::MAX),
+        (false, &consumed, 4),
+    ] {
         let mut operations = make_operations();
+        // Both 3 and 5 would fit the remaining allowance independently.
+        operations[1].spend = 3;
+        operations[2].spend = last_spend;
         if reorders_originals {
             operations.swap(1, 2);
         }
@@ -302,7 +310,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             32 << 20
         };
         let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(bytes), 1000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut io, work(bytes), 1000, no_stop).unwrap();
         let mut prefix = host
             .owner
             .begin_intent_prefix(3, WalFence::Local(&host.lock), &mut ctx)
@@ -320,14 +328,18 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             .lease_assets(&scope)
             .unwrap()
             .prepare_originals(&staged, HISTORY_LIMITS);
-        if reorders_originals || selected == &wrong_kind {
+        if reorders_originals || selected == &wrong_kind || last_spend > 4 {
             assert!(matches!(prepared, Err(PrepareIntentError::ForeignOriginal)));
+            drop(prepared);
+            assert_eq!(host.owner.writer.last_tick(), 0);
+            assert!(host.owner.watermarks.slots().is_empty());
+            assert_eq!(host.owner.watermark_tick, 0);
             assert_eq!(std::fs::read(&wal_path).unwrap(), before);
         } else {
             let prepared = prepared.unwrap();
             let mut compare_io = quota();
             let mut compare =
-                ControlPageContext::new(&memory, &mut compare_io, work(16 << 20), 1000, || false)
+                ControlPageContext::new(&memory, &mut compare_io, work(16 << 20), 1000, no_stop)
                     .unwrap();
             let encoded = compare
                 .encode_stage_s1_original_record(&staged, HISTORY_LIMITS)

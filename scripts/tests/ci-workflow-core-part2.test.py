@@ -266,6 +266,22 @@ def ordinary_image_cache_admission(job):
 
 
 class WorkflowCorePart2(unittest.TestCase):
+    def test_dependency_warmup_precedes_trusted_build_with_same_guard(self):
+        jobs = workflow_jobs((ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text())
+        warm = jobs['ordinary-dependency-warmup']
+        trusted = jobs['oasis7-test-build-trusted']
+        self.assertIn("if: inputs.role == 'trusted' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", warm)
+        self.assertIn("if: inputs.role == 'trusted' && !cancelled() && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", trusted)
+        self.assertIn('needs: ordinary-dependency-warmup', trusted)
+        self.assertIn("lookup-only: ${{ github.job == 'ordinary-dependency-warmup' }}", warm)
+        self.assertNotIn('needs: ordinary-dependency-warmup', jobs['oasis7-test-build-candidate'])
+        self.assertIn('continue-on-error: true', warm)
+        self.assertIn("if: steps.ordinary-dependencies.outputs.cache-hit != 'true'", warm)
+        self.assertIn('warm-ordinary-dependencies --plan', warm)
+        self.assertNotIn('build --scope ordinary', warm)
+        self.assertEqual(rust_cache_steps(warm), rust_cache_steps(trusted))
+        ordinary_image_cache_admission(warm)
+
     def test_trusted_ordinary_image_pairs_bounded_cache_with_original_artifacts(self):
         job = JOBS['oasis7-test-build-trusted']
         if '    container:' not in job:
@@ -317,7 +333,7 @@ class WorkflowCorePart2(unittest.TestCase):
                                          ORDINARY_ARTIFACT_CHECKOUT=str(translated)), capture_output=True).returncode, 0)
 
 
-        self.assertIn('timeout-minutes: 55', job)
+        self.assertIn('timeout-minutes: 90', job)
         self.assertIn('packages: read', job)
         self.assertNotIn('apt-install.py', job)
         self.assertNotIn('rustup toolchain install', job)

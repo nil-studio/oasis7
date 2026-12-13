@@ -584,7 +584,7 @@ impl NodeRuntime {
                                 current.replica_maintenance_last_polled_at_ms
                             };
 
-                            let queued_actions = {
+                            let dequeue = |engine: &PosNodeEngine| {
                                 let mut pending = pending_consensus_actions
                                     .lock()
                                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -607,6 +607,7 @@ impl NodeRuntime {
                             {
                                 match execution_hook.lock() {
                                     Ok(mut hook) => {
+                                        let queued_actions = dequeue(&engine);
                                         let progress_state = Arc::clone(&state);
                                         let mut publish_progress =
                                             |snapshot: NodeConsensusSnapshot| {
@@ -636,6 +637,7 @@ impl NodeRuntime {
                                     }),
                                 }
                             } else {
+                                let queued_actions = dequeue(&engine);
                                 let progress_state = Arc::clone(&state);
                                 let mut publish_progress = |snapshot: NodeConsensusSnapshot| {
                                     publish_runtime_progress_snapshot(

@@ -5,7 +5,9 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_proto::memory_budget::{MemoryClass, ReservedValue, requested_btree_bytes};
+use oasis7_proto::memory_budget::{
+    MemoryClass, MemoryReservation, ReservedValue, requested_btree_bytes,
+};
 use oasis7_world_state::{
     control_page_cbor::ControlPageContext, gameplay_state::GovernanceVoteWeightSnapshotState,
 };
@@ -24,6 +26,20 @@ where
         &self,
         maximum: usize,
     ) -> Result<ReservedValue<Electorate>, PagedActionError> {
+        self.prepare_gameplay_electorate_using(maximum, |electorate, fee, _| {
+            Ok(fee.retain(electorate))
+        })
+    }
+
+    pub(super) fn prepare_gameplay_electorate_using<T>(
+        &self,
+        maximum: usize,
+        finish: impl FnOnce(
+            Electorate,
+            MemoryReservation,
+            &mut ControlPageContext<'_, C>,
+        ) -> Result<T, PagedActionError>,
+    ) -> Result<T, PagedActionError> {
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             if maximum < size_of::<Electorate>() {
@@ -86,7 +102,7 @@ where
             if let Some(mut nodes) = nodes {
                 strings.merge(&mut nodes).map_err(|_| invalid())?;
             }
-            Ok(strings.retain(electorate))
+            finish(electorate, strings, ctx)
         })
     }
 }

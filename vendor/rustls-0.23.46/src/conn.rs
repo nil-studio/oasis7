@@ -913,11 +913,20 @@ impl<Data> Drop for FundedStateTransition<'_, Data> {
 
 impl<Data> ConnectionCore<Data> {
     pub(crate) fn new(state: Box<dyn State<Data>>, data: Data, common_state: CommonState) -> Self {
+        Self::new_with_handshake_deframer(state, data, common_state, HandshakeDeframer::default())
+    }
+
+    pub(crate) fn new_with_handshake_deframer(
+        state: Box<dyn State<Data>>,
+        data: Data,
+        common_state: CommonState,
+        hs_deframer: HandshakeDeframer,
+    ) -> Self {
         Self {
             state: Ok(state),
             data,
             common_state,
-            hs_deframer: HandshakeDeframer::default(),
+            hs_deframer,
             seen_consecutive_empty_fragments: 0,
         }
     }
@@ -992,17 +1001,27 @@ impl<Data> ConnectionCore<Data> {
         buffer: &'b mut [u8],
         buffer_progress: &mut BufferProgress,
     ) -> Result<Option<InboundPlainMessage<'b>>, Error> {
-        if self.common_state.has_streamed_start_owner() {
+        if self.common_state.has_native_read_owner() {
             if let Err(error) = &self.state {
                 return Err(error.clone());
             }
         }
         // before processing any more of `buffer`, return any extant messages from `hs_deframer`
-        if self.hs_deframer.has_message_ready() {
+        let result = if self.hs_deframer.has_message_ready() {
             Ok(self.take_handshake_message(buffer, buffer_progress))
         } else {
             self.process_more_input(state, buffer, buffer_progress)
+        };
+        if self.common_state.has_native_read_owner() {
+            if let Err(error) = &result {
+                // Fragment offsets, including any accepted before the error,
+                // belong to this caller's buffer and must not survive it.
+                self.hs_deframer.discard_finished_input();
+                self.state = Err(error.clone());
+                self.common_state.discard_native_handshake_state_credit();
+            }
         }
+        result
     }
 
     fn take_handshake_message<'b>(
@@ -1051,8 +1070,6 @@ impl<Data> ConnectionCore<Data> {
                 if message.typ == ContentType::Handshake
                     && self.state.as_ref().is_ok_and(|state| state.requires_streamed_client_hello())
                 {
-                    self.state = Err(Error::EncryptError);
-                    self.common_state.discard_streamed_client_hello_credit();
                     return Err(Error::EncryptError);
                 }
 
@@ -1157,7 +1174,7 @@ impl<Data> ConnectionCore<Data> {
 
             let message = unborrowed.reborrow(&Delocator::new(buffer));
             self.hs_deframer
-                .input_message(message, &locator, buffer_progress.processed());
+                .input_message(message, &locator, buffer_progress.processed())?;
             self.hs_deframer.coalesce(buffer)?;
 
             self.common_state.aligned_handshake = self.hs_deframer.is_aligned();
@@ -1268,6 +1285,31 @@ impl<Data> ConnectionCore<Data> {
                 .received_tls13_change_cipher_spec()?;
             trace!("Dropping CCS");
             return Ok(state);
+        }
+
+        #[cfg(all(feature = "ring", feature = "std"))]
+        if let (ContentType::Handshake, Some((kind, body_len))) = (
+            msg.typ,
+            borrowed_plaintext.as_ref().and_then(|plain| plain.expected_ring_handshake),
+        ) {
+            // Finished borrows its body; KeyUpdate is a scalar. Refuse all
+            // other handshake messages before their payload codecs allocate.
+            if msg.payload.first() != Some(&u8::from(kind)) {
+                return Err(self.common_state.send_fatal_alert(
+                    AlertDescription::UnexpectedMessage,
+                    crate::InvalidMessage::UnexpectedMessage("sealed Ring handshake message"),
+                ));
+            }
+            if msg.payload.len() != 4 + body_len {
+                return Err(self.common_state.send_fatal_alert(
+                    AlertDescription::DecodeError,
+                    if msg.payload.len() < 4 + body_len {
+                        crate::InvalidMessage::MessageTooShort
+                    } else {
+                        crate::InvalidMessage::TrailingData("sealed Ring handshake message")
+                    },
+                ));
+            }
         }
 
         // Now we can fully parse the message payload.

@@ -8,8 +8,8 @@ use crate::world::{
     paged_actions::{
         PagedActionError,
         commands::authorization::tick::{
-            NativeFactoryBuiltEvent, NativeFactoryDepreciationEvent,
-            action_outcome::PreparedActionOutcome,
+            AlliancePublication, NativeFactoryBuiltEvent, NativeFactoryDepreciationEvent,
+            action_outcome::PreparedActionOutcome, collect_data::CollectDataPublication,
         },
     },
 };
@@ -24,6 +24,13 @@ use oasis7_formal_protocol::{
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, OwnedTickEvent, TickEventMeta,
 };
+
+#[path = "capability_authorization_economic_events.rs"]
+mod economic_events;
+#[path = "capability_authorization_gameplay_events.rs"]
+mod gameplay_events;
+#[path = "capability_authorization_recipe_events.rs"]
+mod recipe_events;
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -60,6 +67,7 @@ where
 pub(in crate::world) enum MaterialTransferEventKind {
     Result,
     Reroute,
+    Availability,
 }
 
 #[derive(Clone, Copy)]
@@ -70,23 +78,34 @@ enum Domain {
     Rule(u64),
     ActionOverride(u64),
     OrganizationActivityClose,
-    AllianceFounding(u64),
+    AllianceAction(u64),
+    WarDeclaration(u64),
     StageS1Authority(u64),
     GovernedRegistry,
     GovernedProposal,
     MetaProgress(u64),
+    WarConclusion,
+    GameplayGovernanceAction(u64),
+    GameplayFinalization,
+    CrisisTail,
     GovernedManifest,
     ProductValidation(u64),
     ActionOutcome(u64),
     ActorAction(u64),
+    CollectData(u64),
     FactoryService(u64),
     FactoryBuild(u64),
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
+    ResourceTransfer(u64),
+    DataPermission(u64),
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
+    RouteAvailability(u64),
     RecipeStart(u64),
+    Production(u64),
+    ClaimAcquisition(u64),
     ClaimRelease(u64),
     StarterClaim(u64),
 }
@@ -101,15 +120,22 @@ impl Domain {
             Self::ModuleInstance(action_id)
             | Self::Rule(action_id)
             | Self::ActionOverride(action_id)
+            | Self::GameplayGovernanceAction(action_id)
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
+            | Self::CollectData(action_id)
             | Self::FactoryService(action_id)
             | Self::EconomicContract(action_id)
+            | Self::ResourceTransfer(action_id)
+            | Self::DataPermission(action_id)
             | Self::MaterialTransferResult(action_id)
+            | Self::RouteAvailability(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
+            | Self::Production(action_id)
             | Self::RecipeStart(action_id)
             | Self::StarterClaim(action_id)
+            | Self::ClaimAcquisition(action_id)
             | Self::ClaimRelease(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::Ordinary
             | Self::Charge
@@ -119,8 +145,11 @@ impl Domain {
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
             | Self::GovernedProposal
+            | Self::WarConclusion
+            | Self::GameplayFinalization
+            | Self::CrisisTail
             | Self::GovernedManifest => event.caused_by.is_none(),
-            Self::AllianceFounding(action_id) => {
+            Self::AllianceAction(action_id) | Self::WarDeclaration(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
         }
@@ -136,13 +165,33 @@ impl Domain {
                     | WorldEventBody::EffectQueued(_)
                     | WorldEventBody::ModuleCallFailed(_)
             ),
-            Self::AllianceFounding(_) => matches!(
+            Self::WarDeclaration(_) => matches!(
                 body,
-                WorldEventBody::Domain(crate::DomainEvent::AllianceFormed { .. })
+                WorldEventBody::Domain(crate::DomainEvent::WarDeclared { .. })
+            ),
+            Self::AllianceAction(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::AllianceFormed { .. }
+                        | crate::DomainEvent::AllianceJoined { .. }
+                        | crate::DomainEvent::AllianceLeft { .. }
+                        | crate::DomainEvent::AllianceDissolved { .. }
+                )
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
+            Self::WarConclusion => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::WarConcluded { .. })
+            ),
+            Self::CrisisTail => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::CrisisSpawned { .. }
+                        | crate::DomainEvent::CrisisTimedOut { .. }
+                )
+            ),
             Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
             Self::ActorAction(_) => matches!(
                 body,
@@ -177,11 +226,45 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
             ),
+            Self::CollectData(id) => match body {
+                WorldEventBody::Domain(
+                    crate::DomainEvent::DataCollected { .. }
+                    | crate::DomainEvent::DataCollectedAuthenticated { .. },
+                ) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == id,
+                _ => false,
+            },
+            Self::Production(id) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::FactoryProductionBlocked { action_id, .. }
+                    | crate::DomainEvent::FactoryProductionResumed { job_id: action_id, .. }
+                ) if *action_id == id
+            ),
             Self::RecipeStart(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
             ),
+            Self::DataPermission(original) => match body {
+                WorldEventBody::Domain(
+                    crate::DomainEvent::DataAccessGranted { .. }
+                    | crate::DomainEvent::DataAccessRevoked { .. },
+                ) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
+            Self::ResourceTransfer(original) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::ResourceTransferred { .. }) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::EconomicContract(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -189,6 +272,10 @@ impl Domain {
                         | crate::DomainEvent::EconomicContractAccepted { .. }
                         | crate::DomainEvent::EconomicContractSettled { .. }
                 )
+            ),
+            Self::ClaimAcquisition(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::AgentClaimed { .. })
             ),
             Self::ClaimRelease(_) => matches!(
                 body,
@@ -209,6 +296,12 @@ impl Domain {
                 }) => *job_id == id,
                 _ => false,
             },
+            Self::RouteAvailability(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::LogisticsRouteAvailabilityChanged { .. }
+                )
+            ),
             Self::MaterialTransferReroute(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::LogisticsPathRerouted {
@@ -232,6 +325,22 @@ impl Domain {
                         | GovernanceEvent::Applied { .. }
                 )
             ),
+            Self::GameplayFinalization => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::GovernanceProposalFinalized { .. })
+            ),
+            Self::GameplayGovernanceAction(original) => match body {
+                WorldEventBody::Domain(
+                    crate::DomainEvent::GovernanceProposalOpened { .. }
+                    | crate::DomainEvent::GovernanceVoteCast { .. }
+                    | crate::DomainEvent::CrisisResolved { .. }
+                    | crate::DomainEvent::GameplayPolicyUpdated { .. },
+                ) => true,
+                WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                    action_id, ..
+                }) => *action_id == original,
+                _ => false,
+            },
             Self::MetaProgress(_) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
@@ -679,32 +788,6 @@ impl TrustedCommandStage<'_> {
         )
     }
 
-    pub(in crate::world) fn append_indexed_alliance_founding_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::AllianceFounding(action_id),
-            |_, _| Ok(()),
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("ordinary alliance founding body"));
-                };
-                apply(body)
-            },
-        )
-    }
-
     pub(in crate::world) fn append_indexed_actor_action_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -762,6 +845,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -769,47 +853,34 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::FactoryBuild(action_id),
-            |_, _| Ok(()),
+            |stage, event| match (&stocks, &event.body) {
+                (Some(stocks), _) => stocks.qualify(stage, io, action_id, event),
+                (
+                    None,
+                    WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted {
+                        construction_power_obligation: None,
+                        ..
+                    }),
+                ) => Ok(()),
+                _ => Err(PagedActionError::Invalid(
+                    "ordinary Factory build requires its stock predecessor",
+                )),
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Factory build body"));
                 };
                 apply(body)
             },
-        )
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_claim_release<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let gate =
-            io.with_control(|_, _, _, ctx| ctx.charge_work(3, std::mem::size_of::<u64>() as u64));
-        if io.record(gate).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("claim release event work"),
-            ));
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
         }
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::ClaimRelease(action_id),
-            |_, _| Ok(()),
-            |_, _| Ok(()),
-        )
+        Ok(id)
     }
 
     // dark: #8600
@@ -847,32 +918,6 @@ impl TrustedCommandStage<'_> {
         )
     }
 
-    pub(in crate::world) fn append_indexed_recipe_start_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::RecipeStart(action_id),
-            |_, _| Ok(()),
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("ordinary Recipe start body"));
-                };
-                apply(body)
-            },
-        )
-    }
-
     pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -898,6 +943,7 @@ impl TrustedCommandStage<'_> {
         }
         let domain = match kind {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
+            MaterialTransferEventKind::Availability => Domain::RouteAvailability(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
         };
         let id = self.append_owned_module_event(
@@ -923,12 +969,10 @@ impl TrustedCommandStage<'_> {
         Ok(id)
     }
 
-    pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(
+    pub(in crate::world) fn append_indexed_collect_data_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        stocks: Option<PreparedNativeActorStocks>,
+        original: CollectDataPublication,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -936,26 +980,33 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        let charge = io.with_control(|_, _, _, ctx| ctx.charge_work(1, 0));
+        let charge =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(4, std::mem::size_of::<u64>() as u64));
         if io.record(charge).is_err() {
             return Err(fatal(
                 io,
-                PagedActionError::Invalid("economic contract event work"),
+                PagedActionError::Invalid("Data collection event work"),
             ));
         }
+        let (action_id, event, stocks) = original.into_stage_input();
         let id = self.append_owned_module_event(
             io,
             event,
-            Domain::EconomicContract(action_id),
-            |stage, event| {
-                if let Some(stocks) = &stocks {
-                    stocks.qualify(stage, io, action_id, event)?;
-                }
-                Ok(())
+            Domain::CollectData(action_id),
+            |stage, event| match (&stocks, &event.body) {
+                (
+                    Some(stocks),
+                    WorldEventBody::Domain(
+                        crate::DomainEvent::DataCollected { .. }
+                        | crate::DomainEvent::DataCollectedAuthenticated { .. },
+                    ),
+                ) => stocks.qualify(stage, io, action_id, event),
+                (None, WorldEventBody::Domain(crate::DomainEvent::ActionRejected { .. })) => Ok(()),
+                _ => Err(PagedActionError::Invalid("Data collection stock outcome")),
             },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("economic contract domain body"));
+                    return Err(PagedActionError::Invalid("Data collection domain body"));
                 };
                 apply(body)
             },

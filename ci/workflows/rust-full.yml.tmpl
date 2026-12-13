@@ -311,6 +311,139 @@ jobs:
           PY
           else
             run_authority_py "$authority/plan-rust-required-scope.py" "${args[@]}"
+            if git cat-file -e "${policy_sha}:ci/policy.toml" 2>/dev/null && git cat-file -e "${policy_sha}:scripts/governance/ci_replay/live_shadow_plan.py" 2>/dev/null && [[ -x /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+              python3 -I - "$policy_sha" "$range_base" "$tested_sha" "$profile" "$authority" "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$GITHUB_STEP_SUMMARY" <<'PY_RUST_PLAN'
+          import io, json, subprocess, sys, tarfile, tomllib
+          from pathlib import Path
+
+          policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str = sys.argv[1:9]
+          rust_auth = Path(auth_str) / 'rust-plan'
+          rust_auth.mkdir(parents=True, exist_ok=True)
+          for tree_rel in ('ci/policy.toml', 'scripts/governance'):
+              listing = subprocess.check_output(['git', 'ls-tree', '-r', policy_sha, '--', tree_rel], text=True)
+              for line in listing.splitlines():
+                  if not line:
+                      continue
+                  meta, rel = line.split('\t', 1)
+                  mode, obj_type, _ = meta.split(' ', 2)
+                  if mode not in ('100644', '100755') or obj_type != 'blob':
+                      raise SystemExit(f'untrusted rust-plan tree entry: {mode} {rel}')
+          tar_bytes = subprocess.check_output(['git', 'archive', '--format=tar', policy_sha, 'ci/policy.toml', 'scripts/governance'])
+          with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode='r:') as tar:
+              for m in tar.getmembers():
+                  parts = Path(m.name).parts
+                  if not (m.isfile() or m.isdir()) or '..' in parts or Path(m.name).is_absolute():
+                      raise SystemExit(f'untrusted rust-plan archive member: {m.name}')
+              tar.extractall(rust_auth, filter='data')
+
+          def load_policy(path: Path) -> dict:
+              if not path.is_file() or path.is_symlink():
+                  return {}
+              return tomllib.loads(path.read_text(encoding='utf-8'))
+
+          pol_doc = load_policy(rust_auth / 'ci' / 'policy.toml')
+          cand_doc = load_policy(Path(ws_str) / 'ci' / 'policy.toml')
+          pol_ff = pol_doc.get('feature_flags') if isinstance(pol_doc.get('feature_flags'), dict) else {}
+          cand_ff = cand_doc.get('feature_flags') if isinstance(cand_doc.get('feature_flags'), dict) else {}
+          pol_active = pol_doc.get('carrier_kind') == 'rust-cli-v1' and pol_ff.get('enable_rust_planner') is True
+          cand_active = cand_doc.get('carrier_kind') == 'rust-cli-v1' and cand_ff.get('enable_rust_planner') is True
+
+          sys.path.insert(0, str(rust_auth / 'scripts' / 'governance'))
+          from ci_replay.live_shadow_plan import run_live_plan_for_diff
+          from ci_replay.normalizer import normalize_v0_planner_output
+          from ci_replay.obligation_auditor import audit_sample
+          from ci_replay.replay_runner import _changed_paths_from_git
+
+          active = False
+          if pol_active:
+              active = True
+              if cand_doc and not cand_active:
+                  changed, diff_err = _changed_paths_from_git(Path(ws_str), range_base, tested_sha)
+                  only_release = diff_err is None and bool(changed) and all(
+                      p in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
+                      or p.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
+                      for p in changed
+                  )
+                  if only_release:
+                      active = False
+          elif cand_active:
+              active = True
+
+          if active:
+              sel_path = Path(tmp_str) / 'selection.json'
+              out_txt = Path(tmp_str) / 'selection-outputs.txt'
+              def fail_closed(msg: str) -> None:
+                  sel_path.unlink(missing_ok=True)
+                  out_txt.unlink(missing_ok=True)
+                  raise SystemExit(f'oasis7-ci plan authoritative gate failed: {msg}')
+
+              cand_only_release = False
+              if cand_doc:
+                  changed_rel, diff_rel_err = _changed_paths_from_git(Path(ws_str), range_base, tested_sha)
+                  cand_only_release = diff_rel_err is None and bool(changed_rel) and all(
+                      rp in {'ci/policy.toml', '.github/workflows/rust.yml', '.github/workflows/rust-full.yml'}
+                      or rp.startswith(('ci/workflows/', 'third_party/oasis7-ci/', 'docker/ci-base/'))
+                      for rp in changed_rel
+                  )
+              eff_dedup = bool(cand_ff.get('enable_evidence_compile_dedup') is True) if (cand_doc and cand_only_release) else bool(pol_ff.get('enable_evidence_compile_dedup') is True or cand_ff.get('enable_evidence_compile_dedup') is True)
+              eff_flags = {
+                  'enable_inline_container_cache': bool(pol_ff.get('enable_inline_container_cache') is True or cand_ff.get('enable_inline_container_cache') is True),
+                  'enable_rust_planner': True,
+                  'enable_evidence_compile_dedup': eff_dedup,
+              }
+              sample_id = f'select-{profile}'
+              res = run_live_plan_for_diff(
+                  Path(ws_str),
+                  base_ref=range_base,
+                  head_ref=tested_sha,
+                  policy_ref=policy_sha,
+                  profile=profile,
+                  sample_id=sample_id,
+                  flags=eff_flags,
+                  binary_path=Path('/opt/oasis7-ci/0.1.1/bin/oasis7-ci'),
+              )
+              raw_plan = res.get('raw_rust_plan') if isinstance(res.get('raw_rust_plan'), dict) else {}
+              if (
+                  res.get('returncode') != 0
+                  or raw_plan.get('status') != 'ok'
+                  or raw_plan.get('rejected') is True
+                  or raw_plan.get('authority_mode') != 'rust-authoritative'
+                  or raw_plan.get('active_cutover') is not True
+              ):
+                  fail_closed(json.dumps({'returncode': res.get('returncode'), 'status': raw_plan.get('status'), 'rejected': raw_plan.get('rejected'), 'rejection_reason': raw_plan.get('rejection_reason'), 'authority_mode': raw_plan.get('authority_mode')}, sort_keys=True))
+              v0_plan = json.loads(sel_path.read_text(encoding='utf-8'))
+              aud = audit_sample(
+                  {
+                      'sample_id': sample_id,
+                      'profile': profile,
+                      'base_sha': range_base,
+                      'head_sha': tested_sha,
+                      'changed_paths': res.get('changed_paths') or [],
+                      'preserved_material_complete': True,
+                      'expected_obligations': {'allow_scope_escalation': True},
+                  },
+                  normalize_v0_planner_output(sample_id, v0_plan),
+                  res.get('normalized'),
+              )
+              if aud.get('status') != 'passed' or aud.get('coverage_regression_count', 0) != 0:
+                  fail_closed(json.dumps(aud, sort_keys=True))
+              r_flags = raw_plan.get('rollout_flags') if isinstance(raw_plan.get('rollout_flags'), dict) else {}
+              dedup_cnt = raw_plan.get('deduped_count')
+              dedup_rcpts = raw_plan.get('dedup_receipts')
+              comp_chks = raw_plan.get('compile_checks')
+              if eff_dedup and (
+                  r_flags.get('enable_evidence_compile_dedup') is not True
+                  or type(dedup_cnt) is not int
+                  or not isinstance(dedup_rcpts, list)
+                  or not isinstance(comp_chks, list)
+                  or (len(comp_chks) == 0 and (dedup_cnt != 0 or len(dedup_rcpts) != 0))
+              ):
+                  fail_closed(json.dumps({'rollout_flags': r_flags, 'deduped_count': dedup_cnt, 'receipt_count': len(dedup_rcpts) if isinstance(dedup_rcpts, list) else -1}, sort_keys=True))
+              (Path(tmp_str) / 'oasis7-ci-plan.json').write_text(json.dumps(res, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+              with Path(summary_str).open('a', encoding='utf-8') as sf:
+                  sf.write(f"Rust Planner Authority: oasis7-ci {raw_plan.get('engine_version')} ({raw_plan.get('authority_mode')}, scope={raw_plan.get('scope')}, audit=passed)\n")
+          PY_RUST_PLAN
+            fi
           fi
           # Keep every trusted scheduling output, but carry the complete plan
           # only in its file. A separate step publishes its scheduling view.
@@ -1182,6 +1315,50 @@ jobs:
             cp scripts/cargo-dev-architecture.py "$authority/checker.py"
           fi
           python3 -I "$authority/checker.py" --repo-root "$GITHUB_WORKSPACE" --check-feature-policy --plan-file "$RUNNER_TEMP/selection.json"
+      - name: Enforce trusted oasis7-ci workspace graph and obligation reconcile
+        env:
+          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          authority="$(mktemp -d "$RUNNER_TEMP/oasis7-ci-reconcile.XXXXXX")"
+          trap 'rm -rf -- "$authority"' EXIT
+          if git cat-file -e "${POLICY_SHA}:scripts/governance/ci_shadow/git_ref_reconcile.py" 2>/dev/null; then
+            git archive "$POLICY_SHA" scripts/governance scripts/ci_engine ci/policy.toml | tar -x -C "$authority"
+            reconcile_mode="$(python3 -I - "$authority/ci/policy.toml" "$GITHUB_WORKSPACE/ci/policy.toml" <<'PY_MODE'
+          import sys, tomllib
+          from pathlib import Path
+          def is_active(p: str) -> bool:
+              f = Path(p)
+              if not f.is_file() or f.is_symlink():
+                  return False
+              doc = tomllib.loads(f.read_text(encoding="utf-8"))
+              flags = doc.get("feature_flags")
+              return isinstance(flags, dict) and flags.get("active_reconcile") is True
+          print("enforce" if (is_active(sys.argv[1]) or is_active(sys.argv[2])) else "shadow")
+          PY_MODE
+            )"
+            trusted_bin=""
+            if [[ -f /opt/oasis7-ci/0.1.1/bin/oasis7-ci ]]; then
+              trusted_bin="/opt/oasis7-ci/0.1.1/bin/oasis7-ci"
+            fi
+            if [[ -n "$trusted_bin" ]]; then
+              python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --candidate-root "$GITHUB_WORKSPACE" \
+                --policy-ref "$POLICY_SHA" \
+                --binary-path "$trusted_bin" \
+                --mode "$reconcile_mode"
+            else
+              python3 -I "$authority/scripts/governance/ci_shadow/git_ref_reconcile.py" \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --candidate-root "$GITHUB_WORKSPACE" \
+                --policy-ref "$POLICY_SHA" \
+                --mode "$reconcile_mode"
+            fi
+          fi
       - name: Execute selected architecture profiles
         id: architecture-checks
         env:
@@ -2056,7 +2233,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && fromJSON(needs.select.outputs.plan).test_policy_changed != false)) && 50 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 30 || 16) }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false))) && 50 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 30 || 16) }}
     permissions:
       contents: read
       packages: read
@@ -2248,6 +2425,7 @@ jobs:
             --partition-archive "$RUNNER_TEMP/ordinary-archives/$ORDINARY_PARTITION.tar.gz" \
             --ordinary-partition "$ORDINARY_PARTITION" --bundle "$RUNNER_TEMP/native-tests"
       - name: Execute selected group
+        timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (contains(fromJSON(needs.select.outputs.plan).oasis7_required_packages, 'oasis7_runtime') || fromJSON(needs.select.outputs.plan).test_policy_changed != false))) && 47 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 27 || 13) }}
         shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
@@ -3469,6 +3647,54 @@ jobs:
             --bundle-dir third_party/oasis7-ci \
             --prebuilt-bin-dir /opt/oasis7-ci \
             -- verify-workflows --policy ci/policy.toml --workflows-dir .github/workflows --check
+      - name: Emit read-only oasis7-ci Sub-3b planner and Sub-3c Tier-2 shadow reports
+        if: needs.select.outputs.run_workflow_governance == 'true' || fromJSON(needs.select.outputs.plan).scope == 'full' || fromJSON(needs.select.outputs.plan).scope == 'explicit-full'
+        env:
+          POLICY_SHA: ${{ needs.select.outputs.policy_sha }}
+          RANGE_BASE: ${{ needs.select.outputs.range_base }}
+          TESTED_SHA: ${{ needs.select.outputs.tested_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ && "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]] && [[ -f scripts/governance/ci_replay/live_shadow_plan.py ]] && [[ -f scripts/governance/ci_baseline/tier2_live_bridge.py ]]; then
+            base_ref="${RANGE_BASE:-$POLICY_SHA}"
+            if ! git cat-file -e "${base_ref}^{commit}" 2>/dev/null; then
+              base_ref="$POLICY_SHA"
+            fi
+            if python3 -I -c 'import pathlib, sys, tomllib; p = pathlib.Path("ci/policy.toml"); doc = tomllib.loads(p.read_text(encoding="utf-8")) if (p.is_file() and not p.is_symlink()) else {}; ff = doc.get("feature_flags") or {}; sys.exit(0 if (doc.get("carrier_kind") == "rust-cli-v1" and ff.get("enable_rust_planner") is True) else 1)'; then
+              python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --base-ref "$base_ref" \
+                --head-ref "$TESTED_SHA" \
+                --policy-ref "$POLICY_SHA" \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json"
+              python3 -I - "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" <<'PY_VERIFY_PLAN'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          raw = payload.get("raw_rust_plan") or {}
+          if raw.get("status") != "ok" or raw.get("rejected") is True or raw.get("authority_mode") != "rust-authoritative" or raw.get("active_cutover") is not True:
+              raise SystemExit(f"expected rust-authoritative plan output, got: {raw.get('authority_mode')} / status={raw.get('status')}")
+          import tomllib as _tl
+          pol_p = pathlib.Path("ci/policy.toml")
+          pol_ff = (_tl.loads(pol_p.read_text(encoding="utf-8")).get("feature_flags") or {}) if (pol_p.is_file() and not pol_p.is_symlink()) else {}
+          if pol_ff.get("enable_evidence_compile_dedup") is True:
+              r_ff = raw.get("rollout_flags") or {}
+              if r_ff.get("enable_evidence_compile_dedup") is not True or type(raw.get("deduped_count")) is not int or not isinstance(raw.get("dedup_receipts"), list):
+                  raise SystemExit(f"expected active evidence compile dedup contract, got: {r_ff}")
+          PY_VERIFY_PLAN
+            else
+              python3 -I ./scripts/governance/ci_replay/live_shadow_plan.py plan-diff \
+                --repo-root "$GITHUB_WORKSPACE" \
+                --base-ref "$base_ref" \
+                --head-ref "$TESTED_SHA" \
+                --policy-ref "$POLICY_SHA" \
+                --output "$RUNNER_TEMP/oasis7-ci-sub3b-shadow-plan.json" || echo "::notice::Sub-3b read-only shadow plan diagnostic non-fatal"
+            fi
+            python3 -I ./scripts/governance/ci_baseline/tier2_live_bridge.py \
+              --repo-root "$GITHUB_WORKSPACE" \
+              --execution-mode shadow \
+              --output "$RUNNER_TEMP/oasis7-ci-sub3c-shadow-tier2.json" || echo "::notice::Sub-3c read-only shadow tier2 diagnostic non-fatal"
+          fi
       - name: Verify preinstalled operational contract tools
         if: >-
           (fromJSON(needs.select.outputs.plan).contract_job_consolidation_version == 4 ||

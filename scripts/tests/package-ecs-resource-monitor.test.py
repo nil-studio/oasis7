@@ -94,6 +94,53 @@ class MonitorTests(unittest.TestCase):
             (proc / "self/cgroup").unlink()
             self.assertIsNone(monitor.cgroup_path(proc))
 
+    def test_aggregate_memory_composition_is_allowlisted_and_optional(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "memory.stat").write_text(
+                "anon 123\nfile 456\nkernel -1\nshmem bad\nprivate_field 789\n")
+            self.assertNotIn("memory_stat_bytes", monitor.sample(root, root))
+            composition = monitor.sample(root, root, composition=True)["memory_stat_bytes"]
+            self.assertEqual(set(composition), set(monitor.CGROUP_COMPOSITION_KEYS))
+            self.assertEqual(composition["anon"], 123)
+            self.assertEqual(composition["file"], 456)
+            self.assertIsNone(composition["kernel"])
+            self.assertIsNone(composition["shmem"])
+            self.assertNotIn("private_field", composition)
+            self.assertTrue(all(value is None for value in
+                monitor.sample(root, None, composition=True)["memory_stat_bytes"].values()))
+
+    def test_peak_pressure_preserves_corresponding_sample_and_rejects_stale_process_data(self):
+        report = {"sample_count": 1, "process_tree": {"available": True,
+            "latest": {"rss_by_group_bytes": {"rustc": 100}}}}
+        current = {"host": {"mem_available_bytes": 1000},
+            "cgroup": {"memory_current_bytes": 2000},
+            "memory_stat_bytes": {"anon": 300, "file": 400, "private_field": 700}}
+        monitor.record_rustc_peak_pressure(report, current)
+        first = report["sampled_rustc_peak_pressure"].copy()
+        self.assertEqual(first["sample_index"], 1)
+        self.assertEqual(first["rustc_rss_bytes"], 100)
+        self.assertEqual(first["memory_stat_bytes"]["file"], 400)
+        self.assertNotIn("private_field", first["memory_stat_bytes"])
+        report["sample_count"] = 2
+        current["memory_stat_bytes"]["file"] = 50
+        current["host"]["mem_available_bytes"] = 90
+        monitor.record_rustc_peak_pressure(report, current)
+        self.assertEqual(report["sampled_rustc_peak_pressure"], first)
+        report["process_tree"]["latest"]["rss_by_group_bytes"]["rustc"] = 200
+        report["process_tree"]["available"] = False
+        monitor.record_rustc_peak_pressure(report, current)
+        self.assertEqual(report["sampled_rustc_peak_pressure"], first)
+        report["process_tree"]["available"] = True
+        monitor.record_rustc_peak_pressure(report, current)
+        second = report["sampled_rustc_peak_pressure"]
+        self.assertEqual(second["sample_index"], 2)
+        self.assertEqual(second["rustc_rss_bytes"], 200)
+        self.assertEqual(second["host_mem_available_bytes"], 90)
+        self.assertEqual(second["memory_stat_bytes"]["file"], 50)
+        self.assertIsNone(second["memory_stat_bytes"]["kernel"])
+        self.assertLess(len(json.dumps(report)), monitor.AGGREGATE_REPORT_LIMIT)
+
     def test_real_sampling_and_signal_shutdown(self):
         for signum in (signal.SIGTERM, signal.SIGINT):
             with self.subTest(signal=signum), tempfile.TemporaryDirectory() as directory:

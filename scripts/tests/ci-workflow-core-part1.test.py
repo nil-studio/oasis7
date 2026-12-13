@@ -225,7 +225,7 @@ run_cargo() {
             cases = (
                 ({}, full_features, ['--tests'], packages, True),
                 ({'GITHUB_ACTIONS': ''}, full_features, ['--tests'], packages, False),
-                ({'GITHUB_JOB': 'full-regression'}, full_features, ['--tests'], packages, False),
+                ({'GITHUB_JOB': 'full-regression'}, full_features, ['--tests'], packages, True),
                 ({'GITHUB_JOB': 'oasis7-required'}, full_features, ['--tests'], packages, False),
                 ({'tier': 'full-core'}, full_features, ['--tests'], packages, False),
                 ({}, 'test_tier_required,wasmtime', ['--lib', '--bins'], packages, False),

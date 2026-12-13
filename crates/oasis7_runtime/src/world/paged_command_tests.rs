@@ -1,6 +1,6 @@
 use super::*;
 use crate::tests::capability_command_raw_publication_transaction_regressions::indexed_command_fixture;
-use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work};
+use crate::world::paged_actions::tests::{Pages, bootstrap, limits, no_stop, pages, parent, quota, work};
 use oasis7_wasm_abi::{ModuleCallFailure, ModuleCallRequest, ModuleEmit, ModuleOutput};
 use serde_json::json;
 #[derive(Clone)]
@@ -17,7 +17,7 @@ impl oasis7_wasm_abi::ModuleSandbox for Sandbox {
 fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
     let owner = bootstrap(world, p);
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     owner
         .bootstrap_effects(&mut p.clone(), &mut ctx)
         .map_err(|(_, e)| e)
@@ -33,7 +33,7 @@ fn apply(
     let fence = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(base, [81; 32], p, &p.memory, limits()).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let prepared = owner
         .prepare_trusted_command(
             &mut tx,
@@ -129,7 +129,7 @@ fn whole_command_uses_one_world_and_matches_hot_fields_audit_events_and_consensu
             assert_eq!(cold.state().world.module_cache, hot.module_cache);
             let mut q = quota();
             let mut ctx =
-                ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+                ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
             let snapshot = cold.snapshot(&mut ctx, 4 << 20).unwrap();
             assert_eq!(&*snapshot, &hot.snapshot());
             if emits > 256 {
@@ -159,7 +159,7 @@ fn effects(
     let fence = base.fence().unwrap();
     let mut tx = ExecutionTransaction::begin(base, [82; 32], p, &p.memory, limits()).unwrap();
     let mut q = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, no_stop).unwrap();
     let prepared = owner
         .prepare_effects(&mut tx, &mut p.clone(), &mut ctx, [request], 1 << 20)
         .unwrap();
@@ -266,7 +266,7 @@ fn whole_command_handoff_signed_receipt_and_snapshot_share_one_owner_and_fee_led
         );
         let mut q = quota();
         let mut ctx =
-            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let snapshot = cold.snapshot(&mut ctx, 4 << 20).unwrap();
         assert_eq!(&*snapshot, &hot.snapshot());
     }
@@ -411,7 +411,7 @@ fn whole_command_structural_visual_error_and_short_work_poison_without_install()
                 counter.visits_remaining = 0;
             }
             let mut ctx =
-                ControlPageContext::new(&memory, &mut q, counter, 1_000_000, || false).unwrap();
+                ControlPageContext::new(&memory, &mut q, counter, 1_000_000, no_stop).unwrap();
             let error = match cold.prepare_trusted_command(
                 &mut tx,
                 &mut p.clone(),
@@ -472,7 +472,7 @@ fn whole_command_sandbox_panic_aborts_the_same_frame_without_install() {
         let mut tx = ExecutionTransaction::begin(base, [84; 32], &p, &memory, limits()).unwrap();
         let mut q = quota();
         let mut ctx =
-            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, no_stop).unwrap();
         let mut sandbox = Panics(0);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = cold.prepare_trusted_command(

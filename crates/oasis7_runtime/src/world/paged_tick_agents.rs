@@ -7,9 +7,14 @@ use super::super::{
 use super::build_factory::MapGrowth;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
+use crate::world::capability_authorization_command_stage::{
+    TrustedCommandStage,
+    module_charge::{NativeActorStock, PreparedNativeActorStocks},
+};
 use crate::world::movement_plan::{MovementPlan, plan_movement};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_resource::ResourceStock;
+use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{OwnedRegisteredAgent, OwnedTickBodyState};
 use oasis7_world_state::state::core_policy_transition::PreparedBodyScalarFields;
@@ -475,6 +480,7 @@ impl AgentRows<'_> {
     pub(super) fn projection<'view, C: FnMut() -> bool>(
         &'view self,
         resources: &'view BTreeMap<String, oasis7_world_state::state::CommandAgentResourceUpdate>,
+        recipes: Option<&'view super::recipe_rows::RecipeRows>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<BorrowedTickAgents<'view>, PagedActionError> {
         ctx.contribute(|ctx| {
@@ -558,7 +564,8 @@ impl AgentRows<'_> {
                 ))?;
                 pay_lookup(resources.len(), id, ctx)?;
                 let stock = resources.get(id);
-                let mut resource_edits = oasis7_world_state::state::TickAgentResourceEdits::default();
+                let mut resource_edits =
+                    oasis7_world_state::state::TickAgentResourceEdits::default();
                 if let (None, Some(fields)) = (stock, read.construction) {
                     ctx.charge_work(64, 4 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
                     resource_edits.electricity = fields.electricity;
@@ -566,6 +573,10 @@ impl AgentRows<'_> {
                 }
                 ctx.charge_work(4, std::mem::size_of::<u64>() as u64)?;
                 let last_active = read.last_active_with_stock(stock.map(|stock| stock.last_active));
+                let recipe_activity = recipes
+                    .map(|recipes| recipes.activity(id, ctx))
+                    .transpose()?
+                    .flatten();
                 let (mailbox, appended) = read.mailbox.projection_parts(ctx)?;
                 ctx.charge_work(
                     1,
@@ -576,6 +587,7 @@ impl AgentRows<'_> {
                     cell: read.cell,
                     pos: read.position(),
                     last_active,
+                    activity: recipe_activity.or(read.cell.activity.as_ref()),
                     resources: stock.map_or(&read.cell.state.resources, |stock| &stock.resources),
                     resource_edits,
                     body_view: read.body_view(),
@@ -760,6 +772,97 @@ impl AgentRows<'_> {
         let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
         let update = Update::new(actor, Admitted::new(fields, marker), ctx)?;
         Ok(PreparedBuildActor { update, growth })
+    }
+}
+
+// dark: #8600
+#[derive(Clone, Copy)]
+pub(super) struct StagedIndustryStock<'row, 'world> {
+    pub(super) stage: &'row TrustedCommandStage<'world>,
+    pub(super) rows: &'row BTreeMap<String, crate::state::CommandAgentResourceUpdate>,
+}
+
+pub(super) struct IndustryPower<'a> {
+    pub(super) payer: &'a str,
+    pub(super) after: Option<i64>,
+    pub(super) now: u64,
+    pub(super) event: &'a crate::DomainEvent,
+}
+
+pub(super) struct PreparedIndustryActor {
+    pub(super) activity: PreparedBuildActor,
+    pub(super) stock: Option<PreparedNativeActorStocks>,
+}
+
+impl AgentRows<'_> {
+    pub(super) fn industry_electricity<C: FnMut() -> bool>(
+        &self,
+        stage: Option<StagedIndustryStock<'_, '_>>,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64, PagedActionError> {
+        if let Some(stage) = stage {
+            pay_lookup(stage.rows.len(), id, ctx)?;
+            if let Some(current) = stage.rows.get(id) {
+                ctx.charge_work(4, (2 * size_of::<(ResourceKind, i64)>()) as u64)?;
+                return Ok(current.resources.get(ResourceKind::Electricity));
+            }
+        }
+        self.build_actor_electricity(id, ctx)
+    }
+
+    /// Detached fixture reducers retain their old Actor-row ledger. Indexed
+    /// ordinary events write only the shared Stage stock and keep the original
+    /// Actor activity update distinct from electricity.
+    pub(super) fn prepare_industry_actor<C: FnMut() -> bool>(
+        &self,
+        stage: Option<StagedIndustryStock<'_, '_>>,
+        guard: PreparedGuard,
+        power: IndustryPower<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedIndustryActor, PagedActionError> {
+        let IndustryPower {
+            payer,
+            after,
+            now,
+            event,
+        } = power;
+        let stock = if let (Some(stage), Some(after)) = (stage, after) {
+            let available = self.industry_electricity(Some(stage), payer, ctx)?;
+            pay_lookup(stage.rows.len(), payer, ctx)?;
+            let (source, data) = if let Some(row) = stage.rows.get(payer) {
+                (&row.resources, None)
+            } else {
+                let source = self
+                    .resources(payer, ctx)?
+                    .ok_or(PagedActionError::Invalid("native industrial Actor missing"))?;
+                (
+                    source,
+                    self.actor_stock_override(payer, ResourceKind::Data, ctx)?,
+                )
+            };
+            Some(stage.stage.prepare_native_industry_stock(
+                guard,
+                event,
+                available,
+                NativeActorStock {
+                    id: payer,
+                    stock: source,
+                    kind: ResourceKind::Electricity,
+                    amount: after,
+                    other_edit: data.map(|data| (ResourceKind::Data, data)),
+                    last_active: now,
+                },
+                maximum,
+                ctx,
+            )?)
+        } else {
+            None
+        };
+        let detached = if stage.is_none() { after } else { None };
+        let activity = self.prepare_build_actor(payer, detached, now, ctx)?;
+        Ok(PreparedIndustryActor { activity, stock })
     }
 }
 

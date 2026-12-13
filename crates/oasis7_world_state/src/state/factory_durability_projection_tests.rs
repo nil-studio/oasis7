@@ -83,3 +83,88 @@ fn normalized_durability_matches_the_original_clamp_domain() {
         );
     }
 }
+
+#[test]
+fn sparse_block_pause_start_and_resume_match_canonical_production_bytes() {
+    let mut base = factory();
+    let old = &mut base.production;
+    old.current_job_id = Some(2);
+    old.current_recipe_id = Some("old".into());
+    old.last_started_at = Some(10);
+    old.last_completed_at = Some(12);
+    old.last_blocked_at = Some(6);
+    old.last_resumed_at = Some(7);
+    old.current_blocker_action_id = Some(1);
+    old.current_blocker_kind = Some("previous".into());
+    old.current_blocker_detail = Some("old detail".into());
+    old.completed_jobs = 4;
+    old.last_completed_recipe_id = Some("old".into());
+    old.same_recipe_repeat_count = 4;
+    for (blocked, paused, started, resumed) in [
+        (false, false, false, false),
+        (true, false, false, false),
+        (true, true, false, false),
+        (true, false, true, false),
+        (true, false, true, true),
+        (true, true, true, true),
+        (false, true, true, true),
+        (false, false, true, true),
+    ] {
+        let mut canonical = base.clone();
+        let row = &mut canonical.production;
+        if blocked {
+            row.status = FactoryProductionStatus::Blocked;
+            row.last_blocked_at = Some(21);
+            row.current_blocker_kind = Some("material".into());
+            row.current_blocker_detail = Some("missing iron".into());
+            row.current_job_id = None;
+            row.current_recipe_id = None;
+            row.last_completed_recipe_id = None;
+            row.same_recipe_repeat_count = 0;
+            row.last_completed_canonical_snapshot = None;
+        }
+        if paused {
+            crate::state::industry_transition::factory_service::pause_factory_fields(row);
+        }
+        if started {
+            row.status = FactoryProductionStatus::Running;
+            row.active_jobs = 1;
+            row.current_job_id = Some(8);
+            row.current_recipe_id = Some("new".into());
+            row.last_started_at = Some(21);
+        }
+        if resumed {
+            row.last_resumed_at = Some(21);
+            row.current_blocker_kind = None;
+            row.current_blocker_detail = None;
+        }
+        let projected = crate::state::TickFactoryFields {
+            id: &base.factory_id,
+            factory: &base,
+            durability_ppm: base.durability_ppm,
+            paused,
+            followup: TickProductionFollowup {
+                blocked: blocked.then_some(TickProductionBlock {
+                    at: 21,
+                    kind: "material",
+                    detail: "missing iron",
+                }),
+                resumed_at: resumed.then_some(21),
+            },
+            recipe_start: started.then_some(TickRecipeProduction {
+                job_id: 8,
+                recipe_id: "new",
+                active_jobs: 1,
+                started_at: 21,
+            }),
+        };
+        assert_eq!(
+            serde_json::to_vec(&projected).unwrap(),
+            serde_json::to_vec(&canonical).unwrap()
+        );
+        assert_eq!(
+            serde_cbor::to_vec(&projected).unwrap(),
+            serde_cbor::to_vec(&canonical).unwrap()
+        );
+    }
+}

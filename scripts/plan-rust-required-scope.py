@@ -143,6 +143,22 @@ ADDITIVE_GOVERNANCE_REGISTRATION_VERSION = 1
 ORDINARY_DYNAMIC_PARTITION_VERSION = 1
 ORDINARY_UNIVERSAL_SHARDING_VERSION = 1
 ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION = 1
+ORDINARY_REQUIRED_TIER_LOCK_VERSION = 1
+_LEGACY_TEST_POLICY_EXCEPTION = (
+    'test execution policy changed; full features and independent retirement review required'
+)
+REQUIRED_TIER_POLICY_EXCEPTION = (
+    'test execution policy changed; required tier locked and architecture profile compile retained'
+)
+REQUIRED_TIER_DOWNGRADE_EXCEPTION = (
+    'test execution policy downgraded required test to full tier; required tier locked, '
+    'architecture full-tier compile check and independent retirement review required'
+)
+_STANDALONE_NON_ROOT_WORKSPACE_PREFIXES = (
+    'tools/oasis7-ci/',
+    'third_party/oasis7-ci/',
+    'tools/oasis7-command-center/',
+)
 CONTRACT_JOB_CONSOLIDATION_VERSION = 5
 CONTRACT_JOB_CONSOLIDATION_VERSIONS = (1, 2, 3, 4, 5, 6)
 ORDINARY_SCOPE_CONFIG_SLICE_VERSION = 2
@@ -3011,6 +3027,11 @@ def validate_config(config):
                 or config['ordinary_unconditional_test_policy_version'] != ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION
                 or config.get('fast_scope_version') != FAST_PLAN_VERSION):
             raise ValueError('invalid ordinary unconditional test policy capability')
+    if 'ordinary_required_tier_lock_version' in config:
+        if (type(config['ordinary_required_tier_lock_version']) is not int
+                or config['ordinary_required_tier_lock_version'] != ORDINARY_REQUIRED_TIER_LOCK_VERSION
+                or config.get('fast_scope_version') != FAST_PLAN_VERSION):
+            raise ValueError('invalid ordinary required tier lock capability')
     if 'contract_job_consolidation_version' in config or 'group_jobs' in config:
         overrides = config.get('group_jobs')
         if (type(config.get('contract_job_consolidation_version')) is not int
@@ -5088,7 +5109,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         production_proof_paths=None, default_production_binary=None,
                         default_production_proof_paths=None, default_lib_compile_packages=(),
                         scoped_vendor_policy_ref=None, previous_source_inputs=None,
-                        scoped_vendor_removed_profiles=None, historical_vendor_step=False):
+                        scoped_vendor_removed_profiles=None, historical_vendor_step=False,
+                        *, required_unproven_unavailable=None, downgrade_paths=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -7068,6 +7090,67 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
     # Keep both rename endpoints and removals in the review evidence. A new
     # marker is exempt only when this change contains no retiring test owner.
     has_removed_tests = any(before[2] - after[2] for _, before, after in analyses)
+
+    def _package_required_tier_features(package):
+        defaults = set(source_inputs.get('default_features', {}).get(package, ()))
+        if 'test_tier_required' in available_features.get(package, ()):
+            manifest = source_inputs.get('manifests', {}).get(package)
+            if isinstance(manifest, dict):
+                initial = []
+                if 'default' in manifest.get('features', {}):
+                    initial.append('default')
+                initial.append('test_tier_required')
+                try:
+                    return frozenset(local_feature_closure(
+                        manifest, initial, include_dev=True, allow_enabled_optional=True))
+                except TestPolicyError:
+                    pass
+            return frozenset(defaults | {'test_tier_required'})
+        return frozenset(defaults)
+
+    def _proven_under_package_required_tier(target_path, native_flag, after_attr_set, test_owner_set, before_attr_set):
+        if not ordinary_source_structure(target_path, native_flag):
+            return False
+        routes = inherited_paths(target_path, native_flag)
+        if not routes:
+            return False
+        route_ok = False
+        route_feature_sets = []
+        for route_gates, proven, opaque, packages in routes:
+            if not proven or opaque or not packages:
+                return False
+            feats = set.intersection(*(set(_package_required_tier_features(pkg)) for pkg in packages))
+            vals = [gate_value(g, native_flag, feats) for g in route_gates]
+            if any(v is None for v in vals):
+                return False
+            if all(vals):
+                route_ok = True
+                route_feature_sets.append(feats)
+        if not route_ok:
+            return False
+        local_gates = {
+            attribute
+            for attribute, owner in after_attr_set
+            if attribute[0] in ('cfg', 'cfg_attr')
+            and not (
+                (attribute, owner) in (after_attr_set - before_attr_set)
+                and not test_related((attribute, owner), test_owner_set, target_path)
+                and 'feature' not in attribute
+            )
+        }
+        return any(all(enabled_gate(attribute, True, feats) for attribute in local_gates)
+                   for feats in route_feature_sets)
+
+    def _gate_requires_full_tier(attribute, native_flag, req_features):
+        if attribute[0] not in ('cfg', 'cfg_attr'):
+            return False
+        if not any(tok.strip('"') == 'test_tier_full' for tok in attribute):
+            return False
+        return (not enabled_gate(attribute, native_flag, req_features)
+                and enabled_gate(attribute, native_flag, set(req_features) | {'test_tier_full'}))
+
+    removed_required_paths = set()
+    added_full_paths = set()
     for path, before, after in analyses:
         before_attrs, old_ignored, old_test_owners, old_items, _ = before[:5]
         after_attrs, new_ignored, new_test_owners, _, ordinary_owners = after[:5]
@@ -7123,6 +7206,44 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if (filtered_targets and not ordinary_source and narrow_unavailable is not None
                     and (before[14] is None or after[14] is None or before[14] != after[14])):
                 narrow_unavailable.add(path)
+        if (required_unproven_unavailable is not None
+                and narrow_unavailable is not None
+                and path in narrow_unavailable):
+            if _proven_under_package_required_tier(path, native, after_attrs, test_owners, before_attrs):
+                ordinary_source = True
+            else:
+                required_unproven_unavailable.add(path)
+        if downgrade_paths is not None:
+            owners_here = source_owners(path) if has_source_graph else frozenset(feature_owners.get(path, ()))
+            req_feats_here = (
+                set.intersection(*(set(_package_required_tier_features(pkg)) for pkg in owners_here))
+                if owners_here else {'test_tier_required'}
+            )
+            for common_owner in old_test_owners & new_test_owners:
+                was_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in before_attrs if applies_to(ao, common_owner))
+                now_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in after_attrs if applies_to(ao, common_owner))
+                if not was_full and now_full:
+                    downgrade_paths.add(path)
+            for removed_owner in old_test_owners - new_test_owners:
+                was_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in before_attrs if applies_to(ao, removed_owner))
+                if not was_full:
+                    removed_required_paths.add(path)
+            for added_owner in new_test_owners - old_test_owners:
+                now_full = any(_gate_requires_full_tier(attr, native, req_feats_here)
+                               for attr, ao in after_attrs if applies_to(ao, added_owner))
+                if now_full:
+                    added_full_paths.add(path)
+            for attr, ao in after_attrs - before_attrs:
+                if ao[0] in ('mod', 'module') and _gate_requires_full_tier(attr, native, req_feats_here):
+                    added_full_paths.add(path)
+                    if ao in old_items:
+                        was_mod_full = any(_gate_requires_full_tier(old_attr, native, req_feats_here)
+                                           for old_attr, old_ao in before_attrs if old_ao == ao)
+                        if not was_mod_full:
+                            downgrade_paths.add(path)
         new_ordinary = ordinary_owners - old_items if ordinary_source and not has_removed_tests else set()
         benign_additions = {item for item in after_attrs - before_attrs if item[1] in new_ordinary}
         production_additions = {item for item in after_attrs - before_attrs
@@ -7260,6 +7381,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 raise TestPolicyError('changed test feature has no expanded-feature driver for its package: ' + path)
             if not ordinary_gate and not enabled_gate(attribute, native, inherited_expanded):
                 raise TestPolicyError('changed cfg is outside the validated test feature combinations: ' + path)
+    if downgrade_paths is not None and removed_required_paths and added_full_paths:
+        downgrade_paths.update(removed_required_paths | added_full_paths)
     return sorted(policy_paths), False, sorted(production_cfg_paths)
 
 
@@ -7280,10 +7403,23 @@ def _has_unconditional_ordinary_test_policy(plan):
     )
 
 
+def _has_ordinary_required_tier_lock(plan):
+    return (
+        isinstance(plan, dict)
+        and type(plan.get('ordinary_required_tier_lock_version')) is int
+        and plan['ordinary_required_tier_lock_version'] == ORDINARY_REQUIRED_TIER_LOCK_VERSION
+        and plan.get('execution_profile') in ('pr-fast', 'main-fast')
+    )
+
+
+def _policy_stays_in_required_tier(plan):
+    return _has_ordinary_required_tier_lock(plan) or _has_unconditional_ordinary_test_policy(plan)
+
+
 def targeted_ordinary_artifact_partitions(plan, config=None):
     dynamic = (plan.get('ordinary_dynamic_partition_version') == ORDINARY_DYNAMIC_PARTITION_VERSION
                and plan.get('scope') == 'targeted'
-               and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
+               and (plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan))
                and isinstance(plan.get('ordinary_harness_costs'), dict)
                and isinstance(plan.get('oasis7_required_packages'), list))
     caps = _effective_caps(config)
@@ -7315,7 +7451,7 @@ def _ordinary_runtime_full_requires_host_docker(plan, config=None):
     risk_targets = plan.get('ordinary_risk_targets')
     effective_policy_full = (
         plan.get('test_policy_changed') is True
-        and not _has_unconditional_ordinary_test_policy(plan)
+        and not _policy_stays_in_required_tier(plan)
     )
     if caps is None:
         return bool(
@@ -7704,9 +7840,10 @@ def add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons,
     if (plan['scope'] == 'targeted'
             and ((not plan['test_policy_changed'] and not plan.get('fast_plan_exceptions'))
                  or (_has_unconditional_ordinary_test_policy(plan)
-                     and plan.get('fast_plan_exceptions') == [
-                         'test execution policy changed; full features and independent retirement review required'
-                     ]))):
+                     and plan.get('fast_plan_exceptions') in (
+                         [_LEGACY_TEST_POLICY_EXCEPTION],
+                         [REQUIRED_TIER_POLICY_EXCEPTION],
+                     )))):
         effective_relevant = [
             path for path in relevant
             if not scale_path_unrelated_to_targets(path, targets, comparisons, source_inputs)
@@ -7728,13 +7865,13 @@ def _ordinary_host_docker_wasm_fixture_needs(config, plan):
     risk_targets = plan.get('ordinary_risk_targets')
     if caps is None:
         policy_changed = (plan.get('test_policy_changed') is not False
-                          and not _has_unconditional_ordinary_test_policy(plan))
+                          and not _policy_stays_in_required_tier(plan))
         has_risk = risk_targets is not None
         return (policy_changed or has_risk, policy_changed or has_risk)
     builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
     preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
     selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-    if plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan):
+    if plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan):
         policy_needs_builtin = False
         policy_needs_preview = False
     elif plan.get('test_policy_changed') is True:
@@ -7829,7 +7966,7 @@ def complete_ordinary_partitions(config, plan):
                 plan['ordinary_universal_sharding_version'] = ORDINARY_UNIVERSAL_SHARDING_VERSION
             if (config.get('ordinary_dynamic_partition_version') == ORDINARY_DYNAMIC_PARTITION_VERSION
                     and plan['scope'] == 'targeted'
-                    and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
+                    and (plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan))
                     and 'ordinary_harness_costs' in plan
                     and tested_source_supports_capability(plan, 'ordinary_dynamic_partition_version',
                                                           ORDINARY_DYNAMIC_PARTITION_VERSION)):
@@ -7901,6 +8038,21 @@ def complete_ordinary_partitions(config, plan):
             ordinary_partitions=[partition for partition in plan['ordinary_partitions']
                                  if partition != 'controls'],
         )
+
+
+def _tested_supports_optional_repo_capability(plan, field, expected_version):
+    tested, policy = plan.get('tested_sha'), plan.get('policy_sha')
+    if not tested or not policy or tested == policy:
+        return True
+    try:
+        policy_tracked = bool(git('ls-tree', policy, '--', 'scripts/ci-required-scope.json').strip())
+        tested_tracked = bool(git('ls-tree', tested, '--', 'scripts/ci-required-scope.json').strip())
+    except subprocess.CalledProcessError:
+        policy_tracked = True
+        tested_tracked = True
+    if not policy_tracked and not tested_tracked:
+        return True
+    return tested_source_supports_capability(plan, field, expected_version)
 
 
 def tested_source_supports_capability(plan, field, expected_version):
@@ -8039,7 +8191,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
         preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
         selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-        if plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan):
+        if plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan):
             policy_needs_builtin = False
             policy_needs_preview = False
             policy_needs_docker_fixture = False
@@ -8109,7 +8261,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
             not unregistered_added
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
+            and (plan.get('test_policy_changed') is False or _policy_stays_in_required_tier(plan))
             and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
@@ -8169,7 +8321,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         fx for pkg in selected_ord
         for fx in ((caps or {}).get(pkg, {}).get('host_docker_wasm_fixtures') or ())
     }) if (not engine_eligible or plan.get('scope') in ('full', 'explicit-full')
-           or (plan.get('test_policy_changed') and not _has_unconditional_ordinary_test_policy(plan))) else []
+           or (plan.get('test_policy_changed') and not _policy_stays_in_required_tier(plan))) else []
     if caps is not None and build_eligible and not inline_build_eligible:
         needed_deferred = set()
         if policy_needs_builtin or risk_needs_builtin:
@@ -8804,6 +8956,27 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             if not (p.startswith('vendor/') and len(p.split('/')) >= 2 and p.split('/')[1] in active_vendor_top_dirs)
         ]
 
+    resolved_identity = {
+        'source_sha': resolve_commit(source),
+        'tested_sha': resolve_commit(tested or source),
+        'policy_sha': resolve_commit(policy_ref or base),
+    }
+    lock_required_tier_active = (
+        config.get('ordinary_required_tier_lock_version') == ORDINARY_REQUIRED_TIER_LOCK_VERSION
+        and profile in ('pr-fast', 'main-fast')
+        and _tested_supports_optional_repo_capability(
+            resolved_identity,
+            'ordinary_required_tier_lock_version',
+            ORDINARY_REQUIRED_TIER_LOCK_VERSION,
+        )
+    )
+    if lock_required_tier_active:
+        comparison_paths = [
+            p for p in comparison_paths
+            if not (p.startswith(_STANDALONE_NON_ROOT_WORKSPACE_PREFIXES) and not path_affected.get(p))
+        ]
+    required_unproven_unavailable = set()
+    downgrade_paths = set()
     for before, after in effective_comparisons:
         comparison_native_roots = set()
         production_proof_paths, default_production_proof_paths = set(), set()
@@ -8838,7 +9011,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             previous_source_inputs=(source_inputs or {}).get(resolve_commit(before), {}),
             # Only registered independent groups with complete default lib
             # tests AND production Clippy supply this proof.
-            default_lib_compile_packages=default_lib_pkgs)
+            default_lib_compile_packages=default_lib_pkgs,
+            required_unproven_unavailable=required_unproven_unavailable if lock_required_tier_active else None,
+            downgrade_paths=downgrade_paths if lock_required_tier_active else None)
         if production_proof_paths:
             previous = plan.setdefault('ordinary_production_binary', production_binary)
             if previous != production_binary:
@@ -8906,13 +9081,27 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     if narrow_unavailable and native_fast_candidate is not None:
         plan['reasons'].extend('changed source is not proven executable by the selected fast target/features; expanded coverage: ' + path
                                for path in sorted(narrow_unavailable))
-        policy_paths = sorted(set(policy_paths) | narrow_unavailable)
+        if lock_required_tier_active:
+            policy_paths = sorted(set(policy_paths) | required_unproven_unavailable)
+        else:
+            policy_paths = sorted(set(policy_paths) | narrow_unavailable)
     if conservative:
         exceptions.append('shared control or uncertain impact; original necessary groups retained')
+    if lock_required_tier_active:
+        plan['ordinary_required_tier_lock_version'] = ORDINARY_REQUIRED_TIER_LOCK_VERSION
     if policy_paths:
-        exceptions.append('test execution policy changed; full features and independent retirement review required')
+        if lock_required_tier_active and downgrade_paths:
+            plan['test_tier_downgrade_paths'] = sorted(downgrade_paths)
+            exceptions.append(REQUIRED_TIER_DOWNGRADE_EXCEPTION)
+            plan['reasons'].extend('test tier downgraded from required to full: ' + path
+                                   for path in sorted(downgrade_paths))
+        elif lock_required_tier_active:
+            exceptions.append(REQUIRED_TIER_POLICY_EXCEPTION)
+        else:
+            exceptions.append(_LEGACY_TEST_POLICY_EXCEPTION)
         plan['reasons'].extend('test execution policy changed: ' + path for path in policy_paths)
-    if native_fast_candidate is not None and execution_capable and not conservative and not policy_paths and not ignored_risk:
+    if (native_fast_candidate is not None and execution_capable and not conservative
+            and not policy_paths and not narrow_unavailable and not ignored_risk):
         # Independent integration inputs may originally select only support.
         # Promotion follows the same source/target/policy proof as library edits.
         chosen.update(('rust_baseline', 'oasis7_required'))
@@ -8946,7 +9135,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             if added_cand:
                 plan['unregistered_candidate_packages'] = sorted(added_cand)
 
-    native_fast = native_fast_candidate if not core_fallback and not policy_paths and not ignored_risk else None
+    native_fast = (native_fast_candidate
+                   if not core_fallback and not policy_paths and not narrow_unavailable and not ignored_risk
+                   else None)
     if native_fast is not None:
         plan['fast_test_inventory_version'] = FAST_TEST_INVENTORY_VERSION
         plan['ordinary_fast_targets'] = native_fast[0]
@@ -9296,7 +9487,8 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and fast_source_paths_clean
             and not scope_config_policy_changed
             and plan.get('test_policy_changed') is True
-            and plan.get('fast_plan_exceptions') == [test_policy_only_exc]
+            and not plan.get('test_tier_downgrade_paths')
+            and plan.get('fast_plan_exceptions') in ([test_policy_only_exc], [REQUIRED_TIER_POLICY_EXCEPTION])
             and isinstance(plan.get('test_policy_paths'), list)
             and bool(plan['test_policy_paths'])
             and set(plan['test_policy_paths']) <= set(arch_all_paths)

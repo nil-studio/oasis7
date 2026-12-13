@@ -183,6 +183,23 @@ def _diff_changed_paths(root, before, after):
 _TEST_POLICY_ONLY_EXCEPTION = (
     'test execution policy changed; full features and independent retirement review required'
 )
+_REQUIRED_TIER_POLICY_EXCEPTION = (
+    'test execution policy changed; required tier locked and architecture profile compile retained'
+)
+_ALLOWED_UNCONDITIONAL_POLICY_EXCEPTIONS = frozenset((
+    _TEST_POLICY_ONLY_EXCEPTION,
+    _REQUIRED_TIER_POLICY_EXCEPTION,
+))
+
+
+def _has_allowed_unconditional_policy_exception(selected):
+    excs = selected.get('fast_plan_exceptions')
+    return (
+        'test_tier_downgrade_paths' not in selected
+        and isinstance(excs, list)
+        and len(excs) == 1
+        and excs[0] in _ALLOWED_UNCONDITIONAL_POLICY_EXCEPTIONS
+    )
 _RUST_SOURCE_GRAPH_CACHE = {}
 
 
@@ -401,7 +418,7 @@ def _package_sources_for_path_at_rev(root, rev, path, rev_cache):
 
 def _verify_unconditional_test_policy_plan(root, architecture, selected):
     if (selected.get('test_policy_changed') is not True
-            or selected.get('fast_plan_exceptions') != [_TEST_POLICY_ONLY_EXCEPTION]):
+            or not _has_allowed_unconditional_policy_exception(selected)):
         raise ValueError('unconditional test policy proof requires exact test_policy_changed exception')
     policy_paths = selected.get('test_policy_paths')
     if (not isinstance(policy_paths, list) or not policy_paths
@@ -487,7 +504,7 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
         allow_v6_test_policy = (
             version == 6
             and selected.get('test_policy_changed') is True
-            and selected.get('fast_plan_exceptions') == [_TEST_POLICY_ONLY_EXCEPTION]
+            and _has_allowed_unconditional_policy_exception(selected)
         )
         required_empty = (
             ('fast_plan_exceptions', 'formal_suites', 'oasis7_required_wasm_packages')
@@ -782,7 +799,7 @@ def test_profile_tiering_policy(root, plan, architecture, members, *, clean=True
         allow_v2_test_policy = (
             version == 2
             and selected.get('test_policy_changed') is True
-            and selected.get('fast_plan_exceptions') == [_TEST_POLICY_ONLY_EXCEPTION]
+            and _has_allowed_unconditional_policy_exception(selected)
         )
         if (selected.get('scope') != 'targeted'
                 or selected.get('execution_profile') not in ('pr-fast', 'main-fast')

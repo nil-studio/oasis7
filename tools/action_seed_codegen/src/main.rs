@@ -360,6 +360,14 @@ impl Model {
                     == "crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs"
                 {
                     format!("oasis7_formal_protocol::controlled_authority::formal::types::{n}")
+                } else if [
+                    "crates/oasis7_proto/src/viewer.rs",
+                    "crates/oasis7_proto/src/viewer/negotiation.rs",
+                    "crates/oasis7_proto/src/canonical_agent_chat.rs",
+                ]
+                .contains(&p)
+                {
+                    format!("oasis7_proto::viewer::{n}")
                 } else if p.starts_with("crates/oasis7_proto/") {
                     format!("oasis7_proto::gameplay_submission_origin::{n}")
                 } else {

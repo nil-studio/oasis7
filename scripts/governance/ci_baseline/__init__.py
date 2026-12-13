@@ -39,6 +39,12 @@ from .replay_contract import (
     validate_replay_input,
     validate_replay_output,
 )
+from .tier2_live_bridge import (
+    build_live_tier2_input_toml,
+    extract_live_tier2_suites,
+    read_tier2_dual_pool_flag,
+    run_live_tier2_partition_bridge,
+)
 from .v0_manifest import (
     CARRIER_KIND,
     ENGINE_VERSION,
@@ -89,5 +95,9 @@ __all__ = [
     "is_dynamic_only_policy_toml_change",
     "normalize_github_actions_runs",
     "parse_slice_from_subject",
+    "build_live_tier2_input_toml",
+    "extract_live_tier2_suites",
+    "read_tier2_dual_pool_flag",
+    "run_live_tier2_partition_bridge",
     "verify_v0_manifest",
 ]

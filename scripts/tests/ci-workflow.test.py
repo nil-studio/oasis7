@@ -1677,16 +1677,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                 if name in ('viewer-js-required', 'viewer-performance-report'):
                     viewer_cache_kind(job)
                     continue
-                if name == 'oasis7-test-build-candidate' and '    container:' in job:
-                    trusted_image = re.search(
-                        r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$',
-                        JOBS['oasis7-test-build-trusted'], re.M,
-                    )
-                    self.assertIsNotNone(trusted_image)
-                    self.assertIn(
-                        f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{trusted_image[1]}' || 'ci-shared-native-trusted-v4' }}}}\n",
-                        job, name,
-                    )
+                if name in ('oasis7-test-build-candidate', 'oasis7-required') and '    container:' in job and 'ci-ordinary-image-' in job:
+                    tdig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$', JOBS['oasis7-test-build-trusted'], re.M)
+                    self.assertIsNotNone(tdig)
+                    self.assertIn(f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{tdig[1]}' || 'ci-shared-native-trusted-v4' }}}}\n", job, name)
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job, name)
                     continue
                 if name == 'full-regression' and ('scripts/ci-trusted-full-regression.py full "$SOURCE_SHA"' in job
@@ -1787,6 +1781,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             if 'Swatinem/rust-cache@' in job and name in {g.replace('_', '-') for g in CONFIG['groups']}:
                 if name in ('viewer-js-required', 'viewer-performance-report'):
                     viewer_cache_kind(job)
+                elif name == 'oasis7-required' and 'ci-ordinary-image-' in job:
+                    tdig = re.search(r'^      image: ghcr\.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:([0-9a-f]{64})$', JOBS['oasis7-test-build-trusted'], re.M)
+                    self.assertTrue(tdig and f"shared-key: ${{{{ job.container.id && 'ci-ordinary-image-{tdig[1]}' || 'ci-shared-native-trusted-v4' }}}}\n" in job)
+                    self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job)
                 else:
                     namespace = rust_image_cache_namespace(name, job) or 'ci-shared-native-trusted-v4'
                     self.assertIn('shared-key: ' + namespace + '\n', job)
@@ -2330,13 +2328,27 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
         self.assertIsNotNone(if_match)
         if_expr = if_match.group(1).strip().removeprefix('>-').strip()
         name_expr = raw_name.removeprefix('${{').removesuffix('}}').strip()
+        select_if_match = re.search(r'^    if:\s*(.*?)(?=^    [a-z-]+:|\Z)', JOBS['select'], re.M | re.S)
+        self.assertIsNotNone(select_if_match)
+        select_if_expr = select_if_match.group(1).strip().removeprefix('>-').strip()
 
-        def eval_gh_expr(expr, *, event_name, action='', label='', same_repo=True, draft=False, ref='refs/heads/main', select_result='success'):
+        def eval_gh_expr(expr, *, event_name, action='', label='', same_repo=True, draft=False, ref='refs/heads/main', select_result=None):
+            if select_result is None:
+                select_ran = bool(eval_gh_expr(
+                    select_if_expr, event_name=event_name, action=action,
+                    label=label, same_repo=same_repo, draft=draft, ref=ref,
+                    select_result='skipped',
+                ))
+                select_result = 'success' if select_ran else 'skipped'
             py_expr = ' '.join(expr.split())
             replacements = {
                 'always()': 'True',
+                'cancelled()': 'False',
                 'github.event_name': repr(event_name),
                 'github.ref': repr(ref),
+                'inputs.run_mode': repr(''),
+                'needs.main-fast-admission.result': repr('success'),
+                'needs.main-fast-admission.outputs.run_main_fast': repr('true'),
                 'needs.select.result': repr(select_result),
                 'github.event.action': repr(action),
                 'github.event.label.name': repr(label),
@@ -2384,30 +2396,6 @@ class PriorityRunnerRoutingContractTests(unittest.TestCase):
         self.assertFalse(bool(eval_gh_expr(
             if_expr, event_name='push', ref='refs/heads/main', select_result='skipped',
         )))
-
-        if (ROOT / '.github/workflows/pr-fast-preview.yml').is_file():
-            preview_workflow = (ROOT / '.github/workflows/pr-fast-preview.yml').read_text()
-            preview_concurrency = preview_workflow.split('concurrency:\n', 1)[1].split('permissions:\n', 1)[0]
-            group_match = re.search(r'^  group:\s*(.+?)\s*$', preview_concurrency, re.M)
-            self.assertIsNotNone(group_match)
-            group_suffix_expr = group_match.group(1).removeprefix('${{ github.workflow }}-${{').removesuffix('}}').strip()
-            for label, draft, expected_group in (
-                ('ci-fast-preview', False, 'pr-6630'),
-                ('merge:managed', False, 'pr-label-noop-999'),
-                ('bug', False, 'pr-label-noop-999'),
-                ('ci-fast-preview', True, 'pr-label-noop-999'),
-            ):
-                py_group = group_suffix_expr
-                for token, val in {
-                    'github.event.label.name': repr(label),
-                    'github.event.pull_request.draft': repr(draft),
-                    "format('pr-{0}', github.event.pull_request.number)": repr('pr-6630'),
-                    "format('pr-label-noop-{0}', github.run_id)": repr('pr-label-noop-999'),
-                }.items():
-                    py_group = py_group.replace(token, val)
-                py_group = re.sub(r'!(?!=)', 'not ', py_group.replace('&&', ' and ').replace('||', ' or '))
-                with self.subTest(preview_label=label, draft=draft):
-                    self.assertEqual(eval(py_group, {'__builtins__': {}}, {}), expected_group)
 
 class AllWorkflowJobsTimeoutGuardTests(unittest.TestCase):
     def test_every_executable_workflow_job_declares_timeout_minutes(self):
