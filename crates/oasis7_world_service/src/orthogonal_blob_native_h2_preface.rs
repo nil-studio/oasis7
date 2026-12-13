@@ -81,16 +81,28 @@ enum OpeningFrame {
     Settings(PeerSettings),
     Ack,
     Grant(std::num::NonZeroU32),
+    StreamGrant(std::num::NonZeroU32),
     Next([u8; FRAME_HEADER_BYTES]),
 }
 
 impl H2Opening<'_, '_> {
     /// Only connection controls preceding the first stream. Return all other
     /// headers verbatim to the stream parser, including extension frames.
-    pub(crate) fn next_input(mut self) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
+    pub(crate) fn next_input(self) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
+        self.next_input_for(None)
+    }
+
+    pub(super) fn next_input_for(
+        mut self,
+        mut active: Option<(u32, &mut SendWindow)>,
+    ) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
         loop {
             self.traffic.input.remaining()?;
-            match read_opening_frame(&mut self.traffic, self.awaiting_ack)? {
+            match read_opening_frame(
+                &mut self.traffic,
+                self.awaiting_ack,
+                active.as_ref().map(|(id, _)| *id),
+            )? {
                 Err(reason) => return self.traffic.reject_opening(reason),
                 Ok(OpeningFrame::Next(header)) => return Ok((self, header)),
                 Ok(OpeningFrame::Ping(payload)) => {
@@ -99,11 +111,27 @@ impl H2Opening<'_, '_> {
                 Ok(OpeningFrame::Ignore) => {}
                 Ok(OpeningFrame::Ack) => self.awaiting_ack = false,
                 Ok(OpeningFrame::Settings(settings)) => {
+                    if let Some((_, window)) = active.as_mut()
+                        && let Some(new) = settings.initial_window_size()
+                        && window
+                            .adjust_stream_initial(self.initial_window, new)
+                            .is_err()
+                    {
+                        return self.traffic.reject_opening(Reason::FLOW_CONTROL_ERROR);
+                    }
                     self.initial_window = settings
                         .initial_window_size()
                         .unwrap_or(self.initial_window);
                     self.maximum_frame = settings.max_frame_size().unwrap_or(self.maximum_frame);
                     self.traffic = self.traffic.write_application(&SETTINGS_ACK)?;
+                }
+                Ok(OpeningFrame::StreamGrant(increment)) => {
+                    let Some((_, window)) = active.as_mut() else {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    };
+                    window
+                        .grant(increment)
+                        .map_err(|_| io::ErrorKind::InvalidData)?;
                 }
                 Ok(OpeningFrame::Grant(increment)) => {
                     if self.connection.grant(increment).is_err() {
@@ -118,6 +146,7 @@ impl H2Opening<'_, '_> {
 fn read_opening_frame(
     input: &mut impl Read,
     awaiting_ack: bool,
+    active: Option<u32>,
 ) -> io::Result<Result<OpeningFrame, Reason>> {
     let mut header = [0; FRAME_HEADER_BYTES];
     input.read_exact(&mut header)?;
@@ -126,7 +155,8 @@ fn read_opening_frame(
     let ack = header[4] & 1 != 0;
     Ok(match header[3] {
         _ if length > INITIAL_MAX_FRAME => Err(Reason::FRAME_SIZE_ERROR),
-        4 | 6 | 8 if stream != 0 => Err(Reason::PROTOCOL_ERROR),
+        8 if stream != 0 && Some(stream) != active => Err(Reason::PROTOCOL_ERROR),
+        4 | 6 if stream != 0 => Err(Reason::PROTOCOL_ERROR),
         4 if ack && length != 0 => Err(Reason::FRAME_SIZE_ERROR),
         4 if ack && !awaiting_ack => Err(Reason::PROTOCOL_ERROR),
         4 if ack => Ok(OpeningFrame::Ack),
@@ -149,7 +179,11 @@ fn read_opening_frame(
             input.read_exact(&mut payload)?;
             window
                 .increment(&payload)
-                .map(OpeningFrame::Grant)
+                .map(if stream == 0 {
+                    OpeningFrame::Grant
+                } else {
+                    OpeningFrame::StreamGrant
+                })
                 .map_err(|_| Reason::PROTOCOL_ERROR)
         }
         _ => Ok(OpeningFrame::Next(header)),
@@ -232,13 +266,13 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                read_opening_frame(&mut wire, false).unwrap().err(),
+                read_opening_frame(&mut wire, false, None).unwrap().err(),
                 Some(reason)
             );
         }
         let mut partial = &[0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2][..];
         assert!(
-            matches!(read_opening_frame(&mut partial,true),Err(e) if e.kind()==io::ErrorKind::UnexpectedEof)
+            matches!(read_opening_frame(&mut partial,true,None),Err(e) if e.kind()==io::ErrorKind::UnexpectedEof)
         );
     }
 }

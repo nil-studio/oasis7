@@ -366,6 +366,11 @@ fn hpack_tables_exhaust_only_their_prepaid_account() {
     });
 }
 
+#[test]
+fn h2_body_returns_padding_credit_tracks_settings_and_stops_at_end_stream() {
+    check_h2_payloads("example:443", "010203");
+}
+
 fn check_h2_payloads(expected: &str, signed: &str) {
     use crate::orthogonal_blob_read_http::{
         BlobMethod, BlobRoute,
@@ -387,11 +392,12 @@ fn check_h2_payloads(expected: &str, signed: &str) {
             assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
             client.process_new_packets().unwrap();
         }
+        let multiple = signed == "010203";
         let mut block = vec![0x83, 0x87];
         for (name, value) in [
             (":authority", "example:443"),
             (":path", "/v1/blobs/upload"),
-            ("content-length", "1"),
+            ("content-length", if multiple { "2" } else { "1" }),
             ("origin", origins[0].as_str()),
             ("x-oasis7-signed-request", signed),
             ("x-oasis7-session-certificate", "abcd"),
@@ -411,7 +417,22 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'z'];
+        let extension = [0, 0, 1, 10, 0, 0, 0, 0, 0, 42];
+        if multiple {
+            wire.extend_from_slice(&[0, 0, 3, 0, 8, 0, 0, 0, 1, 1, b'a']);
+            client.writer().write_all(&wire).unwrap();
+            while client.wants_write() {
+                assert!(client.write_tls(&mut socket).unwrap() > 0);
+            }
+            wire.clear();
+            wire.push(0);
+            wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 7]);
+            wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 10]);
+        }
         wire.extend_from_slice(&data);
+        if multiple {
+            wire.extend_from_slice(&extension);
+        }
         if signed.len() == 8192 {
             // A legal opaque extension after DATA fills this same record.
             let [hi, lo] = u16::try_from(16384 - wire.len() - 9).unwrap().to_be_bytes();
@@ -441,10 +462,46 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         assert_eq!(target.authority.as_str(), "example:443");
         assert_eq!(request.method, BlobMethod::Post);
         assert_eq!(request.route, BlobRoute::Upload);
-        assert_eq!(request.fields.content_length().unwrap(), 1);
+        assert_eq!(
+            request.fields.content_length().unwrap(),
+            if multiple { 2 } else { 1 }
+        );
         assert!(request.fields.has_signed_request);
         assert_eq!(&*payloads.certificate.unwrap().unwrap(), &[0xab, 0xcd]);
         let decoded = payloads.signed_request.unwrap();
+        if multiple {
+            assert_eq!(&*decoded.unwrap(), &[1, 2, 3]);
+            let mut body = Vec::new();
+            let mut done = connection
+                .receive_body(request.fields.content_length().unwrap(), |bytes| {
+                    body.extend_from_slice(bytes);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(body, b"az");
+            assert_eq!(done.send.available(), 17);
+            assert_eq!(done.headers.opening.initial_window, 10);
+            let mut next = [0; 10];
+            done.headers.opening.traffic.read_exact(&mut next).unwrap();
+            assert_eq!(next, extension);
+            done.headers.opening.traffic.close().unwrap();
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            assert_eq!(
+                &reply[24..],
+                &[
+                    0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 3,
+                    0, 0, 0, 4, 1, 0, 0, 0, 0, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+                ]
+            );
+            return;
+        }
         if signed == "0102" {
             assert_eq!(&*decoded.unwrap(), &[1, 2]);
         } else if signed.len() == 8192 {

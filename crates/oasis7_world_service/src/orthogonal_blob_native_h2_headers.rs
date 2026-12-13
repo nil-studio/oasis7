@@ -8,6 +8,9 @@ use bounded_h2::unbuffered::{FRAME_HEADER_BYTES, HPACK_DYNAMIC_TABLE_BYTES, Hpac
 use bounded_h2::{Reason, unbuffered::ControlFrame};
 use std::io::{self, Read};
 
+#[path = "orthogonal_blob_native_h2_data.rs"]
+pub(crate) mod data;
+
 const LIST_LIMIT: usize = 16 * 1024;
 const WIRE_LIMIT: usize = LIST_LIMIT * 2;
 const FRAME_LIMIT: usize = 16 * 1024;
