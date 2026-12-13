@@ -33,7 +33,9 @@ pub struct TickFactoryFields<'a> {
     pub id: &'a str,
     pub factory: &'a FactoryState,
     pub durability_ppm: i64,
+    /// True only if the most recent pause is newer than any staged block.
     pub paused: bool,
+    pub followup: super::factory_durability_projection::TickProductionFollowup<'a>,
     pub recipe_start: Option<super::factory_durability_projection::TickRecipeProduction<'a>>,
 }
 impl Serialize for TickFactoryFields<'_> {
@@ -44,6 +46,7 @@ impl Serialize for TickFactoryFields<'_> {
         )
         .with_paused_production(self.paused)
         .with_recipe_start(self.recipe_start)
+        .with_followup(self.followup)
         .serialize(serializer)
     }
 }

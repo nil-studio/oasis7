@@ -8,7 +8,7 @@ use std::{
     net::{TcpListener, TcpStream},
     time::Duration,
 };
-fn service<'a>(
+pub(super) fn service<'a>(
     f: &'a Storage,
     signer: &'a SigningKey,
     timeout: Duration,
@@ -23,7 +23,7 @@ fn service<'a>(
     )
     .unwrap()
 }
-fn request(f: &Storage, data: &[u8], nonce: u64) -> (PresignRequest, Vec<u8>, Vec<u8>) {
+pub(super) fn request(f: &Storage, data: &[u8], nonce: u64) -> (PresignRequest, Vec<u8>, Vec<u8>) {
     let fixture = f.current.fixture.lock().unwrap();
     let mut request = fixture.request();
     request.cid = *blake3::hash(data).as_bytes();
@@ -33,7 +33,10 @@ fn request(f: &Storage, data: &[u8], nonce: u64) -> (PresignRequest, Vec<u8>, Ve
     let original = raw(PRESIGN_PATH, &request, 8);
     (request, original, fixture.cert.encode().to_vec())
 }
-fn exchange<C: CurrentWorld + Sync>(server: &BlobDataHttp<'_, C>, request: &[u8]) -> Vec<u8> {
+pub(super) fn exchange<C: CurrentWorld + Sync>(
+    server: &BlobDataHttp<'_, C>,
+    request: &[u8],
+) -> Vec<u8> {
     std::thread::scope(|scope| {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -51,7 +54,7 @@ fn exchange<C: CurrentWorld + Sync>(server: &BlobDataHttp<'_, C>, request: &[u8]
         bytes
     })
 }
-fn presign(raw: &[u8], cert: &[u8]) -> Vec<u8> {
+pub(super) fn presign(raw: &[u8], cert: &[u8]) -> Vec<u8> {
     let mut bytes = format!("POST {PRESIGN_PATH} HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n", raw.len(), hex::encode(cert)).into_bytes();
     bytes.extend(raw);
     bytes
@@ -63,7 +66,7 @@ fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8
     bytes.extend(data);
     bytes
 }
-fn verify(
+pub(super) fn verify(
     f: &Storage,
     signer: &SigningKey,
     raw: &[u8],

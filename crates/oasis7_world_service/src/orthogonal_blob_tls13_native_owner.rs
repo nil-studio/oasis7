@@ -337,3 +337,16 @@ pub(crate) use hpack_wire::PaidHeaderSyntax;
 mod h2_request;
 #[path = "orthogonal_blob_native_h2_request_target.rs"]
 mod h2_request_target;
+
+impl SlotTraffic<'_, '_> {
+    // dark: #8602
+    pub(crate) fn deadline(&self) -> Instant {
+        self.input.deadline
+    }
+
+    // dark: #8602. A ticket may shorten, never renew, a connection.
+    pub(crate) fn restrict_deadline(&mut self, until: Instant) -> io::Result<()> {
+        self.input.deadline = self.input.deadline.min(until);
+        self.input.remaining().map(|_| ())
+    }
+}

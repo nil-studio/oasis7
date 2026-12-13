@@ -1,3 +1,6 @@
+#[path = "orthogonal_blob_h2_ticket_tests.rs"]
+mod ticket;
+
 use super::*;
 
 #[test]
@@ -390,8 +393,24 @@ fn h2_trailers_terminate_complete_data_and_retain_dynamic_entries() {
     }
 }
 
+#[test]
+fn h2_paid_upload_publishes_only_after_verified_chunk_and_clean_end() {
+    for case in [
+        BodyCase::Upload,
+        BodyCase::BadChunk,
+        BodyCase::LatePseudo,
+        BodyCase::BadLength,
+    ] {
+        exercise_h2_body("example:443", "0102", case);
+    }
+}
+
 #[derive(Clone, Copy)]
 enum BodyCase {
+    Upload,
+    BadChunk,
+    LatePseudo,
+    BadLength,
     Single,
     Multiple,
     Window(u32, u8),
@@ -428,7 +447,20 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
             client.process_new_packets().unwrap();
         }
         let multiple = matches!(case, BodyCase::Multiple);
+        let upload = matches!(
+            case,
+            BodyCase::Upload | BodyCase::BadChunk | BodyCase::LatePseudo | BodyCase::BadLength
+        );
         let length_two = multiple || matches!(case, BodyCase::Short);
+        let length = if matches!(case, BodyCase::BadLength) {
+            "8"
+        } else if upload {
+            "9"
+        } else if length_two {
+            "2"
+        } else {
+            "1"
+        };
         let fault = match case {
             BodyCase::Window(increment, reason) => Some((increment, reason)),
             _ => None,
@@ -437,7 +469,7 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
         for (name, value) in [
             (":authority", "example:443"),
             (":path", "/v1/blobs/upload"),
-            ("content-length", if length_two { "2" } else { "1" }),
+            ("content-length", length),
             ("origin", origins[0].as_str()),
             ("x-oasis7-signed-request", signed),
             ("x-oasis7-session-certificate", "abcd"),
@@ -483,7 +515,22 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
                 | BodyCase::Pseudo
                 | BodyCase::NoEnd
         );
-        if trailers {
+        if upload {
+            // Break the 8-byte LE header across DATA frames. Only the
+            // separately validated trailing HEADERS ends the stream.
+            wire.extend_from_slice(&[0, 0, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+            let byte = if matches!(case, BodyCase::BadChunk) {
+                b'q'
+            } else {
+                b'z'
+            };
+            wire.extend_from_slice(&[0, 0, 6, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, byte]);
+            if matches!(case, BodyCase::LatePseudo) {
+                wire.extend_from_slice(&[0, 0, 1, 1, 5, 0, 0, 0, 1, 0x82]);
+            } else {
+                wire.extend_from_slice(&[0, 0, 0, 1, 5, 0, 0, 0, 1]);
+            }
+        } else if trailers {
             wire.extend_from_slice(&[0, 0, 1, 0, 0, 0, 0, 0, 1, b'z']);
             match case {
                 BodyCase::Indexed => {
@@ -531,11 +578,44 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
         assert_eq!(request.route, BlobRoute::Upload);
         assert_eq!(
             request.fields.content_length().unwrap(),
-            if length_two { 2 } else { 1 }
+            length.parse::<u64>().unwrap()
         );
         assert!(request.fields.has_signed_request);
         assert_eq!(&*payloads.certificate.unwrap().unwrap(), &[0xab, 0xcd]);
         let decoded = payloads.signed_request.unwrap();
+        if upload {
+            use crate::orthogonal_blob::BlobAdmission;
+            use oasis7_cas::BlobStore;
+            // Test the post-admission handoff with an independently signed
+            // permit. The HPACK fixture credentials are not authentication.
+            let current = &storage.current;
+            let BlobAdmission::Upload(permit) = storage
+                .provider
+                .presign(current, storage.authorize(b"z"))
+                .unwrap()
+            else {
+                panic!("fresh upload")
+            };
+            let writer = storage.provider.start_upload(current, permit).unwrap();
+            let cid = hex::encode(blake3::hash(b"z").as_bytes());
+            let staged = writer.stage_h2(
+                current,
+                connection,
+                &syntax,
+                request.fields.content_length().unwrap(),
+                || Ok(()),
+            );
+            assert!(!storage.store.has(&cid).unwrap());
+            if matches!(case, BodyCase::Upload) {
+                let (writer, done) = staged.unwrap();
+                writer.finish(current).unwrap();
+                assert_eq!(storage.store.get(&cid).unwrap(), b"z");
+                done.headers.opening.traffic.close().unwrap();
+            } else {
+                assert!(staged.is_err());
+            }
+            return;
+        }
         if trailers {
             let mut body = Vec::new();
             let result = connection.receive_body(
@@ -628,4 +708,111 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
         assert_eq!(remaining, data);
         connection.opening.traffic.close().unwrap();
     });
+}
+
+#[test]
+fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::{
+        PaidHeaderSyntax, SlotHandshake,
+    };
+    use std::io::Read;
+    for (reset, buffered) in [(false, false), (true, false), (true, true)] {
+        with_slot_and_connection_credit(PaidHeaderSyntax::startup_bytes(), |_, slot, storage| {
+            let syntax = PaidHeaderSyntax::prepare(&storage.provider).unwrap();
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut transport = timed(&mut peer);
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+            if buffered {
+                wire.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0]);
+            } else {
+                wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]);
+            }
+            wire.extend_from_slice(&[0, 0, 3, 1, 5, 0, 0, 0, 3, 0x82, 0x87, 0x84]);
+            if !buffered {
+                client.writer().write_all(&wire).unwrap();
+                while client.wants_write() {
+                    assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+                }
+                wire.clear();
+            }
+            wire.extend_from_slice(&[0, 0, 1, 10, 0, 0, 0, 0, 0, 7]);
+            wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 3, 0, 0, 0, 2]);
+            wire.extend_from_slice(&[0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+            if reset {
+                wire.extend_from_slice(&[0, 0, 4, 3, 0, 0, 0, 0, 3, 0, 0, 0, 8]);
+            } else {
+                wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 5]);
+                client.writer().write_all(&wire).unwrap();
+                while client.wants_write() {
+                    assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+                }
+                wire.clear();
+                wire.extend_from_slice(&[0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+                wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 3]);
+            }
+            client.writer().write_all(&wire).unwrap();
+            while client.wants_write() {
+                assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            }
+            let mut done = pending
+                .finish()
+                .unwrap()
+                .open_http2()
+                .unwrap()
+                .first_headers(&syntax, |_| Ok(()))
+                .unwrap()
+                .receive_body(&syntax, 0, |_| unreachable!())
+                .unwrap();
+            if !buffered {
+                assert_eq!(done.send.available(), 0);
+                // Simulate a prior exhausted connection, independently of the
+                // stream's advertised zero window.
+                done.headers.opening.connection =
+                    bounded_h2::unbuffered::SendWindow::new(0).unwrap();
+            } else {
+                assert_eq!(done.send.available(), 65535);
+            }
+            let result = done.finish_json(Some("https://ui.example"), b"[123]");
+            if reset {
+                assert_eq!(
+                    result.unwrap_err().kind(),
+                    std::io::ErrorKind::ConnectionReset
+                );
+            } else {
+                result.unwrap();
+            }
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            let fields=b"\x88\x0f\x10\x10application/json\x0f\x0d\x015\x0f\x05\x12https://ui.example\x0f\x2c\x06Origin";
+            let mut expected = vec![0, 0, fields.len() as u8, 1, 4, 0, 0, 0, 3];
+            expected.extend_from_slice(fields);
+            if buffered {
+                expected.clear();
+            }
+            expected.extend_from_slice(&[0, 0, 8, 6, 1, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+            if !reset {
+                expected.extend_from_slice(&[0, 0, 2, 0, 0, 0, 0, 0, 3, b'[', b'1']);
+                expected.extend_from_slice(&[0, 0, 0, 4, 1, 0, 0, 0, 0]);
+                expected.extend_from_slice(&[0, 0, 3, 0, 1, 0, 0, 0, 3, b'2', b'3', b']']);
+                expected.extend_from_slice(&[0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0]);
+            }
+            assert_eq!(&reply[24..], expected);
+        });
+    }
 }
