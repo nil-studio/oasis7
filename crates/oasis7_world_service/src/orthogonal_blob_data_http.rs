@@ -15,6 +15,14 @@ use std::{
     sync::{Condvar, Mutex},
     time::{Duration, Instant},
 };
+#[cfg(target_os = "linux")]
+#[allow(
+    dead_code,
+    reason = "dark: #8602 native H2 dispatch precedes production listener"
+)]
+#[path = "orthogonal_blob_data_h2.rs"]
+mod data_h2;
+
 type Result<T> = read::Result<T>;
 const HISTORY: usize = 64;
 const ACK_BYTES: usize = 64 * 1024;
