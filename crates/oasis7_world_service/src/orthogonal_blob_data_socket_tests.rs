@@ -120,7 +120,9 @@ fn mixed_upload(two_chunks: bool) {
         field(&mut block, ":path", "/v1/blobs/upload");
         field(&mut block, "origin", "https://viewer.example");
         field(&mut block, "content-type", "application/octet-stream");
-        field(&mut block, "content-length", &body.len().to_string());
+        if !two_chunks {
+            field(&mut block, "content-length", &body.len().to_string());
+        }
         field(&mut block, "x-oasis7-signed-request", &hex::encode(&raw));
         field(
             &mut block,

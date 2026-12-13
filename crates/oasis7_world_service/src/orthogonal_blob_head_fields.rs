@@ -53,6 +53,11 @@ impl HeadFields {
         self.facts.content_length.ok_or(411_u16)?
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn h2_declared_length(&self) -> Result<Option<u64>> {
+        self.facts.content_length.transpose()
+    }
+
     pub(crate) fn content_length_is_zero_or_missing(&self) -> bool {
         self.facts.content_length.is_none_or(|value| value == Ok(0))
     }
