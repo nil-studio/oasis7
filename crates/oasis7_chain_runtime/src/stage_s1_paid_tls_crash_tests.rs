@@ -19,6 +19,7 @@ pub(super) fn serve<C: FnMut() -> bool>(
     dir: &Path,
     host: &mut PaidGameplayHost<'_>,
     first: bool,
+    window: bool,
     work: &mut AnchorRecoveryWork,
     limits: StageS1OriginalLimits,
     ctx: &mut ControlPageContext<'_, C>,
@@ -40,7 +41,13 @@ pub(super) fn serve<C: FnMut() -> bool>(
             .unwrap();
     let service = SigningKey::from_bytes(&[68; 32]);
     let evidence = dir.to_owned();
+    let stop_at = if window { 42 } else { 1 };
+    let signed = std::cell::Cell::new(0);
     let stop = move |ack: &[u8]| {
+        signed.set(signed.get() + 1);
+        if signed.get() != stop_at {
+            return;
+        }
         fs::write(evidence.join("withheld"), ack).unwrap();
         wait_for_kill(&evidence);
     };
@@ -72,7 +79,15 @@ pub(super) fn serve<C: FnMut() -> bool>(
     )
     .unwrap();
     let baseline = ctx.memory_budget().used();
-    for _ in 0..if first { 1 } else { 3 } {
+    // Restart handles one resume plus two passes over the last one or three originals.
+    let requests = if first {
+        stop_at
+    } else if window {
+        7
+    } else {
+        3
+    };
+    for _ in 0..requests {
         endpoint.serve_next(work, limits, ctx).unwrap();
         assert_eq!(ctx.memory_budget().used(), baseline);
     }
@@ -156,18 +171,90 @@ impl Client {
     }
 }
 
-pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
-    let mut first = spawn("tls-commit");
+fn signed_window(mut request: IntentEnvelope, window: bool) -> Vec<Vec<u8>> {
+    use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+    if !window {
+        return vec![request.encode().unwrap()];
+    }
+    let session = SigningKey::from_bytes(&[90; 32]);
+    let mut originals = Vec::new();
+    for seq in 1..=42 {
+        request.client_seq = seq;
+        request.max_tick_expiry = match seq {
+            40 | 42 => seq + 1,
+            _ => seq,
+        };
+        request.blob_refs = BlobRefList::default();
+        if seq == 41 {
+            // No object is published. An expired original still takes its sequence.
+            request
+                .blob_refs
+                .push(BlobRef {
+                    cid: [7; 32],
+                    byte_len: 20,
+                    kind: BlobKind::Blueprint,
+                })
+                .unwrap();
+        }
+        if seq == 42 {
+            request.action.action_id = ACTION_BUILD_ASSEMBLER_MK1.into();
+        }
+        request.sign(&session).unwrap();
+        originals.push(request.encode().unwrap());
+    }
+    originals
+}
+
+pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop, window: bool) {
+    let mut first = spawn(if window { "tls-window" } else { "tls-commit" });
     let client = Client::ready(&mut first.0, &dir.join("first"));
     let (cert, intent) = group_tail::sign_original(
         world_wire_id(&client.world.world_id, &client.world.genesis_digest),
         true,
     );
     let certificate = hex::encode(cert.encode());
-    let wire = intent.encode().unwrap();
-    let mut post=format!("POST /v1/intents HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Session-Certificate: {certificate}\r\n\r\n",wire.len()).into_bytes();
-    post.extend_from_slice(&wire);
-    let mut pending = client.send(&post);
+    let expected = |kind, original: &[u8]| {
+        ExpectedResponse::new(
+            kind,
+            client.world.clone(),
+            hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+            original,
+        )
+        .unwrap()
+    };
+    let originals = signed_window(intent, window);
+    let posts: Vec<_> = originals.iter().map(|wire| {
+        let mut post = format!(
+            "POST /v1/intents HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Session-Certificate: {certificate}\r\n\r\n",
+            wire.len()
+        ).into_bytes();
+        post.extend_from_slice(wire);
+        post
+    }).collect();
+    let last = posts.len() - 1;
+    let height = last as u64 + 2;
+    let mut receipts = Vec::new();
+    for (index, post) in posts[..last].iter().enumerate() {
+        let ack = verify_response(
+            &expected(ControlKind::Intent, &originals[index]),
+            &client.response(post),
+        )
+        .unwrap();
+        let seq = index as u64 + 1;
+        assert_eq!(ack.payload().current_tick.get(), seq + 1);
+        let ControlResult::Intent(record) = &ack.payload().result else {
+            panic!("intent ACK")
+        };
+        assert_eq!(record.client_seq.get(), seq);
+        assert_eq!(record.commit_tick.get(), seq + 1);
+        assert_eq!(record.outcome_code, u16::from(seq != 40));
+        assert_eq!(
+            record.original_intent_digest,
+            *blake3::hash(&originals[index]).as_bytes()
+        );
+        receipts.push(record.clone());
+    }
+    let mut pending = client.send(&posts[last]);
     wait_for(&mut first.0, &dir.join("durable"));
     assert_eq!(
         fs::read(dir.join("durable")).unwrap(),
@@ -189,19 +276,14 @@ pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
     );
     assert!(bytes.is_empty());
     drop(pending);
-    let mut restarted = spawn("tls-recover");
+    let mut restarted = spawn(if window {
+        "tls-window-recover"
+    } else {
+        "tls-recover"
+    });
     assert_ne!(restarted.0.id(), first.0.id());
     let replacement = Client::ready(&mut restarted.0, &dir.join("replacement"));
     assert_eq!(client.world, replacement.world);
-    let expected = |kind, original: &[u8]| {
-        ExpectedResponse::new(
-            kind,
-            client.world.clone(),
-            hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
-            original,
-        )
-        .unwrap()
-    };
     let query = ResumeRequest {
         world_wire_id: cert.world_id,
         actor_pubkey: cert.actor_id,
@@ -224,15 +306,33 @@ pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
     .unwrap()
     .into_resume(cert.actor_id, cert.session_epoch)
     .unwrap();
-    let record = proof.proves(1, &wire).unwrap();
-    assert_eq!(record.commit_tick.get(), COMMIT);
+    assert_eq!(proof.payload().current_tick.get(), height);
+    let ControlResult::Resume(resume) = &proof.payload().result else {
+        panic!("resume proof")
+    };
+    assert_eq!(resume.records.len(), originals.len());
+    assert_eq!(resume.last_committed_seq.unwrap().get(), last as u64 + 1);
+    for (index, receipt) in receipts.iter().enumerate() {
+        assert_eq!(
+            proof.proves(index as u64 + 1, &originals[index]),
+            Some(receipt)
+        );
+    }
+    let record = proof.proves(last as u64 + 1, &originals[last]).unwrap();
+    assert_eq!(record.commit_tick.get(), height);
     assert_eq!(record.outcome_code, 0);
     for _ in 0..2 {
-        let body = replacement.response(&post);
-        let ack = verify_response(&expected(ControlKind::Intent, &wire), &body).unwrap();
-        assert_eq!(ack.payload().current_tick.get(), COMMIT);
-        assert_eq!(ack.payload().result, ControlResult::Intent(record.clone()));
-        assert_eq!(body, withheld);
+        for index in last.saturating_sub(2)..=last {
+            let body = replacement.response(&posts[index]);
+            let ack =
+                verify_response(&expected(ControlKind::Intent, &originals[index]), &body).unwrap();
+            assert_eq!(ack.payload().current_tick.get(), height);
+            let prior = proof.proves(index as u64 + 1, &originals[index]).unwrap();
+            assert_eq!(ack.payload().result, ControlResult::Intent(prior.clone()));
+            if index == last {
+                assert_eq!(body, withheld);
+            }
+        }
     }
     let deadline = Instant::now() + Duration::from_secs(20);
     while restarted.0.try_wait().unwrap().is_none() {
@@ -242,6 +342,6 @@ pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop) {
     assert!(restarted.0.wait().unwrap().success());
     assert_eq!(wal_bytes(&wal), durable);
     eprintln!(
-        "TLS pre-ACK SIGKILL: empty client response, resume and two identical signed retries verified"
+        "TLS pre-ACK SIGKILL at height {height}: empty response, full resume and two retry passes verified"
     );
 }
