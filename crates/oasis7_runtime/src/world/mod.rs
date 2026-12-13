@@ -219,6 +219,9 @@ mod restricted_claim_grants;
 mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
 mod movement_plan;
+// dark: #9171, consumed by the governed rule-plan adapter.
+#[allow(dead_code)]
+mod rule_plan_candidate;
 mod rules;
 mod scheduling;
 mod snapshot;
