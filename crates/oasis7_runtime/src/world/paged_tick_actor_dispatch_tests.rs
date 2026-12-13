@@ -1,5 +1,6 @@
 //! Real private branch composition against the independent original Hot path.
 use super::*;
+use crate::world::paged_actions::tests::no_stop;
 use crate::agent_cell::AgentCell;
 use crate::agent_state::AgentState;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
@@ -16,7 +17,7 @@ use oasis7_world_state::control_page_cbor::{ControlPageContext, OwnedTickEnvelop
 fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
     let owner = bootstrap(world, p);
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&p.memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&p.memory, &mut io, work(), 1_000_000, no_stop).unwrap();
     owner
         .bootstrap_effects(&mut p.clone(), &mut ctx)
         .map_err(|(_, error)| error)
@@ -105,7 +106,7 @@ fn actual_actor_branch_preserves_original_accepted_and_latest_cross_family_resul
     let mut hot = owner_world(&owner).clone();
     hot.pending_actions = hot_pending;
     let mut io = quota();
-    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(no_stop);
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
@@ -228,7 +229,7 @@ fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result()
             .push_back(original(7, accepted_original()));
         let owner = owner(world, &p);
         let mut io = quota();
-        let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+        let cancel: Box<dyn FnMut() -> bool> = Box::new(no_stop);
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
         let mut tx = ExecutionTransaction::begin(
             parent(owner.roots().clone()),
@@ -246,7 +247,7 @@ fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result()
         let foreign = MemoryBudget::new(32 << 20, 0).unwrap();
         let mut foreign_io = quota();
         let mut foreign_ctx =
-            ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, || false)
+            ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, no_stop)
                 .unwrap();
         let action = Action::RegisterAgent {
             agent_id: "new".into(),
@@ -289,7 +290,7 @@ fn same_pool_and_action_id_cannot_rebind_an_actor_rejection() {
     });
     with_frame(
         world,
-        || false,
+        no_stop,
         |frame, memory| {
             let front = frame.next_front(CAP).unwrap().unwrap();
             let other = FrontData {
@@ -329,7 +330,7 @@ fn actor_result_from_another_transaction_poisons_the_candidate() {
     let other_world = world.clone();
     with_frame(
         world,
-        || false,
+        no_stop,
         |source, _| {
             let front = source.next_front(CAP).unwrap().unwrap();
             let prepared = source
@@ -338,7 +339,7 @@ fn actor_result_from_another_transaction_poisons_the_candidate() {
                 .unwrap();
             with_frame(
                 other_world,
-                || false,
+                no_stop,
                 |candidate, _| {
                     assert!(matches!(
                         candidate.publish_actor_action(&front, prepared, CAP),
@@ -494,7 +495,7 @@ fn paid_observation_fifo_matches_hot_native_fallback_and_original_mailbox_routes
     let mut worker = observation_worker(&cancelled);
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
             let prefix = || TickRulePrefix {
@@ -620,7 +621,7 @@ fn rewritten_observation_retains_same_batch_original_accepted_and_post_action_re
     let mut worker = observation_worker(&cancelled);
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             hot.state.time = frame.clock.time();
             let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
@@ -839,7 +840,7 @@ fn selected_observation_budget_and_cancellation_preserve_owner_and_original_fifo
         assert!(base.state.agents["actor"].mailbox.is_empty());
         with_live_owner_frame(
             owner,
-            || false,
+            no_stop,
             |frame, _| {
                 let front = frame
                     .next_governance_front(OBSERVATION_MAX, OBSERVATION_MAX)

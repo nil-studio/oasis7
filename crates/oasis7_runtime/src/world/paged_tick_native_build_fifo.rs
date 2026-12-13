@@ -1,4 +1,4 @@
-//! Native factory construction and registration originals after the real paid prologue.
+//! Native actor and factory originals after the real paid prologue.
 use super::super::{agents::pay_lookup, rule_frame::TickRulePrefix};
 use super::{TickBeforeFifo, TickFrame};
 use crate::Action;
@@ -49,8 +49,7 @@ where
         let result = self.publish_native_fifo(worker, maximum);
         if result.is_err() {
             // The actual paid error still escapes, never a partially consumed phase.
-            let failed =
-                || ControlPageError::Invalid("ordinary native factory/registration FIFO aborted");
+            let failed = || ControlPageError::Invalid("ordinary native actor/factory FIFO aborted");
             control.with_io(|tx, _, _, ctx| {
                 let _ = tx.contribute::<(), _>(|_| Err(failed()));
                 let _ = ctx.contribute::<(), _>(|_| Err(failed()));
@@ -88,15 +87,13 @@ where
                         || !base.state.module_states.is_empty()
                         || base.state.world_rules.is_some()
                     {
-                        return Err(unsupported(
-                            "native factory/registration module/rule profile",
-                        ));
+                        return Err(unsupported("native actor/factory module/rule profile"));
                     }
                     // SafeAlternative binds an actual action ID independently of
                     // its family. Do not authorize any row until the paid guard
                     // and terminal checks are wired; no caller-supplied flag.
                     if !safe_alt.is_empty() {
-                        return Err(unsupported("native factory/registration SafeAlternative"));
+                        return Err(unsupported("native actor/factory SafeAlternative"));
                     }
                     Ok::<(), PagedActionError>(())
                 })
@@ -109,9 +106,19 @@ where
                 ctx.charge_work(2, 0)?;
                 if !matches!(
                     &front.original.action,
-                    Action::BuildFactory { .. } | Action::RegisterAgent { .. }
+                    Action::BuildFactory { .. }
+                        | Action::MaintainFactory { .. }
+                        | Action::PauseFactoryProduction { .. }
+                        | Action::RecycleFactory { .. }
+                        | Action::RegisterAgent { .. }
+                        | Action::MoveAgent { .. }
+                        | Action::QueryObservation { .. }
+                        | Action::EmitObservation { .. }
+                        | Action::BodyAction { .. }
+                        | Action::EmitBodyAttributes { .. }
+                        | Action::ExpandBodyInterface { .. }
                 ) {
-                    return Err(unsupported("native factory/registration FIFO front"));
+                    return Err(unsupported("native actor/factory FIFO front"));
                 }
                 Ok(())
             })?;
@@ -125,11 +132,17 @@ where
                 read_reducer_state: &read_reducer,
             };
             let settled = frame
-                .run_and_settle_front_rule(&front, prefix(), worker, &[], maximum)
+                .run_and_settle_front_rule(
+                    &front,
+                    prefix(),
+                    worker,
+                    &base.state.gameplay_policy.forbidden_location_ids,
+                    maximum,
+                )
                 .map_err(NativeBuildFifoFailure::Rule)?;
             let mut published = frame
                 .dispatch_settled_action(&front, &mut Some(settled), maximum)?
-                .ok_or(invalid("native factory/registration result not published"))?;
+                .ok_or(invalid("native actor/factory result not published"))?;
             if published.route_before_post_action() {
                 frame
                     .run_settled_pre_post_events(&front, &mut published, prefix(), worker, maximum)
