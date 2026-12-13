@@ -2,6 +2,7 @@
 use super::{
     AssetAdmissionError, HostAdmissionError, IntentPath, StageS1IntentOwner,
     paid_gameplay_root::{GameplayCommitment, encode_roots, project_gameplay},
+    prefix::{AssetAdmittedPrefix, PrefixDecision},
     preparation::{DurableIntentPrefix, PrepareIntentError, persist_error},
     recovery::{IntentRecoveryGenesis, RecoveredIntentLedger},
 };
@@ -43,6 +44,16 @@ pub(super) struct PaidGameplayHost<'lock> {
     world: Option<Box<World>>,
     roots: ReservedValue<RootSetV1>,
     pages: GameplayPages,
+}
+
+/// A batch boundary is never a durable ACK. Drop the provisional prefix
+/// and let the caller split at the indicated original before retrying.
+// dark: #8601
+#[derive(Debug)]
+pub(super) enum PrefixAdmissionError {
+    Admission(HostAdmissionError),
+    History(usize),
+    Pending(usize),
 }
 
 pub(super) struct GameplayPages {
@@ -111,6 +122,39 @@ impl DurableGameplay<'_> {
 }
 
 impl<'lock> PaidGameplayHost<'lock> {
+    /// All wires must be authenticated and ordered before taking any lease.
+    // dark: #8601
+    pub(super) fn admit_ordered_wires<'owner, 'wire, 'cas, 'run, 'budget, C: FnMut() -> bool>(
+        &'owner mut self,
+        wires: &[&'wire [u8]],
+        scope: &'cas VerifiedAssetScope,
+        ctx: &'run mut ControlPageContext<'budget, C>,
+    ) -> Result<AssetAdmittedPrefix<'owner, 'wire, 'cas, 'run, 'budget, C>, PrefixAdmissionError>
+    {
+        use PrefixAdmissionError::{Admission, History, Pending};
+        let world = self
+            .world
+            .as_deref()
+            .ok_or(Admission(HostAdmissionError::RecoveryRequired))?;
+        let mut prefix = self
+            .owner
+            .begin_intent_prefix(wires.len(), WalFence::Local(self.fence), ctx)
+            .map_err(Admission)?;
+        if self.roots.height.checked_add(1) != Some(prefix.commit_tick()) {
+            return Err(Admission(HostAdmissionError::RecoveryRequired));
+        }
+        for (index, bytes) in wires.iter().enumerate() {
+            match prefix.push_wire(world, bytes).map_err(Admission)? {
+                PrefixDecision::Fresh | PrefixDecision::Expired => {}
+                PrefixDecision::ReadCommittedHistory => return Err(History(index)),
+                PrefixDecision::PendingInPrefix => return Err(Pending(index)),
+            }
+        }
+        prefix
+            .lease_assets(scope)
+            .map_err(|e| Admission(asset_error(e)))
+    }
+
     pub(super) fn create<C: FnMut() -> bool>(
         directory: &Path,
         fence: &'lock LocalFlockSequencer,

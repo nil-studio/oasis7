@@ -494,6 +494,54 @@ fn run_child(dir: &Path, mode: &str) {
                     .unwrap();
                 }
             }
+            // Exercise ordered admission at the real signed watermark before
+            // committing 41 and 42 separately in this crash fixture.
+            {
+                use PrefixAdmissionError::{Admission, History, Pending};
+                let next = request.encode().unwrap();
+                let prior = fs::read(dir.join("signed-40")).unwrap();
+                let mut changed = request.clone();
+                changed.client_seq = 41;
+                changed.sign(&session).unwrap();
+                let changed = changed.encode().unwrap();
+                let mut forged = next.clone();
+                *forged.last_mut().unwrap() ^= 1;
+                let before = wal_bytes(&wal);
+                let baseline = memory.used();
+                assert!(matches!(
+                    host.admit_ordered_wires(&[&prior], &scope, &mut ctx),
+                    Err(History(0))
+                ));
+                assert!(matches!(
+                    host.admit_ordered_wires(&[wire, &next, wire], &scope, &mut ctx),
+                    Err(Pending(2))
+                ));
+                assert!(matches!(
+                    host.admit_ordered_wires(&[wire, &next, &changed], &scope, &mut ctx),
+                    Err(Admission(HostAdmissionError::Invalid(
+                        "different signed Stage S1 original for pending sequence"
+                    )))
+                ));
+                assert!(matches!(
+                    host.admit_ordered_wires(&[wire, &forged], &scope, &mut ctx),
+                    Err(Admission(HostAdmissionError::Unauthorized(_)))
+                ));
+                let admitted = host
+                    .admit_ordered_wires(&[wire, &next], &scope, &mut ctx)
+                    .unwrap()
+                    .into_inputs();
+                assert_eq!(admitted.commit_tick, 42);
+                assert_eq!(admitted.ordered.len(), 2);
+                assert!(admitted.ordered[0].fresh_blob_refs().is_none());
+                assert_eq!(admitted.ordered[1].original().signed_bytes, next);
+                assert!(admitted.lease.is_some());
+                assert_eq!(admitted.authorized_refs.iter().count(), 0);
+                drop(admitted);
+                assert_eq!(memory.used(), baseline);
+                assert_eq!(host.owner.writer.last_tick(), 41);
+                assert_eq!(host.owner.watermarks.slots()[0].last_seq, 40);
+                assert_eq!(wal_bytes(&wal), before);
+            }
             fs::write(dir.join("signed-41"), wire).unwrap();
             let before = host
                 .world
