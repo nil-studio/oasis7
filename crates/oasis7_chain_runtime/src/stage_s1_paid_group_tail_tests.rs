@@ -220,6 +220,38 @@ pub(super) fn check_resume_before_retry<C: FnMut() -> bool>(
     );
     assert_eq!(work.frames, frames);
     drop(pressure);
+    {
+        let mut io = ValueIoBudget {
+            nodes_remaining: 1000,
+            read_bytes_remaining: 16 << 20,
+            write_bytes_remaining: 16 << 20,
+        };
+        let mut short = ControlPageContext::new(
+            &memory,
+            &mut io,
+            CanonicalCborWorkV1 {
+                visits_remaining: 262_144 - 1,
+                bytes_remaining: 64 << 20,
+                max_depth: 64,
+                max_map_keys: 64,
+                max_key_bytes: 512,
+            },
+            1000,
+            no_stop,
+        )
+        .unwrap();
+        let Err(err) =
+            host.signed_resume_response(&authorized, &public, &secret, work, limits, &mut short)
+        else {
+            panic!("short signing budget accepted")
+        };
+        assert!(
+            format!("{err:?}").contains("control consumer visits"),
+            "{err:?}"
+        );
+        assert!(short.is_poisoned());
+        assert_eq!(work.frames, frames);
+    }
     assert_eq!(memory.used(), baseline);
     let response = host
         .signed_resume_response(&authorized, &public, &secret, work, limits, ctx)

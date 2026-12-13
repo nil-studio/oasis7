@@ -378,12 +378,23 @@ impl<'lock> PaidGameplayHost<'lock> {
             .memory_budget()
             .reserve(MAX_RESPONSE_BYTES, MemoryClass::Ordinary)
             .map_err(persistence)?;
-        // Allow for the typed proof copy, signing and signature recheck.
+        // Fixed resume schema: each seven-field receipt has three 32-byte
+        // arrays. Allow 256 nodes per receipt (including keys/containers),
+        // 12 passes for cloning, encoding, normalization, small-map sorting
+        // and strict recheck, plus 64K visits for the envelope, bounded
+        // original and both signature images (including 128-byte blocks).
+        const VISITS: u64 =
+            12 * 256 * oasis7_client_api::orthogonal_response::MAX_RESUME_RECORDS as u64 + 65536;
+        // 128 bytes per expanded node at 64 records for materialized
+        // values, plus four wire buffers for the copy and signing images.
+        const SCRATCH: usize =
+            128 * 256 * oasis7_client_api::orthogonal_response::MAX_RESUME_RECORDS
+                + 4 * MAX_RESPONSE_BYTES;
         let _scratch = ctx
             .memory_budget()
-            .reserve(4 * MAX_RESPONSE_BYTES, MemoryClass::Ordinary)
+            .reserve(SCRATCH, MemoryClass::Ordinary)
             .map_err(persistence)?;
-        ctx.charge_work(4, (4 * MAX_RESPONSE_BYTES) as u64)
+        ctx.charge_work(VISITS, SCRATCH as u64)
             .map_err(persistence)?;
         let (height, resume) = self.resume_records(
             original.request(),
