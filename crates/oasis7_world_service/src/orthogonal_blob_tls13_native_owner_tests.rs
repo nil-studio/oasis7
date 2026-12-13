@@ -227,9 +227,13 @@ fn negotiated_http_head_preserves_upload_suffix_and_never_consumes_h2() {
 
 #[test]
 fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
-    use crate::orthogonal_blob_read_http::tls13_input::native_owner::SlotHandshake;
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::{
+        Field, PaidHeaderSyntax, SlotHandshake, h2_headers,
+    };
     use std::io::Read;
-    with_slot(|_, slot| {
+    with_slot_and_connection_credit(PaidHeaderSyntax::startup_bytes(), |_, slot, storage| {
+        let syntax = PaidHeaderSyntax::prepare(&storage.provider).unwrap();
+        h2_headers::tests::malformed(slot, syntax.syntax());
         let (profile, mut client) = verified_ring_flight_pair();
         let (mut socket, mut peer) = tcp_pair();
         socket
@@ -253,26 +257,47 @@ fn negotiated_h2_exchanges_initial_settings_and_preserves_the_next_frame() {
         second.extend_from_slice(&[0, 0, 0, 4, 1, 0, 0, 0, 0]);
         second.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 5, 0, 0, 128, 0]);
         second.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 42]);
-        let headers = [0, 0, 3, 1, 5, 0, 0, 0, 1];
-        second.extend_from_slice(&headers);
-        second.extend_from_slice(&[0x82, 0x87, 0x84]);
-        for fragment in [first, second] {
+        // Padded, prioritized HEADERS. Split the indexed literal x: ok
+        // between frames, then refer to dynamic index 62 in this block.
+        second.extend_from_slice(&[0, 0, 14, 1, 0x28, 0, 0, 0, 1, 1, 0, 0, 0, 0, 15]);
+        second.extend_from_slice(&[0x82, 0x87, 0x84, 0x40, 1, b'x', 2, 0]);
+        let mut third = vec![0, 0, 3, 9, 4, 0, 0, 0, 1, b'o', b'k', 0xbe];
+        let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'!'];
+        third.extend_from_slice(&data);
+        for fragment in [first, second, third] {
             client.writer().write_all(&fragment).unwrap();
             while client.wants_write() {
                 assert!(client.write_tls(&mut socket).unwrap() > 0);
             }
         }
         let opening = pending.finish().unwrap().open_http2().unwrap();
-        let (mut next, header) = opening.next_input().unwrap();
-        assert_eq!(next.initial_window, 4096);
-        assert_eq!(next.maximum_frame, 32768);
-        assert!(!next.awaiting_ack);
-        assert_eq!(next.connection.available(), 65535 + 42);
-        assert_eq!(header, headers);
-        let mut body = [0; 3];
-        next.traffic.read_exact(&mut body).unwrap();
-        assert_eq!(body, [0x82, 0x87, 0x84]);
-        next.traffic.close().unwrap();
+        let mut fields = Vec::new();
+        let mut next = opening
+            .first_headers(&syntax, |field| {
+                match field {
+                    Field::Begin(_) => fields.push((Vec::<u8>::new(), Vec::<u8>::new())),
+                    Field::Name(part) => fields.last_mut().unwrap().0.extend_from_slice(part),
+                    Field::Value(part) => fields.last_mut().unwrap().1.extend_from_slice(part),
+                    Field::End => {}
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(next.opening.initial_window, 4096);
+        assert_eq!(next.opening.maximum_frame, 32768);
+        assert!(!next.opening.awaiting_ack);
+        assert_eq!(next.opening.connection.available(), 65535 + 42);
+        assert_eq!(next.stream, 1);
+        assert!(!next.end_stream);
+        assert_eq!(fields.len(), 5);
+        assert_eq!(fields[0], (b":method".to_vec(), b"GET".to_vec()));
+        assert_eq!(fields[3], (b"x".to_vec(), b"ok".to_vec()));
+        assert_eq!(fields[4], fields[3]);
+        assert_eq!(next.table.get(62).unwrap(), (&b"x"[..], &b"ok"[..]));
+        let mut body = [0; 10];
+        next.opening.traffic.read_exact(&mut body).unwrap();
+        assert_eq!(body, data);
+        next.opening.traffic.close().unwrap();
         loop {
             assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
             if client.process_new_packets().unwrap().peer_has_closed() {
