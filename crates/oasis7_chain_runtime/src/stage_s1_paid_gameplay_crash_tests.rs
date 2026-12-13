@@ -499,6 +499,46 @@ fn run_child(dir: &Path, mode: &str) {
             slot.receipt_hash.as_slice(),
             fs::read(dir.join("paid-hash")).unwrap()
         );
+        let (height, retained) = host
+            .resume_records(
+                world_id,
+                actor,
+                &active,
+                0,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(height, 4);
+        assert_eq!(retained.last_committed_seq.unwrap().get(), 1);
+        let [record] = retained.records.as_slice() else {
+            panic!("one paid intent before rekey")
+        };
+        assert_eq!(record.actor_pubkey, actor);
+        assert_eq!(record.session_epoch, 0);
+        assert_eq!(record.client_seq.get(), 1);
+        assert_eq!(record.commit_tick.get(), 2);
+        assert_eq!(record.receipt_hash, slot.receipt_hash);
+        assert_eq!(
+            record.original_intent_digest,
+            *blake3::hash(&request.encode().unwrap()).as_bytes()
+        );
+        drop(retained);
+        let (_, empty) = host
+            .resume_records(
+                world_id,
+                actor,
+                &active,
+                1,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(empty.last_committed_seq, None);
+        assert!(empty.records.is_empty());
+        drop(empty);
         assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         assert_eq!(wal_bytes(&wal), before);
         return;
