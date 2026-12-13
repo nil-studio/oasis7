@@ -294,8 +294,8 @@ fn run_child(dir: &Path, mode: &str) {
     };
     let mut anchor_work = AnchorRecoveryWork {
         metadata_ops: batches * 1000,
-        // Recover once, scan direct and HTTP resume, read 40 and 41, then retry 42 twice.
-        frames: (7 * paid_tick).max(32),
+        // Recover once, scan direct, HTTP and TLS resume, read 40 and 41, then retry 42 twice.
+        frames: (8 * paid_tick).max(32),
         bytes: batches * (16 << 20),
     };
     let page_dir = dir.join("pages");

@@ -8,7 +8,8 @@ use oasis7_cas::{
 use oasis7_world_service::{
     orthogonal_auth::WorldAuthority,
     orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, TransferPool},
-    orthogonal_blob_read_http::{BlobReadHttp, NativeResumeReply},
+    orthogonal_blob_data_http::{BlobDataHttp, NativeDataListener, NativeTlsProfile},
+    orthogonal_blob_read_http::NativeResumeReply,
 };
 use std::{cell::RefCell, time::Duration};
 
@@ -75,7 +76,7 @@ impl CurrentWorld for ResumeOwner<'_, '_> {
 
 // dark: #8601
 pub(in super::super) struct ResumeHttp<'a, 'host, 'lock> {
-    reader: BlobReadHttp<'a, ResumeOwner<'host, 'lock>>,
+    reader: BlobDataHttp<'a, ResumeOwner<'host, 'lock>>,
     owner: &'a ResumeOwner<'host, 'lock>,
     service: &'a SigningKey,
 }
@@ -88,7 +89,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         timeout: Duration,
     ) -> Result<Self, String> {
         let public = hex::encode(service.verifying_key().to_bytes());
-        let reader = BlobReadHttp::new(&owner.1, owner, service, public, Vec::new(), timeout)?;
+        let reader = BlobDataHttp::new(&owner.1, owner, service, public, Vec::new(), timeout)?;
         Ok(Self {
             reader,
             owner,
@@ -107,25 +108,78 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<NativeResumeReply<'_>, u16> {
         self.reader.prepare_native_resume(input, |original, body| {
-            let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
-            if !host.roots.uses_budget(ctx.memory_budget()) {
-                return Err(503);
-            }
-            host.write_signed_resume(
-                original,
-                ResumeSigningKeys {
-                    public: &hex::encode(self.service.verifying_key().to_bytes()),
-                    private: &hex::encode(self.service.to_bytes()),
-                },
-                work,
-                limits,
-                ctx,
-                body,
-            )
-            .map_err(|err| match err {
-                HostAdmissionError::Unauthorized(_) => 403,
-                _ => 503,
-            })
+            self.sign(original, body, work, limits, ctx)
         })
+    }
+
+    // dark: #8601
+    pub(in super::super) fn listen<'s>(
+        &'s self,
+        listener: std::net::TcpListener,
+        profile: &'s NativeTlsProfile,
+        authority: &'s str,
+    ) -> Result<ResumeListener<'s, 'a, 'host, 'lock>, u16> {
+        Ok(ResumeListener {
+            endpoint: NativeDataListener::new(listener, &self.reader, profile, authority)?,
+            http: self,
+        })
+    }
+
+    fn sign<C: FnMut() -> bool>(
+        &self,
+        original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
+        body: &mut [u8],
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<usize, u16> {
+        let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
+        if !host.roots.uses_budget(ctx.memory_budget()) {
+            return Err(503);
+        }
+        host.write_signed_resume(
+            original,
+            ResumeSigningKeys {
+                public: &hex::encode(self.service.verifying_key().to_bytes()),
+                private: &hex::encode(self.service.to_bytes()),
+            },
+            work,
+            limits,
+            ctx,
+            body,
+        )
+        .map_err(|err| match err {
+            HostAdmissionError::Unauthorized(_) => 403,
+            _ => 503,
+        })
+    }
+}
+
+/// Keep listener, signer and recovered writer inseparable at dispatch.
+// dark: #8601
+pub(in super::super) struct ResumeListener<'s, 'a, 'host, 'lock> {
+    endpoint: NativeDataListener<'s, 'a, ResumeOwner<'host, 'lock>>,
+    http: &'s ResumeHttp<'a, 'host, 'lock>,
+}
+
+impl ResumeListener<'_, '_, '_, '_> {
+    /// Accept one connection under the listener's existing blocking mode.
+    /// Capacity rejection occurs before TLS and cannot write plaintext.
+    // dark: #8601
+    pub(in super::super) fn serve_next<C: FnMut() -> bool>(
+        &self,
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), u16> {
+        let socket = self
+            .endpoint
+            .accept()
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::WouldBlock => 408_u16,
+                _ => 503,
+            })?
+            .ok_or(429_u16)?;
+        socket.serve_with_resume(|original, body| self.http.sign(original, body, work, limits, ctx))
     }
 }

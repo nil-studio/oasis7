@@ -26,6 +26,9 @@ mod data_h2;
 #[path = "orthogonal_blob_data_socket.rs"]
 pub(crate) mod data_socket;
 #[cfg(target_os = "linux")]
+// dark: #8602
+pub use bounded_rustls::server::RingTls13ServerProfile as NativeTlsProfile;
+#[cfg(target_os = "linux")]
 pub use data_socket::{AdmittedDataSocket, NativeDataListener};
 
 type Result<T> = read::Result<T>;
@@ -148,6 +151,20 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             get,
         })
     }
+    /// Reuse the same eight slots for a deadline-bound native reader.
+    #[cfg(target_os = "linux")]
+    // dark: #8602
+    pub fn prepare_native_resume(
+        &self,
+        input: &mut impl Read,
+        sign: impl FnOnce(
+            &crate::orthogonal_auth::AuthorizedResume<'_>,
+            &mut [u8],
+        ) -> std::result::Result<usize, u16>,
+    ) -> std::result::Result<read::NativeResumeReply<'_>, u16> {
+        self.get.prepare_native_resume(input, sign)
+    }
+
     #[cfg(test)]
     pub(crate) fn active_headers(&self) -> usize {
         self.get.active_headers()
