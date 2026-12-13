@@ -127,9 +127,13 @@ Trace refs: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20；本节落实[语言与
 暂停合入限制须在 PR/入口可见（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体可解除。合入前核对当前 source HEAD、全部必需检查（`required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate`）、已解决的评审线程、适用评审、冲突与用户限制；走受保护 Squash 路径并绑定 `--match-head-commit`，禁止 `--admin` 或伪造成功绕过门禁。
 
 <a id="ci-priority-label"></a>
-### 4.3 高优 CI 快车道标签（`ci-priority`）
+### 4.3 受控 CI 快车道标签（`ci-priority` 与 `ci-hotfix`）
 
-`.github/workflows/rust.yml` 对同仓库带 `ci-priority` 标签的 PR 将 `required-gate` 路径上的 Linux job 路由至付费 Larger Runner（`oasis7-priority-linux`，Ubuntu 24.04；公开仓同样计费）。补打标签后须经新 push、转 Ready 或重开 PR 触发新 run 生效。**未经用户或维护者明确授权，任何开发会话、Agent 或贡献者不得擅自添加或使用 `ci-priority`**。
+`.github/workflows/rust.yml` 对同仓库非草稿 PR 支持两类受控标签（补打标签即自动重触发运行并取消在途旧运行）：
+- **`ci-priority`**：将 `required-gate` 路径上的 Linux job 路由至付费 Larger Runner（`oasis7-priority-linux`，Ubuntu 24.04；公开仓同样计费），不缩减选测范围。
+- **`ci-hotfix`**：面向紧急修 CI 的止血快车道，由 `policy_sha` 规划器将 `pr-fast` 收窄至控制面最小集（`baseline` + `workflow_governance` 及命中的 Python 控制合同组，跳过重型业务 Rust/Windows/Web 矩阵，约 4 分钟汇入 `required-gate`；仍强制校验未知路径门禁与 `FIXED_TESTS` 红线，主干 `main-fast` 与周期 `periodic-full` 保持原完整验证）。
+
+**未经用户或维护者明确授权，任何开发会话、Agent 或贡献者不得擅自添加或使用 `ci-priority` 或 `ci-hotfix`。**
 
 ## 5. 交付、状态与清理
 

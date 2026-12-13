@@ -8,7 +8,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.draft)) && format('pr-label-noop-{0}', github.run_id) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.ref) || format('run-{0}', github.run_id) }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'labeled' && ((github.event.label.name != 'ci-priority' && github.event.label.name != 'ci-hotfix') || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.draft)) && format('pr-label-noop-{0}', github.run_id) || github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('push-{0}', github.ref) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -86,7 +86,8 @@ jobs:
       (github.event_name != 'pull_request' ||
        (!github.event.pull_request.draft &&
         (github.event.action != 'labeled' ||
-         (github.event.label.name == 'ci-priority' &&
+         ((github.event.label.name == 'ci-priority' ||
+           github.event.label.name == 'ci-hotfix') &&
           github.event.pull_request.head.repo.full_name == github.repository)))) &&
       (github.event_name != 'workflow_dispatch' || inputs.run_mode == 'full') &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main' ||
@@ -190,6 +191,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}
           MAIN_FAST_BASE_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
+          CI_HOTFIX_LABEL: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (contains(github.event.pull_request.labels.*.name, 'ci-hotfix') || (github.event.action == 'labeled' && github.event.label.name == 'ci-hotfix')) && 'true' || 'false' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -291,6 +293,9 @@ jobs:
           fi
           if [[ "$profile" == pr-fast || "$profile" == main-fast ]]; then
             args+=(--base-ref "$range_base")
+            if [[ "${CI_HOTFIX_LABEL:-false}" == true && "$profile" == pr-fast ]] && grep -q -- '--ci-hotfix' <<<"$planner_help"; then
+              args+=(--ci-hotfix)
+            fi
           elif [[ "$bootstrap_full" == false ]]; then
             git show "${policy_sha}:scripts/ci-full-result.py" >"${authority}/ci-full-result.py"
           fi
@@ -315,6 +320,11 @@ jobs:
           from pathlib import Path
 
           policy_sha, range_base, tested_sha, profile, auth_str, ws_str, tmp_str, summary_str = sys.argv[1:9]
+          sel_path = Path(tmp_str) / 'selection.json'
+          if profile == 'pr-fast' and json.loads(sel_path.read_text(encoding='utf-8')).get('ci_hotfix_override') is True:
+              with Path(summary_str).open('a', encoding='utf-8') as sf:
+                  sf.write('Rust Planner Authority: bypassed for policy-authorized ci_hotfix_override\n')
+              raise SystemExit(0)
           rust_auth = Path(auth_str) / 'rust-plan'
           rust_auth.mkdir(parents=True, exist_ok=True)
           for tree_rel in ('ci/policy.toml', 'scripts/governance'):
@@ -4709,15 +4719,12 @@ jobs:
           retention-days: 7
 
   required-gate:
-    name: ${{ (github.event.action == 'labeled' && (github.event.label.name != 'ci-priority' || github.event.pull_request.draft || github.event.pull_request.head.repo.full_name != github.repository)) && 'required-gate-label-noop' || 'required-gate' }}
+    name: ${{ (github.event.action == 'labeled' && needs.select.result == 'skipped') && 'required-gate-label-noop' || 'required-gate' }}
     if: >-
       always() && ((github.event_name == 'push' &&
         (github.ref != 'refs/heads/main' || needs.select.result != 'skipped')) ||
       (github.event_name == 'pull_request' &&
-       (github.event.action != 'labeled' ||
-        (github.event.label.name == 'ci-priority' &&
-         github.event.pull_request.head.repo.full_name == github.repository &&
-         !github.event.pull_request.draft))))
+       (github.event.action != 'labeled' || needs.select.result != 'skipped')))
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
