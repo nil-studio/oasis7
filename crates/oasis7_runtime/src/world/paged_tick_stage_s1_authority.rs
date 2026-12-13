@@ -2,7 +2,7 @@
 use super::{ControlPageContext, PagedActionError, TickFrame};
 use crate::stage_s1::{
     anchored_writer::QualifiedIntentAppend,
-    host_contract::{HostAdmissionError, SessionAuthorityView as CurrentSession, VerifiedIntent},
+    host_contract::{HostAdmissionError, VerifiedIntent},
     intent_wire::{SignedIntentWireError, verify_current_intent},
 };
 use crate::world::industrial_control::{IndustrialIdentityMeter, IndustrialIdentityWorkMeter};
@@ -633,35 +633,6 @@ fn denied(
 }
 
 impl World {
-    /// Read under the actual append loan. Even stale requests must pay the
-    /// retained tree lookup and certificate checks before entering history.
-    pub fn stage_s1_paid_session_authority<C: FnMut() -> bool>(
-        &self,
-        writer: &QualifiedIntentAppend<'_>,
-        actor: [u8; 32],
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<CurrentSession>, HostAdmissionError> {
-        let tip = writer.tip();
-        let wire = paid_wire_id(self, ctx).map_err(preflight_error)?;
-        if wire != tip.world() {
-            return Err(HostAdmissionError::RecoveryRequired);
-        }
-        let Some(row) = ctx
-            .read_retained_stage_s1_session_authority(
-                &self.capability_revocation_state.session_delegations,
-                actor,
-            )
-            .map_err(|error| preflight_error(error.into()))?
-        else {
-            return Ok(None);
-        };
-        ctx.charge_work(12, 8 * row.certificate_bytes.len() as u64 + 96)
-            .map_err(|error| preflight_error(error.into()))?;
-        session_authority_view(row, wire, actor, tip.tick())
-            .map(Some)
-            .map_err(HostAdmissionError::Invalid)
-    }
-
     /// Only fresh registrations consult the current owner. The native
     /// publication path independently validates the same authority.
     pub fn stage_s1_registration_master_eligible<C: FnMut() -> bool>(
@@ -676,6 +647,9 @@ impl World {
 fn preflight_error(error: PagedActionError) -> HostAdmissionError {
     match error {
         PagedActionError::Page(error) => {
+            HostAdmissionError::Persistence(std::io::Error::other(error))
+        }
+        PagedActionError::Execution(error) => {
             HostAdmissionError::Persistence(std::io::Error::other(error))
         }
         PagedActionError::World(error) => HostAdmissionError::Execution(error),

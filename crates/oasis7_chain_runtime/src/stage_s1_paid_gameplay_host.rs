@@ -271,7 +271,12 @@ impl<'lock> PaidGameplayHost<'lock> {
             ))?;
         ctx.charge_work(12, 4 * bytes.len() as u64)
             .map_err(persistence)?;
-        let view = world.stage_s1_paid_session_authority(&parent.append, key.actor, ctx)?;
+        let view = oasis7_runtime::stage_s1::intent_wire::read_paid_session_authority(
+            world,
+            &parent.append,
+            key.actor,
+            ctx,
+        )?;
         let fresh = match original {
             SessionAuthorityOriginal::Register(_) => {
                 view.map_or(Some(0), |row| row.next_registration_epoch) == Some(key.epoch)
