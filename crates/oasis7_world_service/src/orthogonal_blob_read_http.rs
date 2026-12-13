@@ -562,7 +562,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
                     })
                     .map_err(|_| 503_u16)?;
                 drop(expected);
-                self.stream_read(output, started, cors, token, metadata)
+                self.stream_read(output, started, cors, token, metadata, |_, _, _, _| Ok(()))
             }
             #[cfg(target_os = "linux")]
             H1Slot::Native(slot) => {
@@ -578,19 +578,31 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
                     })
                     .map_err(|_| 503_u16)?;
                 drop(expected);
-                self.stream_read(output, started, cors, token, metadata)
+                self.stream_read(
+                    output,
+                    started,
+                    cors,
+                    token,
+                    metadata,
+                    |output, metadata, provider, phase| {
+                        output.begin_download(provider.phase_account(phase, 32 * 1024)?, metadata)
+                    },
+                )
             }
         }
     }
-    fn stream_read(
+    fn stream_read<W: H1Carrier, B: AsRef<[u8]>>(
         &self,
-        output: &mut impl Write,
+        output: &mut W,
         started: &mut bool,
         cors: &mut CorsHeaders<'_>,
         token: AuthorizedBlobRead,
-        metadata: impl AsRef<[u8]>,
+        metadata: B,
+        begin: BeginRead<W, B>,
     ) -> Result<()> {
         let mut sink = HttpReadSink {
+            begin,
+            provider: self.provider,
             output,
             started,
             cors,
@@ -627,7 +639,10 @@ impl<B: AsRef<[u8]>> fmt::Display for ReadMetadataHeader<B> {
     }
 }
 
+type BeginRead<W, B> = fn(&mut W, &mut B, &BlobProvider, &mut OrdinaryPhase) -> io::Result<()>;
 struct HttpReadSink<'output, 'origin, W, B> {
+    begin: BeginRead<W, B>,
+    provider: &'output BlobProvider,
     output: &'output mut W,
     started: &'output mut bool,
     cors: &'output mut CorsHeaders<'origin>,
@@ -635,8 +650,9 @@ struct HttpReadSink<'output, 'origin, W, B> {
 }
 
 impl<W: Write, B: AsRef<[u8]>> ReadTransportSink for HttpReadSink<'_, '_, W, B> {
-    fn begin_phase(&mut self, _: &mut OrdinaryPhase) -> io::Result<()> {
-        Ok(())
+    fn begin_phase(&mut self, phase: &mut OrdinaryPhase) -> io::Result<()> {
+        let metadata = self.metadata.as_mut().ok_or(io::ErrorKind::InvalidData)?;
+        (self.begin)(self.output, &mut metadata.0, self.provider, phase)
     }
 
     fn part(&mut self, bytes: &[u8]) -> io::Result<()> {
