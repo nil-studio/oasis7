@@ -14,7 +14,36 @@ const LOCATION: &str = "native-smelter-location";
 const COMMIT_TICK: u64 = 2;
 
 fn funded_smelter() -> (World, IntentEnvelope) {
+    funded_factory(
+        ACTION_BUILD_SMELTER_MK1,
+        FACTORY_SMELTER_MK1,
+        SMELTER_SITE,
+        false,
+    )
+}
+
+fn funded_factory(
+    action: &str,
+    factory: &str,
+    site: &str,
+    settled: bool,
+) -> (World, IntentEnvelope) {
     let mut world = super::super::participant_tests::fixture();
+    if settled {
+        // Model a retained starter settlement after its original line was retired.
+        world.state.industry_progress.starter_industrial_milestone =
+            Some(crate::StarterIndustrialMilestoneV1 {
+                settlement_summary: None,
+                committed_recipe_origin: None,
+                profile_id: crate::STARTER_INDUSTRIAL_PROFILE_ID.into(),
+                profile_revision: crate::STARTER_INDUSTRIAL_PROFILE_REVISION,
+                factory_id: crate::STARTER_SMELTER_FACTORY_ID.into(),
+                recipe_id: crate::STARTER_SMELTER_RECIPE_ID.into(),
+                output_ledger: MaterialLedgerId::site("site-smelter"),
+                settlement_job_id: 1,
+                settled_at: 0,
+            });
+    }
     world
         .install_private_participant_fixture_policy(super::super::participant_tests::policy())
         .unwrap();
@@ -46,7 +75,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
         .unwrap();
     world
         .set_factory_site_authority(FactorySiteAuthorityV1 {
-            site_id: SMELTER_SITE.into(),
+            site_id: site.into(),
             location_id: LOCATION.into(),
             owner_agent_id: builder.clone(),
             authorized_agent_ids: Vec::new(),
@@ -56,7 +85,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
             registered_at: 0,
         })
         .unwrap();
-    let spec = crate::builtin_factory_spec(FACTORY_SMELTER_MK1, FACTORY_SMELTER_MK1).unwrap();
+    let spec = crate::builtin_factory_spec(factory, factory).unwrap();
     world
         .upsert_factory_profile(FactoryProfileV1 {
             factory_id: spec.factory_id.clone(),
@@ -68,7 +97,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
     world
         .set_factory_construction_power_profile(FactoryConstructionPowerProfileV1 {
             factory_id: spec.factory_id,
-            factory_kind: FACTORY_SMELTER_MK1.into(),
+            factory_kind: factory.into(),
             source_module_id: None,
             electricity_amount: 10,
             mode: FactoryConstructionPowerMode::StartOnlySink,
@@ -113,7 +142,7 @@ fn funded_smelter() -> (World, IntentEnvelope) {
         client_seq: 1,
         max_tick_expiry: COMMIT_TICK,
         action: GameplayActionRequest {
-            action_id: ACTION_BUILD_SMELTER_MK1.into(),
+            action_id: action.into(),
             target_agent_id: builder.clone(),
             actor_agent_id: None,
             player_id: participant.owner_binding,
@@ -150,12 +179,76 @@ fn verified<'a>(world: &World, original: &IntentEnvelope, wire: &'a [u8]) -> Ver
 
 #[test]
 fn native_signed_smelter_commits_actual_debit_and_deterministic_receipt() {
-    let (world, original) = funded_smelter();
-    let action = smelter_action(&original).unwrap();
+    assert_native_build(funded_smelter(), FACTORY_SMELTER_MK1, SMELTER_SITE);
+}
+
+#[test]
+fn native_signed_assembler_commits_only_at_its_own_site() {
+    let (world, original) = funded_factory(
+        ACTION_BUILD_ASSEMBLER_MK1,
+        FACTORY_ASSEMBLER_MK1,
+        ASSEMBLER_SITE,
+        false,
+    );
+    // Supply and power alone cannot unlock the second factory.
+    let wire = original.encode().unwrap();
+    let intent = verified(&world, &original, &wire);
+    assert!(
+        world
+            .state
+            .starter_industrial_feasibility()
+            .disabled_reason()
+            .is_some()
+    );
+    assert!(
+        Box::new(world.clone())
+            .prepare_stage_s1_paid_gameplay(
+                &intent,
+                &original.action.player_id,
+                factory_action(&original).unwrap(),
+                COMMIT_TICK,
+            )
+            .is_err()
+    );
+    let (world, original) = funded_factory(
+        ACTION_BUILD_ASSEMBLER_MK1,
+        FACTORY_ASSEMBLER_MK1,
+        ASSEMBLER_SITE,
+        true,
+    );
+    assert!(
+        world
+            .state
+            .starter_industrial_feasibility()
+            .disabled_reason()
+            .is_none()
+    );
+    assert_native_build((world, original), FACTORY_ASSEMBLER_MK1, ASSEMBLER_SITE);
+}
+
+fn assert_native_build((world, original): (World, IntentEnvelope), factory: &str, site: &str) {
+    let action = factory_action(&original).unwrap();
     let wire = original.encode().unwrap();
     let intent = verified(&world, &original, &wire);
     let player = &original.action.player_id;
     let builder = &original.action.target_agent_id;
+    let mut substituted = action.clone();
+    let Action::BuildFactory { site_id, spec, .. } = &mut substituted else {
+        panic!("expected a native build")
+    };
+    assert_eq!(site_id.as_str(), site);
+    assert_eq!(spec.factory_id, factory);
+    *site_id = if site == SMELTER_SITE {
+        ASSEMBLER_SITE
+    } else {
+        SMELTER_SITE
+    }
+    .to_owned();
+    assert!(
+        Box::new(world.clone())
+            .prepare_stage_s1_paid_gameplay(&intent, player, substituted, COMMIT_TICK)
+            .is_err()
+    );
     let checkpoint = world.snapshot();
     let original_journal = world.journal().clone();
     let prepared = Box::new(world)
@@ -211,7 +304,7 @@ fn native_signed_smelter_commits_actual_debit_and_deterministic_receipt() {
 #[test]
 fn native_signed_smelter_rejects_substitute_player_and_forged_session() {
     let (world, mut original) = funded_smelter();
-    let action = smelter_action(&original).unwrap();
+    let action = factory_action(&original).unwrap();
     let wire = original.encode().unwrap();
     let intent = verified(&world, &original, &wire);
     assert!(
@@ -244,4 +337,50 @@ fn native_signed_smelter_rejects_substitute_player_and_forged_session() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn expired_signed_gameplay_preserves_world_and_binds_the_exact_original() {
+    use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+    let (world, mut original) = funded_smelter();
+    original
+        .blob_refs
+        .push(BlobRef {
+            cid: [7; 32],
+            byte_len: 20,
+            kind: BlobKind::Blueprint,
+        })
+        .unwrap();
+    original.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
+    let wire = original.encode().unwrap();
+    let mut intent = verified(&world, &original, &wire);
+    let prepare = |intent: &VerifiedIntent<'_>, tick| {
+        Box::new(world.clone()).prepare_stage_s1_expired_gameplay(intent, tick)
+    };
+    assert!(prepare(&intent, COMMIT_TICK).is_err());
+    assert!(prepare(&intent, 101).is_err());
+    let tick = COMMIT_TICK + 1;
+    let prepared = prepare(&intent, tick).unwrap();
+    assert!(prepared.events().is_empty());
+    assert_eq!(prepared.spend(), 0);
+    assert_eq!(
+        prepared.world().commitment_envelope_v2().unwrap(),
+        world.commitment_envelope_v2().unwrap()
+    );
+    let receipt = prepared.receipt();
+    assert_eq!(receipt.outcome_code, 1);
+    assert_eq!(
+        receipt.original_intent_digest,
+        *blake3::hash(&wire).as_bytes()
+    );
+    assert_eq!(receipt, prepare(&intent, tick).unwrap().receipt());
+    assert_ne!(
+        receipt.receipt_hash,
+        prepare(&intent, tick + 1).unwrap().receipt().receipt_hash
+    );
+    intent.client_seq += 1;
+    assert!(prepare(&intent, tick).is_err());
+    original.signature[0] ^= 1;
+    let forged = original.encode().unwrap();
+    assert!(prepare(&verified(&world, &original, &forged), tick).is_err());
 }

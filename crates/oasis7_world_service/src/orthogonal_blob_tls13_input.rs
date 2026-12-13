@@ -18,6 +18,8 @@ use std::{
 
 #[path = "orthogonal_blob_tls13_client_hello.rs"]
 pub(crate) mod client_hello;
+#[path = "orthogonal_blob_tls13_native_owner.rs"]
+pub(crate) mod native_owner;
 
 // RFC 8446 section 5.2: the TLSCiphertext length excludes the record header.
 pub(crate) const TLS13_MAX_WIRE_RECORD: usize = TLS_RECORD_HEADER_BYTES + (1 << 14) + 256;
@@ -223,6 +225,29 @@ pub(crate) fn send_initial_ring_server_flight<'profile>(
     Ok(connection)
 }
 
+/// Complete an accepted server flight using its original connection and deadline.
+/// A retry flight must receive its next ClientHello before entering this path.
+/// On failure the caller must close the socket. No partially read state escapes.
+pub(crate) fn finish_ring_handshake<'profile>(
+    mut connection: RingTls13ServerConnection<'profile>,
+    transport: &mut Timed<'_>,
+    admission: &Admission<'_>,
+) -> Result<RingTls13ServerConnection<'profile>, RingClientHelloReadError> {
+    {
+        let mut finished = connection.client_finished()?;
+        loop {
+            let pending = PendingTls13Record::next(transport)?
+                .ok_or_else(|| RecordReadError::Io(io::ErrorKind::UnexpectedEof.into()))?;
+            let mut wire = pending.read_whole_with_prefix(admission, finished.prefix_len())?;
+            if finished.process_record(&mut wire)? {
+                break;
+            }
+        }
+    }
+    transport.remaining().map_err(RecordReadError::Io)?;
+    Ok(connection)
+}
+
 fn read_pre_client_hello_record<'read, 'socket, 'slot>(
     input: &'read mut Timed<'socket>,
     admission: &'slot Admission<'_>,
@@ -311,10 +336,23 @@ impl<'read, 'socket> PendingTls13Record<'read, 'socket> {
         self,
         admission: &'slot Admission<'_>,
     ) -> Result<Tls13WireRecord<'slot>, RecordReadError> {
-        let mut bytes = self.paid_bytes(self.wire_len, admission)?;
-        bytes[..TLS_RECORD_HEADER_BYTES].copy_from_slice(&self.header);
+        self.read_whole_with_prefix(admission, 0)
+    }
+
+    fn read_whole_with_prefix<'slot>(
+        self,
+        admission: &'slot Admission<'_>,
+        prefix: usize,
+    ) -> Result<Tls13WireRecord<'slot>, RecordReadError> {
+        let capacity = self
+            .wire_len
+            .checked_add(prefix)
+            .ok_or(RecordReadError::Storage)?;
+        let mut bytes = self.paid_bytes(capacity, admission)?;
+        let wire = &mut bytes[prefix..];
+        wire[..TLS_RECORD_HEADER_BYTES].copy_from_slice(&self.header);
         self.input
-            .read_exact(&mut bytes[TLS_RECORD_HEADER_BYTES..])
+            .read_exact(&mut wire[TLS_RECORD_HEADER_BYTES..])
             .map_err(RecordReadError::Io)?;
         self.input.remaining().map_err(RecordReadError::Io)?;
         Ok(Tls13WireRecord(bytes))

@@ -24,7 +24,8 @@ use oasis7_runtime::{
     },
 };
 use oasis7_runtime_host::gameplay_actions::{
-    ACTION_BUILD_SMELTER_MK1, build_runtime_action_from_gameplay_request,
+    ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1,
+    build_runtime_action_from_gameplay_request,
 };
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
@@ -388,18 +389,14 @@ impl<'lock> PaidGameplayHost<'lock> {
             authority,
             ctx,
         )?;
-        let commit_tick = match classified.path() {
+        let (commit_tick, expired) = match classified.path() {
             IntentPath::HistoryRequired => {
                 return classified
                     .read_retained_original(WalFence::Local(self.fence), anchor_work, limits, ctx)?
                     .ok_or(HostAdmissionError::RecoveryRequired);
             }
-            IntentPath::Fresh { commit_tick } => *commit_tick,
-            IntentPath::Expired { .. } => {
-                return Err(HostAdmissionError::Invalid(
-                    "paid gameplay original is expired",
-                ));
-            }
+            IntentPath::Fresh { commit_tick } => (*commit_tick, false),
+            IntentPath::Expired { commit_tick } => (*commit_tick, true),
         };
         let asset = classified
             .lease_for_preparation(scope, ctx)
@@ -412,28 +409,38 @@ impl<'lock> PaidGameplayHost<'lock> {
             .memory_budget()
             .reserve(4 * MAX_INTENT_BYTES, MemoryClass::Ordinary)
             .map_err(persistence)?;
-        let decoded = IntentEnvelope::decode(original.signed_bytes)
-            .map_err(|_| HostAdmissionError::Invalid("paid gameplay original encoding"))?;
-        if decoded.action.action_id != ACTION_BUILD_SMELTER_MK1
-            || decoded.blob_refs.iter().next().is_some()
-        {
-            return Err(HostAdmissionError::Invalid(
-                "unsupported paid gameplay original",
-            ));
+        let pending = if expired {
+            // The classifier authenticated the raw original and skipped CAS.
+            // Expiry commits a sequence slot without interpreting the action.
+            self.world
+                .take()
+                .expect("live gameplay candidate checked")
+                .prepare_stage_s1_expired_gameplay(original, commit_tick)
+        } else {
+            let decoded = IntentEnvelope::decode(original.signed_bytes)
+                .map_err(|_| HostAdmissionError::Invalid("paid gameplay original encoding"))?;
+            if !matches!(
+                decoded.action.action_id.as_str(),
+                ACTION_BUILD_SMELTER_MK1 | ACTION_BUILD_ASSEMBLER_MK1
+            ) || decoded.blob_refs.iter().next().is_some()
+            {
+                return Err(HostAdmissionError::Invalid(
+                    "unsupported paid gameplay original",
+                ));
+            }
+            let action = build_runtime_action_from_gameplay_request(&decoded.action)
+                .map_err(|_| HostAdmissionError::Invalid("paid gameplay action"))?;
+            self.world
+                .take()
+                .expect("live gameplay candidate checked")
+                .prepare_stage_s1_paid_gameplay(
+                    original,
+                    &decoded.action.player_id,
+                    action,
+                    commit_tick,
+                )
         }
-        let action = build_runtime_action_from_gameplay_request(&decoded.action)
-            .map_err(|_| HostAdmissionError::Invalid("paid gameplay action"))?;
-        let pending = self
-            .world
-            .take()
-            .expect("live gameplay candidate checked")
-            .prepare_stage_s1_paid_gameplay(
-                original,
-                &decoded.action.player_id,
-                action,
-                commit_tick,
-            )
-            .map_err(HostAdmissionError::Execution)?;
+        .map_err(HostAdmissionError::Execution)?;
         let after = self.pages.project(pending.world(), commit_tick, ctx)?;
         let before_bytes = encode_roots(&self.roots, ctx).map_err(persistence)?;
         let after_bytes = encode_roots(&after.roots, ctx).map_err(persistence)?;
