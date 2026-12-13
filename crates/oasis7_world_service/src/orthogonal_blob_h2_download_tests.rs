@@ -2,7 +2,7 @@ use super::*;
 use oasis7_client_api::orthogonal_blob_read::ExpectedReadMetadata;
 use std::io::Read;
 
-fn request_block(f: &Storage, data: &[u8]) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn request_block(f: &Storage, data: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let f = f.current.fixture.lock().unwrap();
     let request = BlobReadRequest {
         world_wire_id: f.cert.world_id,
