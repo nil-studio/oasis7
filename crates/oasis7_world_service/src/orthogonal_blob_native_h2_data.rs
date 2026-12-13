@@ -158,6 +158,11 @@ impl Trailers {
                                 | b"trailer"
                                 | b"authorization"
                                 | b"origin"
+                                | b"content-type"
+                                | b"content-encoding"
+                                | b"access-control-request-method"
+                                | b"access-control-request-headers"
+                                | b"x-oasis7-upload-token"
                                 | b"x-oasis7-signed-request"
                                 | b"x-oasis7-session-certificate"
                         )
@@ -208,6 +213,27 @@ fn consume_data(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trailers_cannot_supply_late_upload_or_representation_fields() {
+        for name in [
+            "x-oasis7-upload-token",
+            "content-type",
+            "content-encoding",
+            "x-oasis7-signed-request",
+            "x-oasis7-session-certificate",
+            "access-control-request-method",
+            "access-control-request-headers",
+        ] {
+            let mut fields = Trailers::default();
+            for byte in name.as_bytes().chunks(1) {
+                fields.observe(Field::Name(byte));
+            }
+            fields.observe(Field::Value(b"late"));
+            fields.observe(Field::End);
+            assert!(fields.invalid, "{name}");
+        }
+    }
+
     #[test]
     fn invalid_or_incomplete_data_never_completes_or_consumes_length() {
         for (flags, mut bytes, length) in [
