@@ -124,8 +124,7 @@ export function createViewerWsTransportModule({
           scheduleInitialSnapshotRetry();
         }
         {
-          const owner = getSocket();
-          const stillCurrent = () => !disposed && getSocket() === owner;
+          const stillCurrent = () => !disposed;
           const reportAuthError = (error) => {
             if (!stillCurrent()) return;
             state.auth.error = String(error);
