@@ -140,6 +140,20 @@ class Contracts(unittest.TestCase):
         self.jobs[7] = [job("extra",None)]
         self.assertIsNone(ci.decide(self.pr,self.runs,self.jobs,checks,{"extra"})["code"])
 
+    def test_runner_queue_is_registered(self):
+        self.jobs[4] = [job("select", None)]
+        self.assertEqual(self.evaluate()["status"], "pending")
+        self.assertEqual(self.simulate(220, lambda *_: self.evaluate()), (124, 220))
+
+    def test_many_workflows(self):
+        data = dict(code=0, status="passed", runs={str(i)+"中"*65:[i,1] for i in range(20)})
+        for mode in (True, False):
+            output = ci.render(data, mode)
+            self.assertLessEqual(len(output.encode()) + 1, 2048)
+            if mode:
+                self.assertEqual(json.loads(output)["code"], 0)
+                self.assertTrue(json.loads(output)["truncated"])
+
     def test_budget(self):
         log = "test good ... ok\n"*5000 + "\x1b[31merror[E123]: " + '中"\\'*2000
         output = ci.render(dict(code=1, job="main",url="https://github.com",**ci.excerpt(log)),True)

@@ -91,12 +91,13 @@ def decide(pr, runs, jobs, linked, extra):
             continue
         chosen[path] = group
         result["runs"][path] = [run["id"], run["run_attempt"]]
-        if path == RUST and GATE not in names and names.get("select", {}).get("status") != "in_progress":
-            if names.get("select", {}).get("conclusion") in (None, "skipped"):
-                if (not pr["isDraft"] and run.get("conclusion") != "cancelled"
-                        and not any(j["conclusion"] in FAILED for j in group)):
-                    result["candidate"] = run["id"]
-                    registering = True
+        # A registered select may queue for longer than the registration grace.
+        if (path == RUST and not pr["isDraft"] and GATE not in names
+                and ("select" not in names or names["select"]["conclusion"] == "skipped")
+                and run.get("conclusion") != "cancelled"
+                and not any(j["conclusion"] in FAILED for j in group)):
+            result["candidate"] = run["id"]
+            registering = True
 
     for path, gate in [(EDGE, BOUNDARY), (RUST, GATE)]:
         if path == RUST and pr["isDraft"]:
@@ -276,6 +277,8 @@ def render(result, as_json):
 
     if len(encode().encode()) > 2047:
         data["truncated"] = True
+        if len(data.get("runs", {})) > 2:
+            data["runs"] = {k:v for k,v in data["runs"].items() if k in (RUST, EDGE)}
         for key in ("others", "unclassified", "pending", "blocked"):
             if key in data:
                 data[key] = data[key][:1]
@@ -296,6 +299,9 @@ def render(result, as_json):
         for key in ("others", "unclassified", "pending", "blocked", "step", "log_excerpt"):
             if len(encode().encode()) > 2047:
                 data.pop(key, None)
+    if len(encode().encode()) > 2047:
+        data = {k:v for k,v in data.items()
+                if k in ("code", "status", "pr", "head_sha", "truncated")}
     return encode()
 
 
