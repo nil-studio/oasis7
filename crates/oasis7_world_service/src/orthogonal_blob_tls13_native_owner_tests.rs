@@ -629,3 +629,85 @@ fn exercise_h2_body(expected: &str, signed: &str, case: BodyCase) {
         connection.opening.traffic.close().unwrap();
     });
 }
+
+#[test]
+fn h2_storage_reply_waits_for_both_windows_and_stops_on_reset() {
+    use crate::orthogonal_blob_read_http::tls13_input::native_owner::{
+        PaidHeaderSyntax, SlotHandshake,
+    };
+    use std::io::Read;
+    for reset in [false, true] {
+        with_slot_and_connection_credit(PaidHeaderSyntax::startup_bytes(), |_, slot, storage| {
+            let syntax = PaidHeaderSyntax::prepare(&storage.provider).unwrap();
+            let (profile, mut client) = verified_ring_flight_pair();
+            let (mut socket, mut peer) = tcp_pair();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut transport = timed(&mut peer);
+            write_flight_fixture_client_hello(&mut client, &mut socket);
+            let pending = SlotHandshake::start(&mut transport, slot, &profile).unwrap();
+            while client.is_handshaking() {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                client.process_new_packets().unwrap();
+            }
+            let mut wire = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+            wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]);
+            wire.extend_from_slice(&[0, 0, 3, 1, 5, 0, 0, 0, 3, 0x82, 0x87, 0x84]);
+            wire.extend_from_slice(&[0, 0, 1, 10, 0, 0, 0, 0, 0, 7]);
+            wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 3, 0, 0, 0, 2]);
+            wire.extend_from_slice(&[0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+            if reset {
+                wire.extend_from_slice(&[0, 0, 4, 3, 0, 0, 0, 0, 3, 0, 0, 0, 8]);
+            } else {
+                wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 5]);
+                wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 3]);
+            }
+            client.writer().write_all(&wire).unwrap();
+            while client.wants_write() {
+                assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            }
+            let mut done = pending
+                .finish()
+                .unwrap()
+                .open_http2()
+                .unwrap()
+                .first_headers(&syntax, |_| Ok(()))
+                .unwrap()
+                .receive_body(&syntax, 0, |_| unreachable!())
+                .unwrap();
+            assert_eq!(done.send.available(), 0);
+            // Simulate a prior exhausted connection, independently of the
+            // stream's advertised zero window.
+            done.headers.opening.connection = bounded_h2::unbuffered::SendWindow::new(0).unwrap();
+            let result = done.finish_json(Some("https://ui.example"), b"[123]");
+            if reset {
+                assert_eq!(
+                    result.unwrap_err().kind(),
+                    std::io::ErrorKind::ConnectionReset
+                );
+            } else {
+                result.unwrap();
+            }
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            let fields=b"\x88\x0f\x10\x10application/json\x0f\x0d\x015\x0f\x05\x12https://ui.example\x0f\x2c\x06Origin";
+            let mut expected = vec![0, 0, fields.len() as u8, 1, 4, 0, 0, 0, 3];
+            expected.extend_from_slice(fields);
+            expected.extend_from_slice(&[0, 0, 8, 6, 1, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+            if !reset {
+                expected.extend_from_slice(&[0, 0, 2, 0, 0, 0, 0, 0, 3, b'[', b'1']);
+                expected.extend_from_slice(&[0, 0, 0, 4, 1, 0, 0, 0, 0]);
+                expected.extend_from_slice(&[0, 0, 3, 0, 1, 0, 0, 0, 3, b'2', b'3', b']']);
+                expected.extend_from_slice(&[0, 0, 8, 7, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0]);
+            }
+            assert_eq!(&reply[24..], expected);
+        });
+    }
+}

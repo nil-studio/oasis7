@@ -93,18 +93,37 @@ impl H2Opening<'_, '_> {
     }
 
     pub(super) fn next_input_for(
+        self,
+        active: Option<(u32, &mut SendWindow)>,
+    ) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
+        let (opening, header) = self.read_controls(active, false)?;
+        Ok((opening, header.ok_or(io::ErrorKind::InvalidData)?))
+    }
+
+    // dark: #8602. During response backpressure, return immediately on
+    // usable credit, without blocking on a subsequent application frame.
+    pub(super) fn read_controls(
         mut self,
         mut active: Option<(u32, &mut SendWindow)>,
-    ) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
+        until_credit: bool,
+    ) -> io::Result<(Self, Option<[u8; FRAME_HEADER_BYTES]>)> {
         loop {
             self.traffic.input.remaining()?;
+            if until_credit
+                && self.connection.available() > 0
+                && active
+                    .as_ref()
+                    .is_some_and(|(_, window)| window.available() > 0)
+            {
+                return Ok((self, None));
+            }
             match read_opening_frame(
                 &mut self.traffic,
                 self.awaiting_ack,
                 active.as_ref().map(|(id, _)| *id),
             )? {
                 Err(reason) => return self.traffic.reject_opening(reason),
-                Ok(OpeningFrame::Next(header)) => return Ok((self, header)),
+                Ok(OpeningFrame::Next(header)) => return Ok((self, Some(header))),
                 Ok(OpeningFrame::Ping(payload)) => {
                     self.traffic = self.traffic.send_control(ControlFrame::PingAck(payload))?;
                 }
