@@ -6,8 +6,8 @@ mod group_preparation;
 mod ports;
 mod wire_lengths;
 
-pub use oasis7_wasm_abi::rule_plan;
 pub use batch_planner::*;
 pub use group_preparation::*;
+pub use oasis7_wasm_abi::rule_plan;
 pub use ports::*;
 pub use wire_lengths::*;

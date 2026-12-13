@@ -3,8 +3,7 @@
 
 use crate::{
     BatchRange, CancellationPort, ExecutionBinding, FrozenRows, PortError, SourcePort,
-    WireBatchPlan, WireNode, WirePlanningLimits, plan_wire_batches,
-    rule_plan::RuleDescriptorRefV1,
+    WireBatchPlan, WireNode, WirePlanningLimits, plan_wire_batches, rule_plan::RuleDescriptorRefV1,
 };
 
 /// Logical source admission, excluding host-owned world state and source
@@ -34,7 +33,11 @@ fn source_bytes(rows: usize, columns: usize) -> Result<u64, PortError> {
     // The host must separately charge any entity mapping larger than this.
     rows.checked_mul(columns.checked_add(1).ok_or(PortError::Limit)?)
         .and_then(|cells| cells.checked_mul(8))
-        .and_then(|bytes| columns.checked_mul(16).and_then(|meta| bytes.checked_add(meta)))
+        .and_then(|bytes| {
+            columns
+                .checked_mul(16)
+                .and_then(|meta| bytes.checked_add(meta))
+        })
         .ok_or(PortError::Limit)
 }
 
@@ -93,10 +96,14 @@ pub fn prepare_group(
         return Err(PortError::InvalidData);
     }
     let source_logical_bytes = source_bytes(source.row_count(), source.column_count())?;
-    let planning_bytes = limits.live_bytes.checked_sub(source_logical_bytes)
+    let planning_bytes = limits
+        .live_bytes
+        .checked_sub(source_logical_bytes)
         .ok_or(PortError::Limit)?;
     let plan = plan_wire_batches(
-        &source, group_id, nodes,
+        &source,
+        group_id,
+        nodes,
         WirePlanningLimits {
             batches: limits.max_batches,
             work: limits.planning_work,
@@ -105,7 +112,12 @@ pub fn prepare_group(
         cancellation,
     )?;
     cancellation.check()?;
-    Ok(PreparedGroup { binding: *binding, source, plan, source_logical_bytes })
+    Ok(PreparedGroup {
+        binding: *binding,
+        source,
+        plan,
+        source_logical_bytes,
+    })
 }
 
 #[cfg(test)]
@@ -126,8 +138,11 @@ mod tests {
     }
     impl SourcePort for FakeSource {
         fn freeze(
-            &mut self, binding: &ExecutionBinding, source: &RuleDescriptorRefV1,
-            _max_rows: usize, _max_columns: usize,
+            &mut self,
+            binding: &ExecutionBinding,
+            source: &RuleDescriptorRefV1,
+            _max_rows: usize,
+            _max_columns: usize,
         ) -> Result<FrozenRows, PortError> {
             self.calls += 1;
             assert_eq!(binding.candidate_read_point, [3; 32]);
@@ -137,10 +152,18 @@ mod tests {
     }
 
     fn binding() -> ExecutionBinding {
-        ExecutionBinding { execution: [1; 32], plan: [2; 32], candidate_read_point: [3; 32] }
+        ExecutionBinding {
+            execution: [1; 32],
+            plan: [2; 32],
+            candidate_read_point: [3; 32],
+        }
     }
     fn descriptor() -> RuleDescriptorRefV1 {
-        RuleDescriptorRefV1 { id: "fixture".into(), version: "1".into(), hash: [4; 32] }
+        RuleDescriptorRefV1 {
+            id: "fixture".into(),
+            version: "1".into(),
+            hash: [4; 32],
+        }
     }
 
     #[test]
@@ -150,24 +173,51 @@ mod tests {
             values: Some(FrozenRows::try_new(3, vec![vec![9, 9, 8]], 3, 1).unwrap()),
         };
         let batch_limits = RuleBatchLimitsV1 {
-            rows: 2, input_bytes: 100, request_bytes: 1000, output_bytes: 100, batches: 2,
+            rows: 2,
+            input_bytes: 100,
+            request_bytes: 1000,
+            output_bytes: 100,
+            batches: 2,
         };
         let nodes = [WireNode {
-            node_id: "n", input_columns: &[ColumnWidth::Source(0)], output_values_bytes: 2,
-            fixed: WireEnvelopeFixed { input: 0, request: 0, output: 0 },
+            node_id: "n",
+            input_columns: &[ColumnWidth::Source(0)],
+            output_values_bytes: 2,
+            fixed: WireEnvelopeFixed {
+                input: 0,
+                request: 0,
+                output: 0,
+            },
             limits: &batch_limits,
         }];
         // 64 source bytes + 16 scratch bytes + 32 range bytes.
         let limits = GroupPreparationLimits {
-            max_rows: 3, columns: 1, live_bytes: 112, planning_work: 100, max_batches: 2,
+            max_rows: 3,
+            columns: 1,
+            live_bytes: 112,
+            planning_work: 100,
+            max_batches: 2,
         };
         let result = prepare_group(
-            &mut source, &binding(), &descriptor(), "g", &nodes, limits, &mut NeverCancel,
-        ).unwrap();
+            &mut source,
+            &binding(),
+            &descriptor(),
+            "g",
+            &nodes,
+            limits,
+            &mut NeverCancel,
+        )
+        .unwrap();
         assert_eq!(source.calls, 1);
         assert_eq!(result.binding(), &binding());
         assert_eq!(result.source().column(0), Some(&[9, 9, 8][..]));
-        assert_eq!(result.ranges(), &[BatchRange { first: 0, rows: 2 }, BatchRange { first: 2, rows: 1 }]);
+        assert_eq!(
+            result.ranges(),
+            &[
+                BatchRange { first: 0, rows: 2 },
+                BatchRange { first: 2, rows: 1 }
+            ]
+        );
         assert_eq!(result.global_row(0, 1), Some(1));
         assert_eq!(result.global_row(1, 0), Some(2));
         assert_eq!(result.global_row(1, 1), None);
@@ -181,16 +231,41 @@ mod tests {
             values: Some(FrozenRows::try_new(1, vec![vec![7]], 1, 1).unwrap()),
         };
         let limits = GroupPreparationLimits {
-            max_rows: 1, columns: 1, live_bytes: 31, planning_work: 10, max_batches: 1,
+            max_rows: 1,
+            columns: 1,
+            live_bytes: 31,
+            planning_work: 10,
+            max_batches: 1,
         };
-        assert!(matches!(prepare_group(
-            &mut source, &binding(), &descriptor(), "g", &[], limits, &mut NeverCancel,
-        ), Err(PortError::Limit)));
+        assert!(matches!(
+            prepare_group(
+                &mut source,
+                &binding(),
+                &descriptor(),
+                "g",
+                &[],
+                limits,
+                &mut NeverCancel,
+            ),
+            Err(PortError::Limit)
+        ));
         assert_eq!(source.calls, 0);
-        assert!(matches!(prepare_group(
-            &mut source, &binding(), &descriptor(), "g", &[],
-            GroupPreparationLimits { columns: 2, live_bytes: 100, ..limits }, &mut NeverCancel,
-        ), Err(PortError::InvalidData)));
+        assert!(matches!(
+            prepare_group(
+                &mut source,
+                &binding(),
+                &descriptor(),
+                "g",
+                &[],
+                GroupPreparationLimits {
+                    columns: 2,
+                    live_bytes: 100,
+                    ..limits
+                },
+                &mut NeverCancel,
+            ),
+            Err(PortError::InvalidData)
+        ));
         assert_eq!(source.calls, 1);
     }
 }

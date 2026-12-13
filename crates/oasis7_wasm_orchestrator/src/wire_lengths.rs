@@ -103,7 +103,11 @@ where
     // Subtract precisely the one-byte header of each empty variable array.
     if input.ctx.stage.as_deref() != Some("rule_plan_v1")
         || input.ctx.trace_id.len() != 64
-        || !input.ctx.trace_id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || !input
+            .ctx
+            .trace_id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         || input.ctx.module_id != request.module_id
         || input.ctx.trace_id != request.trace_id
         || input.ctx.limits != request.limits
@@ -183,7 +187,11 @@ pub fn wire_lengths(
         add(fixed.output, canonical_head_len(rows))?,
         output_rows_bytes,
     )?;
-    Ok(WireLengths { input, request, output })
+    Ok(WireLengths {
+        input,
+        request,
+        output,
+    })
 }
 
 pub struct WireNode<'a> {
@@ -246,7 +254,11 @@ pub fn plan_wire_batches(
     let mut batch_cap = budget.batches;
     for node in nodes {
         cancellation.check()?;
-        charge_work(&mut work, add(1, node.input_columns.len() as u64)?, budget.work)?;
+        charge_work(
+            &mut work,
+            add(1, node.input_columns.len() as u64)?,
+            budget.work,
+        )?;
         text_len(node.node_id)?;
         let limits = node.limits;
         if limits.rows == 0
@@ -267,7 +279,11 @@ pub fn plan_wire_batches(
     let total = source.row_count() as u64;
     if total == 0 {
         cancellation.check()?;
-        return Ok(WireBatchPlan { ranges: Vec::new(), work, peak_logical_bytes: 0 });
+        return Ok(WireBatchPlan {
+            ranges: Vec::new(),
+            work,
+            peak_logical_bytes: 0,
+        });
     }
 
     let scratch_bytes = mul(nodes.len() as u64, PLANNING_ENTRY_BYTES)?;
@@ -277,7 +293,8 @@ pub fn plan_wire_batches(
     let mut peak_logical_bytes = scratch_bytes;
     let mut batches = Vec::new();
     let mut sums = Vec::new();
-    sums.try_reserve_exact(nodes.len()).map_err(|_| PortError::Limit)?;
+    sums.try_reserve_exact(nodes.len())
+        .map_err(|_| PortError::Limit)?;
     sums.resize(nodes.len(), (0_u64, 0_u64));
     let mut first = 0;
     while first < total {
@@ -294,10 +311,17 @@ pub fn plan_wire_batches(
             let count = add(offset, 1)?;
             let mut fits = true;
             for (node, (input_sum, output_sum)) in nodes.iter().zip(sums.iter_mut()) {
-                charge_work(&mut work, add(1, node.input_columns.len() as u64)?, budget.work)?;
+                charge_work(
+                    &mut work,
+                    add(1, node.input_columns.len() as u64)?,
+                    budget.work,
+                )?;
                 let row = usize::try_from(ordinal).map_err(|_| PortError::Limit)?;
                 *input_sum = add(*input_sum, row_wire_len(source, row, node.input_columns)?)?;
-                let record = add(add(1, canonical_head_len(ordinal))?, node.output_values_bytes)?;
+                let record = add(
+                    add(1, canonical_head_len(ordinal))?,
+                    node.output_values_bytes,
+                )?;
                 *output_sum = add(*output_sum, record)?;
                 let action = rule_action_len(group_id, node.node_id, first, count, *input_sum)?;
                 let lengths = wire_lengths(node.fixed, action, count, *output_sum)?;
@@ -320,11 +344,18 @@ pub fn plan_wire_batches(
         }
         peak_logical_bytes = peak_logical_bytes.max(live);
         batches.try_reserve_exact(1).map_err(|_| PortError::Limit)?;
-        batches.push(BatchRange { first, rows: accepted });
+        batches.push(BatchRange {
+            first,
+            rows: accepted,
+        });
         first = add(first, accepted)?;
     }
     cancellation.check()?;
-    Ok(WireBatchPlan { ranges: batches, work, peak_logical_bytes })
+    Ok(WireBatchPlan {
+        ranges: batches,
+        work,
+        peak_logical_bytes,
+    })
 }
 
 #[cfg(test)]
@@ -360,8 +391,13 @@ mod tests {
                 module_id: "m".into(),
                 trace_id: trace.clone(),
                 time: 24,
-                origin: ModuleCallOrigin { kind: "system".into(), id: "s".into() },
-                caller: ModuleCallCaller::System { system_id: "s".into() },
+                origin: ModuleCallOrigin {
+                    kind: "system".into(),
+                    id: "s".into(),
+                },
+                caller: ModuleCallCaller::System {
+                    system_id: "s".into(),
+                },
                 limits: limits.clone(),
                 stage: Some("rule_plan_v1".into()),
                 world_config_hash: None,
@@ -407,9 +443,18 @@ mod tests {
             || false,
         );
         let fixed = measure_wire_envelope(&input, &request, &output, &mut ctx).unwrap();
-        assert_eq!(fixed.input + 1, encode_canonical_cbor(&input).unwrap().len() as u64);
-        assert_eq!(fixed.request + 1, encode_canonical_cbor(&request).unwrap().len() as u64);
-        assert_eq!(fixed.output + 1, encode_canonical_cbor(&output).unwrap().len() as u64);
+        assert_eq!(
+            fixed.input + 1,
+            encode_canonical_cbor(&input).unwrap().len() as u64
+        );
+        assert_eq!(
+            fixed.request + 1,
+            encode_canonical_cbor(&request).unwrap().len() as u64
+        );
+        assert_eq!(
+            fixed.output + 1,
+            encode_canonical_cbor(&output).unwrap().len() as u64
+        );
         request.trace_id = "b".repeat(64);
         assert_eq!(
             measure_wire_envelope(&input, &request, &output, &mut ctx),
@@ -419,7 +464,10 @@ mod tests {
 
     #[test]
     fn action_length_matches_real_abi_at_header_boundaries() {
-        let bounds = RuleWireBoundsV1 { max_bytes: 65536, max_items: 65536 };
+        let bounds = RuleWireBoundsV1 {
+            max_bytes: 65536,
+            max_items: 65536,
+        };
         for count in [1, 23, 24, 255, 256] {
             let rows = vec![vec![23, 24, 255, 256, u64::MAX]; count];
             let row_size = 1 + 1 + 2 + 2 + 3 + 9;
@@ -431,8 +479,14 @@ mod tests {
             };
             let expected = encode_rule_batch_input_v1(&value, bounds).unwrap().len() as u64;
             assert_eq!(
-                rule_action_len(&value.group_id, &value.node_id, 255, count as u64,
-                    count as u64 * row_size).unwrap(),
+                rule_action_len(
+                    &value.group_id,
+                    &value.node_id,
+                    255,
+                    count as u64,
+                    count as u64 * row_size
+                )
+                .unwrap(),
                 expected
             );
         }
@@ -440,7 +494,11 @@ mod tests {
 
     #[test]
     fn nested_unknown_arrays_are_bounded_at_each_layer() {
-        let fixed = WireEnvelopeFixed { input: 10, request: 20, output: 30 };
+        let fixed = WireEnvelopeFixed {
+            input: 10,
+            request: 20,
+            output: 30,
+        };
         let lengths = wire_lengths(fixed, 24, 24, 100).unwrap();
         assert_eq!(lengths.input, 60);
         assert_eq!(lengths.request, 142);
@@ -454,7 +512,10 @@ mod tests {
 
     impl crate::CancellationPort for CheckCancel {
         fn check(&mut self) -> Result<(), PortError> {
-            self.checks_left = self.checks_left.checked_sub(1).ok_or(PortError::Cancelled)?;
+            self.checks_left = self
+                .checks_left
+                .checked_sub(1)
+                .ok_or(PortError::Cancelled)?;
             Ok(())
         }
     }
@@ -466,35 +527,62 @@ mod tests {
         assert_eq!(row_wire_len(&source, 0, &columns), Ok(5));
         assert_eq!(row_wire_len(&source, 3, &columns), Ok(7));
         let limits = RuleBatchLimitsV1 {
-            rows: 4, input_bytes: 52, request_bytes: 200, output_bytes: 200, batches: 4,
+            rows: 4,
+            input_bytes: 52,
+            request_bytes: 200,
+            output_bytes: 200,
+            batches: 4,
         };
         let nodes = [WireNode {
-            node_id: "n", input_columns: &columns, output_values_bytes: 4,
-            fixed: WireEnvelopeFixed { input: 0, request: 0, output: 0 },
+            node_id: "n",
+            input_columns: &columns,
+            output_values_bytes: 4,
+            fixed: WireEnvelopeFixed {
+                input: 0,
+                request: 0,
+                output: 0,
+            },
             limits: &limits,
         }];
         // Metadata (3) plus five attempts (15), including the rejected
         // fourth row of the first batch; scratch + two ranges = 48 bytes.
-        let budget = WirePlanningLimits { batches: 4, work: 18, live_bytes: 48 };
+        let budget = WirePlanningLimits {
+            batches: 4,
+            work: 18,
+            live_bytes: 48,
+        };
         let mut cancel = CheckCancel { checks_left: 100 };
         let plan = plan_wire_batches(&source, "g", &nodes, budget, &mut cancel).unwrap();
-        assert_eq!(plan.ranges, vec![
-            BatchRange { first: 0, rows: 3 },
-            BatchRange { first: 3, rows: 1 },
-        ]);
+        assert_eq!(
+            plan.ranges,
+            vec![
+                BatchRange { first: 0, rows: 3 },
+                BatchRange { first: 3, rows: 1 },
+            ]
+        );
         assert_eq!(plan.work, 18);
         assert_eq!(plan.peak_logical_bytes, 48);
         for insufficient in [
             WirePlanningLimits { work: 17, ..budget },
-            WirePlanningLimits { live_bytes: 47, ..budget },
-            WirePlanningLimits { batches: 1, ..budget },
+            WirePlanningLimits {
+                live_bytes: 47,
+                ..budget
+            },
+            WirePlanningLimits {
+                batches: 1,
+                ..budget
+            },
         ] {
             let mut cancel = CheckCancel { checks_left: 100 };
-            assert_eq!(plan_wire_batches(&source, "g", &nodes, insufficient, &mut cancel),
-                Err(PortError::Limit));
+            assert_eq!(
+                plan_wire_batches(&source, "g", &nodes, insufficient, &mut cancel),
+                Err(PortError::Limit)
+            );
         }
         let mut cancel = CheckCancel { checks_left: 9 };
-        assert_eq!(plan_wire_batches(&source, "g", &nodes, budget, &mut cancel),
-            Err(PortError::Cancelled));
+        assert_eq!(
+            plan_wire_batches(&source, "g", &nodes, budget, &mut cancel),
+            Err(PortError::Cancelled)
+        );
     }
 }
