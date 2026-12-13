@@ -34,6 +34,26 @@ impl CurrentWorld for Observed {
 }
 
 fn with_slot(world: World, tick: u64, run: impl FnOnce(&Observed, &Admission<'_>, &str, &str)) {
+    with_reader(
+        world,
+        tick,
+        0,
+        false,
+        |current, reader, _, service, secret| {
+            let slot = reader.admit().unwrap();
+            run(current, &slot, service, secret);
+            assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+        },
+    );
+}
+
+fn with_reader(
+    world: World,
+    tick: u64,
+    extra: usize,
+    mismatch: bool,
+    run: impl FnOnce(&Observed, &BlobReadHttp<'_, Observed>, &MemoryBudget, &str, &str),
+) {
     let signer = SigningKey::from_bytes(&[9; 32]);
     let service = hex::encode(signer.verifying_key().to_bytes());
     let secret = hex::encode(signer.to_bytes());
@@ -42,14 +62,17 @@ fn with_slot(world: World, tick: u64, run: impl FnOnce(&Observed, &Admission<'_>
         tick,
         views: Cell::new(0),
     };
-    let identity = WorldAuthority::at_host_tick(&current.world, tick)
+    let mut identity = WorldAuthority::at_host_tick(&current.world, tick)
         .unwrap()
         .identity()
         .clone();
+    if mismatch {
+        identity.world_id.push_str("-different");
+    }
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).unwrap();
     let path = std::env::temp_dir().join(format!("o7-authority-{}", hex::encode(random)));
-    let budget = MemoryBudget::new(INDEX_BYTES + HTTP_ADMISSION_BYTES, 0).unwrap();
+    let budget = MemoryBudget::new(INDEX_BYTES + HTTP_ADMISSION_BYTES + extra * 2, extra).unwrap();
     let provider = BlobProvider::create_new(
         LocalCasStore::new(&path),
         TransferPool::new(budget.clone()),
@@ -66,11 +89,9 @@ fn with_slot(world: World, tick: u64, run: impl FnOnce(&Observed, &Admission<'_>
     )
     .unwrap();
     let admitted = budget.used();
-    let slot = reader.admit().unwrap();
-    run(&current, &slot, &service, &secret);
-    assert!(slot.buffer(slot.test_buffer_capacity()).is_ok());
+    run(&current, &reader, &budget, &service, &secret);
+    assert_eq!(reader.active_headers(), 0);
     assert_eq!(budget.used(), admitted);
-    drop(slot);
     drop(reader);
     assert_eq!(budget.used(), INDEX_BYTES);
     drop(provider);
@@ -352,5 +373,108 @@ fn resume_get_retains_both_originals_and_requires_the_current_session() {
             assert_eq!(read(data).err(), Some(status));
             assert!(slot.buffer(room).is_ok());
         }
+    });
+}
+
+#[test]
+fn resume_reply_holds_same_pool_credit_until_write_failure_success_or_drop() {
+    use oasis7_client_api::orthogonal_response::MAX_RESPONSE_BYTES as CAP;
+    use oasis7_proto::memory_budget::MemoryClass;
+    let (world, cert) = fixture_world::registered_world(SCOPE_PROJECTION_READ, 100);
+    let raw = serde_json::to_vec(
+        &sign_read_request(
+            ControlKind::Resume.path(),
+            ResumeRequest {
+                actor_pubkey: cert.actor_id,
+                world_wire_id: cert.world_id,
+                session_epoch: cert.session_epoch,
+                requested_session_epoch: cert.session_epoch,
+                nonce: 1u64.into(),
+            },
+            &hex::encode([8; 32]),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let wire = format!(
+        "GET {} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Session-Certificate: {}\r\nX-Oasis7-Signed-Request: {}\r\n\r\n",
+        ControlKind::Resume.path(),
+        hex::encode(cert.encode()),
+        hex::encode(&raw)
+    );
+    let copy = World::from_snapshot(world.snapshot(), world.journal().clone()).unwrap();
+    with_reader(copy, 2, CAP, true, |_, reader, _, _, _| {
+        assert_eq!(
+            reader
+                .prepare_native_resume(&mut wire.as_bytes(), |_, _| panic!("wrong world"))
+                .err(),
+            Some(403)
+        );
+    });
+    with_reader(world, 2, CAP, false, |current, reader, pool, _, _| {
+        let baseline = pool.used();
+        let prepare = |length| {
+            reader.prepare_native_resume(&mut wire.as_bytes(), |verified, body| {
+                assert_eq!(verified.original(), raw);
+                assert_eq!(reader.active_headers(), 1);
+                assert_eq!(body.len(), CAP);
+                assert_eq!(pool.used(), baseline + CAP);
+                body[..2].copy_from_slice(b"{}");
+                Ok(length)
+            })
+        };
+        let held = pool.reserve_ordinary(1).unwrap();
+        assert!(pool.reserve(CAP, MemoryClass::Recovery).is_ok());
+        assert_eq!(
+            reader
+                .prepare_native_resume(&mut wire.as_bytes(), |_, _| panic!("no ordinary budget"))
+                .err(),
+            Some(429)
+        );
+        drop(held);
+        assert_eq!(prepare(0).err(), Some(503));
+        assert_eq!(prepare(CAP + 1).err(), Some(503));
+        assert_eq!(
+            reader
+                .prepare_native_resume(&mut wire.as_bytes(), |_, _| Err(429))
+                .err(),
+            Some(429)
+        );
+        assert_eq!(pool.used(), baseline);
+        assert_eq!(reader.active_headers(), 0);
+        for case in 0..3 {
+            let reply = prepare(2).unwrap();
+            assert_eq!(pool.used(), baseline + CAP);
+            assert_eq!(reader.active_headers(), 1);
+            match case {
+                0 => drop(reply),
+                1 => {
+                    let mut partial = [0; 17];
+                    assert!(reply.write_to(&mut partial.as_mut_slice()).is_err());
+                    assert!(partial.starts_with(b"HTTP/1.1 200 OK"));
+                }
+                _ => {
+                    let mut out = Vec::new();
+                    reply.write_to(&mut out).unwrap();
+                    let out = String::from_utf8(out).unwrap();
+                    assert!(out.contains("Cache-Control: no-store\r\nContent-Length: 2\r\n"));
+                    assert!(out.ends_with("Connection: close\r\n\r\n{}"));
+                }
+            }
+            assert_eq!(pool.used(), baseline);
+            assert_eq!(reader.active_headers(), 0);
+        }
+        let slots: Vec<_> = (0..8).map(|_| reader.admit().unwrap()).collect();
+        let views = current.views.get();
+        let mut input = wire.as_bytes();
+        assert_eq!(
+            reader
+                .prepare_native_resume(&mut input, |_, _| panic!("no slot"))
+                .err(),
+            Some(429)
+        );
+        assert_eq!(input.len(), wire.len());
+        assert_eq!(current.views.get(), views);
+        drop(slots);
     });
 }
