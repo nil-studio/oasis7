@@ -3,7 +3,7 @@
 
 use oasis7_wasm_abi::{
     ModuleKind, ModuleManifest, ModuleRole,
-    rule_plan::{RuleDescriptorRefV1, RuleHashV1, RuleNodeV1, rule_hash_hex_v1},
+    rule_plan::{RuleDescriptorRefV1, RuleHashV1, RuleNodeV1, RulePlanV1, rule_hash_hex_v1},
 };
 
 use super::World;
@@ -24,6 +24,8 @@ pub(super) enum NodeManifestError {
     DescriptorMismatch,
     MeteringMismatch,
     SystemMismatch,
+    PlanShape,
+    PlanLimit,
 }
 
 /// Compare a node's declared immutable identity with a resolved manifest.
@@ -153,6 +155,93 @@ impl World {
         Ok(ResolvedRuleNodeCandidate {
             manifest,
             artifact_bytes: bytes.as_ref(),
+        })
+    }
+}
+
+/// Independent resolver output, in the declaration order of a decoded plan.
+/// These references are comparison inputs, not proof of authority.
+pub(super) struct CandidateNodeBinding<'a> {
+    pub(super) group_id: &'a str,
+    pub(super) node_id: &'a str,
+    pub(super) system_id: &'a str,
+    pub(super) instance_id: &'a str,
+    pub(super) descriptor: &'a RuleDescriptorRefV1,
+    pub(super) metering_schedule_hash: &'a RuleHashV1,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct CandidatePlanLimits {
+    pub(super) groups: usize,
+    pub(super) nodes: usize,
+    pub(super) artifact_bytes: usize,
+    pub(super) total_artifact_bytes: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct CandidateNodeSummary {
+    pub(super) nodes: usize,
+    pub(super) artifact_bytes: usize,
+}
+
+impl World {
+    /// Check every node of an already bounded, decoded plan. No execution,
+    /// authorization, graph compilation or cache promotion takes place.
+    /// Count repeated artifacts each time: every hash has a work cost.
+    /// The independent caller must admit the supplied limits and resolve
+    /// governance, source/sink descriptors and actual execution resources.
+    pub(super) fn check_rule_plan_node_candidates(
+        &self,
+        plan: &RulePlanV1,
+        bindings: &[CandidateNodeBinding<'_>],
+        limits: CandidatePlanLimits,
+    ) -> Result<CandidateNodeSummary, NodeManifestError> {
+        if plan.groups.len() > limits.groups || bindings.len() > limits.nodes {
+            return Err(NodeManifestError::PlanLimit);
+        }
+        if plan.groups.is_empty() {
+            return Err(NodeManifestError::PlanShape);
+        }
+        let mut count = 0usize;
+        for group in &plan.groups {
+            if group.nodes.is_empty() {
+                return Err(NodeManifestError::PlanShape);
+            }
+            count = count
+                .checked_add(group.nodes.len())
+                .filter(|count| *count <= limits.nodes)
+                .ok_or(NodeManifestError::PlanLimit)?;
+        }
+        if count != bindings.len() {
+            return Err(NodeManifestError::PlanShape);
+        }
+        let mut index = 0usize;
+        let mut total = 0usize;
+        for group in &plan.groups {
+            for node in &group.nodes {
+                let binding = &bindings[index];
+                if binding.group_id != group.group_id || binding.node_id != node.node_id {
+                    return Err(NodeManifestError::PlanShape);
+                }
+                check_resolved_node_binding(
+                    node,
+                    binding.system_id,
+                    binding.instance_id,
+                    binding.descriptor,
+                    binding.metering_schedule_hash,
+                )?;
+                let remaining = limits.total_artifact_bytes - total;
+                let resolved = self.resolve_rule_node_candidate(
+                    node,
+                    limits.artifact_bytes.min(remaining),
+                )?;
+                total += resolved.artifact_bytes.len();
+                index += 1;
+            }
+        }
+        Ok(CandidateNodeSummary {
+            nodes: count,
+            artifact_bytes: total,
         })
     }
 }
@@ -347,6 +436,92 @@ mod tests {
             .unwrap();
         assert_eq!(candidate.manifest, &manifest);
         assert_eq!(candidate.artifact_bytes, bytes);
+
+        use oasis7_wasm_abi::rule_plan::{RuleGroupV1, RulePlanLimitsV1};
+        let plan = RulePlanV1 {
+            limits: RulePlanLimitsV1 {
+                groups: 1,
+                nodes: 2,
+                edges: 1,
+                chain: 1,
+                fanout: 1,
+                rows: 1,
+                calls: 2,
+                input_bytes: 10,
+                request_bytes: 20,
+                output_bytes: 10,
+                fuel: 10,
+                work: 10,
+                live_bytes: 10,
+                original_events: 1,
+            },
+            groups: vec![RuleGroupV1 {
+                group_id: "g".into(),
+                source: node.schema.clone(),
+                max_rows: 1,
+                nodes: vec![
+                    node.clone(),
+                    RuleNodeV1 {
+                        node_id: "n2".into(),
+                        ..node.clone()
+                    },
+                ],
+                sinks: vec![],
+            }],
+        };
+        let binding = |node_id| CandidateNodeBinding {
+            group_id: "g",
+            node_id,
+            system_id: "s",
+            instance_id: "i",
+            descriptor: &node.schema,
+            metering_schedule_hash: &node.metering_schedule_hash,
+        };
+        let bindings = [binding("n"), binding("n2")];
+        let limits = CandidatePlanLimits {
+            groups: 1,
+            nodes: 2,
+            artifact_bytes: bytes.len(),
+            total_artifact_bytes: bytes.len() * 2,
+        };
+        assert_eq!(
+            world.check_rule_plan_node_candidates(&plan, &bindings, limits),
+            Ok(CandidateNodeSummary {
+                nodes: 2,
+                artifact_bytes: bytes.len() * 2,
+            })
+        );
+        assert_eq!(
+            world.check_rule_plan_node_candidates(
+                &plan,
+                &bindings,
+                CandidatePlanLimits {
+                    total_artifact_bytes: bytes.len() * 2 - 1,
+                    ..limits
+                },
+            ),
+            Err(NodeManifestError::ArtifactLimit)
+        );
+        assert_eq!(
+            world.check_rule_plan_node_candidates(&plan, &bindings[..1], limits),
+            Err(NodeManifestError::PlanShape)
+        );
+        assert_eq!(
+            world.check_rule_plan_node_candidates(
+                &plan,
+                &[binding("n2"), binding("n")],
+                limits,
+            ),
+            Err(NodeManifestError::PlanShape)
+        );
+        assert_eq!(
+            world.check_rule_plan_node_candidates(
+                &plan,
+                &bindings,
+                CandidatePlanLimits { nodes: 1, ..limits },
+            ),
+            Err(NodeManifestError::PlanLimit)
+        );
         assert_eq!(world.module_cache_len(), cache_len);
         assert!(matches!(
             world.resolve_rule_node_candidate(&node, bytes.len() - 1),
