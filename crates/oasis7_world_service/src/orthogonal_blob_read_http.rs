@@ -30,7 +30,7 @@ mod authority_read_http;
 // dark: #8602
 pub use authority_read_http::NativeResumeReply;
 #[cfg(target_os = "linux")]
-pub(crate) use authority_read_http::write_resume;
+pub(crate) use authority_read_http::write_control;
 impl CorsHeaders<'_> {
     #[cfg(target_os = "linux")]
     pub(crate) fn has_origin(&self) -> bool {
@@ -159,7 +159,7 @@ impl<'slot> AuthorityPayloads<'slot> {
             (BlobMethod::Get | BlobMethod::Options, BlobRoute::Read(_)) => {}
             (BlobMethod::Get, BlobRoute::Resume) if data => {}
             (BlobMethod::Post, BlobRoute::Upload) if data => {}
-            (BlobMethod::Post, BlobRoute::Presign)
+            (BlobMethod::Post, BlobRoute::Presign | BlobRoute::Intent)
                 if data && field == AuthorityField::Certificate => {}
             _ => return,
         }

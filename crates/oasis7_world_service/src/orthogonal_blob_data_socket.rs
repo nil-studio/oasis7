@@ -109,10 +109,20 @@ impl<C: CurrentWorld> AdmittedDataSocket<'_, '_, '_, C> {
             &mut [u8],
         ) -> std::result::Result<usize, u16>,
     ) -> std::result::Result<(), u16> {
-        self.dispatch(Some(&mut sign))
+        self.dispatch(Some(ControlHandler::Resume(&mut sign)))
     }
 
-    fn dispatch(self, resume: Option<ResumeSigner<'_>>) -> Result<()> {
+    /// The trusted writer must revalidate the live delegation, classify
+    /// exact retries before charging and sign only a durable result.
+    // dark: #8602
+    pub fn serve_with_controls(
+        self,
+        mut handle: impl FnMut(NativeControl<'_>, &mut [u8]) -> std::result::Result<usize, u16>,
+    ) -> std::result::Result<(), u16> {
+        self.dispatch(Some(ControlHandler::Both(&mut handle)))
+    }
+
+    fn dispatch(self, resume: Option<ControlHandler<'_>>) -> Result<()> {
         let Self {
             mut socket,
             owner,
@@ -139,7 +149,7 @@ impl<C: CurrentWorld> AdmittedDataSocket<'_, '_, '_, C> {
                 Some(sign) => {
                     owner
                         .service
-                        .serve_h1_with_resume(traffic, owner.authority, Some(sign))
+                        .serve_h1_with_controls(traffic, owner.authority, Some(sign))
                 }
                 None => owner.service.serve_h1_data(traffic, owner.authority),
             },

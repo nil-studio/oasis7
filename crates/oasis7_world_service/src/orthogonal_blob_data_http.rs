@@ -32,8 +32,16 @@ pub use bounded_rustls::server::RingTls13ServerProfile as NativeTlsProfile;
 pub use data_socket::{AdmittedDataSocket, NativeDataListener};
 
 type Result<T> = read::Result<T>;
-type ResumeSigner<'a> =
-    &'a mut dyn FnMut(&crate::orthogonal_auth::AuthorizedResume<'_>, &mut [u8]) -> Result<usize>;
+#[cfg(target_os = "linux")]
+#[path = "orthogonal_blob_native_intent.rs"]
+mod native_intent;
+#[cfg(target_os = "linux")]
+use native_intent::ControlHandler;
+#[cfg(target_os = "linux")]
+// dark: #8602
+pub use native_intent::{AuthorizedIntent, NativeControl};
+#[cfg(not(target_os = "linux"))]
+type ControlHandler<'a> = &'a ();
 const HISTORY: usize = 64;
 const ACK_BYTES: usize = 64 * 1024;
 /// Includes all fixed history metadata; each active IO phase remains <=512KiB.
@@ -303,15 +311,15 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         traffic: read::tls13_input::native_owner::SlotTraffic<'_, '_>,
         authority: &str,
     ) -> Result<()> {
-        self.serve_h1_with_resume(traffic, authority, None)
+        self.serve_h1_with_controls(traffic, authority, None)
     }
 
     #[cfg(target_os = "linux")]
-    fn serve_h1_with_resume(
+    fn serve_h1_with_controls(
         &self,
         traffic: read::tls13_input::native_owner::SlotTraffic<'_, '_>,
         authority: &str,
-        resume: Option<ResumeSigner<'_>>,
+        resume: Option<ControlHandler<'_>>,
     ) -> Result<()> {
         let (mut output, slot) = traffic.into_h1(authority)?;
         let mut started = false;
@@ -331,28 +339,38 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         started: &mut bool,
         cors: &mut CorsHeaders<'origin>,
         admission: read::H1Slot<'_>,
-        _handler: Option<ResumeSigner<'_>>,
+        _handler: Option<ControlHandler<'_>>,
     ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         self.cleanup()?;
         let (head, mut authorities) = output.head(admission.slot(), &self.get.origins, cors)?;
         #[cfg(target_os = "linux")]
-        if head.route == read::BlobRoute::Resume {
-            let sign = _handler.ok_or(404_u16)?;
-            if head.method != read::BlobMethod::Get {
-                return Err(405);
-            }
-            if cors.has_origin()
-                || head.fields.has_upload_token()
-                || !head.fields.content_length_is_zero_or_missing()
-            {
-                return Err(400);
-            }
-            output.check_end()?;
-            let body = self.get.prepare_resume_fields(authorities, sign)?;
+        if matches!(
+            head.route,
+            read::BlobRoute::Resume | read::BlobRoute::Intent
+        ) {
+            let handler = _handler.ok_or(404_u16)?;
+            let body = if head.route == read::BlobRoute::Intent {
+                self.prepare_intent(output, head, authorities, cors, handler)?
+            } else {
+                if head.method != read::BlobMethod::Get {
+                    return Err(405);
+                }
+                if cors.has_origin()
+                    || head.fields.has_upload_token()
+                    || !head.fields.content_length_is_zero_or_missing()
+                {
+                    return Err(400);
+                }
+                output.check_end()?;
+                self.get
+                    .prepare_resume_fields(authorities, |resume, body| {
+                        handler.resume(resume, body)
+                    })?
+            };
             output.remaining().map_err(|_| 408_u16)?;
             *started = true;
-            return read::write_resume(output, &body).map_err(|_| 408_u16);
+            return read::write_control(output, &body).map_err(|_| 408_u16);
         }
         if !matches!(
             head.route,

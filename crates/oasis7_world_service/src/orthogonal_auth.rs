@@ -138,6 +138,26 @@ impl<'a> WorldAuthority<'a> {
             .map_err(|_| "delegation invalid")?;
         Ok(view)
     }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn gameplay_session(
+        &self,
+        intent: &oasis7_proto::orthogonal_intent::IntentEnvelope,
+        certificate: &[u8],
+    ) -> Result<SessionAuthorityView> {
+        let session = self.session(
+            certificate,
+            intent.world_id,
+            intent.actor_id,
+            intent.session_epoch,
+            oasis7_proto::orthogonal_intent::SCOPE_GAMEPLAY,
+        )?;
+        intent
+            .verify_session_signature_with_key(session.session_pubkey)
+            .map_err(|_| "intent signature")?;
+        // The Host alone classifies retry, expiry, asset availability and spend.
+        Ok(session)
+    }
+
     fn control<T: Serialize + DeserializeOwned>(
         &self,
         raw: &[u8],
