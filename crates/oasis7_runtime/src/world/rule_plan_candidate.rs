@@ -3,7 +3,7 @@
 
 use oasis7_wasm_abi::{
     ModuleKind, ModuleManifest, ModuleRole,
-    rule_plan::{RuleHashV1, RuleNodeV1, rule_hash_hex_v1},
+    rule_plan::{RuleDescriptorRefV1, RuleHashV1, RuleNodeV1, rule_hash_hex_v1},
 };
 
 use super::World;
@@ -21,6 +21,9 @@ pub(super) enum NodeManifestError {
     MissingArtifact,
     ArtifactLimit,
     ArtifactHash,
+    DescriptorMismatch,
+    MeteringMismatch,
+    SystemMismatch,
 }
 
 /// Compare a node's declared immutable identity with a resolved manifest.
@@ -61,6 +64,28 @@ pub(super) fn check_node_manifest(
         || manifest.limits.max_emits == 0
     {
         return Err(NodeManifestError::Limits);
+    }
+    Ok(())
+}
+
+/// Compare the references against independently resolved inputs. This does
+/// not resolve, authenticate, or authorize those inputs. In particular a
+/// caller must not obtain them by echoing fields from the candidate plan.
+pub(super) fn check_resolved_node_binding(
+    node: &RuleNodeV1,
+    system_id: &str,
+    instance_id: &str,
+    descriptor: &RuleDescriptorRefV1,
+    metering_schedule_hash: &RuleHashV1,
+) -> Result<(), NodeManifestError> {
+    if node.system_id != system_id || node.instance_id != instance_id {
+        return Err(NodeManifestError::SystemMismatch);
+    }
+    if &node.schema != descriptor {
+        return Err(NodeManifestError::DescriptorMismatch);
+    }
+    if &node.metering_schedule_hash != metering_schedule_hash {
+        return Err(NodeManifestError::MeteringMismatch);
     }
     Ok(())
 }
@@ -137,7 +162,7 @@ mod tests {
     use super::*;
     use oasis7_wasm_abi::{
         ModuleLimits,
-        rule_plan::{RuleBatchLimitsV1, RuleDescriptorRefV1},
+        rule_plan::RuleBatchLimitsV1,
     };
 
     fn fixture() -> (RuleNodeV1, ModuleManifest) {
@@ -338,5 +363,43 @@ mod tests {
             Err(NodeManifestError::Identity)
         ));
         assert_eq!(world.module_cache_len(), cache_len);
+    }
+
+    #[test]
+    fn resolved_binding_checks_system_instance_descriptor_and_metering() {
+        let (node, _) = fixture();
+        let mut descriptor = RuleDescriptorRefV1 {
+            id: "d".into(),
+            version: "1".into(),
+            hash: [4; 32],
+        };
+        let schedule = [3; 32];
+        assert_eq!(
+            check_resolved_node_binding(&node, "s", "i", &descriptor, &schedule),
+            Ok(())
+        );
+        assert_eq!(
+            check_resolved_node_binding(&node, "other", "i", &descriptor, &schedule),
+            Err(NodeManifestError::SystemMismatch)
+        );
+        assert_eq!(
+            check_resolved_node_binding(&node, "s", "other", &descriptor, &schedule),
+            Err(NodeManifestError::SystemMismatch)
+        );
+        assert_eq!(
+            check_resolved_node_binding(&node, "s", "i", &descriptor, &[9; 32]),
+            Err(NodeManifestError::MeteringMismatch)
+        );
+        descriptor.version = "2".into();
+        assert_eq!(
+            check_resolved_node_binding(&node, "s", "i", &descriptor, &schedule),
+            Err(NodeManifestError::DescriptorMismatch)
+        );
+        descriptor.version = "1".into();
+        descriptor.hash = [9; 32];
+        assert_eq!(
+            check_resolved_node_binding(&node, "s", "i", &descriptor, &schedule),
+            Err(NodeManifestError::DescriptorMismatch)
+        );
     }
 }
