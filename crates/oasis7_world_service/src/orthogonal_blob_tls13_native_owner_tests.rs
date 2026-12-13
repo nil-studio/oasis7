@@ -371,6 +371,12 @@ fn h2_body_returns_padding_credit_tracks_settings_and_stops_at_end_stream() {
     check_h2_payloads("example:443", "010203");
 }
 
+#[test]
+fn h2_bad_stream_window_updates_reset_only_the_selected_stream() {
+    check_h2_payloads("example:443", "00");
+    check_h2_payloads("example:443", "ff");
+}
+
 fn check_h2_payloads(expected: &str, signed: &str) {
     use crate::orthogonal_blob_read_http::{
         BlobMethod, BlobRoute,
@@ -393,6 +399,11 @@ fn check_h2_payloads(expected: &str, signed: &str) {
             client.process_new_packets().unwrap();
         }
         let multiple = signed == "010203";
+        let fault = match signed {
+            "00" => Some((0u32, 1u8)),
+            "ff" => Some((0x7fff_ffff, 3)),
+            _ => None,
+        };
         let mut block = vec![0x83, 0x87];
         for (name, value) in [
             (":authority", "example:443"),
@@ -418,6 +429,10 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         wire.extend_from_slice(&block);
         let data = [0, 0, 1, 0, 1, 0, 0, 0, 1, b'z'];
         let extension = [0, 0, 1, 10, 0, 0, 0, 0, 0, 42];
+        if let Some((increment, _)) = fault {
+            wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 1]);
+            wire.extend_from_slice(&increment.to_be_bytes());
+        }
         if multiple {
             wire.extend_from_slice(&[0, 0, 3, 0, 8, 0, 0, 0, 1, 1, b'a']);
             client.writer().write_all(&wire).unwrap();
@@ -426,6 +441,8 @@ fn check_h2_payloads(expected: &str, signed: &str) {
             }
             wire.clear();
             wire.push(0);
+            // A PRIORITY for a separate stream cannot abort this body.
+            wire.extend_from_slice(&[0, 0, 5, 2, 0, 0, 0, 0, 3, 0, 0, 0, 3, 1]);
             wire.extend_from_slice(&[0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 7]);
             wire.extend_from_slice(&[0, 0, 6, 4, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 10]);
         }
@@ -469,6 +486,23 @@ fn check_h2_payloads(expected: &str, signed: &str) {
         assert!(request.fields.has_signed_request);
         assert_eq!(&*payloads.certificate.unwrap().unwrap(), &[0xab, 0xcd]);
         let decoded = payloads.signed_request.unwrap();
+        if let Some((_, reason)) = fault {
+            assert!(
+                connection
+                    .receive_body(1, |_| panic!("reset body delivered"))
+                    .is_err()
+            );
+            loop {
+                assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+                if client.process_new_packets().unwrap().peer_has_closed() {
+                    break;
+                }
+            }
+            let mut reply = Vec::new();
+            client.reader().read_to_end(&mut reply).unwrap();
+            assert_eq!(&reply[24..], &[0, 0, 4, 3, 0, 0, 0, 0, 1, 0, 0, 0, reason]);
+            return;
+        }
         if multiple {
             assert_eq!(&*decoded.unwrap(), &[1, 2, 3]);
             let mut body = Vec::new();
@@ -497,7 +531,8 @@ fn check_h2_payloads(expected: &str, signed: &str) {
                 &reply[24..],
                 &[
                     0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 4, 8, 0, 0, 0, 0, 1, 0, 0, 0, 3,
-                    0, 0, 0, 4, 1, 0, 0, 0, 0, 0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+                    0, 0, 4, 3, 0, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0, 0, 0, 0, 4, 8,
+                    0, 0, 0, 0, 0, 0, 0, 0, 1,
                 ]
             );
             return;

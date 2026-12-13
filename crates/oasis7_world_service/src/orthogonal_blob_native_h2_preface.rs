@@ -81,7 +81,7 @@ enum OpeningFrame {
     Settings(PeerSettings),
     Ack,
     Grant(std::num::NonZeroU32),
-    StreamGrant(std::num::NonZeroU32),
+    StreamGrant(Option<std::num::NonZeroU32>),
     Next([u8; FRAME_HEADER_BYTES]),
 }
 
@@ -126,12 +126,21 @@ impl H2Opening<'_, '_> {
                     self.traffic = self.traffic.write_application(&SETTINGS_ACK)?;
                 }
                 Ok(OpeningFrame::StreamGrant(increment)) => {
-                    let Some((_, window)) = active.as_mut() else {
+                    let Some((stream_id, window)) = active.as_mut() else {
                         return Err(io::ErrorKind::InvalidData.into());
                     };
-                    window
-                        .grant(increment)
-                        .map_err(|_| io::ErrorKind::InvalidData)?;
+                    let reason = match increment {
+                        None => Reason::PROTOCOL_ERROR,
+                        Some(grant) if window.grant(grant).is_err() => Reason::FLOW_CONTROL_ERROR,
+                        Some(_) => continue,
+                    };
+                    self.traffic
+                        .send_control(ControlFrame::Reset {
+                            stream_id: *stream_id,
+                            reason,
+                        })?
+                        .close()?;
+                    return Err(io::ErrorKind::InvalidData.into());
                 }
                 Ok(OpeningFrame::Grant(increment)) => {
                     if self.connection.grant(increment).is_err() {
@@ -177,14 +186,14 @@ fn read_opening_frame(
             };
             let mut payload = [0; 4];
             input.read_exact(&mut payload)?;
-            window
-                .increment(&payload)
-                .map(if stream == 0 {
-                    OpeningFrame::Grant
-                } else {
-                    OpeningFrame::StreamGrant
-                })
-                .map_err(|_| Reason::PROTOCOL_ERROR)
+            let increment = window.increment(&payload);
+            if stream == 0 {
+                increment
+                    .map(OpeningFrame::Grant)
+                    .map_err(|_| Reason::PROTOCOL_ERROR)
+            } else {
+                Ok(OpeningFrame::StreamGrant(increment.ok()))
+            }
         }
         _ => Ok(OpeningFrame::Next(header)),
     })

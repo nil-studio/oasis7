@@ -34,7 +34,15 @@ impl<'io, 'socket> FirstHeaders<'io, 'socket> {
                     let parent =
                         u32::from_be_bytes(priority[..4].try_into().unwrap()) & 0x7fff_ffff;
                     if parent == stream_id(header) {
-                        return Err(invalid.into());
+                        self.opening.traffic =
+                            self.opening.traffic.send_control(ControlFrame::Reset {
+                                stream_id: parent,
+                                reason: bounded_h2::Reason::PROTOCOL_ERROR,
+                            })?;
+                        if parent == self.stream {
+                            self.opening.traffic.close()?;
+                            return Err(invalid.into());
+                        }
                     }
                 }
                 0 if stream_id(header) == self.stream => {
