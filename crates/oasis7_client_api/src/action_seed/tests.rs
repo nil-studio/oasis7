@@ -345,7 +345,11 @@ fn actual_legacy_cognition_branch_reuses_original_action_and_optional_data() {
         dissent: None,
     });
     present.request.task_fence = Some(Fixture::fixture());
-    present.request.request.captured_base_binding.finality_block_hash = Some("hash".into());
+    present
+        .request
+        .request
+        .captured_base_binding
+        .finality_block_hash = Some("hash".into());
     for signed in [absent, present] {
         let value = WorldServicePayloadV1::Cognition(signed);
         let bytes = encode_canonical_cbor(&value).unwrap();
