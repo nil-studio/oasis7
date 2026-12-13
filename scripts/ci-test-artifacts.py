@@ -2540,16 +2540,10 @@ def limit_ordinary_runtime_libtest_jobs(scope, args, features, env, *, variant=N
                         or (args[0] == 'test' and '--lib' in args)):
         return False
     limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
-    # Targeted fast plans also emit the standalone Runtime harness without
-    # features. Match the exact generated invocation, not Full's ordinary
-    # variants or an arbitrary featureless Cargo command.
-    if is_featureless_ordinary_libtest(args, features, variant, limited):
-        return True
-    return any(
-        flag in ('-p', '--package') and package in limited
-        and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
-        for flag, package in zip(args, args[1:])
-    )
+    # The selected targets determine whether rustc builds a libtest. Tier
+    # features and variant names vary across full, fast and batched plans.
+    return any(flag in ('-p', '--package') and package in limited
+               for flag, package in zip(args, args[1:]))
 
 
 _STANDARD_CONTAINER_EVENT_PATH = Path('/github/workflow/event.json')
@@ -2715,14 +2709,14 @@ exec "$compiler" "$@"
 def ordinary_memory_log(variant, env, policy):
     started = time.monotonic()
     fields = dict(variant=variant, compiler_scheduling=policy,
-                  cargo_build_jobs=int(env['CARGO_BUILD_JOBS']))
+                  cargo_build_jobs=int(env['CARGO_BUILD_JOBS']) if env.get('CARGO_BUILD_JOBS', '').isdecimal() else None)
 
     def emit(phase, **extra):
         print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
             **fields, phase=phase, visible_cgroup=visible_build_memory(), **extra)), flush=True)
 
     emit('before')
-    result = {}
+    result = {'exit_code': None}
     try:
         yield result
     finally:
@@ -2740,6 +2734,21 @@ def run_trusted_prewarm(variant, args, env):
         process = subprocess.run(command, env=child_env, cwd=ROOT)
         result['exit_code'] = process.returncode
         process.check_returncode()
+
+
+def warm_ordinary_dependencies(plan):
+    """Build only the non-heavy required roots in the independent cache job."""
+    validate_plan_identity(plan)
+    variants = isolate_ordinary_builds(build_variants('ordinary', plan),
+                                       load_ordinary_artifact_isolated_packages())
+    for name, args, _ in variants:
+        if name == 'required':
+            warm = trusted_non_runtime_prewarm_args(args)
+            if warm:
+                run_trusted_prewarm(name, warm, build_environment('ordinary'))
+                return
+    # A successful empty run would reserve the immutable dependency key.
+    raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
 
 
 def trusted_non_runtime_prewarm_args(args):
@@ -2791,6 +2800,10 @@ def ordinary_runtime_compiler_environment(env, resources):
     # path into build-script fingerprints (e.g. oasis7_chain_runtime/build.rs).
     if env.get('GITHUB_JOB') == 'oasis7-test-build-trusted':
         return serial, 'serial_trusted_cache_writer'
+    # The exclusive rustc gate still allowed concurrent Cargo units to exhaust
+    # Candidate memory. Bound the entire graph for the selected heavy variants.
+    if env.get('GITHUB_JOB') == 'oasis7-test-build-candidate':
+        return serial, 'serial_candidate_runtime_libtest'
     # Never replace a configured workspace wrapper or increase an explicit
     # serial setting. Without local locking, retain #9001's serial behavior.
     if (sys.platform != 'linux' or env.get('CARGO_BUILD_JOBS') == '1'
@@ -3506,6 +3519,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                                 if policy == 'serial_trusted_cache_writer' else None)
                 if prewarm_args is not None:
                     run_trusted_prewarm(variant, prewarm_args, base_variant_env)
+            else:
+                policy = 'cargo_default'
+            if scope == 'ordinary':
                 memory_result = resources.enter_context(ordinary_memory_log(variant, variant_env, policy))
             if unit_profile is not None:
                 unit_profile.begin(variant, command, env=variant_env)
@@ -3603,7 +3619,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             shutil.copy2(library, bundle / 'lib' / library.name)
                             binaries[logical]['libraries'].append('lib/' + library.name)
             exit_code = process.wait()
-            if limit_runtime_jobs:
+            if scope == 'ordinary':
                 starts = ordinary_runtime_exclusive_starts(variant_env, policy)
                 memory_result.update(exit_code=exit_code, exclusive_compiler_starts=starts,
                                      exclusive_compiler_owners=ordinary_runtime_exclusive_owners(
@@ -3788,10 +3804,12 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
     started = time.monotonic()
     local_units = local_fresh = dependency_units = dependency_fresh = 0
     print('+ ' + ' '.join(command), flush=True)
+    env = {**env, 'CARGO_BUILD_JOBS': '1'}
     if unit_profile is not None:
         unit_profile.begin('targeted-cache-warmup', command, warmup=True, env=env)
     try:
-        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
+        with (ordinary_memory_log('targeted-cache-warmup', env, 'serial_trusted_cache_writer') as memory,
+              subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process):
             for line in process.stdout:
                 try:
                     artifact = json.loads(line)
@@ -3814,6 +3832,7 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
                         dependency_units += 1
                         dependency_fresh += bool(artifact['fresh'])
             exit_code = process.wait()
+            memory['exit_code'] = exit_code
             if unit_profile is not None:
                 unit_profile.end(exit_code)
             if exit_code != 0:
@@ -6005,7 +6024,8 @@ ORDINARY_EXCLUSIVE_RUNTIME_CASES = frozenset(
 )
 
 
-def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
+def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None,
+                            package=_PRIMARY_RUNTIME_PACKAGE, exclusive_worker=True, costs=None, plan=None):
     """Isolate exact cases without changing coverage or partition ownership."""
     if exclusive_cases is None:
         exclusive_cases = ORDINARY_EXCLUSIVE_RUNTIME_CASES
@@ -6016,17 +6036,29 @@ def expand_ordinary_batches(entries, binaries, *, exclusive_cases=None):
         tests = set(binary['tests']) - set(binary['ignored_tests']) - skipped
         exclusive = sorted(tests & exclusive_cases) if (
             entry.get('batch') and binary.get('target_kind') == ['lib']
-            and binary.get('package') == binary.get('target') == _PRIMARY_RUNTIME_PACKAGE) else []
+            and binary.get('package') == binary.get('target') == package) else []
         if not exclusive:
             expanded.append(entry)
             continue
         # Exact skips and exact singleton jobs partition this same validated
         # nonignored inventory, even when another test contains a whole name.
+        estimates = {}
+        if costs and 'estimated_ms' in entry:
+            for variant in _ordinary_cost_variants(binary.get('variant'), full_tier=_is_full_tier_ordinary_binary(binary, plan)):
+                for name in exclusive:
+                    key = (package, 'lib', package, variant, 'exact', name)
+                    if key in costs:
+                        estimates.setdefault(name, costs[key])
         if tests - set(exclusive):
+            if estimates:
+                entry = dict(entry, estimated_ms=max(0, entry['estimated_ms'] - sum(estimates.values())))
             expanded.append(dict(entry, skip_exact=sorted(set(entry.get('skip_exact', ())) | set(exclusive)),
                                  count=len(tests) - len(exclusive)))
-        expanded.extend(dict(binary=entry['binary'], name=name, ignored=False, exclusive=True)
-                        for name in exclusive)
+        for name in exclusive:
+            single = dict(binary=entry['binary'], name=name, ignored=False, exclusive=exclusive_worker)
+            if name in estimates:
+                single['estimated_ms'] = estimates[name]
+            expanded.append(single)
     return expanded
 
 
@@ -6312,6 +6344,12 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
             return 0
 
         case_weights = {name: case_cost(name) for name in ordered}
+        measured_total = sum(case_weights.values())
+        # The required batch baseline predates the isolated cognition cases.
+        # Charge them only when present. Full-tier totals already include them.
+        if not full_tier and binary['package'] == SLOW_RUNTIME_PACKAGE:
+            batch_ms += sum(case_weights[name] for name in entry_cases & SLOW_RUNTIME_CASES)
+        residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
         has_case_costs = any(case_weights.values())
         if has_case_costs:
             # Place heaviest known cases first using cumulative shard loads across
@@ -6325,9 +6363,17 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
                 target_owner = min(eligible, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), eligible.index(o)))
                 owner_lists[target_owner].append(name)
                 owner_loads[target_owner] += case_weights[name]
+            # Include the residual share in placement, so a long singleton
+            # does not also inherit an equal share of the unmeasured work.
+            light_counts = dict.fromkeys(eligible, 0)
+            def projected(owner):
+                total = (loads[owner] + owner_loads[owner]) * len(light) + light_counts[owner] * residual_total
+                return (total, len(owner_lists[owner]), eligible.index(owner))
+
             for name in light:
-                target_owner = min(eligible, key=lambda o: (len(owner_lists[o]), loads[o] + owner_loads[o], eligible.index(o)))
+                target_owner = min(eligible, key=projected)
                 owner_lists[target_owner].append(name)
+                light_counts[target_owner] += 1
             while any(not owner_lists[o] for o in eligible):
                 empty_owner = next(o for o in eligible if not owner_lists[o])
                 donor = max(
@@ -6347,8 +6393,6 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
                 or sum(map(len, entry_selected.values())) != len(entry_cases)
                 or any(not names for names in entry_selected.values())):
             raise ValueError('incomplete or overlapping runtime case partitions')
-        measured_total = sum(case_weights.values())
-        residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
         light_set = {name for name in ordered if case_weights[name] == 0}
         owner_residuals = {owner: 0 for owner in eligible}
         if residual_total > 0:
@@ -6419,8 +6463,13 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         eligible = ordinary_environment_lanes(effective_plan, owners, environment, entry['binary'])
         if not eligible:
             raise ValueError('ordinary execution item has no eligible environment lane')
-        owner = min(eligible, key=lambda name: (loads[name], name))
         item_weight = weight(entry)
+        # For nearly tied lanes prefer fewer whole harnesses. Keep the
+        # tolerance below one second so large items still follow LPT.
+        floor = min(loads[name] for name in eligible)
+        tied = [name for name in eligible if loads[name] - floor < 1000] if profile else []
+        owner = min(tied or eligible, key=lambda name: (
+            len(buckets[name]) - sliced_counts[name] if tied else 0, loads[name], name))
         buckets[owner].append(dict(entry, estimated_ms=item_weight) if profile is not None else entry)
         loads[owner] += item_weight
         counts[owner] += count
@@ -6509,6 +6558,18 @@ def ordinary_v1_job_sort_key(job, binaries):
     return (-elapsed_ms, -(job['count'] or 0))
 
 
+# Isolate slow cases only after partition ownership and inventory validation.
+SLOW_RUNTIME_PACKAGE = _DEFAULT_SCOPE_CONFIG.get('ordinary_runtime_observer_package')
+SLOW_RUNTIME_CASES = frozenset((
+    'world::cognition_orchestration::persisted_wake_authority::paid::tests::'
+    'native_persisted_authority_uses_latest_paid_sources_and_old_diagnostics',
+    'world::cognition_expiry::fields::tests::paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix',
+    'world::cognition_expiry::scheduler_writes::tests::'
+    'scheduler_expiry_publishes_exact_native_mixed_bucket_and_legacy_images',
+))
+SLOW_RUNTIME_TIMEOUT_SECONDS = 1200
+
+
 def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=None, *, parallel_ordinary=False):
     from ci_process_runner import run
     # An omitted partition retains the local full-bundle execution path.
@@ -6530,6 +6591,11 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                    if artifact_partition else ordinary_entries(manifest))
         if not (artifact_partition and plan['ordinary_artifact_partition_version'] == 2):
             entries = expand_ordinary_batches(entries, manifest['binaries'])
+        if artifact_partition and ordinary_partition.startswith('native-'):
+            entries = expand_ordinary_batches(entries, manifest['binaries'],
+                                              exclusive_cases=SLOW_RUNTIME_CASES, package=SLOW_RUNTIME_PACKAGE,
+                                              exclusive_worker=False, costs=_ordinary_bundle_cost_lookup(plan, manifest),
+                                              plan=plan)
         # Original ordinary environment did not contain formal-process child paths.
         for variable in list(env):
             if variable.startswith('OASIS7_FORMAL_') or variable in ('OASIS7_CHAIN_RUNTIME_BIN', 'OASIS7_NODE_LIFECYCLE_TEST_BIN'):
@@ -6603,6 +6669,11 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
             if formal or shard
             else DEFAULT_HARNESS_TIMEOUT_SECONDS
         )
+        if (artifact_partition and ordinary_partition.startswith('native-')
+                and harness_timeout == ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS
+                and entry.get('name') in SLOW_RUNTIME_CASES and not entry.get('ignored')
+                and binary_meta.get('package') == SLOW_RUNTIME_PACKAGE and binary_meta.get('target_kind') == ['lib']):
+            harness_timeout = SLOW_RUNTIME_TIMEOUT_SECONDS
         job = dict(command=command, cwd=cwd, env=test_env, suite=logical_suite,
                    name=name, count=count, binary=entry.get('binary'), _entry=entry)
         if harness_timeout != DEFAULT_HARNESS_TIMEOUT_SECONDS:
@@ -6645,7 +6716,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
             costs = _ordinary_bundle_cost_lookup(plan, manifest)
             def _v2_job_sort_key(item):
                 entry = item['_entry']
-                if type(entry.get('estimated_ms')) is int and entry['estimated_ms'] > 0:
+                if type(entry.get('estimated_ms')) is int and entry['estimated_ms'] >= 0:
                     est_ms = entry['estimated_ms']
                 else:
                     binary = manifest['binaries'][entry['binary']]
@@ -6757,7 +6828,7 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
 def main():
     global ROOT, CONFIG, FORMAL_AUTHORITY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['prepare-test-worker', 'ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
+    parser.add_argument('action', choices=['prepare-test-worker', 'warm-ordinary-dependencies', 'ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
                         'merge-formal', 'run', 'pack', 'unpack-ordinary', 'shards', 'required-args',
                         'cache-build', 'cache-budget', 'cache-stage', 'cache-restore'])
     parser.add_argument('--worker-env-file', type=Path)
@@ -6825,6 +6896,11 @@ def main():
         parser.error('--forbid-docker and --expected-selection-sha256 require ordinary-image-preflight')
     if args.expected_selection_sha256 is not None and not args.forbid_docker:
         parser.error('--expected-selection-sha256 requires --forbid-docker')
+    if args.action == 'warm-ordinary-dependencies':
+        if not args.plan:
+            parser.error('warm-ordinary-dependencies requires --plan')
+        warm_ordinary_dependencies(plan)
+        return
     if args.action == 'ordinary-image-preflight':
         report = ordinary_image_preflight()
         if args.forbid_docker:
