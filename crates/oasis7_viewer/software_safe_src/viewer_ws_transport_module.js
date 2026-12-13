@@ -20,7 +20,7 @@ export function createViewerWsTransportModule({
   handleAuthoritativeRecoveryAck, handleAuthoritativeRecoveryError,
   cancelHostedLeaseRefresh, clearHostedRuntimeSyncTimer, clearPendingSessionRegisterWaiter,
   failPendingAgentChatAck, failPendingPromptControlAck, failPendingGameplayActionAck,
-  stopHostedSessionRefreshLoop, syncHostedSessionRefreshLoop,
+  stopHostedSessionRefreshLoop, syncHostedSessionRefreshLoop, clearEmptyEntitySnapshotRefreshTimer,
 }) {
   let disposed = false;
   let reconnectTimer = null;
@@ -254,6 +254,12 @@ export function createViewerWsTransportModule({
     clearHostedRuntimeSyncTimer();
   }
 
+  function disposeForTest() {
+    if (__OASIS7_VISUAL_TEST__ !== true) throw new Error("Viewer test teardown requires a test build");
+    dispose();
+    clearEmptyEntitySnapshotRefreshTimer();
+  }
+
   function connect() {
     if (disposed) return;
     invalidateAuthConnection();
@@ -274,6 +280,6 @@ export function createViewerWsTransportModule({
     getInitialSnapshotState,
     handleViewerMessage,
     connect,
-    dispose,
+    disposeForTest,
   };
 }

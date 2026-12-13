@@ -882,7 +882,7 @@ export const requestScopeSnapshot = () => scopeSnapshotTransport.request();
 // Host authorizes the captured scope before this existing adopter triggers render.
 export const acceptScopeSnapshot = snapshot => handleSnapshot(snapshot);
 const {
-  clearInitialSnapshotRetryTimer, markSnapshotReceived, getInitialSnapshotState, handleViewerMessage, connect, dispose: disposeViewerWsTransport,
+  clearInitialSnapshotRetryTimer, markSnapshotReceived, getInitialSnapshotState, handleViewerMessage, connect, disposeForTest: disposeViewerTransportForTest,
 } = createViewerWsTransportModule({
   state, getSocket: () => socket, setSocket: (ws) => { socket = ws; },
   getViewerPromptControlModule: () => viewerPromptControlModule,
@@ -902,7 +902,7 @@ const {
   handleAuthoritativeRecoveryAck, handleAuthoritativeRecoveryError,
   cancelHostedLeaseRefresh, clearHostedRuntimeSyncTimer, clearPendingSessionRegisterWaiter,
   failPendingAgentChatAck, failPendingPromptControlAck, failPendingGameplayActionAck,
-  stopHostedSessionRefreshLoop, syncHostedSessionRefreshLoop,
+  stopHostedSessionRefreshLoop, syncHostedSessionRefreshLoop, clearEmptyEntitySnapshotRefreshTimer,
 });
 
 function modelLists() {
@@ -1112,14 +1112,7 @@ function updatePixelWorldRuntimeMeta(meta = {}) {
   return getState();
 }
 
-// Test harnesses own a core instance and must tear down its transport before
-// module reset, mock restoration or destruction of their browser environment.
-export function disposeViewerTransportForTest() {
-  if (__OASIS7_VISUAL_TEST__ !== true) throw new Error("Viewer test teardown requires a test build");
-  disposeViewerWsTransport();
-  clearEmptyEntitySnapshotRefreshTimer();
-}
-
+export { disposeViewerTransportForTest };
 export function initializeSoftwareSafeCore() {
   return application.start();
 }
