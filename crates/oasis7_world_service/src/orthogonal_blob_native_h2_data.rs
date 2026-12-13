@@ -1,5 +1,8 @@
 //! One selected stream. Only a fully consumed body can hand off a reply.
-use super::{FRAME_LIMIT, FirstHeaders, Header, discard_frame, stream_id};
+use super::{
+    FRAME_LIMIT, Field, FirstHeaders, Header, NativeFieldBlock, PaidHeaderSyntax, discard_frame,
+    read_block, stream_id,
+};
 use bounded_h2::unbuffered::{ControlFrame, DataFrameHeader, SendWindow};
 use std::io::{self, Read};
 
@@ -14,6 +17,7 @@ impl<'io, 'socket> FirstHeaders<'io, 'socket> {
     // dark: #8602
     pub(crate) fn receive_body(
         mut self,
+        syntax: &PaidHeaderSyntax,
         length: u64,
         mut sink: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<CompletedBody<'io, 'socket>> {
@@ -44,6 +48,28 @@ impl<'io, 'socket> FirstHeaders<'io, 'socket> {
                             return Err(invalid.into());
                         }
                     }
+                }
+                1 if stream_id(header) == self.stream => {
+                    // Decode on the original dynamic table, even for an
+                    // empty block. No trailer changes the admitted request.
+                    let block = NativeFieldBlock::new(&mut self.table, syntax.syntax())?;
+                    let mut fields = Trailers::default();
+                    let delivered =
+                        read_block(&mut self.opening.traffic, header, block, |field| {
+                            fields.observe(field);
+                            Ok(())
+                        })?;
+                    if !delivered || fields.invalid || remaining != 0 || header[4] & 1 == 0 {
+                        self.opening
+                            .traffic
+                            .send_control(ControlFrame::Reset {
+                                stream_id: self.stream,
+                                reason: bounded_h2::Reason::PROTOCOL_ERROR,
+                            })?
+                            .close()?;
+                        return Err(invalid.into());
+                    }
+                    self.end_stream = true;
                 }
                 0 if stream_id(header) == self.stream => {
                     self.end_stream =
@@ -79,6 +105,65 @@ impl<'io, 'socket> FirstHeaders<'io, 'socket> {
             headers: self,
             send,
         })
+    }
+}
+
+// HPACK validates octets and list size. Keep only enough of the name
+// to reject pseudo-headers, connection fields and late framing/authority.
+#[derive(Default)]
+struct Trailers {
+    name: [u8; 32],
+    len: usize,
+    value_seen: bool,
+    trailing_space: bool,
+    invalid: bool,
+}
+
+impl Trailers {
+    fn observe(&mut self, field: Field<'_>) {
+        match field {
+            Field::Begin(_) => {
+                self.len = 0;
+                self.value_seen = false;
+                self.trailing_space = false;
+            }
+            Field::Name(bytes) => {
+                self.invalid |= bytes.contains(&b':') || bytes.iter().any(u8::is_ascii_uppercase);
+                if let Some(dst) = self.name.get_mut(self.len..) {
+                    let n = dst.len().min(bytes.len());
+                    dst[..n].copy_from_slice(&bytes[..n]);
+                }
+                self.len += bytes.len();
+            }
+            Field::Value(bytes) => {
+                if let Some(first) = bytes.first() {
+                    self.invalid |= !self.value_seen && matches!(first, b' ' | b'\t');
+                    self.trailing_space = matches!(bytes.last(), Some(b' ' | b'\t'));
+                    self.value_seen = true;
+                }
+            }
+            Field::End => {
+                self.invalid |= self.trailing_space
+                    || matches!(
+                        self.name.get(..self.len),
+                        Some(
+                            b"" | b"host"
+                                | b"connection"
+                                | b"keep-alive"
+                                | b"proxy-connection"
+                                | b"transfer-encoding"
+                                | b"content-length"
+                                | b"upgrade"
+                                | b"te"
+                                | b"trailer"
+                                | b"authorization"
+                                | b"origin"
+                                | b"x-oasis7-signed-request"
+                                | b"x-oasis7-session-certificate"
+                        )
+                    );
+            }
+        }
     }
 }
 
