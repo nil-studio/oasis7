@@ -338,14 +338,22 @@ impl<'lock> PaidGameplayHost<'lock> {
     // dark: #8601
     pub(super) fn resume_records<C: FnMut() -> bool>(
         &mut self,
-        world_id: [u8; 16],
-        actor: [u8; 32],
+        request: &oasis7_client_api::orthogonal_control::ResumeRequest,
         authenticated: &SessionAuthorityView,
-        requested_epoch: u32,
         anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(u64, ReservedValue<ResumeResult>), HostAdmissionError> {
+        ctx.charge_work(1, size_of_val(request) as u64)
+            .map_err(persistence)?;
+        if request.session_epoch != authenticated.active_session_epoch || request.nonce.get() == 0 {
+            return Err(HostAdmissionError::Unauthorized(
+                "paid resume request binding",
+            ));
+        }
+        let world_id = request.world_wire_id;
+        let actor = request.actor_pubkey;
+        let requested_epoch = request.requested_session_epoch;
         let fence = WalFence::Local(self.fence);
         let parent = self.qualify_resume(world_id, actor, authenticated, requested_epoch, ctx)?;
         parent.read_resume_records(actor, requested_epoch, fence, anchor_work, limits, ctx)

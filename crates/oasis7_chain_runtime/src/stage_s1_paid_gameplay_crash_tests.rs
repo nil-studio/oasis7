@@ -499,16 +499,20 @@ fn run_child(dir: &Path, mode: &str) {
             slot.receipt_hash.as_slice(),
             fs::read(dir.join("paid-hash")).unwrap()
         );
+        let mut query = oasis7_client_api::orthogonal_control::ResumeRequest {
+            world_wire_id: world_id,
+            actor_pubkey: actor,
+            session_epoch: 0,
+            nonce: 1u64.into(),
+            requested_session_epoch: 0,
+        };
+        assert!(matches!(
+            host.resume_records(&query, &active, &mut anchor_work, limits, &mut ctx),
+            Err(HostAdmissionError::Unauthorized(_))
+        ));
+        query.session_epoch = active.active_session_epoch;
         let (height, retained) = host
-            .resume_records(
-                world_id,
-                actor,
-                &active,
-                0,
-                &mut anchor_work,
-                limits,
-                &mut ctx,
-            )
+            .resume_records(&query, &active, &mut anchor_work, limits, &mut ctx)
             .unwrap();
         assert_eq!(height, 4);
         assert_eq!(retained.last_committed_seq.unwrap().get(), 1);
@@ -525,16 +529,9 @@ fn run_child(dir: &Path, mode: &str) {
             *blake3::hash(&request.encode().unwrap()).as_bytes()
         );
         drop(retained);
+        query.requested_session_epoch = 1;
         let (_, empty) = host
-            .resume_records(
-                world_id,
-                actor,
-                &active,
-                1,
-                &mut anchor_work,
-                limits,
-                &mut ctx,
-            )
+            .resume_records(&query, &active, &mut anchor_work, limits, &mut ctx)
             .unwrap();
         assert_eq!(empty.last_committed_seq, None);
         assert!(empty.records.is_empty());
