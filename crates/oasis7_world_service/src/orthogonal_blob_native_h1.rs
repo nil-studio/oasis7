@@ -7,28 +7,31 @@ use std::{
 
 // No generic Write implementation on SlotTraffic. Only a negotiated H1
 // request can use this adapter, and a partial write poisons the carrier.
-pub(crate) struct NativeH1<'io, 'socket>(SlotTraffic<'io, 'socket>);
+pub(crate) struct NativeH1<'io, 'socket, 'host>(SlotTraffic<'io, 'socket>, &'host str);
 
 impl<'io, 'socket> SlotTraffic<'io, 'socket> {
-    pub(crate) fn into_h1(self) -> Result<(NativeH1<'io, 'socket>, H1Slot<'io>), u16> {
+    pub(crate) fn into_h1(
+        self,
+        authority: &str,
+    ) -> Result<(NativeH1<'io, 'socket, '_>, H1Slot<'io>), u16> {
         if self.protocol() != NegotiatedHttp::H1 || self.head_started {
             return Err(400);
         }
         let slot = self.slot;
-        Ok((NativeH1(self), H1Slot::Native(slot)))
+        Ok((NativeH1(self, authority), H1Slot::Native(slot)))
     }
 }
-impl NativeH1<'_, '_> {
+impl NativeH1<'_, '_, '_> {
     pub(crate) fn close(self) -> io::Result<()> {
         self.0.close()
     }
 }
-impl Read for NativeH1<'_, '_> {
+impl Read for NativeH1<'_, '_, '_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.0.read(bytes)
     }
 }
-impl Write for NativeH1<'_, '_> {
+impl Write for NativeH1<'_, '_, '_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         for chunk in bytes.chunks(REPLY_CHUNK) {
             if let Err(error) = self.0.send_record(Some(chunk)) {
@@ -42,7 +45,7 @@ impl Write for NativeH1<'_, '_> {
         self.0.input.flush()
     }
 }
-impl H1Carrier for NativeH1<'_, '_> {
+impl H1Carrier for NativeH1<'_, '_, '_> {
     fn head<'a, 'origin>(
         &mut self,
         slot: &'a Admission<'_>,
@@ -55,7 +58,11 @@ impl H1Carrier for NativeH1<'_, '_> {
         if !std::ptr::eq(slot, self.0.slot) {
             return Err(503);
         }
-        self.0.read_http_head(origins, true, cors)
+        let (head, payloads) = self.0.read_http_head(origins, true, cors)?;
+        if !head.fields.host_matches(self.1) {
+            return Err(421);
+        }
+        Ok((head, payloads))
     }
     fn check_end(&mut self) -> Result<(), u16> {
         // Peek only to decide whether to begin another record. Once started,
