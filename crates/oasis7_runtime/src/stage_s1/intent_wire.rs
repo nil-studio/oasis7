@@ -1,6 +1,8 @@
 //! Shared exact Stage S1 signed-wire checks. The caller must supply current
 //! session data from its own authority and determine the admission outcome.
-use super::host_contract::{SessionAuthorityView, VerifiedIntent};
+use super::host_contract::{
+    DelegationLimits, HostAdmissionError, SessionAuthorityView, VerifiedIntent,
+};
 use oasis7_proto::{
     memory_budget::MemoryClass,
     orthogonal_intent::{
@@ -96,6 +98,74 @@ pub fn retained_intent_has_identity<C: FnMut() -> bool>(
         (header.world, header.actor, header.epoch, header.sequence)
             == (world, actor, epoch, sequence)
     }) && intent_tail(bytes).is_ok())
+}
+
+impl From<SignedIntentWireError> for HostAdmissionError {
+    fn from(failure: SignedIntentWireError) -> Self {
+        match failure {
+            Invalid => Self::Invalid("signed intent wire binding"),
+            Unauthorized => Self::Unauthorized("current session signature/authority"),
+            SignedIntentWireError::Control(error) => {
+                Self::Persistence(std::io::Error::other(error))
+            }
+        }
+    }
+}
+
+/// Bind an untrusted original to the Runtime session at the current writer
+/// height. No caller-supplied certificate or decoded action enters this path.
+/// The caller still owns fencing, deduplication and fresh-only asset admission.
+// dark: #8601
+pub fn authenticate_gameplay_wire<'wire, C: FnMut() -> bool>(
+    world: &crate::World,
+    writer_world: [u8; 16],
+    writer_tick: u64,
+    bytes: &'wire [u8],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(VerifiedIntent<'wire>, BlobRefList), HostAdmissionError> {
+    if !has_intent_original_prefix(bytes) {
+        return Err(Invalid.into());
+    }
+    ctx.charge_work(3, ACTION_OFFSET as u64 + 1)
+        .map_err(SignedIntentWireError::Control)?;
+    let header = intent_header(bytes)?;
+    if header.world != writer_world || header.sequence == 0 {
+        return Err(Invalid.into());
+    }
+    // Bound the trailing region before consulting the registry. The full
+    // signature verifier below authenticates these bytes, including expiry.
+    intent_tail(bytes)?;
+    let manifest = world.chain_resource_manifest();
+    let genesis = manifest.genesis_ref.as_deref().unwrap_or_default();
+    // Canonical world identity, lookup and fixed 116+64 byte certificate
+    // decode and digest. The session row remains borrowed from the World.
+    ctx.charge_work(
+        8,
+        (manifest.world_id.len() + genesis.len() + 32 + 2 * (116 + 64)) as u64,
+    )
+    .map_err(SignedIntentWireError::Control)?;
+    let authority = world
+        .stage_s1_session_authority(writer_world, header.actor, writer_tick)
+        .map_err(HostAdmissionError::Execution)?
+        .ok_or(HostAdmissionError::Unauthorized(
+            "no current gameplay session",
+        ))?;
+    let intent = VerifiedIntent {
+        world_wire_id: writer_world,
+        actor_pubkey: header.actor,
+        session_epoch: header.epoch,
+        client_seq: header.sequence,
+        max_tick_expiry: header.expiry,
+        signed_bytes: bytes,
+        delegation: DelegationLimits {
+            session_pubkey: authority.session_pubkey,
+            certificate_digest: authority.certificate_digest,
+            allowed_scope_mask: authority.allowed_scope_mask,
+            max_quota_spend: authority.max_quota_spend,
+        },
+    };
+    let refs = verify_current_intent(writer_world, &intent, authority, ctx)?;
+    Ok((intent, refs))
 }
 
 /// Verify the original fixed fields and strict signature against current data

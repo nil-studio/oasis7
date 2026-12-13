@@ -18,7 +18,6 @@ use oasis7_runtime::{
     World,
     stage_s1::{
         anchored_writer::{AnchorRecoveryWork, WalFence, WalScope},
-        host_contract::VerifiedIntent,
         paid_gameplay::PreparedPaidGameplay,
         sequencer::LocalFlockSequencer,
     },
@@ -340,14 +339,14 @@ impl<'lock> PaidGameplayHost<'lock> {
     /// the Runtime plus original-writer watermark have both installed.
     pub(super) fn submit<C: FnMut() -> bool>(
         &mut self,
-        intent: VerifiedIntent<'_>,
+        signed_bytes: &[u8],
         scope: &VerifiedAssetScope,
         anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<IntentReceipt, HostAdmissionError> {
         self.submit_with_durability_probe(
-            intent,
+            signed_bytes,
             scope,
             anchor_work,
             limits,
@@ -359,7 +358,7 @@ impl<'lock> PaidGameplayHost<'lock> {
 
     fn submit_with_durability_probe<C: FnMut() -> bool>(
         &mut self,
-        intent: VerifiedIntent<'_>,
+        signed_bytes: &[u8],
         scope: &VerifiedAssetScope,
         anchor_work: &mut AnchorRecoveryWork,
         limits: StageS1OriginalLimits,
@@ -373,20 +372,11 @@ impl<'lock> PaidGameplayHost<'lock> {
             .world
             .as_ref()
             .ok_or(HostAdmissionError::RecoveryRequired)?;
-        let authority = world
-            .stage_s1_session_authority(
-                intent.world_wire_id,
-                intent.actor_pubkey,
-                self.roots.height,
-            )
-            .map_err(HostAdmissionError::Execution)?
-            .ok_or(HostAdmissionError::Unauthorized(
-                "no current gameplay session",
-            ))?;
-        let classified = self.owner.classify_current_intent(
+        let classified = self.owner.classify_gameplay_wire(
             WalFence::Local(self.fence),
-            intent,
-            authority,
+            world,
+            self.roots.height,
+            signed_bytes,
             ctx,
         )?;
         let (commit_tick, expired) = match classified.path() {
