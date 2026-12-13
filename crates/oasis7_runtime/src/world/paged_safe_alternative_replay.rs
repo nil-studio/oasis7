@@ -69,6 +69,11 @@ impl<C: FnMut() -> bool> SafeAlternativeWork for Work<'_, '_, C> {
         self.ctx.charge_work(1, 0)?;
         Ok(())
     }
+    fn text_equal(&mut self, left: &str, right: &str) -> Result<bool, Self::Error> {
+        self.ctx
+            .charge_work(1, left.len().min(right.len()) as u64)?;
+        Ok(left == right)
+    }
     fn equal(&mut self, left: &Value, right: &Value) -> Result<bool, Self::Error> {
         EffectEventStage::json_clone_allocation(left, 0, self.ctx)?;
         EffectEventStage::json_clone_allocation(right, 0, self.ctx)?;

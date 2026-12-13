@@ -5,7 +5,7 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_world_state::control_page_cbor::OwnedTickEvent;
+use oasis7_world_state::control_page_cbor::{ControlPageContext, OwnedTickEvent};
 
 impl TrustedCommandStage<'_> {
     pub(in crate::world) fn private_event_count(&self) -> usize {
@@ -18,6 +18,25 @@ impl TrustedCommandStage<'_> {
         index: usize,
         maximum: usize,
     ) -> Result<OwnedTickEvent, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.with_private_tick_event(io, index, |event, ctx| {
+            Ok(ctx.clone_tick_event_graph(event, maximum)?)
+        })
+    }
+
+    pub(in crate::world) fn with_private_tick_event<R, W, C, T>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        index: usize,
+        consume: impl FnOnce(
+            &crate::WorldEvent,
+            &mut ControlPageContext<'_, C>,
+        ) -> Result<T, PagedActionError>,
+    ) -> Result<T, PagedActionError>
     where
         R: MerkleNodeReader + ValueNodeReader,
         W: ValueNodeWriter,
@@ -48,7 +67,7 @@ impl TrustedCommandStage<'_> {
                         .events
                         .get(index)
                         .ok_or(PagedActionError::Invalid("private Tick event index"))?;
-                    Ok(ctx.clone_tick_event_graph(original, maximum)?)
+                    consume(original, ctx)
                 })
             })
         })

@@ -30,6 +30,8 @@ use serde_json::Value;
 mod gate;
 #[path = "paged_tick_safe_owner.rs"]
 mod owner;
+#[path = "paged_tick_safe_terminal.rs"]
+mod terminal;
 
 fn binding_extent(
     graph: usize,
@@ -144,21 +146,7 @@ fn position_equals<C: FnMut() -> bool>(
     expected: &Value,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<bool, PagedActionError> {
-    ctx.charge_work(1, 0)?;
-    let Some(expected) = expected.as_object().filter(|object| object.len() == 3) else {
-        return Ok(false);
-    };
-    for (field, actual) in [
-        ("x_cm", position.x_cm),
-        ("y_cm", position.y_cm),
-        ("z_cm", position.z_cm),
-    ] {
-        pay_lookup(expected.len(), field, ctx)?;
-        if expected.get(field).and_then(Value::as_i64) != Some(actual) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    crate::world::safe_alternative::terminal::exact_position(position, expected, &mut Work { ctx })
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
