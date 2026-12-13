@@ -194,6 +194,7 @@ where
             Action::CollectData { .. } | Action::CollectDataAuthenticated { .. } => {
                 self.publish_collect_data(front, settled, maximum)?
             }
+            Action::ClaimAgent { .. } => self.publish_claim_acquisition(front, settled, maximum)?,
             Action::ReleaseAgentClaim { .. } => {
                 self.publish_claim_release(front, settled, maximum)?
             }
