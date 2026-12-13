@@ -7,8 +7,12 @@ fn resume(
     frames: u64,
 ) -> Result<(u64, ReservedValue<ResumeResult>), HostAdmissionError> {
     let mut io = quota();
-    let mut ctx =
-        ControlPageContext::new(&host.memory, &mut io, work(32 << 20), 1000, no_stop).unwrap();
+    // The entire WAL scan shares one decoder. Fund one decode per physical
+    // original independently of the deliberately short WAL frame allowance.
+    let originals = MAX_RESUME_RECORDS as u64 + 1;
+    let mut decode = work(originals * (2 << 20));
+    decode.visits_remaining *= originals;
+    let mut ctx = ControlPageContext::new(&host.memory, &mut io, decode, 1000, no_stop).unwrap();
     let fence = WalFence::Local(&host.lock);
     host.owner
         .qualify_intent_parent(fence, &mut ctx)?
@@ -42,7 +46,7 @@ fn resume_only_retains_the_latest_window_and_releases_the_record_credit() {
     let baseline = host.memory.used();
     assert!(matches!(
         resume(&mut host, count - 1),
-        Err(HostAdmissionError::Persistence(_))
+        Err(HostAdmissionError::Persistence(error)) if error.to_string() == "WAL recovery work exhausted"
     ));
     assert!(!host.owner.writer.is_poisoned());
     assert_eq!(host.memory.used(), baseline);
