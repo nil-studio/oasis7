@@ -2,7 +2,10 @@
 use super::{NegotiatedHttp, SlotTraffic};
 use bounded_h2::{
     Reason,
-    unbuffered::{ControlFrame, FRAME_HEADER_BYTES, PeerSettings, SettingsBody},
+    unbuffered::{
+        ControlFrame, DEFAULT_SEND_WINDOW, FRAME_HEADER_BYTES, PeerSettings, SendWindow,
+        SettingsBody, WindowUpdateHeader,
+    },
 };
 use std::io::{self, Read};
 
@@ -10,10 +13,18 @@ const CLIENT_MAGIC: &[u8; 24] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 const SETTINGS_ACK: [u8; FRAME_HEADER_BYTES] = [0, 0, 0, 4, 1, 0, 0, 0, 0];
 const INITIAL_MAX_FRAME: usize = 16 * 1024;
 
-impl SlotTraffic<'_, '_> {
+pub(crate) struct H2Opening<'io, 'socket> {
+    pub(crate) traffic: SlotTraffic<'io, 'socket>,
+    pub(crate) connection: SendWindow,
+    pub(crate) initial_window: u32,
+    pub(crate) maximum_frame: u32,
+    pub(crate) awaiting_ack: bool,
+}
+
+impl<'io, 'socket> SlotTraffic<'io, 'socket> {
     /// Admit one peer settings epoch. The next frame stays on this same
     /// stream even when it shared the final TLS record with the preface.
-    pub(crate) fn open_http2(mut self) -> io::Result<(Self, PeerSettings)> {
+    pub(crate) fn open_http2(mut self) -> io::Result<H2Opening<'io, 'socket>> {
         if self.protocol() != NegotiatedHttp::H2 || self.head_started {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -30,20 +41,119 @@ impl SlotTraffic<'_, '_> {
         }
         let settings = match read_initial_settings(&mut self)? {
             Ok(settings) => settings,
-            Err(reason) => {
-                let mut wire = [0; 17];
-                let length = ControlFrame::GoAway {
-                    last_stream_id: 0,
-                    reason,
-                }
-                .encode(&mut wire)
-                .map_err(|_| io::ErrorKind::InvalidData)?;
-                self.write_application(&wire[..length])?.close()?;
-                return Err(io::ErrorKind::InvalidData.into());
-            }
+            Err(reason) => return self.reject_opening(reason),
         };
-        Ok((self.write_application(&SETTINGS_ACK)?, settings))
+        Ok(H2Opening {
+            traffic: self.write_application(&SETTINGS_ACK)?,
+            connection: SendWindow::new(DEFAULT_SEND_WINDOW)
+                .map_err(|_| io::ErrorKind::InvalidData)?,
+            initial_window: settings
+                .initial_window_size()
+                .unwrap_or(DEFAULT_SEND_WINDOW),
+            maximum_frame: settings
+                .max_frame_size()
+                .unwrap_or(INITIAL_MAX_FRAME as u32),
+            awaiting_ack: true,
+        })
     }
+
+    fn send_control(self, frame: ControlFrame) -> io::Result<Self> {
+        let mut wire = [0; 17];
+        let length = frame
+            .encode(&mut wire)
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        self.write_application(&wire[..length])
+    }
+
+    fn reject_opening<T>(self, reason: Reason) -> io::Result<T> {
+        self.send_control(ControlFrame::GoAway {
+            last_stream_id: 0,
+            reason,
+        })?
+        .close()?;
+        Err(io::ErrorKind::InvalidData.into())
+    }
+}
+
+enum OpeningFrame {
+    Ping([u8; 8]),
+    Ignore,
+    Settings(PeerSettings),
+    Ack,
+    Grant(std::num::NonZeroU32),
+    Next([u8; FRAME_HEADER_BYTES]),
+}
+
+impl H2Opening<'_, '_> {
+    /// Only connection controls preceding the first stream. Return all other
+    /// headers verbatim to the stream parser, including extension frames.
+    pub(crate) fn next_input(mut self) -> io::Result<(Self, [u8; FRAME_HEADER_BYTES])> {
+        loop {
+            self.traffic.input.remaining()?;
+            match read_opening_frame(&mut self.traffic, self.awaiting_ack)? {
+                Err(reason) => return self.traffic.reject_opening(reason),
+                Ok(OpeningFrame::Next(header)) => return Ok((self, header)),
+                Ok(OpeningFrame::Ping(payload)) => {
+                    self.traffic = self.traffic.send_control(ControlFrame::PingAck(payload))?;
+                }
+                Ok(OpeningFrame::Ignore) => {}
+                Ok(OpeningFrame::Ack) => self.awaiting_ack = false,
+                Ok(OpeningFrame::Settings(settings)) => {
+                    self.initial_window = settings
+                        .initial_window_size()
+                        .unwrap_or(self.initial_window);
+                    self.maximum_frame = settings.max_frame_size().unwrap_or(self.maximum_frame);
+                    self.traffic = self.traffic.write_application(&SETTINGS_ACK)?;
+                }
+                Ok(OpeningFrame::Grant(increment)) => {
+                    if self.connection.grant(increment).is_err() {
+                        return self.traffic.reject_opening(Reason::FLOW_CONTROL_ERROR);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn read_opening_frame(
+    input: &mut impl Read,
+    awaiting_ack: bool,
+) -> io::Result<Result<OpeningFrame, Reason>> {
+    let mut header = [0; FRAME_HEADER_BYTES];
+    input.read_exact(&mut header)?;
+    let length = u32::from_be_bytes([0, header[0], header[1], header[2]]) as usize;
+    let stream = u32::from_be_bytes([header[5], header[6], header[7], header[8]]) & 0x7fff_ffff;
+    let ack = header[4] & 1 != 0;
+    Ok(match header[3] {
+        _ if length > INITIAL_MAX_FRAME => Err(Reason::FRAME_SIZE_ERROR),
+        4 | 6 | 8 if stream != 0 => Err(Reason::PROTOCOL_ERROR),
+        4 if ack && length != 0 => Err(Reason::FRAME_SIZE_ERROR),
+        4 if ack && !awaiting_ack => Err(Reason::PROTOCOL_ERROR),
+        4 if ack => Ok(OpeningFrame::Ack),
+        4 => read_settings_body(input, length)?.map(OpeningFrame::Settings),
+        6 if length != 8 => Err(Reason::FRAME_SIZE_ERROR),
+        6 => {
+            let mut payload = [0; 8];
+            input.read_exact(&mut payload)?;
+            Ok(if ack {
+                OpeningFrame::Ignore
+            } else {
+                OpeningFrame::Ping(payload)
+            })
+        }
+        8 => {
+            let Ok(Some(window)) = WindowUpdateHeader::read(&header) else {
+                return Ok(Err(Reason::FRAME_SIZE_ERROR));
+            };
+            let mut payload = [0; 4];
+            input.read_exact(&mut payload)?;
+            window
+                .increment(&payload)
+                .map(OpeningFrame::Grant)
+                .map_err(|_| Reason::PROTOCOL_ERROR)
+        }
+        _ => Ok(OpeningFrame::Next(header)),
+    })
 }
 
 fn read_initial_settings(input: &mut impl Read) -> io::Result<Result<PeerSettings, Reason>> {
@@ -54,6 +164,13 @@ fn read_initial_settings(input: &mut impl Read) -> io::Result<Result<PeerSetting
     if header[3] != 4 || stream != 0 || header[4] & 1 != 0 {
         return Ok(Err(Reason::PROTOCOL_ERROR));
     }
+    read_settings_body(input, length)
+}
+
+fn read_settings_body(
+    input: &mut impl Read,
+    length: usize,
+) -> io::Result<Result<PeerSettings, Reason>> {
     if length > INITIAL_MAX_FRAME || !length.is_multiple_of(6) {
         return Ok(Err(Reason::FRAME_SIZE_ERROR));
     }
@@ -97,6 +214,31 @@ mod tests {
                 .unwrap()
                 .unwrap_err(),
             Reason::FLOW_CONTROL_ERROR
+        );
+    }
+
+    #[test]
+    fn opening_controls_check_lengths_stream_identity_credit_and_ack_epoch() {
+        for (mut wire, reason) in [
+            (&[0, 0, 7, 6, 0, 0, 0, 0, 0][..], Reason::FRAME_SIZE_ERROR),
+            (&[0, 0, 8, 6, 0, 0, 0, 0, 1], Reason::PROTOCOL_ERROR),
+            (&[0, 0, 1, 4, 1, 0, 0, 0, 0], Reason::FRAME_SIZE_ERROR),
+            (&SETTINGS_ACK, Reason::PROTOCOL_ERROR),
+            (&[0, 0, 4, 8, 0, 0, 0, 0, 1], Reason::PROTOCOL_ERROR),
+            (&[0, 0, 3, 8, 0, 0, 0, 0, 0], Reason::FRAME_SIZE_ERROR),
+            (
+                &[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                Reason::PROTOCOL_ERROR,
+            ),
+        ] {
+            assert_eq!(
+                read_opening_frame(&mut wire, false).unwrap().err(),
+                Some(reason)
+            );
+        }
+        let mut partial = &[0, 0, 8, 6, 0, 0, 0, 0, 0, 1, 2][..];
+        assert!(
+            matches!(read_opening_frame(&mut partial,true),Err(e) if e.kind()==io::ErrorKind::UnexpectedEof)
         );
     }
 }
