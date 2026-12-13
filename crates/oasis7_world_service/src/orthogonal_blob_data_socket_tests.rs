@@ -30,6 +30,15 @@ fn send(mut client: ClientConnection, mut socket: TcpStream, request: &[u8]) -> 
 
 #[test]
 fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
+    mixed_upload(false);
+}
+
+#[test]
+fn admitted_h2_two_chunk_upload_returns_credit_and_reconciles_over_h1() {
+    mixed_upload(true);
+}
+
+fn mixed_upload(two_chunks: bool) {
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
@@ -67,7 +76,35 @@ fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
         assert!(owner.accept().unwrap().is_none());
         assert_eq!(ninth.read(&mut [0; 1]).unwrap(), 0);
         assert_eq!(http.active_headers(), 8);
-        let (req, raw, cert) = request(&f, b"abc", 1);
+        let data = if two_chunks {
+            (0..=262144)
+                .map(|index| (index % 251) as u8)
+                .collect::<Vec<_>>()
+        } else {
+            b"abc".to_vec()
+        };
+        let (mut req, _, cert) = request(&f, &data, 1);
+        let mut body = Vec::new();
+        if two_chunks {
+            let (first, last) = data.split_at(262144);
+            let left = leaf_hash(0, first);
+            let right = leaf_hash(1, last);
+            let mut parent = blake3::Hasher::new_derive_key("oasis7.cas.parent.v1");
+            parent.update(&left);
+            parent.update(&right);
+            req.proof_root = *parent.finalize().as_bytes();
+            for (index, bytes, sibling) in [(0u32, first, right), (1, last, left)] {
+                body.extend(index.to_le_bytes());
+                body.extend((bytes.len() as u32).to_le_bytes());
+                body.extend(sibling);
+                body.extend_from_slice(bytes);
+            }
+        } else {
+            body.extend(0u32.to_le_bytes());
+            body.extend(3u32.to_le_bytes());
+            body.extend_from_slice(&data);
+        }
+        let raw = raw(PRESIGN_PATH, &req, 8);
         let (client, socket, task) = held.remove(0);
         let mut padded = presign(&raw, &cert);
         let pos = padded.windows(9).position(|v| v == b"localhost").unwrap();
@@ -83,7 +120,7 @@ fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
         field(&mut block, ":path", "/v1/blobs/upload");
         field(&mut block, "origin", "https://viewer.example");
         field(&mut block, "content-type", "application/octet-stream");
-        field(&mut block, "content-length", "11");
+        field(&mut block, "content-length", &body.len().to_string());
         field(&mut block, "x-oasis7-signed-request", &hex::encode(&raw));
         field(
             &mut block,
@@ -104,11 +141,8 @@ fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
         let [hi, lo] = u16::try_from(block.len()).unwrap().to_be_bytes();
         wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
-        wire.extend_from_slice(&[
-            0, 0, 11, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0, b'a', b'b', b'c',
-        ]);
         let (client, socket, task) = held.remove(0);
-        let reply = send(client, socket, &wire);
+        let reply = send_upload(client, socket, wire, &body);
         task.join().unwrap().unwrap();
         let expected = ExpectedStorageReply::new(
             f.provider.identity().clone(),
@@ -120,13 +154,13 @@ fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
         .unwrap();
         assert_eq!(
             expected
-                .verify(signed_response(&reply[37..]))
+                .verify(signed_response(&reply))
                 .unwrap()
                 .payload()
                 .result,
             StorageResult::Stored(ticket)
         );
-        assert_eq!(f.store.get(&hex::encode(req.cid)).unwrap(), b"abc");
+        assert_eq!(f.store.get(&hex::encode(req.cid)).unwrap(), data);
         let (client, socket, task) = held.remove(0);
         let mut wrong = presign(&raw, &cert);
         let at = wrong
@@ -199,4 +233,47 @@ fn listener_bounds_queued_handoffs_and_keeps_the_accept_deadline() {
     drop(queued);
     assert_eq!(http.active_headers(), 0);
     assert_eq!(f.budget.used(), baseline);
+}
+
+// Wait for both returned credits before sending the next DATA frame. The
+// final frame closes the stream, so only its connection credit is returned.
+fn send_upload(
+    mut client: ClientConnection,
+    mut socket: TcpStream,
+    mut wire: Vec<u8>,
+    body: &[u8],
+) -> Vec<u8> {
+    let mut parts = body.chunks(16 * 1024).peekable();
+    let mut prefix = 24;
+    while let Some(part) = parts.next() {
+        let end = parts.peek().is_none();
+        let [hi, lo] = (part.len() as u16).to_be_bytes();
+        wire.extend_from_slice(&[0, hi, lo, 0, u8::from(end), 0, 0, 0, 1]);
+        wire.extend_from_slice(part);
+        let credit = [0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, hi, lo];
+        if end {
+            let reply = send(client, socket, &wire);
+            assert_eq!(&reply[prefix..prefix + 13], &credit);
+            return reply[prefix + 13..].to_vec();
+        }
+        client.writer().write_all(&wire).unwrap();
+        wire.clear();
+        while client.wants_write() {
+            assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+        }
+        let mut reply = Vec::new();
+        while reply.len() < prefix + 26 {
+            assert_ne!(client.read_tls(&mut socket).unwrap(), 0);
+            let state = client.process_new_packets().unwrap();
+            let start = reply.len();
+            reply.resize(start + state.plaintext_bytes_to_read(), 0);
+            client.reader().read_exact(&mut reply[start..]).unwrap();
+        }
+        assert_eq!(&reply[prefix..prefix + 13], &credit);
+        let mut stream = credit;
+        stream[8] = 1;
+        assert_eq!(&reply[prefix + 13..], &stream);
+        prefix = 0;
+    }
+    panic!("missing upload body")
 }
