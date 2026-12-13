@@ -117,6 +117,9 @@ where
                         | Action::EmitResourceTransfer { .. }
                         | Action::GrantDataAccess { .. }
                         | Action::RevokeDataAccess { .. }
+                        | Action::OpenEconomicContract { .. }
+                        | Action::AcceptEconomicContract { .. }
+                        | Action::SettleEconomicContract { .. }
                         | Action::MoveAgent { .. }
                         | Action::QueryObservation { .. }
                         | Action::EmitObservation { .. }

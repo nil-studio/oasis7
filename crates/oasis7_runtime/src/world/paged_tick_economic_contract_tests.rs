@@ -19,11 +19,11 @@ mod stock_tests;
 use stock_tests::{charge_contract_module, install_contract_module_fixture};
 
 const ID: &str = "contract.fixture";
-const CREATOR: &str = "seller";
-const PEER: &str = "buyer";
+pub(in super::super) const CREATOR: &str = "seller";
+pub(in super::super) const PEER: &str = "buyer";
 const MAX: usize = 1 << 20;
 
-fn world(kind: ResourceKind) -> World {
+pub(in super::super) fn world(kind: ResourceKind) -> World {
     let mut world = World::new();
     for (id, amount) in [(CREATOR, 100), (PEER, 5)] {
         let mut agent = AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0);
@@ -37,7 +37,7 @@ fn world(kind: ResourceKind) -> World {
     world
 }
 
-fn open(kind: ResourceKind) -> Action {
+pub(in super::super) fn open(kind: ResourceKind) -> Action {
     Action::OpenEconomicContract {
         creator_agent_id: CREATOR.into(),
         contract_id: format!("  {ID}  "),
@@ -50,13 +50,13 @@ fn open(kind: ResourceKind) -> Action {
         description: "  delivery  ".into(),
     }
 }
-fn accept() -> Action {
+pub(in super::super) fn accept() -> Action {
     Action::AcceptEconomicContract {
         accepter_agent_id: PEER.into(),
         contract_id: format!(" {ID}"),
     }
 }
-fn settle() -> Action {
+pub(in super::super) fn settle() -> Action {
     Action::SettleEconomicContract {
         operator_agent_id: CREATOR.into(),
         contract_id: ID.into(),

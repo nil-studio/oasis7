@@ -418,6 +418,118 @@ fn native_actor_and_service_fifo_preserves_policy_and_recycled_state() {
 }
 
 #[test]
+fn native_contract_fifo_settles_data_once_against_the_latest_grant() {
+    use super::super::super::economic_contracts::tests::{
+        CREATOR, PEER, accept, open, settle, world,
+    };
+    use ResourceKind::Data;
+    use WorldEventBody::Domain;
+    let mut source = world(Data);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
+    source.state.resources.insert(Data, 11);
+    source
+        .state
+        .data_access_permissions
+        .entry(CREATOR.into())
+        .or_default()
+        .insert(PEER.into());
+    let ids = [
+        open(Data),
+        accept(),
+        Action::RevokeDataAccess {
+            owner_agent_id: CREATOR.into(),
+            grantee_agent_id: PEER.into(),
+        },
+        settle(),
+        Action::GrantDataAccess {
+            owner_agent_id: CREATOR.into(),
+            grantee_agent_id: PEER.into(),
+        },
+        settle(),
+        settle(),
+    ]
+    .map(|action| source.submit_action(action));
+    let mut hot = source.clone();
+    let start = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[start..];
+    let end = events
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(ids[6])))
+        .unwrap()
+        + 1;
+    let results = &events[end - 12..end];
+    for (event, i) in results.iter().zip([0, 0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 6]) {
+        assert_eq!(event.caused_by, Some(CausedBy::Action(ids[i])));
+    }
+    for i in [0, 2, 5, 8, 10] {
+        assert!(matches!(
+            results[i].body,
+            Domain(DomainEvent::ActionAccepted { .. })
+        ));
+    }
+    assert!(matches!(
+        results[4].body,
+        Domain(DomainEvent::DataAccessRevoked { .. })
+    ));
+    assert!(matches!(
+        results[6].body,
+        Domain(DomainEvent::ActionRejected { .. })
+    ));
+    assert!(matches!(
+        results[7].body,
+        Domain(DomainEvent::DataAccessGranted { .. })
+    ));
+    assert!(matches!(
+        results[9].body,
+        Domain(DomainEvent::EconomicContractSettled {
+            success: true,
+            transfer_amount: 20,
+            tax_amount: 2,
+            ..
+        })
+    ));
+    assert!(matches!(
+        results[11].body,
+        Domain(DomainEvent::ActionRejected { .. })
+    ));
+    // Reconstruct only the Hot prefix. Later cycles and due jobs do not
+    // belong in the root inspected here.
+    let mut prefix = source.clone();
+    prefix.state.time = hot.state.time;
+    for event in &events[..end] {
+        if let Domain(body) = &event.body {
+            prefix.state.apply_domain_event(body, event.time).unwrap();
+        }
+    }
+    let root = prefix.current_state_root_hash().unwrap();
+    with_phase(source, no_stop, |phase, worker| {
+        let mut next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("contract FIFO"));
+        let frame = &mut next.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), end);
+        for (index, event) in events[..end].iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(frame.control, index, MAX)
+                .unwrap();
+            assert_eq!(actual.value(), event);
+        }
+        let fields = stage.indexed_state_root_fields(frame.control).unwrap();
+        assert_eq!(fields.treasury.get(&Data), Some(&13));
+        for (actor, expected) in [(CREATOR, 78), (PEER, 25)] {
+            let stock = &fields.agent_resources[actor].resources;
+            assert_eq!(stock.get(Data), expected);
+            assert_eq!(stock, &prefix.state.agents[actor].state.resources);
+        }
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+    });
+}
+
+#[test]
 fn native_data_fifo_spends_new_stock_only_while_authorized() {
     use super::super::super::collect_data::tests::signed_collection_case;
     let mut source = signed_collection_case();
