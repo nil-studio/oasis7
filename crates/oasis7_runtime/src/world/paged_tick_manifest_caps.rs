@@ -19,7 +19,7 @@ where
     pub(in super::super) fn check_manifest_root(
         &self,
         maximum: usize,
-    ) -> Result<(), PagedActionError> {
+    ) -> std::result::Result<(), PagedActionError> {
         // Planning already holds the control loan. Verify the identical
         // read-only prefix immediately after it returns and before publishing
         // either a successful plan or a business rejection.
@@ -35,8 +35,8 @@ where
         &self,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
-        evaluate: impl FnOnce(&mut dyn FnMut(&str) -> Result<(), WorldError>) -> T,
-    ) -> Result<T, PagedActionError> {
+        evaluate: impl FnOnce(&mut dyn FnMut(&str) -> std::result::Result<(), WorldError>) -> T,
+    ) -> std::result::Result<T, PagedActionError> {
         let prefix = CommandPrefix {
             updates: &self.commands.updates,
             root: self
@@ -54,7 +54,7 @@ where
         let mut fatal = None;
         let mut diagnostic = None;
         let result = evaluate(&mut |cap| {
-            let mut lookup = || -> Result<(), PagedActionError> {
+            let mut lookup = || -> std::result::Result<(), PagedActionError> {
                 for count in view.grant_reads().into_iter().flatten() {
                     pay_lookup(count, cap, ctx)?;
                 }
@@ -70,7 +70,7 @@ where
                 return self.base.validate_module_cap_at(cap, now);
             };
             self.manifest_root_pending.set(true);
-            let mut check = || -> Result<(), StageError> {
+            let mut check = || -> std::result::Result<(), StageError> {
                 let mut work = IndexedAuthorityWork::<R, W, C>::for_manifest(ctx, maximum);
                 let grant = work.decode(encoded, "v2 capability grant is malformed")?;
                 work.validate_shape(&grant, "v2 capability grant validation")?;
