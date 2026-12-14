@@ -269,3 +269,31 @@ where
         })
     }
 }
+
+pub(in super::super) fn starter_denial<C: FnMut() -> bool>(
+    world: &World,
+    actor: &str,
+    binding: &str,
+    generation: u64,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<&'static str>> {
+    let mut meter = SafeIdentityWork { world, ctx };
+    for member in world
+        .capability_revocation_state()
+        .participants
+        .bindings
+        .values()
+    {
+        if !meter.text_eq(&member.agent_id, actor)? {
+            continue;
+        }
+        let Some(owner) = participant_owner(world, member, &mut meter)? else {
+            return Ok(Some("ordinary_starter_current_owner_unavailable"));
+        };
+        return Ok(
+            (!meter.text_eq(owner.player, binding)? || owner.generation != generation)
+                .then_some("ordinary_starter_current_owner_mismatch"),
+        );
+    }
+    Ok(Some("ordinary_starter_participant_required"))
+}

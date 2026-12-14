@@ -59,7 +59,8 @@ fn prepare_delta(
     };
     if matches!(
         command,
-        WorldRuleCommandV1::RecipeSubstitution { .. }
+        WorldRuleCommandV1::OrdinaryStarter { .. }
+            | WorldRuleCommandV1::RecipeSubstitution { .. }
             | WorldRuleCommandV1::IndustrialWork { .. }
             | WorldRuleCommandV1::EmergencySupply { .. }
             | WorldRuleCommandV1::MinimumService { .. }
@@ -88,6 +89,7 @@ fn prepare_delta(
     }
 }
 struct DepositState<'a> {
+    starter: Option<super::super::agents::PreparedActivityBatch>,
     absorbed_power: bool,
     organization: SharedMaterialEntry<'a>,
     material: Option<PreparedBuildMaterials>,
@@ -170,8 +172,16 @@ where
             Update::Availability(row) => &row.change().activity,
             Update::Deposit(row) => &row.change().activity,
         };
+        let grant = match &update {
+            Update::Recovery(row) => row.change().starter.as_deref(),
+            _ => None,
+        };
+        let starter = grant
+            .map(|g| self.agents.starter_power(g, maximum, ctx))
+            .transpose()?;
         let actor = activity
             .as_ref()
+            .filter(|_| starter.is_none())
             .map(|(actor, at)| {
                 self.agents
                     .prepare_build_actor(actor, electricity, *at, ctx)
@@ -196,12 +206,16 @@ where
             }
             Update::Registration(_) | Update::Availability(_) => None,
         };
-        let material = balance
-            .map(|(ledger, kind, value)| {
-                self.materials
-                    .prepare_raw_rule_material_write(ledger, kind, value, maximum, ctx)
-            })
-            .transpose()?;
+        let material = if let Some(g) = grant {
+            Some(self.materials.prepare_starter_materials(g, maximum, ctx)?)
+        } else {
+            balance
+                .map(|(ledger, kind, value)| {
+                    self.materials
+                        .prepare_raw_rule_material_write(ledger, kind, value, maximum, ctx)
+                })
+                .transpose()?
+        };
         let mut fee = reserve(0, maximum, ctx)?;
         let organization = match update {
             Update::Recovery(row) => self.organization.prepare_shared_material_entry(
@@ -235,6 +249,7 @@ where
             )?,
         };
         Ok(DepositState {
+            starter,
             absorbed_power,
             organization,
             material,
@@ -275,11 +290,32 @@ where
         if !super::super::organization_deposit_action::supported(command) {
             return Ok(None);
         }
+        let supplier = if let WorldRuleCommandV1::OrdinaryStarter { command } = command
+            && let oasis7_agent_api::world_action::OrdinaryStarterCommandV1::Claim {
+                offer_id, ..
+            } = command.as_ref()
+            && let Some(rules) = &self.organization.base.state.world_rules
+        {
+            let offers = &rules.ordinary_starter.offers;
+            pay_lookup(offers.len(), offer_id, ctx)?;
+            if let Some(offer) = offers.get(offer_id) {
+                self.agents.latest_actor_stock(
+                    &offer.supplier_agent_id,
+                    oasis7_agent_api::world_action::ResourceKind::Electricity,
+                    ctx,
+                )?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let electricity = if matches!(
             command,
-            WorldRuleCommandV1::EmergencySupply {
-                command: oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize { .. }
-            }
+            WorldRuleCommandV1::OrdinaryStarter { .. }
+                | WorldRuleCommandV1::EmergencySupply {
+                    command: oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize { .. }
+                }
         ) {
             self.agents.latest_actor_stock(
                 actor_id,
@@ -339,6 +375,7 @@ where
                 prepare_delta(
                     read,
                     oasis7_world_state::world_rules::SupplyInputs {
+                        supplier,
                         request_digest,
                         state_digest,
                         factory,
@@ -431,6 +468,9 @@ where
             mailbox.apply(&mut self.agents);
         }
         if let Some(state) = state {
+            if let Some(starter) = state.starter {
+                starter.apply(&mut self.agents);
+            }
             if let Some(actor) = state.actor {
                 actor.apply(&mut self.agents);
             }

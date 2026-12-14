@@ -107,3 +107,32 @@ impl MaterialRows<'_> {
         self.sparse.prepare([Some(row), None], false, maximum, ctx)
     }
 }
+
+impl MaterialRows<'_> {
+    pub(in super::super) fn prepare_starter_materials<C: FnMut() -> bool>(
+        &self,
+        g: &oasis7_world_state::world_rules::StarterGrant,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildMaterials> {
+        self.qualify(ctx)?;
+        let mut rows = g.ledgers.iter();
+        let mut next = || {
+            let (ledger, values) = rows.next().ok_or_else(invalid)?;
+            self.sparse.prepare_ledger(
+                ledger,
+                || {
+                    values
+                        .iter()
+                        .map(|(kind, value)| (kind.as_str(), TickMaterialCellEdit::Set(*value)))
+                },
+                maximum,
+                ctx,
+            )
+        };
+        let first = next()?;
+        let second = next()?;
+        self.sparse
+            .prepare([Some(first), Some(second)], false, maximum, ctx)
+    }
+}

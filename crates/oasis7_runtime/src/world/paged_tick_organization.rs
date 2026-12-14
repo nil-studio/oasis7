@@ -398,6 +398,17 @@ impl<'a> OrganizationRows<'a> {
                 ctx.charge_work(16, 16 * key.len() as u64)?;
             }
         }
+        if !rows.recovery.claims.is_empty() {
+            for key in self
+                .base
+                .state
+                .agent_location_authorities
+                .keys()
+                .chain(self.base.state.factory_site_authorities.keys())
+            {
+                ctx.charge_work(16, 16 * key.len() as u64)?;
+            }
+        }
         Ok(fee.retain(rows))
     }
 

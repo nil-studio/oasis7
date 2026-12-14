@@ -29,10 +29,14 @@ mod emergency;
 mod escrow;
 #[path = "substitution_authority.rs"]
 mod publication;
+#[path = "starter.rs"]
+mod starter;
 use crate::world_rules::EmergencySupplyStateV1 as Emergency;
 use oasis7_agent_api::world_action::IndustrialWorkStateV1 as WorkState;
 use oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1 as Substitute;
+pub use starter::StarterGrant;
 pub struct SupplyInputs<'a> {
+    pub supplier: Option<i64>,
     pub request_digest: &'a std::cell::Cell<bool>,
     pub state_digest: Option<&'a str>,
     pub factory: Option<crate::state::TickFactoryFields<'a>>,
@@ -42,6 +46,7 @@ pub struct SupplyInputs<'a> {
 }
 #[derive(Debug)]
 pub struct SupplyRecovery {
+    pub starter: Option<Box<StarterGrant>>,
     pub emergency: Option<Box<Emergency>>,
     pub work: Option<Box<WorkState>>,
     pub substitute: Option<(String, Box<Substitute>)>,
@@ -334,6 +339,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             fund.add(&mut meter, bytes)?;
             meter.charge(bytes, bytes)?;
             let mut change = SupplyRecovery {
+                starter: None,
                 emergency: None,
                 work: None,
                 substitute: None,
@@ -362,6 +368,14 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 prior: latest.prior,
             };
             let result = match input.command {
+                WorldRuleCommandV1::OrdinaryStarter { .. } => starter::Transition {
+                    read,
+                    latest,
+                    event,
+                    input,
+                    command,
+                }
+                .apply(&mut change, &mut meter, &mut fund),
                 WorldRuleCommandV1::RecipeSubstitution { .. } => {
                     source.publish(read, input, &mut change, &mut meter, &mut fund)
                 }
@@ -421,6 +435,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
+    pub claims: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::OrdinaryStarterClaimV1>,
+    pub locations: BTreeMap<&'a str, &'a crate::AgentLocationAuthorityV1>,
+    pub sites: BTreeMap<&'a str, &'a crate::FactorySiteAuthorityV1>,
     pub substitutes: BTreeMap<&'a str, &'a Substitute>,
     pub emergency: Option<&'a Emergency>,
     pub lots: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialLotV1>,
@@ -695,5 +712,28 @@ fn draft(event: &DomainEvent, rules: WorldRulesStateV1) -> PreparedWorldRule {
         removed_alliance: None,
         industry: None,
         claim: None,
+    }
+}
+
+impl TickSupplyChanges<'_> {
+    pub(crate) fn serialize_starter_sites<S: serde::ser::SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> std::result::Result<(), S::Error> {
+        use crate::state::RuleOverlay;
+        output.serialize_field(
+            "agent_location_authorities",
+            &RuleOverlay(&state.agent_location_authorities, Some(&self.locations)),
+        )?;
+        output.serialize_field("location_anchors", &state.location_anchors)?;
+        output.serialize_field(
+            "factory_site_authorities",
+            &RuleOverlay(&state.factory_site_authorities, Some(&self.sites)),
+        )?;
+        output.serialize_field(
+            "factory_construction_power_profiles",
+            &state.factory_construction_power_profiles,
+        )
     }
 }

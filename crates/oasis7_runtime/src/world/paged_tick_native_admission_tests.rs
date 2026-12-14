@@ -951,3 +951,167 @@ fn substitution_publication_binds_one_signed_authority_without_spending_its_cost
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
     });
 }
+
+#[test]
+fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
+    use crate::agent_cell::AgentCell;
+    use crate::world::participant_tests::{fixture as participant_world, policy, request};
+    use oasis7_agent_api::world_action::{
+        ORDINARY_STARTER_FACTORY_KIND as KIND, OrdinaryStarterCommandV1 as Op,
+        OrdinaryStarterSlotInputV1, WorldRuleCommandV1 as Rule,
+    };
+    use oasis7_world_state::agent_state::AgentState;
+    let mut world = participant_world();
+    world
+        .install_private_participant_fixture_policy(policy())
+        .unwrap();
+    let (owner, registration) = request("ordinary-account", "participant-registration");
+    let member = world
+        .apply_participant_registration(&owner, &registration, "main", 0)
+        .unwrap();
+    let actor = member.agent_id.clone();
+    let supplier = "public-supplier";
+    let factory = "smelter-0";
+    let site = "site-0";
+    world.state.agents.insert(
+        supplier.into(),
+        AgentCell::new(AgentState::new(supplier, GeoPos::new(0, 0, 0)), 0),
+    );
+    world.state.location_anchors.insert(
+        "yard".into(),
+        LocationAnchorV1 {
+            location_id: "yard".into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        },
+    );
+    let spec = crate::builtin_factory_spec(KIND, factory).unwrap();
+    world.state.factory_profiles.insert(
+        factory.into(),
+        FactoryProfileV1 {
+            factory_id: factory.into(),
+            tier: spec.tier,
+            recipe_slots: spec.recipe_slots,
+            tags: spec.tags,
+        },
+    );
+    world.state.factory_construction_power_profiles.insert(
+        factory.into(),
+        FactoryConstructionPowerProfileV1 {
+            factory_id: factory.into(),
+            factory_kind: KIND.into(),
+            electricity_amount: 10,
+            authority_revision: 1,
+            active: true,
+            ..Default::default()
+        },
+    );
+    world.state.factory_site_authorities.insert(
+        site.into(),
+        FactorySiteAuthorityV1 {
+            site_id: site.into(),
+            location_id: "yard".into(),
+            owner_agent_id: supplier.into(),
+            authorized_agent_ids: vec![supplier.into()],
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at: 0,
+        },
+    );
+    let (materials, power, _) = world.state.ordinary_starter_package().unwrap();
+    world
+        .state
+        .material_ledgers
+        .insert(MaterialLedgerId::agent(supplier), materials.clone());
+    world
+        .set_agent_resource_balance(supplier, ResourceKind::Electricity, power + 10)
+        .unwrap();
+    let before = world
+        .agent_resource_balance(&actor, ResourceKind::Electricity)
+        .unwrap();
+    let offer = world
+        .state
+        .ordinary_starter_offer(
+            "starter-v1",
+            supplier,
+            &world.world_rule_binding().unwrap(),
+            &[OrdinaryStarterSlotInputV1 {
+                slot_id: "slot".into(),
+                site_id: site.into(),
+                factory_id: factory.into(),
+            }],
+            world.state.time,
+        )
+        .unwrap();
+    let digest = oasis7_world_state::world_rules::ordinary_starter_offer_digest(&offer).unwrap();
+    world.publish_ordinary_starter_offer(offer.clone()).unwrap();
+    let mut submit = |id: &str, op| {
+        world.submit_action(Action::WorldRule {
+            actor_id: actor.clone(),
+            request_id: id.into(),
+            command: Rule::OrdinaryStarter {
+                command: Box::new(op),
+            },
+        })
+    };
+    let claim = |generation| Op::Claim {
+        offer_id: offer.offer_id.clone(),
+        offer_revision: offer.revision,
+        slot_id: "slot".into(),
+        offer_digest: digest.clone(),
+        owner_binding: member.owner_binding.clone(),
+        owner_generation: generation,
+    };
+    let forged = submit("forged", claim(member.owner_generation.0 + 1));
+    submit("claim", claim(member.owner_generation.0));
+    submit("claim", claim(member.owner_generation.0));
+    let last = submit("again", claim(member.owner_generation.0));
+    industry_fifo::compare(world, last, |prefix, events| {
+        assert_eq!(
+            prefix
+                .state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .ordinary_starter
+                .claims
+                .len(),
+            1
+        );
+        assert_eq!(
+            prefix.state.factory_site_authorities[site].owner_agent_id,
+            actor
+        );
+        assert_eq!(
+            prefix.state.agent_location_authorities[&actor].location_id,
+            "yard"
+        );
+        assert_eq!(
+            prefix
+                .agent_resource_balance(&actor, ResourceKind::Electricity)
+                .unwrap(),
+            before + power + 10
+        );
+        assert_eq!(
+            prefix
+                .agent_resource_balance(supplier, ResourceKind::Electricity)
+                .unwrap(),
+            0
+        );
+        for (kind, amount) in &materials {
+            assert_eq!(
+                prefix.state.material_ledgers[&MaterialLedgerId::agent(supplier)][kind],
+                0
+            );
+            assert_eq!(
+                prefix.state.material_ledgers[&MaterialLedgerId::agent(&actor)][kind],
+                *amount
+            );
+        }
+        for rejected in [forged, last] {
+            assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==rejected)));
+        }
+    });
+}

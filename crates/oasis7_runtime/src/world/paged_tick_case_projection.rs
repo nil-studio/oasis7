@@ -330,6 +330,22 @@ pub(super) fn recover<'a>(
         }
     }
     let edits = &mut rows.recovery;
+    if let Some(g) = &delta.starter {
+        extend(
+            fee,
+            tree::<&str, &String>(1)?
+                .checked_mul(3)
+                .ok_or_else(invalid)?,
+            maximum,
+            ctx,
+        )?;
+        pay_lookup(edits.claims.len(), &g.owner, ctx)?;
+        edits.claims.insert(&g.owner, &g.claim);
+        pay_lookup(edits.locations.len(), &g.location.0, ctx)?;
+        edits.locations.insert(&g.location.0, &g.location.1);
+        pay_lookup(edits.sites.len(), &g.site.0, ctx)?;
+        edits.sites.insert(&g.site.0, &g.site.1);
+    }
     if let Some((id, substitute)) = &delta.substitute {
         extend(fee, tree::<&str, &String>(1)?, maximum, ctx)?;
         pay_lookup(edits.substitutes.len(), id, ctx)?;
@@ -408,6 +424,19 @@ pub(super) fn pay_recovery(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
     let edits = &rows.recovery;
+    if !edits.claims.is_empty() {
+        for id in base
+            .ordinary_starter
+            .claims
+            .keys()
+            .map(String::as_str)
+            .chain(edits.claims.keys().copied())
+            .chain(edits.locations.keys().copied())
+            .chain(edits.sites.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
     if !edits.substitutes.is_empty() {
         for id in base
             .substitution

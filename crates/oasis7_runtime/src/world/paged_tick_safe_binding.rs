@@ -29,7 +29,7 @@ use serde_json::Value;
 #[path = "paged_tick_safe_gate.rs"]
 mod gate;
 #[path = "paged_tick_safe_owner.rs"]
-mod owner;
+pub(super) mod owner;
 #[path = "paged_tick_safe_terminal.rs"]
 mod terminal;
 

@@ -54,6 +54,14 @@ impl OrganizationEffect {
             }
             Self::Recovery(row) => {
                 let row = *row;
+                if let Some(g) = row.starter {
+                    let g = *g;
+                    rules.ordinary_starter.claims.insert(g.owner, g.claim);
+                    state
+                        .agent_location_authorities
+                        .insert(g.location.0, g.location.1);
+                    state.factory_site_authorities.insert(g.site.0, g.site.1);
+                }
                 if let Some((id, authority)) = row.substitute {
                     rules.substitution.authorities.insert(id, *authority);
                 }
@@ -479,6 +487,21 @@ impl OrganizationEffect {
                     gov_count,
                     usize::from(row.governance_effect.is_some()),
                 )?;
+                if row.starter.is_some() {
+                    backing
+                        .tree::<String, oasis7_agent_api::world_action::OrdinaryStarterClaimV1>(
+                            plus(rules.map_or(0, |r| r.ordinary_starter.claims.len()))?,
+                            1,
+                        )?;
+                    backing.tree::<String, oasis7_world_state::state::AgentLocationAuthorityV1>(
+                        plus(base.agent_location_authorities.len())?,
+                        1,
+                    )?;
+                    backing.tree::<String, oasis7_world_state::state::FactorySiteAuthorityV1>(
+                        plus(base.factory_site_authorities.len())?,
+                        1,
+                    )?;
+                }
                 if row.substitute.is_some() {
                     backing.tree::<String,oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1>(plus(rules.map_or(0,|r|r.substitution.authorities.len()))?,1)?;
                 }

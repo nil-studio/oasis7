@@ -94,6 +94,8 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         recovery: Option<&TickSupplyChanges<'_>>,
     ) -> Result<S::Ok, S::Error> {
         let work = &self.base.industrial_work;
+        let has_starter = !ordinary_starter_is_empty(&self.base.ordinary_starter)
+            || recovery.is_some_and(|r| !r.claims.is_empty());
         let has_substitution = !substitution_is_empty(&self.base.substitution)
             || recovery.is_some_and(|r| !r.substitutes.is_empty());
         let has_work = !industrial_work_is_empty(work)
@@ -102,9 +104,7 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
             });
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
-            11 + usize::from(has_work)
-                + usize::from(has_substitution)
-                + usize::from(!ordinary_starter_is_empty(&self.base.ordinary_starter)),
+            11 + usize::from(has_work) + usize::from(has_substitution) + usize::from(has_starter),
         )?;
         output.serialize_field("requests", requests)?;
         output.serialize_field("governance_effects", governance)?;
@@ -141,8 +141,21 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
                 &SubstitutionProjection(&self.base.substitution, recovery),
             )?;
         }
-        if !ordinary_starter_is_empty(&self.base.ordinary_starter) {
-            output.serialize_field("ordinary_starter", &self.base.ordinary_starter)?;
+        if has_starter {
+            #[derive(Serialize)]
+            #[serde(rename = "OrdinaryStarterStateV1")]
+            struct Starter<O, C> {
+                offers: O,
+                claims: C,
+            }
+            let base = &self.base.ordinary_starter;
+            output.serialize_field(
+                "ordinary_starter",
+                &Starter {
+                    offers: &base.offers,
+                    claims: crate::state::RuleOverlay(&base.claims, recovery.map(|r| &r.claims)),
+                },
+            )?;
         }
         output.end()
     }

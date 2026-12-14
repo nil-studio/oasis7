@@ -618,6 +618,8 @@ where
     }
     if let Some(overlay) = industry_history_overlay {
         overlay.serialize_authorities(state, &mut output)?;
+    } else if let Some(rows) = tick_rule_debits.filter(|d| !d.recovery.claims.is_empty()) {
+        rows.recovery.serialize_starter_sites(state, &mut output)?;
     } else {
         output.serialize_field(
             "agent_location_authorities",
