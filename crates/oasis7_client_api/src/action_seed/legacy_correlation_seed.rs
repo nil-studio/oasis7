@@ -543,11 +543,7 @@ decode_struct!(oasis7_agent_api::RuntimeBindingV1, roundtrip_runtime_binding_v1 
     world_id: ("world_id", String, required),
     branch_id: ("branch_id", String, required),
     finality_epoch: ("finality_epoch", u64, required),
-    finality_block_hash: (
-        "finality_block_hash",
-        Option<oasis7_agent_api::Digest32>,
-        default
-    ),
+    finality_block_hash: ("finality_block_hash", Option<oasis7_agent_api::Digest32>, default),
     finality_status: ("finality_status", String, required),
     base_tick: ("base_tick", u64, required),
     base_world_hash: ("base_world_hash", oasis7_agent_api::Digest32, required),
