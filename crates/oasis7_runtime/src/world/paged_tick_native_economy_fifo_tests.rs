@@ -56,6 +56,9 @@ fn install(world: &mut World, bytes: &[u8], paid: bool) {
         abi_contract: Default::default(),
         artifact_identity: None,
         limits: ModuleLimits {
+            max_mem_bytes: 65536,
+            max_gas: 1_000_000,
+            max_call_rate: 16,
             max_output_bytes: 65536,
             max_emits: 1,
             ..Default::default()
@@ -129,7 +132,7 @@ fn compare_call(
         };
         let mut drained = phase
             .drain_native_fifo(&mut raw, MAX)
-            .unwrap_or_else(|_| panic!("industrial module FIFO"));
+            .unwrap_or_else(|_| panic!("industrial module FIFO for {events:?}"));
         let frame = &mut drained.frame;
         let stage = frame.commands.stage.as_ref().unwrap();
         assert_eq!(stage.private_event_count(), events.len());
@@ -176,7 +179,8 @@ fn product_module_resolves_and_correlates_invalid_output() {
                 events.iter().any(|event| matches!(
                     &event.body,
                     WorldEventBody::Domain(DomainEvent::ProductValidated { .. })
-                )) == valid
+                )) == valid,
+                "unexpected Hot product events {events:?}"
             );
             assert_eq!(
                 events
