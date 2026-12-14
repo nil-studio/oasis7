@@ -30,6 +30,7 @@ impl TickRestrictedRows {
 /// Ordered sparse writes made by the native Tick's Claim token owner.
 #[derive(Debug)]
 pub struct TickClaimTokenFields<'a> {
+    pub rewards: Option<&'a crate::world::node_points_settlement_publication::RewardRows>,
     pub restricted: Option<&'a TickRestrictedRows>,
     pub monetary: Option<&'a crate::world::main_token_monetary_publication::MonetaryEdits>,
     pub starter_claims: &'a [Edit<'a, StarterOcClaimState>],
@@ -281,6 +282,7 @@ mod tests {
         let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                rewards: None,
                 restricted: None,
                 monetary: None,
                 starter_claims: &starter_claims,
@@ -298,6 +300,7 @@ mod tests {
         let deletion = [("old-key", None)];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                rewards: None,
                 restricted: None,
                 monetary: None,
                 starter_claims: &deletion,

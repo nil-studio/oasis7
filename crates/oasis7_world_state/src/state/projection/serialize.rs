@@ -1075,6 +1075,7 @@ where
         output.serialize_field("main_token_supply", &state.main_token_supply)?;
         output.serialize_field("main_token_balances", &state.main_token_balances)?;
     }
+    let rewards = tick_claim_tokens.and_then(|r| r.rewards);
     let restricted = tick_claim_tokens.and_then(|t| t.restricted);
     if let Some(overlay) = main_token_restricted_claim_overlay {
         overlay.serialize_grants(state, &mut output)?;
@@ -1137,6 +1138,14 @@ where
     }
     if let Some(overlay) = node_points_settlement_overlay {
         overlay.serialize_bridge(state, &mut output)?;
+    } else if let Some(r) = rewards {
+        output.serialize_field(
+            "main_token_node_points_bridge_records",
+            &tick_material_replay::PatchedRows {
+                base: &state.main_token_node_points_bridge_records,
+                changes: &r.bridges,
+            },
+        )?;
     } else {
         output.serialize_field(
             "main_token_node_points_bridge_records",
@@ -1164,35 +1173,13 @@ where
             &state.restricted_starter_claim_liveops_pool_top_up_records,
         )?;
     }
-    output.serialize_field("reward_asset_config", &state.reward_asset_config)?;
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_node_balances(state, &mut output)?;
-        output.serialize_field("protocol_power_reserve", &state.protocol_power_reserve)?;
-    } else if let Some(overlay) = power_redemption_overlay {
-        overlay.serialize_node_balances(state, &mut output)?;
-        overlay.serialize_reserve(state, &mut output)?;
-    } else {
-        output.serialize_field("node_asset_balances", &state.node_asset_balances)?;
-        output.serialize_field("protocol_power_reserve", &state.protocol_power_reserve)?;
-    }
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_reward_mints(&mut output)?;
-    } else {
-        output.serialize_field("reward_mint_records", &state.reward_mint_records)?;
-    }
-    if let Some(overlay) = power_redemption_overlay {
-        overlay.serialize_nonces(state, &mut output)?;
-    } else {
-        output.serialize_field("node_redeem_nonces", &state.node_redeem_nonces)?;
-    }
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_budgets(state, &mut output)?;
-    } else {
-        output.serialize_field(
-            "system_order_pool_budgets",
-            &state.system_order_pool_budgets,
-        )?;
-    }
+    tick_rewards::serialize(
+        &mut output,
+        state,
+        rewards,
+        node_points_settlement_overlay,
+        power_redemption_overlay,
+    )?;
     governance::serialize_fields(&mut output, state, restricted, governance_registry_overlay)?;
     output.end()
 }
