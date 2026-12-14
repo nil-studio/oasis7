@@ -135,6 +135,27 @@ fn prepare_heatmap<C: FnMut() -> bool>(
 }
 
 impl PaidThreatHeatmap {
+    pub(super) fn prepay_replacement<C: FnMut() -> bool>(
+        &self,
+        previous: &BTreeMap<String, i64>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        ctx.charge_work(previous.len() as u64, 0)?;
+        for key in previous.keys() {
+            ctx.charge_work(1, key.capacity() as u64)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn install(
+        self,
+        target: &mut BTreeMap<String, i64>,
+        previous: &mut Option<(MemoryReservation, Option<MemoryReservation>)>,
+    ) {
+        *target = self.rows;
+        *previous = Some((self.keys, self.tree));
+    }
+
     fn add<C: FnMut() -> bool>(
         &mut self,
         risk: ThreatRisk<'_>,

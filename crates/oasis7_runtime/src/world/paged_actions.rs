@@ -80,9 +80,11 @@ pub struct PagedActionWorld<R> {
     state: Option<Box<PagedOwnerState<R>>>,
 }
 struct PagedOwnerState<R> {
+    world: Box<World>,
+    batch_authorization: Option<MemoryReservation>,
+    batch_threat: Option<(MemoryReservation, Option<MemoryReservation>)>,
     actor_bank: commands::authorization::tick::ActorBank,
     industry_bank: commands::authorization::tick::IndustryBank,
-    world: Box<World>,
     event_allocations: super::effect_event_stage::EventStageAllocations,
     receipt_allocations: effects::ReceiptAllocations,
     stage_s1_session_allocations: stage_s1_session_owner::SessionAllocationBank,
@@ -186,6 +188,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         match result {
             Ok((owner, roots)) => {
                 let mut state = Box::new(PagedOwnerState {
+                    batch_authorization: None,
+                    batch_threat: None,
                     actor_bank: Default::default(),
                     industry_bank: Default::default(),
                     world,

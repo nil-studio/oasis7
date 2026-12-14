@@ -1,5 +1,5 @@
-//! Bind original DATA to the actual indexed execution cut. This does not
-//! publish a Runtime owner, append a WAL frame or confer an ACK.
+//! Bind original DATA to the actual indexed execution cut. The integrated
+//! transfer needs a positive durability decision from the owning caller.
 use super::super::super::super::threat_heatmap::PaidThreatHeatmap;
 use super::super::super::super::{agents::ActorOutput, stage_s1_authority::BusinessLedger};
 use super::*;
@@ -15,6 +15,9 @@ use oasis7_world_state::control_page_cbor::{
     write_effect_owner_metadata,
 };
 use std::sync::Arc;
+
+#[path = "paged_tick_stage_s1_install.rs"]
+mod install;
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
@@ -63,6 +66,7 @@ where
 }
 
 pub(in super::super::super::super) struct BatchCut<'wire> {
+    claim_epoch: u64,
     effects: EffectOwnerMetadata,
     allocator: ActionOwnerMetadata,
     threat: Option<PaidThreatHeatmap>,
@@ -141,6 +145,7 @@ where
                         return Err(invalid());
                     }
                     Ok(BatchCut {
+                        claim_epoch: frame.claims.last_epoch(ctx)?,
                         effects: self.effects,
                         allocator: self.allocator,
                         threat: frame.threat,
