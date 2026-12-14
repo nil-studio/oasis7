@@ -235,3 +235,78 @@ fn recipe_module_resolves_current_ledger_and_current_power() {
         },
     );
 }
+
+#[test]
+fn factory_trial_only_publishes_on_final_admission() {
+    use oasis7_wasm_abi::FactoryBuildDecision;
+    for (decision, power, accepted) in [
+        (FactoryBuildDecision::accepted(vec![], 3), 10, true),
+        (FactoryBuildDecision::rejected("denied"), 10, false),
+        (
+            FactoryBuildDecision::accepted(vec![MaterialStack::new("never-in-stock", 99)], 3),
+            10,
+            false,
+        ),
+        (FactoryBuildDecision::accepted(vec![], 3), 42, false),
+    ] {
+        let (mut world, build) = funded_build();
+        let profile = world
+            .state
+            .factory_construction_power_profiles
+            .get_mut(FACTORY)
+            .unwrap();
+        profile.source_module_id = Some("industrial".into());
+        profile.electricity_amount = power;
+        world
+            .set_agent_resource_balance(BUILDER, ResourceKind::Data, 100)
+            .unwrap();
+        world
+            .state
+            .module_artifact_owners
+            .insert(crate::util::sha256_hex(b"\0asm\x01\0\0\0"), BUILDER.into());
+        let Action::BuildFactory {
+            builder_agent_id,
+            site_id,
+            spec,
+        } = build
+        else {
+            unreachable!()
+        };
+        compare_call(
+            world,
+            Action::BuildFactoryWithModule {
+                builder_agent_id,
+                site_id,
+                spec,
+                module_id: "industrial".into(),
+            },
+            ModuleEmit {
+                kind: "economy.factory_build_decision".into(),
+                payload: serde_json::to_value(decision).unwrap(),
+            },
+            |events| {
+                assert_eq!(
+                    events.iter().any(|e| matches!(
+                        &e.body,
+                        WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { .. })
+                    )),
+                    accepted
+                );
+                assert_eq!(
+                    events.iter().any(|e| matches!(
+                        &e.body,
+                        WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                    )),
+                    !accepted
+                );
+                assert_eq!(
+                    events
+                        .iter()
+                        .filter(|e| matches!(&e.body, WorldEventBody::ModuleRuntimeCharged(_)))
+                        .count(),
+                    usize::from(accepted)
+                );
+            },
+        );
+    }
+}

@@ -24,7 +24,7 @@ pub(in crate::world) struct OrdinaryRawModuleInput<'a> {
     pub(in crate::world) manifest: &'a ModuleManifest,
 }
 
-fn original_failure<R, W, C>(
+pub(super) fn original_failure<R, W, C>(
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     fallback: PagedActionError,
 ) -> PagedActionError

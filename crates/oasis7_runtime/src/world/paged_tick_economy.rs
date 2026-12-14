@@ -1,6 +1,7 @@
 //! Resolve industrial originals before subscriptions. Rule overrides still
 //! audit the original wire action, while fees and execution see the result.
 use super::{FrontData, TickFrame, agents::StagedIndustryStock, rule_frame::TickRulePrefix};
+use crate::world::economy::FACTORY_BUILD_DECISION_EMIT_KIND;
 use crate::world::{
     capability_authorization_command_stage::{
         RawCommandWorker,
@@ -13,12 +14,13 @@ use crate::world::{
     },
     paged_actions::PagedActionError,
 };
-use crate::{Action, RejectReason};
+use crate::{Action, MaterialLedgerId, RejectReason};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
+use oasis7_wasm_abi::{FactoryBuildDecision, FactoryBuildRequest, MaterialStack};
 use oasis7_wasm_abi::{
     ModuleOutput, ProductValidationDecision, RecipeExecutionPlan, RecipeExecutionRequest,
 };
@@ -34,6 +36,39 @@ fn note(text: impl Into<String>) -> RejectReason {
 
 fn resolve(action: &Action, output: &ModuleOutput) -> Result<Decision, String> {
     match action {
+        Action::BuildFactoryWithModule {
+            builder_agent_id,
+            site_id,
+            spec,
+            ..
+        } => {
+            if !output.effects.is_empty() {
+                return Err("factory module output must not contain effects".into());
+            }
+            let decision: FactoryBuildDecision =
+                decode_emit(output, FACTORY_BUILD_DECISION_EMIT_KIND)?;
+            if !decision.accepted {
+                return Ok(Decision::Rejected(note(format!(
+                    "factory module denied: {}",
+                    decision
+                        .reject_reason
+                        .as_deref()
+                        .unwrap_or("build rejected")
+                ))));
+            }
+            let mut spec = spec.clone();
+            if !decision.consume.is_empty() {
+                spec.build_cost = decision.consume;
+            }
+            if decision.duration_ticks > 0 {
+                spec.build_time_ticks = decision.duration_ticks;
+            }
+            Ok(Decision::Resolved(Action::BuildFactory {
+                builder_agent_id: builder_agent_id.clone(),
+                site_id: site_id.clone(),
+                spec,
+            }))
+        }
         Action::ValidateProductWithModule {
             requester_agent_id,
             module_id,
@@ -99,6 +134,10 @@ fn resolve(action: &Action, output: &ModuleOutput) -> Result<Decision, String> {
     }
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Keep the prepaid denial inline without a second heap allocation"
+)]
 enum Input {
     Ready(ReservedValue<Vec<u8>>),
     Denied(Resolution),
@@ -121,6 +160,50 @@ where
             economy_call::deny(original.id, reason, maximum, ctx).map(Input::Denied)
         };
         let payload = match &original.action {
+            Action::BuildFactoryWithModule {
+                builder_agent_id,
+                site_id,
+                module_id,
+                spec,
+            } => {
+                let id = &spec.factory_id;
+                let profiles = &self.base.state.factory_construction_power_profiles;
+                super::agents::pay_lookup(profiles.len(), id, ctx)?;
+                if profiles.get(id).and_then(|p| p.source_module_id.as_deref())
+                    != Some(module_id.as_str())
+                {
+                    return deny(
+                        note(format!(
+                            "construction power profile source mismatch: factory_id={id} module_id={module_id}"
+                        )),
+                        ctx,
+                    );
+                }
+                let ledger = MaterialLedgerId::agent(builder_agent_id);
+                let inputs = self.materials.economy_inputs(&ledger, maximum, ctx)?;
+                let _copy = ctx
+                    .memory_budget()
+                    .reserve(inputs.reserved_bytes(), MemoryClass::Ordinary)?;
+                ctx.charge_work(spec.build_cost.len() as u64, inputs.reserved_bytes() as u64)?;
+                let mut available_inputs = Vec::with_capacity(spec.build_cost.len());
+                for item in &spec.build_cost {
+                    let balance = self.materials.build_balance(&ledger, &item.kind, ctx)?;
+                    available_inputs.push(MaterialStack::new(item.kind.clone(), balance));
+                }
+                let request = FactoryBuildRequest {
+                    factory_id: id.clone(),
+                    site_id: site_id.clone(),
+                    builder: builder_agent_id.clone(),
+                    available_inputs,
+                    available_inputs_by_ledger: Some(inputs.1.clone()),
+                    available_power: self.agents.industry_electricity(
+                        Some(stock),
+                        builder_agent_id,
+                        ctx,
+                    )?,
+                };
+                ctx.self_described_canonical_bytes(&request, maximum)?
+            }
             Action::ValidateProductWithModule {
                 requester_agent_id,
                 module_id,
@@ -229,11 +312,34 @@ where
     ) -> Result<Option<Resolution>, RulePhaseFailure> {
         let original = &front.original;
         let (module, family) = match &original.action {
+            Action::BuildFactoryWithModule { module_id, .. } => (module_id, "factory"),
             Action::ValidateProductWithModule { module_id, .. } => (module_id, "product"),
             Action::ScheduleRecipeWithModule { module_id, .. } => (module_id, "recipe"),
             _ => return Ok(None),
         };
         self.ensure_tick_journal_stage()?;
+        if family == "factory" {
+            let empty = self.contribute(|ctx| {
+                ctx.charge_work(1, module.len() as u64)?;
+                if !module.trim().is_empty() {
+                    return Ok(None);
+                }
+                let _fee = ctx.memory_budget().reserve(512, MemoryClass::Ordinary)?;
+                economy_call::deny(
+                    original.id,
+                    note("factory module_id cannot be empty"),
+                    maximum,
+                    ctx,
+                )
+                .map(Some)
+            })?;
+            if empty.is_some() {
+                return Ok(empty);
+            }
+            if let Some(event) = self.check_industrial_build(original, None, maximum)? {
+                return Ok(Some(Resolution::Denied(event)));
+            }
+        }
         let control = self.control;
         let stage = self.commands.stage.as_ref().ok_or_else(invalid)?;
         let stock = StagedIndustryStock {
@@ -267,11 +373,35 @@ where
             payload,
             maximum,
         };
-        self.with_ordinary_module_stage(prefix, |stage, sources| {
-            economy_call::invoke(stage, control, sources, worker, request, |output| {
-                resolve(&original.action, output)
-            })
-        })
-        .map(Some)
+        let replay = TickRulePrefix {
+            treasury: prefix.treasury,
+            read_reducer_state: prefix.read_reducer_state,
+        };
+        let mut pending = None;
+        let decision = self.with_ordinary_module_stage(prefix, |stage, sources| {
+            economy_call::invoke(
+                stage,
+                control,
+                sources,
+                worker,
+                request,
+                &mut pending,
+                |output| resolve(&original.action, output),
+            )
+        })?;
+        if let Some(call) = pending {
+            let Resolution::Resolved(resolved) = &decision else {
+                return Err(invalid().into());
+            };
+            if let Some(event) =
+                self.check_industrial_build(resolved.envelope(), call.builder_power, maximum)?
+            {
+                return Ok(Some(Resolution::Denied(event)));
+            }
+            self.with_ordinary_module_stage(replay, |stage, sources| {
+                call.publish(stage, control, sources.modules, worker, module, maximum)
+            })?;
+        }
+        Ok(Some(decision))
     }
 }

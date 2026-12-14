@@ -159,6 +159,28 @@ where
         let production = self.production_context(front)?;
         let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
+            // Rule overrides are applied after the module prologue. Match
+            // action_to_event_economy without executing another guest.
+            Action::BuildFactoryWithModule { .. }
+            | Action::ScheduleRecipeWithModule { .. }
+            | Action::ValidateProductWithModule { .. }
+                if settled.final_action.is_some() =>
+            {
+                let note = match &selected.action {
+                    Action::BuildFactoryWithModule { .. } => {
+                        "build_factory_with_module requires module runtime"
+                    }
+                    Action::ScheduleRecipeWithModule { .. } => {
+                        "schedule_recipe_with_module requires module runtime"
+                    }
+                    _ => "validate_product_with_module requires module runtime",
+                };
+                let event = self.contribute(|ctx| {
+                    super::resource_transfer::denied(front.original.id, note, maximum, ctx)
+                })?;
+                let result = self.publish_industry_denial(front, event, maximum)?;
+                Some((result, settled.into_origin()))
+            }
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
                     return self.contribute(|_| {

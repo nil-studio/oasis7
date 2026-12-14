@@ -450,3 +450,36 @@ fn missing_native_rule_module_preserves_the_business_error_and_aborts_the_fifo()
         },
     );
 }
+
+#[test]
+fn late_rule_replacement_cannot_invoke_an_economy_guest() {
+    use super::super::build_factory::tests::with_frame;
+    let world = fixture();
+    let treasury = world.state.resources.clone();
+    let replacement = Action::ScheduleRecipeWithModule {
+        requester_agent_id: "actor".into(),
+        factory_id: "factory".into(),
+        module_id: "absent".into(),
+        recipe_id: "recipe".into(),
+        desired_batches: 1,
+        deterministic_seed: 0,
+    };
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let settled = frame
+                .settle_rule_override_for_test(&front, replacement, &treasury, MAX)
+                .unwrap();
+            let mut selection = Some(settled);
+            assert!(
+                frame
+                    .dispatch_settled_action(&front, &mut selection, MAX)
+                    .unwrap()
+                    .is_some()
+            );
+            assert!(selection.is_none());
+        },
+    );
+}

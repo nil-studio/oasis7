@@ -111,7 +111,8 @@ where
                 ctx.charge_work(2, 0)?;
                 if !matches!(
                     &front.original.action,
-                    Action::ValidateProductWithModule { .. }
+                    Action::BuildFactoryWithModule { .. }
+                        | Action::ValidateProductWithModule { .. }
                         | Action::ScheduleRecipeWithModule { .. }
                         | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
