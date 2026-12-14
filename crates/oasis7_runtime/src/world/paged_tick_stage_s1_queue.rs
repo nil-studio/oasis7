@@ -113,7 +113,7 @@ where
             }
             drained
                 .frame
-                .stage_s1_business_operations(&batch)
+                .stage_s1_batch_operations(&batch)
                 .map_err(fatal)?;
             Ok(Executed {
                 drained,
@@ -157,7 +157,11 @@ where
                     let count = batch.ordered.len();
                     ctx.charge_work(count as u64, std::mem::size_of::<BoundQueue>() as u64)?;
                     // No unrelated front may be attributed to a new signed original.
+                    // Expiry-only batches do not advance simulation time.
+                    // The legacy paid group replay has no module sandbox, so
+                    // never export a subscriber-extended range to that profile.
                     if batch.lease.is_none()
+                        || !self.base.module_registry.active.is_empty()
                         || count > 128
                         || !batch.ordered.uses_budget(ctx.memory_budget())
                         || indexed_action_count(tx, source, ctx)? != 0

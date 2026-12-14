@@ -22,6 +22,7 @@ enum Scenario {
     NoCapacity,
     Unrelated,
     ExpiredOnly,
+    ActiveModule,
 }
 
 #[test]
@@ -36,6 +37,7 @@ fn private_queue_never_evicts_or_returns_partial_results() {
         Scenario::NoCapacity,
         Scenario::Unrelated,
         Scenario::ExpiredOnly,
+        Scenario::ActiveModule,
     ] {
         exercise(scenario);
     }
@@ -43,6 +45,12 @@ fn private_queue_never_evicts_or_returns_partial_results() {
 
 fn exercise(scenario: Scenario) {
     let (mut world, original) = funded_smelter();
+    if matches!(scenario, Scenario::ActiveModule) {
+        world
+            .module_registry
+            .active
+            .insert("subscriber".into(), "1".into());
+    }
     let register = world
         .capability_revocation_state
         .session_delegations
