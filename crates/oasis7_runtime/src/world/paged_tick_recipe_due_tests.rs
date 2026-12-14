@@ -120,3 +120,130 @@ fn due_queue_fails_before_dispatch_on_alias_or_insufficient_capacity() {
         );
     }
 }
+
+#[test]
+fn product_outputs_resume_original_delivery_without_a_second_call() {
+    use super::super::super::recipe_due::Validation;
+    use crate::{
+        ProductValidationAttemptV1, ProductValidationDecision, ProductValidationDeliveryCursor,
+        ProductValidationReceiptV1, WorldEvent,
+    };
+    let mut source = fixture();
+    let mut pending = job(17, "refine");
+    let stack = MaterialStack::new("metal", 2);
+    pending.produce = vec![stack.clone(); 2];
+    pending.byproducts = vec![stack.clone(); 3];
+    source.state.pending_recipe_jobs.insert(17, pending);
+    let module = "demo.product.metal";
+    source
+        .module_registry
+        .active
+        .insert(module.into(), "v3".into());
+    let accepted = ProductValidationReceiptV1 {
+        job_id: 17,
+        validation_index: Some(0),
+        requester_agent_id: BUILDER.into(),
+        module_id: "old".into(),
+        stack: stack.clone(),
+        decision: ProductValidationDecision::accepted("metal", 2, true, vec![]),
+        failure_detail: None,
+    };
+    let mut second = accepted.clone();
+    second.validation_index = Some(1);
+    let mut refused = accepted.clone();
+    refused.validation_index = Some(2);
+    refused.decision.stack_limit = 1;
+    source
+        .state
+        .product_validation_receipts
+        .insert(17, vec![accepted.clone(), second.clone(), refused.clone()]);
+    source.state.product_validation_attempts.insert(
+        17,
+        vec![ProductValidationAttemptV1 {
+            job_id: 17,
+            validation_index: Some(3),
+            requester_agent_id: BUILDER.into(),
+            module_id: "old".into(),
+            stack: stack.clone(),
+        }],
+    );
+    let mut push = |id, body| {
+        source.journal.events.push(WorldEvent {
+            id,
+            time: 0,
+            body: WorldEventBody::Domain(body),
+            caused_by: None,
+        })
+    };
+    push(
+        u64::MAX,
+        DomainEvent::ProductValidationRecorded {
+            receipt: accepted.clone(),
+        },
+    );
+    push(
+        1,
+        DomainEvent::ProductValidated {
+            requester_agent_id: BUILDER.into(),
+            module_id: "old".into(),
+            stack,
+            stack_limit: 2,
+            tradable: true,
+            quality_levels: vec![],
+            notes: vec![],
+        },
+    );
+    push(
+        2,
+        DomainEvent::ProductValidationRecorded {
+            receipt: second.clone(),
+        },
+    );
+    source.next_event_id_era = 1;
+    source.next_event_id = 3;
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let queue = frame.due_recipes(MAX).unwrap();
+            let mut cursor = ProductValidationDeliveryCursor::default();
+            let inspect = |i, cursor: &ProductValidationDeliveryCursor| {
+                frame.recipe_validation(&queue[0], i, cursor, MAX).unwrap()
+            };
+            let Validation::Resume(row, plan) = inspect(0, &cursor) else {
+                panic!()
+            };
+            assert_eq!(row, &accepted);
+            assert_eq!(plan.routes, [Some((0, 0)), Some((1, 1))]);
+            assert!(plan.delivered);
+            cursor.advance_to(1, 1);
+            let Validation::Resume(_, plan) = inspect(0, &cursor) else {
+                panic!()
+            };
+            assert_eq!(plan.routes, [None, None]);
+            assert!(plan.delivered);
+            let Validation::Resume(row, plan) = inspect(1, &cursor) else {
+                panic!()
+            };
+            assert_eq!(row, &second);
+            assert_eq!(plan.routes, [Some((2, 1)), None]);
+            assert!(!plan.delivered);
+            assert!(matches!(inspect(2,&cursor),Validation::Rejected(row) if row==&refused));
+            assert!(
+                matches!(inspect(3,&cursor),Validation::Interrupted(row) if row.module_id=="old")
+            );
+            let Validation::Invoke {
+                module: id,
+                version,
+                seed,
+            } = inspect(4, &cursor)
+            else {
+                panic!()
+            };
+            assert_eq!(
+                (id, version, seed),
+                (module, "v3", 17 * 1_000_003 + 4 + frame.clock.time())
+            );
+        },
+    );
+}
