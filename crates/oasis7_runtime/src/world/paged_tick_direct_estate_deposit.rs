@@ -91,6 +91,7 @@ fn prepare_delta(
 struct DepositState<'a> {
     starter: Option<super::super::agents::PreparedActivityBatch>,
     absorbed_power: bool,
+    debits_power: bool,
     organization: SharedMaterialEntry<'a>,
     material: Option<PreparedBuildMaterials>,
     actor: Option<PreparedBuildActor>,
@@ -316,6 +317,7 @@ where
         Ok(DepositState {
             starter,
             absorbed_power,
+            debits_power: electricity.is_some(),
             organization,
             material,
             actor,
@@ -357,6 +359,62 @@ where
                 .then_some("ordinary_starter_current_owner_mismatch"))
         })
     }
+    fn current_supply_power(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<i64>> {
+        if let Some(stage) = self.commands.stage.as_ref()
+            && let Some(value) = stage.supply_power(id, ctx)?
+        {
+            return Ok(Some(value));
+        }
+        self.agents.latest_actor_stock(
+            id,
+            oasis7_agent_api::world_action::ResourceKind::Electricity,
+            ctx,
+        )
+    }
+
+    fn install_supply_power(&mut self, state: &DepositState<'_>, maximum: usize) -> Result<()> {
+        use crate::world::capability_authorization_command_stage::module_charge::NativeActorStock;
+        use oasis7_agent_api::world_action::ResourceKind;
+        let Some(stage) = self.commands.stage.as_mut() else {
+            return Ok(());
+        };
+        let debit = state
+            .actor
+            .as_ref()
+            .filter(|_| state.debits_power)
+            .and_then(PreparedBuildActor::supply_debit);
+        let grants = state.starter.iter().flat_map(|batch| batch.supply_edits());
+        let agents = &self.agents;
+        for (id, amount) in debit.into_iter().chain(grants) {
+            self.control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| {
+                    ctx.contribute(|ctx| {
+                        let stock = agents.resources(id, ctx)?.ok_or_else(invalid)?;
+                        let data = agents.actor_stock_override(id, ResourceKind::Data, ctx)?;
+                        let last_active = agents.read(id, ctx)?.ok_or_else(invalid)?.last_active();
+                        stage.apply_supply_power(
+                            NativeActorStock {
+                                id,
+                                stock,
+                                kind: ResourceKind::Electricity,
+                                amount,
+                                other_edit: data.map(|v| (ResourceKind::Data, v)),
+                                last_active,
+                            },
+                            maximum,
+                            ctx,
+                        )
+                    })
+                })
+            })?;
+        }
+        Ok(())
+    }
+
     fn plan_current_rule(
         &self,
         envelope: &crate::ActionEnvelope,
@@ -404,11 +462,7 @@ where
             let offers = &rules.ordinary_starter.offers;
             pay_lookup(offers.len(), offer_id, ctx)?;
             if let Some(offer) = offers.get(offer_id) {
-                self.agents.latest_actor_stock(
-                    &offer.supplier_agent_id,
-                    oasis7_agent_api::world_action::ResourceKind::Electricity,
-                    ctx,
-                )?
+                self.current_supply_power(&offer.supplier_agent_id, ctx)?
             } else {
                 None
             }
@@ -422,11 +476,7 @@ where
                     command: oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize { .. }
                 }
         ) {
-            self.agents.latest_actor_stock(
-                actor_id,
-                oasis7_agent_api::world_action::ResourceKind::Electricity,
-                ctx,
-            )?
+            self.current_supply_power(actor_id, ctx)?
         } else {
             None
         };
@@ -578,6 +628,9 @@ where
         let Some((body, mailbox, state)) = planned else {
             return Ok(None);
         };
+        if let Some(change) = state.as_ref() {
+            self.install_supply_power(change, maximum)?;
+        }
         if let Some(mailbox) = mailbox {
             mailbox.apply(&mut self.agents);
         }

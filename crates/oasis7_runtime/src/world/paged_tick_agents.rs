@@ -1033,6 +1033,20 @@ impl AgentRows<'_> {
     }
 }
 
+impl PreparedBuildActor {
+    pub(super) fn supply_debit(&self) -> Option<(&str, i64)> {
+        Some((&self.update.key, self.update.value.electricity?))
+    }
+}
+
+impl PreparedActivityBatch {
+    pub(super) fn supply_edits(&self) -> impl Iterator<Item = (&str, i64)> {
+        self.updates
+            .iter()
+            .filter_map(|u| Some((u.key.as_str(), u.value.electricity?)))
+    }
+}
+
 #[cfg(test)]
 mod activity_batch_tests {
     use super::super::build_factory::tests::with_frame;

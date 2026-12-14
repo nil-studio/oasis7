@@ -934,3 +934,47 @@ fn market_stock_fields(event: &DomainEvent) -> Option<(&str, Option<&str>, Resou
         _ => None,
     }
 }
+
+impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn supply_power<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<i64>, PagedActionError> {
+        pay_native_actor_stock_lookup(self.agent_resource_updates.len(), id, ctx)?;
+        ctx.charge_work(4, 64)?;
+        Ok(self
+            .agent_resource_updates
+            .get(id)
+            .map(|row| row.resources.get(ResourceKind::Electricity)))
+    }
+
+    /// Keep non-power balances and passive activity from the current Stage.
+    pub(in crate::world) fn apply_supply_power<C: FnMut() -> bool>(
+        &mut self,
+        source: NativeActorStock<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        pay_native_actor_stock_lookup(self.agent_resource_updates.len(), source.id, ctx)?;
+        let current = self.agent_resource_updates.get(source.id);
+        let stock = current.map_or(source.stock, |row| &row.resources);
+        let data = if current.is_none() {
+            source.other_edit
+        } else {
+            None
+        };
+        let mut write = self.prepare_war_stock(
+            source.id,
+            stock,
+            [Some((ResourceKind::Electricity, source.amount)), data],
+            maximum,
+            ctx,
+        )?;
+        write.update.last_active = current.map_or(source.last_active, |row| {
+            row.last_active.max(source.last_active)
+        });
+        write.install(self);
+        Ok(())
+    }
+}

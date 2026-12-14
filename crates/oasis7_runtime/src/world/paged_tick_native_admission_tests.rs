@@ -638,6 +638,13 @@ fn emergency_authorization_replay_debits_once_and_reserves_the_current_need() {
     let before = source
         .agent_resource_balance("owner", ResourceKind::Electricity)
         .unwrap();
+    let transfer = |from: &str, to: &str| Action::TransferResource {
+        from_agent_id: from.into(),
+        to_agent_id: to.into(),
+        kind: ResourceKind::Electricity,
+        amount: 1,
+    };
+    source.submit_action(transfer("owner", "recipient"));
     source.submit_action(action.clone());
     source.submit_action(action.clone());
     let mut rebound = action;
@@ -646,6 +653,7 @@ fn emergency_authorization_replay_debits_once_and_reserves_the_current_need() {
     };
     *request_id = "reuse-approval".into();
     let rejected = source.submit_action(rebound);
+    source.submit_action(transfer("recipient", "owner"));
     let id = request_key("owner", "fixture-auth");
     let last = source.submit_action(Action::WorldRule {
         actor_id: "primary".into(),
@@ -1075,7 +1083,7 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
         .material_ledgers
         .insert(MaterialLedgerId::agent(supplier), materials.clone());
     world
-        .set_agent_resource_balance(supplier, ResourceKind::Electricity, power + 10)
+        .set_agent_resource_balance(supplier, ResourceKind::Electricity, power + 11)
         .unwrap();
     let before = world
         .agent_resource_balance(&actor, ResourceKind::Electricity)
@@ -1096,6 +1104,13 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
         .unwrap();
     let digest = oasis7_world_state::world_rules::ordinary_starter_offer_digest(&offer).unwrap();
     world.publish_ordinary_starter_offer(offer.clone()).unwrap();
+    let transfer = |from: &str, to: &str| Action::TransferResource {
+        from_agent_id: from.into(),
+        to_agent_id: to.into(),
+        kind: ResourceKind::Electricity,
+        amount: 1,
+    };
+    world.submit_action(transfer(supplier, &actor));
     let mut submit = |id: &str, op| {
         world.submit_action(Action::WorldRule {
             actor_id: actor.clone(),
@@ -1117,6 +1132,7 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
     submit("claim", claim(member.owner_generation.0));
     submit("claim", claim(member.owner_generation.0));
     let duplicate = submit("again", claim(member.owner_generation.0));
+    world.submit_action(transfer(&actor, supplier));
     let register = crate::world_rules::tests::starter_minimum(&mut world, &actor);
     let last = world.submit_action(register);
     industry_fifo::compare(world, last, |prefix, events| {
@@ -1149,7 +1165,7 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
             prefix
                 .agent_resource_balance(supplier, ResourceKind::Electricity)
                 .unwrap(),
-            0
+            1
         );
         for (kind, amount) in &materials {
             assert_eq!(
