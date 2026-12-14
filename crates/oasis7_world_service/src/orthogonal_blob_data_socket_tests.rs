@@ -43,10 +43,16 @@ fn h2_disconnect_after_verified_first_chunk_removes_staging_and_refunds_admissio
     mixed_upload(UploadCase::Disconnect);
 }
 
+#[test]
+fn h2_invalid_final_chunk_discards_verified_prefix_without_ack() {
+    mixed_upload(UploadCase::InvalidTail);
+}
+
 enum UploadCase {
     Small,
     TwoChunks,
     Disconnect,
+    InvalidTail,
 }
 
 fn staged_uploads(f: &Storage) -> Vec<u64> {
@@ -170,12 +176,20 @@ fn mixed_upload(case: UploadCase) {
         wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let (client, socket, task) = held.remove(0);
-        if matches!(case, UploadCase::Disconnect) {
+        if matches!(case, UploadCase::Disconnect | UploadCase::InvalidTail) {
             assert!(staged_uploads(&f).is_empty());
-            // Withhold the last byte of the second chunk and END_STREAM.
-            let reply = send_upload(client, socket, wire, &body[..body.len() - 1], Some(&f));
+            let (&last, prefix) = body.split_last().unwrap();
+            let invalid = matches!(case, UploadCase::InvalidTail);
+            let tail = invalid.then_some(last ^ 1);
+            let reply = send_upload(client, socket, wire, prefix, Some((&f, tail)));
             assert!(reply.is_empty());
-            assert!(matches!(task.join().unwrap(), Err(400 | 503)));
+            let outcome = task.join().unwrap();
+            if invalid {
+                // ChunkRejected maps to an internal transport error.
+                assert_eq!(outcome, Err(503));
+            } else {
+                assert!(matches!(outcome, Err(400 | 503)));
+            }
             assert!(staged_uploads(&f).is_empty());
             assert!(!f.store.has(&hex::encode(req.cid)).unwrap());
             assert_eq!(http.active_headers(), held.len());
@@ -285,12 +299,12 @@ fn send_upload(
     mut socket: TcpStream,
     mut wire: Vec<u8>,
     body: &[u8],
-    disconnect: Option<&Storage>,
+    after_prefix: Option<(&Storage, Option<u8>)>,
 ) -> Vec<u8> {
     let mut parts = body.chunks(16 * 1024).peekable();
     let mut prefix = 24;
     while let Some(part) = parts.next() {
-        let end = parts.peek().is_none() && disconnect.is_none();
+        let end = parts.peek().is_none() && after_prefix.is_none();
         let [hi, lo] = (part.len() as u16).to_be_bytes();
         wire.extend_from_slice(&[0, hi, lo, 0, u8::from(end), 0, 0, 0, 1]);
         wire.extend_from_slice(part);
@@ -320,10 +334,22 @@ fn send_upload(
         prefix = 0;
     }
     // Both WINDOW_UPDATE frames have arrived for the final partial DATA.
-    // Confirm the first proof passed and its bytes reached disk before EOF.
-    let storage = disconnect.expect("missing upload body");
+    // Confirm the first proof passed and its bytes reached disk before finishing the stream.
+    let (storage, tail) = after_prefix.expect("missing upload body");
     assert_eq!(staged_uploads(storage), [262144]);
-    socket.shutdown(std::net::Shutdown::Write).unwrap();
+    if let Some(byte) = tail {
+        // Send a complete one-byte DATA frame with END_STREAM. Keep the
+        // connection open so the server has to reject the body on its own.
+        client
+            .writer()
+            .write_all(&[0, 0, 1, 0, 1, 0, 0, 0, 1, byte])
+            .unwrap();
+        while client.wants_write() {
+            assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+        }
+    } else {
+        socket.shutdown(std::net::Shutdown::Write).unwrap();
+    }
     // Keep the read half open. After both credits, report any application
     // bytes the server sends before TLS close_notify or transport EOF.
     let mut trailing = Vec::new();
