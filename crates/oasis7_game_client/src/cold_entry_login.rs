@@ -7,12 +7,12 @@ struct Candidate {
     previous: String,
     operation: String,
 }
-pub(super) struct Selection {
+pub(crate) struct Selection {
     pub active: String,
     pub pending: Option<String>,
     next: usize,
 }
-pub(super) fn selection(
+pub(crate) fn selection(
     store: &OwnerControlStore,
     immutable: &ImmutablePlan,
 ) -> Result<Selection, String> {

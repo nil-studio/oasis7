@@ -389,6 +389,7 @@ impl PosNodeEngine {
                 continue;
             }
             let mut executed_commit = None;
+            let mut executed_checkpoint = None;
             if let Some(payload) = payload_view.as_ref()
                 && payload.height == committed_successor
             {
@@ -403,6 +404,7 @@ impl PosNodeEngine {
                 let executed = with_execution_hook(&mut execution_hook, |hook| {
                     self.execute_synced_replication_commit(world_id, &mut full_payload, hook)
                 })?;
+                executed_checkpoint = full_payload.execution_checkpoint;
                 executed_commit = Some((height, executed.0, executed.1));
             }
             let mut persisted_commit = false;
@@ -413,10 +415,16 @@ impl PosNodeEngine {
                         world_id,
                         message.record.content_hash.as_str(),
                     );
-                    if let Some(full_payload) =
+                    // Successful execution already decoded this original. Keep
+                    // only its checkpoint descriptor instead of decoding the
+                    // entire action batch a second time after persistence.
+                    let checkpoint = if executed_commit.is_some() {
+                        executed_checkpoint
+                    } else {
                         parse_replication_commit_payload(message.payload.as_slice())
-                        && let Some(descriptor) = full_payload.execution_checkpoint.as_ref()
-                    {
+                            .and_then(|payload| payload.execution_checkpoint)
+                    };
+                    if let Some(descriptor) = checkpoint.as_ref() {
                         Self::publish_execution_checkpoint_descriptor_providers(
                             endpoint,
                             world_id,

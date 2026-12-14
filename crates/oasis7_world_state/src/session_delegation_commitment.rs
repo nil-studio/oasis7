@@ -115,10 +115,10 @@ pub(super) fn changed_actors<C: FnMut() -> bool>(
     remaining: &mut usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<PaidIndex<[u8; 32]>>, ControlPageError> {
-    let step_count = prefix.earlier.len();
+    let step_count = prefix.earlier.len() + prefix.spends.len();
     ctx.charge_work(step_count as u64, 0)?;
     let changed_steps = prefix.earlier.iter().filter(|step| !step.outcome.repeated);
-    let count = changed_steps.clone().count();
+    let count = changed_steps.clone().count() + prefix.spends.len();
     if count == 0 {
         return Ok(None);
     }
@@ -132,6 +132,7 @@ pub(super) fn changed_actors<C: FnMut() -> bool>(
     for step in changed_steps {
         actors.values.push(step.outcome.actor);
     }
+    actors.values.extend(prefix.spends.iter().map(|s| s.actor));
     actors.values.sort_unstable();
     actors.values.dedup();
     Ok(Some(actors))

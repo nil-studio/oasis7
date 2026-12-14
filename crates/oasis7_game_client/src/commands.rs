@@ -5,7 +5,7 @@ use crate::operation_store::ClientStateKind;
 use oasis7_client_api::world_service::*;
 use serde_json::json;
 use std::{collections::BTreeMap, path::Path};
-const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  capabilities\n  industry\n  context --operation <stable-prepare-id>\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
+const HELP: &str = "oasis7_game_client --config <device.json> <command> [options]\nCommands:\n  schedule-essential --context <context-id> --factory <factory-id> --recipe <recipe-id> --batches <positive-u32> --obligation <registered-id>\n  world-rule-key --request <stable-id>\n  world-rule --context <context-id> --request <stable-id> --command <typed-json>\n  describe\n  task\n  capabilities\n  industry\n  wait --ticks <1..16>\n  context --operation <stable-prepare-id>\n  move --context <prepare-id> --to <x,y,z>\n  transfer --context <prepare-id> --from <ledger> --to <ledger> --material <kind> --amount <positive-i64> --distance-km <nonnegative-i64> --priority <standard|urgent> --routes <route-id,...|direct>\n  quote-build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  build --context <prepare-id> --site <site-id> --factory <factory-id> --kind <factory.smelter.mk1|factory.assembler.mk1>\n  quote-schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  schedule --context <prepare-id> --factory <factory-id> --recipe <canonical-recipe-id> --batches <positive-u32>\n  outcome --context <prepare-id> --reason <executor_aborted|provider_failed|transport_exhausted|context_expired>\n  recover --context <prepare-id>\n  lookup --context <prepare-id> --kind <prefix|action|outcome>\nConfiguration: endpoint, world_id, genesis_digest, agent_id, service_public_key, signer_file, state_directory.\nThe signer is an operator-owned mode-0600 raw 32-byte file; state_directory is a private encrypted operation cache.\nAuthenticated executor: --executor-config <executor.json> <same-command> [same-options]. Public config contains identity, login_operation, executor_vault_directory, service_public_key, full fence, state_directory and optional authority_mode (native_executor_v1; omitted means legacy provider); private unlock only through trusted local stdin. No owner signing or Runtime launch.\nHTTP loopback requires all local listening processes to be trusted. Use authenticated TLS for untrusted multi-user hosts.";
 
 pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(unix)]
@@ -29,6 +29,14 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
     #[cfg(unix)]
     if args.first().is_some_and(|v| v == "cold-entry") {
         return crate::cold_entry::run(&args);
+    }
+    #[cfg(unix)]
+    if args.first().is_some_and(|v| v == "self-entry") {
+        return crate::self_entry::run_self_entry(&args);
+    }
+    #[cfg(unix)]
+    if args.first().is_some_and(|v| v == "self-goal") {
+        return crate::self_entry::run_self_goal(&args);
     }
     #[cfg(unix)]
     if args
@@ -62,15 +70,20 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         #[cfg(unix)]
         println!("{}", crate::cold_entry::HELP);
         #[cfg(unix)]
+        println!("{}", crate::self_entry::HELP);
+        #[cfg(unix)]
         println!("{}", crate::runtime_broker_cli::HELP);
         return Ok(());
     }
-    if args.len() < 3 || !["--config", "--executor-config"].contains(&args[0].as_str()) {
+    if args.len() < 3
+        || !["--config", "--executor-config", "--self-dir"].contains(&args[0].as_str())
+    {
         return Err(HELP.into());
     }
     let command = &args[2];
     let allowed: &[&str] = match command.as_str() {
         "describe" | "task" | "capabilities" | "industry" => &[],
+        "wait" => &["--ticks"],
         "quote-build" | "build" => &["--context", "--site", "--factory", "--kind"],
         "quote-schedule" | "schedule" => &["--context", "--factory", "--recipe", "--batches"],
         "transfer" => &[
@@ -116,6 +129,11 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
             .copied()
             .ok_or_else(|| format!("missing {name}"))
     };
+    let wait_ticks = if command == "wait" {
+        Some(parse_wait_ticks(required("--ticks")?)?)
+    } else {
+        None
+    };
     let client = if args[0] == "--executor-config" {
         #[cfg(unix)]
         {
@@ -137,6 +155,15 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         {
             return Err("protected executor gateway unavailable on this platform".into());
         }
+    } else if args[0] == "--self-dir" {
+        #[cfg(unix)]
+        {
+            Client::open_self_owned(Path::new(&args[1]))?
+        }
+        #[cfg(not(unix))]
+        {
+            return Err("self-owned client unavailable on this platform".into());
+        }
     } else {
         Client::open(Path::new(&args[1]))?
     };
@@ -151,6 +178,11 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         "recover" => print(&client.recover_operation(required("--context")?)?),
         "capabilities" => print(&client.capabilities()?),
         "industry" => print(&client.industry()?),
+        "wait" => print(&client.wait_ticks(
+            wait_ticks.ok_or("missing --ticks")?,
+            None,
+            &crate::bounded_wait::BoundedWaitConfig::default(),
+        )?),
         "context" => {
             let operation = required("--operation")?;
             let prefix = client.prefix(operation)?;
@@ -294,6 +326,14 @@ fn validate_outcome_reason(reason: &str) -> Result<(), String> {
         return Err("unsupported context outcome".into());
     }
     Ok(())
+}
+
+fn parse_wait_ticks(raw: &str) -> Result<u32, String> {
+    let ticks = raw
+        .parse::<u32>()
+        .map_err(|_| "wait ticks must be an integer from 1 to 16")?;
+    crate::native_tools::WaitToolArgs { ticks }.validate()?;
+    Ok(ticks)
 }
 
 fn build_selection<'a>(
@@ -610,5 +650,24 @@ mod tests {
             input.insert(key, value);
             assert!(transfer_action("configured", &input).is_err(), "{key}");
         }
+    }
+    #[test]
+    fn wait_cli_rejects_out_of_range_ticks_before_opening_client() {
+        for bad in ["0", "17", "abc"] {
+            let error = run(vec![
+                "--config".into(),
+                "/unopened-config".into(),
+                "wait".into(),
+                "--ticks".into(),
+                bad.into(),
+            ])
+            .unwrap_err();
+            assert!(
+                error.contains("wait"),
+                "expected wait validation error for {bad}, got: {error}"
+            );
+        }
+        assert_eq!(parse_wait_ticks("1").unwrap(), 1);
+        assert_eq!(parse_wait_ticks("16").unwrap(), 16);
     }
 }

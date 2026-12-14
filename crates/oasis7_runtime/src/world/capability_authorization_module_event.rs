@@ -102,6 +102,7 @@ enum Domain {
     CollectData(u64),
     FactoryService(u64),
     FactoryBuild(u64),
+    RecipeValidation,
     TransitCompletion,
     FactoryBuilt,
     FactoryDepreciation,
@@ -164,6 +165,7 @@ impl Domain {
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
+            | Self::RecipeValidation
             | Self::TransitCompletion
             | Self::FactoryBuilt
             | Self::FactoryDepreciation
@@ -243,6 +245,16 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted { job_id, .. })
                     if *job_id == id
+            ),
+            Self::RecipeValidation => matches!(
+                body,
+                WorldEventBody::ProductValidationDeliveryCursorUpdated(_)
+                    | WorldEventBody::Domain(
+                        crate::DomainEvent::ProductValidationAttemptStarted { .. }
+                            | crate::DomainEvent::ProductValidationRecorded { .. }
+                            | crate::DomainEvent::ProductValidated { .. }
+                            | crate::DomainEvent::ActionRejected { .. }
+                    )
             ),
             Self::TransitCompletion => matches!(
                 body,

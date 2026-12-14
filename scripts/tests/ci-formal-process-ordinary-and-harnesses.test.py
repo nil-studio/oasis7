@@ -603,7 +603,7 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 self.assertNotIn('--tests', prewarm_cmd)
                 self.assertEqual(popen.call_args.args[0][1:1 + len(batch)], batch)
                 self.assertIn(','.join(required), popen.call_args.args[0])
-                self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '2')
+                self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '4')
                 self.assertNotIn('RUSTC_WRAPPER', run_prewarm.call_args.kwargs['env'])
                 self.assertEqual(popen.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '1')
 
@@ -629,27 +629,32 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             (root / 'ext_dep/src').mkdir(parents=True)
             (root / 'ext_dep/Cargo.toml').write_text(
                 '[package]\nname="ext_dep"\nversion="0.1.0"\nedition="2021"\n'
-                '[features]\nowner_req=[]\ndev_hook=[]\ncli_feat=[]\nheavy_default=[]\n')
+                '[features]\nowner_req=[]\ndev_hook=[]\nowner_only_dev=[]\ncli_feat=[]\nheavy_default=[]\n')
             (root / 'ext_dep/src/lib.rs').write_text('pub fn e() {}\n')
             (root / 'dev_helper/src/bin').mkdir(parents=True)
             (root / 'dev_helper/Cargo.toml').write_text(
                 '[package]\nname="dev_helper"\nversion="0.1.0"\nedition="2021"\n'
                 '[features]\ndefault=["ext_dep/heavy_default"]\nhelper_hook=["ext_dep/dev_hook"]\n'
+                'owner_dev=["ext_dep/owner_only_dev"]\n'
                 '[dependencies]\next_dep={path="../ext_dep"}\n')
             (root / 'dev_helper/src/lib.rs').write_text('pub fn h() { ext_dep::e(); }\n')
             (root / 'dev_helper/src/bin/helper_unused_bin.rs').write_text('fn main() { dev_helper::h(); }\n')
             (root / 'cli_only/src/bin').mkdir(parents=True)
             (root / 'cli_only/Cargo.toml').write_text(
                 '[package]\nname="cli_only"\nversion="0.1.0"\nedition="2021"\n'
+                '[features]\ngated_integ=[]\n'
+                '[[test]]\nname="gated_collision"\npath="tests/gated_collision.rs"\nrequired-features=["gated_integ"]\n'
                 '[dependencies]\next_dep={path="../ext_dep", features=["cli_feat"]}\n'
                 '[dev-dependencies]\ndev_helper={path="../dev_helper", default-features=false, features=["helper_hook"]}\n')
             (root / 'cli_only/src/bin/cli_tool.rs').write_text('fn main() { ext_dep::e(); }\n')
+            (root / 'cli_only/tests').mkdir(parents=True)
+            (root / 'cli_only/tests/gated_collision.rs').write_text('#[test] fn g() {}\n')
             for pkg in (owner, other):
                 src = root / pkg / 'src'
                 src.mkdir(parents=True)
                 extra_toml = (
                     '[dependencies]\next_dep={path="../ext_dep"}\n'
-                    '[dev-dependencies]\ndev_helper={path="../dev_helper", default-features=false, features=["helper_hook"]}\n'
+                    '[dev-dependencies]\ndev_helper={path="../dev_helper", default-features=false, features=["helper_hook", "owner_dev"]}\n'
                     if pkg == owner else
                     '[dependencies]\next_dep={path="../ext_dep"}\n'
                 )
@@ -712,6 +717,62 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 ]
                 self.assertTrue(non_test_after)
                 self.assertTrue(all(fresh is True for _, fresh in non_test_after), non_test_after)
+            # Also verify parallel non-Runtime --bin / --test harness prewarming preserves unified
+            # features (including owner-only dev-dependencies), skips heavy Runtime libtests and
+            # cross-package unmet-required-feature collisions, and leaves prewarmed harnesses fresh=True.
+            (root / owner / 'tests').mkdir()
+            (root / owner / 'tests/rt_heavy_integ.rs').write_text('#[test] fn r() {}\n')
+            (root / owner / 'tests/shared_collision.rs').write_text('#[test] fn c() {}\n')
+            (root / other / 'tests').mkdir()
+            (root / other / 'tests/other_integ.rs').write_text('#[test] fn o() {}\n')
+            (root / other / 'tests/shared_collision.rs').write_text('#[test] fn c() {}\n')
+            (root / other / 'tests/gated_collision.rs').write_text('#[test] fn g() {}\n')
+            (root / 'cli_only/tests/cli_integ.rs').write_text('#[test] fn cl() {}\n')
+            shutil.rmtree(root / 'target')
+            with patch.object(artifacts, 'ROOT', root):
+                lib_warm = artifacts.ordinary_non_libtest_prewarm_args(full_with_cli)
+                target_warm = artifacts.ordinary_non_runtime_target_libtest_prewarm_args(full_with_cli)
+                self.assertIsNone(artifacts.ordinary_non_runtime_target_libtest_prewarm_args(
+                    ['test', '-p', owner, '--tests', '--no-run']))
+            self.assertIsNotNone(target_warm)
+            self.assertEqual(target_warm[:2], ['test', '--no-run'])
+            self.assertIn(owner, target_warm)
+            self.assertIn('cli_tool', target_warm)
+            self.assertIn('other_integ', target_warm)
+            self.assertIn('cli_integ', target_warm)
+            self.assertNotIn(binary, target_warm)
+            self.assertNotIn('rt_heavy_integ', target_warm)
+            self.assertNotIn('shared_collision', target_warm)
+            self.assertNotIn('gated_collision', target_warm)
+            subprocess.run(['cargo', *lib_warm, '--locked', '--offline'], cwd=root, check=True)
+            t_proc = subprocess.run(
+                ['cargo', *target_warm, '--locked', '--offline', '--message-format=json'],
+                cwd=root, check=True, text=True, capture_output=True)
+            t_msgs = [
+                m for line in t_proc.stdout.splitlines()
+                if (m := json.loads(line)).get('reason') == 'compiler-artifact'
+            ]
+            self.assertFalse(any(
+                m['profile']['test'] and Path(m['manifest_path']).parent.name == owner
+                for m in t_msgs
+            ), t_msgs)
+            ext_t_feats = next(m['features'] for m in t_msgs if m['target']['name'] == 'ext_dep')
+            self.assertIn('owner_only_dev', ext_t_feats)
+            final_proc = subprocess.run(
+                ['cargo', *full_with_cli, '--locked', '--offline', '--message-format=json'],
+                cwd=root, check=True, text=True, capture_output=True)
+            final_test_fresh = {
+                (m['target']['name'], tuple(m['target']['kind'])): m['fresh']
+                for line in final_proc.stdout.splitlines()
+                if (m := json.loads(line)).get('reason') == 'compiler-artifact'
+                and m['profile']['test'] is True
+            }
+            for prewarmed_key in (
+                ('cli_tool', ('bin',)),
+                ('other_integ', ('test',)),
+                ('cli_integ', ('test',)),
+            ):
+                self.assertIs(final_test_fresh.get(prewarmed_key), True, final_test_fresh)
 
     def test_chain_runtime_and_failed_trusted_prewarm(self):
         args = ['build', '-p', 'oasis7_chain_runtime', '--tests']
@@ -723,12 +784,20 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
         self.assertIsNotNone(unified_single)
         self.assertIn('oasis7_chain_runtime', unified_single)
         self.assertNotIn('--tests', unified_single)
-        for env, jobs in (({}, '2'), ({'CARGO_BUILD_JOBS': '1'}, '1')):
+        for env, max_jobs, jobs in (
+            ({}, 2, '2'),
+            ({}, 4, '4'),
+            ({}, 0, '1'),
+            ({}, True, '1'),
+            ({'CARGO_BUILD_JOBS': '2'}, 4, '2'),
+            ({'CARGO_BUILD_JOBS': '1'}, 4, '1'),
+            ({'CARGO_BUILD_JOBS': 'auto'}, 4, '1'),
+        ):
             with redirect_stdout(io.StringIO()) as out, patch.object(
                     artifacts, 'visible_build_memory', side_effect=[{'oom_kill': 0}, {'oom_kill': 1}]), patch.object(
                     artifacts.subprocess, 'run', return_value=subprocess.CompletedProcess(['cargo'], 101)) as run:
                 with self.assertRaises(subprocess.CalledProcessError):
-                    artifacts.run_trusted_prewarm('required', ['build'], env)
+                    artifacts.run_trusted_prewarm('required', ['build'], env, max_jobs=max_jobs)
             self.assertEqual(run.call_args.kwargs['env']['CARGO_BUILD_JOBS'], jobs)
             rows = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
                     if line.startswith('ordinary_runtime_libtest_memory=')]
@@ -785,21 +854,22 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
 
     def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
         required = ['oasis7_runtime/test_tier_required']
-        for variant, selector, features, expected_jobs, expect_prewarm in (
-            ('required', ['--tests'], required, '1', True),
-            ('required', ['--tests', '-j2'], required, '4', False),
-            ('required', ['--test', 'incremental_full_scales'], required, '4', False),
-            ('required-fast-0', ['--lib', '--no-default-features'], [], '1', False),
-            ('required-full-fast-8', ['--test', 'pr_fast_runtime', '--test', 'pr_fast_incremental',
-                                      '--lib', '--no-default-features'], [], '1', False),
+        for variant, extra_pkgs, selector, features, expected_jobs, expected_prewarm_jobs in (
+            ('required', [], ['--tests'], required, '1', ['4']),
+            ('required', ['-p', 'oasis7_ops_tools'], ['--tests'], required, '1', ['4', '3']),
+            ('required', [], ['--tests', '-j2'], required, '4', []),
+            ('required', [], ['--test', 'incremental_full_scales'], required, '4', []),
+            ('required-fast-0', [], ['--lib', '--no-default-features'], [], '1', []),
+            ('required-full-fast-8', [], ['--test', 'pr_fast_runtime', '--test', 'pr_fast_incremental',
+                                          '--lib', '--no-default-features'], [], '1', []),
         ):
-            args = ['test', '-p', 'oasis7_runtime', *selector]
+            args = ['test', '-p', 'oasis7_runtime', *extra_pkgs, *selector]
             if features:
                 args += ['--features', ','.join(features)]
             args += ['--no-run']
             environment = self.standard_candidate | {'CARGO_BUILD_JOBS': '4', 'RUSTC_WORKSPACE_WRAPPER': ''}
             out = io.StringIO()
-            with self.subTest(variant=variant, selector=selector), tempfile.TemporaryDirectory() as work, \
+            with self.subTest(variant=variant, extra_pkgs=extra_pkgs, selector=selector), tempfile.TemporaryDirectory() as work, \
                  patch.dict(os.environ, environment), \
                  patch.object(artifacts, 'build_variants', return_value=[(variant, args, features)]), \
                  patch.object(artifacts, 'visible_build_memory', return_value={'memory.events.oom_kill': 2, 'memory.peak': 12345}), \
@@ -813,10 +883,13 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
                 child.returncode = 73
                 with self.assertRaisesRegex(RuntimeError, f'build failed: {variant}'):
                     artifacts.build(Path(work) / 'bundle', 'ordinary')
-                self.assertEqual(run_prewarm.call_count, int(expect_prewarm))
-                if expect_prewarm:
-                    self.assertEqual(run_prewarm.call_args.kwargs['env']['CARGO_BUILD_JOBS'], '2')
-                    self.assertNotIn('--tests', run_prewarm.call_args.args[0])
+                self.assertEqual([c.kwargs['env']['CARGO_BUILD_JOBS'] for c in run_prewarm.call_args_list],
+                                 expected_prewarm_jobs)
+                if expected_prewarm_jobs:
+                    self.assertNotIn('--tests', run_prewarm.call_args_list[0].args[0])
+                if len(expected_prewarm_jobs) == 2:
+                    self.assertEqual(run_prewarm.call_args_list[1].args[0][:3], ['cargo', 'test', '--no-run'])
+                    self.assertNotIn('--tests', run_prewarm.call_args_list[1].args[0])
                 self.assertEqual(popen.call_args.args[0], [
                     'cargo', *args, '--locked', '--message-format=json-render-diagnostics'])
                 child_env = popen.call_args.kwargs['env']
@@ -830,9 +903,10 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             if expected_jobs == '1':
                 serial_receipts = [row for row in receipts if row['compiler_scheduling'] == 'serial_candidate_runtime_libtest']
                 self.assertEqual([row['phase'] for row in serial_receipts], ['before', 'after'])
-                if expect_prewarm:
+                if expected_prewarm_jobs:
                     prewarm_receipts = [row for row in receipts if row['compiler_scheduling'] == 'trusted_prewarm']
-                    self.assertEqual([row['phase'] for row in prewarm_receipts], ['before', 'after'])
+                    self.assertEqual([row['phase'] for row in prewarm_receipts],
+                                     ['before', 'after'] * len(expected_prewarm_jobs))
                 self.assertEqual(serial_receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2, 'memory.peak': 12345})
                 self.assertEqual(serial_receipts[1]['exit_code'], 73)
                 self.assertIsNone(serial_receipts[1]['exclusive_compiler_starts'])

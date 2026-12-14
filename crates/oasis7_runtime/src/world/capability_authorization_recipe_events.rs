@@ -98,3 +98,38 @@ impl TrustedCommandStage<'_> {
         )
     }
 }
+
+impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn append_recipe_validation<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: crate::world::paged_actions::commands::authorization::tick::RecipeValidationEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<(u64, u64), PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let id = self.append_owned_module_event(
+            io,
+            event.into_owned(),
+            Domain::RecipeValidation,
+            |_, _| Ok(()),
+            |_, body| {
+                if let WorldEventBody::Domain(event) = body {
+                    apply(event)?;
+                }
+                Ok(())
+            },
+        )?;
+        Ok((
+            id,
+            World::product_validation_event_era_at_tail(
+                id,
+                self.next_event_id,
+                self.next_event_id_era,
+            ),
+        ))
+    }
+}

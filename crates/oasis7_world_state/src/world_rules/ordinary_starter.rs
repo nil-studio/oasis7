@@ -317,12 +317,27 @@ pub(super) struct OrdinaryStarterCommandContext<'a> {
     pub system: bool,
 }
 
+pub(super) struct StarterAccount<'a> {
+    pub supplier: Option<i64>,
+    pub recipient: Option<i64>,
+    pub existing: &'a OrdinaryStarterStateV1,
+    pub earlier: &'a [&'a SupplyRecovery],
+}
 impl PreparedWorldRule {
     pub(super) fn ordinary_starter_command(
         &mut self,
         state: &WorldState,
         command: &OrdinaryStarterCommandV1,
         context: OrdinaryStarterCommandContext<'_>,
+    ) -> Result<String, WorldError> {
+        self.apply_starter(state, command, context, None)
+    }
+    pub(super) fn apply_starter(
+        &mut self,
+        state: &WorldState,
+        command: &OrdinaryStarterCommandV1,
+        context: OrdinaryStarterCommandContext<'_>,
+        account: Option<&mut StarterAccount<'_>>,
     ) -> Result<String, WorldError> {
         let OrdinaryStarterCommandContext {
             actor,
@@ -375,13 +390,16 @@ impl PreparedWorldRule {
                 if system
                     || owner_binding.is_empty()
                     || *owner_generation == 0
-                    || state.is_manufactured_agent(actor)
+                    || (account.is_none() && state.is_manufactured_agent(actor))
                 {
                     return Err(invalid("ordinary_starter_participant_required"));
                 }
-                let offer = self
-                    .rules
-                    .ordinary_starter
+                let rules = account
+                    .as_ref()
+                    .map_or(&self.rules.ordinary_starter, |a| a.existing);
+                let earlier = account.as_ref().map_or(&[][..], |a| a.earlier);
+                let claims = || earlier.iter().filter_map(|r| r.starter.as_deref());
+                let offer = rules
                     .offers
                     .get(offer_id)
                     .cloned()
@@ -396,16 +414,21 @@ impl PreparedWorldRule {
                     return Err(invalid("ordinary_starter_supplier_cannot_claim"));
                 }
                 let owner_key = ordinary_starter_owner_key(&offer.world_binding, owner_binding)?;
-                if self.rules.ordinary_starter.claims.contains_key(&owner_key) {
+                if rules.claims.contains_key(&owner_key) || claims().any(|c| c.owner == owner_key) {
                     return Err(invalid("ordinary_starter_owner_already_claimed"));
                 }
                 let slot = offer
                     .slots
                     .get(slot_id)
                     .ok_or_else(|| invalid("ordinary_starter_slot_missing"))?;
-                if self.rules.ordinary_starter.claims.values().any(|claim| {
-                    claim.site_id == slot.site_id || claim.factory_id == slot.factory_id
-                }) {
+                if rules
+                    .claims
+                    .values()
+                    .chain(claims().map(|c| &c.claim))
+                    .any(|claim| {
+                        claim.site_id == slot.site_id || claim.factory_id == slot.factory_id
+                    })
+                {
                     return Err(invalid("ordinary_starter_slot_claimed"));
                 }
                 let (materials, electricity, dependency_digest) = package(state)?;
@@ -427,27 +450,51 @@ impl PreparedWorldRule {
                 for (kind, amount) in &materials {
                     self.credit(state, &MaterialLedgerId::agent(actor), kind, *amount)?;
                 }
-                let mut supplier = state
-                    .agents
-                    .get(&offer.supplier_agent_id)
-                    .cloned()
-                    .ok_or_else(|| invalid("ordinary_starter_supplier_missing"))?;
-                supplier
-                    .state
-                    .resources
-                    .remove(ResourceKind::Electricity, electricity)
-                    .map_err(|_| invalid("ordinary_starter_supplier_power_insufficient"))?;
-                let recipient = self
-                    .agents
-                    .get_mut(actor)
-                    .ok_or_else(|| invalid("ordinary_starter_participant_missing"))?;
-                recipient
-                    .state
-                    .resources
-                    .add(ResourceKind::Electricity, electricity)
-                    .map_err(|_| invalid("ordinary_starter_recipient_power_overflow"))?;
-                self.agents
-                    .insert(offer.supplier_agent_id.clone(), supplier);
+                if let Some(account) = account {
+                    use oasis7_agent_api::world_resource::{
+                        checked_resource_add_v1, checked_resource_remove_v1,
+                    };
+                    let supplier = account
+                        .supplier
+                        .ok_or_else(|| invalid("ordinary_starter_supplier_missing"))?;
+                    account.supplier = Some(
+                        checked_resource_remove_v1(
+                            ResourceKind::Electricity,
+                            supplier,
+                            electricity,
+                        )
+                        .map_err(|_| invalid("ordinary_starter_supplier_power_insufficient"))?,
+                    );
+                    let recipient = account
+                        .recipient
+                        .ok_or_else(|| invalid("ordinary_starter_participant_missing"))?;
+                    account.recipient = Some(
+                        checked_resource_add_v1(ResourceKind::Electricity, recipient, electricity)
+                            .map_err(|_| invalid("ordinary_starter_recipient_power_overflow"))?,
+                    );
+                } else {
+                    let mut supplier = state
+                        .agents
+                        .get(&offer.supplier_agent_id)
+                        .cloned()
+                        .ok_or_else(|| invalid("ordinary_starter_supplier_missing"))?;
+                    supplier
+                        .state
+                        .resources
+                        .remove(ResourceKind::Electricity, electricity)
+                        .map_err(|_| invalid("ordinary_starter_supplier_power_insufficient"))?;
+                    let recipient = self
+                        .agents
+                        .get_mut(actor)
+                        .ok_or_else(|| invalid("ordinary_starter_participant_missing"))?;
+                    recipient
+                        .state
+                        .resources
+                        .add(ResourceKind::Electricity, electricity)
+                        .map_err(|_| invalid("ordinary_starter_recipient_power_overflow"))?;
+                    self.agents
+                        .insert(offer.supplier_agent_id.clone(), supplier);
+                }
                 let location_revision = state
                     .agent_location_authorities
                     .get(actor)

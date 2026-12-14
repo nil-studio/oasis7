@@ -99,8 +99,8 @@ OpenClaw 与 Codex 分别保留真实 Runtime/version、model、adapter、profil
   - `doc/world-simulator/prd/acceptance/provider-agent-parity-score-card.md`
   - `doc/world-simulator/prd/acceptance/provider-agent-parity-benchmark-protocol.md`
   - `doc/world-simulator/prd/acceptance/provider-agent-parity-aggregation-template.md`
-- `crates/oasis7/src/simulator/agent.rs`
-- `crates/oasis7/src/simulator/memory.rs`
+- `crates/oasis7_runtime_host/src/agent.rs`
+- `crates/oasis7_agent_harness/src/memory.rs`
 - `crates/oasis7_proto/src/viewer.rs`
 - Parity Scope Definition:
   - `P0 低频单 NPC`：移动、观察、对话、简单交互。

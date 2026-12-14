@@ -97,10 +97,13 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     let Some(plan) = plan else {
         reject!(denied("unsupported_essential_recipe"));
     };
-    let Some(rules) = &state.world_rules else {
+    let Some(supply) = read
+        .supply
+        .or_else(|| state.world_rules.as_ref().map(|r| &r.emergency_supply))
+    else {
         reject!(denied("resource_blocked"));
     };
-    let supply = &rules.emergency_supply;
+
     let (binding, fee) = super::super::organization_deposit_action::paid_binding(world, ctx)?;
     let (Some(binding), Some(binding_fee)) = (binding, fee) else {
         reject!(denied("emergency_supply_world_binding_mismatch"));
@@ -139,7 +142,15 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     pay_lookup(supply.minimum_services.len(), id, ctx)?;
     pay_lookup(supply.services.len(), id, ctx)?;
     pay_lookup(supply.services.len(), id, ctx)?;
-    if let Err(error) = supply.check_consumption_source(state, actor, id, now, owner) {
+    if let Err(error) = supply.check_consumption_at(
+        state,
+        actor,
+        id,
+        now,
+        owner,
+        read.location
+            .or_else(|| state.agent_location_authorities.get(actor)),
+    ) {
         reject!(error);
     }
     let lookup = need_key(id, now / 60 * 60);
@@ -173,11 +184,14 @@ pub(super) fn prepare<C: FnMut() -> bool>(
         path_ids: &[],
     };
     let mut preview = Replay {
+        supply: read.supply,
+        location: read.location,
         policy: read.policy,
         factories: read.factories,
         agents: read.agents,
         materials: read.materials,
         transit: read.transit,
+        modules: read.modules,
         stock: read.stock,
         maximum,
         ctx: read.ctx,

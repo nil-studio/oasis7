@@ -2,6 +2,15 @@
 // Original declarations remain the sole wire ABI.
 use super::*;
 
+// Source: crates/oasis7_agent_api/src/provider.rs :: ActionCatalogEntry
+decode_struct!(
+    oasis7_agent_api::ActionCatalogEntry,
+    roundtrip_action_catalog_entry {
+        action_ref: ("action_ref", String, required),
+        summary: ("summary", String, required),
+    }
+);
+
 // Source: crates/oasis7_proto/src/viewer.rs :: AgentChatRequest
 decode_struct!(oasis7_proto::viewer::AgentChatRequest, roundtrip_agent_chat_request {
     agent_id: ("agent_id", String, required),
@@ -57,6 +66,86 @@ decode_struct!(
         agent_identity_generation: ("agent_identity_generation", u64, required),
     }
 );
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityAudience
+decode_struct!(oasis7_wasm_abi::CapabilityAudience, roundtrip_capability_audience {
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    target_kind: ("target_kind", String, required),
+    target_id: ("target_id", Option<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityCatalogEntry
+decode_struct!(oasis7_wasm_abi::CapabilityCatalogEntry, roundtrip_capability_catalog_entry {
+    module_id: ("module_id", String, required),
+    module_version: ("module_version", String, required),
+    namespace: ("namespace", String, required),
+    command: ("command", String, required),
+    schema_version: ("schema_version", u32, required),
+    schema_hash: ("schema_hash", String, required),
+    max_payload_bytes: ("max_payload_bytes", u64, required),
+    eligible_grant_ids: ("eligible_grant_ids", Vec<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityCatalogSnapshot
+decode_struct!(oasis7_wasm_abi::CapabilityCatalogSnapshot, roundtrip_capability_catalog_snapshot {
+    snapshot_id: ("snapshot_id", String, required),
+    world_id: ("world_id", String, required),
+    world_head: ("world_head", u64, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    logical_tick: ("logical_tick", u64, required),
+    module_registry_hash: ("module_registry_hash", String, required),
+    policy_hash: ("policy_hash", String, required),
+    revocation_epoch: ("revocation_epoch", u64, required),
+    subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+    presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+    audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+    entries: ("entries", Vec<oasis7_wasm_abi::CapabilityCatalogEntry>, default),
+    valid_until_tick: ("valid_until_tick", u64, required),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: CapabilityInvocationContext
+decode_struct!(
+    oasis7_agent_api::CapabilityInvocationContext,
+    roundtrip_capability_invocation_context {
+        grant_id: ("grant_id", String, required),
+        subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+        presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+        audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+        catalog_snapshot_id: ("catalog_snapshot_id", String, required),
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        response_nonce: ("response_nonce", String, required),
+    }
+);
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityPresenter
+decode_struct!(oasis7_wasm_abi::CapabilityPresenter, roundtrip_capability_presenter {
+    presenter_id: ("presenter_id", String, required),
+    presenter_kind: ("presenter_kind", String, required),
+    session_id: ("session_id", Option<String>, default),
+    attestation_ref: ("attestation_ref", Option<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilitySubject
+decode_enum!(oasis7_wasm_abi::CapabilitySubject, roundtrip_capability_subject, internal, "kind", "", {
+    "agent" => Agent {
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        generation: ("generation", u64, required),
+    },
+    "module" => Module {
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        instance_id: ("instance_id", String, required),
+    },
+    "system" => System {
+        system_id: ("system_id", String, required),
+        epoch: ("epoch", u64, required),
+    },
+});
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: CognitionCausalProposalV1
 decode_struct!(crate::world_service_wire::CognitionCausalProposalV1, roundtrip_cognition_causal_proposal_v1 {
@@ -491,6 +580,20 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleCommandCatalogEntry
+decode_struct!(
+    oasis7_wasm_abi::ModuleCommandCatalogEntry,
+    roundtrip_module_command_catalog_entry {
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        namespace: ("namespace", String, required),
+        name: ("name", String, required),
+        schema_version: ("schema_version", u32, required),
+        schema_hash: ("schema_hash", String, required),
+        max_payload_bytes: ("max_payload_bytes", u64, required),
+    }
+);
+
 // Source: crates/oasis7_proto/src/viewer.rs :: PlayerAuthProof
 decode_struct!(
     oasis7_proto::viewer::PlayerAuthProof,
@@ -516,6 +619,86 @@ decode_struct!(
         id: ("id", String, required),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderExecutionMode
+decode_enum!(oasis7_agent_api::ProviderExecutionMode, roundtrip_provider_execution_mode, external, "", "", {
+    "player_parity" => PlayerParity,
+    "headless_agent" => HeadlessAgent,
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderInteractionTarget
+decode_struct!(
+    oasis7_agent_api::ProviderInteractionTarget,
+    roundtrip_provider_interaction_target {
+        target_ref: ("target_ref", String, required),
+        target_kind: ("target_kind", String, required),
+        interaction_hint: ("interaction_hint", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderMissionContext
+decode_struct!(oasis7_agent_api::ProviderMissionContext, roundtrip_provider_mission_context {
+    goal_summary: ("goal_summary", String, required),
+    blocked_reason: ("blocked_reason", Option<String>, default),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderNavigationNode
+decode_struct!(
+    oasis7_agent_api::ProviderNavigationNode,
+    roundtrip_provider_navigation_node {
+        node_ref: ("node_ref", String, required),
+        relation: ("relation", String, required),
+        relative_hint: ("relative_hint", String, required),
+        traversable: ("traversable", bool, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderNearbyEntity
+decode_struct!(oasis7_agent_api::ProviderNearbyEntity, roundtrip_provider_nearby_entity {
+    entity_ref: ("entity_ref", String, required),
+    kind: ("kind", String, required),
+    relation: ("relation", String, required),
+    relative_hint: ("relative_hint", String, required),
+    interaction_hint: ("interaction_hint", Option<String>, default),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderObservation
+decode_struct!(oasis7_agent_api::ProviderObservation, roundtrip_provider_observation {
+    self_state: ("self_state", oasis7_agent_api::ProviderSelfState, required),
+    mission_context: ("mission_context", oasis7_agent_api::ProviderMissionContext, required),
+    nearby_entities: ("nearby_entities", Vec<oasis7_agent_api::ProviderNearbyEntity>, default),
+    recent_events: ("recent_events", Vec<oasis7_agent_api::ProviderRecentEvent>, default),
+    local_navigation_graph: (
+        "local_navigation_graph",
+        Vec<oasis7_agent_api::ProviderNavigationNode>,
+        default
+    ),
+    hazard_summary: ("hazard_summary", Vec<String>, default),
+    interaction_targets: (
+        "interaction_targets",
+        Vec<oasis7_agent_api::ProviderInteractionTarget>,
+        default
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderRecentEvent
+decode_struct!(
+    oasis7_agent_api::ProviderRecentEvent,
+    roundtrip_provider_recent_event {
+        event_ref: ("event_ref", String, required),
+        kind: ("kind", String, required),
+        summary: ("summary", String, required),
+        age_ticks: ("age_ticks", u64, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ProviderSelfState
+decode_struct!(oasis7_agent_api::ProviderSelfState, roundtrip_provider_self_state {
+    location_ref: ("location_ref", String, required),
+    pose_hint: ("pose_hint", String, required),
+    status_flags: ("status_flags", Vec<String>, default),
+    resource_summary: ("resource_summary", std::collections::BTreeMap<String, i64>, default),
+});
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(

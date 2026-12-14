@@ -8,7 +8,7 @@ use crate::world_rules::{
     OrganizationMembershipHistoryV1, OrganizationRegistrationV1, WorldRulesContinuityProjection,
     WorldRulesStateV1,
 };
-use debits::Overlay;
+pub(crate) use debits::Overlay;
 pub use debits::{TickActivityContracts, TickRuleDebits};
 use serde::{
     Serialize, Serializer,
@@ -152,7 +152,10 @@ impl Serialize for Rules<'_> {
             rules.serialize_fields(
                 serializer,
                 &power::Supply {
-                    base: &self.base.emergency_supply,
+                    base: edits
+                        .recovery
+                        .emergency
+                        .unwrap_or(&self.base.emergency_supply),
                     edits: edits.power,
                     registration: &edits.recovery,
                 },

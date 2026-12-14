@@ -51,7 +51,7 @@
     - 存储挑战门控升级为多样本验证与最小匹配阈值。
     - gap sync 升级为按高度重试与错误上报。
     - UDP gossip 自动发现对端地址并动态加入广播 peers。
-  - `crates/oasis7`
+  - `crates/oasis7_chain_runtime`
     - `oasis7_viewer_live` 的 `triad_distributed` 参数与启动路径支持“最小引导拓扑”。
   - `crates/oasis7_runtime/src/world/persistence.rs`
     - DistFS 恢复失败审计记录落盘。

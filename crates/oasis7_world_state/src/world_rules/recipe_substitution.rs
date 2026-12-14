@@ -12,7 +12,7 @@ pub struct SubstitutionContext<'a> {
     world: &'a str,
     now: u64,
 }
-fn qualified(r: &IndustrialRefV1, world: &str) -> Result<(), WorldError> {
+pub(super) fn qualified(r: &IndustrialRefV1, world: &str) -> Result<(), WorldError> {
     if !r.is_qualified() || r.world_binding != world {
         return Err(invalid("substitution_reference_invalid"));
     }
@@ -184,27 +184,7 @@ impl PreparedWorldRule {
                     authority,
                 ))?;
                 verify_world_rule_authority(state, &hash, *consensus_height, finality_certificate)?;
-                if authority.valuation.unit.is_empty()
-                    || authority.valuation.unit.len() > 256
-                    || authority.valuation.unit.trim() != authority.valuation.unit
-                    || authority.valuation.consumed != 0
-                    || authority.risks.is_empty()
-                    || authority.risks.len() > 32
-                    || authority
-                        .risks
-                        .iter()
-                        .any(|r| r.is_empty() || r.len() > 256 || r.trim() != r)
-                    || authority.next_recheck < now
-                    || authority.next_recheck > authority.valid_until
-                {
-                    return Err(invalid("substitution_risk_evidence_invalid"));
-                }
-                if authority.owner_id != actor
-                    || authority.valid_until < now
-                    || authority.costs.len() > 32
-                {
-                    return Err(invalid("substitution_authority_invalid"));
-                }
+                validate_publication(authority, actor, now)?;
                 let id = &authority.authority_ref.id;
                 if let Some(old) = self.rules.substitution.authorities.get(id) {
                     if old != authority.as_ref() {
@@ -387,4 +367,30 @@ pub fn for_reader(state: &SubstitutionStateV1, reader: &str) -> SubstitutionStat
         .retain(|id, _| view.authorities.contains_key(id));
     view.retained_residuals.retain(|_, r| r.owner_id == reader);
     view
+}
+
+pub(super) fn validate_publication(
+    authority: &SubstitutionExecutionAuthorityV1,
+    actor: &str,
+    now: u64,
+) -> Result<(), WorldError> {
+    if authority.valuation.unit.is_empty()
+        || authority.valuation.unit.len() > 256
+        || authority.valuation.unit.trim() != authority.valuation.unit
+        || authority.valuation.consumed != 0
+        || authority.risks.is_empty()
+        || authority.risks.len() > 32
+        || authority
+            .risks
+            .iter()
+            .any(|r| r.is_empty() || r.len() > 256 || r.trim() != r)
+        || authority.next_recheck < now
+        || authority.next_recheck > authority.valid_until
+    {
+        return Err(invalid("substitution_risk_evidence_invalid"));
+    }
+    if authority.owner_id != actor || authority.valid_until < now || authority.costs.len() > 32 {
+        return Err(invalid("substitution_authority_invalid"));
+    }
+    Ok(())
 }

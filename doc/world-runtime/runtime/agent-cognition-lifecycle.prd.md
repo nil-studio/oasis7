@@ -652,7 +652,7 @@ active turn，迟到 response 只能得到 `late_response_after_cancel`，不得
 | 层级 | 命令 | 预期证据 |
 | --- | --- | --- |
 | docs current | `./scripts/doc-governance-check.sh` | paired authority、索引与状态词治理通过 |
-| P0.1 digest target | `env -u RUSTC_WRAPPER cargo test -p oasis7 --lib agent_cognition_identity` | shared request/envelope golden bytes、digest registry、wire mapping 与 collision fixtures 通过 |
+| P0.1 digest target | `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib agent_cognition_identity` | shared request/envelope golden bytes、digest registry、wire mapping 与 collision fixtures 通过 |
 | P0.2 MVCC target | `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_mvcc` | stale/expired/precondition/capability/idempotency rejection 均无 world effect |
 | P0.3 recovery target | `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_recovery` | journal-edge crash 后不重调 completed provider、不重复 receipt/effect，state root 一致 |
 | scheduler backpressure target | `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_scheduler_backpressure` | bounded queue-full 时 world 不阻塞、不调 provider、无 receipt/effect；容量恢复后单次 wake 收口 |

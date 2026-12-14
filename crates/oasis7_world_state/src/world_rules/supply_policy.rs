@@ -289,6 +289,35 @@ impl PreparedWorldRule {
                 },
             )?;
         }
+        self.apply_emergency_supply(
+            &mut SupplyFacts {
+                prior: &[],
+                state,
+                electricity: None,
+                owner: &mut |agent, player, id, operator| {
+                    state.resolved_agent_owner(agent).is_some_and(|owner| {
+                        owner.player_id == player
+                            && owner.source_id == id
+                            && operator.is_none_or(|op| owner.primary_agent_id == op)
+                    })
+                },
+            },
+            actor,
+            key,
+            command,
+            now,
+        )
+    }
+    pub(in crate::world_rules) fn apply_emergency_supply(
+        &mut self,
+        facts: &mut SupplyFacts<'_>,
+        actor: &str,
+        key: &str,
+        command: &C,
+        now: u64,
+    ) -> Result<String, WorldError> {
+        let state = facts.state;
+        let prior = facts.prior;
         match command {
             C::Observe { region_id } => self.observe_supply(state, region_id, now),
             C::RegisterService { registration, .. } => {
@@ -307,12 +336,13 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("need_source_unverifiable"));
                 }
-                if !super::minimum_service::source_owner_is_current(state, source)
-                    || !super::observation::validate_location(
+                if !facts.current(source)
+                    || !super::observation::validate_location_with(
                         state,
                         &registration.beneficiary_id,
                         &registration.location_id,
                         now,
+                        latest_location(state, prior, &registration.beneficiary_id),
                     )
                 {
                     return Err(invalid("need_source_unverifiable"));
@@ -372,9 +402,13 @@ impl PreparedWorldRule {
                     .ok_or_else(|| invalid("invalid_evidence"))?
                     .clone();
                 self.rules.emergency_supply.validate_evidence(&e, now)?;
-                self.rules
-                    .emergency_supply
-                    .validate_current_sources(state, &e, now)?;
+                self.rules.emergency_supply.validate_current_sources_with(
+                    state,
+                    prior,
+                    &mut |source| facts.current(source),
+                    &e,
+                    now,
+                )?;
                 if self
                     .rules
                     .emergency_supply
@@ -449,15 +483,24 @@ impl PreparedWorldRule {
                 }
                 let reviewer_controller_id = reviewer.controller_id.clone();
                 let reviewer_owner_source_id = reviewer.source_ref.clone();
-                let agent = self
-                    .agents
-                    .entry(actor.into())
-                    .or_insert_with(|| state.agents[actor].clone());
-                agent
-                    .state
-                    .resources
-                    .remove(ResourceKind::Electricity, *quantity)
+                if let Some(balance) = facts.electricity.as_deref_mut() {
+                    *balance = oasis7_agent_api::world_resource::checked_resource_remove_v1(
+                        ResourceKind::Electricity,
+                        *balance,
+                        *quantity,
+                    )
                     .map_err(|_| invalid("resource_blocked"))?;
+                } else {
+                    let agent = self
+                        .agents
+                        .entry(actor.into())
+                        .or_insert_with(|| state.agents[actor].clone());
+                    agent
+                        .state
+                        .resources
+                        .remove(ResourceKind::Electricity, *quantity)
+                        .map_err(|_| invalid("resource_blocked"))?;
+                }
                 self.rules.emergency_supply.authorizations.insert(
                     key.into(),
                     EmergencyAuthorizationV1 {
@@ -527,7 +570,7 @@ impl PreparedWorldRule {
                     .get(authorization_id)
                     .ok_or_else(|| invalid("authorization_inactive"))?
                     .clone();
-                let e = self.emergency_active(state, &a, now)?;
+                let e = self.emergency_active(facts, &a, now)?;
                 if now < a.starts_at || now >= a.starts_at + 60 || needs.is_empty() {
                     return Err(invalid("window_closed"));
                 }
@@ -670,7 +713,7 @@ impl PreparedWorldRule {
                     .get(authorization_id)
                     .ok_or_else(|| invalid("authorization_inactive"))?
                     .clone();
-                let evidence = self.emergency_active(state, &a, now)?;
+                let evidence = self.emergency_active(facts, &a, now)?;
                 if self.rules.emergency_supply.evidence.values().any(|newer| {
                     newer.region_id == evidence.region_id
                         && newer.region_budget_lineage == evidence.region_budget_lineage
@@ -758,7 +801,7 @@ impl PreparedWorldRule {
                     .ok_or_else(|| invalid("window_closed"))?
                     .clone();
                 let a = self.rules.emergency_supply.authorizations[&b.authorization_id].clone();
-                self.emergency_active(state, &a, now)?;
+                self.emergency_active(facts, &a, now)?;
                 if actor != a.provider_id
                     || b.frozen_pool != a.remaining
                     || b.evidence_id != a.evidence_id
@@ -840,7 +883,7 @@ impl PreparedWorldRule {
                     .ok_or_else(|| invalid("window_closed"))?
                     .clone();
                 let a = self.rules.emergency_supply.authorizations[&b.authorization_id].clone();
-                self.emergency_active(state, &a, now)?;
+                self.emergency_active(facts, &a, now)?;
                 let n = self
                     .rules
                     .emergency_supply
@@ -865,12 +908,19 @@ impl PreparedWorldRule {
                     .ok_or_else(|| invalid("need_source_unverifiable"))?;
                 if source.registration.beneficiary_id != n.beneficiary_id
                     || source.registration.location_id != n.location_id
-                    || !super::observation::validate_location(state, actor, &n.location_id, now)
-                    || !super::observation::validate_location(
+                    || !super::observation::validate_location_with(
+                        state,
+                        actor,
+                        &n.location_id,
+                        now,
+                        latest_location(state, prior, actor),
+                    )
+                    || !super::observation::validate_location_with(
                         state,
                         &n.beneficiary_id,
                         &n.location_id,
                         now,
+                        latest_location(state, prior, &n.beneficiary_id),
                     )
                 {
                     return Err(invalid("unsupported_resource_path"));
@@ -998,10 +1048,12 @@ impl PreparedWorldRule {
                     || actor != a.reviewer_id
                     || a.reviewer_controller_id == a.provider_controller_id
                     || a.reviewer_controller_id == n.controller_id
-                    || state.resolved_agent_owner(actor).is_none_or(|owner| {
-                        owner.player_id != a.reviewer_controller_id
-                            || owner.source_id != a.reviewer_owner_source_id
-                    })
+                    || !(facts.owner)(
+                        actor,
+                        &a.reviewer_controller_id,
+                        &a.reviewer_owner_source_id,
+                        None,
+                    )
                 {
                     return Err(invalid("missing_authority"));
                 }
@@ -1046,7 +1098,7 @@ impl PreparedWorldRule {
                     .ok_or_else(|| invalid("authorization_inactive"))?
                     .clone();
                 if !a.active
-                    || (actor != a.provider_id && self.emergency_active(state, &a, now).is_ok())
+                    || (actor != a.provider_id && self.emergency_active(facts, &a, now).is_ok())
                 {
                     return Err(invalid("missing_authority"));
                 }
@@ -1090,10 +1142,12 @@ impl PreparedWorldRule {
     }
     fn emergency_active(
         &self,
-        state: &WorldState,
+        facts: &mut SupplyFacts<'_>,
         a: &EmergencyAuthorizationV1,
         now: u64,
     ) -> Result<Evidence, WorldError> {
+        let state = facts.state;
+        let prior = facts.prior;
         let e = self
             .rules
             .emergency_supply
@@ -1130,9 +1184,13 @@ impl PreparedWorldRule {
         {
             return Err(invalid("authorization_inactive"));
         }
-        self.rules
-            .emergency_supply
-            .validate_current_sources(state, e, now)?;
+        self.rules.emergency_supply.validate_current_sources_with(
+            state,
+            prior,
+            &mut |source| facts.current(source),
+            e,
+            now,
+        )?;
         if !fresh(e, now) {
             return Err(invalid("evidence_stale"));
         }

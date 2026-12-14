@@ -558,6 +558,8 @@ pub use verified_task_view::{
 
 pub mod commands;
 pub mod device_client;
+// dark: #9423
+pub mod task_lifecycle;
 
 #[cfg(test)]
 mod tests;
@@ -655,6 +657,9 @@ mod runtime_broker_cli;
 mod cold_entry;
 
 #[cfg(unix)]
+pub mod self_entry;
+
+#[cfg(unix)]
 pub mod dev_test_service;
 #[cfg(unix)]
 mod dev_test_service_cli;
@@ -706,3 +711,7 @@ pub mod native_blob_download;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_blob_upload;
+
+pub mod native_tools;
+
+pub mod bounded_wait;

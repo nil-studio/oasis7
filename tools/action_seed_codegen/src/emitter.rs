@@ -334,11 +334,17 @@ pub(super) fn save_generated(path: &Path, source: &str, check: bool) -> Result<(
                 .position(|(actual, expected)| actual != expected)
                 .unwrap_or_else(|| actual.lines().count().min(output.lines().count()));
             return Err(format!(
-                "generated Action decoder is stale: {} at line {}\nactual: {:?}\nexpected: {:?}",
+                "generated Action decoder is stale: {} at line {}\nactual: {:?}\nexpected: {:?}\nexpected following lines:\n{}",
                 path.display(),
                 first + 1,
                 actual.split_inclusive('\n').nth(first),
                 output.split_inclusive('\n').nth(first),
+                output
+                    .lines()
+                    .skip(first)
+                    .take(80)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             ));
         }
     } else {
