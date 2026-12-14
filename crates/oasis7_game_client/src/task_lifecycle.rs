@@ -165,6 +165,18 @@ fn fence_has_moved_past(old: &GameTaskFenceV1, current: &GameTaskFenceV1) -> boo
     non_decreasing && strictly_advanced
 }
 
+fn prefix_context(
+    prefix: &oasis7_client_api::world_service::SubmitIntentRequest<WorldServicePayloadV1>,
+) -> Result<&oasis7_agent_api::game::TaskContextIdentityV1, String> {
+    let WorldServicePayloadV1::Scheduler(signed) = &prefix.signed_payload else {
+        return Err("invalid original context prefix".into());
+    };
+    let SchedulerOperationV1::TaskProviderPrefix { context } = &signed.request.operation else {
+        return Err("invalid original context prefix".into());
+    };
+    Ok(context)
+}
+
 /// Reconcile the single active slot under an already-held `(world, agent)` OS file lock.
 ///
 /// Invariants:
@@ -232,18 +244,23 @@ pub fn reconcile_active_slot(
             }
             if !has_action
                 && !has_outcome
-                && let Ok(view) = client.public_view()
-                && view
-                    .task_fence()
-                    .is_some_and(|current| fence_has_moved_past(&slot.fence, current))
+                && let Some(prefix) =
+                    client.cached_intent(ClientStateKind::Prefix, &slot.operation_id)?
             {
-                guard.clear_verified_terminal(&slot.operation_id)?;
-                return Ok(SlotReconciliation::ClearedTerminal {
-                    slot: Box::new(slot),
-                    reason: TerminalClearReason::FenceSuperseded,
-                    observation: Box::new(obs),
-                    stale_rejection_feedback: None,
-                });
+                let context = prefix_context(&prefix)?;
+                if let Ok(view) = client.public_view()
+                    && view
+                        .task_fence()
+                        .is_some_and(|current| fence_has_moved_past(&context.fence, current))
+                {
+                    guard.clear_verified_terminal(&slot.operation_id)?;
+                    return Ok(SlotReconciliation::ClearedTerminal {
+                        slot: Box::new(slot),
+                        reason: TerminalClearReason::FenceSuperseded,
+                        observation: Box::new(obs),
+                        stale_rejection_feedback: None,
+                    });
+                }
             }
             Ok(SlotReconciliation::RecoveryRequired {
                 slot: Box::new(slot),
@@ -275,13 +292,7 @@ pub fn reconcile_active_slot(
                     reason: "cached prefix missing for active slot; recover original".into(),
                 });
             };
-            let WorldServicePayloadV1::Scheduler(signed) = &prefix.signed_payload else {
-                return Err("invalid original context prefix".into());
-            };
-            let SchedulerOperationV1::TaskProviderPrefix { context } = &signed.request.operation
-            else {
-                return Err("invalid original context prefix".into());
-            };
+            let context = prefix_context(&prefix)?;
             let view = client.public_view()?;
             if let Some(current) = view.task_fence()
                 && fence_has_moved_past(&context.fence, current)
@@ -499,15 +510,38 @@ pub fn acquire_write_context_checked(
         return Err("task is not active; cannot acquire write context".into());
     }
 
+    let prefix = client.prefix(operation_id)?;
+    let context = prefix_context(&prefix)?;
+    let mut prepared_baseline = fresh.baseline.clone();
+    prepared_baseline.fence = context.fence.clone();
+    prepared_baseline.goal_revision = context.fence.active_goal_revision;
+    prepared_baseline.native_authorization_root = context.native_authorization_root.clone();
+
+    let mut drift = compare_observation_baseline(&fresh.baseline, &prepared_baseline);
+    if let Some(expected) = expected_baseline {
+        for reason in compare_observation_baseline(expected, &prepared_baseline) {
+            if !drift.contains(&reason) {
+                drift.push(reason);
+            }
+        }
+    }
+    if !drift.is_empty() {
+        return Ok(WriteContextAcquisition::ReplanRequired {
+            reasons: drift,
+            expected: Box::new(expected_baseline.cloned().unwrap_or(fresh.baseline)),
+            current: Box::new(prepared_baseline),
+            prior_reconciliation: Box::new(prior),
+        });
+    }
+
     let slot = TaskSlotRecord::new(
         scope,
         operation_id.to_owned(),
-        fresh.baseline.fence.clone(),
+        context.fence.clone(),
         registered_at_unix_ms,
     )?;
     guard.register_active(slot.clone())?;
 
-    let prefix = client.prefix(operation_id)?;
     let response = client.submit_and_poll(&prefix)?;
     match &response.outcome {
         IntentOutcome::Committed { .. } => {
