@@ -408,7 +408,8 @@ where
                     restricted: a.restricted_starter_claim_balance,
                     supply,
                     ecosystem: delivered.map(|d| d.ecosystem),
-                    liveops: delivered.map(|d| d.liveops),
+                    // Manufacturing reserves liquid only. Preserve an absent LiveOps bucket.
+                    liveops: None,
                 },
                 maximum,
                 ctx,
@@ -452,6 +453,14 @@ where
             Some(self.materials.prepare_ledger_writes(
                 &start.job.consume_ledger,
                 || start.consumed.iter().map(|(k, v)| (k.as_str(), *v)),
+                false,
+                maximum,
+                ctx,
+            )?)
+        } else if delivered.is_some() {
+            Some(self.materials.prepare_ledger_writes(
+                &crate::MaterialLedgerId::World,
+                std::iter::empty,
                 false,
                 maximum,
                 ctx,
@@ -845,10 +854,6 @@ where
                 account: token.account(actor_id, ctx)?,
                 supply: token.supply(ctx)?,
                 ecosystem: token.treasury(crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, ctx)?,
-                liveops: token.treasury(
-                    crate::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
-                    ctx,
-                )?,
                 grant: token
                     .accepted_grant(actor_id, ctx)?
                     .or_else(|| base.restricted_starter_claim_grants.get(actor_id)),

@@ -5,9 +5,8 @@ use super::*;
 use crate::gameplay_state::AgentClaimState;
 use crate::world_rules::AgentIndustrialOrderV1 as Order;
 use crate::{
-    MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL as ECO,
-    MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL as LIVE,
-    MainTokenAccountBalance as Account, MainTokenSupplyState as Supply,
+    MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL as ECO, MainTokenAccountBalance as Account,
+    MainTokenSupplyState as Supply,
 };
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind, WorldRuleCommandV1 as Cmd};
 
@@ -15,7 +14,6 @@ pub struct OrderFiles<'a> {
     pub account: Option<&'a Account>,
     pub supply: &'a Supply,
     pub ecosystem: u64,
-    pub liveops: u64,
     pub grant: Option<&'a crate::RestrictedStarterClaimGrantState>,
     pub position: GeoPos,
     pub reputation: Option<i64>,
@@ -29,7 +27,6 @@ pub struct Delivery {
     pub position: GeoPos,
     pub supply: Supply,
     pub ecosystem: u64,
-    pub liveops: u64,
     pub claim_bytes: usize,
 }
 #[derive(Debug)]
@@ -177,9 +174,6 @@ impl Transition<'_> {
         state
             .main_token_treasury_balances
             .insert(ECO.into(), files.ecosystem);
-        state
-            .main_token_treasury_balances
-            .insert(LIVE.into(), files.liveops);
         if let Some(g) = files.grant {
             let n = size(g, meter)?;
             scratch.add(meter, n)?;
@@ -295,7 +289,6 @@ impl Transition<'_> {
                 position: files.position,
                 supply: state.main_token_supply,
                 ecosystem: state.main_token_treasury_balances[ECO],
-                liveops: state.main_token_treasury_balances[LIVE],
                 claim_bytes,
             }))
         } else {

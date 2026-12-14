@@ -492,6 +492,13 @@ fn manufacturing_reservations_refunds_and_delivery_match_native_prefixes() {
         seed(&mut source, now, &format!("advance-{now}"), advance.clone());
     }
     let target = order(&source.state, &id).target_agent_id.clone();
+    let liveops = crate::MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL;
+    source.state.main_token_treasury_balances.remove(liveops);
+    source
+        .state
+        .material_ledgers
+        .remove(&MaterialLedgerId::World);
+    source.state.materials.insert("legacy".into(), 7);
     let deliver = Cmd::DeliverAgentOrder {
         order_id: id.clone(),
     };
@@ -500,6 +507,11 @@ fn manufacturing_reservations_refunds_and_delivery_match_native_prefixes() {
     let last = source.submit_action(action("duplicate", deliver));
     compare(source, last, |w, _| {
         assert_eq!(order(&w.state, &id).phase, Phase::Delivered);
+        assert!(!w.state.main_token_treasury_balances.contains_key(liveops));
+        assert_eq!(
+            w.state.material_ledgers[&MaterialLedgerId::World]["legacy"],
+            7
+        );
         assert_eq!(w.state.agent_claims[&target].claim_owner_id, "owner");
         assert_eq!(
             w.state.agent_location_authorities[&target].location_id,
