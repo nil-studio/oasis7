@@ -2,7 +2,7 @@
 use super::*;
 use crate::world::{
     event_processing::action_to_event_economy::action_to_event_economy_support::governance_tax_bps_for_material_quotes,
-    logistics::{material_transit_loss_bps_for_state, route_source::RouteSource},
+    logistics::route_source::RouteSource,
     recipe_schedule_admission::{RecipeFactory, RecipeRead},
 };
 use crate::{IndustryStage, RecipeProfileV1};
@@ -86,10 +86,18 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     fn profile(&mut self, id: &str) -> Result<Option<&'rows RecipeProfileV1>> {
         let profiles = &self.factories.base.state.recipe_profiles;
         pay_lookup(profiles.len(), id, self.ctx)?;
-        Ok(profiles.get(id))
+        let changes = &self.transit.industry.recipes;
+        if !changes.is_empty() {
+            pay_lookup(changes.len(), id, self.ctx)?;
+        }
+        Ok(changes
+            .get(id)
+            .map(|row| &*row.0)
+            .or_else(|| profiles.get(id)))
     }
 
     fn route(&mut self, id: &str) -> Result<Option<(&'rows MaterialLedgerId, &'rows str)>> {
+        self.transit.pay_new_route(id, self.ctx)?;
         pay_lookup(self.transit.route_count(), id, self.ctx)?;
         Ok(self
             .transit
@@ -113,7 +121,8 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     fn market_loss_bps(&mut self, kind: &str) -> Result<i64> {
         let state = &self.factories.base.state;
         pay_lookup(state.material_profiles.len(), kind, self.ctx)?;
-        Ok(material_transit_loss_bps_for_state(state, kind))
+        self.transit.pay_new_material(kind, self.ctx)?;
+        Ok(self.transit.loss_bps(kind))
     }
 
     fn market_tax_bps(&mut self) -> Result<u16> {
@@ -124,15 +133,19 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     fn product_stage(&mut self, id: &str) -> Result<Option<(&'rows str, &'rows str)>> {
         let profiles = &self.factories.base.state.product_profiles;
         pay_lookup(profiles.len(), id, self.ctx)?;
-        Ok(profiles
+        let changes = &self.transit.industry.products;
+        if !changes.is_empty() {
+            pay_lookup(changes.len(), id, self.ctx)?;
+        }
+        Ok(changes
             .get(id)
+            .map(|row| &*row.0)
+            .or_else(|| profiles.get(id))
             .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
     }
 }
 
-use crate::world::event_processing::action_to_event_economy::action_to_event_economy_support::{
-    merge_recipe_consume_with_maintenance_sink, resolve_recipe_bottleneck_tags,
-};
+use crate::world::event_processing::action_to_event_economy::action_to_event_economy_support::resolve_recipe_bottleneck_tags;
 use crate::world::recipe_schedule_admission::{
     self, GateRejection, RecipeRequest, ResourceRejection,
 };
@@ -272,6 +285,7 @@ fn reserve_assembly<T, V, C: FnMut() -> bool>(
 
 fn assembly<C: FnMut() -> bool>(
     world: &crate::world::World,
+    transit: &TransitRows<'_>,
     request: RecipeRequest<'_>,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
@@ -287,9 +301,21 @@ fn assembly<C: FnMut() -> bool>(
     for stack in &request.plan.consume {
         add(stack, ctx)?;
     }
+    let changes = &transit.industry.products;
+    let product = |key: &str| {
+        changes
+            .get(key)
+            .map(|row| &*row.0)
+            .or_else(|| world.product_profile(key))
+    };
     for stack in &request.plan.produce {
+        if !changes.is_empty() {
+            pay_lookup(changes.len(), &stack.kind, ctx)?;
+            pay_lookup(changes.len(), &stack.kind, ctx)?;
+        }
         pay_lookup(world.state.product_profiles.len(), &stack.kind, ctx)?;
-        if let Some(profile) = world.product_profile(&stack.kind) {
+        pay_lookup(world.state.product_profiles.len(), &stack.kind, ctx)?;
+        if let Some(profile) = product(&stack.kind) {
             for sink in &profile.maintenance_sink {
                 ctx.charge_work(1, 0)?;
                 if sink.amount > 0 {
@@ -299,10 +325,9 @@ fn assembly<C: FnMut() -> bool>(
         }
     }
     let fee = reserve_assembly::<MaterialStack, i64, _>(count, text, maximum, ctx)?;
-    let rows = merge_recipe_consume_with_maintenance_sink(
-        world,
+    let rows = oasis7_world_state::state::apply_domain_event_industry_helpers::recipe_consume_with_product_lookup(
         &request.plan.consume,
-        &request.plan.produce,
+        &request.plan.produce,product,
     );
     Ok((rows, fee))
 }
@@ -370,7 +395,7 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
         Err(reason) => return gate_rejection(front.id, request, reason, maximum, read.ctx),
     };
     let plan = request.plan;
-    let (consume, _consume_fee) = assembly(world, request, maximum, read.ctx)?;
+    let (consume, _consume_fee) = assembly(world, read.transit, request, maximum, read.ctx)?;
     let bindings = match recipe_schedule_admission::logistics::bindings(
         request,
         gate.factory.input,

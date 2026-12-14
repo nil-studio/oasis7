@@ -15,10 +15,13 @@ pub fn material_transit_has_capacity(state: &crate::WorldState) -> bool {
     state.pending_material_transits.len() < MATERIAL_TRANSFER_MAX_INFLIGHT
 }
 pub fn material_transit_loss_bps_for_state(state: &crate::WorldState, kind: &str) -> i64 {
+    material_transit_loss_bps_for_profile(state.material_profiles.get(kind))
+}
+pub fn material_transit_loss_bps_for_profile(
+    profile: Option<&oasis7_wasm_abi::MaterialProfileV1>,
+) -> i64 {
     let base = MATERIAL_TRANSFER_LOSS_PER_KM_BPS.max(0);
-    let factor = state
-        .material_profiles
-        .get(kind)
+    let factor = profile
         .map(|profile| match profile.transport_loss_class {
             MaterialTransportLossClass::Low => 1_i64,
             MaterialTransportLossClass::Medium => 2_i64,

@@ -23,7 +23,8 @@ use oasis7_world_state::control_page_cbor::{
 };
 use oasis7_world_state::state::FactoryBuildJobState;
 use oasis7_world_state::state::industry_transition::factory_build_start::{
-    FactoryBuildStart, FactoryBuildStartError, FactoryBuildStartSource, plan_factory_build_start,
+    FactoryBuildStart, FactoryBuildStartError, FactoryBuildStartSource,
+    plan_factory_build_start_with_profiles,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
@@ -301,6 +302,7 @@ pub(super) struct BuildEnvironment<'a> {
 }
 
 struct BuildRead<'a, 'base> {
+    industry: &'a oasis7_world_state::state::TickIndustryEdits,
     agents: &'a AgentRows<'base>,
     factories: &'a FactoryRows<'base>,
     materials: &'a MaterialRows<'base>,
@@ -442,11 +444,12 @@ fn prepare_writes<C: FnMut() -> bool>(
 ) -> Result<PreparedBuildWrites> {
     let input = FactoryBuildStart::from_event(event)
         .ok_or(PagedActionError::Invalid("tick factory build body"))?;
-    let plan = match plan_factory_build_start(
+    let plan = match plan_factory_build_start_with_profiles(
         state,
         input,
         now,
         &mut BuildReplayRead { latest, state, ctx },
+        Some(latest.industry),
     ) {
         Ok(plan) => plan,
         Err(FactoryBuildStartError::Source(error)) => return Err(error),
@@ -534,6 +537,7 @@ where
         let state = &self.agents.projection_base().state;
         let now = self.clock.time();
         let latest = BuildRead {
+            industry: &self.transit.industry,
             agents: &self.agents,
             factories: &self.factories,
             materials: &self.materials,
@@ -560,8 +564,15 @@ where
                         site: site_id,
                         spec,
                     };
-                    let event =
-                        prepare_paid_build_admission(state, now, request, &latest, maximum, ctx)?;
+                    let event = prepare_paid_build_admission(
+                        state,
+                        now,
+                        request,
+                        &latest,
+                        latest.industry,
+                        maximum,
+                        ctx,
+                    )?;
                     let writes = if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
                         None
                     } else {

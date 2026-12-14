@@ -68,7 +68,7 @@ pub(super) fn validate_operator(
     }
     Ok(())
 }
-pub(super) fn validate_material_profile(
+pub fn validate_material_profile(
     proposal_id: ProposalId,
     profile: &MaterialProfileV1,
 ) -> Result<(), WorldError> {
@@ -99,7 +99,7 @@ pub(super) fn validate_material_profile(
     Ok(())
 }
 
-pub(super) fn validate_product_profile(profile: &ProductProfileV1) -> Result<(), WorldError> {
+pub fn validate_product_profile(profile: &ProductProfileV1) -> Result<(), WorldError> {
     if profile.product_id.trim().is_empty() {
         return Err(invalid("product profile product_id cannot be empty"));
     }
@@ -111,7 +111,7 @@ pub(super) fn validate_product_profile(profile: &ProductProfileV1) -> Result<(),
     }
     Ok(())
 }
-pub(super) fn validate_recipe_profile(profile: &RecipeProfileV1) -> Result<(), WorldError> {
+pub fn validate_recipe_profile(profile: &RecipeProfileV1) -> Result<(), WorldError> {
     profile
         .validate_substitution_rules()
         .map_err(|error| invalid(format!("invalid recipe substitution profile: {error}")))?;
@@ -120,7 +120,7 @@ pub(super) fn validate_recipe_profile(profile: &RecipeProfileV1) -> Result<(), W
     }
     Ok(())
 }
-pub(super) fn validate_factory_profile(
+pub fn validate_factory_profile(
     profile: &FactoryProfileV1,
     existing: Option<&FactoryProfileV1>,
 ) -> Result<(), WorldError> {

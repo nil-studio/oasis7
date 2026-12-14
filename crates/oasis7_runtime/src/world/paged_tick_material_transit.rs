@@ -13,7 +13,7 @@ use crate::world::{
     },
     effect_event_stage::StageError,
     logistics::{
-        material_transit_loss_bps_for_state, material_transit_priority_for_state,
+        material_transit_priority_for_profile,
         route_source::{Route, RouteSource},
     },
     material_transfer_admission::{self, TransferRead, TransferRequest},
@@ -51,6 +51,9 @@ const CAPACITY: &str = "tick material transit capacity or source pool";
 
 #[path = "paged_tick_logistics_route_availability.rs"]
 mod availability;
+#[path = "paged_tick_industry_governance.rs"]
+mod industry_governance;
+use oasis7_world_state::state::{LogisticsRouteV1, TickIndustryEdits, TickIndustryRow};
 
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid(CAPACITY)
@@ -67,6 +70,8 @@ fn retain(fees: &mut Option<MemoryReservation>, mut new: MemoryReservation) {
 
 pub(super) struct TransitRows<'a> {
     base: &'a WorldState,
+    pub(super) industry: TickIndustryEdits,
+    industry_nodes: [Option<MemoryReservation>; 5],
     route_reservations: BTreeMap<String, i64>,
     route_availability: BTreeMap<String, bool>,
     completed_routes: BTreeSet<String>,
@@ -85,6 +90,8 @@ impl<'a> TransitRows<'a> {
     pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
         Self {
             base,
+            industry: TickIndustryEdits::default(),
+            industry_nodes: std::array::from_fn(|_| None),
             route_reservations: BTreeMap::new(),
             route_availability: BTreeMap::new(),
             completed_routes: BTreeSet::new(),
@@ -103,7 +110,12 @@ impl<'a> TransitRows<'a> {
     fn qualify<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, size_of::<Self>() as u64)?;
-        if !self.pool.same_pool(ctx.memory_budget())
+        if self
+            .industry_nodes
+            .iter()
+            .flatten()
+            .any(|fee| !fee.uses_budget(ctx.memory_budget()))
+            || !self.pool.same_pool(ctx.memory_budget())
             || [
                 &self.route_nodes,
                 &self.availability_nodes,
@@ -119,6 +131,41 @@ impl<'a> TransitRows<'a> {
             return Err(invalid());
         }
         Ok(())
+    }
+
+    pub(super) fn pay_new_route<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        if !self.industry.routes.is_empty() {
+            pay_lookup(self.industry.routes.len(), key, ctx)?;
+        }
+        Ok(())
+    }
+    pub(super) fn pay_new_material<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        if !self.industry.materials.is_empty() {
+            pay_lookup(self.industry.materials.len(), key, ctx)?;
+        }
+        Ok(())
+    }
+    fn lookup_row(&self, key: &str) -> Option<(&String, &LogisticsRouteV1)> {
+        self.industry
+            .routes
+            .get_key_value(key)
+            .map(|(k, v)| (k, &*v.0))
+            .or_else(|| self.base.logistics_routes.get_key_value(key))
+    }
+    fn material_profile(&self, key: &str) -> Option<&crate::MaterialProfileV1> {
+        self.industry
+            .materials
+            .get(key)
+            .map(|v| &*v.0)
+            .or_else(|| self.base.material_profiles.get(key))
     }
 
     pub(super) fn completed_route<C: FnMut() -> bool>(
@@ -152,6 +199,7 @@ impl<'a> TransitRows<'a> {
         self.qualify(ctx)?;
         let (normalized_world, material_balances) = materials.transit_projection(ctx)?;
         Ok(TickMaterialReplayFields {
+            industry: &self.industry,
             normalized_world,
             material_balances,
             route_reservations: &self.route_reservations,
@@ -160,92 +208,6 @@ impl<'a> TransitRows<'a> {
             direct_receipts: &self.direct_receipts,
             pending_transits: &self.pending,
         })
-    }
-}
-
-impl RouteSource for TransitRows<'_> {
-    fn route_count(&self) -> usize {
-        self.base.logistics_routes.len()
-    }
-
-    fn route(&self, key: &str) -> Option<Route<'_>> {
-        let (id, row) = self.base.logistics_routes.get_key_value(key)?;
-        Some(Route {
-            id,
-            row,
-            reserved_capacity: self
-                .route_reservations
-                .get(key)
-                .copied()
-                .unwrap_or(row.reserved_capacity_units),
-            available: self
-                .route_availability
-                .get(key)
-                .copied()
-                .unwrap_or(row.available),
-        })
-    }
-
-    fn charge_route_lookup<E>(
-        &self,
-        key: &str,
-        meter: &mut impl FnMut(u64, u64) -> std::result::Result<(), E>,
-    ) -> std::result::Result<(), E> {
-        use crate::world::logistics::route_source::charge_lookup;
-        charge_lookup(self.base.logistics_routes.len(), key, meter)?;
-        for count in [self.route_reservations.len(), self.route_availability.len()] {
-            if count != 0 {
-                charge_lookup(count, key, meter)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn charge_route_scan<E>(
-        &self,
-        meter: &mut impl FnMut(u64, u64) -> std::result::Result<(), E>,
-    ) -> std::result::Result<(), E> {
-        // Each merge cursor compares at most once per retained edge, even
-        // when a later overlay key stays at the head for multiple edges.
-        let cursors = u64::from(!self.route_reservations.is_empty())
-            + u64::from(self.has_route_availability());
-        if cursors != 0 {
-            for id in self.base.logistics_routes.keys() {
-                let bytes = (id.len() as u64).saturating_mul(2).saturating_add(8);
-                meter(1 + cursors, bytes.saturating_mul(cursors))?;
-            }
-        }
-        Ok(())
-    }
-
-    fn routes(&self) -> impl Iterator<Item = Route<'_>> {
-        let mut overlay = self.route_reservations.iter().peekable();
-        let mut availability = self.route_availability.iter().peekable();
-        self.base.logistics_routes.iter().map(move |(id, row)| {
-            let mut reserved_capacity = row.reserved_capacity_units;
-            if overlay.peek().is_some_and(|(key, _)| *key == id)
-                && let Some((_, value)) = overlay.next()
-            {
-                reserved_capacity = *value;
-            }
-            let available = availability
-                .next_if(|(key, _)| *key == id)
-                .map_or(row.available, |(_, value)| *value);
-            Route {
-                id,
-                row,
-                reserved_capacity,
-                available,
-            }
-        })
-    }
-
-    fn profile_count(&self) -> usize {
-        self.base.material_profiles.len()
-    }
-
-    fn loss_bps(&self, kind: &str) -> i64 {
-        material_transit_loss_bps_for_state(self.base, kind)
     }
 }
 
@@ -300,17 +262,19 @@ impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
     }
 
     fn priority(&mut self, kind: &str) -> Result<MaterialTransitPriority> {
+        self.logistics.pay_new_material(kind, self.ctx)?;
         pay_lookup(self.logistics.profile_count(), kind, self.ctx)?;
         let comparisons = (kind.len() as u64).saturating_mul(8);
         self.ctx
             .charge_work(comparisons.max(1), comparisons.saturating_mul(12))?;
-        Ok(material_transit_priority_for_state(
-            self.logistics.base,
+        Ok(material_transit_priority_for_profile(
+            self.logistics.material_profile(kind),
             kind,
         ))
     }
 
     fn loss_bps(&mut self, kind: &str) -> Result<i64> {
+        self.logistics.pay_new_material(kind, self.ctx)?;
         pay_lookup(self.logistics.profile_count(), kind, self.ctx)?;
         Ok(self.logistics.loss_bps(kind))
     }
@@ -380,6 +344,7 @@ impl<'r, C: FnMut() -> bool> MaterialReplaySource<'r> for TransferView<'r, '_, '
     }
 
     fn route(&mut self, key: &str) -> Result<Option<MaterialReplayRoute>> {
+        self.logistics.pay_new_route(key, self.ctx)?;
         pay_lookup(self.logistics.route_count(), key, self.ctx)?;
         pay_lookup(self.logistics.route_reservations.len(), key, self.ctx)?;
         if self.logistics.has_route_availability() {
@@ -796,7 +761,8 @@ fn reroute_body<C: FnMut() -> bool>(
     let mut len = 0;
     for id in transfer.route_ids {
         pay_lookup(rows.route_count(), id, ctx)?;
-        let Some(route) = rows.base.logistics_routes.get(id) else {
+        rows.pay_new_route(id, ctx)?;
+        let Some((_, route)) = rows.lookup_row(id) else {
             continue;
         };
         let amount = route

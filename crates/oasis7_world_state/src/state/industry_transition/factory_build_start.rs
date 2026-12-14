@@ -280,6 +280,17 @@ pub fn plan_factory_build_start<'a, S: FactoryBuildStartSource>(
     now: WorldTime,
     source: &mut S,
 ) -> BuildResult<'a, FactoryBuildStartPlan<'a, S::Reservation>, S::Error> {
+    plan_factory_build_start_with_profiles(authority, input, now, source, None)
+}
+
+/// Tick-local profile updates precede the retained authority lookup.
+pub fn plan_factory_build_start_with_profiles<'a, S: FactoryBuildStartSource>(
+    authority: &'a WorldState,
+    input: FactoryBuildStart<'a>,
+    now: WorldTime,
+    source: &mut S,
+    industry: Option<&crate::state::TickIndustryEdits>,
+) -> BuildResult<'a, FactoryBuildStartPlan<'a, S::Reservation>, S::Error> {
     use FactoryBuildStartError::Source;
     use Rejection as R;
     let FactoryBuildStart {
@@ -351,7 +362,7 @@ pub fn plan_factory_build_start<'a, S: FactoryBuildStartSource>(
         return Err(R::FactsMissing(factory_id).into());
     }
     if let Some(obligation) = obligation {
-        validate_authority(authority, input, now, modern, obligation, source)?;
+        validate_authority(authority, input, now, modern, obligation, source, industry)?;
     }
 
     let capacity = requested_btree_bytes::<&str, i64>(spec.build_cost.len())
@@ -416,6 +427,7 @@ fn validate_authority<'a, S: FactoryBuildStartSource>(
     modern: bool,
     obligation: &FactoryBuildPowerObligationV1,
     source: &mut S,
+    industry: Option<&crate::state::TickIndustryEdits>,
 ) -> BuildResult<'a, (), S::Error> {
     use FactoryBuildStartError::Source;
     use Rejection as R;
@@ -529,9 +541,13 @@ fn validate_authority<'a, S: FactoryBuildStartSource>(
             return Err(R::Ledger(factory_id).into());
         }
         charge_lookup(source, authority.factory_profiles.len(), factory_id)?;
-        let profile = authority
-            .factory_profiles
-            .get(factory_id)
+        if let Some(edits) = industry.filter(|rows| !rows.factories.is_empty()) {
+            charge_lookup(source, edits.factories.len(), factory_id)?;
+        }
+        let profile = industry
+            .and_then(|rows| rows.factories.get(factory_id))
+            .map(|row| &*row.0)
+            .or_else(|| authority.factory_profiles.get(factory_id))
             .ok_or(R::CanonicalProfileMissing(factory_id))?;
         source
             .charge_work(1, size_of_val(profile) as u64 + factory_id.len() as u64)

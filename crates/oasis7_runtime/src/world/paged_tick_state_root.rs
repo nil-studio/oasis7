@@ -143,6 +143,16 @@ fn pay_material_replay<C: FnMut() -> bool>(
     for id in base.material_ledgers.keys() {
         pay_ledger(id, replay.material_balances.len(), ctx)?;
     }
+    let edits = replay.industry;
+    if !edits.is_empty() {
+        pay_string_map(&base.material_profiles, &edits.materials, ctx)?;
+        pay_string_map(&base.recipe_profiles, &edits.recipes, ctx)?;
+        pay_string_map(&base.product_profiles, &edits.products, ctx)?;
+        pay_string_map(&base.factory_profiles, &edits.factories, ctx)?;
+        pay_string_map(&base.logistics_routes, &edits.routes, ctx)?;
+        pay_string_map(&edits.routes, replay.route_reservations, ctx)?;
+        pay_string_map(&edits.routes, replay.route_availability, ctx)?;
+    }
     pay_string_map(&base.logistics_routes, replay.route_reservations, ctx)?;
     if !replay.route_availability.is_empty() {
         pay_string_map(&base.logistics_routes, replay.route_availability, ctx)?;
@@ -269,7 +279,8 @@ where
                     ctx,
                 )?;
                 let replay = (materials.uses_sparse_projection(ctx)?
-                    || transit.has_route_availability())
+                    || transit.has_route_availability()
+                    || !transit.industry.is_empty())
                 .then(|| transit.projection(materials, ctx))
                 .transpose()?;
                 let material_view = materials.projection(ctx)?;

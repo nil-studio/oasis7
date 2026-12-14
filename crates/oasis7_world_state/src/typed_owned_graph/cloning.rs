@@ -205,6 +205,26 @@ fn clone_children<T: Graph, C: FnMut() -> bool>(
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Size and fund a selective row copy from a domain event, including
+    /// one separately owned map key. This does not grant publication rights.
+    pub fn reserve_tick_event_row(
+        &mut self,
+        source: &DomainEvent,
+        key: &str,
+        maximum: usize,
+    ) -> Result<MemoryReservation> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, key.len() as u64)?;
+            let graph = clone_children(ctx, source, 0)?;
+            reserve(
+                ctx,
+                add(graph, add(size_of::<DomainEvent>(), key.len())?)?,
+                maximum,
+            )
+        })
+    }
+
     pub fn clone_action_graph(
         &mut self,
         source: &Action,
