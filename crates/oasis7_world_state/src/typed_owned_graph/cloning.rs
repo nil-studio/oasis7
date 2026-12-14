@@ -321,3 +321,39 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         })
     }
 }
+
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Prepay the selected release request and its evidence. No unrelated
+    /// request, agent, artifact bytes or world material ledger is copied.
+    pub fn tick_review_bytes(
+        &mut self,
+        action: &Action,
+        request: Option<&crate::state::ModuleReleaseRequestState>,
+        mapping: Option<&crate::state::ModuleReleaseManifestMappingState>,
+    ) -> Result<usize> {
+        use crate::state::ModuleReleaseAttestationState;
+        use oasis7_proto::memory_budget::requested_btree_bytes;
+        self.run(|ctx|{
+            ctx.qualify_owned_control_allocations()?;
+            let mut bytes=clone_children(ctx,action,0)?;
+            macro_rules! fields {($($x:expr),+)=>{$(bytes=add(bytes,clone_children(ctx,&$x,1)?)?;)+}}
+            if let Some(r)=request{
+                fields!(r.requester_agent_id,r.manifest,r.install_target,r.profile_changes,r.required_roles,r.shadow_manifest_hash,r.applied_manifest_hash,r.rejected_reason);
+                ctx.charge_work(add(r.role_approvals.len(),r.attestations.len())? as u64,0)?;
+                bytes=add(bytes,requested_btree_bytes::<String,String>(add(r.role_approvals.len(),1)?).ok_or_else(overflow)?)?;
+                bytes=add(bytes,requested_btree_bytes::<String,ModuleReleaseAttestationState>(add(r.attestations.len(),1)?).ok_or_else(overflow)?)?;
+                for (role,agent) in &r.role_approvals{
+                    bytes=add(bytes,add(role.len(),agent.len())?)?;
+                }
+                for (key,v) in &r.attestations{
+                    bytes=add(bytes,key.len())?;
+                    fields!(v.signer_node_id,v.platform,v.submitted_by_agent_id,v.build_manifest_hash,v.source_hash,v.wasm_hash,v.proof_cid,v.builder_image_digest,v.container_platform,v.canonicalizer_version);
+                }
+            }
+            if let Some(m)=mapping{
+                fields!(m.release_id,m.module_id,m.release_wasm_hash,m.release_source_hash,m.release_build_manifest_hash,m.release_builder_image_digest,m.release_container_platform,m.release_canonicalizer_version,m.attestation_platforms,m.attestation_proof_cids,m.shadow_manifest_hash,m.applied_manifest_hash);
+            }
+            Ok(bytes)
+        })
+    }
+}

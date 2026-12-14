@@ -15,6 +15,7 @@ mod artifact_actions;
 mod release_actions;
 mod release_normalization;
 mod release_request_support;
+pub(super) use release_request_support::ReviewRead;
 mod release_support;
 mod rollback_actions;
 

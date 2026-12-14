@@ -1191,5 +1191,7 @@ mod market_fifo;
 mod monetary_fifo;
 #[path = "paged_tick_native_restricted_fifo_tests.rs"]
 mod restricted_fifo;
+#[path = "paged_tick_native_review_fifo_tests.rs"]
+mod review_fifo;
 #[path = "paged_tick_native_reward_fifo_tests.rs"]
 mod reward_fifo;

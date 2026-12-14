@@ -115,6 +115,8 @@ pub(super) fn denied<C: FnMut() -> bool>(
 // dark: #8600
 #[path = "paged_tick_market.rs"]
 mod market;
+#[path = "paged_tick_review.rs"]
+mod review;
 struct Payer<'a> {
     actor: AgentRead<'a>,
     commanded: Option<&'a CommandAgentResourceUpdate>,

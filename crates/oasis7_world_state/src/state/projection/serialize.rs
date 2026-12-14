@@ -976,6 +976,10 @@ where
     } else {
         serialize_module_instance_projection(state, module_instance_overlay, &mut output)?;
     }
+    let module_release_overlay = tick_module_fields
+        .and_then(|m| m.review)
+        .map(|r| r.rows())
+        .or(module_release_overlay);
     if let Some(overlay) = module_release_overlay {
         output.serialize_field(
             "module_release_requests",

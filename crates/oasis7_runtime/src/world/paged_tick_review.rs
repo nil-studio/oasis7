@@ -1,0 +1,267 @@
+//! Release decisions read only the selected rows. The frame owns all replay
+//! writes and is discarded as a unit on a failed append or budget check.
+use super::*;
+use crate::world::{
+    capability_authorization_command_stage::MaterialTransferEventKind, module_actions::ReviewRead,
+};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
+use oasis7_world_state::state::{
+    ModuleAdmissionFreeze, ModuleReleaseManifestMappingState, ModuleReleaseRequestState,
+};
+use std::collections::BTreeSet;
+
+fn invalid() -> PagedActionError {
+    PagedActionError::Invalid("native module review")
+}
+fn add(x: usize, y: usize) -> Result<usize> {
+    x.checked_add(y).ok_or_else(invalid)
+}
+fn mul(x: usize, y: usize) -> Result<usize> {
+    x.checked_mul(y).ok_or_else(invalid)
+}
+fn tree<K, V>(n: usize) -> Result<usize> {
+    requested_btree_bytes::<K, V>(n).ok_or_else(invalid)
+}
+
+fn participants(action: &Action) -> Result<(&str, Option<&str>, Option<u64>)> {
+    Ok(match action {
+        Action::ModuleReleaseSubmit {
+            requester_agent_id, ..
+        } => (requester_agent_id, None, None),
+        Action::ModuleReleaseSubmitAttestation {
+            operator_agent_id,
+            request_id,
+            ..
+        } => (operator_agent_id, None, Some(*request_id)),
+        Action::ModuleReleaseApproveRole {
+            approver_agent_id,
+            request_id,
+            ..
+        } => (approver_agent_id, None, Some(*request_id)),
+        Action::ModuleReleaseReject {
+            rejector_agent_id,
+            request_id,
+            ..
+        } => (rejector_agent_id, None, Some(*request_id)),
+        Action::ModuleReleaseBindRoles {
+            operator_agent_id,
+            target_agent_id,
+            ..
+        } => (operator_agent_id, Some(target_agent_id.as_str()), None),
+        _ => return Err(invalid()),
+    })
+}
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    fn decide_review(
+        &self,
+        id: u64,
+        action: &Action,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(OwnedTickDomainEvent, MemoryReservation)> {
+        let (actor, target, key) = participants(action)?;
+        let state = &self.base.state;
+        let rows = self.modules.review.rows();
+        if self
+            .modules
+            .review_fee
+            .as_ref()
+            .is_some_and(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        ctx.charge_work(16 * 64 * 12, size_of::<Action>() as u64)?;
+        let request = key.and_then(|k| {
+            rows.requests
+                .get(&k)
+                .or_else(|| state.module_release_requests.get(&k))
+        });
+        let mapping = key.and_then(|k| {
+            rows.mappings
+                .get(&k)
+                .or_else(|| state.module_release_manifest_mappings.get(&k))
+        });
+        let graph = ctx.tick_review_bytes(action, request, mapping)?;
+        let actor_exists = self.agents.read(actor, ctx)?.is_some();
+        let target_exists = if let Some(other) = target {
+            self.agents.read(other, ctx)?.is_some()
+        } else {
+            false
+        };
+        let has = |id: &str| (actor_exists && actor == id) || (target_exists && Some(id) == target);
+        let mut trusted = false;
+        let mut roles = None;
+        let mut nodes = 0;
+        match action {
+            Action::ModuleReleaseSubmitAttestation { signer_node_id, .. } => {
+                let signer = signer_node_id.trim();
+                pay_lookup(state.node_identity_bindings.len(), signer, ctx)?;
+                trusted = state.node_identity_bindings.contains_key(signer);
+            }
+            Action::ModuleReleaseApproveRole { role, .. } => {
+                pay_lookup(rows.role_bindings.len(), actor, ctx)?;
+                pay_lookup(state.module_release_role_bindings.len(), actor, ctx)?;
+                roles = rows.role_bindings.get(actor).map_or_else(
+                    || state.module_release_role_bindings.get(actor),
+                    Option::as_ref,
+                );
+                if let Some(bound) = roles {
+                    pay_lookup(bound.len(), role, ctx)?;
+                }
+            }
+            Action::ModuleReleaseBindRoles {
+                roles,
+                target_agent_id,
+                ..
+            } => {
+                pay_lookup(rows.role_bindings.len(), target_agent_id, ctx)?;
+                nodes = add(
+                    tree::<String, Option<BTreeSet<String>>>(1)?,
+                    tree::<String, ()>(roles.len())?,
+                )?;
+            }
+            _ => {}
+        }
+        if target.is_none() {
+            nodes = add(
+                tree::<u64, ModuleReleaseRequestState>(1)?,
+                tree::<u64, ModuleReleaseManifestMappingState>(1)?,
+            )?;
+        }
+        // Split paths for two maps, normalization, event and selected row copies.
+        // A freeze lookup key is a JSON tuple (up to six bytes per source byte).
+        let bytes = add(8192, add(mul(nodes, 2)?, mul(graph, 12)?)?)?;
+        if bytes > maximum {
+            return Err(invalid());
+        }
+        ctx.charge_work(1024, mul(128, graph)? as u64)?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut artifact = false;
+        let mut owner = None;
+        let mut freeze = None;
+        let mut scope = String::new();
+        let mut extra = None;
+        if let Action::ModuleReleaseSubmit { manifest, .. } = action {
+            let view = self.modules.view();
+            artifact = view.has_module_artifact(&manifest.wasm_hash, ctx)?;
+            owner = view.artifact_owner(&manifest.wasm_hash, ctx)?;
+            scope = ModuleAdmissionFreeze::key(
+                &manifest.module_id,
+                &manifest.version,
+                &manifest.wasm_hash,
+            );
+            freeze = view.admission_freeze(&scope, ctx)?;
+            let text = add(
+                owner.map_or(0, str::len),
+                freeze.map_or(0, |f| f.reason.len()),
+            )?;
+            let n = mul(16, add(scope.len(), text)?)?;
+            if n > maximum {
+                return Err(invalid());
+            }
+            ctx.charge_work(32, n as u64)?;
+            extra = Some(ctx.memory_budget().reserve(n, MemoryClass::Ordinary)?);
+        }
+        let _extra = extra;
+        let read = ReviewRead {
+            agent: &has,
+            artifact: &|_| artifact,
+            owner: &|_| owner,
+            admission: &|_| match freeze {
+                None => Ok(()),
+                Some(marker) => Err(WorldError::ModuleChangeInvalid {
+                    reason: format!(
+                        "module admission frozen: {} scope={} rollback_proposal_id={}",
+                        marker.reason, scope, marker.rollback_proposal_id
+                    ),
+                }),
+            },
+            bound: &|_, role| roles.is_some_and(|set| set.contains(role)),
+            trusted: &|_| trusted,
+            request: &|_| request,
+            next_id: rows
+                .next_request_id
+                .unwrap_or(state.next_module_release_request_id),
+        };
+        let event = read.decide(id, action).ok_or_else(invalid)?;
+        Ok((ctx.clone_tick_domain_event_graph(&event, maximum)?, fee))
+    }
+
+    pub(in super::super) fn publish_review<'front>(
+        &mut self,
+        front: &FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        self.ensure_tick_journal_stage()?;
+        let id = front.original.id;
+        let (event, mut fee) =
+            self.contribute(|ctx| self.decide_review(id, &selected.action, maximum, ctx))?;
+        if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
+            let result = self.publish_industry_denial(front, event, maximum)?;
+            return Ok(Some((result, settled.into_origin())));
+        }
+        let (actor, target, _) = participants(&selected.action)?;
+        let now = self.clock.time();
+        let activity = self.contribute(|ctx| {
+            self.agents.prepare_activity_batch(
+                std::iter::once(actor).chain(target),
+                now,
+                maximum,
+                ctx,
+            )
+        })?;
+        if let Some(old) = &mut self.modules.review_fee {
+            old.merge(&mut fee).map_err(|_| invalid())?;
+        } else {
+            self.modules.review_fee = Some(fee);
+        }
+        self.modules
+            .review
+            .apply(&self.base.state, event.value(), now, &|id| {
+                id == actor || Some(id) == target
+            })
+            .map_err(|_| invalid())?;
+        let control = self.control;
+        let stage = self.commands.stage.as_mut().ok_or_else(invalid)?;
+        let index = stage.private_event_count();
+        let cause = CausedBy::Action(id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let materials = &mut self.materials;
+        let (event, normalization) = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                let event = ctx.wrap_tick_domain_event(meta, event, maximum)?;
+                let normalization = materials.prepare_normalization(maximum, ctx)?;
+                Ok::<_, PagedActionError>((event, normalization))
+            })
+        })?;
+        let agents = &mut self.agents;
+        let id = stage.append_indexed_material_transfer_using(
+            control,
+            id,
+            event,
+            MaterialTransferEventKind::Review,
+            None,
+            |body| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
+        normalization.apply();
+        activity.apply(agents);
+        Ok(Some((
+            PublishedActionResult { id, index },
+            settled.into_origin(),
+        )))
+    }
+}
