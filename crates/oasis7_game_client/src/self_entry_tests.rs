@@ -463,11 +463,13 @@ fn tofu_pin_creation_explicit_override_https_enforcement_and_drift_rejection() {
 
     // Non-HTTPS endpoints must be rejected when test_loopback is false.
     assert!(
-        pin_or_verify_trust(&root.0, "http://entry.example", None, None, false).is_err(),
+        pin_or_verify_trust_with_test_loopback(&root.0, "http://entry.example", None, None, false)
+            .is_err(),
         "plaintext HTTP endpoint must fail closed"
     );
     assert!(
-        pin_or_verify_trust(&root.0, "http://127.0.0.1:8080", None, None, false).is_err(),
+        pin_or_verify_trust_with_test_loopback(&root.0, "http://127.0.0.1:8080", None, None, false)
+            .is_err(),
         "loopback HTTP without test_loopback must fail closed"
     );
 
@@ -514,7 +516,7 @@ fn tofu_pin_creation_explicit_override_https_enforcement_and_drift_rejection() {
         world_service_public_key: service_pk.clone(),
     };
     assert!(
-        pin_or_verify_trust(
+        pin_or_verify_trust_with_test_loopback(
             &root.0,
             &endpoint,
             Some(&wrong_explicit),
@@ -526,7 +528,7 @@ fn tofu_pin_creation_explicit_override_https_enforcement_and_drift_rejection() {
     assert!(!root.0.join(TRUST_PIN_FILE).exists());
 
     // 2. First TOFU pin persists mode-0600 trust-pin.v1.json
-    let pinned = pin_or_verify_trust(
+    let pinned = pin_or_verify_trust_with_test_loopback(
         &root.0,
         &endpoint,
         None,
@@ -543,7 +545,7 @@ fn tofu_pin_creation_explicit_override_https_enforcement_and_drift_rejection() {
     assert_eq!(pin_mode, 0o600);
 
     // 3. Matching subsequent discovery succeeds
-    let verified = pin_or_verify_trust(
+    let verified = pin_or_verify_trust_with_test_loopback(
         &root.0,
         &endpoint,
         Some(&pinned),
@@ -554,7 +556,7 @@ fn tofu_pin_creation_explicit_override_https_enforcement_and_drift_rejection() {
     assert_eq!(verified, pinned);
 
     // 4. Drifted service public key fails closed
-    let drift_err = pin_or_verify_trust(
+    let drift_err = pin_or_verify_trust_with_test_loopback(
         &root.0,
         &endpoint,
         None,

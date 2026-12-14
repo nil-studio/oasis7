@@ -61,12 +61,8 @@ pub struct TrustPinV1 {
 }
 
 impl TrustPinV1 {
-    fn validate(&self, #[cfg(test)] test_loopback: bool) -> Result<(), String> {
-        validate_endpoint(
-            &self.endpoint,
-            #[cfg(test)]
-            test_loopback,
-        )?;
+    fn validate(&self, test_loopback: bool) -> Result<(), String> {
+        validate_endpoint(&self.endpoint, test_loopback)?;
         let audience =
             reqwest::Url::parse(&self.audience).map_err(|_| "invalid self-entry trust audience")?;
         if audience.scheme() != "https"
@@ -107,7 +103,8 @@ pub struct SelfOwnedState {
 }
 
 impl SelfOwnedState {
-    fn identity_config(&self, #[cfg(test)] test_loopback: bool) -> IdentityClientConfig {
+    fn identity_config(&self, test_loopback: bool) -> IdentityClientConfig {
+        let _ = test_loopback;
         IdentityClientConfig {
             endpoint: self.pin.endpoint.clone(),
             identity_service_id: self.pin.identity_service_id.clone(),
@@ -119,12 +116,9 @@ impl SelfOwnedState {
         }
     }
 
-    fn participant_config(&self, #[cfg(test)] test_loopback: bool) -> ParticipantClientConfig {
+    fn participant_config(&self, test_loopback: bool) -> ParticipantClientConfig {
         ParticipantClientConfig {
-            identity: self.identity_config(
-                #[cfg(test)]
-                test_loopback,
-            ),
+            identity: self.identity_config(test_loopback),
             identity_instance_epoch: self.pin.identity_instance_epoch,
             world: self.pin.world.clone(),
             trusted_world_service_key: self.pin.world_service_public_key.clone(),
@@ -132,13 +126,10 @@ impl SelfOwnedState {
         }
     }
 
-    fn executor_device_config(&self, #[cfg(test)] test_loopback: bool) -> ExecutorDeviceConfig {
+    fn executor_device_config(&self, test_loopback: bool) -> ExecutorDeviceConfig {
         ExecutorDeviceConfig {
             authority_mode: Some(TaskContextAuthorityModeV1::NativeExecutorV1),
-            identity: self.identity_config(
-                #[cfg(test)]
-                test_loopback,
-            ),
+            identity: self.identity_config(test_loopback),
             login_operation: self.active_login_operation_id.clone(),
             executor_vault_directory: self.executor_vault_directory.clone(),
             service_public_key: self.pin.world_service_public_key.clone(),
@@ -147,11 +138,7 @@ impl SelfOwnedState {
         }
     }
 
-    fn validate_against_pin(
-        &self,
-        pin: &TrustPinV1,
-        #[cfg(test)] test_loopback: bool,
-    ) -> Result<(), String> {
+    fn validate_against_pin(&self, pin: &TrustPinV1, test_loopback: bool) -> Result<(), String> {
         if self.schema_revision != SELF_STATE_SCHEMA_REVISION
             || self.pin != *pin
             || self.endpoint != pin.endpoint
@@ -160,10 +147,7 @@ impl SelfOwnedState {
         {
             return Err("action_required: self-owned state differs from pinned trust".into());
         }
-        self.pin.validate(
-            #[cfg(test)]
-            test_loopback,
-        )?;
+        self.pin.validate(test_loopback)?;
         self.active_fence.validate().map_err(str::to_owned)?;
         if self.active_fence.world_id != pin.world.world_id
             || self.active_fence.genesis_digest != pin.world.genesis_digest
@@ -185,10 +169,6 @@ pub struct SelfEntryRequest {
     pub claim_starter: bool,
     pub executor_id: Option<String>,
     pub explicit_pin: Option<TrustPinV1>,
-    #[cfg(test)]
-    pub(crate) test_loopback: bool,
-    #[cfg(test)]
-    pub(crate) test_audience: Option<String>,
 }
 
 /// Structured result of `self_entry`.
@@ -217,21 +197,22 @@ pub struct SelfGoalOutcome {
 /// `0700/0600` CSPRNG machine seal (zero `plan.json`, zero `stdin` password).
 // dark: #9439
 pub fn self_entry(request: SelfEntryRequest) -> Result<SelfEntryOutcome, String> {
-    #[cfg(test)]
-    let test_loopback = request.test_loopback;
-    #[cfg(test)]
-    let audience_override = request.test_audience.as_deref();
-    #[cfg(not(test))]
-    let audience_override: Option<&str> = None;
+    self_entry_inner(request, None, false)
+}
 
+fn self_entry_inner(
+    request: SelfEntryRequest,
+    audience_override: Option<&str>,
+    test_loopback: bool,
+) -> Result<SelfEntryOutcome, String> {
+    let _ = test_loopback;
     request.goal.validate().map_err(str::to_owned)?;
     let seal = machine_seal::load_or_create(&request.state_dir)?;
-    let pin = pin_or_verify_trust(
+    let pin = pin_or_verify_trust_inner(
         &request.state_dir,
         &request.endpoint,
         request.explicit_pin.as_ref(),
         audience_override,
-        #[cfg(test)]
         test_loopback,
     )?;
 
@@ -284,12 +265,8 @@ pub fn self_entry(request: SelfEntryRequest) -> Result<SelfEntryOutcome, String>
         cold_entry::initialize(plan, seal.as_bytes())?;
     }
 
-    #[cfg(test)]
     let (store, immutable) =
-        cold_entry::open_with_test_loopback(&orchestration_dir, seal.as_bytes(), test_loopback)?;
-    #[cfg(not(test))]
-    let (store, immutable) = cold_entry::open(&orchestration_dir, seal.as_bytes())?;
-
+        open_orchestration(&orchestration_dir, seal.as_bytes(), test_loopback)?;
     let _lock = store.lock_workflow()?;
     verify_plan_matches_pin(&immutable.plan, &pin)?;
 
@@ -355,18 +332,26 @@ pub fn self_entry(request: SelfEntryRequest) -> Result<SelfEntryOutcome, String>
     })
 }
 
+fn open_orchestration(
+    orchestration_dir: &Path,
+    password: &[u8],
+    test_loopback: bool,
+) -> Result<(OwnerControlStore, cold_entry::ImmutablePlan), String> {
+    #[cfg(test)]
+    if test_loopback {
+        return cold_entry::open_with_test_loopback(orchestration_dir, password, true);
+    }
+    let _ = test_loopback;
+    cold_entry::open(orchestration_dir, password)
+}
+
 /// Updates the self-owned agent's active goal after verifying zero unsettled
 /// `OperationStore` write originals, publishing via the self-owned
 /// `OwnerControlStore`, verifying the canonical `GameTaskFenceV1`, and
 /// atomically refreshing `SelfOwnedState`.
 // dark: #9439
 pub fn self_goal(state_dir: &Path, goal: GoalContentV1) -> Result<SelfGoalOutcome, String> {
-    self_goal_inner(
-        state_dir,
-        goal,
-        #[cfg(test)]
-        false,
-    )
+    self_goal_inner(state_dir, goal, false)
 }
 
 #[cfg(test)]
@@ -381,43 +366,22 @@ pub(crate) fn self_goal_with_test_loopback(
 fn self_goal_inner(
     state_dir: &Path,
     goal: GoalContentV1,
-    #[cfg(test)] test_loopback: bool,
+    test_loopback: bool,
 ) -> Result<SelfGoalOutcome, String> {
     goal.validate().map_err(str::to_owned)?;
     let seal = machine_seal::load_existing(state_dir)?;
-    let mut state = load_and_verify_state(
-        state_dir,
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    let mut state = load_and_verify_state(state_dir, test_loopback)?;
 
     let orchestration = OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes())?;
     let _lock = orchestration.lock_workflow()?;
-    ensure_valid_self_session_locked(
-        state_dir,
-        &orchestration,
-        &mut state,
-        &seal,
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
 
     // 1. Fail closed if any unsettled OperationStore write original exists.
-    verify_zero_unsettled_write_originals(
-        &state,
-        &seal,
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    verify_zero_unsettled_write_originals(&state, &seal, test_loopback)?;
 
     // 2. Prepare + publish via the self-owned OwnerControlStore.
-    let participant = ParticipantClient::new(
-        state.participant_config(
-            #[cfg(test)]
-            test_loopback,
-        ),
-        seal.as_bytes(),
-    )?;
+    let participant =
+        ParticipantClient::new(state.participant_config(test_loopback), seal.as_bytes())?;
     let prepare_op = cold_entry::random_operation()?;
     let publish_op = cold_entry::random_operation()?;
     participant.prepare_goal(
@@ -496,11 +460,7 @@ fn self_goal_inner(
 /// cookie is missing/expired and fails closed on any account or world drift.
 // dark: #9439
 pub fn open_self_owned_client(state_dir: &Path) -> Result<Client, String> {
-    open_self_owned_client_inner(
-        state_dir,
-        #[cfg(test)]
-        false,
-    )
+    open_self_owned_client_inner(state_dir, false)
 }
 
 #[cfg(test)]
@@ -511,33 +471,13 @@ pub(crate) fn open_self_owned_client_with_test_loopback(
     open_self_owned_client_inner(state_dir, test_loopback)
 }
 
-fn open_self_owned_client_inner(
-    state_dir: &Path,
-    #[cfg(test)] test_loopback: bool,
-) -> Result<Client, String> {
+fn open_self_owned_client_inner(state_dir: &Path, test_loopback: bool) -> Result<Client, String> {
     let seal = machine_seal::load_existing(state_dir)?;
-    let mut state = load_and_verify_state(
-        state_dir,
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    let mut state = load_and_verify_state(state_dir, test_loopback)?;
     let orchestration = OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes())?;
     let _lock = orchestration.lock_workflow()?;
-    ensure_valid_self_session_locked(
-        state_dir,
-        &orchestration,
-        &mut state,
-        &seal,
-        #[cfg(test)]
-        test_loopback,
-    )?;
-    Client::from_authenticated_config(
-        state.executor_device_config(
-            #[cfg(test)]
-            test_loopback,
-        ),
-        seal.as_bytes(),
-    )
+    ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
+    Client::from_authenticated_config(state.executor_device_config(test_loopback), seal.as_bytes())
 }
 
 /// Reads persisted `SelfOwnedState` from `state_dir` without network I/O.
@@ -547,39 +487,20 @@ pub fn load_self_owned_state(state_dir: &Path) -> Result<SelfOwnedState, String>
     let root_dir = private_storage::open_root(state_dir)?;
     let pin: TrustPinV1 = read_private_json(&root_dir, TRUST_PIN_FILE)?;
     let state: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE)?;
-    state.validate_against_pin(
-        &pin,
-        #[cfg(test)]
-        false,
-    )?;
+    state.validate_against_pin(&pin, false)?;
     Ok(state)
 }
 
-fn load_and_verify_state(
-    state_dir: &Path,
-    #[cfg(test)] test_loopback: bool,
-) -> Result<SelfOwnedState, String> {
+fn load_and_verify_state(state_dir: &Path, test_loopback: bool) -> Result<SelfOwnedState, String> {
     let root_dir = private_storage::open_root(state_dir)?;
     let pin: TrustPinV1 = read_private_json(&root_dir, TRUST_PIN_FILE)?;
-    pin.validate(
-        #[cfg(test)]
-        test_loopback,
-    )?;
-    let live = discover_trust_pin(
-        &pin.endpoint,
-        Some(&pin.audience),
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    pin.validate(test_loopback)?;
+    let live = discover_trust_pin(&pin.endpoint, Some(&pin.audience), test_loopback)?;
     if live != pin {
         return Err("action_required: entry discovery drifted from immutable trust pin".into());
     }
     let state: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE)?;
-    state.validate_against_pin(
-        &pin,
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    state.validate_against_pin(&pin, test_loopback)?;
     Ok(state)
 }
 
@@ -588,7 +509,7 @@ fn ensure_valid_self_session_locked(
     orchestration: &OwnerControlStore,
     state: &mut SelfOwnedState,
     seal: &machine_seal::MachineSeal,
-    #[cfg(test)] test_loopback: bool,
+    test_loopback: bool,
 ) -> Result<(), String> {
     let registered: String = orchestration
         .read_original(cold_entry::SCOPE, cold_entry::PLAN, "registered-account")?
@@ -598,13 +519,7 @@ fn ensure_valid_self_session_locked(
             "action_required: self-owned account differs from original registration".into(),
         );
     }
-    let identity = IdentityClient::new(
-        state.identity_config(
-            #[cfg(test)]
-            test_loopback,
-        ),
-        seal.as_bytes(),
-    )?;
+    let identity = IdentityClient::new(state.identity_config(test_loopback), seal.as_bytes())?;
     match identity.current_account(&state.active_login_operation_id) {
         Ok(account_id) => {
             if account_id != state.account_id {
@@ -655,7 +570,7 @@ fn is_relogin_eligible(error: &str) -> bool {
 fn verify_zero_unsettled_write_originals(
     state: &SelfOwnedState,
     seal: &machine_seal::MachineSeal,
-    #[cfg(test)] test_loopback: bool,
+    test_loopback: bool,
 ) -> Result<(), String> {
     let op_dir = private_storage::open_root(&state.executor_state_directory)?;
     if op_dir
@@ -667,10 +582,7 @@ fn verify_zero_unsettled_write_originals(
         return Ok(());
     }
     let client = Client::from_authenticated_config(
-        state.executor_device_config(
-            #[cfg(test)]
-            test_loopback,
-        ),
+        state.executor_device_config(test_loopback),
         seal.as_bytes(),
     )?;
     let originals = client.state.list_write_originals()?;
@@ -704,17 +616,39 @@ pub fn pin_or_verify_trust(
     state_dir: &Path,
     endpoint: &str,
     explicit_pin: Option<&TrustPinV1>,
+) -> Result<TrustPinV1, String> {
+    pin_or_verify_trust_inner(state_dir, endpoint, explicit_pin, None, false)
+}
+
+#[cfg(test)]
+pub(crate) fn pin_or_verify_trust_with_test_loopback(
+    state_dir: &Path,
+    endpoint: &str,
+    explicit_pin: Option<&TrustPinV1>,
     audience_override: Option<&str>,
-    #[cfg(test)] test_loopback: bool,
+    test_loopback: bool,
+) -> Result<TrustPinV1, String> {
+    pin_or_verify_trust_inner(
+        state_dir,
+        endpoint,
+        explicit_pin,
+        audience_override,
+        test_loopback,
+    )
+}
+
+fn pin_or_verify_trust_inner(
+    state_dir: &Path,
+    endpoint: &str,
+    explicit_pin: Option<&TrustPinV1>,
+    audience_override: Option<&str>,
+    test_loopback: bool,
 ) -> Result<TrustPinV1, String> {
     let dir = private_storage::open_root(state_dir)?;
     match dir.symlink_metadata(Path::new(TRUST_PIN_FILE)) {
         Ok(_) => {
             let pinned: TrustPinV1 = read_private_json(&dir, TRUST_PIN_FILE)?;
-            pinned.validate(
-                #[cfg(test)]
-                test_loopback,
-            )?;
+            pinned.validate(test_loopback)?;
             if pinned.endpoint != endpoint {
                 return Err("action_required: endpoint differs from immutable trust pin".into());
             }
@@ -725,12 +659,7 @@ pub fn pin_or_verify_trust(
                     "action_required: explicit trust pin differs from immutable TOFU pin".into(),
                 );
             }
-            let live = discover_trust_pin(
-                &pinned.endpoint,
-                Some(&pinned.audience),
-                #[cfg(test)]
-                test_loopback,
-            )?;
+            let live = discover_trust_pin(&pinned.endpoint, Some(&pinned.audience), test_loopback)?;
             if live != pinned {
                 return Err(
                     "action_required: entry discovery drifted from immutable trust pin".into(),
@@ -753,17 +682,9 @@ pub fn pin_or_verify_trust(
                     );
                 }
             }
-            let discovered = discover_trust_pin(
-                endpoint,
-                audience_override,
-                #[cfg(test)]
-                test_loopback,
-            )?;
+            let discovered = discover_trust_pin(endpoint, audience_override, test_loopback)?;
             if let Some(explicit) = explicit_pin {
-                explicit.validate(
-                    #[cfg(test)]
-                    test_loopback,
-                )?;
+                explicit.validate(test_loopback)?;
                 if explicit != &discovered {
                     return Err(
                         "action_required: entry discovery differs from explicit trust pin".into(),
@@ -789,13 +710,9 @@ pub fn pin_or_verify_trust(
 fn discover_trust_pin(
     endpoint: &str,
     audience_override: Option<&str>,
-    #[cfg(test)] test_loopback: bool,
+    test_loopback: bool,
 ) -> Result<TrustPinV1, String> {
-    validate_endpoint(
-        endpoint,
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    validate_endpoint(endpoint, test_loopback)?;
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -872,10 +789,7 @@ fn discover_trust_pin(
         world,
         world_service_public_key,
     };
-    pin.validate(
-        #[cfg(test)]
-        test_loopback,
-    )?;
+    pin.validate(test_loopback)?;
     Ok(pin)
 }
 
@@ -895,12 +809,10 @@ fn verify_plan_matches_pin(plan: &ColdEntryPlan, pin: &TrustPinV1) -> Result<(),
     Ok(())
 }
 
-fn validate_endpoint(endpoint: &str, #[cfg(test)] test_loopback: bool) -> Result<(), String> {
+fn validate_endpoint(endpoint: &str, test_loopback: bool) -> Result<(), String> {
     let url = reqwest::Url::parse(endpoint).map_err(|_| "invalid self-entry endpoint")?;
-    #[cfg(not(test))]
-    let loopback = false;
-    #[cfg(test)]
-    let loopback = test_loopback
+    let loopback = cfg!(test)
+        && test_loopback
         && url.scheme() == "http"
         && url.host_str().is_some_and(|h| {
             h.parse::<std::net::IpAddr>()

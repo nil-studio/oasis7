@@ -251,17 +251,21 @@ pub(crate) fn open_with_test_loopback(
 fn open_inner(
     directory: &Path,
     password: &[u8],
-    #[cfg_attr(not(test), allow(unused_variables))] test_loopback: bool,
+    test_loopback: bool,
 ) -> Result<(OwnerControlStore, ImmutablePlan), String> {
+    let _ = test_loopback;
     let store = OwnerControlStore::open(directory, password)?;
-    #[cfg_attr(not(test), allow(unused_mut))]
-    let mut immutable = store
-        .read_original::<ImmutablePlan>(SCOPE, PLAN, "plan")?
-        .ok_or("action_required: original immutable cold entry plan missing")?;
-    #[cfg(test)]
-    {
-        immutable.plan.entry.identity.test_loopback = test_loopback;
-    }
+    let immutable = {
+        let mut plan = store
+            .read_original::<ImmutablePlan>(SCOPE, PLAN, "plan")?
+            .ok_or("action_required: original immutable cold entry plan missing")?;
+        #[cfg(test)]
+        {
+            plan.plan.entry.identity.test_loopback = test_loopback;
+        }
+        let _ = &mut plan;
+        plan
+    };
     immutable.plan.validate()?;
     if immutable.plan.orchestration_directory != directory
         || immutable.operations.len() != STAGES.len()
