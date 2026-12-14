@@ -830,19 +830,19 @@ class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
         raw_runs = []
         for i in range(32):
             is_cold = i % 8 == 0
-            dur = 510 if is_cold else 320
+            dur = 1410 if is_cold else 920
             raw_runs.append(
                 {
                     "pool": "ordinary_pr",
                     "conclusion": "success",
                     "run_attempt": 1,
-                    "billed_minutes": 11.0 if is_cold else 7.0,
+                    "billed_minutes": 18.0 if is_cold else 12.0,
                     "runner_label": "ubuntu-24.04",
                     "change_class": "ordinary_code_pr",
                     "cache_hit": not is_cold,
-                    "created_at": 1_760_000_000 + i * 600,
-                    "run_started_at": 1_760_000_000 + i * 600 + 15,
-                    "required_gate_completed_at": 1_760_000_000 + i * 600 + 15 + dur,
+                    "created_at": 1_760_000_000 + i * 1800,
+                    "run_started_at": 1_760_000_000 + i * 1800 + 15,
+                    "required_gate_completed_at": 1_760_000_000 + i * 1800 + 15 + dur,
                 }
             )
         raw_runs.append(
@@ -877,6 +877,70 @@ class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
         self.assertTrue(gate["phase3_exit_passed"], gate["phase3_blocking_reasons"])
         self.assertTrue(gate["phase4_exit_passed"], gate["phase4_blocking_reasons"])
         self.assertTrue(gate["cost_net_reduced_vs_baseline"])
+
+        # Natural 100% warm-cache window (32 warm, 0 cold, <= 1500s) passes without requiring artificial cold misses
+        all_warm_report = normalize_github_actions_runs(
+            [
+                {**r, "cache_hit": True} if r["pool"] == "ordinary_pr" else r
+                for r in raw_runs
+            ],
+            merged_ordinary_code_prs=25,
+            window_label="all-warm-window",
+        )
+        all_warm_gate = evaluate_phase_exit_gates(
+            all_warm_report,
+            baseline_report=base_report,
+            advisory_audit=adv_ok,
+        )
+        self.assertEqual(all_warm_gate["cold_miss_samples"], 0)
+        self.assertTrue(all_warm_gate["phase3_exit_passed"], all_warm_gate["phase3_blocking_reasons"])
+        self.assertTrue(all_warm_gate["phase4_exit_passed"], all_warm_gate["phase4_blocking_reasons"])
+
+        # 0% warm-cache window (0 warm, 32 cold) fails closed with missing_warm_hit_samples
+        all_cold_report = normalize_github_actions_runs(
+            [
+                {**r, "cache_hit": False} if r["pool"] == "ordinary_pr" else r
+                for r in raw_runs
+            ],
+            merged_ordinary_code_prs=25,
+            window_label="all-cold-window",
+        )
+        all_cold_gate = evaluate_phase_exit_gates(
+            all_cold_report,
+            baseline_report=base_report,
+            advisory_audit=adv_ok,
+        )
+        self.assertFalse(all_cold_gate["phase3_exit_passed"])
+        self.assertFalse(all_cold_gate["phase4_exit_passed"])
+        self.assertIn("missing_warm_hit_samples", all_cold_gate["phase4_blocking_reasons"])
+
+        # P95 > 1500s (25m) blocks Phase 4 with p95_exceeds_1500s
+        over_25m_runs = [
+            (
+                {
+                    **r,
+                    "required_gate_completed_at": int(r["created_at"]) + 1580,
+                }
+                if idx < 4 and r["pool"] == "ordinary_pr"
+                else r
+            )
+            for idx, r in enumerate(raw_runs)
+        ]
+        over_25m_report = normalize_github_actions_runs(
+            over_25m_runs,
+            merged_ordinary_code_prs=25,
+            window_label="over-25m-window",
+        )
+        over_25m_gate = evaluate_phase_exit_gates(
+            over_25m_report,
+            baseline_report=base_report,
+            advisory_audit=adv_ok,
+        )
+        self.assertFalse(over_25m_gate["phase4_exit_passed"])
+        self.assertTrue(
+            any(r.startswith("p95_exceeds_1500s") for r in over_25m_gate["phase4_blocking_reasons"]),
+            over_25m_gate["phase4_blocking_reasons"],
+        )
 
         # Negative check (Section 9.2 30-sample floor): <30 samples (even with min_samples=2 override) blocks BOTH Phase 3 & Phase 4
         tiny_report = normalize_github_actions_runs(

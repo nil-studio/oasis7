@@ -116,14 +116,14 @@ class LiveActionsCollectorTests(unittest.TestCase):
     def test_converts_mixed_4_pool_runs_and_executes_real_oasis7_ci_health(self) -> None:
         base_dt = datetime(2026, 12, 12, 8, 0, 0, tzinfo=timezone.utc)
         runs: list[dict[str, object]] = []
-        # 30 ordinary PR success samples across 30 distinct merged PRs
+        # 30 ordinary PR success samples across 30 distinct merged PRs (<= 1500s v1.0.0 threshold)
         for i in range(1, 31):
             is_warm = i <= 24
             runs.append(
                 _make_ordinary_run(
                     1000 + i,
                     base_dt=base_dt,
-                    duration_s=360 if is_warm else 540,
+                    duration_s=960 if is_warm else 1410,
                     warm=is_warm,
                     pr_number=8000 + i,
                     merged=True,
@@ -239,7 +239,8 @@ class LiveActionsCollectorTests(unittest.TestCase):
         p_eval = report["phase_exit_evaluation"]
         self.assertTrue(p_eval["phase3_exit_passed"], p_eval["phase3_blocking_reasons"])
         self.assertEqual(p_eval["sample_count"], 30)
-        self.assertLessEqual(p_eval["p95_seconds"], 600.0)
+        self.assertGreater(p_eval["p95_seconds"], 600.0)
+        self.assertLessEqual(p_eval["p95_seconds"], 1500.0)
 
     def test_merge_dedup_explicit_cache_evidence_and_generic_full_regression_attribution(self) -> None:
         base_dt = datetime(2026, 12, 12, 9, 0, 0, tzinfo=timezone.utc)
@@ -554,11 +555,29 @@ class LiveActionsCollectorTests(unittest.TestCase):
                 "        {'number': 9102, 'title': 'Other PR', 'headRefOid': '2'*40, 'headRefName': 'task/fast', 'mergedAt': None, 'files': [], 'labels': []}\n"
                 "    ]))\n"
                 "elif 'workflows/rust.yml/runs' in args[1]:\n"
-                "    print(json.dumps({'workflow_runs': [{'id': 7001, 'run_attempt': 2,\n"
-                "        'event': 'pull_request', 'display_title': 'Fast targeted change',\n"
-                "        'conclusion': 'success', 'created_at': '2026-12-13T09:10:00Z',\n"
-                "        'run_started_at': '2026-12-13T09:20:05Z', 'updated_at': '2026-12-13T09:26:45Z',\n"
-                "        'head_sha': 'e'*40, 'head_branch': 'task/fast', 'pull_requests': []}]}))\n"
+                "    print(json.dumps({'workflow_runs': [\n"
+                "        {'id': 7000, 'run_attempt': 1, 'event': 'pull_request', 'display_title': 'Docs only paths-ignore',\n"
+                "         'conclusion': 'skipped', 'created_at': '2026-12-13T09:08:00Z', 'updated_at': '2026-12-13T09:08:01Z',\n"
+                "         'head_sha': 'd'*40, 'head_branch': 'task/docs', 'pull_requests': []},\n"
+                "        {'id': 7001, 'run_attempt': 2,\n"
+                "         'event': 'pull_request', 'display_title': 'Fast targeted change',\n"
+                "         'conclusion': 'success', 'created_at': '2026-12-13T09:10:00Z',\n"
+                "         'run_started_at': '2026-12-13T09:20:05Z', 'updated_at': '2026-12-13T09:26:45Z',\n"
+                "         'head_sha': 'e'*40, 'head_branch': 'task/fast', 'pull_requests': []}\n"
+                "    ]}))\n"
+                "elif 'workflows/ordinary-cache.yml/runs' in args[1]:\n"
+                "    print(json.dumps({'workflow_runs': [\n"
+                "        {'id': 7009, 'run_attempt': 1, 'event': 'push', 'display_title': 'Ordinary Workspace Cache',\n"
+                "         'conclusion': 'success', 'created_at': '2026-12-13T09:05:00Z',\n"
+                "         'run_started_at': '2026-12-13T09:05:02Z', 'updated_at': '2026-12-13T09:09:02Z',\n"
+                "         'head_sha': 'c'*40, 'head_branch': 'main', 'pull_requests': []}\n"
+                "    ]}))\n"
+                "elif '/runs/7009/attempts/1/jobs' in args[1]:\n"
+                "    print(json.dumps({'jobs': [\n"
+                "        {'id': 8901, 'name': 'oasis7-test-build-trusted', 'conclusion': 'success',\n"
+                "         'started_at': '2026-12-13T09:05:02Z', 'completed_at': '2026-12-13T09:09:02Z',\n"
+                "         'labels': ['ubuntu-24.04'], 'steps': []}\n"
+                "    ]}))\n"
                 "elif '/runs/7001/artifacts' in args[1]:\n"
                 "    print(json.dumps({'artifacts': [{'id': 555, 'name': 'ci-selection-7001-2', 'expired': False}]}))\n"
                 "elif '/artifacts/555/zip' in args[1]:\n"
@@ -619,8 +638,8 @@ class LiveActionsCollectorTests(unittest.TestCase):
                 since_created_at="2026-12-13T09:00:00Z",
                 gh_bin=str(gh_stub),
             )
-            self.assertEqual(len(fetched), 2)
-            att1, att2 = fetched[0], fetched[1]
+            self.assertEqual(len(fetched), 3)
+            att1, att2, cache_writer = fetched[0], fetched[1], fetched[2]
             self.assertEqual(att1["databaseId"], "7001-attempt-1")
             self.assertEqual(att1["pr_number"], 9401)
             self.assertEqual(att1["conclusion"], "failure")
@@ -636,9 +655,45 @@ class LiveActionsCollectorTests(unittest.TestCase):
             self.assertNotIn("runner_class", att2)
             self.assertIs(att2["cache_hit"], False)
 
-            bridge = run_live_health_bridge(REPO_ROOT, fetched, window_label="multi-attempt-cold")
-            # Attempt 1 (5 min) + Attempt 2 (2 min + 5 min + 1 min gate = 8 min) = 13 total billed minutes across 1 merged PR
-            self.assertEqual(bridge["oasis7_ci_health"]["cost"]["total_pool_billed_minutes"], 13)
+            self.assertEqual(cache_writer["databaseId"], 7009)
+            self.assertEqual(cache_writer["workflow"], "ordinary-cache.yml")
+
+            # Also verify saved runs containing a zero-job skipped run are ignored cleanly by converter,
+            # while a bogus skipped run containing an executed job still fails closed.
+            skipped_saved = {
+                "databaseId": 7000,
+                "workflow": "rust.yml",
+                "event": "pull_request",
+                "conclusion": "skipped",
+                "createdAt": "2026-12-13T09:08:00Z",
+                "updatedAt": "2026-12-13T09:08:01Z",
+                "jobs": [],
+            }
+            with self.assertRaisesRegex(ValueError, "no executed non-skipped"):
+                convert_actions_runs_to_health_and_phase4([skipped_saved])
+            with self.assertRaisesRegex(ValueError, "unsupported terminal conclusion 'skipped'"):
+                convert_actions_runs_to_health_and_phase4(
+                    [
+                        {
+                            **skipped_saved,
+                            "databaseId": 7008,
+                            "jobs": [{"name": "select", "conclusion": "success"}],
+                        }
+                    ]
+                )
+
+            bridge = run_live_health_bridge(
+                REPO_ROOT,
+                [*fetched, skipped_saved],
+                window_label="multi-attempt-cold",
+            )
+            self.assertEqual(bridge["skipped_zero_job_run_ids"], ["7000"])
+            # Attempt 1 (5 min) + Attempt 2 (2 min + 5 min + 1 min gate = 8 min) + ordinary-cache.yml (4 min) = 17 total billed minutes across 1 merged PR
+            self.assertEqual(bridge["oasis7_ci_health"]["cost"]["total_pool_billed_minutes"], 17)
+            self.assertEqual(
+                bridge["telemetry_report"]["whole_repo_cost"]["pools"]["image_and_cache_writer"]["total_minutes"],
+                4.0,
+            )
             self.assertEqual(bridge["oasis7_ci_health"]["cost"]["merged_code_pr_count"], 1)
             self.assertEqual(bridge["oasis7_ci_health"]["failure_attribution"]["total_failed_runs"], 1)
             self.assertEqual(bridge["oasis7_ci_health"]["latency"]["sample_count"], 1)

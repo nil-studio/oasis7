@@ -394,18 +394,37 @@ fn health_percentiles_phase3b_phase4_signoff_and_zero_merged_pr_blocking() {
     .expect("eval 29");
     assert!(!rep_29.phase3b_exit_target_met && !rep_29.phase4_ready);
 
-    // [P1-3] Case B: 30 warm-only samples (0 cold samples) -> BOTH phase3b and phase4 are false
-    let thirty_warm_only: Vec<(u64, &str, bool)> = (0..30).map(|_| (350, "warm", true)).collect();
-    let rep_no_cold = evaluate_ci_health(
+    // [P1-3] Case B1: 30 cold-only samples (0 warm samples) -> BOTH phase3b and phase4 are false (broken warm cache)
+    let thirty_cold_only: Vec<(u64, &str, bool)> = (0..30).map(|_| (950, "cold", true)).collect();
+    let rep_no_warm = evaluate_ci_health(
+        &parse_runs_telemetry(&build_telemetry_toml(&thirty_cold_only, "")).expect("cold-only"),
+    )
+    .expect("eval cold-only");
+    assert!(!rep_no_warm.phase3b_exit_target_met && !rep_no_warm.phase4_ready);
+    assert_eq!(
+        rep_no_warm.latency.qualification_status,
+        "unqualified (missing_warm_cache_samples)"
+    );
+    assert!(
+        rep_no_warm
+            .phase4_blocking_reasons
+            .iter()
+            .any(|r| r == "warm_sample_count == 0")
+    );
+
+    // Case B2: Natural 100% warm-cache window (30 warm @ 980s <= 1500s, 0 cold) -> qualified & phase4_ready == true
+    let thirty_warm_only: Vec<(u64, &str, bool)> = (0..30).map(|_| (980, "warm", true)).collect();
+    let rep_all_warm = evaluate_ci_health(
         &parse_runs_telemetry(&build_telemetry_toml(&thirty_warm_only, "")).expect("warm-only"),
     )
     .expect("eval warm-only");
-    assert!(!rep_no_cold.phase3b_exit_target_met && !rep_no_cold.phase4_ready);
+    assert_eq!(rep_all_warm.latency.qualification_status, "qualified");
+    assert!(rep_all_warm.phase3b_exit_target_met && rep_all_warm.phase4_ready);
 
     // [P1-1] Case C: 30 valid warm+cold samples with merged_code_pr_count == 0 -> amortized null & phase4_ready == false
     let mut thirty_zero_merged: Vec<(u64, &str, bool)> =
-        (0..25).map(|_| (380, "warm", false)).collect();
-    thirty_zero_merged.extend((0..5).map(|_| (550, "cold", false)));
+        (0..25).map(|_| (880, "warm", false)).collect();
+    thirty_zero_merged.extend((0..5).map(|_| (1350, "cold", false)));
     let tmp = TempDir::new("health-gates");
     let zero_merged_path = tmp.write(
         "zero_merged.toml",
@@ -424,10 +443,10 @@ fn health_percentiles_phase3b_phase4_signoff_and_zero_merged_pr_blocking() {
     assert!(zm_json.contains("\"phase4_ready\": false"));
     assert!(zm_json.contains("\"merged_code_pr_count == 0\""));
 
-    // Case D: >= 30 mixed warm+cold samples (25 warm @ 380s, 5 cold @ 580s), 20 merged code PRs, 0 gov prereq -> phase4_ready == true
+    // Case D: >= 30 mixed warm+cold samples (25 warm @ 920s, 5 cold @ 1420s <= 1500s), 20 merged code PRs, 0 gov prereq -> phase4_ready == true
     let mut thirty_mixed_ok: Vec<(u64, &str, bool)> =
-        (0..25).map(|i| (380, "warm", i < 20)).collect();
-    thirty_mixed_ok.extend((0..5).map(|_| (580, "cold", false)));
+        (0..25).map(|i| (920, "warm", i < 20)).collect();
+    thirty_mixed_ok.extend((0..5).map(|_| (1420, "cold", false)));
     let extra_pool = format!(
         "{}{}",
         run_spec(
@@ -451,16 +470,22 @@ fn health_percentiles_phase3b_phase4_signoff_and_zero_merged_pr_blocking() {
     assert!(cli_json.contains("\"phase4_ready\": true"));
     assert!(cli_json.contains("\"amortized_billed_minutes_per_merged_code_pr\": 26.50"));
 
-    // Case E: Cold-cache tail pushes P95 = 640s > 600s while P50 = 380s, P90 = 380s -> phase3b=true, phase4=false
+    // Case E: Cold-cache tail pushes P95 = 1560s > 1500s while P50 = 920s <= 1080s, P90 = 920s <= 1440s -> phase3b=true, phase4=false
     let mut thirty_cold_tail: Vec<(u64, &str, bool)> =
-        (0..27).map(|_| (380, "warm", true)).collect();
-    thirty_cold_tail.extend((0..3).map(|_| (640, "cold", false)));
+        (0..27).map(|_| (920, "warm", true)).collect();
+    thirty_cold_tail.extend((0..3).map(|_| (1560, "cold", false)));
     let rep_slow = evaluate_ci_health(
         &parse_runs_telemetry(&build_telemetry_toml(&thirty_cold_tail, "")).expect("parse slow"),
     )
     .expect("eval slow");
-    assert_eq!(rep_slow.latency.p95_seconds, Some(640));
+    assert_eq!(rep_slow.latency.p95_seconds, Some(1560));
     assert!(rep_slow.phase3b_exit_target_met && !rep_slow.phase4_ready);
+    assert!(
+        rep_slow
+            .phase4_blocking_reasons
+            .iter()
+            .any(|r| r == "p95_seconds (1560) > 1500")
+    );
 
     // Case F: Nonzero governance prerequisite micro-PR overhead blocks Phase 4 readiness
     let gov_extra = run_spec(

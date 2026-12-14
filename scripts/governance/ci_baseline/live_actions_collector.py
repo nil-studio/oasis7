@@ -2,7 +2,7 @@
 """Live GitHub Actions workflow/job telemetry collector and `oasis7-ci health` bridge.
 
 Converts GitHub Actions workflow run and job records (`rust.yml`, `rust-full.yml`,
-`rust-cache.yml`, `ci-base-images.yml`) into:
+`rust-cache.yml`, `ordinary-cache.yml`, `ci-base-images.yml`) into:
 1. Canonical `[[runs]]` TOML consumed by `oasis7-ci health --input <path> --json`
    (`Sub-3c` read-only 4-category failure attribution + Phase 3b/4 readiness).
 2. Canonical 4-pool cost and `workflow.created_at -> required-gate.completed_at`
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import io
 import json
 import math
@@ -26,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from typing import Any
 import zipfile
 
@@ -454,6 +456,7 @@ def convert_actions_runs_to_health_and_phase4(
     counted_merged_pr_keys: set[str] = set()
     counted_gov_prereq_keys: set[str] = set()
     unverified_cache_excluded_run_ids: list[str] = []
+    skipped_zero_job_run_ids: list[str] = []
     seen_ids: set[str] = set()
 
     for idx, run in enumerate(raw_runs):
@@ -473,6 +476,12 @@ def convert_actions_runs_to_health_and_phase4(
         )
 
         raw_conc = str(run.get("conclusion") or run.get("outcome") or run.get("status") or "").strip().lower()
+        if raw_conc == "skipped" and all(
+            str(j.get("conclusion") or "").strip().lower() in ("", "skipped")
+            for j in jobs
+        ):
+            skipped_zero_job_run_ids.append(run_id)
+            continue
         if raw_conc == "success":
             health_status = "success"
             phase4_outcome = "success"
@@ -578,6 +587,9 @@ def convert_actions_runs_to_health_and_phase4(
             )
         normalized_phase4_inputs.append(p4_row)
 
+    if not normalized_phase4_inputs:
+        raise ValueError("raw_runs contains no executed non-skipped workflow runs")
+
     merged_ordinary_prs = len(counted_merged_pr_keys)
     governance_prereq_prs = len(counted_gov_prereq_keys)
     telemetry_report = normalize_github_actions_runs(
@@ -598,7 +610,8 @@ def convert_actions_runs_to_health_and_phase4(
         "health_toml": "\n".join(toml_lines),
         "merged_ordinary_code_prs": merged_ordinary_prs,
         "phase_exit_evaluation": phase_eval,
-        "run_count": len(raw_runs),
+        "run_count": len(normalized_phase4_inputs),
+        "skipped_zero_job_run_ids": skipped_zero_job_run_ids,
         "telemetry_report": telemetry_report,
         "unverified_cache_excluded_run_ids": unverified_cache_excluded_run_ids,
     }
@@ -982,6 +995,7 @@ def fetch_github_actions_runs(
         ("rust.yml", max(1, int(rust_limit))),
         ("rust-full.yml", max(1, int(other_limit))),
         ("rust-cache.yml", max(1, int(other_limit))),
+        ("ordinary-cache.yml", max(1, int(other_limit))),
         ("ci-base-images.yml", min(15, max(1, int(other_limit)))),
     )
     min_created_s: float | None = (
@@ -1010,6 +1024,11 @@ def fetch_github_actions_runs(
                 if min_created_s is not None and c_iso:
                     if parse_utc_timestamp(c_iso, field_name="created_at") < min_created_s:
                         continue
+                if (
+                    str(r_obj.get("conclusion") or "").strip().lower() == "skipped"
+                    and int(r_obj.get("run_attempt") or 1) <= 1
+                ):
+                    continue
                 queued_runs.append((wf_file, r_obj))
                 collected += 1
                 if collected >= limit:
@@ -1311,6 +1330,20 @@ def _copy_regular_tree_rejecting_symlinks(src: Path, dst: Path) -> None:
             shutil.copy2(f_src, cur_dst / fname, follow_symlinks=False)
 
 
+def _editable_source_digest(src_root: Path) -> str | None:
+    if not (src_root / "Cargo.toml").is_file() or not (src_root / "Cargo.lock").is_file() or not (src_root / "src").is_dir():
+        return None
+    h = hashlib.sha256()
+    for rel in ("Cargo.toml", "Cargo.lock"):
+        h.update(rel.encode("utf-8") + b"\0" + (src_root / rel).read_bytes() + b"\0")
+    s_src = src_root / "src"
+    for p in sorted(s_src.rglob("*"), key=lambda item: item.relative_to(s_src).as_posix()):
+        if p.is_file():
+            rel = p.relative_to(src_root).as_posix()
+            h.update(rel.encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
 def _resolve_oasis7_ci_binary(
     repo_root: Path,
     temp_dir: Path,
@@ -1319,30 +1352,45 @@ def _resolve_oasis7_ci_binary(
     max_bootstrap_seconds: float = 30.0,
 ) -> Path:
     bundle_dir = repo_root / "third_party" / "oasis7-ci"
-    if (bundle_dir / "RELEASE_MANIFEST.json").is_file() and (
-        bundle_dir / ".cargo" / "config.toml"
-    ).is_file():
+    src_root = repo_root / "tools" / "oasis7-ci"
+    src_digest = _editable_source_digest(src_root)
+    bundle_digest = _editable_source_digest(bundle_dir)
+    if (
+        (bundle_dir / "RELEASE_MANIFEST.json").is_file()
+        and (bundle_dir / ".cargo" / "config.toml").is_file()
+        and (src_digest is None or src_digest == bundle_digest)
+    ):
         return resolve_or_bootstrap_binary(
             bundle_dir=bundle_dir,
             cache_root=cache_root,
             prebuilt_bin_dir=Path("/opt/oasis7-ci"),
             max_bootstrap_seconds=max_bootstrap_seconds,
         ).binary_path
-    staged_bundle = temp_dir / "staged-bundle"
-    clean_src = temp_dir / "clean-source"
-    clean_src.mkdir(parents=True, exist_ok=True)
-    src_root = repo_root / "tools" / "oasis7-ci"
-    for item in ("Cargo.toml", "Cargo.lock", "src"):
-        _copy_regular_tree_rejecting_symlinks(src_root / item, clean_src / item)
-    doc = json.loads((bundle_dir / "RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
-    package_frozen_rust_bundle(
-        source_dir=clean_src,
-        output_bundle_dir=staged_bundle,
-        ci_version=str(doc.get("ci_version") or "0.1.1"),
+
+    eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-live-health-cache")
+    staged_bundle = (
+        eff_cache / f"staged-bundle-{src_digest[:16]}"
+        if src_digest is not None
+        else temp_dir / "staged-bundle"
     )
+    if not (staged_bundle / "RELEASE_MANIFEST.json").is_file():
+        clean_src = temp_dir / "clean-source"
+        clean_src.mkdir(parents=True, exist_ok=True)
+        for item in ("Cargo.toml", "Cargo.lock", "src"):
+            _copy_regular_tree_rejecting_symlinks(src_root / item, clean_src / item)
+        ci_ver = str(
+            tomllib.loads((src_root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+        )
+        package_frozen_rust_bundle(
+            source_dir=clean_src,
+            output_bundle_dir=staged_bundle,
+            ci_version=ci_ver,
+            measure_host_binary=True,
+            overwrite=True,
+        )
     return resolve_or_bootstrap_binary(
         bundle_dir=staged_bundle,
-        cache_root=cache_root,
+        cache_root=eff_cache,
         prebuilt_bin_dir=Path("/nonexistent-oasis7-ci"),
         max_bootstrap_seconds=max_bootstrap_seconds,
     ).binary_path
@@ -1425,6 +1473,7 @@ def run_live_health_bridge(
         "schema_version": 1,
         "window_label": window_label,
         "run_count": converted["run_count"],
+        "skipped_zero_job_run_ids": list(converted["skipped_zero_job_run_ids"]),
         "merged_ordinary_code_prs": converted["merged_ordinary_code_prs"],
         "unverified_cache_excluded_run_ids": unverified_ids,
         "oasis7_ci_health": rust_health,
