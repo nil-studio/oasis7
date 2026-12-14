@@ -1186,5 +1186,9 @@ fn concrete_builtin_paths_share_existing_normalization() {
     assert_ne!(canonical, resolve(syn::parse_quote!(BTreeMap)));
     let source = Path::new("crates/oasis7_agent_api/src/model.rs");
     graph.verify_predicate(source, "Map::is_empty").unwrap();
-    assert!(graph.verify_predicate(source, "BTreeMap::is_empty").is_err());
+    assert!(
+        graph
+            .verify_predicate(source, "BTreeMap::is_empty")
+            .is_err()
+    );
 }
