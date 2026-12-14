@@ -429,6 +429,7 @@ where
         // The typed action payloads expose only the whitelisted fields.
         // The paid graph traversal precedes validation of variable-length data.
         let event = ctx.construct_tick_domain_event_body(parts, maximum)?;
+        ctx.charge_tick_profile_validation(event.value())?;
         let key = match event.value() {
             DomainEvent::MaterialProfileGoverned { profile, .. } => &profile.kind,
             DomainEvent::ProductProfileGoverned { profile, .. } => &profile.product_id,
@@ -465,9 +466,6 @@ where
                     .get(key)
                     .map(|row| &*row.0)
                     .or_else(|| base.get(key));
-                for tag in &profile.tags {
-                    ctx.charge_work(1, (tag.len() as u64).saturating_mul(2))?;
-                }
                 validation::validate_factory_profile(profile, previous)
             }
             _ => return Err(invalid()),
@@ -504,6 +502,16 @@ where
         }
         self.ensure_tick_journal_stage()?;
         let published = if let Some((change, actor)) = write {
+            // Only the material profile uses Hot's core policy installer.
+            // Rejections are NoState and the other profiles use module release.
+            if matches!(change, Edit::Material(_)) {
+                let materials = &mut self.materials;
+                self.control
+                    .with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| materials.prepare_normalization(maximum, ctx))
+                    })?
+                    .apply();
+            }
             let kind = if matches!(change, Edit::Route(_)) {
                 MaterialTransferEventKind::Registration
             } else {

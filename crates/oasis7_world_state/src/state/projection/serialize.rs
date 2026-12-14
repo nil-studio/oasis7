@@ -488,18 +488,16 @@ where
     }
     if let Some(overlay) = core_policy_overlay {
         overlay.serialize_profile(state, &mut output)?;
+    } else if let Some(replay) = tick_material_replay.filter(|r| !r.industry.materials.is_empty()) {
+        output.serialize_field(
+            "material_profiles",
+            &tick_material_replay::PatchedRows {
+                base: &state.material_profiles,
+                changes: &replay.industry.materials,
+            },
+        )?;
     } else {
-        if let Some(replay) = tick_material_replay.filter(|r| !r.industry.materials.is_empty()) {
-            output.serialize_field(
-                "material_profiles",
-                &tick_material_replay::PatchedRows {
-                    base: &state.material_profiles,
-                    changes: &replay.industry.materials,
-                },
-            )?;
-        } else {
-            output.serialize_field("material_profiles", &state.material_profiles)?;
-        }
+        output.serialize_field("material_profiles", &state.material_profiles)?;
     }
     if let Some(overlay) = tick_material_replay {
         overlay.serialize_logistics(state, tick_recipe_fields.as_ref(), &mut output)?;
@@ -549,18 +547,16 @@ where
                 updates: &overlay.products,
             },
         )?;
+    } else if let Some(replay) = tick_material_replay.filter(|r| !r.industry.products.is_empty()) {
+        output.serialize_field(
+            "product_profiles",
+            &tick_material_replay::PatchedRows {
+                base: &state.product_profiles,
+                changes: &replay.industry.products,
+            },
+        )?;
     } else {
-        if let Some(replay) = tick_material_replay.filter(|r| !r.industry.products.is_empty()) {
-            output.serialize_field(
-                "product_profiles",
-                &tick_material_replay::PatchedRows {
-                    base: &state.product_profiles,
-                    changes: &replay.industry.products,
-                },
-            )?;
-        } else {
-            output.serialize_field("product_profiles", &state.product_profiles)?;
-        }
+        output.serialize_field("product_profiles", &state.product_profiles)?;
     }
     if let Some(product) = tick_product_validation {
         output.serialize_field("latest_product_validation", &Some(product))?;

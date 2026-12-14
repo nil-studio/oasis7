@@ -42,25 +42,7 @@ fn compare(source: World, last: crate::ActionId, check: impl FnOnce(&World, &[cr
 #[test]
 fn governed_profiles_survive_conflict_and_authorize_later_build() {
     let (mut source, build) = funded_build();
-    source.proposals.insert(
-        17,
-        crate::Proposal {
-            id: 17,
-            author: "alice".into(),
-            base_manifest_hash: "base-hash".into(),
-            manifest: oasis7_world_state::manifest::Manifest::default(),
-            patch: None,
-            queued_at_tick: None,
-            not_before_tick: None,
-            activate_epoch: None,
-            timelock_ticks: 4,
-            status: crate::ProposalStatus::Approved {
-                manifest_hash: "approved-hash".into(),
-                approver: "board".into(),
-            },
-        },
-    );
-    source.next_proposal_id = 18;
+    approve(&mut source);
     let profile = source.state.factory_profiles.remove(FACTORY).unwrap();
     let govern = |profile| Action::GovernFactoryProfile {
         operator_agent_id: BUILDER.into(),
@@ -71,19 +53,7 @@ fn governed_profiles_survive_conflict_and_authorize_later_build() {
     let mut conflict = profile.clone();
     conflict.tier += 1;
     let denied = source.submit_action(govern(conflict));
-    source.submit_action(Action::GovernMaterialProfile {
-        operator_agent_id: BUILDER.into(),
-        proposal_id: 17,
-        profile: MaterialProfileV1 {
-            kind: "ore".into(),
-            tier: 1,
-            category: "ore".into(),
-            stack_limit: 100,
-            transport_loss_class: Default::default(),
-            decay_bps_per_tick: 0,
-            default_priority: Default::default(),
-        },
-    });
+    source.submit_action(material());
     source.submit_action(Action::GovernProductProfile {
         operator_agent_id: BUILDER.into(),
         proposal_id: 17,
@@ -170,5 +140,89 @@ fn newly_registered_route_can_toggle_and_reserve_in_one_tick() {
                     ))
         );
         assert_eq!(world.state.logistics_routes[&id].reserved_capacity_units, 6);
+    });
+}
+
+#[test]
+fn validation_funds_variable_text_even_with_a_short_key() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    for size in [8, 8192] {
+        let mut q = quota();
+        let mut allowance = work();
+        allowance.bytes_remaining = 4096;
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, allowance, 1_000_000, no_stop).unwrap();
+        let event = DomainEvent::ProductProfileGoverned {
+            operator_agent_id: BUILDER.into(),
+            proposal_id: 17,
+            profile: ProductProfileV1 {
+                product_id: "x".into(),
+                role_tag: "t".repeat(size),
+                maintenance_sink: vec![],
+                tradable: true,
+                unlock_stage: String::new(),
+            },
+        };
+        assert_eq!(
+            ctx.charge_tick_profile_validation(&event).is_ok(),
+            size == 8
+        );
+    }
+}
+
+fn approve(source: &mut World) {
+    source.proposals.insert(
+        17,
+        crate::Proposal {
+            id: 17,
+            author: "alice".into(),
+            base_manifest_hash: "base-hash".into(),
+            manifest: oasis7_world_state::manifest::Manifest::default(),
+            patch: None,
+            queued_at_tick: None,
+            not_before_tick: None,
+            activate_epoch: None,
+            timelock_ticks: 4,
+            status: crate::ProposalStatus::Approved {
+                manifest_hash: "approved-hash".into(),
+                approver: "board".into(),
+            },
+        },
+    );
+    source.next_proposal_id = 18;
+}
+
+fn material() -> Action {
+    Action::GovernMaterialProfile {
+        operator_agent_id: BUILDER.into(),
+        proposal_id: 17,
+        profile: MaterialProfileV1 {
+            kind: "ore".into(),
+            tier: 1,
+            category: "ore".into(),
+            stack_limit: 100,
+            transport_loss_class: Default::default(),
+            decay_bps_per_tick: 0,
+            default_priority: Default::default(),
+        },
+    }
+}
+
+#[test]
+fn material_profile_alone_normalizes_legacy_balances() {
+    let (mut source, _) = funded_build();
+    approve(&mut source);
+    source
+        .state
+        .material_ledgers
+        .remove(&MaterialLedgerId::world());
+    source.state.materials.insert("legacy".into(), 12);
+    let last = source.submit_action(material());
+    compare(source, last, |world, _| {
+        assert!(world.state.material_profiles.contains_key("ore"));
+        assert_eq!(
+            world.state.material_ledgers[&MaterialLedgerId::world()]["legacy"],
+            12
+        );
     });
 }

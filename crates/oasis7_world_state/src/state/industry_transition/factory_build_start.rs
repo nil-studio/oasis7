@@ -289,7 +289,7 @@ pub fn plan_factory_build_start_with_profiles<'a, S: FactoryBuildStartSource>(
     input: FactoryBuildStart<'a>,
     now: WorldTime,
     source: &mut S,
-    industry: Option<&crate::state::TickIndustryEdits>,
+    industry: Option<&'a crate::state::TickIndustryEdits>,
 ) -> BuildResult<'a, FactoryBuildStartPlan<'a, S::Reservation>, S::Error> {
     use FactoryBuildStartError::Source;
     use Rejection as R;
@@ -427,7 +427,7 @@ fn validate_authority<'a, S: FactoryBuildStartSource>(
     modern: bool,
     obligation: &FactoryBuildPowerObligationV1,
     source: &mut S,
-    industry: Option<&crate::state::TickIndustryEdits>,
+    industry: Option<&'a crate::state::TickIndustryEdits>,
 ) -> BuildResult<'a, (), S::Error> {
     use FactoryBuildStartError::Source;
     use Rejection as R;

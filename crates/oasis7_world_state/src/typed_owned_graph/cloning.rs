@@ -205,6 +205,16 @@ fn clone_children<T: Graph, C: FnMut() -> bool>(
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Pay separately for validating a profile after event construction.
+    /// Graph work covers the nested visits and first text scan. Adjacent
+    /// ordering and equality checks may read each reference twice more.
+    pub fn charge_tick_profile_validation(&mut self, source: &DomainEvent) -> Result<()> {
+        self.run(|ctx| {
+            let graph = clone_children(ctx, source, 0)?;
+            ctx.charge_work(1, add(graph, graph)? as u64)
+        })
+    }
+
     /// Size and fund a selective row copy from a domain event, including
     /// one separately owned map key. This does not grant publication rights.
     pub fn reserve_tick_event_row(
