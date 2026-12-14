@@ -771,7 +771,7 @@ mod original_recovery;
 
 #[path = "paged_tick_stage_s1_batch.rs"]
 mod batch;
-pub(super) use batch::BusinessLedger;
+pub(super) use batch::{Admitted, BusinessLedger};
 
 type CurrentView = crate::stage_s1::host_contract::SessionAuthorityView;
 

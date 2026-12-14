@@ -486,7 +486,7 @@ mod intent_session_recheck {
         );
     }
 
-    fn with_writer(
+    pub(super) fn with_writer(
         world: &World,
         accepted_parent_original: Option<&[u8]>,
         run: impl FnOnce(&QualifiedIntentAppend<'_>),
@@ -1013,3 +1013,7 @@ mod intent_session_recheck {
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
+
+#[cfg(unix)]
+#[path = "paged_tick_stage_s1_queue_tests.rs"]
+mod queue_tests;

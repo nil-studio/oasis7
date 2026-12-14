@@ -28,7 +28,7 @@ impl From<PagedActionError> for NativeBuildFifoFailure {
 /// still own the transition to Ready.
 pub(in super::super) struct NativeFifoDrained<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C>
 {
-    frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+    pub(in super::super) frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
 }
 
 type FifoResult<T> = Result<T, NativeBuildFifoFailure>;
@@ -46,7 +46,7 @@ where
         maximum: usize,
     ) -> FifoResult<NativeFifoDrained<'frame, 'io, 'parent, 'ctx, R, W, C>> {
         let control = self.frame.control;
-        let result = self.publish_native_fifo(worker, maximum);
+        let result = self.publish_native_fifo(worker, maximum, |_, _, _| Ok(()));
         if result.is_err() {
             // The actual paid error still escapes, never a partially consumed phase.
             let failed = || ControlPageError::Invalid("ordinary native actor/factory FIFO aborted");
@@ -62,6 +62,11 @@ where
         self,
         worker: &mut RawCommandWorker<'_>,
         maximum: usize,
+        mut after: impl FnMut(
+            &mut TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+            u64,
+            &super::super::PublishedActionResult,
+        ) -> Result<(), PagedActionError>,
     ) -> FifoResult<NativeFifoDrained<'frame, 'io, 'parent, 'ctx, R, W, C>> {
         let TickBeforeFifo {
             mut frame,
@@ -95,6 +100,7 @@ where
             )? {
                 let result = frame.publish_safe_refusal(&front, &reason, maximum)?;
                 frame.publish_safe_terminal(&front, &result, maximum)?;
+                after(&mut frame, front.original.id, &result)?;
                 continue;
             }
             frame.contribute(|ctx| {
@@ -252,6 +258,7 @@ where
                             .run_private_post_event(index, None, prefix(), worker, maximum)
                             .map_err(NativeBuildFifoFailure::Event)?;
                     }
+                    after(&mut frame, front.original.id, &result)?;
                     frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
                     continue;
                 }
@@ -275,6 +282,10 @@ where
                     .map_err(NativeBuildFifoFailure::Event)?;
             }
             frame.publish_safe_terminal(&front, published.result(), maximum)?;
+            let result = super::super::PublishedActionResult {
+                id: published.result().id,
+                index: published.result().index,
+            };
             frame
                 .run_settled_post_action(&front, published, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Rule)?;
@@ -284,6 +295,7 @@ where
             frame
                 .run_private_post_event(tail, None, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Event)?;
+            after(&mut frame, front.original.id, &result)?;
             frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
         }
         Ok(NativeFifoDrained { frame })
@@ -293,3 +305,6 @@ where
 #[cfg(test)]
 #[path = "paged_tick_native_build_fifo_tests.rs"]
 mod tests;
+
+#[path = "paged_tick_stage_s1_queue.rs"]
+pub(in super::super) mod queue;
