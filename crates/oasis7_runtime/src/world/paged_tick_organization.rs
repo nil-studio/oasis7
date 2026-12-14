@@ -30,6 +30,8 @@ mod activity_close;
 #[path = "paged_tick_direct_estate_deposit.rs"]
 mod direct_deposit;
 // dark: #8600
+#[path = "paged_tick_case_projection.rs"]
+mod case_projection;
 #[path = "paged_tick_organization_custody.rs"]
 mod custody;
 #[path = "paged_tick_organization_install.rs"]
@@ -247,13 +249,21 @@ impl<'a> OrganizationRows<'a> {
                 n.checked_add(count.checked_mul(4 * size_of::<&OrganizationAvailabilityDelta>())?)
             })
             .ok_or_else(invalid)?;
-        let nodes = nodes.checked_add(history).ok_or_else(invalid)?;
+        let indexes = case_projection::indexes(count)?;
+        let nodes = nodes
+            .checked_add(history)
+            .and_then(|n| n.checked_add(indexes))
+            .ok_or_else(invalid)?;
         if nodes > maximum {
             return Err(invalid());
         }
         ctx.charge_work(count as u64 + 1, nodes as u64)?;
-        let fee = ctx.memory_budget().reserve(nodes, MemoryClass::Ordinary)?;
+        let mut fee = ctx.memory_budget().reserve(nodes, MemoryClass::Ordinary)?;
         let mut rows = TickRuleDebits {
+            cases: Default::default(),
+            governance: Default::default(),
+            assets: Default::default(),
+            consumed: Default::default(),
             intervals: Default::default(),
             power,
             receipts: Default::default(),
@@ -264,6 +274,17 @@ impl<'a> OrganizationRows<'a> {
             let Entry::Effect(effect, _) = entry else {
                 return Err(invalid());
             };
+            if matches!(effect.delta, OrganizationEffect::Case(_)) {
+                case_projection::project(
+                    &mut rows,
+                    effect,
+                    &self.base.state,
+                    &mut fee,
+                    maximum,
+                    ctx,
+                )?;
+                continue;
+            }
             if let OrganizationEffect::Availability(delta) = &effect.delta {
                 let org = delta.organization_id.as_str();
                 pay_lookup(count, org, ctx)?;
@@ -289,10 +310,15 @@ impl<'a> OrganizationRows<'a> {
             for id in [key.as_str(), org, delta.asset_key.as_str()] {
                 pay_lookup(count, id, ctx)?;
             }
-            if rows.receipts.insert(key.as_str(), receipt).is_some()
+            pay_lookup(count, &delta.asset_key, ctx)?;
+            if rows.assets.insert(&delta.asset_key, &delta.asset).is_some()
+                || rows.receipts.insert(key.as_str(), receipt).is_some()
                 || rows
                     .deposits
-                    .insert(delta.asset_key.as_str(), delta.as_ref())
+                    .insert(
+                        delta.asset_key.as_str(),
+                        std::borrow::Cow::Borrowed(&delta.deposit),
+                    )
                     .is_some()
             {
                 return Err(invalid());
@@ -309,11 +335,17 @@ impl<'a> OrganizationRows<'a> {
                 .keys()
                 .chain(base.organization_estate.keys())
                 .chain(continuity.assets.keys())
+                .chain(continuity.cases.keys())
+                .chain(continuity.consumed_effects.keys())
+                .chain(base.governance_effects.keys())
                 .chain(continuity.registrations.keys())
                 .chain(continuity.availability.keys())
                 .map(String::as_str)
                 .chain(rows.receipts.keys().copied())
-                .chain(rows.deposits.keys().copied())
+                .chain(rows.assets.keys().copied())
+                .chain(rows.cases.keys().copied())
+                .chain(rows.consumed.keys().copied())
+                .chain(rows.governance.keys().copied())
                 .chain(rows.deposits.keys().copied())
                 .chain(rows.manifests.keys().copied())
                 .chain(rows.intervals.keys().copied())
@@ -1101,4 +1133,4 @@ impl Publication {
 
 #[cfg(test)]
 #[path = "paged_tick_organization_tests.rs"]
-mod tests;
+pub(super) mod tests;

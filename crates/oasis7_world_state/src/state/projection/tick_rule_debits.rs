@@ -5,38 +5,58 @@ use crate::world_rules::{OrganizationDepositDelta, WorldRuleReceiptV1};
 /// each sorted index until the canonical state writer has finished.
 #[derive(Debug)]
 pub struct TickRuleDebits<'a> {
+    pub cases: BTreeMap<&'a str, crate::world_rules::OrganizationContinuityCaseV1>,
+    pub assets: BTreeMap<&'a str, &'a crate::world_rules::OrganizationManifestAssetV1>,
+    pub consumed: BTreeMap<&'a str, &'a str>,
+    pub governance: BTreeMap<&'a str, &'a str>,
     pub intervals: BTreeMap<&'a str, Vec<&'a Delta>>,
     pub power: &'a BTreeMap<String, i64>,
     pub receipts: BTreeMap<&'a str, &'a WorldRuleReceiptV1>,
-    pub deposits: BTreeMap<&'a str, &'a OrganizationDepositDelta>,
+    pub deposits:
+        BTreeMap<&'a str, std::borrow::Cow<'a, crate::world_rules::OrganizationEstateDepositV1>>,
     pub manifests: BTreeMap<&'a str, &'a OrganizationDepositDelta>,
 }
 impl TickRuleDebits<'_> {
     pub fn is_empty(&self) -> bool {
-        self.intervals.is_empty()
+        self.cases.is_empty()
+            && self.assets.is_empty()
+            && self.consumed.is_empty()
+            && self.governance.is_empty()
+            && self.intervals.is_empty()
             && self.power.is_empty()
             && self.receipts.is_empty()
             && self.deposits.is_empty()
             && self.manifests.is_empty()
     }
 }
-pub(super) struct Additions<'a, V, T> {
-    pub(super) base: &'a BTreeMap<String, V>,
-    pub(super) rows: Option<&'a BTreeMap<&'a str, &'a T>>,
-    pub(super) select: fn(&T) -> &V,
-}
-impl<V: Serialize, T> Serialize for Additions<'_, V, T> {
+pub(super) struct Overlay<'a, V, T>(
+    pub &'a BTreeMap<String, V>,
+    pub Option<&'a BTreeMap<&'a str, T>>,
+);
+impl<V: Serialize, T: Serialize> Serialize for Overlay<'_, V, T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let Some(rows) = self.rows else {
-            return self.base.serialize(serializer);
+        let Some(rows) = self.1.filter(|r| !r.is_empty()) else {
+            return self.0.serialize(serializer);
         };
-        let mut map = serializer.serialize_map(Some(self.base.len() + rows.len()))?;
+        let mut count = self.0.len();
         visit_sorted(
-            self.base.iter().map(|(id, v)| (id.as_str(), v)),
-            rows.iter().map(|(&id, &v)| (id, (self.select)(v))),
-            |id, old, new| match (old, new) {
-                (Some(v), None) | (None, Some(v)) => map.serialize_entry(id, v),
-                _ => Err(serde::ser::Error::custom("duplicate tick rule key")),
+            self.0.keys().map(|id| (id.as_str(), ())),
+            rows.keys().map(|&id| (id, ())),
+            |_, base, _| {
+                count += usize::from(base.is_none());
+                Ok::<_, S::Error>(())
+            },
+        )?;
+        let mut map = serializer.serialize_map(Some(count))?;
+        visit_sorted(
+            self.0.iter().map(|(id, v)| (id.as_str(), v)),
+            rows.iter().map(|(&id, v)| (id, v)),
+            |id, old, new| {
+                if let Some(v) = new {
+                    map.serialize_entry(id, v)
+                } else {
+                    map.serialize_entry(id, old.expect("ordered merge always emits a row"))
+                }
             },
         )?;
         map.end()

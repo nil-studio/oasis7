@@ -241,7 +241,7 @@ pub(super) struct InstallStrings {
     pub(super) _fee: MemoryReservation,
 }
 
-fn write_case(case: &mut OrganizationContinuityCaseV1, change: OrganizationCaseChange) {
+pub(super) fn write_case(case: &mut OrganizationContinuityCaseV1, change: OrganizationCaseChange) {
     let (revision, stage_receipt) = match change {
         OrganizationCaseChange::Open(_) | OrganizationCaseChange::Custody(_) => {
             unreachable!("separate organization effect")

@@ -244,3 +244,40 @@ fn availability_signatures_use_latest_interval_after_estate_write() {
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
     });
 }
+#[test]
+fn case_disposition_spends_custody_once_and_advances_latest_revision() {
+    let (mut world, settle, advance) =
+        super::super::super::super::organization::tests::custody_fixture();
+    world.state.time = 4;
+    let action = |event| {
+        let DomainEvent::WorldRuleCommitted {
+            actor_id,
+            request_id,
+            command,
+            ..
+        } = event
+        else {
+            unreachable!()
+        };
+        Action::WorldRule {
+            actor_id,
+            request_id,
+            command,
+        }
+    };
+    world.submit_action(action(settle.clone()));
+    world.submit_action(action(settle));
+    let last = world.submit_action(action(advance));
+    industry_fifo::compare(world, last, |prefix, _| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(
+            rules.organization_continuity.cases["outer-case"].revision,
+            3
+        );
+        assert!(rules.organization_estate["outer-asset"].disposed);
+        assert_eq!(
+            prefix.state.material_ledgers[&MaterialLedgerId::agent("owner")]["ore"],
+            19
+        );
+    });
+}

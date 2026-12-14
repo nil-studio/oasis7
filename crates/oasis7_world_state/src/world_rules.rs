@@ -78,6 +78,7 @@ impl<T: Serialize + ?Sized> Serialize for WorldRulesContinuityProjection<'_, T> 
             &self.base.emergency_supply,
             &self.base.requests,
             &self.base.organization_estate,
+            &self.base.governance_effects,
         )
     }
 }
@@ -88,6 +89,7 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         supply: &impl Serialize,
         requests: &impl Serialize,
         estate: &impl Serialize,
+        governance: &impl Serialize,
     ) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
@@ -96,7 +98,7 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
                 + usize::from(!ordinary_starter_is_empty(&self.base.ordinary_starter)),
         )?;
         output.serialize_field("requests", requests)?;
-        output.serialize_field("governance_effects", &self.base.governance_effects)?;
+        output.serialize_field("governance_effects", governance)?;
         output.serialize_field("organization_cases", &self.base.organization_cases)?;
         output.serialize_field("organization_estate", estate)?;
         output.serialize_field("supply_authorizations", &self.base.supply_authorizations)?;

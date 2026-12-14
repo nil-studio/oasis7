@@ -8,7 +8,7 @@ use crate::world_rules::{
     OrganizationMembershipHistoryV1, OrganizationRegistrationV1, WorldRulesContinuityProjection,
     WorldRulesStateV1,
 };
-use debits::Additions;
+use debits::Overlay;
 pub use debits::TickRuleDebits;
 use serde::{
     Serialize, Serializer,
@@ -152,16 +152,9 @@ impl Serialize for Rules<'_> {
                     base: &self.base.emergency_supply,
                     edits: edits.power,
                 },
-                &Additions {
-                    base: &self.base.requests,
-                    rows: Some(&edits.receipts),
-                    select: |row| row,
-                },
-                &Additions {
-                    base: &self.base.organization_estate,
-                    rows: Some(&edits.deposits),
-                    select: |row| &row.deposit,
-                },
+                &Overlay(&self.base.requests, Some(&edits.receipts)),
+                &Overlay(&self.base.organization_estate, Some(&edits.deposits)),
+                &Overlay(&self.base.governance_effects, Some(&edits.governance)),
             )
         } else {
             rules.serialize(serializer)
@@ -176,10 +169,17 @@ struct ContinuityFields<'a> {
     availability: debits::Histories<'a>,
     activity_receipts: ActivityReceipts<'a>,
     membership_history: Histories<'a>,
-    assets:
-        Additions<'a, crate::world_rules::OrganizationManifestAssetV1, OrganizationDepositDelta>,
-    cases: &'a BTreeMap<String, crate::world_rules::OrganizationContinuityCaseV1>,
-    consumed_effects: &'a BTreeMap<String, String>,
+    assets: Overlay<
+        'a,
+        crate::world_rules::OrganizationManifestAssetV1,
+        &'a crate::world_rules::OrganizationManifestAssetV1,
+    >,
+    cases: Overlay<
+        'a,
+        crate::world_rules::OrganizationContinuityCaseV1,
+        crate::world_rules::OrganizationContinuityCaseV1,
+    >,
+    consumed_effects: Overlay<'a, String, &'a str>,
 }
 
 struct Continuity<'a> {
@@ -219,13 +219,9 @@ impl Serialize for Continuity<'_> {
                 base: membership_history,
                 edits: self.edits,
             },
-            assets: Additions {
-                base: assets,
-                rows: self.debits.map(|r| &r.deposits),
-                select: |row| &row.asset,
-            },
-            cases,
-            consumed_effects,
+            assets: Overlay(assets, self.debits.map(|r| &r.assets)),
+            cases: Overlay(cases, self.debits.map(|r| &r.cases)),
+            consumed_effects: Overlay(consumed_effects, self.debits.map(|r| &r.consumed)),
         }
         .serialize(serializer)
     }
