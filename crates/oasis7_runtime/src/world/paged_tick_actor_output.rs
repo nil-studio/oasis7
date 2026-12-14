@@ -232,7 +232,7 @@ impl AgentRows<'_> {
                 stocks.remove(key);
             }
             let ready = self.prepare_registration_map(&bank.registrations, ctx)?;
-            let mut deltas = ready._fields.mailboxes.into_values();
+            let mut deltas = ready.fields.mailboxes.into_values();
             for edit in &mut edits {
                 ctx.charge_work(2, 0)?;
                 if edit.appended == 0 {

@@ -39,7 +39,7 @@ fn unread_agent_slot() -> AgentCell {
 
 pub(in super::super) struct PreparedActorRows<'a> {
     pub(super) registrations: Option<PreparedMap<AgentCell>>,
-    _fields: AgentRows<'a>,
+    pub(super) fields: AgentRows<'a>,
 }
 
 impl<'a> AgentRows<'a> {
@@ -55,7 +55,7 @@ impl<'a> AgentRows<'a> {
         // cells are moved to the skeleton. Retain all remaining funded rows.
         Ok(PreparedActorRows {
             registrations,
-            _fields: self,
+            fields: self,
         })
     }
 
