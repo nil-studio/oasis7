@@ -187,7 +187,7 @@ where
         if commit_tick == 0
             || originals.len() > MAX_ORIGINALS
             || self.stage_s1_authority.is_some()
-            || self.stage_s1_batch_started
+            || self.stage_s1_batch.is_some()
         {
             return self
                 .contribute(|_| Err(PagedActionError::Invalid("Stage S1 authority prefix order")))
@@ -255,8 +255,10 @@ where
         self.contribute(|ctx| {
             let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
             let (steps, _fee) = step_refs(steps, ctx)?;
+            let spends = self.business_spends(commit_tick, ctx)?;
             let Some(registry) = ctx.prepare_stage_s1_session_install(
                 SessionAuthorityPrefix {
+                    spends,
                     registry: &self.base.capability_revocation_state.session_delegations,
                     earlier: &steps,
                     world: wire,
@@ -292,6 +294,7 @@ where
                     let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
                     let (steps, _fee) = step_refs(steps, ctx)?;
                     let sessions = SessionAuthorityPrefix {
+                        spends: self.business_spends(commit_tick, ctx)?,
                         registry: &self.base.capability_revocation_state.session_delegations,
                         earlier: &steps,
                         world: wire,
@@ -378,8 +381,10 @@ where
         self.contribute(|ctx| {
             let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
             let (steps, _fee) = step_refs(steps, ctx)?;
+            let spends = self.business_spends(commit_tick, ctx)?;
             let latest = ctx.read_stage_s1_session_authority(
                 SessionAuthorityPrefix {
+                    spends,
                     registry: &self.base.capability_revocation_state.session_delegations,
                     earlier: &steps,
                     world: wire,
@@ -441,6 +446,7 @@ fn prepare<'frame>(
         let (register, epoch, sequence) = authority_identity(base, original, ctx)?;
         let (prior, _fee) = step_refs(&steps, ctx)?;
         let prefix = SessionAuthorityPrefix {
+            spends: &[],
             registry: &base.capability_revocation_state.session_delegations,
             earlier: &prior,
             world: wire_id,
@@ -768,6 +774,7 @@ mod tests;
 
 #[path = "paged_tick_stage_s1_batch.rs"]
 mod batch;
+pub(super) use batch::BusinessLedger;
 
 type CurrentView = crate::stage_s1::host_contract::SessionAuthorityView;
 

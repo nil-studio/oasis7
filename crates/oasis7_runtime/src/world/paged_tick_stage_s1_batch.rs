@@ -18,7 +18,7 @@ pub(in super::super) struct Admitted<'a> {
     pub(in super::super) parent: &'a QualifiedIntentTip,
     pub(in super::super) ordered: ReservedValue<Vec<Original<'a>>>,
     pub(in super::super) lease: Option<AssetLease<'a>>,
-    _fee: MemoryReservation,
+    fee: std::sync::Arc<MemoryReservation>,
 }
 
 fn append_fresh<C: FnMut() -> bool>(
@@ -98,10 +98,12 @@ where
                 .map_err(Into::into);
         }
         self.contribute_stage_s1_authority_prefix(tick, authority, maximum)?;
-        self.stage_s1_batch_started = true;
+
         let (mut ordered, fee, guard) = self.contribute(|ctx| {
             let bytes = count * (size_of::<Original<'_>>() + 4 * MAX_INTENT_BYTES);
-            let guard_bytes = size_of::<Admitted<'_>>() + 3 * size_of::<BlobRefList>();
+            let guard_bytes = size_of::<Admitted<'_>>()
+                + 3 * size_of::<BlobRefList>()
+                + BusinessLedger::bytes(count);
             if bytes + guard_bytes > maximum {
                 return Err(PagedActionError::Invalid("Stage S1 admission byte limit"));
             }
@@ -196,11 +198,14 @@ where
                     }
                 })
         })?;
+        let fee = std::sync::Arc::new(guard);
+        self.stage_s1_batch =
+            Some(self.contribute(|_| BusinessLedger::new(tick, count, fee.clone()))?);
         Ok(Admitted {
             parent,
             ordered: fee.retain(ordered),
             lease,
-            _fee: guard,
+            fee,
         })
     }
 
@@ -291,3 +296,7 @@ mod tests {
         assert!(append_fresh(&mut union, &refs(&[item(99)]), &mut ctx).is_err());
     }
 }
+
+#[path = "paged_tick_stage_s1_business.rs"]
+mod business;
+pub(in super::super) use business::BusinessLedger;
