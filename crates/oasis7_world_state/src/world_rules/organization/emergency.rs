@@ -1,6 +1,6 @@
 //! Reuse the emergency kernel with a paid snapshot of only the supply tables.
 use super::*;
-use crate::world_rules::{PreparedWorldRule, SupplyFacts, require_governance_binding};
+use crate::world_rules::{PreparedWorldRule, SupplyFacts};
 use oasis7_agent_api::world_action::{
     EmergencyObservationV1 as Observation, EmergencySupplyCommandV1 as Operation,
 };
@@ -114,18 +114,7 @@ impl Transition<'_> {
         let actor = self.input.actor;
         let proposal = self.operation.governance_proposal();
         if let Some(id) = proposal {
-            let p = read
-                .governance_proposal(id, meter)?
-                .ok_or_else(|| invalid("governance_proposal_missing"))?;
-            let bytes = checked_sum(&[
-                product(self.command, 8)?,
-                actor.len(),
-                p.description.len(),
-                1024,
-            ])?;
-            meter.charge(bytes, bytes)?;
-            let _binding = meter.reserve(bytes)?;
-            require_governance_binding(p, actor, self.input.command)?;
+            registration::check_approval(read, actor, self.input.command, id, meter)?;
         }
         let mut bytes = checked_sum(&[
             self.command,
@@ -183,6 +172,7 @@ impl Transition<'_> {
                 .ok_or(ControlPageError::Invalid("missing restricted power"))?
                 .remaining = *value;
         }
+        pay_source_checks(state, actor, self.operation, &supply, meter)?;
         let mut next = PreparedWorldRule {
             event: self.event.clone(),
             rules: WorldRulesStateV1 {
@@ -210,9 +200,6 @@ impl Transition<'_> {
         let mut failure = None;
         let mut owner = |agent: &str, player: &str, id: &str, operator: Option<&str>| {
             let mut check = || -> std::result::Result<bool, ControlPageError> {
-                meter.lookup(state.agent_location_authorities.len(), agent.len())?;
-                meter.lookup(state.location_anchors.len(), agent.len())?;
-                meter.lookup(state.gameplay_policy.blocked_agents.len(), agent.len())?;
                 Ok(read.owner(read.rules, agent, meter)?.is_some_and(|o| {
                     o.player_id == player
                         && o.source_id_matches(id)
@@ -256,4 +243,47 @@ impl Transition<'_> {
         change.electricity = electricity;
         Ok(())
     }
+}
+
+// Current-source validation is called at most once and the latest evidence
+// stores a set of distinct service IDs. Charge the full service upper bound.
+fn pay_source_checks(
+    state: &WorldState,
+    actor: &str,
+    op: &Operation,
+    supply: &Emergency,
+    meter: &mut Meter<'_>,
+) -> Result<()> {
+    let location = |agent: &str, site: &str, meter: &mut Meter<'_>| -> Result<()> {
+        meter.lookup(state.agent_location_authorities.len(), agent.len())?;
+        meter.lookup(state.location_anchors.len(), site.len())?;
+        meter.charge(3, checked_sum(&[agent.len(), site.len(), site.len()])?)?;
+        Ok(())
+    };
+    match op {
+        Operation::RegisterService {
+            registration: r, ..
+        } => location(&r.beneficiary_id, &r.location_id, meter)?,
+        Operation::Authorize { .. }
+        | Operation::Request { .. }
+        | Operation::Freeze { .. }
+        | Operation::Allocate { .. }
+        | Operation::Deliver { .. } => {
+            let count = state.gameplay_policy.blocked_agents.len();
+            meter.scan(supply.services.len())?;
+            for r in supply.services.values() {
+                location(&r.beneficiary_id, &r.location_id, meter)?;
+                meter.charge(count, product(count, r.beneficiary_id.len())?)?;
+            }
+            if let Operation::Deliver { need_id, .. } = op {
+                meter.lookup(supply.needs.len(), need_id.len())?;
+                if let Some(n) = supply.needs.get(need_id) {
+                    location(actor, &n.location_id, meter)?;
+                    location(&n.beneficiary_id, &n.location_id, meter)?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
