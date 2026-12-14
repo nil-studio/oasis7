@@ -761,7 +761,11 @@ mod baseline {
             "bounded_worker_baseline_v1 sealed_fixture={} executable_sha256={} executable_identity={} wasm_hash={} os={} arch={} debug_assertions={} sealed_setup_ns={} handshake_ns={:?} encode_probe_ns={} input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
             sealed,
             executable_digest,
-            if sealed { "sealed_fd" } else { "observed_source" },
+            if sealed {
+                "sealed_fd"
+            } else {
+                "observed_source"
+            },
             request.wasm_hash,
             std::env::consts::OS,
             std::env::consts::ARCH,
