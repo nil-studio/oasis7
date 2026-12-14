@@ -162,9 +162,15 @@ impl World {
     ) -> Result<(), WorldError> {
         let recovery = self
             .product_validation_recovery(receipt, &self.state.product_validation_delivery_cursor);
-        for (index, era) in recovery.routes.into_iter().flatten() {
-            // A later pre-call checkpoint can already contain the exact event.
-            let event = self.journal.events[index].clone();
+        // Routing the first event can evict the journal front. Snapshot both
+        // selected events and their original eras before cursor publication.
+        let routes: Vec<_> = recovery
+            .routes
+            .into_iter()
+            .flatten()
+            .map(|(index, era)| (self.journal.events[index].clone(), era))
+            .collect();
+        for (event, era) in routes {
             self.route_product_validation_event_at(&event, era, sandbox)?;
         }
         if recovery.delivered {

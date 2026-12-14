@@ -384,11 +384,16 @@ fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_de
         }
         let mut hot = source.clone();
         let start = hot.journal.events.len();
+        // The first cursor append evicts one event, shifting the delivery
+        // index even when both selected events initially fit.
+        let mut bounded = hot.clone();
+        bounded.runtime_memory_limits.max_journal_events = start;
         let cancelled = AtomicBool::new(false);
         with_frame(
             source,
             || false,
             |frame, _| {
+                bounded.state.time = frame.clock.time();
                 hot.state.time = frame.clock.time();
                 let mut emitted = Vec::new();
                 assert_eq!(
@@ -404,6 +409,29 @@ fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_de
                     )
                     .unwrap(),
                     Some(false)
+                );
+                assert_eq!(
+                    bounded
+                        .resume_product_validation_receipt(
+                            17,
+                            Some(0),
+                            BUILDER,
+                            "other",
+                            "refine",
+                            &stack,
+                            &mut NoValidator,
+                            &mut Vec::new()
+                        )
+                        .unwrap(),
+                    Some(false)
+                );
+                assert_eq!(
+                    bounded.state.product_validation_delivery_cursor,
+                    hot.state.product_validation_delivery_cursor
+                );
+                assert_eq!(
+                    bounded.journal.events,
+                    hot.journal.events[hot.journal.events.len() - start..]
                 );
                 let queue = frame.due_recipes(MAX).unwrap();
                 assert!(matches!(
