@@ -123,15 +123,7 @@ where
             .ok_or_else(invalid)?;
         let key = Some(index as u32);
         let actor = &job.requester_agent_id;
-        pay_id_lookup(state.product_validation_receipts.len(), ctx)?;
-        let receipts = state
-            .product_validation_receipts
-            .get(&id)
-            .map_or(&[][..], Vec::as_slice);
-        ctx.charge_work(
-            receipts.len() as u64,
-            std::mem::size_of_val(receipts) as u64,
-        )?;
+        let receipts = self.products.receipts(state, id, ctx)?;
         let receipt = receipts.iter().find(|row| row.validation_index == key);
         let identity = actor
             .len()
@@ -148,15 +140,7 @@ where
                 ctx,
             )?);
         }
-        pay_id_lookup(state.product_validation_attempts.len(), ctx)?;
-        let attempts = state
-            .product_validation_attempts
-            .get(&id)
-            .map_or(&[][..], Vec::as_slice);
-        ctx.charge_work(
-            attempts.len() as u64,
-            std::mem::size_of_val(attempts) as u64,
-        )?;
+        let attempts = self.products.attempts(state, id, ctx)?;
         let attempt = attempts.iter().find(|row| row.validation_index == key);
         let width = identity
             .checked_add(receipt.map_or(0, |r| r.module_id.len()))

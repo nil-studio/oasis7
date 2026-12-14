@@ -8,6 +8,7 @@ mod tick_modules;
 mod tick_organization_membership;
 mod tick_recipe;
 mod tick_war;
+mod validation_history;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
 use super::formal_retention_projection::{base_field_count, serialize_prefix};
@@ -53,7 +54,15 @@ pub(super) struct TickDataFields<'a> {
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct TickRecipes<'a> {
     pending: Option<&'a TickPendingRecipeJobs<'a>>,
+    validation: Option<&'a TickValidationHistory>,
     fields: Option<TickRecipeFields<'a>>,
+}
+
+/// Per-job replacement lists, with every unchanged job borrowed from the owner.
+#[derive(Debug, Default)]
+pub struct TickValidationHistory {
+    pub receipts: BTreeMap<ActionId, TickPaidRow<Vec<ProductValidationReceiptV1>>>,
+    pub attempts: BTreeMap<ActionId, TickPaidRow<Vec<ProductValidationAttemptV1>>>,
 }
 
 mod tick_gameplay_proposals;
@@ -452,6 +461,11 @@ impl<'a> WorldStateProjection<'a> {
     /// Project the latest alliance insertions, replacements and removals.
     pub fn with_tick_alliances(mut self, rows: TickAllianceRows<'a>) -> Self {
         self.tick_alliances = Some(rows);
+        self
+    }
+
+    pub fn with_tick_validation_history(mut self, history: &'a TickValidationHistory) -> Self {
+        self.tick_recipes.get_or_insert_default().validation = Some(history);
         self
     }
 

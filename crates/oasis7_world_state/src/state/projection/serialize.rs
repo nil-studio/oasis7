@@ -1,3 +1,4 @@
+use super::validation_history::ValidationFields;
 use super::*;
 use serde::ser::SerializeMap;
 
@@ -106,6 +107,12 @@ where
     S: serde::Serializer,
 {
     let tick_pending_recipe_jobs = tick_recipes.and_then(|rows| rows.pending);
+    let validation = ValidationFields {
+        state,
+        validation: tick_recipes.and_then(|r| r.validation),
+        legacy: industry_history_overlay,
+    };
+    validation.check::<S::Error>()?;
     let tick_recipe_fields = tick_recipes.and_then(|rows| rows.fields);
     let tick_collect_data_nonces = tick_data_fields.and_then(|fields| fields.nonces);
     let tick_data_permissions = tick_data_fields.and_then(|fields| fields.permissions);
@@ -280,17 +287,13 @@ where
                 && tick_collect_data_nonces.is_none_or(|rows| rows.is_empty())
                 && economy_data_overlay.is_none_or(|overlay| !overlay.has_projected_nonces(state)),
         )
-        - usize::from(
-            state.product_validation_receipts.is_empty() && industry_history_overlay.is_none(),
-        )
+        - usize::from(validation.omit_receipts())
         - usize::from(
             state.factory_construction_receipts.is_empty()
                 && industry_overlay.is_none_or(|v| !v.has_construction_receipt())
                 && tick_factory_builds.is_none_or(|fields| fields.receipts.is_empty()),
         )
-        - usize::from(
-            state.product_validation_attempts.is_empty() && industry_history_overlay.is_none(),
-        )
+        - usize::from(validation.omit_attempts())
         - usize::from(
             state.recipe_completion_receipts.is_empty()
                 && industry_overlay.is_none_or(|v| !v.has_completion_receipt()),
@@ -531,14 +534,7 @@ where
             &state.factory_production_failure_dispositions,
         )?;
     }
-    if let Some(overlay) = industry_history_overlay {
-        overlay.serialize_receipts(state, &mut output)?;
-    } else if !state.product_validation_receipts.is_empty() {
-        output.serialize_field(
-            "product_validation_receipts",
-            &state.product_validation_receipts,
-        )?;
-    }
+    validation.receipts(&mut output)?;
     if let Some(overlay) = module_release_overlay {
         output.serialize_field(
             "product_profiles",
@@ -680,14 +676,7 @@ where
             &state.factory_construction_receipts,
         )?;
     }
-    if let Some(overlay) = industry_history_overlay {
-        overlay.serialize_attempts(state, &mut output)?;
-    } else if !state.product_validation_attempts.is_empty() {
-        output.serialize_field(
-            "product_validation_attempts",
-            &state.product_validation_attempts,
-        )?;
-    }
+    validation.attempts(&mut output)?;
     output.serialize_field(
         "product_validation_delivery_cursor",
         &product_validation_delivery_cursor.unwrap_or(&state.product_validation_delivery_cursor),

@@ -247,3 +247,71 @@ fn product_outputs_resume_original_delivery_without_a_second_call() {
         },
     );
 }
+
+#[test]
+fn output_history_matches_hot_after_each_checkpoint_and_duplicate() {
+    use crate::{
+        ProductValidationAttemptV1, ProductValidationDecision, ProductValidationReceiptV1,
+    };
+    let mut source = fixture();
+    source.state.time = 8;
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            for (job_id, index) in [(20, 0), (5, 1), (20, 1), (20, 0)] {
+                let attempt = ProductValidationAttemptV1 {
+                    job_id,
+                    validation_index: Some(index),
+                    requester_agent_id: BUILDER.into(),
+                    module_id: "demo.product.metal".into(),
+                    stack: MaterialStack::new("metal", 2),
+                };
+                let receipt = ProductValidationReceiptV1 {
+                    job_id,
+                    validation_index: Some(index),
+                    requester_agent_id: BUILDER.into(),
+                    module_id: attempt.module_id.clone(),
+                    stack: attempt.stack.clone(),
+                    decision: ProductValidationDecision::accepted(
+                        "metal",
+                        if index == 0 { 2 } else { 1 },
+                        true,
+                        vec!["standard".into()],
+                    ),
+                    failure_detail: None,
+                };
+                for event in [
+                    DomainEvent::ProductValidationAttemptStarted { attempt },
+                    DomainEvent::ProductValidationRecorded { receipt },
+                ] {
+                    let writes = frame.prepare_output_history(&event, MAX).unwrap();
+                    hot.state
+                        .apply_domain_event(&event, hot.state.time)
+                        .unwrap();
+                    frame.install_output_history(writes);
+                    frame.products.cursor.advance_to(2, job_id);
+                    hot.state
+                        .product_validation_delivery_cursor
+                        .advance_to(2, job_id);
+                    let actual = frame.prefix_state_root(8 << 20).unwrap();
+                    assert_eq!(&*actual, &hot.current_state_root_hash().unwrap());
+                }
+            }
+            assert_eq!(frame.products.history.receipts[&20].0.len(), 2);
+            let conflict = DomainEvent::ProductValidationAttemptStarted {
+                attempt: ProductValidationAttemptV1 {
+                    job_id: 20,
+                    validation_index: Some(0),
+                    requester_agent_id: BUILDER.into(),
+                    module_id: "other".into(),
+                    stack: MaterialStack::new("metal", 2),
+                },
+            };
+            assert!(frame.prepare_output_history(&conflict, MAX).is_err());
+            assert_eq!(frame.products.history.attempts[&20].0.len(), 2);
+        },
+    );
+}
