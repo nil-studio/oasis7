@@ -5,10 +5,8 @@ use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::tests::{
     Pages, bootstrap_with_roots, limits, pages, parent, quota, work,
 };
-use crate::world::safe_alternative::tests::{execute, fixture, proposal, signed};
 use crate::{CausedBy, DomainEvent, World, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId, ResourceKind};
-use oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Alt;
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionTransaction, RootSetV1},
     incremental_value::ValueTreeError,
@@ -976,36 +974,8 @@ fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() 
     assert_unsupported(world, "native actor/factory FIFO front");
 }
 
-#[test]
-fn native_build_fifo_rejects_real_safe_alternative_binding() {
-    let (mut world, private) = fixture();
-    let record = world
-        .apply_authenticated_safe_alternative(&proposal(&private, "guard-native-build"))
-        .unwrap();
-    let candidate = &record["candidates"][0];
-    let confirmation = signed(
-        &private,
-        Alt::Confirm {
-            request_id: record["request_id"].as_str().unwrap().into(),
-            generation: 1,
-            candidate_id: candidate["candidate_id"].as_str().unwrap().into(),
-            candidate_digest: candidate["candidate_digest"].as_str().unwrap().into(),
-            confirmation_id: "native-build-confirm".into(),
-            valid_until_tick: 15,
-        },
-    );
-    let record = world
-        .apply_authenticated_safe_alternative(&confirmation)
-        .unwrap();
-    let accepted = world
-        .apply_authenticated_safe_alternative(&execute(&private, &record))
-        .unwrap();
-    let actual = world.pending_actions.front().unwrap();
-    let protected_id = accepted["authorization"]["action_id"].as_u64();
-    assert_eq!(protected_id, Some(actual.id));
-    assert!(world.safe_alternative_action_guard(actual).is_ok());
-    assert_unsupported(world, "native actor/factory SafeAlternative");
-}
+#[path = "paged_tick_native_safe_fifo_tests.rs"]
+mod safe_fifo;
 
 #[test]
 fn native_build_fifo_rejects_a_matching_active_rule() {

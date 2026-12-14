@@ -50,6 +50,7 @@ fn mixed_latest_maps_and_new_audit_closure_match_original_hot_encoder() {
     let audit_refs: Vec<_> = audits.iter().map(|(k, v)| (k.as_str(), v)).collect();
     let context_refs: Vec<_> = contexts.iter().map(|(k, v)| (k.as_str(), v)).collect();
     let overlay = MixedCommandAuthorizationOverlay {
+        safe_alternatives: &[],
         grants: &grant_refs,
         nonces: &nonce_refs,
         budgets: &budget_refs,
@@ -131,6 +132,7 @@ fn mixed_unsorted_duplicate_or_unbound_closures_fail_without_retaining_workspace
                 [("a", &value), ("a", &value)]
             };
             let overlay = MixedCommandAuthorizationOverlay {
+                safe_alternatives: &[],
                 grants: if mode < 2 || mode == 4 { &keys } else { &[] },
                 nonces: &[],
                 budgets: &[],

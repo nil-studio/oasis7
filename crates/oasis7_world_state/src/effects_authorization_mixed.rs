@@ -12,6 +12,7 @@ use crate::capability_authorization::{
 /// A closure overrides only the first/committed receipt fields of the selected
 /// audit (proposal before base). It does not prove authorization or an ACK.
 pub struct MixedCommandAuthorizationOverlay<'a> {
+    pub safe_alternatives: &'a [(&'a str, &'a serde_json::Value)],
     pub grants: &'a [(&'a str, &'a serde_json::Value)],
     pub nonces: &'a [(&'a str, &'a CapabilityAuthorizationNonceRecord)],
     pub budgets: &'a [(&'a str, &'a CapabilityBudgetAccount)],
@@ -129,6 +130,18 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     updates: &MixedCommandAuthorizationOverlay<'_>,
     closures: &[&ReceiptClosure],
 ) -> Result<()> {
+    let retained = &view.revocation.safe_alternatives;
+    let safe = updates.safe_alternatives;
+    map_work(ctx, retained, safe, &[])?;
+    // Only terminal replacements are possible. Never introduce a new
+    // authorization while serializing a business outcome.
+    for &(key, _) in safe {
+        let probes = 12 * (usize::BITS - retained.len().max(1).leading_zeros()) as usize;
+        ctx.charge_work(probes as u64, mul(probes, key.len())? as u64)?;
+        if !retained.contains_key(key) {
+            return Err(bad("unbound SafeAlternative terminal"));
+        }
+    }
     map_work(ctx, view.grants, updates.grants, &[])?;
     map_work(ctx, view.nonce_records, updates.nonces, &[])?;
     map_work(ctx, view.budget_accounts, updates.budgets, &[])?;

@@ -476,7 +476,7 @@ where
         settled
     }
 
-    fn publish_rule_rejection<'front>(
+    pub(super) fn publish_rule_rejection<'front>(
         &mut self,
         front: &'front FrontData,
         build: impl FnOnce(&mut Self) -> Result<PreparedActionOutcome<'front>, PagedActionError>,

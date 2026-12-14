@@ -85,6 +85,7 @@ enum Domain {
     AllianceAction(u64),
     WarDeclaration(u64),
     StageS1Authority(u64),
+    SafeTerminal,
     GovernedRegistry,
     GovernedProposal,
     MetaProgress(u64),
@@ -160,6 +161,7 @@ impl Domain {
             | Self::OrganizationActivityClose
             | Self::FactoryBuilt
             | Self::FactoryDepreciation
+            | Self::SafeTerminal
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
             | Self::GovernedProposal
@@ -431,6 +433,12 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
             ),
+            Self::SafeTerminal => matches!(
+                body,
+                WorldEventBody::CapabilityAuthorization(
+                    crate::CapabilityAuthorizationEvent::SafeAlternativeOutcomeRecorded { .. }
+                )
+            ),
             Self::StageS1Authority(commit_tick) => matches!(
                 body,
                 WorldEventBody::CapabilityAuthorization(
@@ -572,6 +580,25 @@ impl TrustedCommandStage<'_> {
     }
 
     // dark: #8600
+    pub(in crate::world) fn append_safe_terminal<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::SafeTerminal,
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
     pub(in crate::world) fn append_indexed_stage_s1_authority<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,

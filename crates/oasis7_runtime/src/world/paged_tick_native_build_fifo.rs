@@ -71,7 +71,6 @@ where
         let base = frame.base;
         let unsupported = PagedActionError::Unsupported;
         let invalid = PagedActionError::Invalid;
-        let safe_alt = &base.capability_revocation_state.safe_alternatives;
         frame.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
@@ -89,12 +88,6 @@ where
                     {
                         return Err(unsupported("native actor/factory module/rule profile"));
                     }
-                    // SafeAlternative binds an actual action ID independently of
-                    // its family. Do not authorize any row until the paid guard
-                    // and terminal checks are wired; no caller-supplied flag.
-                    if !safe_alt.is_empty() {
-                        return Err(unsupported("native actor/factory SafeAlternative"));
-                    }
                     Ok::<(), PagedActionError>(())
                 })
             })
@@ -102,6 +95,15 @@ where
         // Every front reads the candidate produced by the preceding one.
         // An unsupported later original aborts the entire private transaction.
         while let Some(front) = frame.next_governance_front(maximum, maximum)? {
+            if let Some(reason) = frame.prepare_retained_safe_guard(
+                &front,
+                &base.state.gameplay_policy.forbidden_location_ids,
+                maximum,
+            )? {
+                let result = frame.publish_safe_refusal(&front, &reason, maximum)?;
+                frame.publish_safe_terminal(&front, &result, maximum)?;
+                continue;
+            }
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
                 if !matches!(
@@ -206,6 +208,7 @@ where
                     .run_settled_pre_post_events(&front, &mut published, prefix(), worker, maximum)
                     .map_err(NativeBuildFifoFailure::Event)?;
             }
+            frame.publish_safe_terminal(&front, published.result(), maximum)?;
             frame
                 .run_settled_post_action(&front, published, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Rule)?;
