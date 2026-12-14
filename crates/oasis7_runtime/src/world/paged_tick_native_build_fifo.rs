@@ -103,10 +103,15 @@ where
         while let Some(front) = frame.next_governance_front(maximum, maximum)? {
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
+                if let Action::WorldRule { command, .. } = &front.original.action
+                    && !super::super::organization_deposit_action::supported(command)
+                {
+                    return Err(unsupported("native actor/factory FIFO front"));
+                }
                 if base.state.world_rules.is_some()
                     && !matches!(
                         &front.original.action,
-                        Action::ScheduleEssentialRecipe { .. } | Action::WorldRule{command:oasis7_agent_api::world_action::WorldRuleCommandV1::DepositOrganizationEstate{..},..}
+                        Action::ScheduleEssentialRecipe { .. } | Action::WorldRule { .. }
                     )
                 {
                     return Err(unsupported("native actor/factory module/rule profile"));
@@ -116,7 +121,8 @@ where
                     Action::WorldServiceIntent { .. }
                         | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
-                        | Action::ScheduleEssentialRecipe { .. } | Action::WorldRule{command:oasis7_agent_api::world_action::WorldRuleCommandV1::DepositOrganizationEstate{..},..}
+                        | Action::ScheduleEssentialRecipe { .. }
+                        | Action::WorldRule { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }

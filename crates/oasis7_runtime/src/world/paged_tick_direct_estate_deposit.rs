@@ -7,7 +7,10 @@ use super::super::{
 };
 use super::*;
 use crate::Action;
-use oasis7_formal_protocol::{incremental_state::MerkleNodeReader, incremental_value::{ValueNodeReader, ValueNodeWriter}};
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
 use oasis7_world_state::world_rules::OwnedOrganizationDepositDelta;
 
 pub(super) struct SharedMaterialEntry<'a> {
@@ -55,13 +58,19 @@ impl<'a> OrganizationRows<'a> {
     ) -> Result<SharedMaterialEntry<'a>> {
         self.qualify(ctx)?;
         let mut structural = delta.install_backing(
-            &self.base.state, &self.entries, shared_custody, maximum, ctx,
+            &self.base.state,
+            &self.entries,
+            shared_custody,
+            maximum,
+            ctx,
         )?;
         let mut strings = delta.install_strings(maximum, ctx)?;
         let storage = reserve(size_of::<InstallEffect>(), maximum, ctx)?;
         let growth = self.prepare_next(maximum, ctx)?;
-        fee.merge(&mut structural).expect("same-pool organization backing");
-        fee.merge(&mut strings._fee).expect("same-pool organization keys");
+        fee.merge(&mut structural)
+            .expect("same-pool organization backing");
+        fee.merge(&mut strings._fee)
+            .expect("same-pool organization keys");
         let effect = InstallEffect {
             delta,
             strings,
@@ -108,17 +117,22 @@ where
                 return Err(invalid());
             }
             let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
-            let Action::WorldRule {
-                command: WorldRuleCommandV1::DepositOrganizationEstate { .. },
-                ..
-            } = &envelope.action
-            else {
+            let Action::WorldRule { command, .. } = &envelope.action else {
                 return Ok(None);
             };
 
+            if !matches!(
+                command,
+                WorldRuleCommandV1::DepositOrganizationEstate { .. }
+            ) && !oasis7_world_state::world_rules::terminal_world_rule(command)
+            {
+                return Ok(None);
+            }
             let (body, delta) = {
                 let edits = self.materials.organization_material_edits(ctx)?;
-                let views = self.organization.views(Some(&self.agents), loans, maximum, ctx)?;
+                let views = self
+                    .organization
+                    .views(Some(&self.agents), loans, maximum, ctx)?;
                 let read = OrganizationAvailabilityRead::from_world(&self.organization.base.state)
                     .with_staged(&views.availability)
                     .with_staged_activity(&views.activity)
@@ -131,13 +145,21 @@ where
                 .prepare_action(
                     envelope,
                     now,
-                    DepositActionLimits { event_bytes: maximum, delta_bytes: maximum },
+                    DepositActionLimits {
+                        event_bytes: maximum,
+                        delta_bytes: maximum,
+                    },
                     ctx,
                 )?;
                 (body, delta)
             };
-            let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id() {
-                Some(self.agents.prepare_mailbox_data(actor, body.value(), maximum, ctx)?.ok_or_else(invalid)?)
+            let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id()
+            {
+                Some(
+                    self.agents
+                        .prepare_mailbox_data(actor, body.value(), maximum, ctx)?
+                        .ok_or_else(invalid)?,
+                )
             } else {
                 None
             };
@@ -151,11 +173,15 @@ where
                         maximum,
                         ctx,
                     )?;
-                    let actor = row.activity.as_ref().map(|(actor, at)| {
-                        self.agents.prepare_build_actor(actor, None, *at, ctx)
-                    }).transpose()?;
+                    let actor = row
+                        .activity
+                        .as_ref()
+                        .map(|(actor, at)| self.agents.prepare_build_actor(actor, None, *at, ctx))
+                        .transpose()?;
                     Ok::<_, PagedActionError>(DepositState {
-                        organization: self.organization.prepare_deposit_entry(owned, maximum, ctx)?,
+                        organization: self
+                            .organization
+                            .prepare_deposit_entry(owned, maximum, ctx)?,
                         material,
                         actor,
                     })

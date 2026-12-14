@@ -300,6 +300,11 @@ struct Registrations<'a> {
 impl Serialize for Registrations<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_map(Some(self.base.len()))?;
+        let mut manifests = self
+            .debits
+            .into_iter()
+            .flat_map(|r| r.manifests.iter())
+            .peekable();
         let mut pauses = self
             .settlements
             .iter()
@@ -317,7 +322,9 @@ impl Serialize for Registrations<'_> {
                 let pause = pauses
                     .next_if(|settlement| settlement.organization_id == key)
                     .and_then(|settlement| settlement.paused_reason);
-                let deposit = self.debits.and_then(|r| r.manifests.get(key).copied());
+                let deposit = manifests
+                    .next_if(|(id, _)| **id == key)
+                    .map(|(_, &delta)| delta);
                 if edits.is_some() || pause.is_some() || deposit.is_some() {
                     output.serialize_entry(
                         key,
@@ -333,6 +340,11 @@ impl Serialize for Registrations<'_> {
                 }
             },
         )?;
+        if manifests.next().is_some() {
+            return Err(serde::ser::Error::custom(
+                "missing tick manifest registration",
+            ));
+        }
         output.end()
     }
 }

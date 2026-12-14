@@ -172,13 +172,9 @@ where
                     )
                 });
             }
-            Action::WorldRule {
-                command:
-                    oasis7_agent_api::world_action::WorldRuleCommandV1::DepositOrganizationEstate {
-                        ..
-                    },
-                ..
-            } => {
+            Action::WorldRule { command, .. }
+                if super::organization_deposit_action::supported(command) =>
+            {
                 if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
                     self.publish_action_outcome(front, accepted, maximum)?;
                 }
@@ -206,7 +202,7 @@ where
                     })
                 })?;
                 let id =
-                    stage.append_indexed_estate_deposit(self.control, front.original.id, event)?;
+                    stage.append_indexed_rule_result(self.control, front.original.id, event)?;
                 Some((PublishedActionResult { id, index }, settled.into_origin()))
             }
             Action::MoveAgent { .. } => {

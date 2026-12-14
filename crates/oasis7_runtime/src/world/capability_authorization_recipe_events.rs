@@ -51,7 +51,7 @@ impl TrustedCommandStage<'_> {
 
     // The direct deposit writer has already applied the mailbox and debit
     // to private rows. Only the linked event is added to the stage here.
-    pub(in crate::world) fn append_indexed_estate_deposit<R, W, C>(
+    pub(in crate::world) fn append_indexed_rule_result<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
@@ -65,7 +65,7 @@ impl TrustedCommandStage<'_> {
         self.append_owned_module_event(
             io,
             event,
-            Domain::EstateDeposit(action_id),
+            Domain::WorldRuleResult(action_id),
             |_, _| Ok(()),
             |_, _| Ok(()),
         )

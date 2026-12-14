@@ -809,6 +809,9 @@ pub(super) fn prepare_rule_commit(
     if measure_json_with_work_v1(event.command, meter.work)? > 65_536 {
         return Err(invalid("world_rule_command_too_large").into());
     }
+    if crate::world_rules::retired_organization_command(event.command) {
+        return Err(invalid("organization_continuity_upgrade_required").into());
+    }
     if let Some(proposal) = event.command.governance_proposal() {
         if let Some(rules) = read.rules {
             meter.lookup(rules.governance_effects.len(), proposal.len())?;
@@ -952,6 +955,41 @@ fn prepare<'a>(
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// An exact receipt precedes the upgrade/system-only gate, including
+    /// receipts retained from before the organization cutover.
+    pub fn verify_terminal_rule_replay(
+        &mut self,
+        read: OrganizationAvailabilityRead<'_>,
+        event: &DomainEvent,
+    ) -> Result<(), OrganizationAvailabilityError> {
+        match self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)?;
+            let input = RuleCommitInput::read(event)
+                .filter(|input| {
+                    input.action_id != 0 && crate::world_rules::terminal_world_rule(input.command)
+                })
+                .ok_or(ControlPageError::Invalid("terminal rule original"))?;
+            let memory = ctx.memory_budget().clone();
+            let diagnostic = memory.reserve(1024, MemoryClass::Ordinary)?;
+            let mut work = |visits, bytes| ctx.charge_work(visits, bytes);
+            let mut meter = Meter {
+                work: &mut work,
+                memory: Some(&memory),
+            };
+            match prepare_rule_commit(read, input, &mut meter) {
+                Ok(None) => Ok(Ok(())),
+                Ok(Some(_)) => Err(ControlPageError::Invalid("terminal rule produced write")),
+                Err(Failure::Rule(error)) => Ok(Err(diagnostic.retain(error))),
+                Err(Failure::Control(error)) => Err(error),
+            }
+        }) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(OrganizationAvailabilityError::Rejected(error)),
+            Err(error) => Err(OrganizationAvailabilityError::Control(error)),
+        }
+    }
+
     /// Prepare exactly one availability command from the latest borrowed
     /// state. An identical stored receipt returns no delta. Business rejection
     /// preserves the original error and funding; a control failure poisons

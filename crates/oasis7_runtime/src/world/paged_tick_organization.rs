@@ -277,6 +277,33 @@ impl<'a> OrganizationRows<'a> {
             }
             rows.manifests.insert(org, delta.as_ref());
         }
+        // Source prescan and canonical hash each merge ordered maps. A
+        // comparison consumes a retained or staged key in either pass.
+        if !rows.is_empty() {
+            let base = self.base.state.world_rules.as_ref().ok_or_else(invalid)?;
+            let continuity = &base.organization_continuity;
+            for key in base
+                .requests
+                .keys()
+                .chain(base.organization_estate.keys())
+                .chain(continuity.assets.keys())
+                .chain(continuity.registrations.keys())
+                .map(String::as_str)
+                .chain(rows.receipts.keys().copied())
+                .chain(rows.deposits.keys().copied())
+                .chain(rows.deposits.keys().copied())
+                .chain(rows.manifests.keys().copied())
+                .chain(
+                    base.emergency_supply
+                        .restricted_power
+                        .keys()
+                        .map(String::as_str),
+                )
+                .chain(power.keys().map(String::as_str))
+            {
+                ctx.charge_work(8, 8 * key.len() as u64)?;
+            }
+        }
         Ok(fee.retain(rows))
     }
 

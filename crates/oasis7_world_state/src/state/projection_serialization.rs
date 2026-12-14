@@ -10,7 +10,7 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, serializer,
+            None, None, None, None, None, None, serializer,
         )
     }
 }

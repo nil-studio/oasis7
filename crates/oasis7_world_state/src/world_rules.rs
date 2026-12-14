@@ -188,17 +188,7 @@ impl PreparedWorldRule {
         if serde_json::to_vec(command)?.len() > 65_536 {
             return Err(invalid("world_rule_command_too_large"));
         }
-        if matches!(
-            command,
-            WorldRuleCommandV1::OpenOrganizationProtection { .. }
-                | WorldRuleCommandV1::BeginOrganizationDissolution { .. }
-                | WorldRuleCommandV1::AdvanceOrganization { .. }
-                | WorldRuleCommandV1::GrantOrganizationScope { .. }
-                | WorldRuleCommandV1::RevokeOrganizationScope { .. }
-                | WorldRuleCommandV1::RequestOrganizationRecovery { .. }
-                | WorldRuleCommandV1::ResolveOrganizationRecovery { .. }
-                | WorldRuleCommandV1::DisposeOrganizationEstate { .. }
-        ) {
+        if retired_organization_command(command) {
             return Err(invalid("organization_continuity_upgrade_required"));
         }
         if command
@@ -400,6 +390,23 @@ impl PreparedWorldRule {
         }
         Ok(())
     }
+}
+pub fn retired_organization_command(command: &WorldRuleCommandV1) -> bool {
+    matches!(
+        command,
+        WorldRuleCommandV1::OpenOrganizationProtection { .. }
+            | WorldRuleCommandV1::BeginOrganizationDissolution { .. }
+            | WorldRuleCommandV1::AdvanceOrganization { .. }
+            | WorldRuleCommandV1::GrantOrganizationScope { .. }
+            | WorldRuleCommandV1::RevokeOrganizationScope { .. }
+            | WorldRuleCommandV1::RequestOrganizationRecovery { .. }
+            | WorldRuleCommandV1::ResolveOrganizationRecovery { .. }
+            | WorldRuleCommandV1::DisposeOrganizationEstate { .. }
+    )
+}
+/// These originals can only replay a stored effect or terminate at admission.
+pub fn terminal_world_rule(command: &WorldRuleCommandV1) -> bool {
+    retired_organization_command(command) || command.is_runtime_observation()
 }
 pub fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {

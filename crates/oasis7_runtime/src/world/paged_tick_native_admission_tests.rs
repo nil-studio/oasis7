@@ -137,3 +137,46 @@ fn estate_receipts_and_latest_manifest_survive_retry_and_short_balance() {
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
     });
 }
+#[test]
+fn retired_and_system_only_world_rules_keep_receipt_priority() {
+    use super::super::super::super::organization_deposit_action::tests::{envelope, setup};
+    use oasis7_agent_api::world_action::{
+        OrganizationContinuityCommandV1 as Continuity, WorldRuleCommandV1 as Command,
+    };
+    let mut world = setup(crate::WorldState::default(), "owner", 7);
+    let old = Command::OpenOrganizationProtection {
+        organization_id: "estates".into(),
+    };
+    let rule = |id: &str, command| Action::WorldRule {
+        actor_id: "owner".into(),
+        request_id: id.into(),
+        command,
+    };
+    world.submit_action(envelope("owner", "used", 0, 2).action);
+    world.submit_action(rule("used", old.clone()));
+    world.submit_action(rule("retired", old));
+    let last = world.submit_action(rule(
+        "observation",
+        Command::OrganizationContinuity {
+            command: Continuity::FinalizeAvailabilityUnknown {
+                organization_id: "estates".into(),
+                through_world_tick: 38,
+            },
+        },
+    ));
+    industry_fifo::compare(world, last, |_, events| {
+        let errors = events
+            .iter()
+            .filter_map(|e| match &e.body {
+                WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
+                    Some(format!("{reason:?}"))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 3);
+        assert!(errors[0].contains("request_content_conflict"));
+        assert!(errors[1].contains("organization_continuity_upgrade_required"));
+        assert!(errors[2].contains("runtime_observation_is_system_only"));
+    });
+}

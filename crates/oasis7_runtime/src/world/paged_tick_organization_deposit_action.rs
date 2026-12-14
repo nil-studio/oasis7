@@ -69,7 +69,10 @@ impl DepositActionRead<'_> {
             else {
                 return Err(PagedActionError::Invalid(LABEL));
             };
-            require_deposit(command)?;
+            let terminal = oasis7_world_state::world_rules::terminal_world_rule(command);
+            if !terminal {
+                require_deposit(command)?;
+            }
             let (binding, _binding_fee) = paid_binding(self.world, ctx)?;
             let body = ctx.construct_tick_domain_event_body(
                 DomainEventParts::WorldRuleCommitted {
@@ -82,6 +85,15 @@ impl DepositActionRead<'_> {
                 },
                 limits.event_bytes,
             )?;
+            if terminal {
+                return match ctx.verify_terminal_rule_replay(self.organization, body.value()) {
+                    Ok(()) => Ok(DepositActionPlan { body, delta: None }),
+                    Err(OrganizationAvailabilityError::Rejected(error)) => {
+                        reject_action(envelope.id, &error, limits.event_bytes, ctx)
+                    }
+                    Err(OrganizationAvailabilityError::Control(error)) => Err(error.into()),
+                };
+            }
             let delta = match ctx.prepare_organization_deposit(
                 self.organization,
                 body.value(),
@@ -249,6 +261,12 @@ impl DepositActionRead<'_> {
     }
 }
 
+pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
+    matches!(
+        command,
+        WorldRuleCommandV1::DepositOrganizationEstate { .. }
+    ) || oasis7_world_state::world_rules::terminal_world_rule(command)
+}
 fn require_deposit(command: &WorldRuleCommandV1) -> Result<()> {
     if matches!(
         command,
