@@ -743,8 +743,7 @@ fn prune_hot_commit_messages_keeps_pinned_execution_checkpoint_blobs() {
         .expect("build checkpoint commit")
         .expect("message")
         .payload;
-    let decoded =
-        serde_json::from_slice::<ReplicatedCommitPayload>(&descriptor).expect("payload");
+    let decoded = serde_json::from_slice::<ReplicatedCommitPayload>(&descriptor).expect("payload");
     assert_eq!(decoded.actions, decision_1.committed_actions);
     assert_eq!(decoded.action_root, decision_1.action_root);
     assert_eq!(serde_json::to_vec(&decoded).unwrap(), descriptor);
