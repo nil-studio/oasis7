@@ -19,7 +19,7 @@ where
 {
     /// Prepare only: a later Tick tail owns consumption and installation.
     #[allow(dead_code)] // dark: #8600; private ordinary Tick candidate until tail wiring.
-    fn prepare_tick_consensus(
+    pub(super) fn prepare_tick_consensus(
         &mut self,
         maximum_projection: usize,
     ) -> Result<ReservedValue<TickConsensusRecord>, PagedActionError> {

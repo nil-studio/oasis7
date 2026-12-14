@@ -23,13 +23,34 @@ impl World {
         &self,
         changes: &super::super::ModuleChangeSet,
     ) -> Result<(), WorldError> {
+        self.validate_registry_change(changes, &self.module_registry, None, |m| {
+            self.ensure_module_admission_allowed(m)
+        })
+    }
+    pub(super) fn validate_registry_change(
+        &self,
+        changes: &crate::ModuleChangeSet,
+        registry: &ModuleRegistry,
+        storage: Option<bool>,
+        admission: impl Fn(&ModuleManifest) -> Result<(), WorldError>,
+    ) -> Result<(), WorldError> {
+        let check_storage = |id: &str, version: &str| match storage {
+            None => self.validate_m1_storage_activation(id, version),
+            Some(compatible)
+                if id == crate::M1_STORAGE_POWER_MODULE_ID
+                    && version == crate::M1_STORAGE_POWER_MODULE_VERSION =>
+            {
+                Self::check_storage_migration(compatible)
+            }
+            Some(_) => Ok(()),
+        };
         let mut register_ids = BTreeSet::new();
         let mut activate_ids = BTreeSet::new();
         let mut deactivate_ids = BTreeSet::new();
         let mut upgrade_ids = BTreeSet::new();
 
         for module in &changes.register {
-            self.ensure_module_admission_allowed(module)?;
+            admission(module)?;
             if !register_ids.insert(module.module_id.clone()) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("duplicate register module_id {}", module.module_id),
@@ -38,7 +59,7 @@ impl World {
         }
 
         for activation in &changes.activate {
-            self.validate_m1_storage_activation(&activation.module_id, &activation.version)?;
+            check_storage(&activation.module_id, &activation.version)?;
             if !activate_ids.insert(activation.module_id.clone()) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("duplicate activate module_id {}", activation.module_id),
@@ -55,7 +76,7 @@ impl World {
         }
 
         for upgrade in &changes.upgrade {
-            self.validate_m1_storage_activation(&upgrade.module_id, &upgrade.to_version)?;
+            check_storage(&upgrade.module_id, &upgrade.to_version)?;
             if upgrade.module_id != upgrade.manifest.module_id {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("upgrade manifest module_id mismatch {}", upgrade.module_id),
@@ -77,7 +98,7 @@ impl World {
                     ),
                 });
             }
-            self.ensure_module_admission_allowed(&upgrade.manifest)?;
+            admission(&upgrade.manifest)?;
             if !upgrade_ids.insert(upgrade.module_id.clone()) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("duplicate upgrade module_id {}", upgrade.module_id),
@@ -88,9 +109,7 @@ impl World {
         let mut planned_records = BTreeSet::new();
         for module in &changes.register {
             let key = ModuleRegistry::record_key(&module.module_id, &module.version);
-            if self.module_registry.records.contains_key(&key)
-                || !planned_records.insert(key.clone())
-            {
+            if registry.records.contains_key(&key) || !planned_records.insert(key.clone()) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("module version already registered {key}"),
                 });
@@ -99,7 +118,7 @@ impl World {
 
         for upgrade in &changes.upgrade {
             let to_key = ModuleRegistry::record_key(&upgrade.module_id, &upgrade.to_version);
-            if self.module_registry.records.contains_key(&to_key) {
+            if registry.records.contains_key(&to_key) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("module version already registered {to_key}"),
                 });
@@ -111,13 +130,13 @@ impl World {
             }
 
             let from_key = ModuleRegistry::record_key(&upgrade.module_id, &upgrade.from_version);
-            if !self.module_registry.records.contains_key(&from_key) {
+            if !registry.records.contains_key(&from_key) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("upgrade source missing {from_key}"),
                 });
             }
 
-            if let Some(active_version) = self.module_registry.active.get(&upgrade.module_id)
+            if let Some(active_version) = registry.active.get(&upgrade.module_id)
                 && active_version != &upgrade.from_version
             {
                 return Err(WorldError::ModuleChangeInvalid {
@@ -140,12 +159,11 @@ impl World {
                         m.module_id == activation.module_id && m.version == activation.version
                     })
                 })
-                .or_else(|| self.module_registry.records.get(&key).map(|r| &r.manifest))
+                .or_else(|| registry.records.get(&key).map(|r| &r.manifest))
             {
-                self.ensure_module_admission_allowed(manifest)?;
+                admission(manifest)?;
             }
-            let exists =
-                self.module_registry.records.contains_key(&key) || planned_records.contains(&key);
+            let exists = registry.records.contains_key(&key) || planned_records.contains(&key);
             if !exists {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("activate target missing {key}"),
@@ -158,10 +176,7 @@ impl World {
             will_activate.insert(activation.module_id.clone());
         }
         for deactivation in &changes.deactivate {
-            let has_active = self
-                .module_registry
-                .active
-                .contains_key(&deactivation.module_id);
+            let has_active = registry.active.contains_key(&deactivation.module_id);
             if !has_active && !will_activate.contains(&deactivation.module_id) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("deactivate target not active {}", deactivation.module_id),
@@ -169,7 +184,7 @@ impl World {
             }
         }
 
-        self.validate_gameplay_activation_conflicts(changes)?;
+        Self::validate_gameplay_activation_conflicts(registry, changes)?;
 
         Ok(())
     }
@@ -188,6 +203,19 @@ impl World {
     }
 
     fn validate_module_manifest(&self, module: &ModuleManifest) -> Result<(), WorldError> {
+        self.validate_module_manifest_at(
+            module,
+            self.module_artifacts.contains(&module.wasm_hash),
+            self.state.time,
+        )
+    }
+
+    pub(super) fn validate_module_manifest_at(
+        &self,
+        module: &ModuleManifest,
+        artifact: bool,
+        now: crate::WorldTime,
+    ) -> Result<(), WorldError> {
         if module.module_id.trim().is_empty() {
             return Err(WorldError::ModuleChangeInvalid {
                 reason: "module_id is empty".to_string(),
@@ -208,7 +236,7 @@ impl World {
                 reason: format!("module interface_version missing for {}", module.module_id),
             });
         }
-        if !self.module_artifacts.contains(&module.wasm_hash) {
+        if !artifact {
             return Err(WorldError::ModuleChangeInvalid {
                 reason: format!("module artifact missing {}", module.wasm_hash),
             });
@@ -246,10 +274,11 @@ impl World {
         self.validate_module_limits(&module.module_id, &module.limits)?;
 
         for cap in &module.required_caps {
-            self.validate_module_required_capability(cap)
-                .map_err(|error| WorldError::ModuleChangeInvalid {
+            self.validate_module_cap_at(cap, now).map_err(|error| {
+                WorldError::ModuleChangeInvalid {
                     reason: format!("module cap admission failed {cap}: {error:?}"),
-                })?;
+                }
+            })?;
         }
 
         Ok(())

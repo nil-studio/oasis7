@@ -148,10 +148,10 @@ impl World {
     }
 
     pub(super) fn validate_gameplay_activation_conflicts(
-        &self,
+        registry: &ModuleRegistry,
         changes: &super::super::ModuleChangeSet,
     ) -> Result<(), WorldError> {
-        let mut post_change_active = self.module_registry.active.clone();
+        let mut post_change_active = registry.active.clone();
         for deactivation in &changes.deactivate {
             post_change_active.remove(&deactivation.module_id);
         }
@@ -167,10 +167,14 @@ impl World {
             post_change_active.insert(activation.module_id.clone(), activation.version.clone());
         }
 
-        let mut claimed_slots: BTreeMap<(String, GameplayModuleKind), String> = BTreeMap::new();
+        let mut claimed_slots: BTreeMap<(&str, GameplayModuleKind), &str> = BTreeMap::new();
         for (module_id, version) in &post_change_active {
-            let manifest =
-                self.resolve_module_manifest_for_version(changes, module_id.as_str(), version)?;
+            let manifest = Self::resolve_module_manifest_for_version(
+                registry,
+                changes,
+                module_id.as_str(),
+                version,
+            )?;
             if manifest.role != ModuleRole::Gameplay {
                 continue;
             }
@@ -178,9 +182,9 @@ impl World {
                 continue;
             };
             for mode in &gameplay.game_modes {
-                let slot = (mode.clone(), gameplay.kind);
+                let slot = (mode.as_str(), gameplay.kind);
                 match claimed_slots.get(&slot) {
-                    Some(existing_module_id) if existing_module_id != module_id => {
+                    Some(existing_module_id) if *existing_module_id != module_id.as_str() => {
                         return Err(WorldError::ModuleChangeInvalid {
                             reason: format!(
                                 "gameplay slot conflict mode='{}' kind='{}': {} vs {}",
@@ -193,7 +197,7 @@ impl World {
                     }
                     Some(_) => {}
                     None => {
-                        claimed_slots.insert(slot, module_id.clone());
+                        claimed_slots.insert(slot, module_id.as_str());
                     }
                 }
             }
@@ -203,7 +207,7 @@ impl World {
     }
 
     fn resolve_module_manifest_for_version<'a>(
-        &'a self,
+        registry: &'a ModuleRegistry,
         changes: &'a super::super::ModuleChangeSet,
         module_id: &str,
         version: &str,
@@ -225,7 +229,7 @@ impl World {
             return Ok(manifest);
         }
         let record_key = ModuleRegistry::record_key(module_id, version);
-        self.module_registry
+        registry
             .records
             .get(&record_key)
             .map(|record| &record.manifest)

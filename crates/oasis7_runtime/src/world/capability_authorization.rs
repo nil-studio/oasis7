@@ -178,6 +178,14 @@ impl World {
         &self,
         cap_ref: &str,
     ) -> Result<(), WorldError> {
+        self.validate_module_cap_at(cap_ref, self.state.time)
+    }
+
+    pub(super) fn validate_module_cap_at(
+        &self,
+        cap_ref: &str,
+        now: crate::WorldTime,
+    ) -> Result<(), WorldError> {
         if self.capability_grants_v2.contains_key(cap_ref) {
             return self.validate_registered_v2_capability_for_admission(cap_ref);
         }
@@ -188,7 +196,7 @@ impl World {
                 .ok_or_else(|| WorldError::ModuleChangeInvalid {
                     reason: format!("module cap missing {cap_ref}"),
                 })?;
-        if grant.is_expired(self.state.time) {
+        if grant.is_expired(now) {
             return Err(WorldError::ModuleChangeInvalid {
                 reason: format!("module cap expired {cap_ref}"),
             });

@@ -1,97 +1,49 @@
 use super::*;
 
-impl World {
-    pub(super) fn handle_module_release_shadow_action(
-        &mut self,
+impl ReviewRead<'_> {
+    pub(in crate::world) fn shadow<E>(
+        &self,
         action_id: ActionId,
         operator_agent_id: &str,
         request_id: u64,
-    ) -> Result<bool, WorldError> {
-        if !self.state.agents.contains_key(operator_agent_id) {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::AgentNotFound {
-                        agent_id: operator_agent_id.to_string(),
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
+        evaluate: impl FnOnce(
+            &oasis7_world_state::state::ModuleReleaseRequestState,
+        ) -> Result<Result<String, String>, E>,
+    ) -> Result<DomainEvent, E> {
+        let denied = |note| DomainEvent::ActionRejected {
+            action_id,
+            reason: RejectReason::RuleDenied { notes: vec![note] },
+        };
+        if !(self.agent)(operator_agent_id) {
+            return Ok(DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::AgentNotFound {
+                    agent_id: operator_agent_id.to_owned(),
+                },
+            });
         }
-        let Some(request) = self.state.module_release_requests.get(&request_id).cloned() else {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release shadow rejected: request not found ({request_id})"
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
+        let Some(request) = (self.request)(request_id) else {
+            return Ok(denied(format!(
+                "module release shadow rejected: request not found ({request_id})"
+            )));
         };
         if !matches!(request.status, ModuleReleaseRequestStatus::Requested) {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release shadow rejected: invalid status {:?} for request {}",
-                            request.status, request_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
+            return Ok(denied(format!(
+                "module release shadow rejected: invalid status {:?} for request {}",
+                request.status, request_id
+            )));
         }
-        if self.reject_frozen_module_admission(action_id, &request.manifest)? {
-            return Ok(true);
+        if let Err(error) = (self.admission)(&request.manifest) {
+            return Ok(denied(format!("{error:?}")));
         }
-        if let Err(reason) = self.validate_module_release_profile_changes(&request.profile_changes)
-        {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!("module release shadow rejected: {reason}")],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        let shadow_manifest_hash = match self.evaluate_module_release_shadow_hash(
-            &request.manifest,
-            request.activate,
-            &request.profile_changes,
-        ) {
-            Ok(hash) => hash,
-            Err(reason) => {
-                self.append_event(
-                    WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![reason],
-                        },
-                    }),
-                    Some(CausedBy::Action(action_id)),
-                )?;
-                return Ok(true);
-            }
-        };
-        self.append_event(
-            WorldEventBody::Domain(DomainEvent::ModuleReleaseShadowed {
+        Ok(match evaluate(request)? {
+            Ok(manifest_hash) => DomainEvent::ModuleReleaseShadowed {
                 request_id,
-                operator_agent_id: operator_agent_id.to_string(),
-                manifest_hash: shadow_manifest_hash,
-            }),
-            Some(CausedBy::Action(action_id)),
-        )?;
-        Ok(true)
+                operator_agent_id: operator_agent_id.to_owned(),
+                manifest_hash,
+            },
+            Err(note) => denied(note),
+        })
     }
 }
 
