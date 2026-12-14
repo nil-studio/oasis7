@@ -627,42 +627,39 @@ fn verify_zero_unsettled_write_originals(
             | IntentOutcome::Rejected { .. }
             | IntentOutcome::Expired => (),
         }
+        if !matches!(response.outcome, IntentOutcome::Committed { .. }) {
+            continue;
+        }
         match &original.signed_payload {
             WorldServicePayloadV1::Scheduler(signed) => match &signed.request.operation {
-                SchedulerOperationV1::TaskProviderPrefix { context } => {
-                    if matches!(response.outcome, IntentOutcome::Committed { .. })
-                        && context.fence == state.active_fence
-                    {
-                        open_active_prefixes.insert((
-                            context.agent_session_id.clone(),
-                            context.agent_turn_id.clone(),
-                            context.decision_request_id.clone(),
-                        ));
-                    }
+                SchedulerOperationV1::TaskProviderPrefix { context }
+                    if context.fence == state.active_fence =>
+                {
+                    open_active_prefixes.insert((
+                        context.agent_session_id.clone(),
+                        context.agent_turn_id.clone(),
+                        context.decision_request_id.clone(),
+                    ));
                 }
-                SchedulerOperationV1::TaskProviderFailure { context, .. } => {
-                    if matches!(response.outcome, IntentOutcome::Committed { .. })
-                        && context.fence == state.active_fence
-                    {
-                        settled_active_turns.insert((
-                            context.agent_session_id.clone(),
-                            context.agent_turn_id.clone(),
-                            context.decision_request_id.clone(),
-                        ));
-                    }
+                SchedulerOperationV1::TaskProviderFailure { context, .. }
+                    if context.fence == state.active_fence =>
+                {
+                    settled_active_turns.insert((
+                        context.agent_session_id.clone(),
+                        context.agent_turn_id.clone(),
+                        context.decision_request_id.clone(),
+                    ));
                 }
                 _ => (),
             },
-            WorldServicePayloadV1::Cognition(signed) => {
-                if matches!(response.outcome, IntentOutcome::Committed { .. })
-                    && signed.request.task_fence.as_ref() == Some(&state.active_fence)
-                {
-                    settled_active_turns.insert((
-                        signed.request.request.agent_session_id.clone(),
-                        signed.request.request.agent_turn_id.clone(),
-                        signed.request.request.decision_request_id.clone(),
-                    ));
-                }
+            WorldServicePayloadV1::Cognition(signed)
+                if signed.request.task_fence.as_ref() == Some(&state.active_fence) =>
+            {
+                settled_active_turns.insert((
+                    signed.request.request.agent_session_id.clone(),
+                    signed.request.request.agent_turn_id.clone(),
+                    signed.request.request.decision_request_id.clone(),
+                ));
             }
             _ => (),
         }
