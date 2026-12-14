@@ -428,19 +428,38 @@ fn lease_quote_defaults_are_prepaid_and_omitted_wire_remains_noncanonical() {
     let memory = MemoryBudget::new(64 << 20, 0).unwrap();
     let owned = std::mem::size_of::<CognitionLeaseQuoteV1>()
         + [
-            &expected.schema_version, &expected.quote_id, &expected.payer_id,
-            &expected.resource, &expected.resource_version, &expected.purpose,
-            &expected.scope, &expected.policy_revision, &expected.authority_context,
-            &expected.world_binding, &expected.quote_digest,
-        ].iter().map(|s| s.len()).sum::<usize>();
+            &expected.schema_version,
+            &expected.quote_id,
+            &expected.payer_id,
+            &expected.resource,
+            &expected.resource_version,
+            &expected.purpose,
+            &expected.scope,
+            &expected.policy_revision,
+            &expected.authority_context,
+            &expected.world_binding,
+            &expected.quote_digest,
+        ]
+        .iter()
+        .map(|s| s.len())
+        .sum::<usize>();
     // The original Serde DTO emits defaults, so the omitted input is never
     // admitted as a canonical root. A short owned limit fails first.
-    for (limit, error) in [(owned - 1, DecodeError::Memory), (owned, DecodeError::Verify)] {
+    for (limit, error) in [
+        (owned - 1, DecodeError::Memory),
+        (owned, DecodeError::Verify),
+    ] {
         let result = decode_budgeted_cbor_root(
-            &raw, &memory, &mut allowance(), &mut || false, limit,
+            &raw,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            limit,
             |frame, span| CognitionLeaseQuoteV1::read_in_frame(frame, span, 0),
         );
-        assert!(matches!(result, Err(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&error)));
+        assert!(
+            matches!(result, Err(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&error))
+        );
         assert_eq!(memory.used(), 0);
     }
     roundtrip(expected);

@@ -186,17 +186,24 @@ decode_struct!(oasis7_agent_api::legacy_economy::CognitionLeaseQuoteV1, roundtri
 });
 
 // Source: crates/oasis7_agent_api/src/legacy_economy.rs :: CognitionLeaseRequestV1
-decode_struct!(oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1, roundtrip_cognition_lease_request_v1 {
-    schema_version: ("schema_version", String, required),
-    idempotency_key: ("idempotency_key", String, required),
-    account_id: ("account_id", String, required),
-    agent_id: ("agent_id", String, required),
-    agent_session_id: ("agent_session_id", String, required),
-    agent_turn_id: ("agent_turn_id", String, required),
-    decision_request_id: ("decision_request_id", String, required),
-    request_digest: ("request_digest", String, required),
-    quote: ("quote", oasis7_agent_api::legacy_economy::CognitionLeaseQuoteV1, required),
-});
+decode_struct!(
+    oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1,
+    roundtrip_cognition_lease_request_v1 {
+        schema_version: ("schema_version", String, required),
+        idempotency_key: ("idempotency_key", String, required),
+        account_id: ("account_id", String, required),
+        agent_id: ("agent_id", String, required),
+        agent_session_id: ("agent_session_id", String, required),
+        agent_turn_id: ("agent_turn_id", String, required),
+        decision_request_id: ("decision_request_id", String, required),
+        request_digest: ("request_digest", String, required),
+        quote: (
+            "quote",
+            oasis7_agent_api::legacy_economy::CognitionLeaseQuoteV1,
+            required
+        ),
+    }
+);
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: CognitionWakeDispositionV1
 decode_enum!(oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1, roundtrip_cognition_wake_disposition_v1, external, "", "", {

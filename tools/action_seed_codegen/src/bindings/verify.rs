@@ -446,14 +446,18 @@ impl Graph {
         let getter = format!("lease_quote_{field}_default_v1");
         let exported = format!("oasis7_agent_api::legacy_economy::{getter}");
         let module = self.file_module(file)?;
-        let outlet = self.file_module(Path::new("crates/oasis7_client_api/src/action_seed/legacy_correlation_seed.rs"))?;
+        let outlet = self.file_module(Path::new(
+            "crates/oasis7_client_api/src/action_seed/legacy_correlation_seed.rs",
+        ))?;
         let get_fn = |name: &str| {
-            self.modules[&module].items.iter().find_map(|item| {
-                match item {
+            self.modules[&module]
+                .items
+                .iter()
+                .find_map(|item| match item {
                     Item::Fn(fun) if fun.sig.ident == name => Some(fun),
                     _ => None,
-                }
-            }).ok_or_else(|| format!("missing quote default {name}"))
+                })
+                .ok_or_else(|| format!("missing quote default {name}"))
         };
         let original = get_fn(&callback)?;
         let borrowed = get_fn(&getter)?;
@@ -466,10 +470,16 @@ impl Graph {
         let expected_borrowed: syn::ItemFn = syn::parse_quote! {
             pub const fn #getter_ident() -> &'static str { #constant_ident }
         };
-        for (actual, expected) in [(original, &expected_original), (borrowed, &expected_borrowed)] {
-            if actual.sig.to_token_stream().to_string() != expected.sig.to_token_stream().to_string()
-                || actual.vis.to_token_stream().to_string() != expected.vis.to_token_stream().to_string()
-                || actual.block.to_token_stream().to_string() != expected.block.to_token_stream().to_string()
+        for (actual, expected) in [
+            (original, &expected_original),
+            (borrowed, &expected_borrowed),
+        ] {
+            if actual.sig.to_token_stream().to_string()
+                != expected.sig.to_token_stream().to_string()
+                || actual.vis.to_token_stream().to_string()
+                    != expected.vis.to_token_stream().to_string()
+                || actual.block.to_token_stream().to_string()
+                    != expected.block.to_token_stream().to_string()
             {
                 return Err(format!("quote default source changed: {field}"));
             }
@@ -483,10 +493,14 @@ impl Graph {
         if actual != local {
             return Err("quote default getter redirected".into());
         }
-        let constant_item = self.modules[&module].items.iter().find_map(|item| match item {
-            Item::Const(value) if value.ident == constant => Some(value),
-            _ => None,
-        }).ok_or("missing quote default constant")?;
+        let constant_item = self.modules[&module]
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Const(value) if value.ident == constant => Some(value),
+                _ => None,
+            })
+            .ok_or("missing quote default constant")?;
         if constant_item.ty.to_token_stream().to_string() != "& str"
             || !matches!(&*constant_item.expr, syn::Expr::Lit(value) if matches!(value.lit, syn::Lit::Str(_)))
         {
@@ -494,5 +508,4 @@ impl Graph {
         }
         Ok(exported)
     }
-
 }

@@ -381,8 +381,15 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             });
             let quote_default = field_id.filter(|id| {
                 name == "CognitionLeaseQuoteV1"
-                    && ["resource_version", "purpose", "scope", "policy_revision", "authority_context", "world_binding"]
-                        .contains(&id.to_string().as_str())
+                    && [
+                        "resource_version",
+                        "purpose",
+                        "scope",
+                        "policy_revision",
+                        "authority_context",
+                        "world_binding",
+                    ]
+                    .contains(&id.to_string().as_str())
             });
             let expected_field = if let Some(id) = quote_default {
                 Attrs {

@@ -128,7 +128,9 @@ macro_rules! field_value {
                 $d.work(text.len(), $depth)?;
                 $d.pay(text.len())?;
                 let mut value = String::new();
-                value.try_reserve_exact(text.len()).map_err(|_| allocation())?;
+                value
+                    .try_reserve_exact(text.len())
+                    .map_err(|_| allocation())?;
                 if value.capacity() != text.len() {
                     return Err(allocation());
                 }
