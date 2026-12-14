@@ -526,6 +526,81 @@ where
         Ok(Some(body))
     }
 
+    /// Both checks use current pending jobs and materials. Only the second
+    /// checks consumption, and it sees the module payer's trial electricity.
+    pub(super) fn check_industrial_build(
+        &self,
+        envelope: &ActionEnvelope,
+        trial_power: Option<i64>,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        let (builder, site, spec, validate) = match &envelope.action {
+            Action::BuildFactoryWithModule {
+                builder_agent_id,
+                site_id,
+                spec,
+                ..
+            } => (builder_agent_id, site_id, spec, false),
+            Action::BuildFactory {
+                builder_agent_id,
+                site_id,
+                spec,
+            } => (builder_agent_id, site_id, spec, true),
+            _ => return Err(PagedActionError::Invalid("industrial build action")),
+        };
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .ok_or(PagedActionError::Invalid("industrial build stage"))?;
+        let stock = StagedIndustryStock {
+            stage,
+            rows: stage
+                .indexed_state_root_fields(self.control)?
+                .agent_resources,
+        };
+        self.contribute(|ctx| {
+            let environment = trial_power
+                .map(|electricity| {
+                    ctx.memory_budget()
+                        .reserve(size_of::<BuildEnvironment<'_>>(), MemoryClass::Ordinary)
+                        .map(|fee| {
+                            fee.retain(BuildEnvironment {
+                                builder,
+                                electricity,
+                            })
+                        })
+                })
+                .transpose()?;
+            let latest = BuildRead {
+                industry: &self.transit.industry,
+                agents: &self.agents,
+                factories: &self.factories,
+                materials: &self.materials,
+                pending: &self.pending_builds,
+                environment: environment.as_ref(),
+                stock: Some(stock),
+            };
+            let request = BuildRequest {
+                action_id: envelope.id,
+                builder,
+                site,
+                spec,
+            };
+            let event = crate::world::factory_build_admission::prepare_paid_build_preview(
+                &self.base.state,
+                self.clock.time(),
+                request,
+                &latest,
+                latest.industry,
+                maximum,
+                ctx,
+                validate,
+            )?;
+            Ok(matches!(event.value(), DomainEvent::ActionRejected { .. }).then_some(event))
+        })
+    }
+
     fn prepare_factory_build(
         &self,
         envelope: &ActionEnvelope,

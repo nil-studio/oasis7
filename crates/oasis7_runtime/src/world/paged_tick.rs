@@ -116,6 +116,8 @@ pub(in crate::world) mod policy_input;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
 // dark: #8600
+#[path = "paged_tick_economy.rs"]
+mod economy;
 #[path = "paged_tick_organization.rs"]
 mod organization;
 #[path = "paged_tick_proposal_prepare.rs"]
@@ -131,10 +133,10 @@ mod rule_settlement;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
 // dark: #8600
-#[path = "paged_tick_stage_s1_authority.rs"]
-mod stage_s1_authority;
 #[path = "paged_tick_safe_binding.rs"]
 mod safe_binding;
+#[path = "paged_tick_stage_s1_authority.rs"]
+mod stage_s1_authority;
 #[path = "paged_tick_state_root.rs"]
 mod state_root;
 #[path = "paged_tick_threat_heatmap.rs"]

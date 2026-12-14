@@ -715,13 +715,29 @@ pub(super) fn prepare_paid_build_admission<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> PaidResult<OwnedTickDomainEvent> {
+    prepare_paid_build_preview(state, now, request, reader, industry, maximum, ctx, true)
+}
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Preserve the paid build reader while selecting the Hot admission phase."
+)]
+pub(super) fn prepare_paid_build_preview<C: FnMut() -> bool>(
+    state: &WorldState,
+    now: WorldTime,
+    request: BuildRequest<'_>,
+    reader: &impl PaidBuildAdmissionRead<C>,
+    industry: &oasis7_world_state::state::TickIndustryEdits,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+    validate_materials: bool,
+) -> PaidResult<OwnedTickDomainEvent> {
     ctx.contribute(|ctx| {
         ctx.qualify_owned_control_allocations()?;
         let decision = decide(
             state,
             now,
             request,
-            true,
+            validate_materials,
             Some(industry),
             &mut PaidAdmission {
                 state,

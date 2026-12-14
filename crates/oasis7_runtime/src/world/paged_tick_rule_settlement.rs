@@ -161,6 +161,28 @@ where
         let mut production = self.production_context(front)?;
         let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
+            // Rule overrides are applied after the module prologue. Match
+            // action_to_event_economy without executing another guest.
+            Action::BuildFactoryWithModule { .. }
+            | Action::ScheduleRecipeWithModule { .. }
+            | Action::ValidateProductWithModule { .. }
+                if settled.final_action.is_some() =>
+            {
+                let note = match &selected.action {
+                    Action::BuildFactoryWithModule { .. } => {
+                        "build_factory_with_module requires module runtime"
+                    }
+                    Action::ScheduleRecipeWithModule { .. } => {
+                        "schedule_recipe_with_module requires module runtime"
+                    }
+                    _ => "validate_product_with_module requires module runtime",
+                };
+                let event = self.contribute(|ctx| {
+                    super::resource_transfer::denied(front.original.id, note, maximum, ctx)
+                })?;
+                let result = self.publish_industry_denial(front, event, maximum)?;
+                Some((result, settled.into_origin()))
+            }
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
                     return self.contribute(|_| {
@@ -472,8 +494,7 @@ where
         )
     }
 
-    /// Rule phases select from the actual FIFO front. Only the Rule outcome
-    /// can substitute the action while retaining its FIFO identity.
+    #[cfg(test)]
     pub(super) fn run_and_settle_front_rule<'front>(
         &mut self,
         front: &'front FrontData,
@@ -482,12 +503,32 @@ where
         forbidden_locations: &[String],
         maximum: usize,
     ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
+        self.settle_resolved_front(front, None, prefix, worker, forbidden_locations, maximum)
+    }
+
+    /// Original identity is used for the override audit even after resolution.
+    pub(super) fn settle_resolved_front<'front>(
+        &mut self,
+        front: &'front FrontData,
+        economy: Option<OwnedTickEnvelope>,
+        prefix: TickRulePrefix<'_, C>,
+        worker: &mut RawCommandWorker<'_>,
+        forbidden_locations: &[String],
+        maximum: usize,
+    ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
         let treasury = prefix.treasury;
         let settled = self
-            .run_front_rule_phases(front, None, prefix, worker, maximum)
+            .run_front_rule_phases(front, economy.as_ref(), prefix, worker, maximum)
             .and_then(|outcome| {
-                self.settle_front_rule(front, &outcome, treasury, forbidden_locations, maximum)
-                    .map_err(RulePhaseFailure::from)
+                self.settle_front_rule(
+                    front,
+                    &outcome,
+                    treasury,
+                    forbidden_locations,
+                    maximum,
+                    economy,
+                )
+                .map_err(RulePhaseFailure::from)
             });
         if settled.is_err() {
             // Rule phases can preserve a paid business diagnostic as a successful
@@ -528,8 +569,11 @@ where
         treasury: &BTreeMap<ResourceKind, i64>,
         forbidden_locations: &[String],
         maximum: usize,
+        economy: Option<OwnedTickEnvelope>,
     ) -> Result<SettledRuleAction<'front>, PagedActionError> {
-        let final_action = self.prepare_final_rule_action(front, outcome, maximum)?;
+        let final_action = self
+            .prepare_final_rule_action(front, outcome, maximum)?
+            .or(economy);
         let guard = self.control.with_io(|tx, _, _, _| tx.guard());
         if outcome.decision().verdict == RuleVerdict::Deny {
             let rejection = self.publish_rule_rejection(
@@ -613,7 +657,7 @@ where
         let outcome = self.control.with_io(|_, _, _, ctx| {
             PaidRuleOutcome::from_decision_for_test(&decision, maximum, ctx)
         })?;
-        self.settle_front_rule(front, &outcome, treasury, &[], maximum)
+        self.settle_front_rule(front, &outcome, treasury, &[], maximum, None)
     }
 }
 
