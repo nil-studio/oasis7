@@ -623,6 +623,23 @@ where
                     blocker_detail: detail,
                 }
             } else {
+                // The module Tick checks the power grant only after industrial
+                // and output validation, on the Ready branch of completion.
+                if let Some(expected) = &job.emergency_power_world_binding {
+                    self.contribute(|ctx| {
+                        let current = super::economic_contracts::world_binding(self.base, ctx)?;
+                        ctx.charge_work(1, expected.len() as u64)?;
+                        if current.as_deref() != Some(expected) {
+                            const REASON: &str = "essential_recipe_world_binding_mismatch";
+                            return Err(crate::world::paged_actions::effects::paid_world_error(
+                                ctx,
+                                REASON.len(),
+                                || crate::world_rules::invalid(REASON),
+                            )?);
+                        }
+                        Ok(())
+                    })?;
+                }
                 let WorldEventBody::Domain(event) = World::recipe_completion_body(job.clone())
                 else {
                     unreachable!()

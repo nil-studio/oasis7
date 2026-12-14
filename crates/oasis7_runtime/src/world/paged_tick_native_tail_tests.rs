@@ -255,14 +255,26 @@ fn emergency_power_is_bound_to_the_completion_world_even_after_restore() {
     });
     for genesis in [None, Some("rebound".to_owned())] {
         world.chain_resource_manifest.genesis_ref = genesis;
-        compare(world.clone(), |hot, _| {
-            assert_eq!(
-                hot.state.pending_recipe_jobs[&id],
-                world.state.pending_recipe_jobs[&id]
-            );
-            assert!(!hot.state.settled_recipe_job_ids.contains(&id));
-            assert!(!hot.state.recipe_completion_receipts.contains_key(&id));
-            assert_eq!(hot.state.material_ledgers, world.state.material_ledgers);
+        let mut hot = world.clone();
+        let expected = hot.step_with_modules(&mut NoModule).unwrap_err();
+        assert_eq!(
+            expected,
+            crate::world_rules::invalid("essential_recipe_world_binding_mismatch")
+        );
+        assert_eq!(hot.state, world.state);
+        assert_eq!(hot.journal, world.journal);
+        with_phase(world.clone(), no_stop, |phase, worker| {
+            let control = phase.frame.control;
+            let fifo = phase
+                .drain_native_fifo(worker, MAX)
+                .unwrap_or_else(|_| panic!("fifo"));
+            match fifo.settle_economy(worker, MAX, |_| Ok(())) {
+                Err(NativeBuildFifoFailure::Event(EventRouteFailure::Fatal(
+                    PagedActionError::Effects(error),
+                ))) => assert_eq!(error.world_error(), Some(&expected)),
+                _ => panic!("expected world binding failure"),
+            }
+            assert_aborted(control);
         });
     }
 }
