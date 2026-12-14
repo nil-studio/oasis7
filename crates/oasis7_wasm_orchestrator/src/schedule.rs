@@ -269,10 +269,8 @@ mod tests {
         // 8 slots, 11 consumers and at most 4 live one-row columns.
         let metadata = 8 * 32 + 11 * 8;
         let limit = metadata + 4 * 8;
-        for (first, input, expected) in [
-            (0, [10, 3, 6, 5], [5, 2]),
-            (1, [2, 4, 7, 9], [0, 0]),
-        ] {
+        let cases = [(0, [10, 3, 6, 5], [5, 2]), (1, [2, 4, 7, 9], [0, 0])];
+        for (first, input, expected) in cases {
             let batch = BatchRange { first, rows: 1 };
             let mut arena = ColumnArena::new(batch, &specs, 8, 11, limit).unwrap();
             for (column, value) in input.into_iter().enumerate() {
@@ -286,7 +284,9 @@ mod tests {
             // these are not guest calls or a production serial executor.
             let supply = read(&mut arena, 0, 0).unwrap();
             let reserve = read(&mut arena, 1, 1).unwrap();
-            arena.publish(batch, 4, &[supply.saturating_sub(reserve)]).unwrap();
+            arena
+                .publish(batch, 4, &[supply.saturating_sub(reserve)])
+                .unwrap();
             let demand = read(&mut arena, 2, 2).unwrap();
             let line = read(&mut arena, 3, 3).unwrap();
             arena.publish(batch, 5, &[demand.min(line)]).unwrap();
@@ -311,5 +311,4 @@ mod tests {
             arena.finish().unwrap();
         }
     }
-
 }
