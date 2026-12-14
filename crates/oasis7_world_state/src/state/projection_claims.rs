@@ -360,11 +360,11 @@ mod tests {
 
 impl TickClaimTokenFields<'_> {
     pub(super) fn serialize_vesting_and_issuance<S: SerializeStruct>(
-        &self,
+        tokens: Option<&Self>,
         state: &WorldState,
         output: &mut S,
     ) -> Result<(), S::Error> {
-        if let Some(edits) = self.monetary {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
             output.serialize_field(
                 "main_token_genesis_buckets",
                 &super::tick_material_replay::PatchedRows {
@@ -392,11 +392,11 @@ impl TickClaimTokenFields<'_> {
         Ok(())
     }
     pub(super) fn serialize_nonces<S: SerializeStruct>(
-        &self,
+        tokens: Option<&Self>,
         state: &WorldState,
         output: &mut S,
     ) -> Result<(), S::Error> {
-        if let Some(edits) = self.monetary {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
             output.serialize_field(
                 "main_token_claim_nonces",
                 &super::tick_material_replay::PatchedRows {
@@ -416,6 +416,51 @@ impl TickClaimTokenFields<'_> {
             output.serialize_field(
                 "main_token_transfer_nonces",
                 &state.main_token_transfer_nonces,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl TickClaimTokenFields<'_> {
+    pub(super) fn serialize_policies<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_scheduled_policy_updates",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_scheduled_policy_updates,
+                    changes: &edits.policies,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_scheduled_policy_updates",
+                &state.main_token_scheduled_policy_updates,
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn serialize_distributions<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_treasury_distribution_records",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_treasury_distribution_records,
+                    changes: &edits.distributions,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_treasury_distribution_records",
+                &state.main_token_treasury_distribution_records,
             )?;
         }
         Ok(())

@@ -300,6 +300,8 @@ impl Domain {
                         | crate::DomainEvent::MainTokenTransferred { .. }
                         | crate::DomainEvent::MainTokenEpochIssued { .. }
                         | crate::DomainEvent::MainTokenFeeSettled { .. }
+                        | crate::DomainEvent::MainTokenPolicyUpdateScheduled { .. }
+                        | crate::DomainEvent::MainTokenTreasuryDistributed { .. }
                 )
             ),
             Self::StarterClaim(_) => matches!(

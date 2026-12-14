@@ -116,3 +116,66 @@ fn repeated_issuance_and_fee_settlement_share_supply_and_treasury() {
         );
     });
 }
+
+#[test]
+fn scheduled_policy_prices_future_issuance_and_distribution_funds_transfer() {
+    let mut source = world();
+    super::industry_fifo::approve(&mut source);
+    source.submit_action(Action::RegisterAgent {
+        agent_id: "alice".into(),
+        pos: GeoPos::new(0, 0, 0),
+    });
+    source.step().unwrap();
+    let epoch = source.state.time + 3;
+    let mut next = source.state.main_token_config.clone();
+    next.inflation_policy.base_rate_bps = 600;
+    let policy = Action::UpdateMainTokenPolicy {
+        proposal_id: 17,
+        next,
+    };
+    let distribute = Action::DistributeMainTokenTreasury {
+        proposal_id: 17,
+        distribution_id: " first ".into(),
+        bucket_id: crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
+        distributions: vec![
+            crate::MainTokenTreasuryDistribution {
+                account_id: "bob".into(),
+                amount: 3,
+            },
+            crate::MainTokenTreasuryDistribution {
+                account_id: "carol".into(),
+                amount: 2,
+            },
+        ],
+    };
+    for action in [
+        genesis(),
+        vest(),
+        policy.clone(),
+        policy,
+        Action::ApplyMainTokenEpochIssuance {
+            epoch_index: epoch,
+            actual_stake_ratio_bps: 6000,
+        },
+        distribute.clone(),
+        distribute,
+        send("alice", "bob", 2, 1),
+        send("alice", "bob", 1, 2),
+    ] {
+        source.submit_action(action);
+    }
+    let last = source.submit_action(send("bob", "carol", 6, 1));
+    compare(source, last, |prefix, _| {
+        let state = &prefix.state;
+        assert_eq!(
+            state.main_token_epoch_issuance_records[&epoch].inflation_rate_bps,
+            600
+        );
+        assert_eq!(
+            state.main_token_treasury_distribution_records["first"].total_amount,
+            5
+        );
+        assert_eq!(state.main_token_balances["carol"].liquid_balance, 8);
+        assert_eq!(state.main_token_transfer_nonces["alice"], 2);
+    });
+}

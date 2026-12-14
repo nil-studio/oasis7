@@ -111,10 +111,17 @@ impl StarterRows<'_> {
             pay_string_map(&base.main_token_genesis_buckets, &edits.buckets, ctx)?;
             pay_string_map(&base.main_token_transfer_nonces, &edits.transfers, ctx)?;
             pay_string_map(&base.main_token_claim_nonces, &edits.claims, ctx)?;
+            pay_string_map(
+                &base.main_token_treasury_distribution_records,
+                &edits.distributions,
+                ctx,
+            )?;
             let rows = base
                 .main_token_epoch_issuance_records
                 .len()
                 .checked_add(edits.issuance.len())
+                .and_then(|n| n.checked_add(base.main_token_scheduled_policy_updates.len()))
+                .and_then(|n| n.checked_add(edits.policies.len()))
                 .ok_or_else(invalid)?;
             let visits = (rows as u64).saturating_mul(64 * 12);
             ctx.charge_work(visits, visits.saturating_mul(8))?;

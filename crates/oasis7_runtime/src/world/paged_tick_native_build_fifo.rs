@@ -126,6 +126,8 @@ where
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
                         | Action::ListModuleArtifactForSale { .. }
+                        | Action::UpdateMainTokenPolicy { .. }
+                        | Action::DistributeMainTokenTreasury { .. }
                         | Action::InitializeMainTokenGenesis { .. }
                         | Action::ClaimMainTokenVesting { .. }
                         | Action::TransferMainToken { .. }

@@ -5,6 +5,10 @@ use crate::world::event_processing::evaluate_monetary;
 use crate::{
     MainTokenEpochIssuanceRecord as Issuance, MainTokenGenesisAllocationBucketState as Bucket,
 };
+use crate::{
+    MainTokenScheduledPolicyUpdate as Policy, MainTokenTreasuryDistribution as Credit,
+    MainTokenTreasuryDistributionRecord as Distribution,
+};
 use oasis7_proto::memory_budget::requested_btree_bytes;
 use oasis7_world_state::world::main_token_monetary_publication::{MonetaryDelta, MonetaryRead};
 use std::mem::size_of_val;
@@ -44,6 +48,49 @@ impl StarterRows<'_> {
         let mut ids = [None, None];
         ctx.charge_work(128, (size_of_val(action) + size_of::<DomainEvent>()) as u64)?;
         match action {
+            Action::UpdateMainTokenPolicy { next, .. } => {
+                text = next.symbol.len();
+                let count = plus(
+                    base.main_token_scheduled_policy_updates.len(),
+                    updates.policies.len(),
+                )? as u64;
+                ctx.charge_work(
+                    count.saturating_mul(2).saturating_add(4 * 64 * 12),
+                    count.saturating_mul(16).saturating_add(4 * 64 * 12 * 8),
+                )?;
+            }
+            Action::DistributeMainTokenTreasury {
+                distribution_id,
+                bucket_id,
+                distributions,
+                ..
+            } => {
+                text = plus(distribution_id.len(), bucket_id.len())?;
+                n = distributions.len().max(1);
+                for _ in 0..2 {
+                    pay_lookup(
+                        base.main_token_treasury_distribution_records.len(),
+                        distribution_id,
+                        ctx,
+                    )?;
+                    pay_lookup(updates.distributions.len(), distribution_id, ctx)?;
+                    pay_lookup(base.main_token_treasury_balances.len(), bucket_id, ctx)?;
+                    pay_lookup(self.other_treasury.rows.len(), bucket_id, ctx)?;
+                }
+                ctx.charge_work(2, bucket_id.len() as u64)?;
+                self.accepted_terminal_treasury(bucket_id.trim(), ctx)?;
+                for item in distributions {
+                    ctx.charge_work(4, item.account_id.len() as u64)?;
+                    let id = item.account_id.trim();
+                    text = plus(text, item.account_id.len())?;
+                    longest = longest.max(id.len());
+                    if let Some(row) = self.account(id, ctx)? {
+                        text = plus(text, row.account_id.len())?;
+                    }
+                    pay_lookup(base.main_token_balances.len(), id, ctx)?;
+                    pay_lookup(self.accounts.len(), id, ctx)?;
+                }
+            }
             Action::InitializeMainTokenGenesis { allocations } => {
                 n = allocations.len().max(1);
                 for plan in allocations {
@@ -134,6 +181,9 @@ impl StarterRows<'_> {
             tree::<String, u64>(4)?,
             tree::<String, u64>(1)?,
             tree::<u64, Issuance>(1)?,
+            tree::<u64, Policy>(1)?,
+            tree::<String, Distribution>(1)?,
+            tree::<String, ()>(n)?,
         ] {
             bytes = plus(bytes, size)?;
         }
@@ -147,6 +197,7 @@ impl StarterRows<'_> {
     fn decide_money<C: FnMut() -> bool>(
         &self,
         selected: &ActionEnvelope,
+        proposal: Option<&crate::Proposal>,
         now: u64,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
@@ -182,7 +233,7 @@ impl StarterRows<'_> {
                 || !self.monetary.transfers.is_empty(),
         };
         let (event, delta) =
-            evaluate_monetary(read, selected.id, &selected.action).ok_or_else(invalid)?;
+            evaluate_monetary(read, selected.id, &selected.action, proposal).ok_or_else(invalid)?;
         let event = ctx.clone_tick_domain_event_graph(&event, maximum)?;
         Ok((event, delta.map(|delta| (delta, fee))))
     }
@@ -239,28 +290,67 @@ impl StarterRows<'_> {
         let edits = delta.edits;
         let prior = &mut self.monetary;
         let mut bytes = 0;
+        // Bucket identity strings are unchanged by vesting. A nonce rewrite
+        // replaces just the integer, with no new node or key allocation.
+        let mut new_buckets = 0;
         for (id, bucket) in &edits.buckets {
             pay_lookup(plus(prior.buckets.len(), edits.buckets.len())?, id, ctx)?;
-            bytes = plus(
-                bytes,
-                plus(
-                    id.len(),
-                    plus(bucket.bucket_id.len(), bucket.recipient.len())?,
-                )?,
-            )?;
+            pay_lookup(prior.buckets.len(), id, ctx)?;
+            if !prior.buckets.contains_key(id) {
+                bytes = plus(
+                    bytes,
+                    plus(
+                        id.len(),
+                        plus(bucket.bucket_id.len(), bucket.recipient.len())?,
+                    )?,
+                )?;
+                new_buckets += 1;
+            }
         }
-        bytes = plus(bytes, tree::<String, Bucket>(edits.buckets.len())?)?;
+        bytes = plus(bytes, tree::<String, Bucket>(new_buckets)?)?;
         for (old, rows) in [
             (&prior.claims, &edits.claims),
             (&prior.transfers, &edits.transfers),
         ] {
-            bytes = plus(bytes, tree::<String, u64>(rows.len())?)?;
             for key in rows.keys() {
                 pay_lookup(plus(old.len(), rows.len())?, key, ctx)?;
-                bytes = plus(bytes, key.len())?;
+                pay_lookup(old.len(), key, ctx)?;
+                if !old.contains_key(key) {
+                    bytes = plus(bytes, plus(tree::<String, u64>(1)?, key.len())?)?;
+                }
             }
         }
         bytes = plus(bytes, tree::<u64, Issuance>(edits.issuance.len())?)?;
+        bytes = plus(bytes, tree::<u64, Policy>(edits.policies.len())?)?;
+        for row in edits.policies.values() {
+            bytes = plus(bytes, row.next_config.symbol.len())?;
+        }
+        bytes = plus(
+            bytes,
+            tree::<String, Distribution>(edits.distributions.len())?,
+        )?;
+        for (key, row) in &edits.distributions {
+            pay_lookup(
+                plus(prior.distributions.len(), edits.distributions.len())?,
+                key,
+                ctx,
+            )?;
+            bytes = plus(
+                bytes,
+                plus(
+                    key.len(),
+                    plus(row.distribution_id.len(), row.bucket_id.len())?,
+                )?,
+            )?;
+            bytes = plus(
+                bytes,
+                times(row.distributions.capacity(), size_of::<Credit>())?,
+            )?;
+            for item in &row.distributions {
+                ctx.charge_work(1, 0)?;
+                bytes = plus(bytes, item.account_id.len())?;
+            }
+        }
         if bytes > maximum {
             return Err(invalid());
         }
@@ -270,6 +360,12 @@ impl StarterRows<'_> {
             held.merge(&mut fee).map_err(|_| invalid())?;
         } else {
             self.monetary_fee = Some(fee);
+        }
+        for (key, value) in edits.policies {
+            prior.policies.insert(key, value);
+        }
+        for (key, value) in edits.distributions {
+            prior.distributions.insert(key, value);
         }
         for (key, value) in edits.buckets {
             prior.buckets.insert(key, value);
@@ -300,8 +396,15 @@ where
     ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let (body, changes) = self.contribute(|ctx| {
+            let proposal = match &selected.action {
+                Action::UpdateMainTokenPolicy { proposal_id, .. }
+                | Action::DistributeMainTokenTreasury { proposal_id, .. } => {
+                    self.governance.proposal(*proposal_id, ctx)?
+                }
+                _ => None,
+            };
             self.starter_claims
-                .decide_money(selected, self.clock.time(), maximum, ctx)
+                .decide_money(selected, proposal, self.clock.time(), maximum, ctx)
         })?;
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;

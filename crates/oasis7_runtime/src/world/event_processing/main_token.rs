@@ -143,11 +143,17 @@ impl World {
     }
 }
 use super::super::main_token_monetary_publication::{MonetaryDelta, MonetaryEdits, MonetaryRead};
-pub(super) fn hot_monetary(
-    state: &crate::WorldState,
-    id: ActionId,
-    action: &Action,
-) -> DomainEvent {
+#[path = "monetary_policy.rs"]
+mod monetary_policy;
+pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> DomainEvent {
+    let state = &world.state;
+    let proposal = match action {
+        Action::UpdateMainTokenPolicy { proposal_id, .. }
+        | Action::DistributeMainTokenTreasury { proposal_id, .. } => {
+            world.proposals.get(proposal_id)
+        }
+        _ => None,
+    };
     let read = MonetaryRead {
         base: state,
         now: state.time,
@@ -157,22 +163,28 @@ pub(super) fn hot_monetary(
         treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
         pending_ledger: false,
     };
-    evaluate_monetary(read, id, action)
+    evaluate_monetary(read, id, action, proposal)
         .expect("monetary action")
         .0
 }
 
 /// Both execution paths use the same decision and replay arithmetic.
-pub(in crate::world) fn evaluate_monetary(
-    read: MonetaryRead<'_>,
+pub(in crate::world) fn evaluate_monetary<'a>(
+    read: MonetaryRead<'a>,
     id: ActionId,
     action: &Action,
+    proposal: Option<&'a crate::Proposal>,
 ) -> Option<(DomainEvent, Option<MonetaryDelta>)> {
-    let mut evaluator = MonetaryEvaluator { read, delta: None };
+    let mut evaluator = MonetaryEvaluator {
+        read,
+        delta: None,
+        proposal,
+    };
     let event = evaluator.evaluate(id, action)?;
     Some((event, evaluator.delta))
 }
 struct MonetaryEvaluator<'a> {
+    proposal: Option<&'a crate::Proposal>,
     read: MonetaryRead<'a>,
     delta: Option<MonetaryDelta>,
 }
@@ -183,6 +195,21 @@ impl MonetaryEvaluator<'_> {
     }
     fn evaluate(&mut self, action_id: ActionId, action: &Action) -> Option<DomainEvent> {
         match action {
+            Action::UpdateMainTokenPolicy { proposal_id, next } => {
+                Some(self.evaluate_update_main_token_policy_action(action_id, *proposal_id, next))
+            }
+            Action::DistributeMainTokenTreasury {
+                proposal_id,
+                distribution_id,
+                bucket_id,
+                distributions,
+            } => Some(self.evaluate_distribute_main_token_treasury_action(
+                action_id,
+                *proposal_id,
+                distribution_id,
+                bucket_id,
+                distributions,
+            )),
             Action::InitializeMainTokenGenesis { allocations } => {
                 Some(self.evaluate_initialize_main_token_genesis_action(
                     action_id,
@@ -453,13 +480,7 @@ impl MonetaryEvaluator<'_> {
     }
 
     fn resolve_main_token_effective_config_for_epoch(&self, epoch_index: u64) -> &MainTokenConfig {
-        self.read
-            .base
-            .main_token_scheduled_policy_updates
-            .range(..=epoch_index)
-            .next_back()
-            .map(|(_, item)| &item.next_config)
-            .unwrap_or(&self.read.base.main_token_config)
+        self.read.config(epoch_index)
     }
 
     fn resolve_main_token_effective_rate_bps(
@@ -823,132 +844,6 @@ impl MonetaryEvaluator<'_> {
         event
     }
 }
-impl World {
-    pub(super) fn evaluate_update_main_token_policy_action(
-        &self,
-        action_id: ActionId,
-        proposal_id: ProposalId,
-        next: &MainTokenConfig,
-    ) -> DomainEvent {
-        if proposal_id == 0 {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["proposal_id must be > 0".to_string()],
-                },
-            };
-        }
-        let Some(proposal) = self.proposals.get(&proposal_id) else {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: governance proposal not found ({proposal_id})"
-                    )],
-                },
-            };
-        };
-        match proposal.status {
-            ProposalStatus::Approved { .. } | ProposalStatus::Applied { .. } => {}
-            _ => {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "update main token policy rejected: governance proposal must be approved or applied ({proposal_id})"
-                        )],
-                    },
-                };
-            }
-        }
-        if let Err(reason) = validate_main_token_config_bounds(next) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("update main token policy rejected: {reason}")],
-                },
-            };
-        }
-        if next.initial_supply != self.state.main_token_config.initial_supply {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: initial_supply cannot change (current={} next={})",
-                        self.state.main_token_config.initial_supply, next.initial_supply
-                    )],
-                },
-            };
-        }
-        if let Some(max_supply) = next.max_supply
-            && max_supply < self.state.main_token_supply.total_supply
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: max_supply cannot be below total_supply (max={} total={})",
-                        max_supply, self.state.main_token_supply.total_supply
-                    )],
-                },
-            };
-        }
-
-        let effective_epoch = self
-            .state
-            .time
-            .saturating_add(MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS);
-        if self
-            .state
-            .main_token_scheduled_policy_updates
-            .contains_key(&effective_epoch)
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: effective_epoch already scheduled ({effective_epoch})"
-                    )],
-                },
-            };
-        }
-        if self
-            .state
-            .main_token_scheduled_policy_updates
-            .values()
-            .any(|item| item.proposal_id == proposal_id)
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: proposal already scheduled ({proposal_id})"
-                    )],
-                },
-            };
-        }
-
-        let event = DomainEvent::MainTokenPolicyUpdateScheduled {
-            proposal_id,
-            effective_epoch,
-            next: next.clone(),
-        };
-        if let Err(err) = super::super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(
-            &self.state,
-            &event,
-            self.state.time,
-        ) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("update main token policy rejected: {err:?}")],
-                },
-            };
-        }
-        event
-    }
-}
-
 fn distribute_main_token_bridge_budget(
     total_budget: u64,
     settlements: &[NodeSettlement],

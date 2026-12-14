@@ -174,7 +174,7 @@ fn validation_funds_variable_text_even_with_a_short_key() {
     }
 }
 
-fn approve(source: &mut World) {
+pub(super) fn approve(source: &mut World) {
     source.proposals.insert(
         17,
         crate::Proposal {

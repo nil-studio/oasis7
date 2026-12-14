@@ -223,7 +223,9 @@ where
             | Action::CancelModuleArtifactBid { .. } => {
                 self.publish_market(front, settled, maximum)?
             }
-            Action::InitializeMainTokenGenesis { .. }
+            Action::UpdateMainTokenPolicy { .. }
+            | Action::DistributeMainTokenTreasury { .. }
+            | Action::InitializeMainTokenGenesis { .. }
             | Action::ClaimMainTokenVesting { .. }
             | Action::TransferMainToken { .. }
             | Action::ApplyMainTokenEpochIssuance { .. }

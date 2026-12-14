@@ -442,25 +442,10 @@ impl World {
             | Action::ClaimMainTokenVesting { .. }
             | Action::TransferMainToken { .. }
             | Action::ApplyMainTokenEpochIssuance { .. }
-            | Action::SettleMainTokenFee { .. } => Ok(WorldEventBody::Domain(
-                super::main_token::hot_monetary(&self.state, action_id, action),
-            )),
-            Action::UpdateMainTokenPolicy { proposal_id, next } => Ok(WorldEventBody::Domain(
-                self.evaluate_update_main_token_policy_action(action_id, *proposal_id, next),
-            )),
-            Action::DistributeMainTokenTreasury {
-                proposal_id,
-                distribution_id,
-                bucket_id,
-                distributions,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_distribute_main_token_treasury_action(
-                    action_id,
-                    *proposal_id,
-                    distribution_id.as_str(),
-                    bucket_id.as_str(),
-                    distributions.as_slice(),
-                ),
+            | Action::SettleMainTokenFee { .. }
+            | Action::DistributeMainTokenTreasury { .. }
+            | Action::UpdateMainTokenPolicy { .. } => Ok(WorldEventBody::Domain(
+                super::main_token::hot_monetary(self, action_id, action),
             )),
             Action::TopUpRestrictedStarterClaimLiveopsPool {
                 controller_account_id,

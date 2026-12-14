@@ -28,6 +28,8 @@ pub struct PreparedMainTokenMonetaryEvent {
 /// Latest absolute rows not already represented by the starter token projection.
 #[derive(Default, Debug)]
 pub struct MonetaryEdits {
+    pub policies: BTreeMap<u64, super::super::MainTokenScheduledPolicyUpdate>,
+    pub distributions: BTreeMap<String, super::super::MainTokenTreasuryDistributionRecord>,
     pub buckets: BTreeMap<String, MainTokenGenesisAllocationBucketState>,
     pub claims: BTreeMap<String, u64>,
     pub transfers: BTreeMap<String, u64>,
@@ -53,6 +55,41 @@ pub struct MonetaryDelta {
     pub edits: MonetaryEdits,
 }
 impl<'a> MonetaryRead<'a> {
+    pub fn config(&self, epoch: u64) -> &'a super::super::MainTokenConfig {
+        let base = self
+            .base
+            .main_token_scheduled_policy_updates
+            .range(..=epoch)
+            .next_back();
+        let pending = self.edits.policies.range(..=epoch).next_back();
+        pending
+            .into_iter()
+            .chain(base)
+            .max_by_key(|(id, _)| *id)
+            .map(|(_, row)| &row.next_config)
+            .unwrap_or(&self.base.main_token_config)
+    }
+    pub fn scheduled(&self, epoch: u64) -> bool {
+        self.edits.policies.contains_key(&epoch)
+            || self
+                .base
+                .main_token_scheduled_policy_updates
+                .contains_key(&epoch)
+    }
+    pub fn scheduled_proposal(&self, id: u64) -> bool {
+        self.edits
+            .policies
+            .values()
+            .chain(self.base.main_token_scheduled_policy_updates.values())
+            .any(|item| item.proposal_id == id)
+    }
+    pub fn distributed(&self, id: &str) -> bool {
+        self.edits.distributions.contains_key(id)
+            || self
+                .base
+                .main_token_treasury_distribution_records
+                .contains_key(id)
+    }
     pub fn has_genesis(&self) -> bool {
         !self.edits.buckets.is_empty() || !self.base.main_token_genesis_buckets.is_empty()
     }
@@ -71,6 +108,13 @@ impl<'a> MonetaryRead<'a> {
     }
     /// This sparse result has no authority to install a Hot event.
     pub fn decide(&self, event: &DomainEvent) -> Result<MonetaryDelta, WorldError> {
+        if matches!(
+            event,
+            DomainEvent::MainTokenPolicyUpdateScheduled { .. }
+                | DomainEvent::MainTokenTreasuryDistributed { .. }
+        ) {
+            return super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::sparse(self,event);
+        }
         let result = PreparedMainTokenMonetaryEvent::evaluate(self, event, false)?;
         Ok(MonetaryDelta {
             supply: result.supply,
@@ -81,6 +125,7 @@ impl<'a> MonetaryRead<'a> {
                 claims: result.claim_nonces,
                 transfers: result.transfer_nonces,
                 issuance: result.issuance_records,
+                ..Default::default()
             },
         })
     }
@@ -513,7 +558,14 @@ impl PreparedMainTokenMonetaryEvent {
                 supply.total_supply
             ))
         })?;
-        if let Some(max) = super::super::state::apply_domain_event_main_token::helpers::resolve_main_token_effective_config_for_epoch(read.base, epoch).max_supply && supply.total_supply > max { return Err(invalid(format!("main token total_supply exceeds max_supply: next={} max={max}", supply.total_supply))); }
+        if let Some(max) = read.config(epoch).max_supply
+            && supply.total_supply > max
+        {
+            return Err(invalid(format!(
+                "main token total_supply exceeds max_supply: next={} max={max}",
+                supply.total_supply
+            )));
+        }
 
         for (bucket, amount) in [
             (
