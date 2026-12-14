@@ -218,6 +218,97 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
                     2,
                 )
 
+    def test_detects_shell_script_cargo_package_and_filter_drift_and_windows_closure_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["crates/*"]\n\n'
+                "[workspace.dependencies]\n"
+                'oasis7_extra_dep = { path = "crates/oasis7_extra_dep" }\n',
+                encoding="utf-8",
+            )
+            for pkg in (
+                "oasis7_client_storage",
+                "oasis7_game_client",
+                "oasis7_client_cli",
+                "oasis7_world_service",
+                "oasis7_extra_dep",
+            ):
+                (root / f"crates/{pkg}/src").mkdir(parents=True)
+                (root / f"crates/{pkg}/Cargo.toml").write_text(f'[package]\nname = "{pkg}"\n', encoding="utf-8")
+                (root / f"crates/{pkg}/src/lib.rs").write_text(
+                    "#[cfg(test)]\nmod tests {\n    #[test]\n    fn valid_smoke_case() {}\n}\n",
+                    encoding="utf-8",
+                )
+
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/workflows/rust.yml").write_text(
+                "jobs:\n  select:\n    steps:\n      - run: |\n"
+                "          python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n"
+                "          direct_client_packages = {\n"
+                "              'oasis7_client_storage',\n"
+                "              'oasis7_game_client',\n"
+                "              'oasis7_client_cli',\n"
+                "          }\n"
+                "          closure_extra_packages = {\n"
+                "              'oasis7_world_service',\n"
+                "          }\n"
+                "          PY_WINDOWS_CLIENT_SELECT\n",
+                encoding="utf-8",
+            )
+            (root / "scripts").mkdir()
+            (root / "scripts/gate.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                "oasis7_cargo_dev test -p oasis7_game_client tests::valid_smoke_case -- --nocapture\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Valid script & clean Windows closure -> 0 findings
+            (root / "scripts/gate.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                "oasis7_cargo_dev test -p oasis7_game_client tests::valid_smoke_case -- --nocapture\n"
+                "cargo test -p oasis7_world_service valid_smoke -- --nocapture\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "valid-update"], cwd=root, check=True)
+            valid_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            self.assertEqual(gov_hygiene.run_incremental_hygiene_checks(root, base_sha, valid_sha)["all_findings"], [])
+
+            # Break 1) dead package `-p oasis7`, 2) dead test filter, 3) unindexed Windows client dep
+            (root / "scripts/gate.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                "oasis7_cargo_dev test -p oasis7 old_test\n"
+                "oasis7_cargo_dev test -p oasis7_game_client \\\n"
+                "  tests::deleted_submod::missing_case -- --nocapture\n",
+                encoding="utf-8",
+            )
+            (root / "crates/oasis7_game_client/Cargo.toml").write_text(
+                '[package]\nname = "oasis7_game_client"\n\n[dependencies]\noasis7_extra_dep.workspace = true\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "drift"], cwd=root, check=True)
+            drift_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            res = gov_hygiene.run_incremental_hygiene_checks(root, valid_sha, drift_sha)
+            by_rule = {f["rule_id"] for f in res["all_findings"]}
+            self.assertEqual(
+                by_rule,
+                {
+                    "SCRIPT_MISSING_CARGO_PACKAGE",
+                    "SCRIPT_MISSING_CARGO_TEST_FILTER",
+                    "WINDOWS_CLIENT_CLOSURE_DRIFT",
+                },
+            )
+
     def test_check_windows_paths_fails_closed_on_partial_range_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
