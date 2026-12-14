@@ -21,7 +21,10 @@ fn checked_add(a: LogicalUsage, b: LogicalUsage) -> Result<LogicalUsage, PortErr
             .output_bytes
             .checked_add(b.output_bytes)
             .ok_or(PortError::Limit)?,
-        live_bytes: a.live_bytes.checked_add(b.live_bytes).ok_or(PortError::Limit)?,
+        live_bytes: a
+            .live_bytes
+            .checked_add(b.live_bytes)
+            .ok_or(PortError::Limit)?,
         original_events: a
             .original_events
             .checked_add(b.original_events)
@@ -240,7 +243,13 @@ mod tests {
         );
         assert_eq!(ledger, before);
         assert_eq!(
-            ledger.settle(limit, LogicalUsage { output_bytes: 3, ..limit }),
+            ledger.settle(
+                limit,
+                LogicalUsage {
+                    output_bytes: 3,
+                    ..limit
+                }
+            ),
             Err(PortError::Limit)
         );
         assert_eq!(ledger, before);
