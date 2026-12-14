@@ -60,7 +60,6 @@ pub trait FactoryStorage {
         Self: 'a;
     fn visible<'a>(&'a mut self, cancel: &'a AtomicBool) -> Self::Visible<'a>;
     /// Only the sealed Merkle node batch may defer publication to finish.
-
     type Sink<'a>: oasis7_formal_protocol::incremental_value::ValueNodeWriter
     where
         Self: 'a;
