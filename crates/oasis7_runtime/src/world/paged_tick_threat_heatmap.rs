@@ -266,3 +266,9 @@ where
         Ok(())
     }
 }
+#[cfg(test)]
+impl PaidThreatHeatmap {
+    pub(super) fn rows(&self) -> &BTreeMap<String, i64> {
+        &self.rows
+    }
+}

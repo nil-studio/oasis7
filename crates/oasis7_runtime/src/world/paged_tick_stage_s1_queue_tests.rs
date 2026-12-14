@@ -15,12 +15,24 @@ use oasis7_formal_protocol::incremental_execution::{
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
-use oasis7_world_state::control_page_cbor::{indexed_action_count, read_action_owner_metadata};
+use oasis7_world_state::control_page_cbor::{
+    StageS1OriginalWrite, indexed_action_count, read_action_owner_metadata,
+};
 use std::{path::Path, sync::atomic::AtomicBool};
 
 #[derive(Clone, Copy, Debug)]
 enum Scenario {
     Mixed,
+    Continuing,
+    Short,
+    Cancel,
+    Pair,
+    WrongPool,
+    WrongLedger,
+    WrongWorld,
+    WrongTick,
+    Gap,
+    Cached,
     DuplicateSite,
     NoCapacity,
     Unrelated,
@@ -32,15 +44,25 @@ enum Scenario {
 #[test]
 fn signed_private_fifo_assigns_only_fresh_ids_and_binds_actual_event_ranges() {
     exercise(Scenario::Mixed);
+    exercise(Scenario::Continuing);
+    exercise(Scenario::Pair);
+    exercise(Scenario::ExpiredOnly);
 }
 
 #[test]
 fn private_queue_never_evicts_or_returns_partial_results() {
     for scenario in [
+        Scenario::Short,
+        Scenario::Cancel,
+        Scenario::WrongPool,
+        Scenario::WrongLedger,
+        Scenario::WrongWorld,
+        Scenario::WrongTick,
+        Scenario::Gap,
+        Scenario::Cached,
         Scenario::DuplicateSite,
         Scenario::NoCapacity,
         Scenario::Unrelated,
-        Scenario::ExpiredOnly,
         Scenario::ActiveModule,
         Scenario::ActiveInstance,
     ] {
@@ -49,7 +71,12 @@ fn private_queue_never_evicts_or_returns_partial_results() {
 }
 
 fn exercise(scenario: Scenario) {
-    let (mut world, original) = funded_smelter();
+    let pair = matches!(scenario, Scenario::Pair);
+    let (mut world, original) = if pair {
+        crate::world::stage_s1_paid_gameplay::tests::funded_pair()
+    } else {
+        funded_smelter()
+    };
     if matches!(scenario, Scenario::ActiveModule) {
         world
             .module_registry
@@ -83,20 +110,45 @@ fn exercise(scenario: Scenario) {
         let mut request = original.clone();
         request.client_seq = seq;
         request.max_tick_expiry = expiry;
+        if pair && seq == 2 {
+            // Expired originals advance the stream without acquiring missing inputs.
+            use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
+            request
+                .blob_refs
+                .push(BlobRef {
+                    cid: [7; 32],
+                    byte_len: 20,
+                    kind: BlobKind::Blueprint,
+                })
+                .unwrap();
+        }
+        if pair && seq == 3 {
+            request.action.action_id =
+                oasis7_client_api::gameplay_actions::ACTION_BUILD_ASSEMBLER_MK1.into();
+        }
         request.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
         request.encode().unwrap()
     };
-    let middle = if matches!(scenario, Scenario::ExpiredOnly) {
-        1
-    } else {
-        2
-    };
-    let last = if matches!(scenario, Scenario::DuplicateSite | Scenario::NoCapacity) {
+    let start = if matches!(scenario, Scenario::Gap | Scenario::Continuing) {
         2
     } else {
         1
     };
-    let encoded = [wire(1, 1), wire(2, middle), wire(3, last)];
+    let middle = if pair || matches!(scenario, Scenario::ExpiredOnly) {
+        1
+    } else {
+        2
+    };
+    let last = if pair || matches!(scenario, Scenario::DuplicateSite | Scenario::NoCapacity) {
+        2
+    } else {
+        1
+    };
+    let encoded = [
+        wire(start, if pair { 2 } else { 1 }),
+        wire(start + 1, middle),
+        wire(start + 2, last),
+    ];
     let wires = encoded.each_ref().map(Vec::as_slice);
     if matches!(scenario, Scenario::Unrelated) {
         world.submit_action(factory_action(&original).unwrap());
@@ -114,7 +166,7 @@ fn exercise(scenario: Scenario) {
     let mut sink = pages.clone();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
-    let owner = owner.bootstrap_effects(&mut sink, &mut ctx).ok().unwrap();
+    let mut owner = owner.bootstrap_effects(&mut sink, &mut ctx).ok().unwrap();
     let before = owner.roots().clone();
     let directory =
         std::env::temp_dir().join(format!("o7-queue-{}-{scenario:?}", std::process::id()));
@@ -123,7 +175,9 @@ fn exercise(scenario: Scenario) {
             .unwrap();
     with_writer(&world, Some(&register), |writer| {
         let mut io = quota();
-        let cancelled: Box<dyn FnMut() -> bool> = Box::new(|| false);
+        let cancel = std::rc::Rc::new(std::cell::Cell::new(false));
+        let signal = cancel.clone();
+        let cancelled: Box<dyn FnMut() -> bool> = Box::new(move || signal.get());
         let mut ctx =
             ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
         let mut tx =
@@ -144,20 +198,93 @@ fn exercise(scenario: Scenario) {
             cancelled: &stop,
             maximum_owned: LIMIT,
         };
+        use crate::stage_s1::dedup_table::{DedupSlot64, DedupTable, SequenceDecision};
+        let other = MemoryBudget::new(256 << 20, 0).unwrap();
+        let mut table = DedupTable::new_paid(if matches!(scenario, Scenario::WrongPool) {
+            &other
+        } else {
+            &memory
+        })
+        .unwrap();
+        if matches!(scenario, Scenario::Cached | Scenario::Continuing) {
+            table
+                .publish(DedupSlot64 {
+                    last_seq: 1,
+                    session_epoch: original.session_epoch,
+                    outcome_code: 0,
+                    last_active_window: 0,
+                    actor_key_digest: crate::stage_s1::host_contract::actor_key_digest(
+                        original.world_id,
+                        original.actor_id,
+                    ),
+                    receipt_hash: [1; 32],
+                })
+                .unwrap();
+        }
+        let streams = || super::super::ParentStreams {
+            world: writer.tip().world(),
+            tick: writer.tip().tick(),
+            ledger: writer.tip().ledger(),
+            table: &table,
+        };
+        let mut parent_streams = streams();
+        match scenario {
+            Scenario::WrongWorld => parent_streams.world[0] ^= 1,
+            Scenario::WrongTick => parent_streams.tick += 1,
+            Scenario::WrongLedger => parent_streams.ledger[0] ^= 1,
+            _ => {}
+        }
+        cancel.set(matches!(scenario, Scenario::Cancel));
         let result = TickFrame::execute_stage_s1_fifo(
             &owner,
             &control,
             QueueInput {
+                watermarks: parent_streams,
                 writer,
                 authority: &[],
                 wires: &wires,
                 assets: &scope,
             },
             &mut worker,
-            8 << 20,
+            if matches!(scenario, Scenario::Short) {
+                1
+            } else {
+                8 << 20
+            },
         );
-        if !matches!(scenario, Scenario::Mixed) {
+        if !matches!(
+            scenario,
+            Scenario::Mixed | Scenario::Continuing | Scenario::Pair | Scenario::ExpiredOnly
+        ) {
             assert!(result.is_err(), "{scenario:?}");
+            match scenario {
+                Scenario::Cached | Scenario::Gap => {
+                    let Err(QueueFailure::Admission(StageS1AuthorityFailure::Sequence {
+                        business_index: 0,
+                        decision,
+                    })) = &result
+                    else {
+                        panic!("missing sequence rejection {scenario:?}")
+                    };
+                    if matches!(scenario, Scenario::Gap) {
+                        assert_eq!(*decision, SequenceDecision::GapDetected { expected: 1 });
+                    } else {
+                        assert!(
+                            matches!(decision,SequenceDecision::Cached(slot) if slot == &table.slots()[0])
+                        );
+                    }
+                }
+                Scenario::WrongPool
+                | Scenario::WrongTick
+                | Scenario::WrongLedger
+                | Scenario::WrongWorld => {
+                    assert!(matches!(
+                        &result,
+                        Err(QueueFailure::Admission(StageS1AuthorityFailure::Runtime(_)))
+                    ));
+                }
+                _ => {}
+            }
             if matches!(scenario, Scenario::ActiveInstance | Scenario::ActiveModule) {
                 assert!(matches!(
                     result,
@@ -177,13 +304,25 @@ fn exercise(scenario: Scenario) {
         }
         let mut done = result.unwrap_or_else(|_| panic!("mixed Stage S1 queue"));
         control.with_io(|tx, source, _, ctx| {
+            let meta =
+                oasis7_world_state::control_page_cbor::read_effect_owner_metadata(tx, source, ctx)
+                    .unwrap();
+            assert_eq!(meta, done.effects);
             assert_eq!(indexed_action_count(tx, source, ctx).unwrap(), 0);
             assert_eq!(
                 read_action_owner_metadata(tx, source, ctx).unwrap(),
                 done.allocator
             );
         });
-        assert_eq!(done.allocator.next_id, world.next_action_id + 1);
+        assert_eq!(
+            done.allocator.next_id,
+            world.next_action_id
+                + if pair {
+                    2
+                } else {
+                    u64::from(matches!(scenario, Scenario::Mixed | Scenario::Continuing))
+                }
+        );
         assert_eq!(
             done.allocator.evicted,
             world.runtime_backpressure_stats.pending_actions_evicted
@@ -194,7 +333,7 @@ fn exercise(scenario: Scenario) {
         let expected = Box::new(world.clone())
             .prepare_stage_s1_paid_group(&wires, 2, done.batch.lease.as_ref(), &mut oracle_ctx)
             .unwrap();
-        let frame = &mut done.drained.frame;
+        let frame = &mut done.frame;
         let ops = frame.stage_s1_business_operations(&done.batch).unwrap();
         assert_eq!(ops.len(), 3);
         for (actual, reference) in ops.iter().zip(expected.operations()) {
@@ -212,8 +351,23 @@ fn exercise(scenario: Scenario) {
             };
             assert_eq!(a, b);
         }
-        let spend = ops[1].spend;
-        assert!(spend > 0);
+        if matches!(scenario, Scenario::Continuing) {
+            assert_eq!(
+                ops.iter().map(|op| op.sequence).collect::<Vec<_>>(),
+                [2, 3, 4]
+            );
+            assert_eq!(table.slots()[0].last_seq, 1);
+        }
+        let spend = ops.iter().map(|op| op.spend).sum::<u64>();
+        assert_eq!(
+            ops[1].spend > 0,
+            matches!(scenario, Scenario::Mixed | Scenario::Continuing)
+        );
+        assert_eq!(ops[0].spend > 0, pair);
+        assert_eq!(ops[2].spend > 0, pair);
+        if pair {
+            assert_eq!(expected.world().state.pending_factory_builds.len(), 2);
+        }
         assert_eq!(
             frame
                 .with_stage_s1_session_authority(2, original.actor_id, |v| Ok(v
@@ -222,6 +376,149 @@ fn exercise(scenario: Scenario) {
                 .unwrap(),
             spend
         );
+        let tick = expected.world().state.time;
+        let identity = oasis7_world_state::control_page_cbor::StageS1OriginalExpectation {
+            tick: 2,
+            leader_epoch: writer
+                .tip()
+                .fence_epoch()
+                .unwrap_or(writer.tip().committed_epoch()),
+            parent_ledger: writer.tip().ledger(),
+        };
+        let bounds = oasis7_world_state::control_page_cbor::StageS1OriginalLimits {
+            payload_bytes: 8 << 20,
+            metadata_bytes: 8 << 20,
+            event_bytes: 8 << 20,
+        };
+        let cut = done.detach_original().unwrap();
+        drop(control);
+        let fence = parent(before.clone()).fence().unwrap();
+        let guard = tx.guard();
+        let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
+        let after = &sealed.transition().record.after;
+        let journal = cut
+            .prepare_journal(
+                &mut owner,
+                identity,
+                sealed.binding(),
+                after,
+                bounds,
+                &mut ctx,
+            )
+            .unwrap();
+        journal.check_cut(after, 3);
+        assert_eq!(
+            journal.events().collect::<Vec<_>>(),
+            expected.events().iter().collect::<Vec<_>>()
+        );
+        let record = ctx
+            .decode_stage_s1_original_record(journal.image().payload(), identity, bounds)
+            .unwrap();
+        let digest = journal.image().ledger();
+        assert_eq!(record.metadata().ledger, digest);
+        journal.compare_output(&world, expected.world());
+        // A decodable, self-consistent ledger can still make a false claim.
+        // Compare semantic output during replay, and the actual successor only
+        // after the second transaction has independently sealed.
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Replay {
+            State,
+            Successor,
+            Original,
+        }
+        for case in [Replay::State, Replay::Successor, Replay::Original] {
+            if !pair && case != Replay::Original {
+                continue;
+            }
+            let forged;
+            let input = if case == Replay::Original {
+                &record
+            } else {
+                let meta = record.metadata();
+                let replacement = "0".repeat(64);
+                let payload = ctx
+                    .encode_stage_s1_original_record(
+                        &StageS1OriginalWrite {
+                            identity,
+                            deterministic_time_ms: meta.deterministic_time_ms,
+                            parent_roots: meta.parent_roots,
+                            next_roots: if case == Replay::Successor {
+                                meta.parent_roots
+                            } else {
+                                meta.next_roots
+                            },
+                            state_root: if case == Replay::State {
+                                &replacement
+                            } else {
+                                meta.state_root
+                            },
+                            authorization_root: meta.authorization_root,
+                            receipts_root: meta.receipts_root,
+                            operations: meta.operations,
+                            events: record.events(),
+                            tail: meta.tail,
+                            consumed: meta.consumed,
+                        },
+                        bounds,
+                    )
+                    .unwrap();
+                assert_ne!(payload.ledger(), digest);
+                forged = ctx
+                    .decode_stage_s1_original_record(payload.payload(), identity, bounds)
+                    .unwrap();
+                &forged
+            };
+            let mut replay_io = quota();
+            let mut replay_ctx =
+                ControlPageContext::new(&memory, &mut replay_io, work(), 1_000_000, || false)
+                    .unwrap();
+            let mut replay_tx = ExecutionTransaction::begin(
+                parent(before.clone()),
+                [8; 32],
+                &pages,
+                &memory,
+                limits(),
+            )
+            .unwrap();
+            let mut replay_sink = pages.clone();
+            let replay_control = IndexedCommandControl::new(
+                &mut replay_tx,
+                &pages,
+                &mut replay_sink,
+                &mut replay_ctx,
+                8192,
+                8 << 20,
+            )
+            .unwrap();
+            let replay = TickFrame::reexecute_stage_s1_original(
+                &owner,
+                &replay_control,
+                (streams(), input),
+                identity,
+                bounds,
+                &mut worker,
+                8 << 20,
+            );
+            if case == Replay::State {
+                assert!(replay.is_err());
+                replay_control.with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
+                continue;
+            }
+            let replay = replay.unwrap_or_else(|_| panic!("reexecute accepted batch"));
+            let cut = replay.detach_original().unwrap();
+            drop(replay_control);
+            let guard = replay_tx.guard();
+            let sealed = replay_tx.seal_with_binding(&guard, &fence, tick).unwrap();
+            assert_eq!(&sealed.transition().record.after, after);
+            let image =
+                cut.sealed_image(identity, sealed.binding(), after, bounds, &mut replay_ctx);
+            if case == Replay::Successor {
+                assert!(image.is_err());
+                assert!(replay_ctx.is_poisoned());
+            } else {
+                assert_eq!(image.unwrap().ledger(), digest);
+            }
+        }
     });
     assert_eq!(owner.roots(), &before);
     assert_eq!(owner.state().world.state, world.state);

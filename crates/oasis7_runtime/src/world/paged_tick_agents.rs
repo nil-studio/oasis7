@@ -1148,3 +1148,7 @@ mod activity_batch_tests {
         );
     }
 }
+#[path = "paged_tick_actor_output.rs"]
+mod output;
+pub(in crate::world::paged_actions) use output::ActorBank;
+pub(super) use output::ActorOutput;
