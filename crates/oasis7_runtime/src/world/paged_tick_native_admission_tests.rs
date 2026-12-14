@@ -180,3 +180,67 @@ fn retired_and_system_only_world_rules_keep_receipt_priority() {
         assert!(errors[2].contains("runtime_observation_is_system_only"));
     });
 }
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn availability_signatures_use_latest_interval_after_estate_write() {
+    use super::super::super::super::organization_deposit_action::tests::{envelope, setup};
+    use crate::world_rules::tests::organization_continuity_tests::{
+        availability_certificate, install_finality_registry,
+    };
+    use oasis7_agent_api::world_action::{
+        OrganizationContinuityCommandV1 as Continuity, WorldRuleCommandV1 as Command,
+    };
+    let mut world = setup(crate::WorldState::default(), "owner", 7);
+    let keys = install_finality_registry(&mut world.state);
+    let binding = world.world_rule_binding().unwrap();
+    let make = |id: &str, from, through| Action::WorldRule {
+        actor_id: "owner".into(),
+        request_id: id.into(),
+        command: Command::OrganizationContinuity {
+            command: Continuity::RecordAvailability {
+                organization_id: "estates".into(),
+                from_world_tick: from,
+                through_world_tick: through,
+                world_writes_available: true,
+                notice_available: true,
+                remedy_available: true,
+                certificate: availability_certificate(
+                    &world.state,
+                    &keys,
+                    "estates",
+                    &binding,
+                    from,
+                    through,
+                    true,
+                    true,
+                    true,
+                ),
+            },
+        },
+    };
+    let first = make("first", 2, 7);
+    let second = make("second", 8, 10);
+    let stale = make("stale", 8, 10);
+    world.submit_action(first.clone());
+    world.submit_action(envelope("owner", "deposit", 0, 2).action);
+    world.submit_action(second);
+    world.submit_action(first);
+    let last = world.submit_action(stale);
+    industry_fifo::compare(world, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.organization_estate.len(), 1);
+        assert_eq!(
+            rules.organization_continuity.registrations["estates"].last_accounted_world_tick,
+            10
+        );
+        assert_eq!(
+            rules.organization_continuity.availability["estates"]
+                .last()
+                .unwrap()
+                .through_world_tick,
+            10
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}

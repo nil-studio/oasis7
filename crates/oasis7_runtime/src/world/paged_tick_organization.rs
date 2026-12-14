@@ -242,12 +242,19 @@ impl<'a> OrganizationRows<'a> {
         let nodes = requested_btree_bytes::<&str, &OrganizationDepositDelta>(count)
             .and_then(|n| n.checked_mul(3))
             .ok_or_else(invalid)?;
+        let history = requested_btree_bytes::<&str, Vec<&OrganizationAvailabilityDelta>>(count)
+            .and_then(|n| {
+                n.checked_add(count.checked_mul(4 * size_of::<&OrganizationAvailabilityDelta>())?)
+            })
+            .ok_or_else(invalid)?;
+        let nodes = nodes.checked_add(history).ok_or_else(invalid)?;
         if nodes > maximum {
             return Err(invalid());
         }
         ctx.charge_work(count as u64 + 1, nodes as u64)?;
         let fee = ctx.memory_budget().reserve(nodes, MemoryClass::Ordinary)?;
         let mut rows = TickRuleDebits {
+            intervals: Default::default(),
             power,
             receipts: Default::default(),
             deposits: Default::default(),
@@ -257,6 +264,21 @@ impl<'a> OrganizationRows<'a> {
             let Entry::Effect(effect, _) = entry else {
                 return Err(invalid());
             };
+            if let OrganizationEffect::Availability(delta) = &effect.delta {
+                let org = delta.organization_id.as_str();
+                pay_lookup(count, org, ctx)?;
+                let series = rows.intervals.entry(org).or_default();
+                series.push(delta);
+                if series.capacity() > series.len().saturating_mul(4) {
+                    return Err(invalid());
+                }
+                let (key, receipt) = delta.receipt.as_ref().ok_or_else(invalid)?;
+                pay_lookup(count, key, ctx)?;
+                if rows.receipts.insert(key, receipt).is_some() {
+                    return Err(invalid());
+                }
+                continue;
+            }
             let OrganizationEffect::Deposit(delta) = &effect.delta else {
                 return Err(PagedActionError::Invalid(
                     "unprojected Tick organization candidate",
@@ -288,11 +310,13 @@ impl<'a> OrganizationRows<'a> {
                 .chain(base.organization_estate.keys())
                 .chain(continuity.assets.keys())
                 .chain(continuity.registrations.keys())
+                .chain(continuity.availability.keys())
                 .map(String::as_str)
                 .chain(rows.receipts.keys().copied())
                 .chain(rows.deposits.keys().copied())
                 .chain(rows.deposits.keys().copied())
                 .chain(rows.manifests.keys().copied())
+                .chain(rows.intervals.keys().copied())
                 .chain(
                     base.emergency_supply
                         .restricted_power
@@ -301,7 +325,7 @@ impl<'a> OrganizationRows<'a> {
                 )
                 .chain(power.keys().map(String::as_str))
             {
-                ctx.charge_work(8, 8 * key.len() as u64)?;
+                ctx.charge_work(16, 16 * key.len() as u64)?;
             }
         }
         Ok(fee.retain(rows))

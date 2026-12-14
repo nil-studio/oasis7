@@ -27,9 +27,13 @@ impl<'a> SharedMaterialEntry<'a> {
     }
 }
 
+enum Update {
+    Deposit(OwnedOrganizationDepositDelta),
+    Availability(oasis7_world_state::world_rules::OwnedOrganizationAvailabilityDelta),
+}
 struct DepositState<'a> {
     organization: SharedMaterialEntry<'a>,
-    material: PreparedBuildMaterials,
+    material: Option<PreparedBuildMaterials>,
     actor: Option<PreparedBuildActor>,
 }
 
@@ -121,11 +125,7 @@ where
                 return Ok(None);
             };
 
-            if !matches!(
-                command,
-                WorldRuleCommandV1::DepositOrganizationEstate { .. }
-            ) && !oasis7_world_state::world_rules::terminal_world_rule(command)
-            {
+            if !super::super::organization_deposit_action::supported(command) {
                 return Ok(None);
             }
             let (body, delta) = {
@@ -142,7 +142,7 @@ where
                     world: self.organization.base,
                     organization: read,
                 }
-                .prepare_action(
+                .prepare_with(
                     envelope,
                     now,
                     DepositActionLimits {
@@ -150,6 +150,15 @@ where
                         delta_bytes: maximum,
                     },
                     ctx,
+                    |event, maximum, ctx| {
+                        if super::super::organization_deposit_action::availability(command) {
+                            ctx.prepare_organization_availability(read, event, now, maximum)
+                                .map(|v| v.map(Update::Availability))
+                        } else {
+                            ctx.prepare_organization_deposit(read, event, now, maximum)
+                                .map(|v| v.map(Update::Deposit))
+                        }
+                    },
                 )?;
                 (body, delta)
             };
@@ -165,6 +174,29 @@ where
             };
             let state = delta
                 .map(|owned| {
+                    let owned = match owned {
+                        Update::Deposit(owned) => owned,
+                        Update::Availability(owned) => {
+                            let actor = owned
+                                .change()
+                                .activity
+                                .as_ref()
+                                .map(|(actor, at)| {
+                                    self.agents.prepare_build_actor(actor, None, *at, ctx)
+                                })
+                                .transpose()?;
+                            let mut fee = reserve(0, maximum, ctx)?;
+                            let delta =
+                                OrganizationEffect::Availability(owned.transfer_into(&mut fee)?);
+                            return Ok(DepositState {
+                                organization: self.organization.prepare_shared_material_entry(
+                                    delta, fee, true, maximum, ctx,
+                                )?,
+                                material: None,
+                                actor,
+                            });
+                        }
+                    };
                     let row = owned.change();
                     let material = self.materials.prepare_raw_agent_material_write(
                         &row.debit.ledger,
@@ -182,7 +214,7 @@ where
                         organization: self
                             .organization
                             .prepare_deposit_entry(owned, maximum, ctx)?,
-                        material,
+                        material: Some(material),
                         actor,
                     })
                 })
@@ -199,7 +231,9 @@ where
             if let Some(actor) = state.actor {
                 actor.apply(&mut self.agents);
             }
-            state.material.apply(&mut self.materials);
+            if let Some(material) = state.material {
+                material.apply(&mut self.materials);
+            }
             state.organization.apply(&mut self.organization);
         }
         Ok(Some(body))

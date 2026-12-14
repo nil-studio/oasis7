@@ -26,9 +26,9 @@ pub(super) struct DepositActionLimits {
     pub(super) delta_bytes: usize,
 }
 
-pub(super) struct DepositActionPlan {
+pub(super) struct DepositActionPlan<T = OwnedOrganizationDepositDelta> {
     pub(super) body: OwnedTickDomainEvent,
-    pub(super) delta: Option<OwnedOrganizationDepositDelta>,
+    pub(super) delta: Option<T>,
 }
 
 pub(super) type RecordedDepositPlan =
@@ -51,6 +51,7 @@ impl DepositActionRead<'_> {
     /// action before current-actor authority is evaluated. The Tick caller
     /// has already run common action, safe-alternative and delegation gates.
     // dark: #8600
+    #[cfg(test)]
     pub(super) fn prepare_action<C: FnMut() -> bool>(
         self,
         envelope: &ActionEnvelope,
@@ -58,6 +59,22 @@ impl DepositActionRead<'_> {
         limits: DepositActionLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<DepositActionPlan> {
+        self.prepare_with(envelope, now, limits, ctx, |event, max, ctx| {
+            ctx.prepare_organization_deposit(self.organization, event, now, max)
+        })
+    }
+    pub(super) fn prepare_with<C: FnMut() -> bool, T>(
+        self,
+        envelope: &ActionEnvelope,
+        now: u64,
+        limits: DepositActionLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+        prepare: impl FnOnce(
+            &DomainEvent,
+            usize,
+            &mut ControlPageContext<'_, C>,
+        ) -> std::result::Result<Option<T>, OrganizationAvailabilityError>,
+    ) -> Result<DepositActionPlan<T>> {
         ctx.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, 0)?;
@@ -70,8 +87,8 @@ impl DepositActionRead<'_> {
                 return Err(PagedActionError::Invalid(LABEL));
             };
             let terminal = oasis7_world_state::world_rules::terminal_world_rule(command);
-            if !terminal {
-                require_deposit(command)?;
+            if !supported(command) {
+                return Err(PagedActionError::Invalid(LABEL));
             }
             let (binding, _binding_fee) = paid_binding(self.world, ctx)?;
             let body = ctx.construct_tick_domain_event_body(
@@ -94,12 +111,7 @@ impl DepositActionRead<'_> {
                     Err(OrganizationAvailabilityError::Control(error)) => Err(error.into()),
                 };
             }
-            let delta = match ctx.prepare_organization_deposit(
-                self.organization,
-                body.value(),
-                now,
-                limits.delta_bytes,
-            ) {
+            let delta = match prepare(body.value(), limits.delta_bytes, ctx) {
                 Ok(delta) => delta,
                 Err(OrganizationAvailabilityError::Rejected(error)) => {
                     drop(body);
@@ -261,11 +273,16 @@ impl DepositActionRead<'_> {
     }
 }
 
+pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
+    matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
+}
 pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
-    matches!(
-        command,
-        WorldRuleCommandV1::DepositOrganizationEstate { .. }
-    ) || oasis7_world_state::world_rules::terminal_world_rule(command)
+    availability(command)
+        || matches!(
+            command,
+            WorldRuleCommandV1::DepositOrganizationEstate { .. }
+        )
+        || oasis7_world_state::world_rules::terminal_world_rule(command)
 }
 fn require_deposit(command: &WorldRuleCommandV1) -> Result<()> {
     if matches!(
@@ -328,12 +345,12 @@ fn paid_rule_error<C: FnMut() -> bool>(
     Ok(fee.retain(rule_denied(reason)))
 }
 
-fn reject_action<C: FnMut() -> bool>(
+fn reject_action<T, C: FnMut() -> bool>(
     action_id: u64,
     error: &WorldError,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<DepositActionPlan> {
+) -> Result<DepositActionPlan<T>> {
     let (text, _text_fee) =
         paid_diagnostic::prepare(format_args!("{error:?}"), 0, maximum, LABEL, ctx)?;
     let event = ctx.construct_tick_domain_event_body(

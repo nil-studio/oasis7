@@ -135,7 +135,7 @@ pub(crate) mod industrial_fixture;
 #[cfg(feature = "test_tier_full")]
 mod industrial_tests;
 #[cfg(feature = "test_tier_full")]
-mod organization_continuity_tests;
+pub(crate) mod organization_continuity_tests;
 mod organization_tests;
 mod supply_tests;
 

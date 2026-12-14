@@ -173,7 +173,7 @@ impl Serialize for Rules<'_> {
 #[serde(rename = "OrganizationContinuityStateV1")]
 struct ContinuityFields<'a> {
     registrations: Registrations<'a>,
-    availability: &'a BTreeMap<String, Vec<crate::world_rules::OrganizationAvailabilityIntervalV1>>,
+    availability: debits::Histories<'a>,
     activity_receipts: ActivityReceipts<'a>,
     membership_history: Histories<'a>,
     assets:
@@ -207,7 +207,10 @@ impl Serialize for Continuity<'_> {
                 edits: self.edits,
                 settlements: self.settlements,
             },
-            availability,
+            availability: debits::Histories {
+                base: availability,
+                debits: self.debits,
+            },
             activity_receipts: ActivityReceipts {
                 base: activity_receipts,
                 settlements: self.settlements,
@@ -300,6 +303,11 @@ struct Registrations<'a> {
 impl Serialize for Registrations<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_map(Some(self.base.len()))?;
+        let mut intervals = self
+            .debits
+            .into_iter()
+            .flat_map(|r| r.intervals.iter())
+            .peekable();
         let mut manifests = self
             .debits
             .into_iter()
@@ -325,10 +333,14 @@ impl Serialize for Registrations<'_> {
                 let deposit = manifests
                     .next_if(|(id, _)| **id == key)
                     .map(|(_, &delta)| delta);
-                if edits.is_some() || pause.is_some() || deposit.is_some() {
+                let interval = intervals
+                    .next_if(|(id, _)| **id == key)
+                    .and_then(|(_, v)| v.last().copied());
+                if edits.is_some() || pause.is_some() || deposit.is_some() || interval.is_some() {
                     output.serialize_entry(
                         key,
                         &Registration {
+                            interval,
                             deposit,
                             row,
                             edits: edits.unwrap_or_default(),
@@ -340,7 +352,7 @@ impl Serialize for Registrations<'_> {
                 }
             },
         )?;
-        if manifests.next().is_some() {
+        if manifests.next().is_some() || intervals.next().is_some() {
             return Err(serde::ser::Error::custom(
                 "missing tick manifest registration",
             ));
@@ -350,6 +362,7 @@ impl Serialize for Registrations<'_> {
 }
 
 struct Registration<'a> {
+    interval: Option<&'a crate::world_rules::OrganizationAvailabilityDelta>,
     deposit: Option<&'a OrganizationDepositDelta>,
     row: &'a OrganizationRegistrationV1,
     edits: &'a [TickMembershipMember<'a>],
@@ -386,6 +399,15 @@ impl Serialize for Registration<'_> {
             activity_last_closed_event_id,
             activity_last_closed_event_hash,
         } = self.row;
+        let (last_accounted_world_tick, availability_paused_reason) = self.interval.map_or(
+            (last_accounted_world_tick, availability_paused_reason),
+            |row| {
+                (
+                    &row.change.last_accounted_world_tick,
+                    &row.change.availability_paused_reason,
+                )
+            },
+        );
         let (manifest_root, manifest_asset_refs) = self
             .deposit
             .map_or((manifest_root, manifest_asset_refs), |row| {
