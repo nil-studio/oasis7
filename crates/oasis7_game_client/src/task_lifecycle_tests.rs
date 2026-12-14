@@ -29,7 +29,7 @@ fn test_client(
     world: WorldIdentity,
     agent: &str,
     authority_mode: Option<TaskContextAuthorityModeV1>,
-) -> (Client, crate::test_directory::DirectoryCleanup) {
+) -> (crate::test_directory::DirectoryCleanup, Client) {
     let mut nonce = [0u8; 16];
     getrandom::fill(&mut nonce).unwrap();
     let root: PathBuf = std::env::temp_dir()
@@ -59,7 +59,7 @@ fn test_client(
         #[cfg(unix)]
         gateway: None,
     };
-    (client, cleanup)
+    (cleanup, client)
 }
 
 fn sample_control(signer_seed: [u8; 32], task_revision: &str) -> GameTaskControlV1 {
@@ -307,7 +307,7 @@ fn crash_after_action_committed_clears_index_without_retire_expired() {
         write_signed_json(stream, LOOKUP_PATH, &lookup, reply);
     });
 
-    let (client, _cleanup) = test_client(
+    let (_cleanup, client) = test_client(
         endpoint,
         [7; 32],
         WorldIdentity {
@@ -417,7 +417,7 @@ fn unsettled_action_fails_closed_and_preserves_index() {
             }
         });
 
-        let (client, _cleanup) = test_client(
+        let (_cleanup, client) = test_client(
             endpoint,
             [7; 32],
             WorldIdentity {
@@ -560,7 +560,7 @@ fn empty_expired_context_ready_emits_retire_expired_and_clears_index() {
             other => panic!("unexpected path: {other}"),
         });
 
-    let (client, _cleanup) = test_client(
+    let (_cleanup, client) = test_client(
         endpoint,
         [7; 32],
         WorldIdentity {
@@ -643,7 +643,7 @@ fn fence_superseded_context_ready_clears_index_without_retire_expired() {
             other => panic!("unexpected path: {other}"),
         });
 
-    let (client, _cleanup) = test_client(
+    let (_cleanup, client) = test_client(
         endpoint,
         [7; 32],
         WorldIdentity {
@@ -726,7 +726,7 @@ fn lock_free_snapshot_and_baseline_drift_returns_replan_required_without_opening
             other => panic!("unexpected path (must not open write context): {other}"),
         });
 
-    let (client, _cleanup) = test_client(
+    let (_cleanup, client) = test_client(
         endpoint,
         [73; 32],
         expected_world.clone(),
