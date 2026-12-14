@@ -1,9 +1,5 @@
-// dark: #9424
 //! Shared gameplay tool contract, surface capability subsets, argument validation,
 //! and dynamic catalog metadata derived from [`oasis7_agent_api::world_quote`].
-//!
-//! Unwired additive dark module for #9424; active CLI, Broker, and Harness
-//! wiring is deferred to PR 2/2.
 
 use oasis7_agent_api::world_quote::{
     BUILTIN_FACTORY_KIND_IDS, BUILTIN_RECIPE_IDS, is_builtin_factory_kind, is_builtin_recipe_id,
@@ -26,7 +22,9 @@ pub const MAX_WAIT_TICKS: u32 = 16;
 pub const CLI_ONLY_ADMIN_TOOLS: &[&str] = &[
     "self-entry",
     "self-goal",
+    "--self-dir",
     "cold-entry",
+    "entry-owner",
     "describe",
     "recover",
     "identity-operation-id",
@@ -459,6 +457,14 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
         },
         "proposal_forms": [
             {
+                "action_ref": "native.world_rule",
+                "arguments": {
+                    "request": "stable business request ID",
+                    "command": "typed WorldRuleCommandV1 JSON; exact case/authorization/factory scope",
+                },
+                "admission_required": true,
+            },
+            {
                 "action_ref": "native.build_factory",
                 "arguments": {
                     "site": "authorized ready site ID",
@@ -476,6 +482,16 @@ pub fn build_catalog_capabilities_metadata(surface: ToolSurface) -> Value {
                     "batches": "positive u32",
                 },
                 "signed_quote_required": true,
+                "admission_required": true,
+            },
+            {
+                "action_ref": "native.schedule_essential_recipe",
+                "arguments": {
+                    "factory": "factory ID",
+                    "recipe": BUILTIN_RECIPE_IDS,
+                    "batches": "positive u32",
+                    "obligation": "registered essential obligation ID",
+                },
                 "admission_required": true,
             },
             {

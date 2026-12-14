@@ -250,39 +250,20 @@ impl NativeTaskHost for SdkNativeTaskHost {
         let mut decision_required = false;
         let value = match tool {
             NativeTaskTool::Wait(v) => {
-                // Observe independently progressing Runtime time. This never
-                // steps the World or extends the original context's validity.
-                let initial = self.current_control()?;
-                let target = initial
-                    .logical_tick
-                    .checked_add(u64::from(v.ticks))
-                    .filter(|tick| *tick <= context.valid_until_tick)
-                    .ok_or("wait would exceed original context validity")?;
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-                loop {
-                    let current = self.current_control()?;
-                    if current.fence != context.fence
-                        || current.fence.task_status != GameTaskStatusV1::Active
-                        || current.logical_tick > context.valid_until_tick
-                    {
-                        // Let the runner classify the authenticated control
-                        // change on its next mandatory check, before inference
-                        // or another tool. No effect was attempted.
-                        return Ok(NativeTaskToolResult {
-                            value: json!({"wait":"interrupted"}),
-                            effect: None,
-                            decision_required: false,
-                        });
-                    }
-                    if current.logical_tick >= target {
-                        break;
-                    }
-                    if std::time::Instant::now() >= deadline {
-                        return Err("world progress wait timed out".into());
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
-                self.client.industry()?
+                // Observe independently progressing Runtime time via bounded_wait.
+                // Never steps the World, extends context validity, or fabricates progress.
+                let outcome = execute_sdk_wait_with_clock(
+                    v.ticks,
+                    &context.fence,
+                    context.valid_until_tick,
+                    &oasis7_game_client::bounded_wait::BoundedWaitConfig {
+                        valid_until_tick: Some(context.valid_until_tick),
+                        ..oasis7_game_client::bounded_wait::BoundedWaitConfig::default()
+                    },
+                    &mut oasis7_game_client::bounded_wait::StdWaitClock::new(),
+                    || self.current_control(),
+                )?;
+                serde_json::to_value(outcome).map_err(|_| "native wait encoding failed")?
             }
             NativeTaskTool::Observe(_) => {
                 let view = self.client.public_view()?;
@@ -318,6 +299,32 @@ impl NativeTaskHost for SdkNativeTaskHost {
                 let result = self
                     .client
                     .schedule(operation, &v.factory, &v.recipe, v.batches)?;
+                effect = Some(state(&result));
+                serde_json::to_value(result).map_err(|_| "native result encoding failed")?
+            }
+            NativeTaskTool::ScheduleEssential(v) => {
+                let result = self.client.submit_action(
+                    operation,
+                    Action::ScheduleEssentialRecipe {
+                        requester_agent_id: self.client.agent.clone(),
+                        factory_id: v.factory.clone(),
+                        recipe_id: v.recipe.clone(),
+                        batches: v.batches,
+                        obligation_id: v.obligation.clone(),
+                    },
+                )?;
+                effect = Some(state(&result));
+                serde_json::to_value(result).map_err(|_| "native result encoding failed")?
+            }
+            NativeTaskTool::WorldRule(v) => {
+                let result = self.client.submit_action(
+                    operation,
+                    Action::WorldRule {
+                        actor_id: self.client.agent.clone(),
+                        request_id: v.request.clone(),
+                        command: v.command.clone(),
+                    },
+                )?;
                 effect = Some(state(&result));
                 serde_json::to_value(result).map_err(|_| "native result encoding failed")?
             }
@@ -385,9 +392,96 @@ impl NativeTaskHost for SdkNativeTaskHost {
     }
 }
 
+fn execute_sdk_wait_with_clock<C, R>(
+    ticks: u32,
+    expected_fence: &GameTaskFenceV1,
+    valid_until_tick: u64,
+    config: &oasis7_game_client::bounded_wait::BoundedWaitConfig,
+    clock: &mut C,
+    mut read_control: R,
+) -> Result<oasis7_game_client::bounded_wait::BoundedWaitOutcome, String>
+where
+    C: oasis7_game_client::bounded_wait::WaitClock,
+    R: FnMut() -> Result<NativeTaskControl, String>,
+{
+    let mut cfg = config.clone();
+    cfg.valid_until_tick = Some(valid_until_tick);
+    oasis7_game_client::bounded_wait::run_bounded_wait_with_clock(
+        ticks,
+        &cfg,
+        Some(expected_fence),
+        clock,
+        || {
+            let current = read_control()?;
+            let task_active = current.fence.task_status == GameTaskStatusV1::Active;
+            Ok(oasis7_game_client::bounded_wait::BoundedWaitSnapshot {
+                logical_tick: current.logical_tick,
+                fence: Some(current.fence),
+                task_active,
+            })
+        },
+        || false,
+    )
+    .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod expiry_tests {
     use super::*;
+    #[test]
+    fn sdk_wait_returns_structured_reached_false_on_stalled_world() {
+        struct FakeClock(Duration);
+        impl oasis7_game_client::bounded_wait::WaitClock for FakeClock {
+            fn now_elapsed(&self) -> Duration {
+                self.0
+            }
+            fn sleep(&mut self, duration: Duration) {
+                self.0 += duration;
+            }
+        }
+        let fence = GameTaskFenceV1 {
+            world_id: "world.test".into(),
+            genesis_digest: "00".repeat(32),
+            branch_id: "main".into(),
+            reorg_epoch: oasis7_agent_api::game::DecimalU64(0),
+            agent_id: "agent.1".into(),
+            owner_binding: "owner.1".into(),
+            owner_generation: oasis7_agent_api::game::DecimalU64(1),
+            owner_public_key: "11".repeat(32),
+            task_id: "task.1".into(),
+            task_revision: oasis7_agent_api::game::DecimalU64(1),
+            task_status: GameTaskStatusV1::Active,
+            latest_goal_revision: oasis7_agent_api::game::DecimalU64(1),
+            active_goal_revision: oasis7_agent_api::game::DecimalU64(1),
+            active_goal_reference: None,
+            executor_epoch: oasis7_agent_api::game::DecimalU64(1),
+            executor_binding: None,
+        };
+        let cfg = oasis7_game_client::bounded_wait::BoundedWaitConfig {
+            max_reads: 4,
+            initial_backoff_ms: 50,
+            max_backoff_ms: 200,
+            timeout: Duration::from_secs(10),
+            valid_until_tick: Some(100),
+        };
+        let mut clock = FakeClock(Duration::ZERO);
+        let outcome = execute_sdk_wait_with_clock(3, &fence, 100, &cfg, &mut clock, || {
+            Ok(NativeTaskControl {
+                fence: fence.clone(),
+                logical_tick: 10,
+            })
+        })
+        .expect("stalled wait returns structured outcome");
+        assert!(!outcome.reached);
+        assert_eq!(outcome.start_tick, 10);
+        assert_eq!(outcome.current_tick, 10);
+        assert_eq!(outcome.target_tick, 13);
+        assert_eq!(outcome.reads_used, 4);
+        assert_eq!(
+            outcome.stop_reason,
+            oasis7_game_client::bounded_wait::BoundedWaitStopReason::MaxReadsReached
+        );
+    }
     #[test]
     fn only_committed_fixed_expiry_outcome_is_skippable_on_restart() {
         assert_eq!(
