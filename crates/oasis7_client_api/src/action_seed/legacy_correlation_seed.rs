@@ -543,13 +543,10 @@ decode_struct!(
 );
 
 // Source: crates/oasis7_agent_api/src/provider.rs :: ProviderMissionContext
-decode_struct!(
-    oasis7_agent_api::ProviderMissionContext,
-    roundtrip_provider_mission_context {
-        goal_summary: ("goal_summary", String, required),
-        blocked_reason: ("blocked_reason", Option<String>, default),
-    }
-);
+decode_struct!(oasis7_agent_api::ProviderMissionContext, roundtrip_provider_mission_context {
+    goal_summary: ("goal_summary", String, required),
+    blocked_reason: ("blocked_reason", Option<String>, default),
+});
 
 // Source: crates/oasis7_agent_api/src/provider.rs :: ProviderNavigationNode
 decode_struct!(
