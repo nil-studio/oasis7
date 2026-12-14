@@ -208,7 +208,7 @@ pub fn ensure_system_order_budget_caps_for_epoch(
             .insert(settlement.node_id.clone(), cap);
     }
 
-    let mut remainder = budget.total_credit_budget.saturating_sub(distributed);
+    let remainder = budget.total_credit_budget.saturating_sub(distributed);
     if remainder == 0 {
         return;
     }
@@ -222,13 +222,15 @@ pub fn ensure_system_order_budget_caps_for_epoch(
             .cmp(a_points)
             .then_with(|| a_node_id.cmp(b_node_id))
     });
-    let mut index = 0_usize;
-    while remainder > 0 && !ranked.is_empty() {
-        let node_id = ranked[index % ranked.len()].0;
-        if let Some(cap) = budget.node_credit_caps.get_mut(node_id) {
-            *cap = cap.saturating_add(1);
-            remainder -= 1;
+    // Saturating multiplication above can leave more than one round.
+    // Apply all complete rounds at once and then the ranked prefix.
+    let rounds = remainder / ranked.len() as u64;
+    let prefix = remainder % ranked.len() as u64;
+    for (i, (id, _)) in ranked.into_iter().enumerate() {
+        if let Some(cap) = budget.node_credit_caps.get_mut(id) {
+            *cap = cap
+                .saturating_add(rounds)
+                .saturating_add(u64::from((i as u64) < prefix));
         }
-        index = index.saturating_add(1);
     }
 }

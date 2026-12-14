@@ -525,3 +525,5 @@ struct TickGameplayPolicy<'a> {
     policy: &'a GameplayPolicyState,
     stage: Option<(IndustryStage, WorldTime)>,
 }
+
+mod tick_rewards;

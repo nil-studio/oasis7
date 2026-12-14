@@ -223,6 +223,11 @@ where
             | Action::CancelModuleArtifactBid { .. } => {
                 self.publish_market(front, settled, maximum)?
             }
+            Action::RedeemPower { .. }
+            | Action::RedeemPowerSigned { .. }
+            | Action::ApplyNodePointsSettlementSigned { .. } => {
+                self.publish_reward(front, settled, maximum)?
+            }
             Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
             | Action::IssueRestrictedStarterClaimGrant { .. }
             | Action::RevokeRestrictedStarterClaimGrant { .. }

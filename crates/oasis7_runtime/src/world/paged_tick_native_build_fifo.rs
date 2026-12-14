@@ -126,6 +126,9 @@ where
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
                         | Action::ListModuleArtifactForSale { .. }
+                        | Action::RedeemPower { .. }
+                        | Action::RedeemPowerSigned { .. }
+                        | Action::ApplyNodePointsSettlementSigned { .. }
                         | Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
                         | Action::IssueRestrictedStarterClaimGrant { .. }
                         | Action::RevokeRestrictedStarterClaimGrant { .. }
