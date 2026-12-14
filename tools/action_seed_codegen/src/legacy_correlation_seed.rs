@@ -107,6 +107,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "BudgetContractV1",
         "RuntimeBindingV1",
         "ProviderObservation",
+        "DecisionRequest",
         "CapabilityCatalogSnapshot",
         "CapabilityInvocationContext",
         "ModuleCommandCatalogEntry",
@@ -234,6 +235,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             "ModuleCommandCatalogEntry" => Some("crates/oasis7_wasm_abi/src/lib.rs"),
             "ActionCatalogEntry"
             | "CapabilityInvocationContext"
+            | "DecisionRequest"
+            | "ObservationEnvelope"
             | "ProviderExecutionMode"
             | "ProviderInteractionTarget"
             | "ProviderMissionContext"
@@ -401,6 +404,18 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "RuntimeBindingV1" => id == "finality_block_hash",
                 "CapabilityAudience" => id == "target_id",
                 "CapabilityPresenter" => id == "session_id" || id == "attestation_ref",
+                "DecisionRequest" => matches!(
+                    id.to_string().as_str(),
+                    "provider_config_ref"
+                        | "agent_profile"
+                        | "fixture_id"
+                        | "replay_id"
+                        | "capability_catalog"
+                        | "capability_invocation_context"
+                ),
+                "ObservationEnvelope" => {
+                    id == "environment_class" || id == "fallback_reason" || id == "memory_summary"
+                }
                 "ProviderMissionContext" => id == "blocked_reason",
                 "ProviderNearbyEntity" => id == "interaction_hint",
                 "SafeAlternativeOperationV1" => id == "predecessor_request_id",
@@ -413,6 +428,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
                 "CapabilityCatalogSnapshot" => id == "entries",
+                "ObservationEnvelope" => id == "recent_event_summary" || id == "action_catalog",
                 "ProviderObservation" => id == "nearby_entities" || id == "recent_events",
                 "ProviderSelfState" => id == "status_flags",
                 "CognitionLeaseQuoteV1" => id == "payer_id" || id == "valid_until_tick",
@@ -460,7 +476,19 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ]
                     .contains(&id.to_string().as_str())
             });
+            let observation_default = field_id.and_then(|id| {
+                if name != "ObservationEnvelope" {
+                    return None;
+                }
+                match id.to_string().as_str() {
+                    "mode" => Some("default_provider_execution_mode"),
+                    "observation_schema_version" => Some("default_observation_schema_version"),
+                    "action_schema_version" => Some("default_action_schema_version"),
+                    _ => None,
+                }
+            });
             let empty_predicate = field_id.and_then(|id| match name.as_str() {
+                "ObservationEnvelope" if id == "module_command_catalog" => Some("Vec::is_empty"),
                 "CapabilityCatalogEntry" if id == "eligible_grant_ids" => Some("Vec::is_empty"),
                 "ProviderSelfState" if id == "resource_summary" => Some("BTreeMap::is_empty"),
                 "ProviderObservation"
@@ -477,6 +505,11 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     default: Some(None),
                     predicate: Some(predicate.into()),
                     skip: true,
+                    ..Attrs::default()
+                }
+            } else if let Some(callback) = observation_default {
+                Attrs {
+                    default: Some(Some(callback.into())),
                     ..Attrs::default()
                 }
             } else if let Some(id) = quote_default {

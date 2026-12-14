@@ -343,6 +343,26 @@ decode_enum!(oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, roundtrip
     "rejected" => Rejected,
 });
 
+// Source: crates/oasis7_agent_api/src/provider.rs :: DecisionRequest
+decode_struct!(oasis7_agent_api::DecisionRequest, roundtrip_decision_request {
+    observation: ("observation", oasis7_agent_api::ObservationEnvelope, required),
+    provider_config_ref: ("provider_config_ref", Option<String>, default),
+    agent_profile: ("agent_profile", Option<String>, default),
+    fixture_id: ("fixture_id", Option<String>, default),
+    replay_id: ("replay_id", Option<String>, default),
+    capability_catalog: (
+        "capability_catalog",
+        Option<oasis7_wasm_abi::CapabilityCatalogSnapshot>,
+        default
+    ),
+    capability_invocation_context: (
+        "capability_invocation_context",
+        Option<oasis7_agent_api::CapabilityInvocationContext>,
+        default
+    ),
+    timeout_budget_ms: ("timeout_budget_ms", u64, required),
+});
+
 // Source: crates/oasis7_agent_api/src/cognition.rs :: Digest32
 decode_transparent_string!(oasis7_agent_api::Digest32, roundtrip_digest32);
 
@@ -593,6 +613,39 @@ decode_struct!(
         max_payload_bytes: ("max_payload_bytes", u64, required),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: ObservationEnvelope
+decode_struct!(oasis7_agent_api::ObservationEnvelope, roundtrip_observation_envelope {
+    agent_id: ("agent_id", String, required),
+    world_time: ("world_time", u64, required),
+    mode: (
+        "mode",
+        oasis7_agent_api::ProviderExecutionMode,
+        scalar(oasis7_agent_api::ProviderExecutionMode::HeadlessAgent)
+    ),
+    observation_schema_version: (
+        "observation_schema_version",
+        String,
+        text_default(oasis7_agent_api::provider_observation_schema_version_default_v1())
+    ),
+    action_schema_version: (
+        "action_schema_version",
+        String,
+        text_default(oasis7_agent_api::provider_action_schema_version_default_v1())
+    ),
+    environment_class: ("environment_class", Option<String>, default),
+    fallback_reason: ("fallback_reason", Option<String>, default),
+    observation: ("observation", oasis7_agent_api::ProviderObservation, required),
+    recent_event_summary: ("recent_event_summary", Vec<String>, default),
+    memory_summary: ("memory_summary", Option<String>, default),
+    action_catalog: ("action_catalog", Vec<oasis7_agent_api::ActionCatalogEntry>, default),
+    module_command_catalog: (
+        "module_command_catalog",
+        Vec<oasis7_wasm_abi::ModuleCommandCatalogEntry>,
+        default
+    ),
+    timeout_budget_ms: ("timeout_budget_ms", u64, required),
+});
 
 // Source: crates/oasis7_proto/src/viewer.rs :: PlayerAuthProof
 decode_struct!(
