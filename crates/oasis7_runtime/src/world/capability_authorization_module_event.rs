@@ -102,6 +102,7 @@ enum Domain {
     CollectData(u64),
     FactoryService(u64),
     FactoryBuild(u64),
+    TransitCompletion,
     FactoryBuilt,
     FactoryDepreciation,
     EconomicContract(u64),
@@ -163,6 +164,7 @@ impl Domain {
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
+            | Self::TransitCompletion
             | Self::FactoryBuilt
             | Self::FactoryDepreciation
             | Self::SafeTerminal
@@ -241,6 +243,10 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted { job_id, .. })
                     if *job_id == id
+            ),
+            Self::TransitCompletion => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::MaterialTransitCompleted { .. })
             ),
             Self::FactoryBuilt => matches!(
                 body,

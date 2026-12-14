@@ -51,6 +51,9 @@ const CAPACITY: &str = "tick material transit capacity or source pool";
 
 #[path = "paged_tick_logistics_route_availability.rs"]
 mod availability;
+#[path = "paged_tick_transit_completion.rs"]
+mod completion;
+pub(in crate::world) use completion::{NativeTransitCompletion, TransitCredit};
 #[path = "paged_tick_industry_governance.rs"]
 mod industry_governance;
 use oasis7_world_state::state::{LogisticsRouteV1, TickIndustryEdits, TickIndustryRow};
@@ -69,6 +72,7 @@ fn retain(fees: &mut Option<MemoryReservation>, mut new: MemoryReservation) {
 }
 
 pub(super) struct TransitRows<'a> {
+    completion: completion::CompletionRows,
     base: &'a WorldState,
     pub(super) industry: TickIndustryEdits,
     industry_nodes: [Option<MemoryReservation>; 5],
@@ -89,6 +93,7 @@ pub(super) struct TransitRows<'a> {
 impl<'a> TransitRows<'a> {
     pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
         Self {
+            completion: Default::default(),
             base,
             industry: TickIndustryEdits::default(),
             industry_nodes: std::array::from_fn(|_| None),
@@ -111,10 +116,15 @@ impl<'a> TransitRows<'a> {
         ctx.qualify_owned_control_allocations()?;
         ctx.charge_work(1, size_of::<Self>() as u64)?;
         if self
-            .industry_nodes
-            .iter()
-            .flatten()
-            .any(|fee| !fee.uses_budget(ctx.memory_budget()))
+            .completion
+            .fee
+            .as_ref()
+            .is_some_and(|f| !f.uses_budget(ctx.memory_budget()))
+            || self
+                .industry_nodes
+                .iter()
+                .flatten()
+                .any(|fee| !fee.uses_budget(ctx.memory_budget()))
             || !self.pool.same_pool(ctx.memory_budget())
             || [
                 &self.route_nodes,

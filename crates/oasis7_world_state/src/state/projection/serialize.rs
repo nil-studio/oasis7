@@ -516,7 +516,7 @@ where
             "completed_logistics_route_ids",
             &state.completed_logistics_route_ids,
         )?;
-        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, &mut output)?;
+        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, None, &mut output)?;
         output.serialize_field(
             "settled_logistics_transit_ids",
             &state.settled_logistics_transit_ids,
@@ -740,9 +740,11 @@ where
         let stage = tick_factory_builds
             .and_then(|builds| builds.stage)
             .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
-        if stage.is_some() || tick_recipe_fields.is_some() {
+        let completions = tick_material_replay.map_or(0, |r| r.industry.settlements.len() as u64);
+        if stage.is_some() || tick_recipe_fields.is_some() || completions != 0 {
             tick_factory_builds::serialize_progress(
                 &state.industry_progress,
+                completions,
                 stage,
                 tick_recipe_fields.as_ref(),
                 &mut output,
