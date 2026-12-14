@@ -113,7 +113,9 @@ where
                 if (base.state.world_rules.is_some() || frame.organization.input_position() != 0)
                     && !matches!(
                         &front.original.action,
-                        Action::ScheduleEssentialRecipe { .. } | Action::WorldRule { .. }
+                        Action::ScheduleEssentialRecipe { .. }
+                            | Action::WorldRule { .. }
+                            | Action::TransferResource { .. }
                     )
                 {
                     return Err(unsupported("native actor/factory module/rule profile"));

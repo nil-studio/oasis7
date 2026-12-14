@@ -322,7 +322,60 @@ pub(super) fn recover<'a>(
     if rows.receipts.insert(key, receipt).is_some() {
         return Err(invalid());
     }
+    if let Some((proposal, result)) = &delta.governance_effect {
+        extend(fee, tree::<&String, &String>(1)?, maximum, ctx)?;
+        pay_lookup(rows.governance.len(), proposal, ctx)?;
+        if rows.governance.insert(proposal, result).is_some() {
+            return Err(invalid());
+        }
+    }
     let edits = &mut rows.recovery;
+    if let Some(g) = &delta.starter {
+        extend(
+            fee,
+            tree::<&str, &String>(1)?
+                .checked_mul(3)
+                .ok_or_else(invalid)?,
+            maximum,
+            ctx,
+        )?;
+        pay_lookup(edits.claims.len(), &g.owner, ctx)?;
+        edits.claims.insert(&g.owner, &g.claim);
+        pay_lookup(edits.locations.len(), &g.location.0, ctx)?;
+        edits.locations.insert(&g.location.0, &g.location.1);
+        pay_lookup(edits.sites.len(), &g.site.0, ctx)?;
+        edits.sites.insert(&g.site.0, &g.site.1);
+    }
+    if let Some((id, substitute)) = &delta.substitute {
+        extend(fee, tree::<&str, &String>(1)?, maximum, ctx)?;
+        pay_lookup(edits.substitutes.len(), id, ctx)?;
+        edits.substitutes.insert(id, substitute);
+    }
+    if let Some(work) = delta.work.as_deref() {
+        extend(
+            fee,
+            tree::<&str, &String>(1)?
+                .checked_mul(3)
+                .ok_or_else(invalid)?,
+            maximum,
+            ctx,
+        )?;
+        for (k, v) in &work.lots {
+            pay_lookup(edits.lots.len(), k, ctx)?;
+            edits.lots.insert(k, v);
+        }
+        for (k, v) in &work.imported_lot_authorities {
+            pay_lookup(edits.authorities.len(), k, ctx)?;
+            edits.authorities.insert(k, v);
+        }
+        for (k, v) in &work.roots {
+            pay_lookup(edits.roots.len(), k, ctx)?;
+            edits.roots.insert(k, v);
+        }
+    }
+    if let Some(s) = delta.emergency.as_deref() {
+        edits.emergency = Some(s);
+    }
     let count = add(add(delta.batches.len(), delta.lines.len())?, 2)?;
     extend(
         fee,
@@ -371,8 +424,47 @@ pub(super) fn pay_recovery(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
     let edits = &rows.recovery;
+    if !edits.claims.is_empty() {
+        for id in base
+            .ordinary_starter
+            .claims
+            .keys()
+            .map(String::as_str)
+            .chain(edits.claims.keys().copied())
+            .chain(edits.locations.keys().copied())
+            .chain(edits.sites.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
+    if !edits.substitutes.is_empty() {
+        for id in base
+            .substitution
+            .authorities
+            .keys()
+            .map(String::as_str)
+            .chain(edits.substitutes.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
+    if !edits.lots.is_empty() || !edits.authorities.is_empty() || !edits.roots.is_empty() {
+        let work = &base.industrial_work;
+        for id in work
+            .lots
+            .keys()
+            .chain(work.imported_lot_authorities.keys())
+            .chain(work.roots.keys())
+            .map(String::as_str)
+            .chain(edits.lots.keys().copied())
+            .chain(edits.authorities.keys().copied())
+            .chain(edits.roots.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
     if edits.world.is_some() {
-        let supply = &base.emergency_supply;
+        let supply = edits.emergency.unwrap_or(&base.emergency_supply);
         for id in supply
             .minimum_services
             .keys()

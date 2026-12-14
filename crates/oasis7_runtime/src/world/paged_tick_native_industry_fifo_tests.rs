@@ -29,7 +29,15 @@ pub(super) fn compare(
     with_phase(source, no_stop, |phase, worker| {
         let mut drained = phase
             .drain_native_fifo(worker, MAX)
-            .unwrap_or_else(|_| panic!("governance FIFO"));
+            .unwrap_or_else(|failure| match failure {
+                NativeBuildFifoFailure::Control(error)
+                | NativeBuildFifoFailure::Rule(RulePhaseFailure::Fatal(error))
+                | NativeBuildFifoFailure::Event(EventRouteFailure::Fatal(error)) => {
+                    panic!("industry FIFO ending at {last}: {error:?}")
+                }
+                NativeBuildFifoFailure::Rule(_) => panic!("industry FIFO rule ending at {last}"),
+                NativeBuildFifoFailure::Event(_) => panic!("industry FIFO event ending at {last}"),
+            });
         let frame = &mut drained.frame;
         let stage = frame.commands.stage.as_ref().unwrap();
         assert_eq!(stage.private_event_count(), events.len());

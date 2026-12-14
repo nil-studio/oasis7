@@ -227,6 +227,7 @@ where
                 if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
                     self.publish_action_outcome(front, accepted, maximum)?;
                 }
+                self.ensure_tick_journal_stage()?;
                 let body = self
                     .contribute_direct_estate_deposit(
                         front,
@@ -236,7 +237,6 @@ where
                         |_, _| Ok(true),
                     )?
                     .ok_or(PagedActionError::Invalid("missing estate deposit body"))?;
-                self.ensure_tick_journal_stage()?;
                 let stage = self.commands.stage.as_mut().expect("estate deposit stage");
                 let index = stage.private_event_count();
                 let cause = crate::CausedBy::Action(front.original.id);

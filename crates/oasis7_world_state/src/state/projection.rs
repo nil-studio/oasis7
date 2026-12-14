@@ -6,6 +6,7 @@ mod tick_governance_votes;
 mod tick_material_replay;
 mod tick_modules;
 mod tick_organization_membership;
+pub(crate) use tick_organization_membership::Overlay as RuleOverlay;
 mod tick_recipe;
 mod tick_war;
 use super::body_projection::AgentMapProjection;

@@ -241,7 +241,13 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) maximum_projection: usize,
 }
 
-pub(super) fn prefix_state_root<R, W, C>(
+#[derive(Clone, Copy)]
+enum Digest {
+    Configured,
+    State,
+}
+fn prefix_digest<R, W, C>(
+    digest: Digest,
     world: &World,
     stage: &TrustedCommandStage<'_>,
     rows: TickRootRows<'_, '_>,
@@ -639,13 +645,20 @@ where
                 if let Some(membership) = &organization_membership {
                     projection = projection.with_tick_organization_membership(membership);
                 }
-                let manifest = governance.manifest(ctx)?;
-                let result = super::super::super::fields::hash_projection_with_configuration(
-                    manifest,
-                    &world.policies,
-                    &projection,
-                    ctx,
-                );
+                let result = match digest {
+                    Digest::State => {
+                        super::super::super::fields::hash_projection_value(&projection, ctx)
+                    }
+                    Digest::Configured => {
+                        let manifest = governance.manifest(ctx)?;
+                        super::super::super::fields::hash_projection_with_configuration(
+                            manifest,
+                            &world.policies,
+                            &projection,
+                            ctx,
+                        )
+                    }
+                };
                 validation.finish(result).map_err(stage_error)
             })
         })
@@ -662,13 +675,27 @@ where
         &mut self,
         maximum: usize,
     ) -> Result<ReservedValue<String>, PagedActionError> {
+        self.project_digest(maximum, Digest::Configured)
+    }
+    pub(super) fn prefix_state_digest(
+        &mut self,
+        maximum: usize,
+    ) -> Result<ReservedValue<String>, PagedActionError> {
+        self.project_digest(maximum, Digest::State)
+    }
+    fn project_digest(
+        &mut self,
+        maximum: usize,
+        digest: Digest,
+    ) -> Result<ReservedValue<String>, PagedActionError> {
         self.ensure_tick_journal_stage()?;
         let stage = self
             .commands
             .stage
             .as_ref()
             .expect("admitted state root Stage");
-        prefix_state_root(
+        prefix_digest(
+            digest,
             self.base,
             stage,
             TickRootRows {

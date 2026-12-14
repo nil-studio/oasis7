@@ -176,6 +176,27 @@ impl<'a> FactoryRows<'a> {
         })
     }
 
+    pub(super) fn industrial_factory<'r, C: FnMut() -> bool>(
+        &'r self,
+        id: &'r str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<TickFactoryFields<'r>>, PagedActionError> {
+        let Some(read) = self.read(id, ctx)? else {
+            return Ok(None);
+        };
+        let recipe_start = read
+            .recipe_production()
+            .map(|production| self.recipes.project_production(id, production, ctx))
+            .transpose()?;
+        Ok(Some(TickFactoryFields {
+            id,
+            factory: read.factory,
+            durability_ppm: read.durability_ppm,
+            paused: read.paused,
+            followup: read.followup,
+            recipe_start,
+        }))
+    }
     /// Prepay the one latest durability field for either maintenance or wear.
     pub(super) fn prepare_durability<C: FnMut() -> bool>(
         &self,

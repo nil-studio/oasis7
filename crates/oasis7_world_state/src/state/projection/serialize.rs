@@ -330,7 +330,7 @@ where
         let empty;
         let rules = match state.world_rules.as_ref() {
             Some(rules) => rules,
-            None if tick_rule_debits.is_some_and(|d| !d.enabled.is_empty()) => {
+            None if tick_rule_debits.is_some_and(TickRuleDebits::initializes_rules) => {
                 empty = Default::default();
                 &empty
             }
@@ -618,6 +618,8 @@ where
     }
     if let Some(overlay) = industry_history_overlay {
         overlay.serialize_authorities(state, &mut output)?;
+    } else if let Some(rows) = tick_rule_debits.filter(|d| !d.recovery.claims.is_empty()) {
+        rows.recovery.serialize_starter_sites(state, &mut output)?;
     } else {
         output.serialize_field(
             "agent_location_authorities",

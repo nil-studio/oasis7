@@ -1000,6 +1000,53 @@ impl AgentRows<'_> {
     }
 }
 
+impl AgentRows<'_> {
+    pub(super) fn starter_power<C: FnMut() -> bool>(
+        &self,
+        g: &oasis7_world_state::world_rules::StarterGrant,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedActivityBatch, PagedActionError> {
+        let actor = g.claim.agent_id.as_str();
+        let supplier = g.supplier.as_str();
+        let mut batch = self.prepare_activity_batch(
+            [actor, supplier].into_iter(),
+            g.claim.receipt.committed_at,
+            maximum,
+            ctx,
+        )?;
+        if batch.updates.len() != 2 {
+            return Err(PagedActionError::Invalid("starter participants"));
+        }
+        for update in &mut batch.updates {
+            ctx.charge_work(1, update.key.len() as u64)?;
+            if update.key == supplier {
+                update.value.electricity = Some(g.supplier_power);
+                update.value.last_active = self
+                    .build_fields(supplier, ctx)?
+                    .and_then(|f| f.last_active);
+            } else {
+                update.value.electricity = Some(g.recipient_power);
+            }
+        }
+        Ok(batch)
+    }
+}
+
+impl PreparedBuildActor {
+    pub(super) fn supply_debit(&self) -> Option<(&str, i64)> {
+        Some((&self.update.key, self.update.value.electricity?))
+    }
+}
+
+impl PreparedActivityBatch {
+    pub(super) fn supply_edits(&self) -> impl Iterator<Item = (&str, i64)> {
+        self.updates
+            .iter()
+            .filter_map(|u| Some((u.key.as_str(), u.value.electricity?)))
+    }
+}
+
 #[cfg(test)]
 mod activity_batch_tests {
     use super::super::build_factory::tests::with_frame;

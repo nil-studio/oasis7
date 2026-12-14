@@ -23,8 +23,35 @@ pub struct MinimumRegistration {
     pub id: String,
     pub contract: Contract,
 }
+#[path = "emergency.rs"]
+mod emergency;
+#[path = "industrial_escrow.rs"]
+mod escrow;
+#[path = "substitution_authority.rs"]
+mod publication;
+#[path = "starter.rs"]
+mod starter;
+use crate::world_rules::EmergencySupplyStateV1 as Emergency;
+use oasis7_agent_api::world_action::IndustrialWorkStateV1 as WorkState;
+use oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1 as Substitute;
+pub use starter::StarterGrant;
+pub struct SupplyInputs<'a> {
+    pub supplier: Option<i64>,
+    pub request_digest: &'a std::cell::Cell<bool>,
+    pub state_digest: Option<&'a str>,
+    pub factory: Option<crate::state::TickFactoryFields<'a>>,
+    pub prior: &'a [&'a SupplyRecovery],
+    pub electricity: Option<i64>,
+    pub restricted: &'a BTreeMap<String, i64>,
+}
 #[derive(Debug)]
 pub struct SupplyRecovery {
+    pub starter: Option<Box<StarterGrant>>,
+    pub emergency: Option<Box<Emergency>>,
+    pub work: Option<Box<WorkState>>,
+    pub substitute: Option<(String, Box<Substitute>)>,
+    pub electricity: Option<i64>,
+    pub governance_effect: Option<(String, String)>,
     pub minimum: Option<MinimumRegistration>,
     pub receipt: (String, WorldRuleReceiptV1),
     pub activity: Option<(String, u64)>,
@@ -270,7 +297,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     pub fn prepare_supply_recovery(
         &mut self,
         read: OrganizationAvailabilityRead<'_>,
-        prior: &[&SupplyRecovery],
+        latest: SupplyInputs<'_>,
         event: &DomainEvent,
         now: u64,
         maximum: usize,
@@ -312,6 +339,12 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             fund.add(&mut meter, bytes)?;
             meter.charge(bytes, bytes)?;
             let mut change = SupplyRecovery {
+                starter: None,
+                emergency: None,
+                work: None,
+                substitute: None,
+                electricity: None,
+                governance_effect: None,
                 receipt: (
                     key.key,
                     WorldRuleReceiptV1 {
@@ -332,9 +365,47 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             };
             let source = Source {
                 rules: read.rules,
-                prior,
+                prior: latest.prior,
             };
             let result = match input.command {
+                WorldRuleCommandV1::OrdinaryStarter { .. } => starter::Transition {
+                    read,
+                    latest,
+                    event,
+                    input,
+                    command,
+                }
+                .apply(&mut change, &mut meter, &mut fund),
+                WorldRuleCommandV1::RecipeSubstitution { .. } => {
+                    source.publish(read, input, &mut change, &mut meter, &mut fund)
+                }
+                WorldRuleCommandV1::IndustrialWork { command: op } if escrow_command(op) => {
+                    escrow::Transition {
+                        request_digest: latest.request_digest,
+                        state_digest: latest.state_digest,
+                        factory: latest.factory,
+                        read,
+                        prior: latest.prior,
+                        event,
+                        input,
+                        op,
+                        command,
+                    }
+                    .apply(&mut change, &mut meter, &mut fund)
+                }
+                WorldRuleCommandV1::EmergencySupply { command: operation }
+                    if !input.command.is_runtime_observation() =>
+                {
+                    emergency::Transition {
+                        read,
+                        latest,
+                        event,
+                        input,
+                        operation,
+                        command,
+                    }
+                    .apply(&mut change, &mut meter, &mut fund)
+                }
                 WorldRuleCommandV1::MinimumService { .. } => {
                     source.register(read, input, &mut change, &mut meter, &mut fund, command)
                 }
@@ -364,6 +435,15 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
+    pub claims: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::OrdinaryStarterClaimV1>,
+    pub locations: BTreeMap<&'a str, &'a crate::AgentLocationAuthorityV1>,
+    pub sites: BTreeMap<&'a str, &'a crate::FactorySiteAuthorityV1>,
+    pub substitutes: BTreeMap<&'a str, &'a Substitute>,
+    pub emergency: Option<&'a Emergency>,
+    pub lots: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialLotV1>,
+    pub authorities:
+        BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialLotAuthorityV1>,
+    pub roots: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::RootOperationV1>,
     pub world: Option<&'a String>,
     pub minimum: BTreeMap<&'a str, &'a Contract>,
     pub regions: BTreeMap<&'a str, &'a String>,
@@ -510,9 +590,11 @@ impl Source<'_> {
         }
         meter.lookup(state.agent_location_authorities.len(), agent.len())?;
         meter.lookup(state.location_anchors.len(), r.location_id.len())?;
-        let location = state
-            .agent_location_authorities
-            .get(agent)
+        meter.charge(
+            self.prior.len(),
+            emergency::product(self.prior.len(), agent.len())?,
+        )?;
+        let location = crate::world_rules::latest_location(state, self.prior, agent)
             .ok_or_else(unavailable)?;
         let anchor = state
             .location_anchors
@@ -609,5 +691,51 @@ impl Source<'_> {
             },
         });
         Ok(())
+    }
+}
+
+pub fn escrow_command(op: &oasis7_agent_api::world_action::IndustrialWorkCommandV1) -> bool {
+    use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as C;
+    matches!(
+        op,
+        C::ImportQualifiedLot { .. } | C::ReleaseLot { .. } | C::AcceptRoot { .. }
+    )
+}
+
+fn draft(event: &DomainEvent, rules: WorldRulesStateV1) -> PreparedWorldRule {
+    PreparedWorldRule {
+        event: event.clone(),
+        rules,
+        ledgers: Default::default(),
+        agents: Default::default(),
+        locations: Default::default(),
+        sites: Default::default(),
+        token_accounts: Default::default(),
+        removed_alliance: None,
+        industry: None,
+        claim: None,
+    }
+}
+
+impl TickSupplyChanges<'_> {
+    pub(crate) fn serialize_starter_sites<S: serde::ser::SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> std::result::Result<(), S::Error> {
+        use crate::state::RuleOverlay;
+        output.serialize_field(
+            "agent_location_authorities",
+            &RuleOverlay(&state.agent_location_authorities, Some(&self.locations)),
+        )?;
+        output.serialize_field("location_anchors", &state.location_anchors)?;
+        output.serialize_field(
+            "factory_site_authorities",
+            &RuleOverlay(&state.factory_site_authorities, Some(&self.sites)),
+        )?;
+        output.serialize_field(
+            "factory_construction_power_profiles",
+            &state.factory_construction_power_profiles,
+        )
     }
 }
