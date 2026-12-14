@@ -230,7 +230,7 @@ impl BatchCut<'_> {
         })
     }
 
-    fn transfer<'ctx, R, C: FnMut() -> bool, T>(
+    pub(super) fn transfer<'ctx, R, C: FnMut() -> bool, T>(
         self,
         owner: &mut PagedActionWorld<R>,
         identity: Identity,

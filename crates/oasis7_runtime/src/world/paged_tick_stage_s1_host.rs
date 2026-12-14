@@ -2,7 +2,8 @@
 use super::*;
 use crate::stage_s1::{dedup_table::DedupSlot64, host_contract::actor_key_digest};
 use crate::world::stage_s1_batch::{
-    FactoryError as Error, FactoryInput, FactoryParent, FactoryProfile,
+    FactoryError as Error, FactoryGenesis, FactoryInput, FactoryParent, FactoryProfile,
+    FactoryStorage, RecoveredFactory,
 };
 use install::BatchFailure;
 use oasis7_client_api::orthogonal_response::IntentReceipt;
@@ -36,17 +37,41 @@ fn execution(e: QueueFailure) -> Error {
     }
 }
 
+use crate::stage_s1::{
+    anchored_writer::{AnchoredWriter, WalFence, WalScope},
+    archived_originals::check_stage_s1_original_root_transition,
+    dedup_table::{DedupCheckpointBinding, DedupTable},
+};
+use oasis7_world_state::control_page_cbor::StageS1OriginalRecord;
+
+// The only replay constructor is inside the physical recovery visitor.
+// Never lend the provisional Runtime or table to that visitor's caller.
+enum Source<'a, 'wire, 'lock> {
+    Live(
+        QualifiedIntentAppend<'lock>,
+        WalFence<'a>,
+        FactoryInput<'a, 'wire>,
+    ),
+    Physical(&'wire StageS1OriginalRecord, &'wire [u8]),
+}
+struct Frame<'a, 'wire, 'lock> {
+    world: [u8; 16],
+    identity: Identity,
+    table: &'a mut DedupTable,
+    binding: &'a mut DedupCheckpointBinding,
+    source: Source<'a, 'wire, 'lock>,
+}
+
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     /// The Host must lend the table reconstructed with this physical writer.
     /// Only return receipts after the Runtime owner and streams both advance.
     // dark: #8601
-    pub fn prepare_stage_s1_batch<W: ValueNodeWriter, C: FnMut() -> bool>(
+    pub fn prepare_stage_s1_batch<S: FactoryStorage, C: FnMut() -> bool>(
         &mut self,
         parent: FactoryParent<'_, '_>,
         input: FactoryInput<'_, '_>,
         profile: FactoryProfile<'_>,
-        mut sink: W,
-        finish: impl FnOnce(W) -> io::Result<()>,
+        storage: &mut S,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReservedValue<Vec<IntentReceipt>>, Error> {
         let FactoryParent {
@@ -56,28 +81,149 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             table,
         } = parent;
         let tip = append.tip();
-        let tick = binding.tick.checked_add(1).ok_or_else(invalid)?;
-        if tip.dedup_binding().scope != binding.scope
+        if tip.dedup_binding() != *binding {
+            return Err(invalid().into());
+        }
+        let identity = Identity {
+            tick: binding.tick.checked_add(1).ok_or_else(invalid)?,
+            leader_epoch: tip.fence_epoch().unwrap_or(tip.committed_epoch().max(1)),
+            parent_ledger: binding.ledger,
+        };
+        self.apply_factory_frame(
+            Frame {
+                identity,
+                world: tip.world(),
+                table,
+                binding,
+                source: Source::Live(append, fence, input),
+            },
+            profile,
+            storage,
+            ctx,
+        )
+    }
+
+    /// Consume genesis. Even a bad last frame drops all provisional changes.
+    // dark: #8601
+    pub fn recover_stage_s1_batches<'worker, S: FactoryStorage, C: FnMut() -> bool>(
+        mut self,
+        genesis: FactoryGenesis<'_>,
+        profile: impl Fn() -> FactoryProfile<'worker>,
+        storage: &mut S,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<RecoveredFactory<R>, Error> {
+        let FactoryGenesis {
+            directory,
+            scope,
+            fence,
+            work,
+        } = genesis;
+        let manifest = &self.state().world.chain_resource_manifest;
+        let name = manifest.genesis_ref.as_deref().ok_or_else(invalid)?;
+        ctx.charge_work(4, 2 * (manifest.world_id.len() + name.len()) as u64)
+            .map_err(PagedActionError::from)?;
+        if self.roots().height != 0
+            || !self.state().memory.same_pool(ctx.memory_budget())
+            || scope != WalScope::new(&manifest.world_id, name).map_err(Error::History)?
+        {
+            return Err(invalid().into());
+        }
+        let memory = ctx.memory_budget().clone();
+        ctx.qualify_owned_control_allocations()
+            .map_err(PagedActionError::from)?;
+        ctx.charge_work(1, DedupTable::allocation_bytes() as u64)
+            .map_err(PagedActionError::from)?;
+        let mut table = DedupTable::new_paid(&memory).map_err(Error::History)?;
+        let mut binding = DedupCheckpointBinding {
+            scope,
+            tick: 0,
+            ledger: [0; 32],
+        };
+        let (writer, ledger) = AnchoredWriter::recover_genesis_paid_linked(
+            directory,
+            scope,
+            binding.ledger,
+            &memory,
+            work,
+            fence,
+            |world, parent_ledger, frame| {
+                let identity = Identity {
+                    tick: frame.tick,
+                    leader_epoch: frame.epoch,
+                    parent_ledger,
+                };
+                let limits = profile();
+                let original = ctx
+                    .decode_stage_s1_original_record(&frame.payload, identity, limits.original)
+                    .map_err(io::Error::other)?;
+                ctx.check_stage_s1_original_authority_events(&original, world)
+                    .map_err(io::Error::other)?;
+                let previous = ctx.root_digest(self.roots()).map_err(io::Error::other)?;
+                let digest = check_stage_s1_original_root_transition(
+                    ctx,
+                    &memory,
+                    &original.metadata(),
+                    previous,
+                    self.roots(),
+                )?;
+                self.apply_factory_frame(
+                    Frame {
+                        world,
+                        identity,
+                        binding: &mut binding,
+                        table: &mut table,
+                        source: Source::Physical(&original, &frame.payload),
+                    },
+                    limits,
+                    storage,
+                    ctx,
+                )
+                .map_err(|_| io::Error::other("factory frame reexecution"))?;
+                if ctx.root_digest(self.roots()).map_err(io::Error::other)? != digest {
+                    return Err(io::Error::other("factory replay roots"));
+                }
+                Ok(binding.ledger)
+            },
+        )
+        .map_err(Error::History)?;
+        if writer.last_tick() != binding.tick || ledger != binding.ledger {
+            return Err(invalid().into());
+        }
+        Ok(RecoveredFactory {
+            runtime: self,
+            writer,
+            table,
+            binding,
+        })
+    }
+
+    fn apply_factory_frame<S: FactoryStorage, C: FnMut() -> bool>(
+        &mut self,
+        frame: Frame<'_, '_, '_>,
+        profile: FactoryProfile<'_>,
+        storage: &mut S,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<Vec<IntentReceipt>>, Error> {
+        let Frame {
+            world,
+            identity,
+            binding,
+            table,
+            source: input,
+        } = frame;
+        let tick = identity.tick;
+        if binding.tick.checked_add(1) != Some(tick)
+            || identity.parent_ledger != binding.ledger
             || self.roots().height != binding.tick
             || !self.state().memory.same_pool(ctx.memory_budget())
             || !table.uses_paid_budget(ctx.memory_budget())
         {
             return Err(invalid().into());
         }
-        let identity = match &input {
-            FactoryInput::Live { .. } if tip.dedup_binding() == *binding => Identity {
-                tick,
-                leader_epoch: tip.fence_epoch().unwrap_or(tip.committed_epoch()),
-                parent_ledger: binding.ledger,
-            },
-            FactoryInput::Replay { identity, .. }
-                if identity.tick == tick && identity.parent_ledger == binding.ledger =>
-            {
-                *identity
-            }
-            _ => return Err(invalid().into()),
-        };
-        let world = tip.world();
+        let mut poll = || false;
+        let mut sink = storage
+            .begin(profile.cancelled, &mut poll)
+            .map_err(Error::History)?;
         let streams = ParentStreams {
             world,
             tick: binding.tick,
@@ -94,7 +240,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             cancelled: profile.cancelled,
             maximum_owned: maximum,
         };
-        let mut recovery = None;
+
         let (cut, sealed) = {
             // RootSetV1 has six fixed digests and the bounded world identifier.
             let bytes = 4096 + self.roots().world_id.len();
@@ -133,17 +279,21 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     maximum,
                 )
                 .map_err(PagedActionError::from)?;
-                let done = match input {
-                    FactoryInput::Live {
-                        authority,
-                        wires,
-                        assets,
-                    } => TickFrame::execute_stage_s1_fifo(
+                let done = match &input {
+                    Source::Live(
+                        append,
+                        _,
+                        FactoryInput {
+                            authority,
+                            wires,
+                            assets,
+                        },
+                    ) => TickFrame::execute_stage_s1_fifo(
                         self,
                         &control,
                         QueueInput {
                             watermarks: streams,
-                            writer: &append,
+                            writer: append,
                             authority,
                             wires,
                             assets,
@@ -151,25 +301,24 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         &mut worker,
                         maximum,
                     ),
-                    FactoryInput::Replay { original, work, .. } => {
-                        recovery = Some(work);
-                        TickFrame::reexecute_stage_s1_original(
-                            self,
-                            &control,
-                            (streams, original),
-                            identity,
-                            limits,
-                            &mut worker,
-                            maximum,
-                        )
-                    }
+                    Source::Physical(original, _) => TickFrame::reexecute_stage_s1_original(
+                        self,
+                        &control,
+                        (streams, original),
+                        identity,
+                        limits,
+                        &mut worker,
+                        maximum,
+                    ),
                 }
                 .map_err(execution)?;
                 done.detach_original()?
             };
             let expected = tx.guard();
             let sealed = tx
-                .seal_with_binding(&expected, &guard, cut.time)
+                .seal_with_binding_with_work(&expected, &guard, cut.time, &mut |v, b| {
+                    ctx.charge_work(v, b).map_err(|_| ExecutionError::Aborted)
+                })
                 .map_err(PagedActionError::from)?;
             (cut, sealed)
         };
@@ -188,7 +337,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             )
             .map_err(|_| PagedActionError::Invalid("Stage S1 immutable node publication"))?;
         }
-        finish(sink).map_err(Error::History)?;
+        S::finish(sink).map_err(Error::History)?;
         let operations = cut.ledger.originals();
         let count = operations.len();
         let fee = memory
@@ -220,15 +369,17 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             })
             .map_err(Error::History)?;
         let seal = (sealed.binding(), &sealed.transition().record.after);
-        let ledger = if let Some(work) = recovery {
-            let BatchSource::Replay(original) = cut.batch.source else {
-                return Err(invalid().into());
-            };
-            let ledger = original.metadata().ledger;
-            cut.install_factory_replay(self, identity, seal, limits, ctx, (append, fence, work))?;
-            ledger
-        } else {
-            cut.commit_factory_batch(
+        let ledger = match input {
+            Source::Physical(_, payload) => {
+                cut.transfer(self, identity, seal, limits, ctx, |ready, ctx| {
+                    ctx.charge_work(1, payload.len() as u64)?;
+                    if ready.image.payload() != payload {
+                        return Err(invalid().into());
+                    }
+                    Ok(ready.image.ledger())
+                })?
+            }
+            Source::Live(append, fence, _) => cut.commit_factory_batch(
                 self,
                 (identity, limits),
                 seal,
@@ -241,7 +392,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         })?;
                     Ok((confirmed, ledger))
                 },
-            )?
+            )?,
         };
         updates.install();
         binding.tick = tick;

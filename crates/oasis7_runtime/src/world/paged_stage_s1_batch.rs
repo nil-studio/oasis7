@@ -2,15 +2,17 @@
 //! The caller owns one writer and its matching paid stream table exclusively.
 use super::PagedActionError;
 use crate::stage_s1::{
-    anchored_writer::{AnchorRecoveryWork, PreparedAppendError, QualifiedIntentAppend, WalFence},
+    anchored_writer::{
+        AnchorRecoveryWork, AnchoredWriter, PreparedAppendError, QualifiedIntentAppend, WalFence,
+        WalScope,
+    },
     dedup_table::{DedupCheckpointBinding, DedupTable, SequenceDecision},
 };
 use oasis7_cas::verified_retention::VerifiedAssetScope;
 use oasis7_formal_protocol::incremental_execution::TransactionLimits;
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
-    control_page_cbor::{StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalRecord},
-    session_delegation::SessionAuthorityOriginal,
+    control_page_cbor::StageS1OriginalLimits, session_delegation::SessionAuthorityOriginal,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -30,17 +32,37 @@ pub struct FactoryParent<'a, 'lock> {
     pub table: &'a mut DedupTable,
 }
 
-pub enum FactoryInput<'a, 'wire> {
-    Live {
-        authority: &'a [SessionAuthorityOriginal<'a>],
-        wires: &'a [&'wire [u8]],
-        assets: &'wire VerifiedAssetScope,
-    },
-    Replay {
-        identity: StageS1OriginalExpectation,
-        original: &'wire StageS1OriginalRecord,
-        work: &'a mut AnchorRecoveryWork,
-    },
+pub struct FactoryInput<'a, 'wire> {
+    pub authority: &'a [SessionAuthorityOriginal<'a>],
+    pub wires: &'a [&'wire [u8]],
+    pub assets: &'wire VerifiedAssetScope,
+}
+
+pub struct FactoryGenesis<'a> {
+    pub directory: &'a std::path::Path,
+    pub scope: WalScope,
+    pub fence: WalFence<'a>,
+    pub work: &'a mut AnchorRecoveryWork,
+}
+
+pub struct RecoveredFactory<R> {
+    pub runtime: super::PagedActionWorld<R>,
+    pub writer: AnchoredWriter,
+    pub table: DedupTable,
+    pub binding: DedupCheckpointBinding,
+}
+
+/// Each frame publishes immutable pages before a later frame can read them.
+pub trait FactoryStorage {
+    type Sink<'a>: oasis7_formal_protocol::incremental_value::ValueNodeWriter
+    where
+        Self: 'a;
+    fn begin<'a>(
+        &'a mut self,
+        cancel: &'a AtomicBool,
+        poll: &'a mut dyn FnMut() -> bool,
+    ) -> std::io::Result<Self::Sink<'a>>;
+    fn finish(sink: Self::Sink<'_>) -> std::io::Result<()>;
 }
 
 #[derive(Debug)]

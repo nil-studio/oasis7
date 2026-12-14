@@ -87,12 +87,18 @@ fn run(dir: &Path, commit: bool) {
     let manifest = world.chain_resource_manifest();
     let id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
     let (certificate, mut request) = group_tail::sign_original(id, true);
-    let mut group = group_tail::factory_group_wires(&mut request);
-    // Registration is in the same frame. The missing blueprint expires
-    // before tick one and therefore must never require a CAS read.
+    let session = SigningKey::from_bytes(&[90; 32]);
+    let mut prelude = request.clone();
+    prelude.max_tick_expiry = 0;
+    prelude.sign(&session).unwrap();
+    let prelude = prelude.encode().unwrap();
+    request.client_seq = 2;
+    request.sign(&session).unwrap();
+    let first = request.encode().unwrap();
+    // The missing blueprint expires before the paid group at tick two.
     let mut expired = request.clone();
-    expired.client_seq = 2;
-    expired.max_tick_expiry = 0;
+    expired.client_seq = 3;
+    expired.max_tick_expiry = 1;
     expired
         .blob_refs
         .push(oasis7_proto::orthogonal_intent::BlobRef {
@@ -102,7 +108,10 @@ fn run(dir: &Path, commit: bool) {
         })
         .unwrap();
     expired.sign(&SigningKey::from_bytes(&[90; 32])).unwrap();
-    group[1] = expired.encode().unwrap();
+    request.client_seq = 4;
+    request.action.action_id = ACTION_BUILD_ASSEMBLER_MK1.into();
+    request.sign(&session).unwrap();
+    let group = [first, expired.encode().unwrap(), request.encode().unwrap()];
     let wires = group.each_ref().map(Vec::as_slice);
     let initial = world.snapshot();
     let ledger = MaterialLedgerId::agent(BUILDER);
@@ -188,13 +197,19 @@ fn run(dir: &Path, commit: bool) {
     let mut host = if commit {
         FactoryHost::create(&wal, &lock, world, pages, &mut ctx).unwrap()
     } else {
-        FactoryHost::recover(&wal, &lock, world, pages, &mut work, profile, &mut ctx).unwrap()
+        let host =
+            FactoryHost::recover(&wal, &lock, world, pages, &mut work, profile, &mut ctx).unwrap();
+        assert_eq!(
+            work.frames, 30,
+            "one recovery pass over two physical frames"
+        );
+        host
     };
     let inspect = |host: &FactoryHost<'_>, ctx: &mut ControlPageContext<'_, _>| {
         let view = host.runtime.snapshot(ctx, MAX).unwrap();
         let state = &view.state;
-        assert_eq!(host.runtime.roots().height, 1);
-        assert_eq!(state.time, initial.state.time + 1);
+        assert_eq!(host.runtime.roots().height, 2);
+        assert_eq!(state.time, initial.state.time + 2);
         assert_eq!(
             state.agents[BUILDER]
                 .state
@@ -237,20 +252,24 @@ fn run(dir: &Path, commit: bool) {
         let scope =
             VerifiedAssetScope::create_new(LocalCasStore::new(dir.join("cas")), &memory, id)
                 .unwrap();
-        let receipts = host
+        let setup = host
             .commit(
                 &[SessionAuthorityOriginal::Register(&certificate.encode())],
-                &wires,
+                &[&prelude],
                 &scope,
                 profile(),
                 &mut ctx,
             )
             .unwrap();
+        assert_eq!(setup[0].outcome_code, 1);
+        let receipts = host
+            .commit(&[], &wires, &scope, profile(), &mut ctx)
+            .unwrap();
         assert_eq!(receipts.len(), 3);
         assert_eq!(receipts[1].outcome_code, 1);
         for (i, r) in receipts.iter().enumerate() {
-            assert_eq!(r.client_seq.get(), i as u64 + 1);
-            assert_eq!(r.commit_tick.get(), 1);
+            assert_eq!(r.client_seq.get(), i as u64 + 2);
+            assert_eq!(r.commit_tick.get(), 2);
         }
         // Test oracle only. Neither the recovery nor classification path
         // reads this file. No client response has been published.

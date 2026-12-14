@@ -1,9 +1,6 @@
 //! Retain the indexed Runtime and the actual watermark owner together.
 //! Only unarchived factory history can be opened by this implementation.
-use super::{
-    BoundStreams, DedupCheckpointBinding, HostAdmissionError, StageS1IntentOwner,
-    history::data_error, prepare_intent_watermarks,
-};
+use super::{BoundStreams, HostAdmissionError, StageS1IntentOwner};
 use crate::stage_s1_snapshot_source::RetainedPageSource;
 use oasis7_client_api::orthogonal_response::IntentReceipt;
 use oasis7_distfs::incremental_page_store::{IncrementalPageStore, PageIoBudget};
@@ -12,15 +9,14 @@ use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_runtime::{
     PagedActionWorld, World,
     stage_s1::{
-        anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence, WalScope},
-        archived_originals::check_stage_s1_original_root_transition,
+        anchored_writer::{AnchorRecoveryWork, WalFence, WalScope},
         sequencer::LocalFlockSequencer,
     },
-    stage_s1_batch::{FactoryError, FactoryInput, FactoryParent, FactoryProfile},
+    stage_s1_batch::{
+        FactoryError, FactoryGenesis, FactoryInput, FactoryParent, FactoryProfile, FactoryStorage,
+    },
 };
-use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalRecord,
-};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, StageS1OriginalLimits};
 use std::{
     io,
     path::Path,
@@ -56,6 +52,22 @@ fn io_failure(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Failure
 }
 fn invalid() -> Failure {
     Failure::Admission(HostAdmissionError::RecoveryRequired)
+}
+
+impl FactoryStorage for FactoryPages {
+    type Sink<'a> = oasis7_distfs::incremental_page_store::BufferedPageWriter<'a>;
+    fn begin<'a>(
+        &'a mut self,
+        cancel: &'a AtomicBool,
+        poll: &'a mut dyn FnMut() -> bool,
+    ) -> io::Result<Self::Sink<'a>> {
+        self.store
+            .buffered_page_writer(&mut self.writes, cancel, poll)
+            .map_err(io::Error::other)
+    }
+    fn finish(sink: Self::Sink<'_>) -> io::Result<()> {
+        sink.finish().map_err(io::Error::other)
+    }
 }
 
 impl FactoryPages {
@@ -142,64 +154,25 @@ impl<'lock> FactoryHost<'lock> {
         profile: FactoryProfile<'_>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<ReservedValue<Vec<IntentReceipt>>, Failure> {
-        self.execute(
-            FactoryInput::Live {
-                authority,
-                wires,
-                assets,
-            },
-            profile,
-            ctx,
-        )
-    }
-    fn execute<C: FnMut() -> bool>(
-        &mut self,
-        input: FactoryInput<'_, '_>,
-        profile: FactoryProfile<'_>,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<ReservedValue<Vec<IntentReceipt>>, Failure> {
-        let fence = WalFence::Local(self.fence);
-        let parent = match &input {
-            FactoryInput::Live { .. } => {
-                let p = self
-                    .owner
-                    .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
-                FactoryParent {
-                    append: p.append,
-                    table: p.watermarks,
-                    binding: p.binding,
-                    fence,
-                }
-            }
-            FactoryInput::Replay { .. } => {
-                let append = self
-                    .owner
-                    .writer
-                    .qualify_intent_append(WalFence::Local(self.fence), |v, b| {
-                        ctx.charge_work(v, b).map_err(io::Error::other)
-                    })
-                    .map_err(io_failure)?;
-                FactoryParent {
-                    append,
-                    table: &mut self.owner.watermarks.table,
-                    binding: &mut self.owner.watermarks.binding,
-                    fence,
-                }
-            }
+        let p = self
+            .owner
+            .qualify_intent_parent(WalFence::Local(self.fence), ctx)?;
+        let parent = FactoryParent {
+            append: p.append,
+            table: p.watermarks,
+            binding: p.binding,
+            fence: WalFence::Local(self.fence),
         };
-        let mut poll = || false;
-        let sink = self
-            .pages
-            .store
-            .buffered_page_writer(&mut self.pages.writes, profile.cancelled, &mut poll)
-            .map_err(io_failure)?;
         self.runtime
             .prepare_stage_s1_batch(
                 parent,
-                input,
+                FactoryInput {
+                    authority,
+                    wires,
+                    assets,
+                },
                 profile,
-                sink,
-                |sink| sink.finish().map_err(io::Error::other),
+                &mut self.pages,
                 ctx,
             )
             .map_err(Failure::Batch)
@@ -236,93 +209,31 @@ impl<'lock> FactoryHost<'lock> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, Failure> {
         let (runtime, scope) = pages.bootstrap(world, ctx)?;
-        let memory = ctx.memory_budget().clone();
-        let table = prepare_intent_watermarks(ctx).map_err(|e| e.into_host())?;
-        let binding = DedupCheckpointBinding {
-            scope,
-            tick: 0,
-            ledger: [0; 32],
-        };
-        let mut digest = ctx.root_digest(runtime.roots()).map_err(io_failure)?;
-        let limits = profile().original;
-        // Bound the retained decoded originals in addition to their own
-        // memory reservations and the shared physical scan allowance.
-        let capacity = work.frames.min(128) as usize;
-        let _fee = memory
-            .reserve(
-                capacity * size_of::<StageS1OriginalRecord>(),
-                MemoryClass::Ordinary,
-            )
-            .map_err(io_failure)?;
-        let mut originals = Vec::with_capacity(capacity);
-        let (writer, ledger) = AnchoredWriter::recover_genesis_paid_linked(
-            directory,
-            scope,
-            binding.ledger,
-            &memory,
-            work,
-            WalFence::Local(fence),
-            |world, parent_ledger, frame| {
-                if originals.len() >= capacity {
-                    return Err(io::Error::other("unarchived factory replay limit"));
-                }
-                let identity = StageS1OriginalExpectation {
-                    tick: frame.tick,
-                    leader_epoch: frame.epoch,
-                    parent_ledger,
-                };
-                let record = ctx
-                    .decode_stage_s1_original_record(&frame.payload, identity, limits)
-                    .map_err(data_error)?;
-                ctx.check_stage_s1_original_authority_events(&record, world)
-                    .map_err(data_error)?;
-                let meta = record.metadata();
-                digest = check_stage_s1_original_root_transition(
-                    ctx,
-                    &memory,
-                    &meta,
-                    digest,
-                    runtime.roots(),
-                )?;
-                let ledger = meta.ledger;
-                originals.push(record);
-                Ok(ledger)
-            },
-        )
-        .map_err(io_failure)?;
-        let owner = StageS1IntentOwner {
-            writer,
-            watermarks: BoundStreams { binding, table },
-        };
-        let mut host = Self {
-            fence,
-            owner,
-            runtime,
-            pages,
-        };
-        for original in &originals {
-            let meta = original.metadata();
-            let identity = StageS1OriginalExpectation {
-                tick: meta.tick,
-                leader_epoch: meta.leader_epoch,
-                parent_ledger: meta.parent_ledger,
-            };
-            host.execute(
-                FactoryInput::Replay {
-                    original,
-                    identity,
+        let recovered = runtime
+            .recover_stage_s1_batches(
+                FactoryGenesis {
+                    directory,
+                    scope,
+                    fence: WalFence::Local(fence),
                     work,
                 },
-                profile(),
+                profile,
+                &mut pages,
                 ctx,
-            )?;
-        }
-        if host.owner.writer.last_tick() != host.owner.watermarks.binding.tick
-            || ledger != host.owner.watermarks.binding.ledger
-            || digest != ctx.root_digest(host.runtime.roots()).map_err(io_failure)?
-        {
-            return Err(invalid());
-        }
-        Ok(host)
+            )
+            .map_err(Failure::Batch)?;
+        let owner = StageS1IntentOwner {
+            writer: recovered.writer,
+            watermarks: BoundStreams {
+                binding: recovered.binding,
+                table: recovered.table,
+            },
+        };
+        Ok(Self {
+            owner,
+            fence,
+            runtime: recovered.runtime,
+            pages,
+        })
     }
 }
