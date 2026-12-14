@@ -21,6 +21,20 @@ pub struct TickRuleDebits<'a> {
     pub manifests: BTreeMap<&'a str, &'a OrganizationDepositDelta>,
 }
 impl TickRuleDebits<'_> {
+    // Like OrganizationEffect::write, a first admitted industrial or supply
+    // receipt creates rules on a legacy parent. Membership or settlement
+    // alone must not synthesize a missing organization.
+    pub(super) fn initializes_rules(&self) -> bool {
+        let changes = &self.recovery;
+        !self.enabled.is_empty()
+            || (!self.receipts.is_empty()
+                && (!changes.roots.is_empty()
+                    || !changes.lots.is_empty()
+                    || !changes.substitutes.is_empty()
+                    || !changes.minimum.is_empty()
+                    || changes.emergency.is_some()))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.members.is_empty()
             && self.enabled.is_empty()

@@ -330,19 +330,7 @@ where
         let empty;
         let rules = match state.world_rules.as_ref() {
             Some(rules) => rules,
-            // Like OrganizationEffect::write, the first admitted industrial
-            // or supply receipt can create rules on a legacy parent. Never
-            // synthesize an organization for membership or settlement alone.
-            None if tick_rule_debits.is_some_and(|d| {
-                !d.enabled.is_empty()
-                    || (!d.receipts.is_empty()
-                        && (!d.recovery.roots.is_empty()
-                            || !d.recovery.lots.is_empty()
-                            || !d.recovery.substitutes.is_empty()
-                            || !d.recovery.minimum.is_empty()
-                            || d.recovery.emergency.is_some()))
-            }) =>
-            {
+            None if tick_rule_debits.is_some_and(TickRuleDebits::initializes_rules) => {
                 empty = Default::default();
                 &empty
             }
