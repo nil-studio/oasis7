@@ -120,6 +120,25 @@ macro_rules! field_value {
     ($d:ident,$s:expr,$depth:expr,$ty:ty,unique_signatures) => {
         $d.signatures($s, $depth)
     };
+    ($d:ident,$s:expr,$depth:expr,$ty:ty,text_default($value:expr)) => {
+        match $s {
+            Some(s) => <$ty>::read_in_frame($d, s, $depth),
+            None => {
+                let text: &str = $value;
+                $d.work(text.len(), $depth)?;
+                $d.pay(text.len())?;
+                let mut value = String::new();
+                value
+                    .try_reserve_exact(text.len())
+                    .map_err(|_| allocation())?;
+                if value.capacity() != text.len() {
+                    return Err(allocation());
+                }
+                value.push_str(text);
+                Ok(value)
+            }
+        }
+    };
     ($d:ident,$s:expr,$depth:expr,$ty:ty,scalar($value:expr)) => {
         match $s {
             Some(s) => <$ty>::read_in_frame($d, s, $depth),
