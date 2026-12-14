@@ -889,6 +889,8 @@ fn toctou_fence_advance_between_snapshot_and_prefix_returns_replan_required_with
 
     let mut bumped_snapshot = snapshot.clone();
     bumped_snapshot.control.task_revision = DecimalU64(snapshot.control.task_revision.0 + 1);
+    bumped_snapshot.native_authority.as_mut().unwrap().fence =
+        GameTaskFenceV1::from_control(&bumped_snapshot.control);
     bumped_snapshot.validate().unwrap();
     let bumped_control = bumped_snapshot.control.clone();
     let initial_control = snapshot.control.clone();
