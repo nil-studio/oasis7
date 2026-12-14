@@ -243,6 +243,9 @@ where
         })?;
         self.publish_recipe_validation(recorded, worker, maximum)?;
         self.publish_recipe_validation(result, worker, maximum)?;
+        if blocker.is_none() {
+            self.mark_output_delivered(due.job_id, index)?;
+        }
         Ok(blocker)
     }
 

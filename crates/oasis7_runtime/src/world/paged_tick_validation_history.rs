@@ -62,6 +62,25 @@ fn pay_patch<T, C: FnMut() -> bool>(
 }
 
 impl ProductRows<'_> {
+    pub(in super::super) fn already_delivered<C: FnMut() -> bool>(
+        &self,
+        key: (ActionId, u32),
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        if self.delivered.is_empty() {
+            return Ok(false);
+        }
+        if !self
+            .delivery_nodes
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        pay_id_lookup(self.delivered.len(), ctx)?;
+        pay_id_lookup(self.delivered.len(), ctx)?;
+        Ok(self.delivered.contains(&key))
+    }
     pub(in super::super) fn pay_history<C: FnMut() -> bool>(
         &self,
         state: &WorldState,

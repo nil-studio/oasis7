@@ -189,6 +189,33 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    // Retained recovery scans the immutable parent journal. Remember successful
+    // private deliveries by output identity only after PostEvent and cursor.
+    pub(super) fn mark_output_delivered(
+        &mut self,
+        id: crate::ActionId,
+        index: usize,
+    ) -> Result<()> {
+        use super::super::build_factory::MapGrowth;
+        let count = self.products.delivered.len();
+        let growth = self.contribute(|ctx| {
+            ctx.charge_work(
+                24 * (count.max(1).ilog2() as u64 + 1),
+                384 * (count.max(1).ilog2() as u64 + 1),
+            )?;
+            MapGrowth::prepare::<(crate::ActionId, u32), (), _>(
+                count
+                    .checked_add(1)
+                    .ok_or(PagedActionError::Invalid(CAPACITY))?,
+                self.products.delivery_nodes.as_ref(),
+                ctx,
+            )
+        })?;
+        growth.apply(&mut self.products.delivery_nodes);
+        self.products.delivered.insert((id, index as u32));
+        Ok(())
+    }
+
     /// Resume accepted decisions only. The uncommitted-attempt branch must
     /// record a rejection instead of re-entering the module.
     pub(in super::super) fn resume_accepted_output(
@@ -228,6 +255,7 @@ where
         }
         if let Some(delivery) = missing {
             self.publish_recipe_validation(delivery, worker, maximum)?;
+            self.mark_output_delivered(due.job_id, index)?;
         }
         Ok(true)
     }

@@ -410,6 +410,16 @@ fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_de
                     frame.resume_accepted_output(&queue[0], 0, &mut worker(&cancelled), MAX),
                     Ok(true)
                 ));
+                assert!(matches!(
+                    frame.validate_due_output(
+                        &queue[0],
+                        0,
+                        &mut worker(&cancelled),
+                        MAX,
+                        |_| panic!("unexpected retry")
+                    ),
+                    Ok(None)
+                ));
                 let stage = frame.commands.stage.as_ref().unwrap();
                 let expected = &hot.journal.events[start..];
                 assert_eq!(expected.len(), if delivered { 2 } else { 3 });

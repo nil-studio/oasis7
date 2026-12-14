@@ -371,6 +371,12 @@ fn sealed_due_product_attempt_is_checkpointed_before_module_and_matches_hot_thro
                 .unwrap_or_else(|_| panic!("validation"));
             assert!(called);
             assert_eq!(result.is_none(), valid);
+            let retried = frame
+                .validate_due_output(&queue[0], 0, &mut raw, MAX, |_| {
+                    panic!("unexpected repeat checkpoint")
+                })
+                .unwrap_or_else(|_| panic!("retry"));
+            assert_eq!(retried.is_none(), valid);
             let stage = frame.commands.stage.as_ref().unwrap();
             assert_eq!(stage.private_event_count(), events.len());
             for (index, event) in events.iter().enumerate() {

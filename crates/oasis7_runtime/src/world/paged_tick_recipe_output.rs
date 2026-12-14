@@ -164,6 +164,15 @@ where
             if !World::product_validation_decision_matches_stack(&receipt.decision, stack) {
                 return Ok(Validation::Rejected(receipt));
             }
+            if self.products.already_delivered((id, index as u32), ctx)? {
+                return Ok(Validation::Resume(
+                    receipt,
+                    ValidationRecovery {
+                        routes: [None, None],
+                        delivered: true,
+                    },
+                ));
+            }
             return Ok(Validation::Resume(
                 receipt,
                 recovery(self.base, receipt, cursor, maximum, ctx)?,
