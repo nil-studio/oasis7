@@ -937,7 +937,7 @@ fn fresh_observer_fetch_head_refreshes_after_height_one_execution_mismatch() {
         )
         .expect("decode source height-one commit");
     let structured_error = engine_b
-        .execute_synced_replication_commit(world_id, &height_one_payload, Some(&mut execution_hook))
+        .execute_synced_replication_commit(world_id, height_one_payload, Some(&mut execution_hook))
         .expect_err("height-one execution mismatch must be structured before fallback");
     assert!(
         matches!(

@@ -288,7 +288,7 @@ impl PosNodeEngine {
     pub(super) fn execute_synced_replication_commit(
         &mut self,
         world_id: &str,
-        payload: &ReplicationCommitPayload,
+        payload: ReplicationCommitPayload,
         mut execution_hook: Option<&mut dyn NodeExecutionHook>,
     ) -> Result<(String, i64), NodeError> {
         super::node_engine_guarded_local::ensure_ordinary_network_recovery(
@@ -334,7 +334,7 @@ impl PosNodeEngine {
             status: PosConsensusStatus::Committed,
             block_hash: payload.block_hash.clone(),
             action_root: payload.action_root.clone(),
-            committed_actions: payload.actions.clone(),
+            committed_actions: payload.actions,
             approved_stake: self.required_stake,
             rejected_stake: 0,
             required_stake: self.required_stake,

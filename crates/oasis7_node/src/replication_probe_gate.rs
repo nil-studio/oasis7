@@ -124,7 +124,7 @@ impl PosNodeEngine {
                 self.last_replication_successor_probe_at_ms = None;
                 self.last_replication_successor_probe_hold = None;
                 let execution_result = with_execution_hook(&mut execution_hook, |hook| {
-                    self.execute_synced_replication_commit(world_id, &payload, hook)
+                    self.execute_synced_replication_commit(world_id, payload, hook)
                 });
                 let (block_hash, committed_at_ms) = match execution_result {
                     Ok(result) => result,

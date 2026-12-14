@@ -399,10 +399,11 @@ impl PosNodeEngine {
                             payload.height
                         ),
                     })?;
+                let height = full_payload.height;
                 let executed = with_execution_hook(&mut execution_hook, |hook| {
-                    self.execute_synced_replication_commit(world_id, &full_payload, hook)
+                    self.execute_synced_replication_commit(world_id, full_payload, hook)
                 })?;
-                executed_commit = Some((full_payload.height, executed.0, executed.1));
+                executed_commit = Some((height, executed.0, executed.1));
             }
             let mut persisted_commit = false;
             match replication_runtime.apply_remote_message(node_id, world_id, &message) {
