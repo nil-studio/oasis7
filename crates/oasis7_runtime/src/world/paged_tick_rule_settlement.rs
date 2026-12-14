@@ -398,7 +398,7 @@ where
         .map_err(Into::into)
     }
 
-    fn qualified_journal_tail(&self) -> Result<usize, PagedActionError> {
+    pub(super) fn qualified_journal_tail(&self) -> Result<usize, PagedActionError> {
         self.contribute(|ctx| {
             ctx.charge_work(2, 0)?;
             self.commands

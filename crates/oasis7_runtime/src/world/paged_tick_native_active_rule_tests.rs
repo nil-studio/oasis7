@@ -6,12 +6,37 @@ use crate::{ResourceDelta, RuleDecision, RuleVerdict};
 use oasis7_wasm_abi::ModuleEmit;
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 
-fn subscribe(world: &mut World, decision: RuleDecision) {
+fn subscribe(world: &mut World, decision: Option<RuleDecision>) {
+    let (id, role, kind, subscription) = if decision.is_some() {
+        (
+            "cross-rule",
+            ModuleRole::Rule,
+            "rule.decision",
+            ModuleSubscription {
+                event_kinds: vec![],
+                action_kinds: vec!["action.register_agent".into()],
+                stage: Some(ModuleSubscriptionStage::PreAction),
+                filters: None,
+            },
+        )
+    } else {
+        (
+            "on-refusal",
+            ModuleRole::Domain,
+            "test.refusal",
+            ModuleSubscription {
+                event_kinds: vec!["domain.action_rejected".into()],
+                action_kinds: vec![],
+                stage: Some(ModuleSubscriptionStage::PostEvent),
+                filters: None,
+            },
+        )
+    };
     let raw = serde_cbor::to_vec(&ModuleOutput {
         new_state: None,
         effects: vec![],
         emits: vec![ModuleEmit {
-            kind: "rule.decision".into(),
+            kind: kind.into(),
             payload: serde_json::to_value(decision).unwrap(),
         }],
         tick_lifecycle: None,
@@ -33,20 +58,15 @@ fn subscribe(world: &mut World, decision: RuleDecision) {
         .register_module_artifact(hash.clone(), &bytes)
         .unwrap();
     let manifest = ModuleManifest {
-        module_id: "cross-rule".into(),
+        module_id: id.into(),
         name: "cross rule".into(),
         version: "1".into(),
         kind: ModuleKind::Pure,
-        role: ModuleRole::Rule,
+        role,
         wasm_hash: hash,
         interface_version: "wasm-1".into(),
         exports: vec!["call".into()],
-        subscriptions: vec![ModuleSubscription {
-            event_kinds: vec![],
-            action_kinds: vec!["action.register_agent".into()],
-            stage: Some(ModuleSubscriptionStage::PreAction),
-            filters: None,
-        }],
+        subscriptions: vec![subscription],
         required_caps: vec![],
         abi_contract: Default::default(),
         artifact_identity: None,
@@ -91,7 +111,7 @@ fn actual_pre_action_prices_and_dispatches_the_selected_family() {
         cost.entries.insert(ResourceKind::Data, -3);
         subscribe(
             &mut source,
-            RuleDecision {
+            Some(RuleDecision {
                 action_id: id,
                 verdict: if deny {
                     RuleVerdict::Deny
@@ -101,18 +121,40 @@ fn actual_pre_action_prices_and_dispatches_the_selected_family() {
                 override_action: (!deny).then_some(build),
                 cost,
                 notes: vec!["cross family".into()],
-            },
+            }),
         );
+        if deny {
+            subscribe(&mut source, None);
+        }
         let mut hot = source.clone();
         let start = hot.journal.events.len();
         let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
         hot.step_with_modules(&mut oracle).unwrap();
         let events = &hot.journal.events[start..];
-        let end = events
+        let mut end = events
             .iter()
             .rposition(|e| e.caused_by == Some(CausedBy::Action(id)))
             .unwrap()
             + 1;
+        if deny {
+            let refusal = events[end - 1].id;
+            assert!(matches!(
+                &events[end - 1].body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+            ));
+            let (index, emitted) = events
+                .iter()
+                .enumerate()
+                .find_map(|(index, e)| match &e.body {
+                    WorldEventBody::ModuleEmitted(row) if row.kind == "test.refusal" => {
+                        Some((index, row))
+                    }
+                    _ => None,
+                })
+                .expect("PostAction tail must reach the event subscriber");
+            assert!(emitted.trace_id.starts_with(&format!("event-{refusal}-")));
+            end = index + 1;
+        }
         let events = &events[..end];
         let built = !deny && funds >= 3;
         assert_eq!(
