@@ -606,6 +606,11 @@ impl Transition<'_> {
         w.receipts = changed(w.receipts, &old.receipts);
         w.dispositions = changed(w.dispositions, &old.dispositions);
         w.sink_keys.retain(|k| !old.sink_keys.contains(k));
+        // A drained BTreeSet can retain an allocated root. Release it before
+        // the scratch reservation ends and sparse backing is priced by length.
+        if w.sink_keys.is_empty() {
+            w.sink_keys = Default::default();
+        }
         w.bindings = w.bindings.split_off(old.bindings.len());
         let old = rules.substitution;
         s.authorities = Default::default();
@@ -615,6 +620,9 @@ impl Transition<'_> {
         s.retained_residuals = changed(s.retained_residuals, &old.retained_residuals);
         s.conversion_domains
             .retain(|k| !old.conversion_domains.contains(k));
+        if s.conversion_domains.is_empty() {
+            s.conversion_domains = Default::default();
+        }
         let retained = checked_sum(&[
             escrow::footprint(&w, meter)?,
             size(&s, meter)?,
