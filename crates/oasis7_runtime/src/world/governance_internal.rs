@@ -13,6 +13,12 @@ impl World {
             Ok(None) => return None,
             Err(_) => self.state.governance_finality_signer_registry.clone()?,
         };
+        Some(Self::registry_epoch_snapshot(epoch_id, &registry))
+    }
+    pub(in crate::world) fn registry_epoch_snapshot(
+        epoch_id: u64,
+        registry: &GovernanceFinalitySignerRegistry,
+    ) -> GovernanceFinalityEpochSnapshot {
         let signer_node_ids: Vec<String> = registry.signer_bindings.keys().cloned().collect();
         let threshold = registry.threshold;
         let threshold_bps = if registry.threshold_bps > 0 {
@@ -20,7 +26,7 @@ impl World {
         } else {
             governance_threshold_bps(threshold, signer_node_ids.len())
         };
-        Some(GovernanceFinalityEpochSnapshot {
+        GovernanceFinalityEpochSnapshot {
             epoch_id,
             threshold_bps,
             min_unique_signers: threshold,
@@ -32,7 +38,7 @@ impl World {
             threshold,
             signer_node_ids,
             validator_stakes: registry.validator_stakes.clone(),
-        })
+        }
     }
     pub(crate) fn normalize_governance_finality_epoch_snapshot(
         &self,

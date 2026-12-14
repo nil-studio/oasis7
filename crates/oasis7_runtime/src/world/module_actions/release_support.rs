@@ -37,13 +37,26 @@ impl World {
             Action::ModuleReleaseShadow {
                 operator_agent_id,
                 request_id,
-            } => self
-                .handle_module_release_shadow_action(
-                    action_id,
-                    operator_agent_id.as_str(),
-                    *request_id,
-                )
-                .map(Some),
+            } => {
+                let event = read.shadow(action_id, operator_agent_id, *request_id, |request| {
+                    Ok::<_, WorldError>(
+                        self.validate_module_release_profile_changes(&request.profile_changes)
+                            .map_err(|reason| format!("module release shadow rejected: {reason}"))
+                            .and_then(|()| {
+                                self.evaluate_module_release_shadow_hash(
+                                    &request.manifest,
+                                    request.activate,
+                                    &request.profile_changes,
+                                )
+                            }),
+                    )
+                })?;
+                self.append_event(
+                    WorldEventBody::Domain(event),
+                    Some(CausedBy::Action(action_id)),
+                )?;
+                Ok(Some(true))
+            }
             Action::ModuleReleaseApply {
                 operator_agent_id,
                 request_id,
@@ -194,106 +207,13 @@ impl World {
         }
         let epoch_id = self.current_governance_epoch();
         let snapshot = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
-        let snapshot_signers: BTreeSet<&str> = snapshot
-            .signer_node_ids
-            .iter()
-            .map(String::as_str)
-            .collect();
-        let aggregated_signers: BTreeSet<String> = request
-            .attestations
-            .values()
-            .filter_map(|attestation| {
-                let signer_node_id = attestation.signer_node_id.trim();
-                if snapshot_signers.contains(signer_node_id) {
-                    Some(signer_node_id.to_string())
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let eligible_attestations: Vec<_> = request
-            .attestations
-            .values()
-            .filter(|attestation| snapshot_signers.contains(attestation.signer_node_id.trim()))
-            .collect();
-        let min_unique_signers = snapshot.effective_min_unique_signers();
-        let aggregated_stake_bps = governance_finality_signed_stake_bps(
-            snapshot.signer_node_ids.as_slice(),
-            &snapshot.validator_stakes,
-            &aggregated_signers,
-        );
-        if aggregated_signers.len() < min_unique_signers as usize
-            || aggregated_stake_bps < snapshot.threshold_bps
+        if let Err(reason) = Self::check_release_evidence(request_id, &request, epoch_id, &snapshot)
         {
             self.append_event(
                 WorldEventBody::Domain(DomainEvent::ActionRejected {
                     action_id,
                     reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release apply rejected: attestation threshold not met epoch_id={} min_unique_signers={} threshold_bps={} aggregated_signers={} aggregated_stake_bps={} request_id={}",
-                            epoch_id,
-                            min_unique_signers,
-                            snapshot.threshold_bps,
-                            aggregated_signers.len(),
-                            aggregated_stake_bps,
-                            request_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        let receipt_evidence_keys: BTreeSet<_> = eligible_attestations
-            .iter()
-            .map(|attestation| {
-                (
-                    attestation.wasm_hash.clone(),
-                    attestation.source_hash.clone(),
-                    attestation.build_manifest_hash.clone(),
-                    attestation.builder_image_digest.clone(),
-                    attestation.container_platform.clone(),
-                    attestation.canonicalizer_version.clone(),
-                )
-            })
-            .collect();
-        if receipt_evidence_keys.len() > 1 {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release apply rejected: attestation receipt evidence mismatch request_id={} unique_receipt_variants={}",
-                            request_id,
-                            receipt_evidence_keys.len()
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        if let (Some(identity), Some(attestation)) = (
-            request.manifest.artifact_identity.as_ref(),
-            eligible_attestations.first(),
-        ) && (attestation.source_hash != identity.source_hash
-            || attestation.build_manifest_hash != identity.build_manifest_hash
-            || attestation.wasm_hash != request.manifest.wasm_hash)
-        {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release apply rejected: attestation receipt identity mismatch request_id={} expected_wasm_hash={} actual_wasm_hash={} expected_source_hash={} actual_source_hash={} expected_build_manifest_hash={} actual_build_manifest_hash={}",
-                            request_id,
-                            request.manifest.wasm_hash,
-                            attestation.wasm_hash,
-                            identity.source_hash,
-                            attestation.source_hash,
-                            identity.build_manifest_hash,
-                            attestation.build_manifest_hash
-                        )],
+                        notes: vec![reason],
                     },
                 }),
                 Some(CausedBy::Action(action_id)),
@@ -393,6 +313,19 @@ impl World {
         &self,
         changes: &ModuleProfileChanges,
     ) -> Result<(), String> {
+        Self::validate_release_profiles_at(
+            changes,
+            |key| self.state.product_profiles.contains_key(key),
+            |key| self.state.recipe_profiles.contains_key(key),
+            |key| self.state.factory_profiles.contains_key(key),
+        )
+    }
+    pub(in crate::world) fn validate_release_profiles_at(
+        changes: &ModuleProfileChanges,
+        product: impl Fn(&str) -> bool,
+        recipe: impl Fn(&str) -> bool,
+        factory: impl Fn(&str) -> bool,
+    ) -> Result<(), String> {
         if changes.is_empty() {
             return Ok(());
         }
@@ -443,11 +376,7 @@ impl World {
                     profile.product_id
                 ));
             }
-            if self
-                .state
-                .product_profiles
-                .contains_key(profile.product_id.as_str())
-            {
+            if product(profile.product_id.as_str()) {
                 return Err(format!(
                     "product profile_id already exists in state {} (module release overwrite is forbidden)",
                     profile.product_id
@@ -467,11 +396,7 @@ impl World {
             if !recipe_ids.insert(profile.recipe_id.clone()) {
                 return Err(format!("duplicate recipe profile_id {}", profile.recipe_id));
             }
-            if self
-                .state
-                .recipe_profiles
-                .contains_key(profile.recipe_id.as_str())
-            {
+            if recipe(profile.recipe_id.as_str()) {
                 return Err(format!(
                     "recipe profile_id already exists in state {} (module release overwrite is forbidden)",
                     profile.recipe_id
@@ -503,11 +428,7 @@ impl World {
                     profile.factory_id
                 ));
             }
-            if self
-                .state
-                .factory_profiles
-                .contains_key(profile.factory_id.as_str())
-            {
+            if factory(profile.factory_id.as_str()) {
                 return Err(format!(
                     "factory profile_id already exists in state {} (module release overwrite is forbidden)",
                     profile.factory_id
@@ -515,6 +436,93 @@ impl World {
             }
         }
 
+        Ok(())
+    }
+    pub(in crate::world) fn check_release_evidence(
+        request_id: u64,
+        request: &oasis7_world_state::state::ModuleReleaseRequestState,
+        epoch_id: u64,
+        snapshot: &crate::GovernanceFinalityEpochSnapshot,
+    ) -> Result<(), String> {
+        let snapshot_signers: BTreeSet<&str> = snapshot
+            .signer_node_ids
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let aggregated_signers: BTreeSet<String> = request
+            .attestations
+            .values()
+            .filter_map(|attestation| {
+                let signer_node_id = attestation.signer_node_id.trim();
+                if snapshot_signers.contains(signer_node_id) {
+                    Some(signer_node_id.to_string())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let eligible_attestations: Vec<_> = request
+            .attestations
+            .values()
+            .filter(|attestation| snapshot_signers.contains(attestation.signer_node_id.trim()))
+            .collect();
+        let min_unique_signers = snapshot.effective_min_unique_signers();
+        let aggregated_stake_bps = governance_finality_signed_stake_bps(
+            snapshot.signer_node_ids.as_slice(),
+            &snapshot.validator_stakes,
+            &aggregated_signers,
+        );
+        if aggregated_signers.len() < min_unique_signers as usize
+            || aggregated_stake_bps < snapshot.threshold_bps
+        {
+            return Err(format!(
+                "module release apply rejected: attestation threshold not met epoch_id={} min_unique_signers={} threshold_bps={} aggregated_signers={} aggregated_stake_bps={} request_id={}",
+                epoch_id,
+                min_unique_signers,
+                snapshot.threshold_bps,
+                aggregated_signers.len(),
+                aggregated_stake_bps,
+                request_id
+            ));
+        }
+        let receipt_evidence_keys: BTreeSet<_> = eligible_attestations
+            .iter()
+            .map(|attestation| {
+                (
+                    attestation.wasm_hash.clone(),
+                    attestation.source_hash.clone(),
+                    attestation.build_manifest_hash.clone(),
+                    attestation.builder_image_digest.clone(),
+                    attestation.container_platform.clone(),
+                    attestation.canonicalizer_version.clone(),
+                )
+            })
+            .collect();
+        if receipt_evidence_keys.len() > 1 {
+            return Err(format!(
+                "module release apply rejected: attestation receipt evidence mismatch request_id={} unique_receipt_variants={}",
+                request_id,
+                receipt_evidence_keys.len()
+            ));
+        }
+        if let (Some(identity), Some(attestation)) = (
+            request.manifest.artifact_identity.as_ref(),
+            eligible_attestations.first(),
+        ) && (attestation.source_hash != identity.source_hash
+            || attestation.build_manifest_hash != identity.build_manifest_hash
+            || attestation.wasm_hash != request.manifest.wasm_hash)
+        {
+            return Err(format!(
+                "module release apply rejected: attestation receipt identity mismatch request_id={} expected_wasm_hash={} actual_wasm_hash={} expected_source_hash={} actual_source_hash={} expected_build_manifest_hash={} actual_build_manifest_hash={}",
+                request_id,
+                request.manifest.wasm_hash,
+                attestation.wasm_hash,
+                identity.source_hash,
+                attestation.source_hash,
+                identity.build_manifest_hash,
+                attestation.build_manifest_hash
+            ));
+        }
         Ok(())
     }
 }

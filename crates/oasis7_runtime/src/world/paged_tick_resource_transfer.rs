@@ -113,6 +113,8 @@ pub(super) fn denied<C: FnMut() -> bool>(
 }
 
 // dark: #8600
+#[path = "paged_tick_lifecycle.rs"]
+mod lifecycle;
 #[path = "paged_tick_market.rs"]
 mod market;
 #[path = "paged_tick_review.rs"]
