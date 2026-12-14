@@ -76,6 +76,7 @@ oasis7_cas = { path = "../oasis7_cas" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
 oasis7_wasm_executor = { path = "../oasis7_wasm_executor", default-features = false }
+oasis7_wasm_orchestrator = { path = "../oasis7_wasm_orchestrator" }
 oasis7_wasm_router = { path = "../oasis7_wasm_router" }
 oasis7_wasm_store = { path = "../oasis7_wasm_store" }
 hex = "0.4"
