@@ -370,12 +370,25 @@ impl<'a> OrganizationRows<'a> {
                 .chain(rows.contracts.keys().copied())
                 .chain(rows.members.keys().copied())
                 .chain(
-                    base.emergency_supply
+                    rows.recovery
+                        .emergency
+                        .unwrap_or(&base.emergency_supply)
                         .restricted_power
                         .keys()
                         .map(String::as_str),
                 )
                 .chain(power.keys().map(String::as_str))
+            {
+                ctx.charge_work(16, 16 * key.len() as u64)?;
+            }
+        }
+        if !rows.recovery.claims.is_empty() {
+            for key in self
+                .base
+                .state
+                .agent_location_authorities
+                .keys()
+                .chain(self.base.state.factory_site_authorities.keys())
             {
                 ctx.charge_work(16, 16 * key.len() as u64)?;
             }

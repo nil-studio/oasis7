@@ -103,7 +103,7 @@ where
             let bytes = count * (size_of::<Original<'_>>() + 4 * MAX_INTENT_BYTES);
             let guard_bytes = size_of::<Admitted<'_>>()
                 + 3 * size_of::<BlobRefList>()
-                + BusinessLedger::bytes(count);
+                + BusinessLedger::bytes(count + authority.len());
             if bytes + guard_bytes > maximum {
                 return Err(PagedActionError::Invalid("Stage S1 admission byte limit"));
             }
@@ -199,8 +199,15 @@ where
                 })
         })?;
         let fee = std::sync::Arc::new(guard);
-        self.stage_s1_batch =
-            Some(self.contribute(|_| BusinessLedger::new(tick, count, fee.clone()))?);
+        self.stage_s1_batch = Some(self.contribute(|ctx| {
+            BusinessLedger::new(
+                tick,
+                count + authority.len(),
+                fee.clone(),
+                self.stage_s1_authority.as_ref(),
+                ctx,
+            )
+        })?);
         Ok(Admitted {
             parent,
             ordered: ordered_fee.retain(ordered),

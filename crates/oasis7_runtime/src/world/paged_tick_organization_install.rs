@@ -54,6 +54,29 @@ impl OrganizationEffect {
             }
             Self::Recovery(row) => {
                 let row = *row;
+                if let Some(g) = row.starter {
+                    let g = *g;
+                    rules.ordinary_starter.claims.insert(g.owner, g.claim);
+                    state
+                        .agent_location_authorities
+                        .insert(g.location.0, g.location.1);
+                    state.factory_site_authorities.insert(g.site.0, g.site.1);
+                }
+                if let Some((id, authority)) = row.substitute {
+                    rules.substitution.authorities.insert(id, *authority);
+                }
+                if let Some(work) = row.work {
+                    let work = *work;
+                    rules.industrial_work.roots.extend(work.roots);
+                    rules.industrial_work.lots.extend(work.lots);
+                    rules
+                        .industrial_work
+                        .imported_lot_authorities
+                        .extend(work.imported_lot_authorities);
+                }
+                if let Some(s) = row.emergency {
+                    rules.emergency_supply = *s;
+                }
                 if let Some(m) = row.minimum {
                     let supply = &mut rules.emergency_supply;
                     supply.world_id = Some(m.world);
@@ -81,7 +104,7 @@ impl OrganizationEffect {
                         .get_mut(&key)
                         .expect("prepared lineage") = line;
                 }
-                (Some(row.receipt), None, row.activity)
+                (Some(row.receipt), row.governance_effect, row.activity)
             }
             Self::Registration(row) => {
                 match row.change {
@@ -460,6 +483,47 @@ impl OrganizationEffect {
         };
         match self {
             Self::Recovery(row) => {
+                backing.tree::<String, String>(
+                    gov_count,
+                    usize::from(row.governance_effect.is_some()),
+                )?;
+                if row.starter.is_some() {
+                    backing
+                        .tree::<String, oasis7_agent_api::world_action::OrdinaryStarterClaimV1>(
+                            plus(rules.map_or(0, |r| r.ordinary_starter.claims.len()))?,
+                            1,
+                        )?;
+                    backing.tree::<String, oasis7_world_state::state::AgentLocationAuthorityV1>(
+                        plus(base.agent_location_authorities.len())?,
+                        1,
+                    )?;
+                    backing.tree::<String, oasis7_world_state::state::FactorySiteAuthorityV1>(
+                        plus(base.factory_site_authorities.len())?,
+                        1,
+                    )?;
+                }
+                if row.substitute.is_some() {
+                    backing.tree::<String,oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1>(plus(rules.map_or(0,|r|r.substitution.authorities.len()))?,1)?;
+                }
+                if let Some(work) = &row.work {
+                    use oasis7_agent_api::world_action::{
+                        IndustrialLotAuthorityV1, IndustrialLotV1, RootOperationV1,
+                    };
+                    backing.tree::<String, IndustrialLotV1>(
+                        plus(rules.map_or(0, |r| r.industrial_work.lots.len()))?,
+                        work.lots.len(),
+                    )?;
+                    backing.tree::<String, IndustrialLotAuthorityV1>(
+                        plus(
+                            rules.map_or(0, |r| r.industrial_work.imported_lot_authorities.len()),
+                        )?,
+                        work.imported_lot_authorities.len(),
+                    )?;
+                    backing.tree::<String, RootOperationV1>(
+                        plus(rules.map_or(0, |r| r.industrial_work.roots.len()))?,
+                        work.roots.len(),
+                    )?;
+                }
                 if row.minimum.is_some() {
                     backing
                         .tree::<String, oasis7_world_state::world_rules::MinimumServiceContractV1>(

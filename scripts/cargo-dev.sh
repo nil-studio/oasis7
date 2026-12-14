@@ -30,8 +30,8 @@ Notes:
   `CARGO_TARGET_DIR` to stay unset.
 
 Examples:
-  ./scripts/cargo-dev.sh check -p oasis7
-  ./scripts/cargo-dev.sh test -p oasis7
+  ./scripts/cargo-dev.sh check -p oasis7_runtime
+  ./scripts/cargo-dev.sh test -p oasis7_runtime
   ./scripts/cargo-dev.sh run -p oasis7_launcher_backend --bin oasis7_game_launcher
 USAGE
 }

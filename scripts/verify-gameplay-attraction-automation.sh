@@ -222,6 +222,28 @@ run_command() {
   return "$rc"
 }
 
+run_rust_test_command() {
+  local key=$1
+  shift
+  local log_path="$commands_dir/${key}.log"
+  COMMAND_KEYS+=("$key")
+  printf '### [%s] running: %s\n' "$(date '+%H:%M:%S')" "$*" | tee "$log_path"
+  set +e
+  "$@" >>"$log_path" 2>&1
+  local rc=$?
+  set -e
+  if [[ "$rc" -ne 0 ]]; then
+    printf '### [%s] fail(%s): %s\n' "$(date '+%H:%M:%S')" "$rc" "$key" | tee -a "$log_path"
+    return "$rc"
+  fi
+  if ! grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$log_path"; then
+    printf '### [%s] fail(zero_tests): %s (no Rust tests matched filter)\n' "$(date '+%H:%M:%S')" "$key" | tee -a "$log_path"
+    return 1
+  fi
+  printf '### [%s] pass: %s\n' "$(date '+%H:%M:%S')" "$key" | tee -a "$log_path"
+  return 0
+}
+
 mark_skipped() {
   local key=$1
   local reason=$2
@@ -313,6 +335,12 @@ run_or_record_failure() {
   fi
 }
 
+run_rust_test_or_record_failure() {
+  if ! run_rust_test_command "$@"; then
+    overall_status="fail"
+  fi
+}
+
 run_or_record_failure viewer_semantic_contract \
   npm --prefix crates/oasis7_viewer run test:feedback-contract
 
@@ -320,21 +348,21 @@ run_or_record_failure viewer_ui \
   npm --prefix crates/oasis7_viewer run test:ui -- software_safe_src/main.test.jsx
 
 if [[ "$skip_runtime_unit" -eq 0 ]]; then
-  run_or_record_failure runtime_control_feeling \
-    oasis7_cargo_dev test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
+  run_rust_test_or_record_failure runtime_control_feeling \
+    oasis7_cargo_dev test -p oasis7_legacy_viewer_host --features test_tier_required \
       viewer::runtime_live::tests::snapshot_progress::compat_snapshot_surfaces_control_feeling_contract_fields_from_gameplay_feedback \
       -- --nocapture
-  run_or_record_failure runtime_no_progress_recovery \
-    oasis7_cargo_dev test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
-      viewer::runtime_live::tests::snapshot_player_progress::compat_snapshot_keeps_post_onboarding_no_progress_after_confirmed_progress \
+  run_rust_test_or_record_failure runtime_no_progress_recovery \
+    oasis7_cargo_dev test -p oasis7_legacy_viewer_host --features test_tier_required \
+      viewer::runtime_live::tests::snapshot_progress::player_progress::compat_snapshot_keeps_post_onboarding_no_progress_after_confirmed_progress \
       -- --nocapture
-  run_or_record_failure runtime_chain_sync_blocker \
-    oasis7_cargo_dev test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
+  run_rust_test_or_record_failure runtime_chain_sync_blocker \
+    oasis7_cargo_dev test -p oasis7_legacy_viewer_host --features test_tier_required \
       viewer::runtime_live::tests::snapshot_progress::compat_snapshot_blocks_first_session_when_chain_sync_is_unavailable \
       -- --nocapture
-  run_or_record_failure runtime_persist_backfill \
-    oasis7_cargo_dev test -p oasis7 \
-      simulator::tests::persist::kernel_roundtrip::snapshot_player_gameplay_execution_state_backfills_from_legacy_fields \
+  run_rust_test_or_record_failure runtime_persist_backfill \
+    oasis7_cargo_dev test -p oasis7_runtime_host --features test_tier_required \
+      simulator_tests::persist::kernel_roundtrip::snapshot_player_gameplay_execution_state_backfills_from_legacy_fields \
       -- --nocapture
 else
   mark_skipped runtime_control_feeling "--skip-runtime-unit"

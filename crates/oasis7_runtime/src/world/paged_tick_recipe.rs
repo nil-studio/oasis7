@@ -51,11 +51,14 @@ mod native;
 
 struct Replay<'rows, 'base, 'work, 'ctx, C> {
     preview: Option<(&'rows str, i64)>,
+    location: Option<&'rows oasis7_world_state::state::AgentLocationAuthorityV1>,
+    supply: Option<&'rows oasis7_world_state::world_rules::EmergencySupplyStateV1>,
     policy: &'rows crate::GameplayPolicyState,
     factories: &'rows FactoryRows<'base>,
     agents: &'rows AgentRows<'base>,
     materials: &'rows MaterialRows<'base>,
     transit: &'rows TransitRows<'base>,
+    modules: super::module_read_view::ModuleReadView<'rows>,
     stock: Option<StagedIndustryStock<'rows, 'base>>,
     maximum: usize,
     ctx: &'work mut ControlPageContext<'ctx, C>,
@@ -296,12 +299,22 @@ where
                     ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
                     self.factories.qualify(ctx)?;
                     let mut read = Replay {
+                        location: match &envelope.action {
+                            crate::Action::ScheduleEssentialRecipe {
+                                requester_agent_id, ..
+                            } => self
+                                .organization
+                                .starter_location(requester_agent_id, ctx)?,
+                            _ => None,
+                        },
+                        supply: self.organization.latest_supply(ctx)?,
                         preview: None,
                         policy: self.latest_gameplay_policy(ctx)?,
                         factories: &self.factories,
                         agents: &self.agents,
                         materials: &self.materials,
                         transit: &self.transit,
+                        modules: self.modules.view(),
                         stock,
                         maximum,
                         ctx,

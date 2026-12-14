@@ -656,7 +656,6 @@ mod runtime_broker_cli;
 #[cfg(unix)]
 mod cold_entry;
 
-// dark: #9439
 #[cfg(unix)]
 pub mod self_entry;
 
@@ -713,8 +712,6 @@ pub mod native_blob_download;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_blob_upload;
 
-// dark: #9424
 pub mod native_tools;
 
-// dark: #9424
 pub mod bounded_wait;

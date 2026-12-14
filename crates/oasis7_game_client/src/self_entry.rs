@@ -1,11 +1,10 @@
 //! Self-owned autonomous entry, TOFU discovery trust pinning, self-goal
 //! updates, and machine-sealed executor client opening with same-account
-//! automatic re-login (dark: #9439).
+//! automatic re-login.
 //!
 //! Keeps `Identity / Owner / Executor` key vaults strictly separated inside a
 //! single `0700` state directory sealed by a `0600` CSPRNG machine seal.
 //! Excluded from human-delegated `runtime_broker` (`broker-call`) execution.
-// dark: #9439
 
 use crate::cold_entry::{self, ColdEntryPlan, Starter};
 use crate::device_client::{Client, ExecutorDeviceConfig};
@@ -18,11 +17,15 @@ use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
 use oasis7_agent_api::game::{
     DecimalU64, GameTaskFenceV1, GameTaskStatusV1, GoalContentV1, TaskContextAuthorityModeV1,
 };
-use oasis7_client_api::world_service::{IntentOutcome, WorldIdentity};
+use oasis7_client_api::{
+    world_service::{IntentOutcome, WorldIdentity},
+    world_service_wire::{SchedulerOperationV1, WorldServicePayloadV1},
+};
 use oasis7_client_storage::{identity_store::OwnerControlStore, machine_seal, private_storage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::BTreeSet,
     io::{Read, Write},
     path::{Path, PathBuf},
     time::Duration,
@@ -30,15 +33,16 @@ use std::{
 use zeroize::Zeroizing;
 
 #[cfg(test)]
+#[path = "self_entry_guard_tests.rs"]
+mod guard_tests;
+#[cfg(test)]
 #[path = "self_entry_tests.rs"]
 mod tests;
 
 /// Immutable TOFU discovery pin persisted inside the `0700` self-owned state dir.
-// dark: #9439
 pub const TRUST_PIN_FILE: &str = "trust-pin.v1.json";
 
 /// Non-secret self-owned metadata file updated atomically under workflow lock.
-// dark: #9439
 pub const SELF_STATE_FILE: &str = "self-state.v1.json";
 
 const SELF_STATE_SCHEMA_REVISION: u32 = 1;
@@ -47,7 +51,6 @@ const DEFAULT_SELF_EXECUTOR_ID: &str = "self-owned-executor";
 
 /// Immutable HTTPS `/entry/discovery` trust pin (TOFU on first init or explicit
 /// pin override). Any subsequent drift fails closed.
-// dark: #9439
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrustPinV1 {
@@ -83,7 +86,6 @@ impl TrustPinV1 {
 
 /// Persisted non-secret metadata for a self-owned autonomous agent directory.
 /// Contains zero private keys, unlock secrets, or session cookies.
-// dark: #9439
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelfOwnedState {
@@ -158,8 +160,10 @@ impl SelfOwnedState {
     }
 }
 
+/// CLI usage for self-owned autonomous entry and goal updates.
+pub(crate) const HELP: &str = "oasis7_game_client self-entry --endpoint <https://...> --state-dir <0700-dir> [--display-name <name>] [--starter claim|skip] --goal <text> [--service-public-key <key> | --world-service-public-key <key>]\noasis7_game_client self-goal --state-dir <0700-dir> --goal <text>\noasis7_game_client --self-dir <0700-dir> <command> [options]\nZero-intervention self-owned autonomous mode sealed by local 0600 CSPRNG machine seal (no stdin password, no plan.json). Excluded from human-delegated broker-call.";
+
 /// Request parameters for zero-intervention self-owned autonomous entry.
-// dark: #9439
 #[derive(Debug, Clone)]
 pub struct SelfEntryRequest {
     pub endpoint: String,
@@ -169,11 +173,11 @@ pub struct SelfEntryRequest {
     pub claim_starter: bool,
     pub executor_id: Option<String>,
     pub explicit_pin: Option<TrustPinV1>,
+    pub expected_service_public_key: Option<String>,
 }
 
 /// Structured result of `self_entry`.
-// dark: #9439
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SelfEntryOutcome {
     pub stage: String,
     pub state: String,
@@ -183,8 +187,7 @@ pub struct SelfEntryOutcome {
 }
 
 /// Structured result of `self_goal`.
-// dark: #9439
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SelfGoalOutcome {
     pub stage: String,
     pub state: String,
@@ -195,9 +198,132 @@ pub struct SelfGoalOutcome {
 
 /// Executes or idempotently resumes self-owned autonomous entry using the local
 /// `0700/0600` CSPRNG machine seal (zero `plan.json`, zero `stdin` password).
-// dark: #9439
 pub fn self_entry(request: SelfEntryRequest) -> Result<SelfEntryOutcome, String> {
     self_entry_inner(request, None, false)
+}
+
+pub(crate) fn run_self_entry(args: &[String]) -> Result<(), String> {
+    let request = parse_self_entry_args(args)?;
+    let outcome = self_entry(request)?;
+    crate::device_client::print(&outcome)
+}
+
+pub(crate) fn run_self_goal(args: &[String]) -> Result<(), String> {
+    let (state_dir, goal) = parse_self_goal_args(args)?;
+    let outcome = self_goal(&state_dir, goal)?;
+    crate::device_client::print(&outcome)
+}
+
+pub(crate) fn parse_self_entry_args(args: &[String]) -> Result<SelfEntryRequest, String> {
+    if args.first().map(String::as_str) != Some("self-entry")
+        || args.len() < 7
+        || !(args.len() - 1).is_multiple_of(2)
+    {
+        return Err(HELP.into());
+    }
+    let mut opts = std::collections::BTreeMap::new();
+    for pair in args[1..].chunks_exact(2) {
+        let key = pair[0].as_str();
+        if ![
+            "--endpoint",
+            "--state-dir",
+            "--display-name",
+            "--starter",
+            "--goal",
+            "--service-public-key",
+            "--world-service-public-key",
+        ]
+        .contains(&key)
+            || opts.insert(key, pair[1].as_str()).is_some()
+        {
+            return Err("unsupported or duplicate self-entry option".into());
+        }
+    }
+    if opts.contains_key("--service-public-key") && opts.contains_key("--world-service-public-key")
+    {
+        return Err(
+            "specify at most one of --service-public-key or --world-service-public-key".into(),
+        );
+    }
+    let endpoint = opts
+        .get("--endpoint")
+        .copied()
+        .ok_or("missing --endpoint")?
+        .to_owned();
+    let state_dir = PathBuf::from(
+        opts.get("--state-dir")
+            .copied()
+            .ok_or("missing --state-dir")?,
+    );
+    let goal_text = opts
+        .get("--goal")
+        .copied()
+        .ok_or("missing --goal")?
+        .to_owned();
+    let display_name = opts
+        .get("--display-name")
+        .copied()
+        .unwrap_or("self-owned-agent")
+        .to_owned();
+    let claim_starter = match opts.get("--starter").copied().unwrap_or("claim") {
+        "claim" => true,
+        "skip" => false,
+        _ => return Err("--starter must be claim or skip".into()),
+    };
+    let expected_service_public_key = opts
+        .get("--world-service-public-key")
+        .or_else(|| opts.get("--service-public-key"))
+        .map(|v| (*v).to_owned());
+    if let Some(key) = &expected_service_public_key {
+        validate_ed25519_public_key(key)?;
+    }
+    let goal = GoalContentV1 {
+        goal_text,
+        soft_constraints: Vec::new(),
+    };
+    goal.validate().map_err(str::to_owned)?;
+    Ok(SelfEntryRequest {
+        endpoint,
+        state_dir,
+        display_name,
+        goal,
+        claim_starter,
+        executor_id: None,
+        explicit_pin: None,
+        expected_service_public_key,
+    })
+}
+
+pub(crate) fn parse_self_goal_args(args: &[String]) -> Result<(PathBuf, GoalContentV1), String> {
+    if args.first().map(String::as_str) != Some("self-goal")
+        || args.len() != 5
+        || !(args.len() - 1).is_multiple_of(2)
+    {
+        return Err(HELP.into());
+    }
+    let mut opts = std::collections::BTreeMap::new();
+    for pair in args[1..].chunks_exact(2) {
+        let key = pair[0].as_str();
+        if !["--state-dir", "--goal"].contains(&key) || opts.insert(key, pair[1].as_str()).is_some()
+        {
+            return Err("unsupported or duplicate self-goal option".into());
+        }
+    }
+    let state_dir = PathBuf::from(
+        opts.get("--state-dir")
+            .copied()
+            .ok_or("missing --state-dir")?,
+    );
+    let goal = GoalContentV1 {
+        goal_text: opts
+            .get("--goal")
+            .copied()
+            .ok_or("missing --goal")?
+            .to_owned(),
+        soft_constraints: Vec::new(),
+    };
+    goal.validate().map_err(str::to_owned)?;
+    Ok((state_dir, goal))
 }
 
 fn self_entry_inner(
@@ -207,11 +333,15 @@ fn self_entry_inner(
 ) -> Result<SelfEntryOutcome, String> {
     let _ = test_loopback;
     request.goal.validate().map_err(str::to_owned)?;
+    if let Some(key) = &request.expected_service_public_key {
+        validate_ed25519_public_key(key)?;
+    }
     let seal = machine_seal::load_or_create(&request.state_dir)?;
     let pin = pin_or_verify_trust_inner(
         &request.state_dir,
         &request.endpoint,
         request.explicit_pin.as_ref(),
+        request.expected_service_public_key.as_deref(),
         audience_override,
         test_loopback,
     )?;
@@ -349,7 +479,6 @@ fn open_orchestration(
 /// `OperationStore` write originals, publishing via the self-owned
 /// `OwnerControlStore`, verifying the canonical `GameTaskFenceV1`, and
 /// atomically refreshing `SelfOwnedState`.
-// dark: #9439
 pub fn self_goal(state_dir: &Path, goal: GoalContentV1) -> Result<SelfGoalOutcome, String> {
     self_goal_inner(state_dir, goal, false)
 }
@@ -370,10 +499,8 @@ fn self_goal_inner(
 ) -> Result<SelfGoalOutcome, String> {
     goal.validate().map_err(str::to_owned)?;
     let seal = machine_seal::load_existing(state_dir)?;
-    let mut state = load_and_verify_state(state_dir, test_loopback)?;
-
-    let orchestration = OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes())?;
-    let _lock = orchestration.lock_workflow()?;
+    let (orchestration, _lock, mut state) =
+        open_locked_self_state(state_dir, &seal, test_loopback)?;
     ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
 
     // 1. Fail closed if any unsettled OperationStore write original exists.
@@ -458,7 +585,6 @@ fn self_goal_inner(
 /// `0700` state directory using its `0600` machine seal (zero `stdin`
 /// password). Automatically performs same-account re-login when the session
 /// cookie is missing/expired and fails closed on any account or world drift.
-// dark: #9439
 pub fn open_self_owned_client(state_dir: &Path) -> Result<Client, String> {
     open_self_owned_client_inner(state_dir, false)
 }
@@ -473,15 +599,28 @@ pub(crate) fn open_self_owned_client_with_test_loopback(
 
 fn open_self_owned_client_inner(state_dir: &Path, test_loopback: bool) -> Result<Client, String> {
     let seal = machine_seal::load_existing(state_dir)?;
-    let mut state = load_and_verify_state(state_dir, test_loopback)?;
-    let orchestration = OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes())?;
-    let _lock = orchestration.lock_workflow()?;
+    let (orchestration, _lock, mut state) =
+        open_locked_self_state(state_dir, &seal, test_loopback)?;
     ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
     Client::from_authenticated_config(state.executor_device_config(test_loopback), seal.as_bytes())
 }
 
+fn open_locked_self_state(
+    state_dir: &Path,
+    seal: &machine_seal::MachineSeal,
+    test_loopback: bool,
+) -> Result<(OwnerControlStore, std::fs::File, SelfOwnedState), String> {
+    let orchestration_dir = state_dir.join("orchestration");
+    let orchestration = OwnerControlStore::open(&orchestration_dir, seal.as_bytes())?;
+    let lock = orchestration.lock_workflow()?;
+    let state = load_and_verify_state(state_dir, test_loopback)?;
+    if state.orchestration_directory != orchestration_dir {
+        return Err("action_required: self-owned orchestration directory drift".into());
+    }
+    Ok((orchestration, lock, state))
+}
+
 /// Reads persisted `SelfOwnedState` from `state_dir` without network I/O.
-// dark: #9439
 pub fn load_self_owned_state(state_dir: &Path) -> Result<SelfOwnedState, String> {
     let _seal = machine_seal::load_existing(state_dir)?;
     let root_dir = private_storage::open_root(state_dir)?;
@@ -586,15 +725,15 @@ fn verify_zero_unsettled_write_originals(
         seal.as_bytes(),
     )?;
     let originals = client.state.list_write_originals()?;
+    let mut open_active_prefixes: BTreeSet<(String, String, String)> = BTreeSet::new();
+    let mut settled_active_turns: BTreeSet<(String, String, String)> = BTreeSet::new();
+
     for original in &originals {
         let response = client.lookup_typed(original).map_err(|_| {
             "blocked: unable to confirm OperationStore write original settlement before self-goal"
                 .to_owned()
         })?;
-        match response.outcome {
-            IntentOutcome::Committed { .. }
-            | IntentOutcome::Rejected { .. }
-            | IntentOutcome::Expired => (),
+        match &response.outcome {
             IntentOutcome::Received { .. }
             | IntentOutcome::Pending
             | IntentOutcome::Unknown
@@ -604,20 +743,67 @@ fn verify_zero_unsettled_write_originals(
                         .into(),
                 );
             }
+            IntentOutcome::Committed { .. }
+            | IntentOutcome::Rejected { .. }
+            | IntentOutcome::Expired => (),
         }
+        if !matches!(response.outcome, IntentOutcome::Committed { .. }) {
+            continue;
+        }
+        match &original.signed_payload {
+            WorldServicePayloadV1::Scheduler(signed) => match &signed.request.operation {
+                SchedulerOperationV1::TaskProviderPrefix { context }
+                    if context.fence == state.active_fence =>
+                {
+                    open_active_prefixes.insert((
+                        context.agent_session_id.clone(),
+                        context.agent_turn_id.clone(),
+                        context.decision_request_id.clone(),
+                    ));
+                }
+                SchedulerOperationV1::TaskProviderFailure { context, .. }
+                    if context.fence == state.active_fence =>
+                {
+                    settled_active_turns.insert((
+                        context.agent_session_id.clone(),
+                        context.agent_turn_id.clone(),
+                        context.decision_request_id.clone(),
+                    ));
+                }
+                _ => (),
+            },
+            WorldServicePayloadV1::Cognition(signed)
+                if signed.request.task_fence.as_ref() == Some(&state.active_fence) =>
+            {
+                settled_active_turns.insert((
+                    signed.request.request.agent_session_id.clone(),
+                    signed.request.request.agent_turn_id.clone(),
+                    signed.request.request.decision_request_id.clone(),
+                ));
+            }
+            _ => (),
+        }
+    }
+    if open_active_prefixes
+        .iter()
+        .any(|key| !settled_active_turns.contains(key))
+    {
+        return Err(
+            "blocked: open committed TaskProviderPrefix (ContextReady) has no settled Action/Outcome; settle or retire before self-goal"
+                .into(),
+        );
     }
     Ok(())
 }
 
 /// Discovers `/entry/discovery` and persists or verifies the immutable TOFU
 /// trust pin in `state_dir/trust-pin.v1.json`.
-// dark: #9439
 pub fn pin_or_verify_trust(
     state_dir: &Path,
     endpoint: &str,
     explicit_pin: Option<&TrustPinV1>,
 ) -> Result<TrustPinV1, String> {
-    pin_or_verify_trust_inner(state_dir, endpoint, explicit_pin, None, false)
+    pin_or_verify_trust_inner(state_dir, endpoint, explicit_pin, None, None, false)
 }
 
 #[cfg(test)]
@@ -632,6 +818,7 @@ pub(crate) fn pin_or_verify_trust_with_test_loopback(
         state_dir,
         endpoint,
         explicit_pin,
+        None,
         audience_override,
         test_loopback,
     )
@@ -641,6 +828,7 @@ fn pin_or_verify_trust_inner(
     state_dir: &Path,
     endpoint: &str,
     explicit_pin: Option<&TrustPinV1>,
+    expected_service_public_key: Option<&str>,
     audience_override: Option<&str>,
     test_loopback: bool,
 ) -> Result<TrustPinV1, String> {
@@ -651,6 +839,13 @@ fn pin_or_verify_trust_inner(
             pinned.validate(test_loopback)?;
             if pinned.endpoint != endpoint {
                 return Err("action_required: endpoint differs from immutable trust pin".into());
+            }
+            if let Some(expected_key) = expected_service_public_key
+                && pinned.world_service_public_key != expected_key
+            {
+                return Err(
+                    "action_required: service public key differs from immutable TOFU pin".into(),
+                );
             }
             if let Some(explicit) = explicit_pin
                 && explicit != &pinned
@@ -683,6 +878,14 @@ fn pin_or_verify_trust_inner(
                 }
             }
             let discovered = discover_trust_pin(endpoint, audience_override, test_loopback)?;
+            if let Some(expected_key) = expected_service_public_key
+                && discovered.world_service_public_key != expected_key
+            {
+                return Err(
+                    "action_required: entry discovery service public key differs from explicit pin"
+                        .into(),
+                );
+            }
             if let Some(explicit) = explicit_pin {
                 explicit.validate(test_loopback)?;
                 if explicit != &discovered {

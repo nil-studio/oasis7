@@ -436,7 +436,7 @@ impl Default for LocalWriterState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct ReplicatedCommitPayload {
+struct ReplicatedCommitPayload<A = Vec<NodeConsensusAction>> {
     world_id: String,
     node_id: String,
     #[serde(default)]
@@ -446,7 +446,7 @@ struct ReplicatedCommitPayload {
     epoch: u64,
     block_hash: String,
     action_root: String,
-    actions: Vec<NodeConsensusAction>,
+    actions: A,
     committed_at_ms: i64,
     execution_block_hash: Option<String>,
     execution_state_root: Option<String>,
@@ -578,7 +578,7 @@ impl ReplicationRuntime {
             epoch: decision.epoch,
             block_hash: decision.block_hash.clone(),
             action_root: decision.action_root.clone(),
-            actions: decision.committed_actions.clone(),
+            actions: decision.committed_actions.as_slice(),
             committed_at_ms: now_ms,
             execution_block_hash: execution_block_hash.map(str::to_string),
             execution_state_root: execution_state_root.map(str::to_string),

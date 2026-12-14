@@ -18,13 +18,13 @@ import hashlib
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 repo_root = Path(sys.argv[1]).resolve()
-scope = [
+base_scope = [
     "Cargo.toml",
     "Cargo.lock",
-    "crates/oasis7/Cargo.toml",
     "crates/oasis7_chain_runtime/Cargo.toml",
     "crates/oasis7_chain_runtime/src",
     "crates/oasis7_launcher_backend/Cargo.toml",
@@ -90,11 +90,122 @@ scope = [
     "scripts/viewer-web-dist-contract.sh",
     "scripts/service-readback",
 ]
+
+
+def discover_bundled_cargo_closure_scope(root: Path) -> list[str]:
+    root_manifest = root / "Cargo.toml"
+    if not root_manifest.is_file():
+        return []
+    try:
+        ws_toml = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return []
+
+    ws_deps = ws_toml.get("workspace", {}).get("dependencies", {})
+    ws_members = ws_toml.get("workspace", {}).get("members", [])
+    ws_exclude = set(ws_toml.get("workspace", {}).get("exclude", []))
+
+    pkg_by_name: dict[str, tuple[Path, dict]] = {}
+    pkg_by_dir: dict[Path, str] = {}
+    for pattern in ws_members:
+        dirs = sorted(root.glob(pattern)) if any(ch in pattern for ch in "*?[") else [root / pattern]
+        for crate_dir in dirs:
+            try:
+                rel = crate_dir.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            manifest = crate_dir / "Cargo.toml"
+            if rel in ws_exclude or not manifest.is_file():
+                continue
+            try:
+                pkg_toml = tomllib.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, tomllib.TOMLDecodeError):
+                continue
+            name = pkg_toml.get("package", {}).get("name")
+            if isinstance(name, str) and name:
+                resolved_dir = crate_dir.resolve()
+                pkg_by_name[name] = (resolved_dir, pkg_toml)
+                pkg_by_dir[resolved_dir] = name
+
+    bundled_roots = (
+        "oasis7_chain_runtime",
+        "oasis7_launcher_backend",
+        "oasis7_ops_tools",
+        "oasis7_provider_tools",
+        "oasis7_viewer_runtime",
+        "oasis7_game_client",
+        "pixel_world_bridge",
+        "oasis7_browser_game_client",
+    )
+    queue = [pkg for pkg in bundled_roots if pkg in pkg_by_name]
+    visited: set[str] = set(queue)
+
+    def iter_non_dev_dep_tables(pkg_toml: dict):
+        yield pkg_toml.get("dependencies", {})
+        yield pkg_toml.get("build-dependencies", {})
+        targets = pkg_toml.get("target", {})
+        if isinstance(targets, dict):
+            for target_tbl in targets.values():
+                if isinstance(target_tbl, dict):
+                    yield target_tbl.get("dependencies", {})
+                    yield target_tbl.get("build-dependencies", {})
+
+    while queue:
+        pkg_name = queue.pop(0)
+        crate_dir, pkg_toml = pkg_by_name[pkg_name]
+        for dep_tbl in iter_non_dev_dep_tables(pkg_toml):
+            if not isinstance(dep_tbl, dict):
+                continue
+            for dep_key, spec in dep_tbl.items():
+                if not isinstance(spec, dict):
+                    continue
+                dep_rel_path = spec.get("path")
+                base_dir = crate_dir
+                if dep_rel_path is None and spec.get("workspace") is True:
+                    ws_key = spec.get("package") or dep_key
+                    inh = ws_deps.get(dep_key) if isinstance(ws_deps.get(dep_key), dict) else ws_deps.get(ws_key)
+                    if isinstance(inh, dict):
+                        dep_rel_path = inh.get("path")
+                        base_dir = root
+                if not isinstance(dep_rel_path, str):
+                    continue
+                target_dir = (base_dir / dep_rel_path).resolve()
+                target_pkg = pkg_by_dir.get(target_dir)
+                if target_pkg and target_pkg not in visited:
+                    visited.add(target_pkg)
+                    queue.append(target_pkg)
+
+    extra_entries: list[str] = []
+    for pkg_name in sorted(visited):
+        crate_dir, _ = pkg_by_name[pkg_name]
+        rel_dir = crate_dir.relative_to(root).as_posix()
+        extra_entries.append(f"{rel_dir}/Cargo.toml")
+        extra_entries.append(f"{rel_dir}/src")
+        if (crate_dir / "build.rs").is_file():
+            extra_entries.append(f"{rel_dir}/build.rs")
+    return extra_entries
+
+
+seen_scope: set[str] = set()
+scope: list[str] = []
+for item in [*base_scope, *discover_bundled_cargo_closure_scope(repo_root)]:
+    if item not in seen_scope:
+        seen_scope.add(item)
+        scope.append(item)
+
+skip_dir_parts = {"node_modules", "target", ".git", "__pycache__"}
 files: list[Path] = []
 for entry in scope:
     path = repo_root / entry
     if path.is_dir():
-        files.extend(sorted(candidate for candidate in path.rglob("*") if candidate.is_file()))
+        files.extend(
+            sorted(
+                candidate
+                for candidate in path.rglob("*")
+                if candidate.is_file()
+                and not any(part in skip_dir_parts for part in candidate.relative_to(path).parts)
+            )
+        )
     elif path.is_file():
         files.append(path)
 

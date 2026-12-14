@@ -137,85 +137,20 @@ where
         payload,
         maximum,
     } = request;
-    let target = PaidModuleCallTarget::new(stage, control, sources.modules, maximum)?;
-    let owner = target
-        .active_manifest_for_call(module)
-        .map_err(|e| match e {
-            ModulePreparationFailure::Business(e) => RulePhaseFailure::Business(e),
-            ModulePreparationFailure::Fatal(e) => RulePhaseFailure::Fatal(e),
-        })?;
-    drop(target);
+    let CallInput {
+        owner,
+        trace,
+        input,
+    } = prepare_input(
+        stage,
+        control,
+        &sources,
+        module,
+        format_args!("action-{}-{module}-{family}", original.id),
+        payload,
+        maximum,
+    )?;
     let manifest = owner.manifest();
-    let (trace, input) = control.with_io(|tx, _, _, ctx| {
-        tx.contribute(|_| {
-            ctx.contribute(|ctx| {
-                let (trace, fee) = paid_diagnostic::prepare(
-                    format_args!("action-{}-{module}-{family}", original.id),
-                    size_of::<String>(),
-                    maximum,
-                    "economy trace",
-                    ctx,
-                )?;
-                let trace = fee.retain(trace);
-                let world = match hash_manifest(
-                    ManifestHashSource::World(sources.modules.world_manifest),
-                    ctx,
-                )? {
-                    ManifestHashOutcome::Hash(h) => h,
-                    ManifestHashOutcome::Codec(e) => {
-                        return Err(construct_hash_business_error(&e, ctx)?.into_fatal());
-                    }
-                };
-                let hash = match hash_manifest(ManifestHashSource::Module(manifest), ctx)? {
-                    ManifestHashOutcome::Hash(h) => h,
-                    ManifestHashOutcome::Codec(e) => {
-                        return Err(construct_hash_business_error(&e, ctx)?.into_fatal());
-                    }
-                };
-                let context = ctx.construct_tick_module_context(
-                    ModuleContextParts {
-                        v: "wasm-1",
-                        module_id: module,
-                        trace_id: &trace,
-                        time: stage.state_time_for_route(),
-                        origin: ModuleCallOriginParts {
-                            kind: "action",
-                            id: &trace,
-                        },
-                        caller: ModuleCallCallerParts::LegacyUnspecified,
-                        limits: &manifest.limits,
-                        stage: Some("economy_action"),
-                        world_config_hash: Some(&world),
-                        manifest_hash: Some(&hash),
-                        journal_height: &Some(sources.modules.journal_height),
-                        module_version: Some(&manifest.version),
-                        module_kind: Some(module_kind_label(&manifest.kind)),
-                        module_role: Some(module_role_label(&manifest.role)),
-                    },
-                    maximum,
-                )?;
-                let state = if manifest.kind == ModuleKind::Reducer {
-                    Some(match read_staged_reducer_state(stage, module, ctx)? {
-                        Some(value) => value,
-                        None => (sources.read_reducer_state)(module, ctx)?.unwrap_or_default(),
-                    })
-                } else {
-                    None
-                };
-                let input = ctx.complete_tick_module_call_input(
-                    context,
-                    None,
-                    Some(payload.as_slice()),
-                    state,
-                    maximum,
-                )?;
-                Ok::<_, PagedActionError>((
-                    ModuleTraceOwner::Paid(trace),
-                    ctx.encode_tick_module_call_input(&input, maximum)?,
-                ))
-            })
-        })
-    })?;
     let input_bytes = input.len() as u64;
     let run = |stage: &mut TrustedCommandStage<'_>,
                sources: PaidModuleSources<'_>,
@@ -406,5 +341,205 @@ impl AcceptedFactory {
             ModuleCallFailureForTarget::Vm(e) => RulePhaseFailure::Vm(e),
             ModuleCallFailureForTarget::Fatal(e) => RulePhaseFailure::Fatal(e),
         })
+    }
+}
+
+struct CallInput {
+    owner: OwnedTickModuleManifest,
+    trace: ModuleTraceOwner,
+    input: ReservedValue<Vec<u8>>,
+}
+
+fn prepare_input<R, W, C>(
+    stage: &mut TrustedCommandStage<'_>,
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    sources: &RulePhaseSources<'_, '_, C>,
+    module: &str,
+    description: std::fmt::Arguments<'_>,
+    payload: ReservedValue<Vec<u8>>,
+    maximum: usize,
+) -> Result<CallInput, RulePhaseFailure>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    let target = PaidModuleCallTarget::new(stage, control, sources.modules, maximum)?;
+    let owner = target
+        .active_manifest_for_call(module)
+        .map_err(|e| match e {
+            ModulePreparationFailure::Business(e) => RulePhaseFailure::Business(e),
+            ModulePreparationFailure::Fatal(e) => RulePhaseFailure::Fatal(e),
+        })?;
+    drop(target);
+    let manifest = owner.manifest();
+    let (trace, input) = control.with_io(|tx, _, _, ctx| {
+        tx.contribute(|_| {
+            ctx.contribute(|ctx| {
+                let (trace, fee) = paid_diagnostic::prepare(
+                    description,
+                    size_of::<String>(),
+                    maximum,
+                    "economy trace",
+                    ctx,
+                )?;
+                let trace = fee.retain(trace);
+                let world = match hash_manifest(
+                    ManifestHashSource::World(sources.modules.world_manifest),
+                    ctx,
+                )? {
+                    ManifestHashOutcome::Hash(h) => h,
+                    ManifestHashOutcome::Codec(e) => {
+                        return Err(construct_hash_business_error(&e, ctx)?.into_fatal());
+                    }
+                };
+                let hash = match hash_manifest(ManifestHashSource::Module(manifest), ctx)? {
+                    ManifestHashOutcome::Hash(h) => h,
+                    ManifestHashOutcome::Codec(e) => {
+                        return Err(construct_hash_business_error(&e, ctx)?.into_fatal());
+                    }
+                };
+                let context = ctx.construct_tick_module_context(
+                    ModuleContextParts {
+                        v: "wasm-1",
+                        module_id: module,
+                        trace_id: &trace,
+                        time: stage.state_time_for_route(),
+                        origin: ModuleCallOriginParts {
+                            kind: "action",
+                            id: &trace,
+                        },
+                        caller: ModuleCallCallerParts::LegacyUnspecified,
+                        limits: &manifest.limits,
+                        stage: Some("economy_action"),
+                        world_config_hash: Some(&world),
+                        manifest_hash: Some(&hash),
+                        journal_height: &Some(sources.modules.journal_height),
+                        module_version: Some(&manifest.version),
+                        module_kind: Some(module_kind_label(&manifest.kind)),
+                        module_role: Some(module_role_label(&manifest.role)),
+                    },
+                    maximum,
+                )?;
+                let state = if manifest.kind == ModuleKind::Reducer {
+                    Some(match read_staged_reducer_state(stage, module, ctx)? {
+                        Some(value) => value,
+                        None => (sources.read_reducer_state)(module, ctx)?.unwrap_or_default(),
+                    })
+                } else {
+                    None
+                };
+                let input = ctx.complete_tick_module_call_input(
+                    context,
+                    None,
+                    Some(payload.as_slice()),
+                    state,
+                    maximum,
+                )?;
+                Ok::<_, PagedActionError>((
+                    ModuleTraceOwner::Paid(trace),
+                    ctx.encode_tick_module_call_input(&input, maximum)?,
+                ))
+            })
+        })
+    })?;
+    Ok(CallInput {
+        owner,
+        trace,
+        input,
+    })
+}
+
+pub(in crate::world) struct OutputRequest<'a> {
+    pub job: u64,
+    pub index: usize,
+    pub module: &'a str,
+    pub payload: ReservedValue<Vec<u8>>,
+    pub maximum: usize,
+}
+
+pub(in crate::world) fn invoke_output<R, W, C>(
+    stage: &mut TrustedCommandStage<'_>,
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    sources: RulePhaseSources<'_, '_, C>,
+    worker: &mut RawCommandWorker<'_>,
+    request: OutputRequest<'_>,
+) -> Result<ReservedValue<oasis7_wasm_abi::ProductValidationDecision>, RulePhaseFailure>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    use crate::world::economy::{PRODUCT_VALIDATION_EMIT_KIND, decode_emit};
+    let OutputRequest {
+        job,
+        index,
+        module,
+        payload,
+        maximum,
+    } = request;
+    let CallInput {
+        owner,
+        trace,
+        input,
+    } = prepare_input(
+        stage,
+        control,
+        &sources,
+        module,
+        format_args!("action-{job}-{module}-product-{index}"),
+        payload,
+        maximum,
+    )?;
+    let mut target = PaidModuleCallTarget::new(stage, control, sources.modules, maximum)?;
+    let (trace, output) = execute_module_call_for_target_with_trace(
+        &mut target,
+        module,
+        module,
+        owner.manifest(),
+        trace,
+        input,
+        worker,
+    )
+    .map_err(|err| match err {
+        ModuleCallFailureForTarget::Vm(failure) => RulePhaseFailure::Vm(failure),
+        ModuleCallFailureForTarget::Fatal(e) => RulePhaseFailure::Fatal(e),
+    })?;
+    let decoded = control.with_io(|tx, _, _, ctx| {
+        tx.contribute(|_| {
+            if !output.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            let bytes = output
+                .reserved_owned_bytes()
+                .checked_mul(16)
+                .and_then(|n| n.checked_add(8192))
+                .filter(|n| *n <= maximum)
+                .ok_or_else(invalid)?;
+            ctx.charge_work(output.reserved_owned_bytes() as u64, bytes as u64)?;
+            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+            let value = if !output.output().effects.is_empty() {
+                Err("product module output must not contain effects".into())
+            } else {
+                decode_emit(output.output(), PRODUCT_VALIDATION_EMIT_KIND)
+            };
+            Ok(match value {
+                Ok(decision) => Ok(fee.retain(decision)),
+                Err(message) => Err(fee.retain(message)),
+            })
+        })
+    })?;
+    match decoded {
+        Ok(decision) => Ok(decision),
+        Err(message) => {
+            let failure = target.module_call_rejected_for_call(
+                module,
+                trace.text(),
+                ModuleCallErrorCode::InvalidOutput,
+                format_args!("{}", message.as_str()),
+            )?;
+            target.module_call_failed_for_call(&failure)?;
+            Err(RulePhaseFailure::Vm(failure))
+        }
     }
 }

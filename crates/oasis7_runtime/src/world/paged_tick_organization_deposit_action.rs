@@ -277,9 +277,20 @@ pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
     matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
 }
 pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
+    if let WorldRuleCommandV1::RecipeSubstitution { command } = command {
+        return matches!(
+            command.as_ref(),
+            oasis7_agent_api::world_action::RecipeSubstitutionCommandV1::PublishAuthority { .. }
+        );
+    }
+    if let WorldRuleCommandV1::IndustrialWork { command } = command {
+        return oasis7_world_state::world_rules::escrow_command(command);
+    }
     matches!(
         command,
         WorldRuleCommandV1::OrganizationContinuity { .. }
+            | WorldRuleCommandV1::OrdinaryStarter { .. }
+            | WorldRuleCommandV1::EmergencySupply { .. }
             | WorldRuleCommandV1::MinimumService { .. }
             | WorldRuleCommandV1::SettleSupply { .. }
             | WorldRuleCommandV1::CloseSupply { .. }
@@ -337,7 +348,7 @@ fn hash_error(
     }
 }
 
-fn paid_rule_error<C: FnMut() -> bool>(
+pub(super) fn paid_rule_error<C: FnMut() -> bool>(
     reason: &'static str,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<WorldError>> {
@@ -349,7 +360,7 @@ fn paid_rule_error<C: FnMut() -> bool>(
     Ok(fee.retain(rule_denied(reason)))
 }
 
-fn reject_action<T, C: FnMut() -> bool>(
+pub(super) fn reject_action<T, C: FnMut() -> bool>(
     action_id: u64,
     error: &WorldError,
     maximum: usize,

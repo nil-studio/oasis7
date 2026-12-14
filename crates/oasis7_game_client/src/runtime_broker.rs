@@ -260,8 +260,15 @@ impl BrokerConfig {
 }
 fn allowed(args: &[String]) -> Result<(), String> {
     let command = args.first().ok_or("missing native game command")?;
+    if command != "describe"
+        && (crate::native_tools::is_cli_only_admin_tool(command)
+            || command.starts_with("entry-owner"))
+    {
+        return Err("broker permits native executor game commands only".into());
+    }
     let opts: &[&str] = match command.as_str() {
         "describe" | "task" | "capabilities" | "industry" => &[],
+        "wait" => &["--ticks"],
         "context" => &["--operation"],
         "move" => &["--context", "--to"],
         "lookup" => &["--context", "--kind"],
@@ -289,6 +296,11 @@ fn allowed(args: &[String]) -> Result<(), String> {
         "world-rule" => &["--context", "--request", "--command"],
         _ => return Err("broker permits native executor game commands only".into()),
     };
+    if let Some(tool) = crate::native_tools::SharedGameplayToolId::from_cli_command(command)
+        && !tool.supports_surface(crate::native_tools::ToolSurface::Broker)
+    {
+        return Err("broker permits native executor game commands only".into());
+    }
     if args.len() > 25 || !(args.len() - 1).is_multiple_of(2) {
         return Err("invalid native game arguments".into());
     }
@@ -302,6 +314,13 @@ fn allowed(args: &[String]) -> Result<(), String> {
         {
             return Err("unsupported or duplicate game option".into());
         }
+    }
+    if command == "wait" {
+        let raw_ticks = args.get(2).ok_or("wait requires --ticks")?;
+        let ticks = raw_ticks
+            .parse::<u32>()
+            .map_err(|_| "wait ticks must be an integer from 1 to 16")?;
+        crate::native_tools::WaitToolArgs { ticks }.validate()?;
     }
     Ok(())
 }

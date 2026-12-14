@@ -128,44 +128,63 @@ impl PreparedSessionPrefix<'_> {
             if operations.capacity() != count {
                 return Err(bound());
             }
-            for (original, operation) in self.originals() {
-                ctx.charge_work(1, 0)?;
-                let (kind, receipt, bytes) = match original {
-                    SessionAuthorityOriginal::Register(bytes) => (
-                        StageS1OriginalKind::Register,
-                        StageS1OriginalReceipt::Register(operation.receipt.clone()),
-                        bytes,
-                    ),
-                    SessionAuthorityOriginal::Revoke(bytes) => (
-                        StageS1OriginalKind::Revoke,
-                        StageS1OriginalReceipt::Revoke(operation.receipt.clone()),
-                        bytes,
-                    ),
-                };
-                let mut original = Vec::new();
-                original
-                    .try_reserve_exact(bytes.len())
-                    .map_err(|_| bound())?;
-                if original.capacity() != bytes.len() {
-                    return Err(bound());
-                }
-                original.extend_from_slice(bytes);
-                operations.push(StageS1OriginalOperation {
-                    kind,
-                    original,
-                    actor: operation.receipt.actor_pubkey,
-                    epoch: operation.original_epoch,
-                    sequence: operation.sequence_or_nonce,
-                    receipt,
-                    digest: operation.original_digest,
-                    ordinal: operation.ordinal,
-                    event_start: operation.event_range.start,
-                    event_end: operation.event_range.end,
-                    spend: 0,
-                });
-            }
+            self.append_wal_operations(&mut operations, ctx)?;
             Ok(fee.retain(operations))
         })
+    }
+
+    // Both the authority-only exporter and the joined FIFO ledger have
+    // prepaid the backing and original bytes before calling this helper.
+    fn append_wal_operations<C: FnMut() -> bool>(
+        &self,
+        operations: &mut Vec<StageS1OriginalOperation>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        let bound = || PagedActionError::Invalid("Stage S1 WAL authority operation bound");
+        if !operations.is_empty()
+            || operations.capacity() < self.steps.len()
+            || self.steps.len() != self.operations.len()
+            || !self.fee.uses_budget(ctx.memory_budget())
+        {
+            return Err(bound());
+        }
+        for (original, operation) in self.originals() {
+            ctx.charge_work(1, 0)?;
+            let (kind, receipt, bytes) = match original {
+                SessionAuthorityOriginal::Register(bytes) => (
+                    StageS1OriginalKind::Register,
+                    StageS1OriginalReceipt::Register(operation.receipt.clone()),
+                    bytes,
+                ),
+                SessionAuthorityOriginal::Revoke(bytes) => (
+                    StageS1OriginalKind::Revoke,
+                    StageS1OriginalReceipt::Revoke(operation.receipt.clone()),
+                    bytes,
+                ),
+            };
+            let mut original = Vec::new();
+            original
+                .try_reserve_exact(bytes.len())
+                .map_err(|_| bound())?;
+            if original.capacity() != bytes.len() {
+                return Err(bound());
+            }
+            original.extend_from_slice(bytes);
+            operations.push(StageS1OriginalOperation {
+                kind,
+                original,
+                actor: operation.receipt.actor_pubkey,
+                epoch: operation.original_epoch,
+                sequence: operation.sequence_or_nonce,
+                receipt,
+                digest: operation.original_digest,
+                ordinal: operation.ordinal,
+                event_start: operation.event_range.start,
+                event_end: operation.event_range.end,
+                spend: 0,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -771,7 +790,7 @@ mod original_recovery;
 
 #[path = "paged_tick_stage_s1_batch.rs"]
 mod batch;
-pub(super) use batch::BusinessLedger;
+pub(super) use batch::{Admitted, BusinessLedger};
 
 type CurrentView = crate::stage_s1::host_contract::SessionAuthorityView;
 

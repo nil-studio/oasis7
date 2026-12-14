@@ -71,6 +71,7 @@ pub mod module_release_transition;
 mod module_visual;
 pub use module_visual::MAX_MODULE_VISUAL_ENTITIES;
 mod projection;
+pub(crate) use projection::RuleOverlay;
 mod starter_industrial;
 #[path = "state_defaults.rs"]
 mod state_defaults;
@@ -98,7 +99,6 @@ pub use logistics_path_authority::{
     LogisticsPathAuthorityV1, RecipePathError, RecipePathPlan, RecipePathRejection,
     RecipePathSource, plan_recipe_path_amounts,
 };
-pub use projection::TickVoteRow;
 pub use projection::{
     BodyOverlay, TickActivityContracts, TickAllianceRows, TickClaimFields, TickClaimTokenFields,
     TickContractFields, TickFactoryBuildFields, TickGameplayFinalization, TickGameplayProposals,
@@ -109,6 +109,7 @@ pub use projection::{
     TickPaidRow, TickPendingRecipeJobs, TickRecipeFields, TickRestrictedRows, TickRuleDebits,
     TickWarFields, WorldStateProjection,
 };
+pub use projection::{TickValidationHistory, TickVoteRow};
 pub use tick_projection::{
     TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,
 };

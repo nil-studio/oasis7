@@ -1,10 +1,8 @@
-// dark: #9424
 //! Bounded read-only `wait` engine (`1..=16` ticks) with hard read budgets,
 //! exponential backoff, wall-clock timeout, cancellation, and Fence/Stop
 //! control-change interruption.
 //!
-//! Unwired additive dark module for #9424; never submits writes or fabricates
-//! tick progress on timeout/stall.
+//! Never submits writes or fabricates tick progress on timeout/stall.
 
 use crate::native_tools::{MAX_WAIT_TICKS, MIN_WAIT_TICKS};
 use oasis7_agent_api::game::{GameTaskFenceV1, GameTaskStatusV1};
