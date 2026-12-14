@@ -5,6 +5,9 @@ use crate::world_rules::{OrganizationDepositDelta, WorldRuleReceiptV1};
 /// each sorted index until the canonical state writer has finished.
 #[derive(Debug)]
 pub struct TickRuleDebits<'a> {
+    pub enabled: BTreeMap<&'a str, &'a OrganizationRegistrationV1>,
+    pub members: BTreeMap<&'a str, BTreeMap<&'a str, &'a (u64, Option<u64>, String)>>,
+    pub contracts: BTreeMap<&'a str, TickActivityContracts<'a>>,
     pub cases: BTreeMap<&'a str, crate::world_rules::OrganizationContinuityCaseV1>,
     pub assets: BTreeMap<&'a str, &'a crate::world_rules::OrganizationManifestAssetV1>,
     pub consumed: BTreeMap<&'a str, &'a str>,
@@ -18,7 +21,10 @@ pub struct TickRuleDebits<'a> {
 }
 impl TickRuleDebits<'_> {
     pub fn is_empty(&self) -> bool {
-        self.cases.is_empty()
+        self.members.is_empty()
+            && self.enabled.is_empty()
+            && self.contracts.is_empty()
+            && self.cases.is_empty()
             && self.assets.is_empty()
             && self.consumed.is_empty()
             && self.governance.is_empty()
@@ -166,5 +172,74 @@ impl Serialize for Extended<'_> {
         s.serialize_field("registration_receipt", registration_receipt)?;
         s.serialize_field("certificate_hash", certificate_hash)?;
         s.end()
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct TickActivityContracts<'a> {
+    pub sources: BTreeMap<&'a str, &'a crate::world_rules::OrganizationActivityContractSourceV1>,
+    pub start: Option<u64>,
+    pub pause: Option<&'a str>,
+}
+
+pub(super) struct HistoryEdits<'a>(
+    pub(super) &'a OrganizationMembershipHistoryV1,
+    pub(super) &'a TickRuleDebits<'a>,
+);
+impl Serialize for HistoryEdits<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self.0.len()
+            + self
+                .1
+                .members
+                .keys()
+                .filter(|id| !self.0.contains_key(**id))
+                .count();
+        let mut map = serializer.serialize_map(Some(count))?;
+        visit_sorted(
+            self.0.iter().map(|(id, v)| (id.as_str(), v)),
+            self.1.members.iter().map(|(&id, v)| (id, v)),
+            |id, old, new| match new {
+                Some(members) => map.serialize_entry(id, &NewMembers(old, members)),
+                None => map.serialize_entry(id, old.expect("retained organization")),
+            },
+        )?;
+        map.end()
+    }
+}
+type IntervalRecord = (u64, Option<u64>, String);
+struct NewMembers<'a>(
+    Option<&'a BTreeMap<String, Vec<IntervalRecord>>>,
+    &'a BTreeMap<&'a str, &'a IntervalRecord>,
+);
+impl Serialize for NewMembers<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self.0.map_or(0, BTreeMap::len)
+            + self
+                .1
+                .keys()
+                .filter(|id| self.0.is_none_or(|base| !base.contains_key(**id)))
+                .count();
+        let mut map = serializer.serialize_map(Some(count))?;
+        visit_sorted(
+            self.0
+                .into_iter()
+                .flat_map(|base| base.iter().map(|(id, v)| (id.as_str(), v))),
+            self.1.iter().map(|(&id, &v)| (id, v)),
+            |id, old, new| map.serialize_entry(id, &Append(old.map_or(&[], Vec::as_slice), new)),
+        )?;
+        map.end()
+    }
+}
+struct Append<'a>(&'a [IntervalRecord], Option<&'a IntervalRecord>);
+impl Serialize for Append<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut seq =
+            serializer.serialize_seq(Some(self.0.len() + usize::from(self.1.is_some())))?;
+        for item in self.0.iter().chain(self.1) {
+            seq.serialize_element(item)?;
+        }
+        seq.end()
     }
 }

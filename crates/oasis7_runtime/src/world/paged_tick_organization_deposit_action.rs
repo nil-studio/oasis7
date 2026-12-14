@@ -277,7 +277,7 @@ pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
     matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
 }
 pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
-    matches!(command,WorldRuleCommandV1::OrganizationContinuity{command} if !matches!(command,oasis7_agent_api::world_action::OrganizationContinuityCommandV1::Enable{..}|oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RegisterActivityContract{..}))
+    matches!(command, WorldRuleCommandV1::OrganizationContinuity { .. })
         || matches!(
             command,
             WorldRuleCommandV1::DepositOrganizationEstate { .. }

@@ -961,3 +961,14 @@ fn selected_registered_membership_preserves_the_hot_interval_and_controller_bind
         },
     );
 }
+
+pub(in super::super) fn enable_fixture() -> (World, DomainEvent) {
+    let mut world = setup();
+    let enabled = enable(&world);
+    world
+        .state
+        .governance_proposals
+        .insert("approval".into(), approved(&enabled));
+    world.state.time = 3;
+    (world, enabled)
+}

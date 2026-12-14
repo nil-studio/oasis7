@@ -281,3 +281,39 @@ fn case_disposition_spends_custody_once_and_advances_latest_revision() {
         );
     });
 }
+
+#[test]
+fn enables_organization_and_preserves_original_membership_on_retry() {
+    let (mut world, event) = super::super::super::super::organization::tests::enable_fixture();
+    let DomainEvent::WorldRuleCommitted {
+        actor_id,
+        request_id,
+        command,
+        ..
+    } = event
+    else {
+        unreachable!()
+    };
+    let action = Action::WorldRule {
+        actor_id,
+        request_id,
+        command,
+    };
+    world.submit_action(action.clone());
+    let last = world.submit_action(action);
+    industry_fifo::compare(world, last, |prefix, _| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert!(
+            rules
+                .organization_continuity
+                .registrations
+                .contains_key("org")
+        );
+        assert!(
+            rules.organization_continuity.membership_history["org"]
+                .values()
+                .all(|history| history.len() == 1)
+        );
+        assert_eq!(rules.requests.len(), 1);
+    });
+}

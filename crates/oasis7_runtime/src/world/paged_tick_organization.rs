@@ -259,7 +259,12 @@ impl<'a> OrganizationRows<'a> {
         }
         ctx.charge_work(count as u64 + 1, nodes as u64)?;
         let mut fee = ctx.memory_budget().reserve(nodes, MemoryClass::Ordinary)?;
+        let empty = oasis7_world_state::world_rules::WorldRulesStateV1::default();
+        let base = self.base.state.world_rules.as_ref().unwrap_or(&empty);
         let mut rows = TickRuleDebits {
+            enabled: Default::default(),
+            members: Default::default(),
+            contracts: Default::default(),
             cases: Default::default(),
             governance: Default::default(),
             assets: Default::default(),
@@ -274,15 +279,12 @@ impl<'a> OrganizationRows<'a> {
             let Entry::Effect(effect, _) = entry else {
                 return Err(invalid());
             };
+            if let OrganizationEffect::Registration(delta) = &effect.delta {
+                case_projection::registration(&mut rows, delta, &mut fee, maximum, ctx)?;
+                continue;
+            }
             if matches!(effect.delta, OrganizationEffect::Case(_)) {
-                case_projection::project(
-                    &mut rows,
-                    effect,
-                    &self.base.state,
-                    &mut fee,
-                    maximum,
-                    ctx,
-                )?;
+                case_projection::project(&mut rows, effect, base, &mut fee, maximum, ctx)?;
                 continue;
             }
             if let OrganizationEffect::Availability(delta) = &effect.delta {
@@ -328,7 +330,7 @@ impl<'a> OrganizationRows<'a> {
         // Source prescan and canonical hash each merge ordered maps. A
         // comparison consumes a retained or staged key in either pass.
         if !rows.is_empty() {
-            let base = self.base.state.world_rules.as_ref().ok_or_else(invalid)?;
+            case_projection::pay_histories(&rows, base, ctx)?;
             let continuity = &base.organization_continuity;
             for key in base
                 .requests
@@ -349,6 +351,9 @@ impl<'a> OrganizationRows<'a> {
                 .chain(rows.deposits.keys().copied())
                 .chain(rows.manifests.keys().copied())
                 .chain(rows.intervals.keys().copied())
+                .chain(rows.enabled.keys().copied())
+                .chain(rows.contracts.keys().copied())
+                .chain(rows.members.keys().copied())
                 .chain(
                     base.emergency_supply
                         .restricted_power

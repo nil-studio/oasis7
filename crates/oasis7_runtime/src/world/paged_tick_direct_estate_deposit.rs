@@ -31,6 +31,7 @@ impl<'a> SharedMaterialEntry<'a> {
 // require a second reservation before the acceptance check.
 #[allow(clippy::large_enum_variant)]
 enum Update {
+    Registration(oasis7_world_state::world_rules::OwnedOrganizationRegistrationDelta),
     Case(oasis7_world_state::world_rules::OwnedOrganizationCaseDelta),
     Deposit(OwnedOrganizationDepositDelta),
     Availability(oasis7_world_state::world_rules::OwnedOrganizationAvailabilityDelta),
@@ -107,6 +108,7 @@ where
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<DepositState<'frame>> {
         let activity = match &update {
+            Update::Registration(row) => &row.change().activity,
             Update::Case(row) => &row.change().activity,
             Update::Availability(row) => &row.change().activity,
             Update::Deposit(row) => &row.change().activity,
@@ -127,7 +129,7 @@ where
                 let debit = &row.change().debit;
                 Some((&debit.ledger, &debit.material, debit.balance))
             }
-            Update::Availability(_) => None,
+            Update::Registration(_) | Update::Availability(_) => None,
         };
         let material = balance
             .map(|(ledger, kind, value)| {
@@ -140,6 +142,13 @@ where
             Update::Deposit(row) => self.organization.prepare_deposit_entry(row, maximum, ctx)?,
             Update::Case(row) => self.organization.prepare_shared_material_entry(
                 OrganizationEffect::Case(row.transfer_into(&mut fee)?),
+                fee,
+                true,
+                maximum,
+                ctx,
+            )?,
+            Update::Registration(row) => self.organization.prepare_shared_material_entry(
+                OrganizationEffect::Registration(row.transfer_into(&mut fee)?),
                 fee,
                 true,
                 maximum,
@@ -215,7 +224,16 @@ where
                     },
                     ctx,
                     |event, maximum, ctx| {
-                        if super::super::organization_deposit_action::availability(command) {
+                        if matches!(
+                            command,
+                            WorldRuleCommandV1::OrganizationContinuity {
+                                command: Command::Enable { .. }
+                                    | Command::RegisterActivityContract { .. }
+                            }
+                        ) {
+                            ctx.prepare_organization_registration(read, event, now, maximum)
+                                .map(|v| v.map(Update::Registration))
+                        } else if super::super::organization_deposit_action::availability(command) {
                             ctx.prepare_organization_availability(read, event, now, maximum)
                                 .map(|v| v.map(Update::Availability))
                         } else if matches!(

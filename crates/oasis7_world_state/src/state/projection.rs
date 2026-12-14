@@ -34,7 +34,7 @@ pub use tick_material_replay::{
 };
 pub use tick_modules::{TickMarket, TickMarketBook, TickModuleStateFields};
 pub use tick_organization_membership::{
-    TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickActivityContracts, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
     TickRuleDebits,
 };

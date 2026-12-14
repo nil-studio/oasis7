@@ -9,7 +9,7 @@ use crate::world_rules::{
     WorldRulesStateV1,
 };
 use debits::Overlay;
-pub use debits::TickRuleDebits;
+pub use debits::{TickActivityContracts, TickRuleDebits};
 use serde::{
     Serialize, Serializer,
     ser::{SerializeMap, SerializeStruct},
@@ -216,6 +216,7 @@ impl Serialize for Continuity<'_> {
                 settlements: self.settlements,
             },
             membership_history: Histories {
+                debits: self.debits,
                 base: membership_history,
                 edits: self.edits,
             },
@@ -298,7 +299,14 @@ struct Registrations<'a> {
 
 impl Serialize for Registrations<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut output = serializer.serialize_map(Some(self.base.len()))?;
+        let count = self.base.len() + self.debits.map_or(0, |d| d.enabled.len());
+        let mut output = serializer.serialize_map(Some(count))?;
+        let mut memberships = self.edits.iter().peekable();
+        let mut sources = self
+            .debits
+            .into_iter()
+            .flat_map(|r| r.contracts.iter())
+            .peekable();
         let mut intervals = self
             .debits
             .into_iter()
@@ -316,13 +324,17 @@ impl Serialize for Registrations<'_> {
             .peekable();
         visit_sorted(
             self.base.iter().map(|(key, row)| (key.as_str(), row)),
-            self.edits
-                .iter()
-                .map(|edit| (edit.organization_id, edit.members)),
-            |key, base, edits| {
-                let row = base.ok_or_else(|| {
-                    serde::ser::Error::custom("missing organization registration")
+            self.debits
+                .into_iter()
+                .flat_map(|d| d.enabled.iter().map(|(&id, &row)| (id, row))),
+            |key, base, enabled| {
+                let row = base.xor(enabled).ok_or_else(|| {
+                    serde::ser::Error::custom("duplicate organization registration")
                 })?;
+                let edits = memberships
+                    .next_if(|e| e.organization_id == key)
+                    .map(|e| e.members);
+                let contracts = sources.next_if(|(id, _)| **id == key).map(|(_, c)| c);
                 let pause = pauses
                     .next_if(|settlement| settlement.organization_id == key)
                     .and_then(|settlement| settlement.paused_reason);
@@ -332,10 +344,16 @@ impl Serialize for Registrations<'_> {
                 let interval = intervals
                     .next_if(|(id, _)| **id == key)
                     .and_then(|(_, v)| v.last().copied());
-                if edits.is_some() || pause.is_some() || deposit.is_some() || interval.is_some() {
+                if edits.is_some()
+                    || pause.is_some()
+                    || deposit.is_some()
+                    || interval.is_some()
+                    || contracts.is_some()
+                {
                     output.serialize_entry(
                         key,
                         &Registration {
+                            contracts,
                             interval,
                             deposit,
                             row,
@@ -348,7 +366,11 @@ impl Serialize for Registrations<'_> {
                 }
             },
         )?;
-        if manifests.next().is_some() || intervals.next().is_some() {
+        if manifests.next().is_some()
+            || intervals.next().is_some()
+            || memberships.next().is_some()
+            || sources.next().is_some()
+        {
             return Err(serde::ser::Error::custom(
                 "missing tick manifest registration",
             ));
@@ -358,6 +380,7 @@ impl Serialize for Registrations<'_> {
 }
 
 struct Registration<'a> {
+    contracts: Option<&'a TickActivityContracts<'a>>,
     interval: Option<&'a crate::world_rules::OrganizationAvailabilityDelta>,
     deposit: Option<&'a OrganizationDepositDelta>,
     row: &'a OrganizationRegistrationV1,
@@ -409,6 +432,11 @@ impl Serialize for Registration<'_> {
             .map_or((manifest_root, manifest_asset_refs), |row| {
                 (&row.manifest_root, &row.manifest_asset_refs)
             });
+        let start = self.contracts.and_then(|c| c.start);
+        let before = start.map(|tick| tick.saturating_sub(1));
+        let activity_evidence_complete_through_world_tick = before
+            .as_ref()
+            .unwrap_or(activity_evidence_complete_through_world_tick);
         let mut output = serializer.serialize_struct("OrganizationRegistrationV1", 26)?;
         macro_rules! fields {
             ($($field:ident),+ $(,)?) => { $(output.serialize_field(stringify!($field), $field)?;)+ };
@@ -423,7 +451,10 @@ impl Serialize for Registration<'_> {
         );
         output.serialize_field(
             "activity_evidence_paused_reason",
-            &self.pause.or(activity_evidence_paused_reason.as_deref()),
+            &self
+                .pause
+                .or(self.contracts.and_then(|c| c.pause))
+                .or(activity_evidence_paused_reason.as_deref()),
         )?;
         fields!(
             availability_paused_reason,
@@ -446,14 +477,25 @@ impl Serialize for Registration<'_> {
                 edits: self.edits,
             },
         )?;
-        fields!(
-            activity_sources,
-            activity_observation_started_at_world_tick,
-            activity_close_cursor_world_tick,
-            activity_close_hash,
-            activity_last_closed_event_id,
-            activity_last_closed_event_hash,
-        );
+        output.serialize_field(
+            "activity_sources",
+            &Overlay(activity_sources, self.contracts.map(|c| &c.sources)),
+        )?;
+        if let Some(start) = start {
+            output.serialize_field("activity_observation_started_at_world_tick", &Some(start))?;
+            output.serialize_field("activity_close_cursor_world_tick", &start.saturating_sub(1))?;
+            output.serialize_field("activity_close_hash", &None::<String>)?;
+            output.serialize_field("activity_last_closed_event_id", &None::<u64>)?;
+            output.serialize_field("activity_last_closed_event_hash", &None::<String>)?;
+        } else {
+            fields!(
+                activity_observation_started_at_world_tick,
+                activity_close_cursor_world_tick,
+                activity_close_hash,
+                activity_last_closed_event_id,
+                activity_last_closed_event_hash
+            );
+        }
         output.end()
     }
 }
@@ -494,12 +536,19 @@ impl Serialize for Bindings<'_> {
 }
 
 struct Histories<'a> {
+    debits: Option<&'a TickRuleDebits<'a>>,
     base: &'a OrganizationMembershipHistoryV1,
     edits: &'a [TickOrganizationMembershipRow<'a>],
 }
 
 impl Serialize for Histories<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if let Some(debits) = self.debits.filter(|d| !d.members.is_empty()) {
+            if !self.edits.is_empty() {
+                return Err(serde::ser::Error::custom("overlapping membership writers"));
+            }
+            return debits::HistoryEdits(self.base, debits).serialize(serializer);
+        }
         let count = self.base.len()
             + self
                 .edits

@@ -28,7 +28,9 @@ pub(super) fn indexes(count: usize) -> Result<usize> {
             .checked_mul(2)
             .ok_or_else(invalid)?,
     )?;
-    Ok(total)
+    total = add(total, tree::<&str, &str>(count)?)?;
+    total = add(total, tree::<&str, Members>(count)?)?;
+    add(total, tree::<&str, Contracts>(count)?)
 }
 
 fn measured<T: serde::Serialize>(
@@ -93,7 +95,7 @@ fn extend(
 pub(super) fn project<'a>(
     rows: &mut TickRuleDebits<'a>,
     effect: &'a InstallEffect,
-    base: &WorldState,
+    rules: &Rules,
     fee: &mut MemoryReservation,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
@@ -101,7 +103,7 @@ pub(super) fn project<'a>(
     let OrganizationEffect::Case(delta) = &effect.delta else {
         return Err(invalid());
     };
-    let rules = base.world_rules.as_ref().ok_or_else(invalid)?;
+
     let retained = &rules.organization_continuity;
     let id = delta.case_key.as_str();
     let (key, receipt) = &delta.receipt;
@@ -125,6 +127,7 @@ pub(super) fn project<'a>(
         };
         let n = case_copy(current, ctx)?;
         extend(fee, n, maximum, ctx)?;
+        ctx.charge_work(n as u64, n as u64)?;
         slot.insert(current.clone());
         if matches!(&delta.change, Change::Open(_)) {
             return Ok(());
@@ -166,12 +169,142 @@ pub(super) fn project<'a>(
                 };
                 let n = measured(slot.as_ref(), ctx)?;
                 extend(fee, n, maximum, ctx)?;
+                ctx.charge_work(n as u64, n as u64)?;
                 let deposit = slot.to_mut();
                 deposit.disposed = true;
                 deposit.effect_receipt = change.asset.effect_receipt.clone();
             }
         }
         change => super::install::write_case(current, change.clone()),
+    }
+    Ok(())
+}
+
+use oasis7_world_state::{
+    state::TickActivityContracts as Contracts,
+    world_rules::{OrganizationRegistrationChange as Registration, WorldRulesStateV1 as Rules},
+};
+type Members<'a> = std::collections::BTreeMap<&'a str, &'a (u64, Option<u64>, String)>;
+pub(super) fn registration<'a>(
+    rows: &mut TickRuleDebits<'a>,
+    delta: &'a OrganizationRegistrationDelta,
+    fee: &mut MemoryReservation,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<()> {
+    let org = delta.organization_id.as_str();
+    let (key, receipt) = &delta.receipt;
+    pay_lookup(rows.receipts.len(), key, ctx)?;
+    if rows.receipts.insert(key, receipt).is_some() {
+        return Err(invalid());
+    }
+    if let Some((proposal, result)) = &delta.governance_effect {
+        pay_lookup(rows.governance.len(), proposal, ctx)?;
+        if rows.governance.insert(proposal, result).is_some() {
+            return Err(invalid());
+        }
+    }
+    match &delta.change {
+        Registration::Enable {
+            registration,
+            members,
+            assets,
+            effects,
+        } => {
+            let n = add(
+                tree::<&str, &(u64, Option<u64>, String)>(members.len())?,
+                add(
+                    tree::<&str, &str>(assets.len())?,
+                    tree::<&str, &str>(effects.len())?,
+                )?,
+            )?;
+            extend(fee, n, maximum, ctx)?;
+            pay_lookup(rows.enabled.len(), org, ctx)?;
+            if rows.enabled.insert(org, registration).is_some() {
+                return Err(invalid());
+            }
+            pay_lookup(rows.members.len(), org, ctx)?;
+            let history = rows.members.entry(org).or_default();
+            for member in members {
+                pay_lookup(history.len(), &member.member_id, ctx)?;
+                if history
+                    .insert(&member.member_id, &member.interval)
+                    .is_some()
+                {
+                    return Err(invalid());
+                }
+            }
+            for (id, asset) in assets {
+                pay_lookup(rows.assets.len(), id, ctx)?;
+                if rows.assets.insert(id, asset).is_some() {
+                    return Err(invalid());
+                }
+            }
+            for (id, value) in effects {
+                pay_lookup(rows.consumed.len(), id, ctx)?;
+                if rows.consumed.insert(id, value).is_some() {
+                    return Err(invalid());
+                }
+            }
+        }
+        Registration::RegisterActivityContract {
+            contract_id,
+            source,
+            start_observation,
+            pause,
+        } => {
+            extend(fee, tree::<&str, &str>(1)?, maximum, ctx)?;
+            pay_lookup(rows.contracts.len(), org, ctx)?;
+            let edits = rows.contracts.entry(org).or_default();
+            pay_lookup(edits.sources.len(), contract_id, ctx)?;
+            edits.sources.insert(contract_id, source.as_ref());
+            edits.start = start_observation.or(edits.start);
+            edits.pause = pause.as_deref().or(edits.pause);
+        }
+    }
+    Ok(())
+}
+pub(super) fn pay_histories(
+    rows: &TickRuleDebits<'_>,
+    rules: &Rules,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<()> {
+    let retained = &rules.organization_continuity;
+    for id in retained.membership_history.keys() {
+        ctx.charge_work(16, 16 * id.len() as u64)?;
+    }
+    for (&org, edits) in &rows.members {
+        let history = &retained.membership_history;
+        for _ in 0..3 {
+            pay_lookup(history.len(), org, ctx)?;
+        }
+        let old = history.get(org);
+        for id in old.into_iter().flat_map(|v| v.keys()) {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+        for id in edits.keys() {
+            for _ in 0..2 {
+                pay_lookup(old.map_or(0, |m| m.len()), id, ctx)?;
+            }
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
+    for (&org, edits) in &rows.contracts {
+        pay_lookup(retained.registrations.len(), org, ctx)?;
+        pay_lookup(rows.enabled.len(), org, ctx)?;
+        let current = retained
+            .registrations
+            .get(org)
+            .or_else(|| rows.enabled.get(org).copied())
+            .ok_or_else(invalid)?;
+        for id in current
+            .activity_sources
+            .keys()
+            .map(String::as_str)
+            .chain(edits.sources.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
     }
     Ok(())
 }

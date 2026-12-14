@@ -249,6 +249,7 @@ where
         )
         + usize::from(
             state.world_rules.is_some()
+                || tick_rule_debits.is_some()
                 || world_rule_overlay.is_some()
                 || industry_overlay
                     .and_then(|o| o.world_rules_projection())
@@ -326,14 +327,15 @@ where
         || tick_organization_membership.is_some()
         || !tick_settlements.is_empty()
     {
-        let rules = state.world_rules.as_ref().ok_or_else(|| {
-            let reason = if tick_organization_membership.is_some() {
-                "missing Tick organization membership rules"
-            } else {
-                "missing Tick organization settlement rules"
-            };
-            serde::ser::Error::custom(reason)
-        })?;
+        let empty;
+        let rules = match state.world_rules.as_ref() {
+            Some(rules) => rules,
+            None if tick_rule_debits.is_some_and(|d| !d.enabled.is_empty()) => {
+                empty = Default::default();
+                &empty
+            }
+            None => return Err(serde::ser::Error::custom("missing Tick organization rules")),
+        };
         output.serialize_field(
             "world_rules",
             &super::tick_organization_membership::project_tick_rules(
