@@ -332,6 +332,18 @@ where
                 if !factories.receipts.is_empty() {
                     pay_construction_receipts(&world.state, &factories.receipts, ctx)?;
                 }
+                if !modules.market.books.is_empty() {
+                    pay_string_map(
+                        &world.state.module_artifact_bids,
+                        &modules.market.books,
+                        ctx,
+                    )?;
+                    pay_string_map(
+                        &world.state.module_artifact_listings,
+                        &modules.market.books,
+                        ctx,
+                    )?;
+                }
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
                 let alliances = alliances.project(&world.state, maximum_projection, ctx)?;

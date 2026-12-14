@@ -125,6 +125,12 @@ where
                         | Action::OpenGovernanceProposal { .. }
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
+                        | Action::ListModuleArtifactForSale { .. }
+                        | Action::BuyModuleArtifact { .. }
+                        | Action::DelistModuleArtifact { .. }
+                        | Action::DestroyModuleArtifact { .. }
+                        | Action::PlaceModuleArtifactBid { .. }
+                        | Action::CancelModuleArtifactBid { .. }
                         | Action::RegisterLogisticsRoute { .. }
                         | Action::GovernMaterialProfile { .. }
                         | Action::GovernProductProfile { .. }

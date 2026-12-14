@@ -527,7 +527,7 @@ where
         };
         Ok(Some((published, settled.into_origin())))
     }
-    pub(super) fn publish_industry_denial(
+    pub(in super::super) fn publish_industry_denial(
         &mut self,
         front: &FrontData,
         event: OwnedTickDomainEvent,

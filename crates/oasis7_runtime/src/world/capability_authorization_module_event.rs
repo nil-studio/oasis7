@@ -70,6 +70,7 @@ pub(in crate::world) enum MaterialTransferEventKind {
     Availability,
     Registration,
     Profile,
+    Market,
 }
 
 #[derive(Clone, Copy)]
@@ -107,6 +108,7 @@ enum Domain {
     RouteAvailability(u64),
     RouteRegistration(u64),
     ProfileGovernance(u64),
+    Market(u64),
     RecipeStart(u64),
     Production(u64),
     ClaimAcquisition(u64),
@@ -135,6 +137,7 @@ impl Domain {
             | Self::MaterialTransferResult(action_id)
             | Self::RouteAvailability(action_id)
             | Self::RouteRegistration(action_id)
+            | Self::Market(action_id)
             | Self::ProfileGovernance(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
@@ -308,6 +311,17 @@ impl Domain {
                     route_id: Some(_),
                     ..
                 })
+            ),
+            Self::Market(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ModuleArtifactListed { .. }
+                        | crate::DomainEvent::ModuleArtifactBidPlaced { .. }
+                        | crate::DomainEvent::ModuleArtifactDelisted { .. }
+                        | crate::DomainEvent::ModuleArtifactDestroyed { .. }
+                        | crate::DomainEvent::ModuleArtifactSaleCompleted { .. }
+                        | crate::DomainEvent::ModuleArtifactBidCancelled { .. }
+                )
             ),
             Self::ProfileGovernance(_) => matches!(
                 body,
@@ -966,6 +980,7 @@ impl TrustedCommandStage<'_> {
         let domain = match kind {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
             MaterialTransferEventKind::Registration => Domain::RouteRegistration(action_id),
+            MaterialTransferEventKind::Market => Domain::Market(action_id),
             MaterialTransferEventKind::Profile => Domain::ProfileGovernance(action_id),
             MaterialTransferEventKind::Availability => Domain::RouteAvailability(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),

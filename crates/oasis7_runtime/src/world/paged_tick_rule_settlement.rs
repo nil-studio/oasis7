@@ -215,6 +215,14 @@ where
             Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
                 self.publish_data_permission(front, settled, maximum)?
             }
+            Action::ListModuleArtifactForSale { .. }
+            | Action::BuyModuleArtifact { .. }
+            | Action::DelistModuleArtifact { .. }
+            | Action::DestroyModuleArtifact { .. }
+            | Action::PlaceModuleArtifactBid { .. }
+            | Action::CancelModuleArtifactBid { .. } => {
+                self.publish_market(front, settled, maximum)?
+            }
             Action::RegisterLogisticsRoute { .. }
             | Action::GovernMaterialProfile { .. }
             | Action::GovernProductProfile { .. }
