@@ -54,6 +54,13 @@ pub struct RecoveredFactory<R> {
 
 /// Each frame publishes immutable pages before a later frame can read them.
 pub trait FactoryStorage {
+    /// Bootstrap and execution read their own value writes before sealing.
+    type Visible<'a>: oasis7_formal_protocol::incremental_value::ValueNodeWriter
+    where
+        Self: 'a;
+    fn visible<'a>(&'a mut self, cancel: &'a AtomicBool) -> Self::Visible<'a>;
+    /// Only the sealed Merkle node batch may defer publication to finish.
+
     type Sink<'a>: oasis7_formal_protocol::incremental_value::ValueNodeWriter
     where
         Self: 'a;

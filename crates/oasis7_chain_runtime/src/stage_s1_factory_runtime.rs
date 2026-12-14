@@ -54,7 +54,35 @@ fn invalid() -> Failure {
     Failure::Admission(HostAdmissionError::RecoveryRequired)
 }
 
+// Indexed bootstrap and queue writes can be read back in the same
+// operation. Publish these values immediately, with the original physical
+// write allowance even on failure. Only sealed Merkle nodes may be packed.
+pub(super) struct VisiblePages<'a> {
+    pages: &'a mut FactoryPages,
+    cancel: &'a AtomicBool,
+}
+impl oasis7_formal_protocol::incremental_value::ValueNodeWriter for VisiblePages<'_> {
+    fn put_node(
+        &mut self,
+        id: [u8; 32],
+        bytes: ReservedValue<Vec<u8>>,
+    ) -> Result<(), oasis7_formal_protocol::incremental_value::ValueTreeError> {
+        self.pages
+            .store
+            .put_page(id, &bytes, &mut self.pages.writes, self.cancel)
+            .map_err(|e| {
+                oasis7_formal_protocol::incremental_value::ValueTreeError::Io(io::Error::other(e))
+            })
+    }
+}
 impl FactoryStorage for FactoryPages {
+    type Visible<'a> = VisiblePages<'a>;
+    fn visible<'a>(&'a mut self, cancel: &'a AtomicBool) -> Self::Visible<'a> {
+        VisiblePages {
+            pages: self,
+            cancel,
+        }
+    }
     type Sink<'a> = oasis7_distfs::incremental_page_store::BufferedPageWriter<'a>;
     fn begin<'a>(
         &'a mut self,
@@ -101,22 +129,12 @@ impl FactoryPages {
             RetainedPageSource::new(self.store.clone(), self.reads.clone()).map_err(io_failure)?,
         );
         let cancel = AtomicBool::new(false);
-        let mut poll = || false;
-        let mut sink = self
-            .store
-            .buffered_page_writer(&mut self.writes, &cancel, &mut poll)
-            .map_err(io_failure)?;
+        let mut sink = self.visible(&cancel);
         let runtime = PagedActionWorld::bootstrap(world, &roots, source, &mut sink, ctx)
             .map_err(|(_, e)| Failure::Batch(FactoryError::Runtime(e)))?;
-        sink.finish().map_err(io_failure)?;
-        let mut sink = self
-            .store
-            .buffered_page_writer(&mut self.writes, &cancel, &mut poll)
-            .map_err(io_failure)?;
         let runtime = runtime
             .bootstrap_effects(&mut sink, ctx)
             .map_err(|(_, e)| Failure::Batch(FactoryError::Runtime(e)))?;
-        sink.finish().map_err(io_failure)?;
         Ok((runtime, scope))
     }
 }

@@ -220,10 +220,6 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         {
             return Err(invalid().into());
         }
-        let mut poll = || false;
-        let mut sink = storage
-            .begin(profile.cancelled, &mut poll)
-            .map_err(Error::History)?;
         let streams = ParentStreams {
             world,
             tick: binding.tick,
@@ -270,6 +266,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             )
             .map_err(PagedActionError::from)?;
             let cut = {
+                let mut sink = storage.visible(profile.cancelled);
                 let control = IndexedCommandControl::new(
                     &mut tx,
                     source.as_ref(),
@@ -324,6 +321,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         };
         // Immutable content may be orphaned on rejection. Never expose its
         // new roots until the frame is durable or matched in physical history.
+        let mut poll = || false;
+        let mut sink = storage
+            .begin(profile.cancelled, &mut poll)
+            .map_err(Error::History)?;
         for node in &sealed.transition().new_nodes {
             let n = node.bytes.len();
             ctx.charge_work(2, 2 * n as u64)
