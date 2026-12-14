@@ -2723,10 +2723,14 @@ def ordinary_memory_log(variant, env, policy):
         emit('after', elapsed_seconds=round(time.monotonic() - started, 3), **result)
 
 
-def run_trusted_prewarm(variant, args, env):
-    # Respect a serial caller, including relative or unknown Cargo job settings.
-    requested = env.get('CARGO_BUILD_JOBS', '2')
-    jobs = '2' if requested.isdecimal() and int(requested) >= 2 else '1'
+def run_trusted_prewarm(variant, args, env, *, max_jobs=2):
+    # Respect a serial or bounded caller, including relative or unknown Cargo job settings.
+    bound = max_jobs if type(max_jobs) is int and max_jobs >= 1 else 1
+    if 'CARGO_BUILD_JOBS' in env:
+        requested = env['CARGO_BUILD_JOBS']
+        jobs = str(min(bound, int(requested))) if requested.isdecimal() and int(requested) >= 1 else '1'
+    else:
+        jobs = str(bound)
     child_env = {**env, 'CARGO_BUILD_JOBS': jobs}
     command = ['cargo', *args, '--locked']
     print('+ ' + ' '.join(command), flush=True)
@@ -2766,25 +2770,59 @@ def _ordinary_workspace_prewarm_layout():
             has_lib = ('lib' in manifest) or (
                 package.get('autolib', True) is not False and (directory / 'src/lib.rs').is_file()
             )
-            bins = []
+            bins, testable_bins = [], []
+            known_bin_names, known_bin_paths = set(), set()
             if isinstance(manifest.get('bin'), list):
                 for entry in manifest['bin']:
                     if isinstance(entry, dict) and isinstance(entry.get('name'), str):
-                        req_f = entry.get('required-features', ())
+                        known_bin_names.add(entry['name'])
+                        if isinstance(entry.get('path'), str):
+                            known_bin_paths.add((directory / entry['path']).resolve())
+                        req_f = entry.get('required-features', [])
                         if isinstance(req_f, list) and all(isinstance(x, str) for x in req_f):
                             bins.append((entry['name'], tuple(req_f)))
+                            if entry.get('test', True) is not False:
+                                testable_bins.append((entry['name'], tuple(req_f)))
             if package.get('autobins', True) is not False:
-                known = {name for name, _ in bins}
-                if (directory / 'src/main.rs').is_file() and pkg not in known:
+                main_rs = directory / 'src/main.rs'
+                if (main_rs.is_file() and pkg not in known_bin_names
+                        and main_rs.resolve() not in known_bin_paths):
                     bins.append((pkg, ()))
+                    testable_bins.append((pkg, ()))
                 bin_dir = directory / 'src/bin'
                 if bin_dir.is_dir():
                     for path in sorted(bin_dir.glob('*.rs')):
-                        if path.stem not in known:
+                        if path.stem not in known_bin_names and path.resolve() not in known_bin_paths:
                             bins.append((path.stem, ()))
+                            testable_bins.append((path.stem, ()))
                     for path in sorted(bin_dir.glob('*/main.rs')):
-                        if path.parent.name not in known:
+                        if path.parent.name not in known_bin_names and path.resolve() not in known_bin_paths:
                             bins.append((path.parent.name, ()))
+                            testable_bins.append((path.parent.name, ()))
+            tests, all_test_names = [], set()
+            known_test_paths = set()
+            if isinstance(manifest.get('test'), list):
+                for entry in manifest['test']:
+                    if isinstance(entry, dict) and isinstance(entry.get('name'), str):
+                        all_test_names.add(entry['name'])
+                        if isinstance(entry.get('path'), str):
+                            known_test_paths.add((directory / entry['path']).resolve())
+                        if entry.get('test', True) is False:
+                            continue
+                        req_f = entry.get('required-features', [])
+                        if isinstance(req_f, list) and all(isinstance(x, str) for x in req_f):
+                            tests.append((entry['name'], tuple(req_f)))
+            if package.get('autotests', True) is not False:
+                test_dir = directory / 'tests'
+                if test_dir.is_dir():
+                    for path in sorted(test_dir.glob('*.rs')):
+                        if path.stem not in all_test_names and path.resolve() not in known_test_paths:
+                            all_test_names.add(path.stem)
+                            tests.append((path.stem, ()))
+                    for path in sorted(test_dir.glob('*/main.rs')):
+                        if path.parent.name not in all_test_names and path.resolve() not in known_test_paths:
+                            all_test_names.add(path.parent.name)
+                            tests.append((path.parent.name, ()))
             norm_deps, dev_deps = [], []
 
             def collect_deps(table, out):
@@ -2833,6 +2871,10 @@ def _ordinary_workspace_prewarm_layout():
                 'features': features_map,
                 'has_lib': has_lib,
                 'bins': bins,
+                'all_bin_names': known_bin_names | {name for name, _ in bins},
+                'testable_bins': testable_bins,
+                'tests': tests,
+                'all_test_names': all_test_names,
                 'norm_deps': norm_deps,
                 'dev_deps': dev_deps,
             }
@@ -2909,8 +2951,7 @@ def _resolve_ordinary_norm_features(roots, req_features, no_default, layout):
     return active
 
 
-def ordinary_non_libtest_prewarm_args(args, *, layout=None):
-    """Convert an ordinary --tests graph into an exact unified non-libtest cargo build."""
+def _parse_ordinary_tests_invocation(args):
     if not args or args[0] not in ('build', 'test') or '--tests' not in args:
         return None
     no_default = False
@@ -2982,6 +3023,15 @@ def ordinary_non_libtest_prewarm_args(args, *, layout=None):
             return None
     if not roots:
         return None
+    return roots, explicit_bins, req_features, no_default, other_flags
+
+
+def ordinary_non_libtest_prewarm_args(args, *, layout=None):
+    """Convert an ordinary --tests graph into an exact unified non-libtest cargo build."""
+    parsed = _parse_ordinary_tests_invocation(args)
+    if parsed is None:
+        return None
+    roots, explicit_bins, req_features, no_default, other_flags = parsed
     if layout is None:
         layout = _ordinary_workspace_prewarm_layout()
     if any(root_pkg not in layout for root_pkg in roots):
@@ -3063,6 +3113,70 @@ def ordinary_non_libtest_prewarm_args(args, *, layout=None):
     return out
 
 
+def ordinary_non_runtime_target_libtest_prewarm_args(args, *, layout=None):
+    """Prewarm non-Runtime --bin / --test harnesses in parallel while keeping all -p roots unified."""
+    limited = set(_DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', ()))
+    if not limited:
+        return None
+    parsed = _parse_ordinary_tests_invocation(args)
+    if parsed is None:
+        return None
+    roots, _, req_features, no_default, other_flags = parsed
+    heavy_roots = [pkg for pkg in roots if pkg in limited]
+    non_heavy_roots = [pkg for pkg in roots if pkg not in limited]
+    if not heavy_roots or not non_heavy_roots:
+        return None
+    if layout is None:
+        layout = _ordinary_workspace_prewarm_layout()
+    if any(root_pkg not in layout for root_pkg in roots):
+        return None
+    active_norm = _resolve_ordinary_norm_features(roots, req_features, no_default, layout)
+    forbidden_bins = {
+        name for pkg in heavy_roots for name in layout[pkg].get('all_bin_names', ())
+    }
+    forbidden_tests = {
+        name for pkg in heavy_roots for name in layout[pkg].get('all_test_names', ())
+    }
+    per_pkg_targets = []
+    for pkg in non_heavy_roots:
+        info = layout[pkg]
+        enabled = active_norm[pkg]
+        enabled_bins = [
+            bin_name for bin_name, required_f in info.get('testable_bins', ())
+            if set(required_f) <= enabled
+        ]
+        enabled_tests = [
+            test_name for test_name, required_f in info.get('tests', ())
+            if set(required_f) <= enabled
+        ]
+        forbidden_bins.update(set(info.get('all_bin_names', ())) - set(enabled_bins))
+        forbidden_tests.update(set(info.get('all_test_names', ())) - set(enabled_tests))
+        per_pkg_targets.append((enabled_bins, enabled_tests))
+    target_bins, target_tests = [], []
+    for enabled_bins, enabled_tests in per_pkg_targets:
+        for bin_name in enabled_bins:
+            if bin_name not in forbidden_bins and bin_name not in target_bins:
+                target_bins.append(bin_name)
+        for test_name in enabled_tests:
+            if test_name not in forbidden_tests and test_name not in target_tests:
+                target_tests.append(test_name)
+    if not target_bins and not target_tests:
+        return None
+    out = ['test', '--no-run']
+    for pkg in roots:
+        out.extend(('-p', pkg))
+    for bin_name in target_bins:
+        out.extend(('--bin', bin_name))
+    for test_name in target_tests:
+        out.extend(('--test', test_name))
+    if no_default:
+        out.append('--no-default-features')
+    if req_features:
+        out.extend(('--features', ','.join(req_features)))
+    out.extend(other_flags)
+    return out
+
+
 def warm_ordinary_dependencies(plan=None):
     """Build non-libtest unified dependency graphs for all ordinary variants."""
     validate_plan_identity(plan)
@@ -3089,7 +3203,7 @@ def warm_ordinary_dependencies(plan=None):
         warm_steps.append((worker_name, worker_args))
     env = build_environment('ordinary')
     for name, warm_args in warm_steps:
-        run_trusted_prewarm(name, warm_args, env)
+        run_trusted_prewarm(name, warm_args, env, max_jobs=4)
 
 
 def trusted_non_runtime_prewarm_args(args):
@@ -3857,13 +3971,15 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             base_variant_env = variant_env
             if limit_runtime_jobs:
                 variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
-                prewarm_args = (
-                    ordinary_non_libtest_prewarm_args(args)
-                    if policy in ('serial_trusted_cache_writer', 'serial_candidate_runtime_libtest')
-                    else None
-                )
-                if prewarm_args is not None:
-                    run_trusted_prewarm(variant, prewarm_args, base_variant_env)
+                if policy in ('serial_trusted_cache_writer', 'serial_candidate_runtime_libtest'):
+                    prewarm_layout = _ordinary_workspace_prewarm_layout()
+                    prewarm_args = ordinary_non_libtest_prewarm_args(args, layout=prewarm_layout)
+                    if prewarm_args is not None:
+                        run_trusted_prewarm(variant, prewarm_args, base_variant_env, max_jobs=4)
+                    target_prewarm_args = ordinary_non_runtime_target_libtest_prewarm_args(
+                        args, layout=prewarm_layout)
+                    if target_prewarm_args is not None:
+                        run_trusted_prewarm(variant, target_prewarm_args, base_variant_env, max_jobs=3)
             else:
                 policy = 'cargo_default'
             if scope == 'ordinary':

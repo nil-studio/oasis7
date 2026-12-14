@@ -574,31 +574,132 @@ def restore_cache(args, report):
             unrelated_members=unrelated_ordinary_members if args.scope == 'ordinary' else None))
 
 
+_PUSH_SELECTION_WAIT_SECONDS = (5, 10, 15, 15, 15)
+_PRE_WRITER_JOBS = frozenset(('periodic-admission', 'main-fast-admission', 'select'))
+_ACTIVE_WRITER_PIPELINE_JOBS = frozenset((
+    WRITERS['ordinary'],
+    'ordinary-dependency-warmup',
+    'cache-bootstrap-maintenance',
+    'cache-maintenance',
+    'ordinary-cache-retry',
+))
+_FORMAL_TRUSTED_WRITER_JOBS = frozenset(('formal-debug-build-trusted', 'formal-endpoint-build-trusted'))
+
+
+def _ordinary_prefix_present(entries, requested):
+    return any(
+        entry['ref'] == 'refs/heads/main' and entry['size_in_bytes'] > 0
+        and current_key('ordinary', entry['key']) and entry['key'].startswith(requested['prefix'])
+        for entry in entries
+    )
+
+
+def _is_api_budget_exhausted(error):
+    return (isinstance(error, maintenance.MaintenanceError)
+            and str(error) == 'cache API request/time budget exhausted')
+
+
+def _inspect_active_ordinary_writer(api, run_id):
+    writer_conclusions = set()
+    maintenance_conclusions = set()
+    retry_completed = False
+    formal_writers_active = False
+    pending_selection = False
+    total_jobs = 0
+    page = 1
+    while page <= 10:
+        data = api.request('GET', f'/actions/runs/{run_id}/jobs?per_page=100&page={page}')
+        if (not isinstance(data, dict) or not isinstance(data.get('jobs'), list)
+                or type(data.get('total_count')) is not int):
+            raise ValueError('invalid active writer jobs response')
+        jobs = data['jobs']
+        total_jobs += len(jobs)
+        for job in jobs:
+            if not isinstance(job, dict) or not isinstance(job.get('name'), str):
+                raise ValueError('invalid active writer job entry')
+            leaf = job['name'].split(' / ')[-1]
+            if leaf in _ACTIVE_WRITER_PIPELINE_JOBS:
+                if job.get('status') != 'completed':
+                    return 'active_writer', False
+                if leaf == WRITERS['ordinary']:
+                    writer_conclusions.add(job.get('conclusion'))
+                elif leaf == 'cache-maintenance':
+                    maintenance_conclusions.add(job.get('conclusion'))
+                elif leaf == 'ordinary-cache-retry':
+                    retry_completed = True
+            elif leaf in _FORMAL_TRUSTED_WRITER_JOBS and job.get('status') != 'completed':
+                formal_writers_active = True
+            elif leaf in _PRE_WRITER_JOBS and job.get('status') != 'completed':
+                pending_selection = True
+        if page * 100 >= data['total_count']:
+            break
+        page += 1
+    else:
+        raise ValueError('active writer jobs exceed pagination budget')
+    if 'success' in writer_conclusions:
+        if retry_completed:
+            return 'settled_no_writer', True
+        if maintenance_conclusions and 'success' not in maintenance_conclusions:
+            return 'settled_no_writer', True
+        # Hold while formal writers / cache-maintenance / ordinary-cache-retry handoff is still in flight.
+        _ = formal_writers_active
+        return 'active_writer', True
+    if writer_conclusions:
+        return 'settled_no_writer', False
+    if total_jobs == 0 or pending_selection:
+        return 'pending_selection', False
+    return 'settled_no_writer', False
+
+
 def production_decision(api, requested):
     entries = maintenance.validate_inventory(api.list_caches())
-    for entry in entries:
-        if (entry['ref'] == 'refs/heads/main' and entry['size_in_bytes'] > 0
-                and current_key('ordinary', entry['key']) and entry['key'].startswith(requested['prefix'])):
-            return 'present'
-    for run in api.list_active_runs():
-        if (run['path'] in WORKFLOWS and run['head_sha'] == requested['key'][-40:]
-                and run.get('head_branch') == 'main' and run.get('event') in ('push', 'schedule', 'workflow_dispatch')):
-            # Push may race selection. A scheduled reconciliation must see
-            # an actual writer, not merely a running inline or unrelated check.
-            if os.environ.get('GITHUB_EVENT_NAME') == 'push':
-                return 'deferred'
-            page = 1
-            while page <= 10:
-                data = api.request('GET', f"/actions/runs/{run['id']}/jobs?per_page=100&page={page}")
-                jobs = data['jobs']
-                if any(job['name'].split(' / ')[-1] == WRITERS['ordinary']
-                       and job['status'] != 'completed' for job in jobs):
+    if _ordinary_prefix_present(entries, requested):
+        return 'present'
+    active_runs = api.list_active_runs()
+    recheck_inventory = False
+    is_push = os.environ.get('GITHUB_EVENT_NAME') == 'push'
+    try:
+        for run in active_runs:
+            if (run['path'] in WORKFLOWS and run['head_sha'] == requested['key'][-40:]
+                    and run.get('head_branch') == 'main' and run.get('event') in ('push', 'schedule', 'workflow_dispatch')):
+                state, writer_succeeded = _inspect_active_ordinary_writer(api, run['id'])
+                recheck_inventory = recheck_inventory or writer_succeeded
+                if state == 'active_writer':
                     return 'deferred'
-                if page * 100 >= data['total_count']:
-                    break
-                page += 1
-            else:
-                raise ValueError('active writer jobs exceed pagination budget')
+                if state == 'pending_selection' and is_push:
+                    # Push may race selection; wait within the API budget until
+                    # selection either launches or skips the trusted writer.
+                    for delay in _PUSH_SELECTION_WAIT_SECONDS:
+                        deadline = getattr(api, 'deadline', None)
+                        used_requests = getattr(api, 'requests', None)
+                        if (isinstance(deadline, (int, float))
+                                and deadline - time.monotonic() <= delay + 30):
+                            return 'deferred'
+                        if (isinstance(used_requests, int)
+                                and used_requests + 15 >= maintenance.MAX_REQUESTS):
+                            return 'deferred'
+                        time.sleep(delay)
+                        recheck_inventory = True
+                        run_state = api.request('GET', f"/actions/runs/{run['id']}")
+                        if not isinstance(run_state, dict):
+                            raise ValueError('invalid active workflow run response')
+                        if run_state.get('status') == 'completed':
+                            break
+                        state, writer_succeeded = _inspect_active_ordinary_writer(api, run['id'])
+                        recheck_inventory = recheck_inventory or writer_succeeded
+                        if state == 'active_writer':
+                            return 'deferred'
+                        if state == 'settled_no_writer':
+                            break
+                    else:
+                        return 'deferred'
+        if (recheck_inventory
+                and _ordinary_prefix_present(maintenance.validate_inventory(api.list_caches()), requested)):
+            return 'present'
+    except maintenance.MaintenanceError as error:
+        if _is_api_budget_exhausted(error):
+            return 'deferred'
+        raise
     return 'produce'
 
 
