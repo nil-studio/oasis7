@@ -6,15 +6,15 @@ use oasis7_agent_api::{
         GAME_PARTICIPANT_REGISTER_DOMAIN, GameExecutorBindingV1, GameGoalReferenceV1,
         GameIdentityNamespaceV1, GameParticipantAdmissionV1, GameParticipantReceiptV1,
         GameParticipantRegisterV1, GameTaskControlV1, GameTaskFenceV1, GameTaskStatusV1,
-        GoalContentV1,
+        GoalContentV1, TaskContextIdentityV1,
     },
     identity::{NativeIdentityChallengeV1, NativeIdentityPurposeV1},
     world_cognition::RuntimeCognitionBaseBindingV1,
 };
 use oasis7_client_api::{
     world_service::{
-        self as ws, CommitRef, ExecutionBinding, GOAL_CURRENT_PATH, GOAL_PREPARE_PATH,
-        IntentOutcome, IntentResponse, LOOKUP_PATH, ProjectionVersion, SUBMIT_PATH, WorldIdentity,
+        self as ws, CommitRef, ExecutionBinding, IntentOutcome, IntentResponse, LOOKUP_PATH,
+        ProjectionVersion, SUBMIT_PATH, WorldIdentity,
         entry_control::{EntryOwnerControlRequestV1, EntryOwnerOperationV1},
         entry_executor::{EntryExecutorControlRequestV1, EntryExecutorOperationV1},
         participant_discovery::{
@@ -22,8 +22,7 @@ use oasis7_client_api::{
             ParticipantOwnerControlViewV1, ParticipantOwnerViewRequestV1,
         },
         private_goal::{PreparedGoalReceiptV1, prepared_goal_commitment},
-        private_goal_read::CurrentGoalResponse,
-        task_context::TaskContextIdentityV1,
+        private_goal_read::{CurrentGoalResponse, GOAL_CURRENT_PATH, GOAL_PREPARE_PATH},
     },
     world_service_correlation::derive_correlation,
     world_service_wire::{
@@ -34,7 +33,7 @@ use oasis7_client_storage::{
     identity_store::{ExecutorControlStore, IdentityStore, OwnerControlStore},
     operation_store::{ClientStateKind, ClientStateV1},
 };
-use oasis7_proto::viewer::{CanonicalAgentOwnerFenceV1, CanonicalOwnerAuthorityV1};
+use oasis7_proto::viewer::{CanonicalAgentChatAuthorityV1, CanonicalAgentOwnerFenceV1};
 use serde_json::json;
 use std::{
     io::{Read, Write},
@@ -390,8 +389,9 @@ fn commit_ref(height: u64) -> CommitRef {
             world_id: "world".into(),
             genesis_digest: "genesis".into(),
         },
-        height,
-        block_hash: format!("blake3:{}", "2".repeat(64)),
+        position: height,
+        execution_block_hash: format!("blake3:{}", "2".repeat(64)),
+        state_root_ref: format!("blake3:{}", "3".repeat(64)),
         binding: ExecutionBinding {
             provider_world_id: "world".into(),
             branch_id: "main".into(),
@@ -417,10 +417,11 @@ fn signed_owner_view(
             player_id: receipt.owner_binding.clone(),
             public_key: receipt.owner_public_key.clone(),
             reorg_epoch: 0,
-            canonical_authority: CanonicalOwnerAuthorityV1 {
+            canonical_authority: CanonicalAgentChatAuthorityV1 {
                 agent_identity_generation: receipt.owner_generation.0,
                 branch_id: "main".into(),
             },
+            current_intent_id: None,
         },
         game_task_control: Some(task.clone()),
         native_delegation_source_id: None,
@@ -437,6 +438,7 @@ fn signed_owner_view(
         version: ProjectionVersion {
             commit: commit_ref(10),
             projection_revision,
+            visibility_scope: format!("agent:{}", receipt.agent_id),
         },
         logical_tick: 10,
         view,
@@ -626,6 +628,7 @@ fn self_goal_blocks_when_unsettled_operation_store_write_original_exists() {
         contract_version: 1,
         correlation,
         signed_payload: signed_prefix,
+        deadline_unix_ms: None,
     };
     client
         .state
@@ -674,6 +677,9 @@ fn self_goal_blocks_when_unsettled_operation_store_write_original_exists() {
                     panic!("expected lookup for OperationStore write original");
                 };
                 let intent_resp: IntentResponse<Value> = IntentResponse {
+                    terminal_recovery_authority: None,
+                    formal_profile: None,
+                    execution_evidence_scope: None,
                     contract_version: 1,
                     correlation: derive_correlation(
                         WorldIdentity {
@@ -684,8 +690,6 @@ fn self_goal_blocks_when_unsettled_operation_store_write_original_exists() {
                     )
                     .unwrap(),
                     outcome: IntentOutcome::Pending,
-                    receipt: None,
-                    error: None,
                 };
                 let signed = ws::sign_service_response(
                     LOOKUP_PATH,
@@ -780,15 +784,17 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
             } else if path.ends_with("/participant/authorize") {
                 let admission = GameParticipantAdmissionV1 {
                     api_rev: 1,
+                    business_digest: receipt.business_digest.clone(),
                     identity_namespace: receipt.identity_namespace.clone(),
                     account_id: receipt.account_id.clone(),
                     world_id: receipt.world_id.clone(),
                     genesis_digest: receipt.genesis_digest.clone(),
                     owner_public_key: owner_pk.clone(),
-                    client_operation_id: receipt.client_operation_id.clone(),
-                    issued_at_unix_ms: DecimalU64(1),
-                    expires_at_unix_ms: DecimalU64(u64::MAX / 2),
-                    admission_nonce: "aa".repeat(32),
+                    branch_id: "main".into(),
+                    reorg_epoch: DecimalU64(0),
+                    policy_generation: DecimalU64(1),
+                    valid_from_tick: DecimalU64(0),
+                    valid_until_tick: DecimalU64(1000),
                 };
                 let signed_adm = ws::sign_read_request(
                     "game_participant_admission/v1",
@@ -836,12 +842,16 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                     EntryOwnerOperationV1::Lookup(lookup) => {
                         let outcome = if published {
                             IntentOutcome::Committed {
-                                commit: commit_ref(11),
+                                commit: Box::new(commit_ref(11)),
+                                receipt: json!({"status": "committed"}),
                             }
                         } else {
                             IntentOutcome::Unknown
                         };
                         let intent_resp: IntentResponse<Value> = IntentResponse {
+                            terminal_recovery_authority: None,
+                            formal_profile: None,
+                            execution_evidence_scope: None,
                             contract_version: 1,
                             correlation: derive_correlation(
                                 WorldIdentity {
@@ -852,8 +862,6 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             )
                             .unwrap(),
                             outcome,
-                            receipt: None,
-                            error: None,
                         };
                         let signed = ws::sign_service_response(
                             LOOKUP_PATH,
@@ -902,13 +910,15 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             executor_pk
                         );
                         let intent_resp: IntentResponse<Value> = IntentResponse {
+                            terminal_recovery_authority: None,
+                            formal_profile: None,
+                            execution_evidence_scope: None,
                             contract_version: 1,
                             correlation: submit.correlation.clone(),
                             outcome: IntentOutcome::Committed {
-                                commit: commit_ref(11),
+                                commit: Box::new(commit_ref(11)),
+                                receipt: json!({"status": "committed"}),
                             },
-                            receipt: None,
-                            error: None,
                         };
                         let signed = ws::sign_service_response(
                             SUBMIT_PATH,
@@ -924,7 +934,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                             None,
                         );
                     }
-                    EntryOwnerOperationV1::ReadCurrentGoal(req) => {
+                    EntryOwnerOperationV1::ReadGoal(req) => {
                         let resp = CurrentGoalResponse {
                             schema_revision: 1,
                             control: current_task.clone(),
@@ -947,7 +957,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
                         );
                         break;
                     }
-                    other => panic!("unexpected owner operation: {other:?}"),
+                    _ => panic!("unexpected owner operation"),
                 }
             } else {
                 panic!("unexpected path: {path}");

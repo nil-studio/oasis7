@@ -148,7 +148,7 @@ impl SelfOwnedState {
             return Err("action_required: self-owned state differs from pinned trust".into());
         }
         self.pin.validate(test_loopback)?;
-        self.active_fence.validate().map_err(str::to_owned)?;
+        self.active_fence.validate()?;
         if self.active_fence.world_id != pin.world.world_id
             || self.active_fence.genesis_digest != pin.world.genesis_digest
         {
@@ -298,7 +298,7 @@ fn self_entry_inner(
         .task
         .ok_or("self-entry canonical task unavailable after completion")?;
     let active_fence = GameTaskFenceV1::from_control(&task);
-    active_fence.validate().map_err(str::to_owned)?;
+    active_fence.validate()?;
     if active_fence.world_id != pin.world.world_id
         || active_fence.genesis_digest != pin.world.genesis_digest
     {
@@ -440,7 +440,7 @@ fn self_goal_inner(
     }
 
     let new_fence = GameTaskFenceV1::from_control(&task);
-    new_fence.validate().map_err(str::to_owned)?;
+    new_fence.validate()?;
     state.active_fence = new_fence.clone();
     let root_dir = private_storage::open_root(state_dir)?;
     atomic_replace_private_json(&root_dir, SELF_STATE_FILE, &state)?;
@@ -907,5 +907,5 @@ fn sync_directory(dir: &Dir) -> Result<(), String> {
     dir.open_with(".", &options)
         .map_err(|_| "self-owned directory sync open failed")?
         .sync_all()
-        .map_err(|_| "self-owned directory sync failed")
+        .map_err(|_| "self-owned directory sync failed".into())
 }
