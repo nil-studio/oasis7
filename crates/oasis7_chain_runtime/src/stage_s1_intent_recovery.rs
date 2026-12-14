@@ -56,7 +56,9 @@ impl RecoveredIntentLedger {
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, HostAdmissionError> {
-        Self::recover_with_originals(directory, genesis, work, fence, limits, ctx, |_, _| Ok(()))
+        Self::recover_with_originals(directory, genesis, work, fence, limits, ctx, |_, _, _| {
+            Ok(())
+        })
     }
 
     /// Rebuild the Runtime candidate from the same original frames as the writer.
@@ -69,7 +71,11 @@ impl RecoveredIntentLedger {
         fence: WalFence<'_>,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
-        mut replay: impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
+        mut replay: impl FnMut(
+            super::StreamParent<'_>,
+            &StageS1OriginalRecord,
+            &mut ControlPageContext<'_, C>,
+        ) -> io::Result<()>,
     ) -> Result<Self, HostAdmissionError> {
         ctx.contribute(|ctx| -> Result<Self, PreflightError> {
             let mut final_roots = ctx.root_digest(genesis.roots)?;
@@ -132,7 +138,14 @@ impl RecoveredIntentLedger {
                         metadata.operations,
                         ctx,
                     )?;
-                    replay(&original, ctx)?;
+                    replay(
+                        super::StreamParent {
+                            binding: watermarks.binding,
+                            table: next.parent_table(),
+                        },
+                        &original,
+                        ctx,
+                    )?;
                     next.install();
                     watermarks.binding.tick = frame.tick;
                     watermarks.binding.ledger = metadata.ledger;

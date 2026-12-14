@@ -239,6 +239,19 @@ pub(crate) struct IntentParent<'owner> {
     binding: &'owner mut DedupCheckpointBinding,
 }
 
+/// Shared only for the duration of the admitted prefix or replay callback.
+struct StreamParent<'a> {
+    binding: DedupCheckpointBinding,
+    table: &'a DedupTable,
+}
+impl IntentParent<'_> {
+    fn streams(&self) -> StreamParent<'_> {
+        StreamParent {
+            binding: *self.binding,
+            table: self.watermarks,
+        }
+    }
+}
 /// Borrow the actual writer and private watermarks through pre-CAS admission.
 /// A classified original is never a durable result.
 pub(crate) struct ClassifiedIntent<'owner, 'wire> {

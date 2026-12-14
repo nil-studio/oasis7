@@ -282,8 +282,15 @@ impl<'owner, 'wire, 'run, 'budget, C: FnMut() -> bool>
         }
         let memory = ctx.memory_budget().clone();
         ctx.contribute(|ctx| -> Result<(), PreflightError> {
-            self.parent
-                .watermarks
+            let parent = self.parent.streams();
+            ctx.charge_work(4, 256)?;
+            if parent.binding.tick.checked_add(1) != Some(self.commit_tick)
+                || parent.binding != self.parent.append.tip().dedup_binding()
+            {
+                return Err(ControlPageError::Invalid("Stage S1 prefix stream parent").into());
+            }
+            parent
+                .table
                 .preflight_sequences(
                     &self.ordered,
                     |row| {

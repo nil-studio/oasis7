@@ -327,6 +327,12 @@ impl DedupTable {
     }
 }
 impl PreparedDedupBatch<'_> {
+    /// While publication is held, a replay consumer may inspect only the
+    /// unchanged prefix, never the pending receipt slots.
+    pub fn parent_table(&self) -> &DedupTable {
+        self.table
+    }
+
     /// After actual durability only. All indexes and allocations were prepared.
     pub fn install(self) {
         for update in self.updates.iter() {

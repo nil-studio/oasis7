@@ -477,7 +477,10 @@ fn recovered_sequence_gap_is_rejected_before_invoking_the_runtime_on_that_frame(
         WalFence::Local(&host.lock),
         HISTORY_LIMITS,
         &mut ctx,
-        |original, _| {
+        |parent, original, _| {
+            assert_eq!(parent.binding.tick, 0);
+            assert!(parent.table.slots().is_empty());
+            assert_eq!(parent.binding.ledger, original.metadata().parent_ledger);
             seen.push(original.metadata().tick);
             Ok(())
         },
