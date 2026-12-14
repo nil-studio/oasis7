@@ -42,6 +42,20 @@ pub struct TransferArguments {
     pub routes: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleEssentialArguments {
+    pub factory: String,
+    pub recipe: String,
+    pub batches: u32,
+    pub obligation: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorldRuleArguments {
+    pub request: String,
+    pub command: oasis7_agent_api::world_action::WorldRuleCommandV1,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
     tag = "tool",
     content = "arguments",
@@ -56,6 +70,8 @@ pub enum NativeTaskTool {
     Build(BuildArguments),
     QuoteSchedule(ScheduleArguments),
     Schedule(ScheduleArguments),
+    ScheduleEssential(ScheduleEssentialArguments),
+    WorldRule(WorldRuleArguments),
     Move(MoveArguments),
     Transfer(TransferArguments),
     Wait(WaitArguments),
@@ -71,28 +87,54 @@ impl NativeTaskTool {
     pub fn side_effect(&self) -> bool {
         matches!(
             self,
-            Self::Build(_) | Self::Schedule(_) | Self::Move(_) | Self::Transfer(_) | Self::Abort(_)
+            Self::Build(_)
+                | Self::Schedule(_)
+                | Self::ScheduleEssential(_)
+                | Self::WorldRule(_)
+                | Self::Move(_)
+                | Self::Transfer(_)
+                | Self::Abort(_)
         )
     }
     fn validate(&self) -> Result<(), String> {
         let id =
             |s: &str| !s.trim().is_empty() && s.len() <= 256 && !s.chars().any(char::is_control);
         match self {
-            Self::Wait(v) if !(1..=16).contains(&v.ticks) => {
+            Self::Wait(v)
+                if !(oasis7_game_client::native_tools::MIN_WAIT_TICKS
+                    ..=oasis7_game_client::native_tools::MAX_WAIT_TICKS)
+                    .contains(&v.ticks) =>
+            {
                 Err("wait must observe between one and sixteen world ticks".into())
             }
             Self::QuoteBuild(v) | Self::Build(v)
                 if !id(&v.site)
                     || !id(&v.factory)
-                    || !["factory.smelter.mk1", "factory.assembler.mk1"]
-                        .contains(&v.kind.as_str()) =>
+                    || !oasis7_agent_api::world_quote::is_builtin_factory_kind(&v.kind) =>
             {
                 Err("invalid build selection".into())
             }
             Self::QuoteSchedule(v) | Self::Schedule(v)
-                if !id(&v.factory) || !id(&v.recipe) || v.batches == 0 =>
+                if !id(&v.factory)
+                    || !oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
+                    || v.batches == 0 =>
             {
                 Err("invalid recipe selection".into())
+            }
+            Self::ScheduleEssential(v)
+                if !id(&v.factory)
+                    || !oasis7_agent_api::world_quote::is_builtin_recipe_id(&v.recipe)
+                    || !id(&v.obligation)
+                    || v.batches == 0 =>
+            {
+                Err("invalid essential recipe selection".into())
+            }
+            Self::WorldRule(v)
+                if v.request.is_empty()
+                    || v.request.len() > 128
+                    || v.request.trim() != v.request =>
+            {
+                Err("invalid world rule request".into())
             }
             Self::Transfer(v)
                 if !id(&v.from)
@@ -180,20 +222,60 @@ pub(super) fn validate_call_ids(
     Ok(())
 }
 pub fn native_task_tools() -> Vec<ModelProviderTool> {
-    let empty = json!({"type":"object","properties":{},"additionalProperties":false});
+    use oasis7_game_client::native_tools::{
+        SharedGameplayToolId, ToolSurface, build_tool_parameter_schema,
+    };
     let string = json!({"type":"string","minLength":1,"maxLength":256});
-    let build = json!({"type":"object","properties":{"site":string,"factory":string,"kind":{"type":"string","enum":["factory.smelter.mk1","factory.assembler.mk1"]}},"required":["site","factory","kind"],"additionalProperties":false});
-    let schedule = json!({"type":"object","properties":{"factory":string,"recipe":string,"batches":{"type":"integer","minimum":1,"maximum":u32::MAX}},"required":["factory","recipe","batches"],"additionalProperties":false});
-    let transfer = json!({"type":"object","properties":{"from":string,"to":string,"material":string,
-        "amount":{"type":"integer","minimum":1},"distance_km":{"type":"integer","minimum":0},
-        "priority":{"type":"string","enum":["standard","urgent"]},"routes":{"type":"array","items":string,"maxItems":16,"uniqueItems":true}},
-        "required":["from","to","material","amount","distance_km","priority","routes"],"additionalProperties":false});
-    [("observe",empty.clone()),("industry",empty.clone()),("capabilities",empty.clone()),
-        ("quote_build",build.clone()),("build",build),("quote_schedule",schedule.clone()),("schedule",schedule),
-        ("move",json!({"type":"object","properties":{"to":{"type":"array","items":{"type":"integer"},"minItems":3,"maxItems":3}},"required":["to"],"additionalProperties":false})),
-        ("transfer",transfer),("wait",json!({"type":"object","properties":{"ticks":{"type":"integer","minimum":1,"maximum":16}},"required":["ticks"],"additionalProperties":false})),("abort",empty)].into_iter().map(|(name,parameters)| ModelProviderTool {
-            name:name.into(),description:Some(if name == "abort" { "Explicitly close this context without a physical world action" } else { "Native industry profile; remote World Service admission remains authoritative" }.into()), parameters,
-        }).collect()
+    let mut tools: Vec<ModelProviderTool> =
+        SharedGameplayToolId::for_surface(ToolSurface::NativeTask)
+            .into_iter()
+            .map(|tool| {
+                let name = tool.canonical_id();
+                ModelProviderTool {
+            name: name.into(),
+            description: Some(
+                if name == "abort" {
+                    "Explicitly close this context without a physical world action"
+                } else {
+                    "Native industry profile; remote World Service admission remains authoritative"
+                }
+                .into(),
+            ),
+            parameters: build_tool_parameter_schema(tool),
+        }
+            })
+            .collect();
+    tools.push(ModelProviderTool {
+        name: "schedule_essential".into(),
+        description: Some("Native industry profile; remote World Service admission remains authoritative".into()),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "factory": string,
+                "recipe": {"type": "string", "enum": oasis7_agent_api::world_quote::BUILTIN_RECIPE_IDS},
+                "batches": {"type": "integer", "minimum": 1, "maximum": u32::MAX},
+                "obligation": string
+            },
+            "required": ["factory", "recipe", "batches", "obligation"],
+            "additionalProperties": false
+        }),
+    });
+    tools.push(ModelProviderTool {
+        name: "world_rule".into(),
+        description: Some(
+            "Native industry profile; remote World Service admission remains authoritative".into(),
+        ),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "request": {"type": "string", "minLength": 1, "maxLength": 128},
+                "command": {"type": "object"}
+            },
+            "required": ["request", "command"],
+            "additionalProperties": false
+        }),
+    });
+    tools
 }
 pub(super) fn request(
     config: &NativeTaskRunConfig,

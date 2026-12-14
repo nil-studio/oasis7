@@ -238,6 +238,42 @@ impl Client {
                 )
             })
     }
+    pub fn wait_ticks(
+        &self,
+        ticks: u32,
+        expected_fence: Option<&GameTaskFenceV1>,
+        config: &crate::bounded_wait::BoundedWaitConfig,
+    ) -> Result<crate::bounded_wait::BoundedWaitOutcome, String> {
+        let mut pinned_fence: Option<GameTaskFenceV1> = None;
+        crate::bounded_wait::run_bounded_wait(
+            ticks,
+            config,
+            expected_fence,
+            || {
+                let view = self.public_view()?;
+                let fence = view.task_fence().cloned();
+                let mut task_active = fence.as_ref().is_none_or(|f| {
+                    f.task_status == oasis7_agent_api::game::GameTaskStatusV1::Active
+                });
+                if expected_fence.is_none() {
+                    if let Some(pinned) = &pinned_fence {
+                        if fence.as_ref() != Some(pinned) {
+                            task_active = false;
+                        }
+                    } else if let Some(current) = &fence {
+                        pinned_fence = Some(current.clone());
+                    }
+                }
+                Ok(crate::bounded_wait::BoundedWaitSnapshot {
+                    logical_tick: view.logical_tick(),
+                    fence,
+                    task_active,
+                })
+            },
+            || false,
+        )
+        .map_err(|error| error.to_string())
+    }
     pub fn capabilities(&self) -> Result<Value, String> {
         #[cfg(unix)]
         if self.gateway.is_some() {
@@ -754,15 +790,16 @@ fn capability_response(
             json!({"authorization":authorization,"status":status,"admission_required":true})
         })
         .collect();
+    let catalog = crate::native_tools::build_catalog_capabilities_metadata(
+        crate::native_tools::ToolSurface::Cli,
+    );
     json!({"api_revision":1,"read_version":version,"logical_tick":logical_tick,
         "task_control":task_control,
-        "proposal_forms":[
-            {"action_ref":"native.world_rule","arguments":{"request":"stable business request ID","command":"typed WorldRuleCommandV1 JSON; exact case/authorization/factory scope"},"admission_required":true},
-            {"action_ref":"native.build_factory","arguments":{"site":"authorized ready site ID","factory":"factory ID matching a current BuildFactory grant.object_id","kind":"factory.smelter.mk1|factory.assembler.mk1"},"signed_quote_required":true,"admission_required":true},
-            {"action_ref":"native.move_agent","arguments":{"to":"three signed i64 centimeter coordinates x,y,z"},"admission_required":true},
-            {"action_ref":"native.schedule_recipe","arguments":{"factory":"factory ID","recipe":"exact built-in recipe ID","batches":"positive u32"},"signed_quote_required":true,"admission_required":true},
-            {"action_ref":"native.transfer_material","arguments":{"from":"ledger ID","to":"ledger ID","material":"kind","amount":"positive i64","distance_km":"nonnegative i64","priority":"standard|urgent","routes":"ordered route IDs or direct"},"admission_required":true}
-        ],
+        "proposal_forms":catalog["proposal_forms"],
+        "shared_tools":catalog["tools"],
+        "builtin_factory_kinds":catalog["builtin_factory_kinds"],
+        "builtin_recipes":catalog["builtin_recipes"],
+        "wait_bounds":catalog["wait_bounds"],
         "module_capability_catalog":agent_context.as_ref().map(|context| &context.capability_catalog),
         "native_delegation_authorizations":grants,
         "native_action_validation":if authorizations.is_empty() { "needs_native_context_confirmation" } else { "grant_scoped" },
@@ -770,7 +807,7 @@ fn capability_response(
         "native_authorizations_truncated":authorizations.len()>128,
         "outcomes":["executor_aborted","provider_failed","transport_exhausted","context_expired"],
         "context_expired_requires":"first creation requires committed original prefix, no competing action/outcome, current Active complete task fence and strictly expired lease; existing outcome recovers its exact original; wait for committed outcome before new context",
-        "scope":"local native proposal forms are distinct from module commands and native action/object electricity grants; business-grant validation mode and current grants do not guarantee action admission"
+        "scope":"local native proposal forms and read-only wait are distinct from world rules, module commands, and current native grants; tool support and current grants do not guarantee action admission"
     })
 }
 pub fn print(value: &impl Serialize) -> Result<(), String> {

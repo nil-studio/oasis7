@@ -621,3 +621,28 @@ fn broker_call_continues_to_reject_self_entry_self_goal_and_self_dir() {
         );
     }
 }
+
+#[test]
+fn broker_allows_bounded_wait_and_rejects_admin_entry_commands() {
+    let args = |items: &[&str]| items.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    assert!(allowed(&args(&["wait", "--ticks", "1"])).is_ok());
+    assert!(allowed(&args(&["wait", "--ticks", "16"])).is_ok());
+    for bad in ["0", "17", "abc"] {
+        assert!(allowed(&args(&["wait", "--ticks", bad])).is_err(), "{bad}");
+    }
+    assert!(allowed(&args(&["wait"])).is_err());
+    for forbidden in [
+        "self-entry",
+        "self-goal",
+        "--self-dir",
+        "cold-entry",
+        "entry-owner",
+        "entry-owner-init",
+        "recover",
+    ] {
+        assert!(
+            allowed(&args(&[forbidden])).is_err(),
+            "broker must reject {forbidden}"
+        );
+    }
+}
