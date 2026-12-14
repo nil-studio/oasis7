@@ -115,27 +115,27 @@ pub enum SlotReconciliation {
     /// Active slot reached a verified turn-releasing terminal state and was cleared
     /// from the index without emitting `RetireExpired`.
     ClearedTerminal {
-        slot: TaskSlotRecord,
+        slot: Box<TaskSlotRecord>,
         reason: TerminalClearReason,
-        observation: OperationObservation,
+        observation: Box<OperationObservation>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        stale_rejection_feedback: Option<AuthorizedFeedbackRecord>,
+        stale_rejection_feedback: Option<Box<AuthorizedFeedbackRecord>>,
     },
     /// Empty expired `ContextReady` slot was retired via `ContextTermination::RetireExpired`
     /// and cleared from the index after `ContextTerminated` was confirmed.
     RetiredExpired {
-        slot: TaskSlotRecord,
-        observation: OperationObservation,
+        slot: Box<TaskSlotRecord>,
+        observation: Box<OperationObservation>,
     },
     /// Active slot is an unexpired `ContextReady` under the current active fence.
     ActiveContextReady {
-        slot: TaskSlotRecord,
-        observation: OperationObservation,
+        slot: Box<TaskSlotRecord>,
+        observation: Box<OperationObservation>,
     },
     /// Active slot is unsettled or cannot be safely cleared; index is preserved fail-closed.
     RecoveryRequired {
-        slot: TaskSlotRecord,
-        observation: OperationObservation,
+        slot: Box<TaskSlotRecord>,
+        observation: Box<OperationObservation>,
         reason: String,
     },
 }
@@ -198,18 +198,18 @@ pub fn reconcile_active_slot(
         OperationDisposition::ActionCommitted => {
             guard.clear_verified_terminal(&slot.operation_id)?;
             Ok(SlotReconciliation::ClearedTerminal {
-                slot,
+                slot: Box::new(slot),
                 reason: TerminalClearReason::ActionCommitted,
-                observation: obs,
+                observation: Box::new(obs),
                 stale_rejection_feedback: None,
             })
         }
         OperationDisposition::ContextTerminated { .. } => {
             guard.clear_verified_terminal(&slot.operation_id)?;
             Ok(SlotReconciliation::ClearedTerminal {
-                slot,
+                slot: Box::new(slot),
                 reason: TerminalClearReason::ContextTerminated,
-                observation: obs,
+                observation: Box::new(obs),
                 stale_rejection_feedback: None,
             })
         }
@@ -224,10 +224,10 @@ pub fn reconcile_active_slot(
             {
                 guard.clear_verified_terminal(&slot.operation_id)?;
                 return Ok(SlotReconciliation::ClearedTerminal {
-                    slot,
+                    slot: Box::new(slot),
                     reason: TerminalClearReason::StaleBaseRejected,
-                    observation: obs,
-                    stale_rejection_feedback: Some(feedback),
+                    observation: Box::new(obs),
+                    stale_rejection_feedback: Some(Box::new(feedback)),
                 });
             }
             if !has_action
@@ -239,15 +239,15 @@ pub fn reconcile_active_slot(
             {
                 guard.clear_verified_terminal(&slot.operation_id)?;
                 return Ok(SlotReconciliation::ClearedTerminal {
-                    slot,
+                    slot: Box::new(slot),
                     reason: TerminalClearReason::FenceSuperseded,
-                    observation: obs,
+                    observation: Box::new(obs),
                     stale_rejection_feedback: None,
                 });
             }
             Ok(SlotReconciliation::RecoveryRequired {
-                slot,
-                observation: obs,
+                slot: Box::new(slot),
+                observation: Box::new(obs),
                 reason: "rejected operation did not release active turn; recover original".into(),
             })
         }
@@ -261,8 +261,8 @@ pub fn reconcile_active_slot(
                     .is_some()
             {
                 return Ok(SlotReconciliation::RecoveryRequired {
-                    slot,
-                    observation: obs,
+                    slot: Box::new(slot),
+                    observation: Box::new(obs),
                     reason: "context has competing local action or outcome; recover original"
                         .into(),
                 });
@@ -270,8 +270,8 @@ pub fn reconcile_active_slot(
             let Some(prefix) = client.cached_intent(ClientStateKind::Prefix, &slot.operation_id)?
             else {
                 return Ok(SlotReconciliation::RecoveryRequired {
-                    slot,
-                    observation: obs,
+                    slot: Box::new(slot),
+                    observation: Box::new(obs),
                     reason: "cached prefix missing for active slot; recover original".into(),
                 });
             };
@@ -288,9 +288,9 @@ pub fn reconcile_active_slot(
             {
                 guard.clear_verified_terminal(&slot.operation_id)?;
                 return Ok(SlotReconciliation::ClearedTerminal {
-                    slot,
+                    slot: Box::new(slot),
                     reason: TerminalClearReason::FenceSuperseded,
-                    observation: obs,
+                    observation: Box::new(obs),
                     stale_rejection_feedback: None,
                 });
             }
@@ -298,16 +298,16 @@ pub fn reconcile_active_slot(
                 || context.fence.task_status != GameTaskStatusV1::Active
             {
                 return Ok(SlotReconciliation::RecoveryRequired {
-                    slot,
-                    observation: obs,
+                    slot: Box::new(slot),
+                    observation: Box::new(obs),
                     reason: "task control changed or suspended before retirement; recover original"
                         .into(),
                 });
             }
             if view.logical_tick() <= context.valid_until_tick.0 {
                 return Ok(SlotReconciliation::ActiveContextReady {
-                    slot,
-                    observation: obs,
+                    slot: Box::new(slot),
+                    observation: Box::new(obs),
                 });
             }
             match client.terminate_context(
@@ -323,18 +323,18 @@ pub fn reconcile_active_slot(
                 {
                     guard.clear_verified_terminal(&slot.operation_id)?;
                     Ok(SlotReconciliation::RetiredExpired {
-                        slot,
-                        observation: term_obs,
+                        slot: Box::new(slot),
+                        observation: Box::new(term_obs),
                     })
                 }
                 Some(term_obs) => Ok(SlotReconciliation::RecoveryRequired {
-                    slot,
-                    observation: term_obs,
+                    slot: Box::new(slot),
+                    observation: Box::new(term_obs),
                     reason: "expired context retirement did not confirm ContextTerminated".into(),
                 }),
                 None => Ok(SlotReconciliation::ActiveContextReady {
-                    slot,
-                    observation: obs,
+                    slot: Box::new(slot),
+                    observation: Box::new(obs),
                 }),
             }
         }
@@ -344,8 +344,8 @@ pub fn reconcile_active_slot(
         | OperationDisposition::HistoryUnavailable
         | OperationDisposition::Expired
         | OperationDisposition::Vacant => Ok(SlotReconciliation::RecoveryRequired {
-            slot,
-            observation: obs,
+            slot: Box::new(slot),
+            observation: Box::new(obs),
             reason: "active task slot is unsettled; recover original before opening a new slot"
                 .into(),
         }),
@@ -408,15 +408,15 @@ pub fn compare_observation_baseline(
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum WriteContextAcquisition {
     Acquired {
-        slot: TaskSlotRecord,
+        slot: Box<TaskSlotRecord>,
         captured: Box<CapturedTaskContextV1>,
-        baseline: ObservationBaseline,
+        baseline: Box<ObservationBaseline>,
         prior_reconciliation: Box<SlotReconciliation>,
     },
     ReplanRequired {
         reasons: Vec<BaselineDriftReason>,
-        expected: ObservationBaseline,
-        current: ObservationBaseline,
+        expected: Box<ObservationBaseline>,
+        current: Box<ObservationBaseline>,
         prior_reconciliation: Box<SlotReconciliation>,
     },
     RecoveryRequired {
@@ -425,12 +425,12 @@ pub enum WriteContextAcquisition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reconciliation: Option<Box<SlotReconciliation>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        response: Option<IntentResponse<Value>>,
+        response: Option<Box<IntentResponse<Value>>>,
     },
     Rejected {
         operation_id: String,
         reason: WorldServiceErrorKind,
-        response: IntentResponse<Value>,
+        response: Box<IntentResponse<Value>>,
     },
 }
 
@@ -490,8 +490,8 @@ pub fn acquire_write_context_checked(
         if !reasons.is_empty() {
             return Ok(WriteContextAcquisition::ReplanRequired {
                 reasons,
-                expected: expected.clone(),
-                current: fresh.baseline,
+                expected: Box::new(expected.clone()),
+                current: Box::new(fresh.baseline),
                 prior_reconciliation: Box::new(prior),
             });
         }
@@ -513,16 +513,16 @@ pub fn acquire_write_context_checked(
         IntentOutcome::Committed { .. } => {
             let captured = client.captured(operation_id)?;
             Ok(WriteContextAcquisition::Acquired {
-                slot,
+                slot: Box::new(slot),
                 captured: Box::new(captured),
-                baseline: fresh.baseline,
+                baseline: Box::new(fresh.baseline),
                 prior_reconciliation: Box::new(prior),
             })
         }
         IntentOutcome::Rejected { reason } => Ok(WriteContextAcquisition::Rejected {
             operation_id: operation_id.to_owned(),
             reason: reason.clone(),
-            response,
+            response: Box::new(response),
         }),
         IntentOutcome::Unknown
         | IntentOutcome::Pending
@@ -532,7 +532,7 @@ pub fn acquire_write_context_checked(
             operation_id: operation_id.to_owned(),
             reason: "write context prefix outcome is unsettled; recover original".into(),
             reconciliation: Some(Box::new(prior)),
-            response: Some(response),
+            response: Some(Box::new(response)),
         }),
     }
 }
