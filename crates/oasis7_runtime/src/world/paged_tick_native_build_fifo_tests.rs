@@ -957,8 +957,12 @@ fn assert_aborted<C: FnMut() -> bool>(
 #[test]
 fn native_build_fifo_rejects_an_earlier_unsupported_original() {
     let (mut world, build) = funded_build();
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
+    world.submit_action(Action::WorldRule {
+        actor_id: BUILDER.into(),
+        request_id: "future".into(),
+        command: oasis7_agent_api::world_action::WorldRuleCommandV1::DeliverAgentOrder {
+            order_id: "pending".into(),
+        },
     });
     world.submit_action(build);
     assert_unsupported(world, "native actor/factory FIFO front");
@@ -968,8 +972,12 @@ fn native_build_fifo_rejects_an_earlier_unsupported_original() {
 fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
     let (mut world, build) = funded_build();
     world.submit_action(build);
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
+    world.submit_action(Action::WorldRule {
+        actor_id: BUILDER.into(),
+        request_id: "future".into(),
+        command: oasis7_agent_api::world_action::WorldRuleCommandV1::DeliverAgentOrder {
+            order_id: "pending".into(),
+        },
     });
     assert_unsupported(world, "native actor/factory FIFO front");
 }
