@@ -6,6 +6,12 @@ use super::super::{
 use super::World;
 use oasis7_wasm_abi::ModuleSandbox;
 
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) struct ValidationRecovery {
+    pub(super) routes: [Option<(usize, u64)>; 2],
+    pub(super) delivered: bool,
+}
+
 impl World {
     pub(super) fn cached_product_validation_decision(
         &self,
@@ -154,18 +160,21 @@ impl World {
         receipt: &ProductValidationReceiptV1,
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<(), WorldError> {
-        let (existing_events, has_delivery) = self.product_validation_recovery_events(receipt);
-        if has_delivery || !existing_events.is_empty() {
-            for (event, event_id_era) in &existing_events {
-                // A journaled event may have been persisted by the next
-                // output's pre-call checkpoint before the event loop routed it
-                // to subscribers. Route that exact event without appending
-                // another domain event or invoking the validator again.
-                self.route_product_validation_event_at(event, *event_id_era, sandbox)?;
-            }
-            if has_delivery {
-                return Ok(());
-            }
+        let recovery = self
+            .product_validation_recovery(receipt, &self.state.product_validation_delivery_cursor);
+        // Routing the first event can evict the journal front. Snapshot both
+        // selected events and their original eras before cursor publication.
+        let routes: Vec<_> = recovery
+            .routes
+            .into_iter()
+            .flatten()
+            .map(|(index, era)| (self.journal.events[index].clone(), era))
+            .collect();
+        for (event, era) in routes {
+            self.route_product_validation_event_at(&event, era, sandbox)?;
+        }
+        if recovery.delivered {
+            return Ok(());
         }
         let event_id = self.append_event(
             WorldEventBody::Domain(DomainEvent::ProductValidated {
@@ -187,10 +196,11 @@ impl World {
         Ok(())
     }
 
-    fn product_validation_recovery_events(
+    pub(super) fn product_validation_recovery(
         &self,
         receipt: &ProductValidationReceiptV1,
-    ) -> (Vec<(WorldEvent, u64)>, bool) {
+        cursor: &ProductValidationDeliveryCursor,
+    ) -> ValidationRecovery {
         let Some(receipt_position) = self.journal.events.iter().rposition(|event| {
             matches!(
                 &event.body,
@@ -199,13 +209,13 @@ impl World {
                 }) if recorded == receipt
             )
         }) else {
-            return (Vec::new(), false);
+            return ValidationRecovery::default();
         };
         let recorded_event = &self.journal.events[receipt_position];
-        let mut events = Vec::new();
+        let mut recovery = ValidationRecovery::default();
         let recorded_event_id_era = self.product_validation_event_id_era_at(receipt_position);
-        if !self.product_validation_event_was_routed(recorded_event, recorded_event_id_era) {
-            events.push((recorded_event.clone(), recorded_event_id_era));
+        if !self.product_validation_routed_through(cursor, recorded_event, recorded_event_id_era) {
+            recovery.routes[0] = Some((receipt_position, recorded_event_id_era));
         }
         let delivery_event = self
             .journal
@@ -223,27 +233,31 @@ impl World {
                 )
             })
             .find(|(_, event)| Self::product_validation_delivery_matches(event, receipt));
-        let has_delivery = delivery_event.is_some();
-        if let Some((event_index, event)) = delivery_event
-            && !self.product_validation_event_was_routed(
-                event,
-                self.product_validation_event_id_era_at(event_index),
-            )
-        {
-            events.push((
-                event.clone(),
-                self.product_validation_event_id_era_at(event_index),
-            ));
+        if let Some((index, event)) = delivery_event {
+            recovery.delivered = true;
+            let era = self.product_validation_event_id_era_at(index);
+            if !self.product_validation_routed_through(cursor, event, era) {
+                recovery.routes[1] = Some((index, era));
+            }
         }
-        (events, has_delivery)
+        recovery
     }
 
     fn product_validation_event_was_routed(&self, event: &WorldEvent, event_id_era: u64) -> bool {
-        if self
-            .state
-            .product_validation_delivery_cursor
-            .has_routed(event_id_era, event.id)
-        {
+        self.product_validation_routed_through(
+            &self.state.product_validation_delivery_cursor,
+            event,
+            event_id_era,
+        )
+    }
+
+    fn product_validation_routed_through(
+        &self,
+        cursor: &ProductValidationDeliveryCursor,
+        event: &WorldEvent,
+        event_id_era: u64,
+    ) -> bool {
+        if cursor.has_routed(event_id_era, event.id) {
             return true;
         }
         let trace_prefix = product_validation_event_trace_prefix(event_id_era, event.id);

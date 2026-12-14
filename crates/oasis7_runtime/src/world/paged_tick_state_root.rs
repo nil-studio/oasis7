@@ -633,6 +633,14 @@ where
                 if let Some(proposals) = &gameplay_proposals {
                     projection = projection.with_tick_gameplay_proposals(proposals.fields());
                 }
+                if !products.history.attempts.is_empty() || !products.history.receipts.is_empty() {
+                    products.pay_history(&world.state, ctx)?;
+                    projection = projection.with_tick_validation_history(&products.history);
+                }
+                if products.cursor != world.state.product_validation_delivery_cursor {
+                    projection =
+                        projection.with_product_validation_delivery_cursor(&products.cursor);
+                }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
                 }
