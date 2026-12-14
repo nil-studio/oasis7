@@ -108,6 +108,101 @@ impl OperationStore {
             validate_client_state,
         )
     }
+    /// Lists all authenticated `Prefix`, `Action`, and `Outcome` write originals
+    /// currently persisted in this store. Fails closed on any corrupt record or
+    /// unexpected file.
+    // dark: #9439
+    #[cfg(unix)]
+    pub fn list_write_originals(
+        &self,
+    ) -> Result<
+        Vec<
+            oasis7_client_api::world_service::SubmitIntentRequest<
+                oasis7_client_api::world_service_wire::WorldServicePayloadV1,
+            >,
+        >,
+        String,
+    > {
+        use oasis7_client_api::world_service_wire::{SchedulerOperationV1, WorldServicePayloadV1};
+        crate::private_storage::private_directory(&self.directory)?;
+        crate::private_storage::verify_key(&self.directory, &self.key)?;
+        let mut originals = Vec::new();
+        for entry in self
+            .directory
+            .entries()
+            .map_err(|_| "client operation directory unreadable")?
+        {
+            let entry = entry.map_err(|_| "client operation directory unreadable")?;
+            let os_name = entry.file_name();
+            let Some(name) = os_name.to_str() else {
+                return Err("client operation recovery required".into());
+            };
+            if name == ".key-verifier-v1" {
+                continue;
+            }
+            if !name.starts_with("client-") {
+                return Err("unexpected file in operation store; recovery required".into());
+            }
+            let aad = serde_cbor::to_vec(&(DOMAIN, name))
+                .map_err(|_| "client operation encoding failed")?;
+            let bytes = crate::private_storage::read_bounded_record(
+                &self.directory,
+                &self.key,
+                name,
+                MAGIC,
+                &aad,
+                MAXIMUM,
+            )?
+            .ok_or("client operation recovery required")?;
+            match serde_cbor::from_slice::<ClientStateV1>(&bytes) {
+                Ok(record) => match &record {
+                    ClientStateV1::ContextPrepare(_) => {
+                        validate_client_state(&record, ClientStateKind::Prepare)?;
+                    }
+                    ClientStateV1::PublicIntent(request) => {
+                        let kind = match &request.signed_payload {
+                            WorldServicePayloadV1::Scheduler(s) => match s.request.operation {
+                                SchedulerOperationV1::TaskProviderPrefix { .. } => {
+                                    ClientStateKind::Prefix
+                                }
+                                SchedulerOperationV1::TaskProviderFailure { .. } => {
+                                    ClientStateKind::Outcome
+                                }
+                                _ => return Err("unsupported cached scheduler operation".into()),
+                            },
+                            WorldServicePayloadV1::Cognition(_) => ClientStateKind::Action,
+                            _ => return Err("unsupported cached write operation".into()),
+                        };
+                        validate_client_state(&record, kind)?;
+                        if let ClientStateV1::PublicIntent(request) = record {
+                            originals.push(*request);
+                        }
+                    }
+                },
+                Err(_) => {
+                    // FeedbackAcceptance journals use a custom payload envelope; allow
+                    // only well-formed feedback records and fail closed on corruption.
+                    let feedback: ClientStateV1<serde_cbor::Value> = serde_cbor::from_slice(&bytes)
+                        .map_err(|_| "client operation recovery required")?;
+                    let is_feedback = matches!(
+                        feedback,
+                        ClientStateV1::PublicIntent(req)
+                            if matches!(
+                                &req.signed_payload,
+                                serde_cbor::Value::Map(map)
+                                    if map.contains_key(&serde_cbor::Value::Text("read_authority".into()))
+                                        && map.contains_key(&serde_cbor::Value::Text("feedback".into()))
+                                        && map.contains_key(&serde_cbor::Value::Text("ack".into()))
+                            )
+                    );
+                    if !is_feedback {
+                        return Err("client operation recovery required".into());
+                    }
+                }
+            }
+        }
+        Ok(originals)
+    }
 }
 #[cfg(any(unix, windows))]
 const DOMAIN: &str = "oasis7/private-task-client-state/v1";

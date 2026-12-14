@@ -13,7 +13,7 @@ use oasis7_proto::{
 const LOCATION: &str = "native-smelter-location";
 const COMMIT_TICK: u64 = 2;
 
-fn funded_smelter() -> (World, IntentEnvelope) {
+pub(in crate::world) fn funded_smelter() -> (World, IntentEnvelope) {
     funded_factory(
         ACTION_BUILD_SMELTER_MK1,
         FACTORY_SMELTER_MK1,
@@ -156,7 +156,11 @@ fn funded_factory(
     (*world, original)
 }
 
-fn verified<'a>(world: &World, original: &IntentEnvelope, wire: &'a [u8]) -> VerifiedIntent<'a> {
+pub(in crate::world) fn verified<'a>(
+    world: &World,
+    original: &IntentEnvelope,
+    wire: &'a [u8],
+) -> VerifiedIntent<'a> {
     let view = world
         .stage_s1_session_authority(original.world_id, original.actor_id, COMMIT_TICK)
         .unwrap()

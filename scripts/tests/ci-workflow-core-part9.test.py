@@ -530,10 +530,21 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertNotEqual(invoke('missing').returncode, 0)
 
     def test_full_metrics_keep_failure_and_suite_time(self):
+        # Other Full callers also execute the checked-in driver directly.
+        self.assertTrue((ROOT / 'scripts/ci-tests.sh').stat().st_mode & 0o100,
+                        'scripts/ci-tests.sh must be committed executable')
+        command = 'python3 scripts/ci-full-metrics.py bash ./scripts/ci-tests.sh full-extended'
+        self.assertIn('CI_VERBOSE=1 ' + command + '\n', JOBS['full-regression'])
         with tempfile.TemporaryDirectory() as tmp:
             report = Path(tmp) / 'summary'
-            result = subprocess.run([sys.executable, str(ROOT / 'scripts/ci-full-metrics.py'), 'bash', '-c',
-                'echo Running /tmp/deps/sample-abc; echo "test result: ok. finished in 12.34s"; exit 73'],
+            driver = Path(tmp) / 'scripts/ci-tests.sh'
+            driver.parent.mkdir()
+            driver.write_text('[[ "$#" == 1 && "$1" == full-extended ]] || exit 64\n'
+                              'echo Running /tmp/deps/sample-abc\n'
+                              'echo "test result: ok. finished in 12.34s"\nexit 73\n')
+            driver.chmod(0o644)
+            result = subprocess.run([sys.executable, str(ROOT / 'scripts/ci-full-metrics.py'),
+                                     *command.split()[2:]], cwd=tmp,
                 env=dict(os.environ, GITHUB_STEP_SUMMARY=str(report), OASIS7_FULL_SHARD='core'),
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 73, result.stderr)
