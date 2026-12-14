@@ -63,7 +63,7 @@ impl ObservationBaseline {
 /// Verified lock-free goal snapshot plus its extracted observation baseline.
 /// Reading this never submits `TaskProviderPrefix` or opens a 16-tick write turn.
 // dark: #9423
-#[derive(Debug, Clone, Serialize)]
+#[derive(Clone, Serialize)]
 pub struct LockFreeGoalObservation {
     pub snapshot: GoalExecutionSnapshotV1,
     pub baseline: ObservationBaseline,
@@ -404,7 +404,7 @@ pub fn compare_observation_baseline(
 /// - `RecoveryRequired`: existing slot or newly submitted prefix is unsettled (fail-closed).
 /// - `Rejected`: authoritative service rejection of the new write-context prefix.
 // dark: #9423
-#[derive(Debug, Clone, Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum WriteContextAcquisition {
     Acquired {
@@ -1279,7 +1279,15 @@ mod tests {
                 assert!(reasons.contains(&BaselineDriftReason::GoalRevisionChanged));
                 assert!(reasons.contains(&BaselineDriftReason::AuthorizationRootChanged));
             }
-            other => panic!("expected ReplanRequired, got {other:?}"),
+            WriteContextAcquisition::Acquired { .. } => {
+                panic!("expected ReplanRequired, got Acquired")
+            }
+            WriteContextAcquisition::RecoveryRequired { reason, .. } => {
+                panic!("expected ReplanRequired, got RecoveryRequired: {reason}")
+            }
+            WriteContextAcquisition::Rejected { reason, .. } => {
+                panic!("expected ReplanRequired, got Rejected: {reason:?}")
+            }
         }
         assert!(!seen_paths.lock().unwrap().iter().any(|p| p == SUBMIT_PATH));
         let scope = TaskSlotScope::new(
