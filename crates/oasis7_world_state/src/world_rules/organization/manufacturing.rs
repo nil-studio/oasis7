@@ -238,6 +238,17 @@ impl Transition<'_> {
             emergency::product(bytes, 4)?,
             emergency::product(bytes, 16)?,
         )?;
+        if let Some(probe) = self.latest.delivery_probe
+            && let Some(order) = state
+                .world_rules
+                .as_ref()
+                .and_then(|r| r.agent_orders.get(key))
+        {
+            probe.set(
+                order.quote.world_binding.as_deref() == self.input.world_binding
+                    && order.blocker(&state, now).is_none(),
+            );
+        }
         let mut next = PreparedWorldRule::prepare(&state, self.event, now)?;
         let row = next.rules.agent_orders.remove(key).ok_or_else(missing)?;
         let result = next

@@ -61,6 +61,8 @@ pub struct IndustrialStart {
     pub paths: BTreeMap<String, i64>,
 }
 pub struct SupplyInputs<'a> {
+    pub delivery_probe: Option<&'a std::cell::Cell<bool>>,
+    pub observation: Option<&'a BTreeMap<&'a str, i64>>,
     pub order: Option<OrderFiles<'a>>,
     pub stage: crate::IndustryStage,
     pub industry: &'a crate::state::TickIndustryEdits,
@@ -439,7 +441,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 }
                 WorldRuleCommandV1::IndustrialWork{..}=>execution::Transition{read,latest,input,event,command}.apply(&mut change,&mut meter,&mut fund),
                 WorldRuleCommandV1::EmergencySupply { command: operation }
-                    if !input.command.is_runtime_observation() =>
+                    if !input.command.is_runtime_observation() || input.action_id==0 =>
                 {
                     emergency::Transition {
                         read,
@@ -480,6 +482,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
+    pub completed: BTreeMap<u64, &'a crate::state::RecipeCompletionReceiptV1>,
+    pub milestone: Option<&'a crate::state::StarterIndustrialMilestoneV1>,
     pub manufacturing: BTreeMap<&'a str, &'a crate::world_rules::AgentIndustrialOrderV1>,
     pub failures: BTreeMap<u64, &'a crate::state::FactoryProductionFailureDispositionV1>,
     pub orders: BTreeMap<u64, u64>,

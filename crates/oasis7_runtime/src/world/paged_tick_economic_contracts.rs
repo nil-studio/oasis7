@@ -574,7 +574,7 @@ fn settlement_error<C: FnMut() -> bool>(
     Ok(StageError::PaidWorld { error, _fee: fee }.into())
 }
 
-fn world_binding<C: FnMut() -> bool>(
+pub(super) fn world_binding<C: FnMut() -> bool>(
     world: &crate::world::World,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<ReservedValue<String>>> {
@@ -1172,3 +1172,6 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
 #[cfg(test)]
 #[path = "paged_tick_economic_contract_tests.rs"]
 pub(super) mod tests;
+
+#[path = "paged_tick_contract_expiry.rs"]
+pub(super) mod expiry;

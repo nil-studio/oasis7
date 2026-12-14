@@ -26,7 +26,7 @@ use std::{mem::size_of, sync::Arc};
 mod authority;
 // dark: #8600
 #[path = "paged_tick_organization_activity_close.rs"]
-mod activity_close;
+pub(super) mod activity_close;
 // dark: #8600
 #[path = "paged_tick_direct_estate_deposit.rs"]
 mod direct_deposit;
@@ -237,12 +237,13 @@ impl<'a> OrganizationRows<'a> {
 
     pub(super) fn project_debits<'r>(
         &'r self,
-        power: &'r std::collections::BTreeMap<String, i64>,
+        recipes: &'r super::recipe_rows::RecipeRows,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<ReservedValue<oasis7_world_state::state::TickRuleDebits<'r>>> {
         use oasis7_proto::memory_budget::requested_btree_bytes;
         use oasis7_world_state::state::TickRuleDebits;
+        let power = &recipes.power.values;
         self.qualify(ctx)?;
         let count = self.entries.len();
         let nodes = requested_btree_bytes::<&str, &OrganizationDepositDelta>(count)
@@ -343,10 +344,13 @@ impl<'a> OrganizationRows<'a> {
             }
             rows.manifests.insert(org, delta.as_ref());
         }
+        recipes
+            .settlements
+            .project(&mut rows.recovery, &mut fee, maximum, ctx)?;
         // Source prescan and canonical hash each merge ordered maps. A
         // comparison consumes a retained or staged key in either pass.
         if !rows.is_empty() {
-            if !rows.recovery.failures.is_empty() {
+            if !rows.recovery.orders.is_empty() {
                 let world = &self.base.state;
                 for count in [
                     world.pending_recipe_jobs.len(),

@@ -348,11 +348,8 @@ where
                 let crises = crises.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
-                let rule_debits = organization.project_debits(
-                    &factories.recipes.power.values,
-                    maximum_projection,
-                    ctx,
-                )?;
+                let rule_debits =
+                    organization.project_debits(&factories.recipes, maximum_projection, ctx)?;
                 if !rule_debits.enabled.is_empty()
                     && let Some(rows) = &contracts
                 {

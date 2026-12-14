@@ -1,4 +1,5 @@
 use super::*;
+use oasis7_agent_api::world_action::ResourceKind;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -511,7 +512,7 @@ pub(in crate::world_rules) struct SupplyFacts<'a> {
     pub owner: &'a mut OwnerCheck<'a>,
 }
 impl SupplyFacts<'_> {
-    pub(super) fn current(&mut self, source: &MinimumServiceContractV1) -> bool {
+    pub(in crate::world_rules) fn current(&mut self, source: &MinimumServiceContractV1) -> bool {
         let r = &source.registration;
         r.source_ref == source.owner_source_id
             && (self.owner)(
@@ -543,4 +544,33 @@ pub(super) fn latest_location<'a>(
                 .map(|g| &g.location.1)
         })
         .or_else(|| state.agent_location_authorities.get(agent))
+}
+impl PreparedWorldRule {
+    fn refund_supply(
+        &mut self,
+        facts: &mut SupplyFacts<'_>,
+        provider: &str,
+        remaining: i64,
+    ) -> Result<(), WorldError> {
+        let state = facts.state;
+        if let Some(value) = facts.electricity.as_deref_mut() {
+            *value = oasis7_agent_api::world_resource::checked_resource_add_v1(
+                ResourceKind::Electricity,
+                *value,
+                remaining,
+            )
+            .map_err(|_| invalid("numeric_overflow"))?;
+        } else {
+            let agent = self
+                .agents
+                .entry(provider.to_owned())
+                .or_insert_with(|| state.agents[provider].clone());
+            agent
+                .state
+                .resources
+                .add(ResourceKind::Electricity, remaining)
+                .map_err(|_| invalid("numeric_overflow"))?;
+        }
+        Ok(())
+    }
 }

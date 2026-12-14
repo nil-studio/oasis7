@@ -33,7 +33,7 @@ pub struct OrganizationAvailabilityRead<'a> {
     pub(super) activity: &'a [OrganizationActivityStage<'a>],
     proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
     pub(super) settlement_alliances: &'a [(&'a str, Option<&'a crate::AllianceState>)],
-    blocked: &'a [String],
+    pub(super) blocked: &'a [String],
     material_edits: Option<&'a TickMaterialLedgerEdits>,
 }
 

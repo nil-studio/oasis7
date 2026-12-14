@@ -29,7 +29,7 @@ where
     // dark: #8600
     pub(in super::super) fn contribute_organization_activity_closes(
         &mut self,
-        loans: &[OrganizationInputLoan<'_>],
+
         maximum: usize,
     ) -> std::result::Result<usize, OrganizationActivityCloseFailure> {
         self.ensure_tick_journal_stage()?;
@@ -44,9 +44,10 @@ where
                 let anchor = stage.organization_activity_close_anchor(self.control, ctx)?;
                 let _binding_fee = reserve(64, maximum, ctx)?;
                 let binding = organization_binding(self.organization.base, ctx)?;
+                let loans = self.activity_loans(maximum, ctx)?;
                 let views = self
                     .organization
-                    .views(Some(&self.agents), loans, maximum, ctx)?;
+                    .views(Some(&self.agents), &loans, maximum, ctx)?;
                 let read = OrganizationAvailabilityRead::from_world(&self.organization.base.state)
                     .with_staged(&views.availability)
                     .with_staged_activity(&views.activity)
@@ -79,11 +80,12 @@ where
                         Ok(candidate) => candidate,
                         Err(error) => return Ok(Err(error)),
                     };
+                    let loans = self.activity_loans(maximum, ctx)?;
                     let organization = self.organization.prepare_with_sources(
                         &candidate,
                         now,
                         Some(&self.agents),
-                        loans,
+                        &loans,
                         maximum,
                         ctx,
                     )?;
@@ -157,3 +159,6 @@ fn split<T>(
 #[cfg(test)]
 #[path = "paged_tick_organization_activity_close_tests.rs"]
 mod tests;
+
+#[path = "paged_tick_organization_tail.rs"]
+mod tail;
