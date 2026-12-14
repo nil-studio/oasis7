@@ -198,6 +198,43 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert_eq!(higher_sink.calls, 1);
     assert_eq!(higher_sink.bytes, first.bytes);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+    // Use the measured cost of this same finite guest, rather than a
+    // synthetic limit. A sufficient budget must not change the result,
+    // and a positive budget below the measured cost must fail as a VM
+    // fuel error without exposing output or a successful usage receipt.
+    let mut boundary = req.clone();
+    boundary.trace_id = "usage-process-boundary".into();
+    boundary.limits.max_gas = actual.fuel_used;
+    let mut exact = Sink::default();
+    let exact_usage = worker
+        .call_to_typed_with_usage_v1(&boundary, &mut exact, &mut || false, &mut |_, _| true)
+        .unwrap();
+    assert_eq!(exact_usage.fuel_used, actual.fuel_used);
+    assert_eq!(exact_usage.fuel_limit, boundary.limits.max_gas);
+    assert_eq!(exact_usage.output_bytes, actual.output_bytes);
+    assert_eq!(exact.calls, 1);
+    assert_eq!(exact.bytes, first.bytes);
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+
+    assert!(actual.fuel_used > 1);
+    boundary.limits.max_gas -= 1;
+    boundary.trace_id = "usage-process-boundary-short".into();
+    let mut short = Sink::default();
+    let failure = worker
+        .call_to_typed_with_usage_v1(&boundary, &mut short, &mut || false, &mut |_, _| true)
+        .unwrap_err();
+    match failure {
+        WorkerExecutionErrorV1::Vm(error) => {
+            assert_eq!(error.code, ModuleCallErrorCode::OutOfFuel);
+            assert_eq!(error.module_id, boundary.module_id);
+            assert_eq!(error.trace_id, boundary.trace_id);
+        }
+        other => panic!("expected VM fuel failure, got {other:?}"),
+    }
+    assert_eq!(short.calls, 0);
+    assert!(short.bytes.is_empty());
+    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
+
     let mut legacy = Sink::default();
     worker.call_to_typed_v1(&req, &mut legacy).unwrap();
     assert_eq!(legacy.bytes, first.bytes);
