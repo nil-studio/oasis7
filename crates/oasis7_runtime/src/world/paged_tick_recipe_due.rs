@@ -110,7 +110,7 @@ where
                 .chain(rows.pending_jobs().map(|job| (&job.job_id, job)))
             {
                 ctx.charge_work(1, 24)?;
-                if job.ready_at > self.clock.time() || rows.terminated(job.job_id, ctx)? {
+                if job.ready_at > self.clock.time() || rows.terminated(id, ctx)? {
                     continue;
                 }
                 pay_id_lookup(base.len(), ctx)?;
