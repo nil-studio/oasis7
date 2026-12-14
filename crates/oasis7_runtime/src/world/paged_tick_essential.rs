@@ -178,6 +178,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
         agents: read.agents,
         materials: read.materials,
         transit: read.transit,
+        modules: read.modules,
         stock: read.stock,
         maximum,
         ctx: read.ctx,
