@@ -259,7 +259,7 @@ impl Graph {
             || matches!((&target,method.as_str()),(Target::Builtin(name),"is_empty") if ["alloc::vec::Vec", "alloc::string::String", "alloc::collections::BTreeMap", "alloc::collections::BTreeSet"].contains(&name.as_str()));
         if !known {
             let Target::Definition(id) = &target else {
-                return Err("unreviewed skip predicate binding".into());
+                return Err(format!("unreviewed skip predicate binding: {module}::{path} resolved to {target:?}"));
             };
             if method != "is_empty"
                 || id.package != "oasis7_wasm_abi"
