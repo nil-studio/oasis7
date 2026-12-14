@@ -63,7 +63,7 @@ where
         action: &Action,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(OwnedTickDomainEvent, MemoryReservation)> {
+    ) -> Result<(OwnedTickDomainEvent, MemoryReservation, usize)> {
         let (actor, target, key) = participants(action)?;
         let state = &self.base.state;
         let rows = self.modules.review.rows();
@@ -120,6 +120,11 @@ where
                 ..
             } => {
                 pay_lookup(rows.role_bindings.len(), target_agent_id, ctx)?;
+                pay_lookup(
+                    self.modules.review_binding_bytes.len(),
+                    target_agent_id,
+                    ctx,
+                )?;
                 nodes = add(
                     tree::<String, Option<BTreeSet<String>>>(1)?,
                     tree::<String, ()>(roles.len())?,
@@ -135,6 +140,17 @@ where
         }
         // Split paths for two maps, normalization, event and selected row copies.
         // A freeze lookup key is a JSON tuple (up to six bytes per source byte).
+        nodes = add(
+            nodes,
+            if target.is_some() {
+                tree::<String, usize>(1)?
+            } else {
+                tree::<u64, usize>(1)?
+            },
+        )?;
+        // Keep the outer row nodes and bounded owned graph only. Temporary
+        // normalization, diagnostics and event copies do not survive replay.
+        let retained = add(1024, add(nodes, mul(4, graph)?)?)?;
         let bytes = add(8192, add(mul(nodes, 2)?, mul(graph, 12)?)?)?;
         if bytes > maximum {
             return Err(invalid());
@@ -189,7 +205,11 @@ where
                 .unwrap_or(state.next_module_release_request_id),
         };
         let event = read.decide(id, action).ok_or_else(invalid)?;
-        Ok((ctx.clone_tick_domain_event_graph(&event, maximum)?, fee))
+        Ok((
+            ctx.clone_tick_domain_event_graph(&event, maximum)?,
+            fee,
+            retained,
+        ))
     }
 
     pub(in super::super) fn publish_review<'front>(
@@ -201,7 +221,7 @@ where
         let selected = self.admitted_rule_action(front, &settled)?;
         self.ensure_tick_journal_stage()?;
         let id = front.original.id;
-        let (event, mut fee) =
+        let (event, mut fee, retained) =
             self.contribute(|ctx| self.decide_review(id, &selected.action, maximum, ctx))?;
         if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
             let result = self.publish_industry_denial(front, event, maximum)?;
@@ -217,17 +237,38 @@ where
                 ctx,
             )
         })?;
-        if let Some(old) = &mut self.modules.review_fee {
-            old.merge(&mut fee).map_err(|_| invalid())?;
-        } else {
-            self.modules.review_fee = Some(fee);
-        }
         self.modules
             .review
             .apply(&self.base.state, event.value(), now, &|id| {
                 id == actor || Some(id) == target
             })
             .map_err(|_| invalid())?;
+        let replaced = match event.value() {
+            DomainEvent::ModuleReleaseRequested { request_id, .. }
+            | DomainEvent::ModuleReleaseRoleApproved { request_id, .. }
+            | DomainEvent::ModuleReleaseAttested { request_id, .. }
+            | DomainEvent::ModuleReleaseRejected { request_id, .. } => self
+                .modules
+                .review_request_bytes
+                .insert(*request_id, retained),
+            DomainEvent::ModuleReleaseRolesBound {
+                target_agent_id, ..
+            } => self
+                .modules
+                .review_binding_bytes
+                .insert(target_agent_id.clone(), retained),
+            _ => return Err(invalid()),
+        };
+        let mut row_fee = fee.split(retained).map_err(|_| invalid())?;
+        if let Some(old) = &mut self.modules.review_fee {
+            if let Some(bytes) = replaced {
+                drop(old.split(bytes).map_err(|_| invalid())?);
+            }
+            old.merge(&mut row_fee).map_err(|_| invalid())?;
+        } else {
+            self.modules.review_fee = Some(row_fee);
+        }
+        drop(fee);
         let control = self.control;
         let stage = self.commands.stage.as_mut().ok_or_else(invalid)?;
         let index = stage.private_event_count();

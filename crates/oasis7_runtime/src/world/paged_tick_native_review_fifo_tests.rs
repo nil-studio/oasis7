@@ -121,3 +121,29 @@ fn approval_reads_latest_binding_and_removal() {
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==denied)));
     });
 }
+
+#[test]
+fn repeated_binding_keeps_one_live_row_charge() {
+    let charge = |count| {
+        let mut world = source();
+        for _ in 0..count {
+            world.submit_action(Action::ModuleReleaseBindRoles {
+                operator_agent_id: "seller".into(),
+                target_agent_id: "buyer".into(),
+                roles: vec!["security".into()],
+            });
+        }
+        let mut retained = 0;
+        with_phase(world, no_stop, |phase, worker| {
+            let drained = phase
+                .drain_native_fifo(worker, MAX)
+                .unwrap_or_else(|_| panic!("role replay"));
+            let modules = &drained.frame.modules;
+            retained = modules.review_fee.as_ref().unwrap().bytes();
+            assert_eq!(modules.review_binding_bytes["buyer"], retained);
+        });
+        assert_ne!(retained, 0);
+        retained
+    };
+    assert_eq!(charge(1), charge(8));
+}

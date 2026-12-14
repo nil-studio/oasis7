@@ -273,3 +273,17 @@ fn module_fields_reject_both_legacy_overlays_and_compose_with_existing_tick_fiel
         .with_tick_module_fields(fields);
     codecs_match(&projection, &expected);
 }
+
+#[test]
+fn tick_review_rejects_a_second_release_projection() {
+    let state = WorldState::default();
+    let review = module_release_transition::TickReview::default();
+    let mut input = fields(&[], &[], &[], &[]);
+    input.review = Some(&review);
+    let hot = module_release_transition::PreparedModuleRelease::new(&state, Default::default());
+    let projection = WorldStateProjection::borrowed(&state)
+        .with_module_release_overlay(&hot)
+        .with_tick_module_fields(input);
+    assert!(serde_cbor::to_vec(&projection).is_err());
+    assert!(serde_json::to_vec(&projection).is_err());
+}
