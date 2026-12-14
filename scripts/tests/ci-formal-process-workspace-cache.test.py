@@ -606,6 +606,57 @@ class MixedLibraryWorkspaceCache(WorkspaceCache):
         self.assertFalse((self.root / 'target' / sample_file).exists())
         self.assertFalse((self.root / 'target' / sample_dir).exists())
 
+    def test_restore_rebases_workspace_timestamps_above_newer_dependency_cache_and_rejects_future_targets(self):
+        import time
+
+        self.seed(selection='libraries')
+        manifest = json.loads((self.cache / 'manifest.json').read_text())
+        newer_dep_ns = time.time_ns() - 5_000_000
+        touched_external = 0
+        for dep_path in self.dependencies.rglob('*'):
+            if dep_path.is_file() and 'cache_external' in dep_path.as_posix():
+                os.utime(dep_path, ns=(newer_dep_ns, newer_dep_ns))
+                touched_external += 1
+        self.assertGreater(touched_external, 0)
+
+        # 1. Newer external dependency cache outputs must not invalidate unchanged workspace libraries.
+        self.checkout()
+        restored = artifacts.cache_restore(self.root, self.cache)
+        self.assertTrue(restored['restored'], restored)
+        self.assertGreater(restored.get('rebased_outputs', 0), 0, restored)
+        recapture = artifacts.cache_begin(self.root, selection='libraries')
+        units, value = self.cargo(recapture)
+        self.assertEqual(value, 'alpha:outside:one:one')
+        for unit in units:
+            if 'bin' not in unit['target']['kind']:
+                self.assertTrue(unit['fresh'], unit)
+        restaged = artifacts.cache_stage(recapture, self.base / 'rebased-restaged')
+        self.assertTrue(restaged['save'], restaged)
+
+        # 2. Dirty workspace inputs still rebuild downstream units while unchanged lower libraries stay fresh.
+        self.checkout()
+        changed_input = self.root / 'app/input.txt'
+        changed_input.write_text('two\n')
+        old_mtime = manifest['inputs']['app/input.txt']['mtime_ns']
+        os.utime(changed_input, ns=(old_mtime, old_mtime))
+        restored_dirty = artifacts.cache_restore(self.root, self.cache)
+        self.assertTrue(restored_dirty['restored'], restored_dirty)
+        units_dirty, value_dirty = self.cargo()
+        self.assertEqual(value_dirty, 'alpha:outside:two:two')
+        fresh_by_target = {u['target']['name']: u['fresh'] for u in units_dirty if 'custom-build' not in u['target']['kind']}
+        self.assertTrue(fresh_by_target['cache_external'], units_dirty)
+        self.assertTrue(fresh_by_target['cache_support'], units_dirty)
+        self.assertFalse(fresh_by_target['cache_app'], units_dirty)
+
+        # 3. Future timestamps in pre-existing target outputs fail closed.
+        self.checkout()
+        ext_file = next(p for p in (self.root / 'target').rglob('*') if p.is_file() and 'cache_external' in p.as_posix())
+        future_ns = time.time_ns() + 60_000_000_000
+        os.utime(ext_file, ns=(future_ns, future_ns))
+        rejected = artifacts.cache_restore(self.root, self.cache)
+        self.assertFalse(rejected['restored'], rejected)
+        self.assertIn('future', rejected['reason'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -2736,19 +2736,254 @@ def run_trusted_prewarm(variant, args, env):
         process.check_returncode()
 
 
-def warm_ordinary_dependencies(plan):
-    """Build only the non-heavy required roots in the independent cache job."""
+def _ordinary_workspace_prewarm_layout():
+    ws_toml = ROOT / 'Cargo.toml'
+    if not ws_toml.is_file():
+        return {}
+    try:
+        parsed_root = tomllib.loads(ws_toml.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    ws = parsed_root.get('workspace')
+    if not isinstance(ws, dict):
+        return {}
+    ws_deps = ws.get('dependencies') if isinstance(ws.get('dependencies'), dict) else {}
+    excluded = {d.resolve() for pat in ws.get('exclude', ()) for d in ROOT.glob(pat)}
+    layout = {}
+    for member in ws.get('members', ()):
+        for directory in ROOT.glob(member):
+            manifest_path = directory / 'Cargo.toml'
+            if directory.resolve() in excluded or not manifest_path.is_file():
+                continue
+            try:
+                manifest = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            package = manifest.get('package', {})
+            pkg = package.get('name')
+            if not isinstance(pkg, str) or not pkg:
+                continue
+            has_lib = ('lib' in manifest) or (
+                package.get('autolib', True) is not False and (directory / 'src/lib.rs').is_file()
+            )
+            bins = []
+            if isinstance(manifest.get('bin'), list):
+                for entry in manifest['bin']:
+                    if isinstance(entry, dict) and isinstance(entry.get('name'), str):
+                        req_f = entry.get('required-features', ())
+                        if isinstance(req_f, list) and all(isinstance(x, str) for x in req_f):
+                            bins.append((entry['name'], tuple(req_f)))
+            if package.get('autobins', True) is not False:
+                known = {name for name, _ in bins}
+                if (directory / 'src/main.rs').is_file() and pkg not in known:
+                    bins.append((pkg, ()))
+                bin_dir = directory / 'src/bin'
+                if bin_dir.is_dir():
+                    for path in sorted(bin_dir.glob('*.rs')):
+                        if path.stem not in known:
+                            bins.append((path.stem, ()))
+                    for path in sorted(bin_dir.glob('*/main.rs')):
+                        if path.parent.name not in known:
+                            bins.append((path.parent.name, ()))
+            norm_deps, dev_deps = [], []
+
+            def collect_deps(table, out):
+                if not isinstance(table, dict):
+                    return
+                for alias, spec in table.items():
+                    if isinstance(spec, dict):
+                        base = (ws_deps.get(alias)
+                                if spec.get('workspace') is True and isinstance(ws_deps.get(alias), dict)
+                                else {})
+                        dep_name = spec.get('package', base.get('package', alias))
+                        base_df = bool(base.get('default-features', True))
+                        uses_df = bool(spec['default-features']) if 'default-features' in spec else base_df
+                        feats = tuple(sorted(set(base.get('features', ())) | set(spec.get('features', ()))))
+                        out.append((alias, dep_name, bool(spec.get('optional', False)), uses_df, feats))
+                    else:
+                        out.append((alias, alias, False, True, ()))
+
+            collect_deps(manifest.get('dependencies'), norm_deps)
+            collect_deps(manifest.get('build-dependencies'), norm_deps)
+            collect_deps(manifest.get('dev-dependencies'), dev_deps)
+            for target_expr, target_tbl in (manifest.get('target') or {}).items():
+                compact = target_expr.replace(' ', '')
+                if 'wasm32' in compact and 'not(target_arch="wasm32")' not in compact:
+                    continue
+                if isinstance(target_tbl, dict):
+                    collect_deps(target_tbl.get('dependencies'), norm_deps)
+                    collect_deps(target_tbl.get('build-dependencies'), norm_deps)
+                    collect_deps(target_tbl.get('dev-dependencies'), dev_deps)
+            features_tbl = manifest.get('features')
+            layout[pkg] = {
+                'features': features_tbl if isinstance(features_tbl, dict) else {},
+                'has_lib': has_lib,
+                'bins': bins,
+                'norm_deps': norm_deps,
+                'dev_deps': dev_deps,
+            }
+    return layout
+
+
+def _enabled_package_features(pkg, info, requested_features, no_default):
+    avail = info['features']
+    enabled = set()
+    if not no_default and 'default' in avail:
+        enabled.add('default')
+    for feature in requested_features:
+        if '/' in feature:
+            owner, name = feature.split('/', 1)
+            if owner == pkg and name in avail:
+                enabled.add(name)
+        elif feature in avail:
+            enabled.add(feature)
+    pending = list(enabled)
+    while pending:
+        current = pending.pop()
+        for item in avail.get(current, ()):
+            if not isinstance(item, str):
+                continue
+            bare = item.removeprefix('dep:')
+            if bare in avail and bare not in enabled:
+                enabled.add(bare)
+                pending.append(bare)
+    return enabled
+
+
+def ordinary_non_libtest_prewarm_args(args, *, layout=None):
+    """Convert an ordinary --tests graph into an exact unified non-libtest cargo build."""
+    if not args or '--tests' not in args or '--all-targets' in args:
+        return None
+    if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
+        return None
+    no_default = '--no-default-features' in args
+    roots, explicit_bins, req_features, other_flags = [], [], [], []
+    idx = 1
+    while idx < len(args):
+        token = args[idx]
+        if token in ('-p', '--package') and idx + 1 < len(args):
+            roots.append(args[idx + 1])
+            idx += 2
+        elif token == '--bin' and idx + 1 < len(args):
+            if args[idx + 1] not in explicit_bins:
+                explicit_bins.append(args[idx + 1])
+            idx += 2
+        elif token == '--features' and idx + 1 < len(args):
+            for feat in args[idx + 1].split(','):
+                if feat and feat not in req_features:
+                    req_features.append(feat)
+            idx += 2
+        elif token in ('--tests', '--no-run', '--lib'):
+            idx += 1
+        else:
+            other_flags.append(token)
+            idx += 1
+    if not roots:
+        return None
+    if layout is None:
+        layout = _ordinary_workspace_prewarm_layout()
+    active_norm = set(roots)
+    queue = [(r, _enabled_package_features(r, layout[r], req_features, no_default))
+             for r in roots if r in layout]
+    while queue:
+        pkg, enabled = queue.pop()
+        avail = layout[pkg]['features']
+        activated_opt = {
+            item.split('/', 1)[0].removeprefix('dep:').rstrip('?')
+            for feat in enabled for item in avail.get(feat, ()) if isinstance(item, str)
+        } | enabled
+        for alias, dep_name, is_opt, _, _ in layout[pkg]['norm_deps']:
+            if dep_name not in layout or (is_opt and alias not in activated_opt):
+                continue
+            if dep_name not in active_norm:
+                active_norm.add(dep_name)
+                queue.append((dep_name, _enabled_package_features(dep_name, layout[dep_name], (), False)))
+    extra_pkgs, extra_feats, need_lib = [], [], False
+    selected_bins = list(explicit_bins)
+    for root_pkg in roots:
+        info = layout.get(root_pkg)
+        if info is None:
+            need_lib = True
+            continue
+        enabled = _enabled_package_features(root_pkg, info, req_features, no_default)
+        if info['has_lib']:
+            need_lib = True
+        else:
+            for bin_name, required_f in info['bins']:
+                if set(required_f) <= enabled:
+                    if bin_name not in selected_bins:
+                        selected_bins.append(bin_name)
+                    break
+        for _, dep_name, _, uses_df, feats in info['dev_deps']:
+            dep_info = layout.get(dep_name)
+            if dep_info is None:
+                continue
+            if (dep_name not in active_norm and dep_info['has_lib'] and not dep_info['bins']
+                    and dep_name not in roots and dep_name not in extra_pkgs):
+                extra_pkgs.append(dep_name)
+            if uses_df and 'default' in dep_info['features']:
+                qualified_df = f'{dep_name}/default'
+                if qualified_df not in req_features and qualified_df not in extra_feats:
+                    extra_feats.append(qualified_df)
+            for feat in feats:
+                if feat in dep_info['features']:
+                    qualified = f'{dep_name}/{feat}'
+                    if qualified not in req_features and qualified not in extra_feats:
+                        extra_feats.append(qualified)
+    effective_features = []
+    qualify_unqualified = bool(extra_pkgs) and all(r in layout for r in roots)
+    for feat in req_features:
+        if qualify_unqualified and '/' not in feat:
+            for r in roots:
+                if feat in layout[r]['features']:
+                    qf = f'{r}/{feat}'
+                    if qf not in effective_features:
+                        effective_features.append(qf)
+        elif feat not in effective_features:
+            effective_features.append(feat)
+    for feat in extra_feats:
+        if feat not in effective_features:
+            effective_features.append(feat)
+    out = ['build']
+    for pkg in [*roots, *extra_pkgs]:
+        out.extend(('-p', pkg))
+    if need_lib:
+        out.append('--lib')
+    for bin_name in selected_bins:
+        out.extend(('--bin', bin_name))
+    if effective_features:
+        out.extend(('--features', ','.join(effective_features)))
+    out.extend(other_flags)
+    return out
+
+
+def warm_ordinary_dependencies(plan=None):
+    """Build non-libtest unified dependency graphs for all ordinary variants."""
     validate_plan_identity(plan)
-    variants = isolate_ordinary_builds(build_variants('ordinary', plan),
-                                       load_ordinary_artifact_isolated_packages())
+    layout = _ordinary_workspace_prewarm_layout()
+    variants = list(isolate_ordinary_builds(build_variants('ordinary', plan),
+                                            load_ordinary_artifact_isolated_packages()))
+    if production_binary_contract(plan) is None:
+        variants = batch_ordinary_viewer_build(variants)
+    warm_steps = []
     for name, args, _ in variants:
-        if name == 'required':
-            warm = trusted_non_runtime_prewarm_args(args)
+        if name == 'required' or name.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX):
+            warm = ordinary_non_libtest_prewarm_args(args, layout=layout)
             if warm:
-                run_trusted_prewarm(name, warm, build_environment('ordinary'))
-                return
-    # A successful empty run would reserve the immutable dependency key.
-    raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
+                warm_steps.append((name, warm))
+        elif name in ('viewer', 'default-production-viewer') and args[:1] == ['build']:
+            warm_steps.append((name, list(args)))
+        elif name in ('snapshot-tests', 'viewer-snapshot-tests') and args[:1] == ['test'] and '--lib' in args:
+            warm_steps.append((name, ['build', *(tok for tok in args[1:] if tok != '--no-run')]))
+    if not warm_steps:
+        # A successful empty run would reserve the immutable dependency key.
+        raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
+    if native_worker_host() and _WORKER_SPEC['package'] in layout:
+        worker_name, worker_args, _ = worker_build_variant()
+        warm_steps.append((worker_name, worker_args))
+    env = build_environment('ordinary')
+    for name, warm_args in warm_steps:
+        run_trusted_prewarm(name, warm_args, env)
 
 
 def trusted_non_runtime_prewarm_args(args):
@@ -2791,6 +3026,7 @@ def trusted_non_runtime_prewarm_args(args):
         kept.append(token)
         idx += 1
     return kept if remaining else None
+
 
 
 def ordinary_runtime_compiler_environment(env, resources):
@@ -3515,8 +3751,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             base_variant_env = variant_env
             if limit_runtime_jobs:
                 variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
-                prewarm_args = (trusted_non_runtime_prewarm_args(args)
-                                if policy == 'serial_trusted_cache_writer' else None)
+                prewarm_args = (
+                    ordinary_non_libtest_prewarm_args(args)
+                    if policy in ('serial_trusted_cache_writer', 'serial_candidate_runtime_libtest')
+                    else None
+                )
                 if prewarm_args is not None:
                     run_trusted_prewarm(variant, prewarm_args, base_variant_env)
             else:
@@ -5695,14 +5934,54 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
                 _cache_walk(destination)
                 overlapping_unit_roots.append(name)
         stale_unhashed_roots = _stale_unhashed_library_fingerprints(target, files, unit_roots)
+        replaced_roots = tuple(Path(name) for name in (*overlapping_unit_roots, *stale_unhashed_roots))
+        max_existing_target_mtime_ns = 0
+        if target.exists():
+            existing_target_files, _ = _cache_walk(target)
+            max_existing_target_mtime_ns = max(
+                (
+                    info.st_mtime_ns
+                    for rel, info in existing_target_files.items()
+                    if rel not in files and not any(Path(rel).is_relative_to(root_rel) for root_rel in replaced_roots)
+                ),
+                default=0,
+            )
+            if max_existing_target_mtime_ns >= time.time_ns():
+                raise ValueError('existing Cargo target contains future timestamp')
+        min_ws_output_mtime_ns = min(item['mtime_ns'] for item in (*files.values(), *directories.values()))
+        if max_existing_target_mtime_ns >= min_ws_output_mtime_ns:
+            max_unchanged_input_mtime_ns = max(
+                (
+                    meta['mtime_ns']
+                    for name in current
+                    if name not in refresh
+                    and (meta := inputs.get(name)) is not None
+                    and all(current[name][key] == meta[key] for key in ('bytes', 'mode', 'sha256'))
+                ),
+                default=0,
+            )
+            unique_ws_mtimes = sorted({item['mtime_ns'] for item in (*files.values(), *directories.values())})
+            base_ns = max(max_existing_target_mtime_ns, max_unchanged_input_mtime_ns) + 1_000
+            remap = {old_ns: base_ns + idx * 1_000 for idx, old_ns in enumerate(unique_ws_mtimes)}
+            max_rebased_ns = base_ns + len(unique_ws_mtimes) * 1_000
+            restore_files = {name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in files.items()}
+            restore_directories = {
+                name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in directories.items()
+            }
+            rebased_outputs = len(restore_files)
+        else:
+            restore_files, restore_directories, max_rebased_ns, rebased_outputs = files, directories, 0, 0
         written = True
         for name in [*overlapping_unit_roots, *stale_unhashed_roots]:
             shutil.rmtree(_cache_path(target, name))
-        _cache_copy(cache / 'target', target, files, directories, consume_source=consume_source)
+        _cache_copy(cache / 'target', target, restore_files, restore_directories, consume_source=consume_source)
         changed = matched = refreshed = 0
         # Validation rejects future metadata; this stamp is strictly newer than
         # every restored Cargo freshness reference, including build-script runs.
         stamp = time.time_ns()
+        while stamp <= max_rebased_ns:
+            time.sleep(0.001)
+            stamp = time.time_ns()
         for name in current:
             metadata = inputs.get(name)
             same = metadata is not None and all(
@@ -5723,6 +6002,7 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
         report.update(restored=True, changed_inputs=changed, matched_inputs=matched,
                       refreshed_inputs=refreshed, replaced_outputs=replaced_outputs,
                       replaced_unit_directories=len(overlapping_unit_roots) + len(stale_unhashed_roots),
+                      rebased_outputs=rebased_outputs,
                       raw_bytes=sum(item['bytes'] for item in files.values()))
     except (OSError, ValueError, KeyError, TypeError) as error:
         if written:
