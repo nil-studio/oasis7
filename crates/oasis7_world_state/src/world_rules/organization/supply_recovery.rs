@@ -23,8 +23,19 @@ pub struct MinimumRegistration {
     pub id: String,
     pub contract: Contract,
 }
+#[path = "emergency.rs"]
+mod emergency;
+use crate::world_rules::EmergencySupplyStateV1 as Emergency;
+pub struct SupplyInputs<'a> {
+    pub prior: &'a [&'a SupplyRecovery],
+    pub electricity: Option<i64>,
+    pub restricted: &'a BTreeMap<String, i64>,
+}
 #[derive(Debug)]
 pub struct SupplyRecovery {
+    pub emergency: Option<Box<Emergency>>,
+    pub electricity: Option<i64>,
+    pub governance_effect: Option<(String, String)>,
     pub minimum: Option<MinimumRegistration>,
     pub receipt: (String, WorldRuleReceiptV1),
     pub activity: Option<(String, u64)>,
@@ -270,7 +281,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     pub fn prepare_supply_recovery(
         &mut self,
         read: OrganizationAvailabilityRead<'_>,
-        prior: &[&SupplyRecovery],
+        latest: SupplyInputs<'_>,
         event: &DomainEvent,
         now: u64,
         maximum: usize,
@@ -312,6 +323,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             fund.add(&mut meter, bytes)?;
             meter.charge(bytes, bytes)?;
             let mut change = SupplyRecovery {
+                emergency: None,
+                electricity: None,
+                governance_effect: None,
                 receipt: (
                     key.key,
                     WorldRuleReceiptV1 {
@@ -332,9 +346,22 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             };
             let source = Source {
                 rules: read.rules,
-                prior,
+                prior: latest.prior,
             };
             let result = match input.command {
+                WorldRuleCommandV1::EmergencySupply { command: operation }
+                    if !input.command.is_runtime_observation() =>
+                {
+                    emergency::Transition {
+                        read,
+                        latest,
+                        event,
+                        input,
+                        operation,
+                        command,
+                    }
+                    .apply(&mut change, &mut meter, &mut fund)
+                }
                 WorldRuleCommandV1::MinimumService { .. } => {
                     source.register(read, input, &mut change, &mut meter, &mut fund, command)
                 }
@@ -364,6 +391,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
+    pub emergency: Option<&'a Emergency>,
     pub world: Option<&'a String>,
     pub minimum: BTreeMap<&'a str, &'a Contract>,
     pub regions: BTreeMap<&'a str, &'a String>,

@@ -38,6 +38,7 @@ enum Update {
     Availability(oasis7_world_state::world_rules::OwnedOrganizationAvailabilityDelta),
 }
 struct DepositState<'a> {
+    absorbed_power: bool,
     organization: SharedMaterialEntry<'a>,
     material: Option<PreparedBuildMaterials>,
     actor: Option<PreparedBuildActor>,
@@ -108,6 +109,10 @@ where
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<DepositState<'frame>> {
+        let (absorbed_power, electricity) = match &update {
+            Update::Recovery(row) => (row.change().emergency.is_some(), row.change().electricity),
+            _ => (false, None),
+        };
         let activity = match &update {
             Update::Recovery(row) => &row.change().activity,
             Update::Registration(row) => &row.change().activity,
@@ -117,7 +122,10 @@ where
         };
         let actor = activity
             .as_ref()
-            .map(|(actor, at)| self.agents.prepare_build_actor(actor, None, *at, ctx))
+            .map(|(actor, at)| {
+                self.agents
+                    .prepare_build_actor(actor, electricity, *at, ctx)
+            })
             .transpose()?;
         let balance = match &update {
             Update::Recovery(row) => row
@@ -177,6 +185,7 @@ where
             )?,
         };
         Ok(DepositState {
+            absorbed_power,
             organization,
             material,
             actor,
@@ -208,14 +217,17 @@ where
                 return Err(invalid());
             }
             let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
-            let Action::WorldRule { command, .. } = &envelope.action else {
+            let Action::WorldRule { command, actor_id,.. } = &envelope.action else {
                 return Ok(None);
             };
 
             if !super::super::organization_deposit_action::supported(command) {
                 return Ok(None);
             }
-            let (body, delta) = {
+            let electricity=if matches!(command,WorldRuleCommandV1::EmergencySupply{command:oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize{..}}){
+    self.agents.latest_actor_stock(actor_id,oasis7_agent_api::world_action::ResourceKind::Electricity,ctx)?
+}else{None};
+let (body, delta) = {
                 let edits = self.materials.organization_material_edits(ctx)?;
                 let base = &self.organization.base.state;
                 let alliances = self.alliances.settlement_rows(base, maximum, ctx)?;
@@ -261,11 +273,11 @@ where
                     |event, maximum, ctx| {
                         if matches!(
                             command,
-                            WorldRuleCommandV1::MinimumService { .. }
+                            WorldRuleCommandV1::EmergencySupply{..} | WorldRuleCommandV1::MinimumService { .. }
                                 | WorldRuleCommandV1::SettleSupply { .. }
                                 | WorldRuleCommandV1::CloseSupply { .. }
                         ) {
-                            ctx.prepare_supply_recovery(read, &views.recovery, event, now, maximum)
+                            ctx.prepare_supply_recovery(read, oasis7_world_state::world_rules::SupplyInputs{prior:&views.recovery,electricity,restricted:&self.factories.recipes.power.values}, event, now, maximum)
                                 .map(|v| v.map(Update::Recovery))
                         } else if matches!(
                             command,
@@ -320,6 +332,9 @@ where
             }
             if let Some(material) = state.material {
                 material.apply(&mut self.materials);
+            }
+            if state.absorbed_power {
+                self.factories.recipes.power = Default::default();
             }
             state.organization.apply(&mut self.organization);
         }

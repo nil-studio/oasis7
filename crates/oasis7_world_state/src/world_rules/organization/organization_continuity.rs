@@ -69,7 +69,7 @@ pub use deposit::{
     OrganizationDepositDebit, OrganizationDepositDelta, OwnedOrganizationDepositDelta,
 };
 pub(crate) use recovery::Replaced;
-pub use recovery::{OwnedSupplyRecovery, SupplyRecovery, TickSupplyChanges};
+pub use recovery::{OwnedSupplyRecovery, SupplyInputs, SupplyRecovery, TickSupplyChanges};
 
 #[path = "organization_cases.rs"]
 mod cases;

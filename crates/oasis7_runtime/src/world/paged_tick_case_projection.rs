@@ -322,7 +322,17 @@ pub(super) fn recover<'a>(
     if rows.receipts.insert(key, receipt).is_some() {
         return Err(invalid());
     }
+    if let Some((proposal, result)) = &delta.governance_effect {
+        extend(fee, tree::<&String, &String>(1)?, maximum, ctx)?;
+        pay_lookup(rows.governance.len(), proposal, ctx)?;
+        if rows.governance.insert(proposal, result).is_some() {
+            return Err(invalid());
+        }
+    }
     let edits = &mut rows.recovery;
+    if let Some(s) = delta.emergency.as_deref() {
+        edits.emergency = Some(s);
+    }
     let count = add(add(delta.batches.len(), delta.lines.len())?, 2)?;
     extend(
         fee,
@@ -372,7 +382,7 @@ pub(super) fn pay_recovery(
 ) -> Result<()> {
     let edits = &rows.recovery;
     if edits.world.is_some() {
-        let supply = &base.emergency_supply;
+        let supply = edits.emergency.unwrap_or(&base.emergency_supply);
         for id in supply
             .minimum_services
             .keys()

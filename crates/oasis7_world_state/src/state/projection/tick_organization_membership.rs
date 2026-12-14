@@ -152,7 +152,10 @@ impl Serialize for Rules<'_> {
             rules.serialize_fields(
                 serializer,
                 &power::Supply {
-                    base: &self.base.emergency_supply,
+                    base: edits
+                        .recovery
+                        .emergency
+                        .unwrap_or(&self.base.emergency_supply),
                     edits: edits.power,
                     registration: &edits.recovery,
                 },

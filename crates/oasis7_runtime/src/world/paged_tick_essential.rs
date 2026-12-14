@@ -97,10 +97,13 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     let Some(plan) = plan else {
         reject!(denied("unsupported_essential_recipe"));
     };
-    let Some(rules) = &state.world_rules else {
+    let Some(supply) = read
+        .supply
+        .or_else(|| state.world_rules.as_ref().map(|r| &r.emergency_supply))
+    else {
         reject!(denied("resource_blocked"));
     };
-    let supply = &rules.emergency_supply;
+
     let (binding, fee) = super::super::organization_deposit_action::paid_binding(world, ctx)?;
     let (Some(binding), Some(binding_fee)) = (binding, fee) else {
         reject!(denied("emergency_supply_world_binding_mismatch"));
@@ -173,6 +176,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
         path_ids: &[],
     };
     let mut preview = Replay {
+        supply: read.supply,
         policy: read.policy,
         factories: read.factories,
         agents: read.agents,

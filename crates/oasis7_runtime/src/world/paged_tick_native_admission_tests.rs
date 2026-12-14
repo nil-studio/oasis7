@@ -625,3 +625,108 @@ fn certified_minimum_services_share_a_region_and_reject_duplicate_obligations() 
         );
     });
 }
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn emergency_authorization_replay_debits_once_and_reserves_the_current_need() {
+    use oasis7_agent_api::world_action::{
+        EmergencyNeedV1, EmergencySupplyCommandV1 as Op, WorldRuleCommandV1 as Rule,
+    };
+    use oasis7_world_state::world_rules::{need_key, request_key};
+    let (mut source, action) = crate::world_rules::emergency_authorize_fixture();
+    source.state.time = 899;
+    let before = source
+        .agent_resource_balance("owner", ResourceKind::Electricity)
+        .unwrap();
+    source.submit_action(action.clone());
+    source.submit_action(action.clone());
+    let mut rebound = action;
+    let Action::WorldRule { request_id, .. } = &mut rebound else {
+        unreachable!()
+    };
+    *request_id = "reuse-approval".into();
+    let rejected = source.submit_action(rebound);
+    let id = request_key("owner", "fixture-auth");
+    let last = source.submit_action(Action::WorldRule {
+        actor_id: "primary".into(),
+        request_id: "latest-need".into(),
+        command: Rule::EmergencySupply {
+            command: Op::Request {
+                authorization_id: id.clone(),
+                needs: vec![EmergencyNeedV1 {
+                    obligation_id: "minimum-primary".into(),
+                    interval_start: 960,
+                }],
+            },
+        },
+    });
+    industry_fifo::compare(source, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(
+            prefix
+                .agent_resource_balance("owner", ResourceKind::Electricity)
+                .unwrap(),
+            before - 9
+        );
+        assert_eq!(rules.governance_effects["fixture-auth"], id);
+        assert!(
+            rules.emergency_supply.authorizations[&id]
+                .requested
+                .contains(&need_key("minimum-primary", 960))
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==rejected)));
+    });
+}
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn emergency_freeze_allocate_partial_delivery_and_overdraw_share_the_successor() {
+    use oasis7_agent_api::world_action::{
+        EmergencySupplyCommandV1 as Op, WorldRuleCommandV1 as Rule,
+    };
+    use oasis7_world_state::world_rules::{need_key, request_key};
+    let mut source = crate::world_rules::tests::freeze_fixture();
+    let mut submit = |id: &str, command| {
+        source.submit_action(Action::WorldRule {
+            actor_id: "owner".into(),
+            request_id: id.into(),
+            command: Rule::EmergencySupply { command },
+        })
+    };
+    submit(
+        "fixture-freeze",
+        Op::Freeze {
+            authorization_id: request_key("owner", "fixture-auth"),
+        },
+    );
+    let batch_id = request_key("owner", "fixture-freeze");
+    submit(
+        "allocate",
+        Op::Allocate {
+            batch_id: batch_id.clone(),
+        },
+    );
+    let need_id = need_key("minimum-primary", 960);
+    let mut deliver = |id: &str, quantity| {
+        submit(
+            id,
+            Op::Deliver {
+                batch_id: batch_id.clone(),
+                need_id: need_id.clone(),
+                quantity,
+            },
+        )
+    };
+    deliver("part", 4);
+    deliver("part", 4);
+    deliver("rest", 5);
+    let last = deliver("overdraw", 1);
+    industry_fifo::compare(source, last, |prefix, events| {
+        let supply = &prefix.state.world_rules.as_ref().unwrap().emergency_supply;
+        assert_eq!(supply.restricted_power[&need_id].remaining, 9);
+        assert_eq!(
+            supply.authorizations[&request_key("owner", "fixture-auth")].remaining,
+            0
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}

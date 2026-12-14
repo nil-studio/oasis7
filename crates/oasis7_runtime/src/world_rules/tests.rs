@@ -147,3 +147,8 @@ pub fn emergency_authorize_fixture() -> (World, Action) {
 pub fn essential_recipe_fixture() -> (World, Action) {
     supply_tests::essential_recipe_fixture()
 }
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+pub fn freeze_fixture() -> World {
+    supply_tests::freeze_fixture()
+}

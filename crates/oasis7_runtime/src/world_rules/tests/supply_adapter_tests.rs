@@ -707,7 +707,7 @@ pub fn authorized_preparation_fixture() -> (World, Action) {
     )
 }
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
-pub fn essential_preparation_fixture() -> (World, Action) {
+fn requested_supply() -> WorldState {
     let (mut state, authorization) = observed_authorization_fixture(840);
     apply(
         &mut state,
@@ -730,6 +730,18 @@ pub fn essential_preparation_fixture() -> (World, Action) {
         ),
         850,
     );
+    state
+}
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+pub fn freeze_fixture() -> World {
+    let mut state = requested_supply();
+    state.time = 899;
+    supply_test_world(state, "supply-test-world")
+}
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+pub fn essential_preparation_fixture() -> (World, Action) {
+    let mut state = requested_supply();
+    let auth = request_key("owner", "fixture-auth");
     apply(
         &mut state,
         &event(

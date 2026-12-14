@@ -54,6 +54,9 @@ impl OrganizationEffect {
             }
             Self::Recovery(row) => {
                 let row = *row;
+                if let Some(s) = row.emergency {
+                    rules.emergency_supply = *s;
+                }
                 if let Some(m) = row.minimum {
                     let supply = &mut rules.emergency_supply;
                     supply.world_id = Some(m.world);
@@ -81,7 +84,7 @@ impl OrganizationEffect {
                         .get_mut(&key)
                         .expect("prepared lineage") = line;
                 }
-                (Some(row.receipt), None, row.activity)
+                (Some(row.receipt), row.governance_effect, row.activity)
             }
             Self::Registration(row) => {
                 match row.change {
@@ -460,6 +463,10 @@ impl OrganizationEffect {
         };
         match self {
             Self::Recovery(row) => {
+                backing.tree::<String, String>(
+                    gov_count,
+                    usize::from(row.governance_effect.is_some()),
+                )?;
                 if row.minimum.is_some() {
                     backing
                         .tree::<String, oasis7_world_state::world_rules::MinimumServiceContractV1>(

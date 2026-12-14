@@ -51,6 +51,7 @@ mod native;
 
 struct Replay<'rows, 'base, 'work, 'ctx, C> {
     preview: Option<(&'rows str, i64)>,
+    supply: Option<&'rows oasis7_world_state::world_rules::EmergencySupplyStateV1>,
     policy: &'rows crate::GameplayPolicyState,
     factories: &'rows FactoryRows<'base>,
     agents: &'rows AgentRows<'base>,
@@ -296,6 +297,7 @@ where
                     ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
                     self.factories.qualify(ctx)?;
                     let mut read = Replay {
+                        supply: self.organization.latest_supply(ctx)?,
                         preview: None,
                         policy: self.latest_gameplay_policy(ctx)?,
                         factories: &self.factories,

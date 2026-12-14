@@ -181,6 +181,20 @@ impl EmergencySupplyStateV1 {
         e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
         now: u64,
     ) -> Result<(), WorldError> {
+        self.validate_current_sources_with(
+            state,
+            &mut |source| super::minimum_service::source_owner_is_current(state, source),
+            e,
+            now,
+        )
+    }
+    pub(super) fn validate_current_sources_with(
+        &self,
+        state: &WorldState,
+        current: &mut impl FnMut(&MinimumServiceContractV1) -> bool,
+        e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
+        now: u64,
+    ) -> Result<(), WorldError> {
         for id in &e
             .observations
             .last()
@@ -192,9 +206,10 @@ impl EmergencySupplyStateV1 {
                 .get(id)
                 .ok_or_else(|| invalid("need_source_unverifiable"))?;
             if !self.minimum_services.contains_key(id)
-                || self.minimum_services.get(id).is_none_or(|source| {
-                    !super::minimum_service::source_owner_is_current(state, source)
-                })
+                || self
+                    .minimum_services
+                    .get(id)
+                    .is_none_or(|source| !current(source))
                 || !validate_location(state, &service.beneficiary_id, &service.location_id, now)
                 || state
                     .gameplay_policy

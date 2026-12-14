@@ -280,6 +280,7 @@ pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
     matches!(
         command,
         WorldRuleCommandV1::OrganizationContinuity { .. }
+            | WorldRuleCommandV1::EmergencySupply { .. }
             | WorldRuleCommandV1::MinimumService { .. }
             | WorldRuleCommandV1::SettleSupply { .. }
             | WorldRuleCommandV1::CloseSupply { .. }

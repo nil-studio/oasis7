@@ -502,3 +502,22 @@ pub(super) fn check_terminal_supply(
     }
     Err(invalid(reason).into())
 }
+
+type OwnerCheck<'a> = dyn FnMut(&str, &str, &str, Option<&str>) -> bool + 'a;
+pub(in crate::world_rules) struct SupplyFacts<'a> {
+    pub state: &'a WorldState,
+    pub electricity: Option<&'a mut i64>,
+    pub owner: &'a mut OwnerCheck<'a>,
+}
+impl SupplyFacts<'_> {
+    pub(super) fn current(&mut self, source: &MinimumServiceContractV1) -> bool {
+        let r = &source.registration;
+        r.source_ref == source.owner_source_id
+            && (self.owner)(
+                &r.beneficiary_id,
+                &r.controller_id,
+                &r.source_ref,
+                Some(&source.operator_agent_id),
+            )
+    }
+}
