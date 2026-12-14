@@ -596,7 +596,11 @@ mod tests {
             max_items: 4096,
         };
         let wire = encode_rule_plan_v1(&plan, bounds).unwrap();
-        let expected = rule_plan_hash_v1("v1", [7; 32], [8; 32], &plan, bounds).unwrap();
+        let mut world_manifest_hash = [0; 32];
+        hex::decode_to_slice(world.current_manifest_hash().unwrap(), &mut world_manifest_hash)
+            .unwrap();
+        let expected =
+            rule_plan_hash_v1("v1", world_manifest_hash, [8; 32], &plan, bounds).unwrap();
         let col = ColumnContract {
             semantic: "power",
             unit: "W",
@@ -709,7 +713,7 @@ mod tests {
             },
             identity: PlanIdentityInput {
                 execution_version: "v1",
-                governing_manifest_hash: [7; 32],
+                governing_manifest_hash: world_manifest_hash,
                 activation_id: [8; 32],
                 expected_plan_hash: expected,
             },
@@ -720,6 +724,18 @@ mod tests {
         assert_eq!(result.compiled.usage(), usage);
         assert_eq!(result.plan_hash, expected);
         assert_eq!(result.nodes.artifact_bytes, artifact_len);
+        // A self-consistent plan digest for a different manifest does not
+        // describe this World. Reject even when the supplied digest matches.
+        let mut foreign = input();
+        let mut other_manifest_hash = world_manifest_hash;
+        other_manifest_hash[0] ^= 1;
+        foreign.identity.governing_manifest_hash = other_manifest_hash;
+        foreign.identity.expected_plan_hash =
+            rule_plan_hash_v1("v1", other_manifest_hash, [8; 32], &plan, bounds).unwrap();
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, foreign),
+            Err(PlanCandidateError::WorldManifestMismatch)
+        ));
         let mut invalid = input();
         invalid.identity.activation_id = [9; 32];
         assert!(matches!(

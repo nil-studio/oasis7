@@ -9,7 +9,7 @@ use super::{
 };
 use crate::modules::ModuleRegistry;
 use oasis7_wasm_abi::rule_plan::{
-    RuleHashV1, RulePlanLimitsV1, RuleWireBoundsV1, rule_plan_hash_v1,
+    RuleHashV1, RulePlanLimitsV1, RuleWireBoundsV1, rule_hash_hex_v1, rule_plan_hash_v1,
 };
 use oasis7_wasm_orchestrator::{
     CompileContracts, CompileError, CompiledCandidate, LogicalUsage, compile_candidate,
@@ -37,6 +37,7 @@ pub(super) enum PlanCandidateError {
     Compile(CompileError),
     Nodes(NodeManifestError),
     PlanIdentity,
+    WorldManifestMismatch,
     ModuleResourceLimit,
 }
 
@@ -58,6 +59,14 @@ impl World {
         bytes: &[u8],
         input: PlanCompileInput<'_>,
     ) -> Result<RuntimeCompiledRuleCandidate, PlanCandidateError> {
+        // The ordinary World view must be the view named by the candidate.
+        // This is a consistency check only; it does not prove activation.
+        let world_manifest_hash = self
+            .current_manifest_hash()
+            .map_err(|_| PlanCandidateError::WorldManifestMismatch)?;
+        if world_manifest_hash != rule_hash_hex_v1(&input.identity.governing_manifest_hash) {
+            return Err(PlanCandidateError::WorldManifestMismatch);
+        }
         let resources = input.contracts.resources;
         let compiled = compile_candidate(
             bytes,
