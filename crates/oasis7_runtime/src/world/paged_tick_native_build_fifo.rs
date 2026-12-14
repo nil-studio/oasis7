@@ -79,18 +79,25 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
-                    // Subscription routing is a separate qualification. A
-                    // subscription-free registry may already have live instances.
-                    ctx.charge_work(base.module_registry.records.len() as u64, 0)?;
-                    if !with_modules
-                        || base
-                            .module_registry
-                            .records
-                            .values()
-                            .any(|r| !r.manifest.subscriptions.is_empty())
-                        || base.state.world_rules.is_some()
-                    {
+                    if !with_modules || base.state.world_rules.is_some() {
                         return Err(unsupported("native actor/factory module/rule profile"));
+                    }
+                    // Only modules active at entry could have subscribed to the prologue.
+                    // Later activations are routed from the staged module view.
+                    let registry = &base.module_registry;
+                    ctx.charge_work(registry.active.len() as u64, 0)?;
+                    for (id, version) in &registry.active {
+                        let key = super::super::module_read_view::paid_module_record_key(
+                            id, version, maximum, ctx,
+                        )?;
+                        pay_lookup(registry.records.len(), key.as_str(), ctx)?;
+                        if registry
+                            .records
+                            .get(key.as_str())
+                            .is_none_or(|r| !r.manifest.subscriptions.is_empty())
+                        {
+                            return Err(unsupported("native actor/factory module/rule profile"));
+                        }
                     }
                     // SafeAlternative binds an actual action ID independently of
                     // its family. Do not authorize any row until the paid guard

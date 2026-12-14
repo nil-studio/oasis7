@@ -495,7 +495,8 @@ fn applying_reviewed_release_publishes_profiles_and_manifest_mapping_once() {
 #[test]
 fn activating_registered_code_does_not_revalidate_an_expired_requirement() {
     let (mut world, mut old) = lifecycle::fixture(0);
-    old.required_caps.push("no-longer-registered".into());
+    old.required_caps
+        .push(crate::tests::seed_expired_requirement(&mut world));
     old.subscriptions.push(ModuleSubscription {
         event_kinds: vec![],
         action_kinds: vec!["action.economy.build_factory".into()],
