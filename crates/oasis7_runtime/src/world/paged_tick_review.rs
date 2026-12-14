@@ -153,9 +153,9 @@ where
                 continue;
             }
             if id != crate::M1_STORAGE_POWER_MODULE_ID
-                && !view
+                && view
                     .instance(id, ctx)?
-                    .is_some_and(|r| r.module_id == crate::M1_STORAGE_POWER_MODULE_ID)
+                    .is_none_or(|r| r.module_id != crate::M1_STORAGE_POWER_MODULE_ID)
             {
                 continue;
             }
