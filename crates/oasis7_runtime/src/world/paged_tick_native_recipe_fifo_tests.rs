@@ -102,3 +102,85 @@ fn native_recipe_fifo_routes_block_resume_and_busy_rejection_against_hot_prefix(
         });
     }
 }
+
+#[test]
+fn paid_recipe_consumption_precedes_new_arrivals_on_the_retained_path() {
+    let (mut source, _, actor, [_, start, _]) = recipe_fifo_source();
+    let path = &source.state.completed_logistics_paths["path"];
+    source.state.pending_material_transits.insert(
+        200,
+        crate::MaterialTransitJobState {
+            job_id: 200,
+            requester_agent_id: actor.into(),
+            from_ledger: path.from_ledger.clone(),
+            to_ledger: path.to_ledger.clone(),
+            kind: path.kind.clone(),
+            amount: 7,
+            distance_km: 0,
+            loss_bps: 0,
+            priority: Default::default(),
+            route_id: None,
+            path_id: Some("path".into()),
+            route_ids: path.route_ids.clone(),
+            tariff_electricity_total: 0,
+            reroute_count: 0,
+            ready_at: 0,
+        },
+    );
+    source.submit_action(start);
+    let mut hot = source.clone();
+    let offset = hot.journal.events.len();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let events = &hot.journal.events[offset..];
+    let end = events
+        .iter()
+        .position(|e| {
+            matches!(
+                &e.body,
+                WorldEventBody::Domain(DomainEvent::MaterialTransitCompleted { job_id: 200, .. })
+            )
+        })
+        .unwrap()
+        + 1;
+    let mut prefix = source.clone();
+    prefix.state.time = events[0].time;
+    for event in &events[..end] {
+        assert_eq!(
+            prefix
+                .append_event(event.body.clone(), event.caused_by.clone())
+                .unwrap(),
+            event.id
+        );
+    }
+    let updated = &prefix.state.completed_logistics_paths["path"];
+    assert_eq!(
+        (updated.settled_amount, updated.remaining_recipe_amount),
+        (10, 8)
+    );
+    with_phase(source, no_stop, |phase, worker| {
+        let mut next = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("recipe FIFO"));
+        let frame = &mut next.frame;
+        assert_eq!(
+            frame
+                .run_due_material_transits(worker, MAX)
+                .unwrap_or_else(|_| panic!("transit tail")),
+            1
+        );
+        assert_eq!(
+            frame
+                .commands
+                .stage
+                .as_ref()
+                .unwrap()
+                .indexed_lifecycle_fields_for_test()
+                .2,
+            &events[..end]
+        );
+        assert_eq!(
+            &*frame.prefix_state_root(MAX).unwrap(),
+            &prefix.current_state_root_hash().unwrap()
+        );
+    });
+}

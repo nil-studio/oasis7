@@ -936,6 +936,53 @@ fn market_stock_fields(event: &DomainEvent) -> Option<(&str, Option<&str>, Resou
 }
 
 impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn apply_completion_credit<C: FnMut() -> bool>(
+        &mut self,
+        credit:crate::world::paged_actions::commands::authorization::tick::material_transit::TransitCredit<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        let (paid, amount) = credit.into_stage_input();
+        pay_native_actor_stock_lookup(self.agent_resource_updates.len(), paid.id, ctx)?;
+        let current = self.agent_resource_updates.get(paid.id);
+        let stock = current.map_or(paid.stock, |r| &r.resources);
+        let before = current.map_or(paid.amount, |r| r.resources.get(ResourceKind::Electricity));
+        let after = match checked_resource_add_v1(ResourceKind::Electricity, before, amount) {
+            Ok(after) => after,
+            Err(error) => {
+                let (reason, fee) = crate::world::paid_diagnostic::prepare(
+                    format_args!("logistics tariff credit failed: {error:?}"),
+                    size_of::<crate::WorldError>(),
+                    maximum,
+                    "transit credit",
+                    ctx,
+                )?;
+                return Err(crate::world::effect_event_stage::StageError::PaidWorld {
+                    error: crate::WorldError::ResourceBalanceInvalid { reason },
+                    _fee: fee,
+                }
+                .into());
+            }
+        };
+        let data = if current.is_none() {
+            paid.other_edit
+        } else {
+            None
+        };
+        let mut prepared = self.prepare_war_stock(
+            paid.id,
+            stock,
+            [Some((ResourceKind::Electricity, after)), data],
+            maximum,
+            ctx,
+        )?;
+        prepared.update.last_active = current.map_or(paid.last_active, |r| r.last_active);
+        prepared.install(self);
+        Ok(())
+    }
+}
+
+impl TrustedCommandStage<'_> {
     pub(in crate::world) fn supply_power<C: FnMut() -> bool>(
         &self,
         id: &str,

@@ -11,6 +11,7 @@ mod logistics_topology;
 pub mod material_replay;
 mod material_transfer;
 mod material_transit;
+pub use material_transit::settle_material_path;
 mod recipe_lifecycle;
 pub mod recipe_start;
 

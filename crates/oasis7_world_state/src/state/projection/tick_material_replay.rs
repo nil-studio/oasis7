@@ -46,6 +46,10 @@ impl<T> Borrow<T> for TickIndustryRow<T> {
 
 #[derive(Default, Debug)]
 pub struct TickIndustryEdits {
+    /// Latest completed path rows already include earlier recipe deductions.
+    pub paths: BTreeMap<String, LogisticsPathAuthorityV1>,
+    /// Only newly settled jobs. Keys tombstone pending jobs and extend the settled set.
+    pub settlements: BTreeMap<ActionId, crate::state::LogisticsSettlementReceiptV1>,
     pub routes: BTreeMap<String, TickIndustryRow<LogisticsRouteV1>>,
     pub materials: BTreeMap<String, TickIndustryRow<MaterialProfileV1>>,
     pub products: BTreeMap<String, TickIndustryRow<ProductProfileV1>>,
@@ -55,7 +59,9 @@ pub struct TickIndustryEdits {
 
 impl TickIndustryEdits {
     pub fn is_empty(&self) -> bool {
-        self.routes.is_empty()
+        self.paths.is_empty()
+            && self.settlements.is_empty()
+            && self.routes.is_empty()
             && self.materials.is_empty()
             && self.products.is_empty()
             && self.recipes.is_empty()
@@ -161,14 +167,17 @@ impl TickMaterialReplayFields<'_> {
                 extra: self.completed_routes,
             },
         )?;
-        super::tick_recipe::serialize_paths(recipe, state, out)?;
+        super::tick_recipe::serialize_paths(recipe, state, Some(&self.industry.paths), out)?;
         out.serialize_field(
             "settled_logistics_transit_ids",
-            &state.settled_logistics_transit_ids,
+            &Settled(state, self.industry),
         )?;
         out.serialize_field(
             "logistics_settlement_receipts",
-            &state.logistics_settlement_receipts,
+            &PatchedRows {
+                base: &state.logistics_settlement_receipts,
+                changes: &self.industry.settlements,
+            },
         )?;
         out.serialize_field(
             "direct_material_transfer_receipts",
@@ -184,13 +193,7 @@ impl TickMaterialReplayFields<'_> {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        out.serialize_field(
-            "pending_material_transits",
-            &PatchedRows {
-                base: &state.pending_material_transits,
-                changes: self.pending_transits,
-            },
-        )
+        out.serialize_field("pending_material_transits", &Pending(state, self))
     }
 }
 
@@ -385,6 +388,62 @@ impl Serialize for RoutesCompleted<'_> {
         let mut output = serializer.serialize_seq(Some(count))?;
         for key in self.base.union(self.extra) {
             output.serialize_element(key)?;
+        }
+        output.end()
+    }
+}
+
+struct Settled<'a>(&'a WorldState, &'a TickIndustryEdits);
+impl Serialize for Settled<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let base = &self.0.settled_logistics_transit_ids;
+        let changes = &self.1.settlements;
+        let mut output = serializer.serialize_seq(Some(base.len() + changes.len()))?;
+        visit_sorted(
+            base.iter().map(|key| (key, ())),
+            changes.iter(),
+            |key, old, new| {
+                if old.is_some() && new.is_some() {
+                    return Err(serde::ser::Error::custom("repeated transit settlement"));
+                }
+                output.serialize_element(key)
+            },
+        )?;
+        output.end()
+    }
+}
+struct Pending<'a>(&'a WorldState, &'a TickMaterialReplayFields<'a>);
+impl Serialize for Pending<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let base = &self.0.pending_material_transits;
+        let new = self.1.pending_transits;
+        let done = &self.1.industry.settlements;
+        if done.is_empty() {
+            return PatchedRows { base, changes: new }.serialize(serializer);
+        }
+        let n = base
+            .len()
+            .checked_add(new.len())
+            .and_then(|n| n.checked_sub(done.len()))
+            .ok_or_else(|| serde::ser::Error::custom("missing transit source"))?;
+        let mut output = serializer.serialize_map(Some(n))?;
+        let mut remaining = done.len();
+        visit(base, new, |key, old, new| {
+            let row = old
+                .xor(new)
+                .ok_or_else(|| serde::ser::Error::custom("duplicate pending transit"))?;
+            if let Some(receipt) = done.get(key) {
+                if receipt.job_id != *key || row.job_id != *key {
+                    return Err(serde::ser::Error::custom("aliased transit settlement"));
+                }
+                remaining -= 1;
+                Ok(())
+            } else {
+                output.serialize_entry(key, row)
+            }
+        })?;
+        if remaining != 0 {
+            return Err(serde::ser::Error::custom("unknown transit settlement"));
         }
         output.end()
     }
