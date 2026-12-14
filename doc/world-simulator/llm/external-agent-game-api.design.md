@@ -433,7 +433,7 @@ Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458。承接 [AC-EXT-013](..
 | POST `/tokens/refresh`；POST `/tokens/revoke` | 轮换 refresh proof / token handle | 撤销可读回，旧 refresh 重放整族失效；不返回原始 secret |
 | GET `W/agents`；GET `W/agents/{A}/observation` | 授权过滤的实体/观察及 WorldBinding | ReadPort；不允许 query 参数扩大 audience |
 | GET `W/agents/{A}/capabilities`；POST `W/agents/{A}/queries` | 条件化能力目录 / schema-validated query | 只读；查询不产生 world effect |
-| POST `W/agents/{A}/contexts` | client_operation_id、task_id、executor fence、expected goal revision | Harness 生成 ContextHandle；消费单 Agent 活动 turn 约束 |
+| POST `W/agents/{A}/contexts` | client_operation_id、task_id、executor fence、expected goal revision、预期观察切点/基线 | Harness 生成 ContextHandle 并消费单 Agent 活动 turn 约束；若观察基线已漂移则不开启写 turn 并以结构化 `replan_required`（`ErrorV1` / 客户端写前预检）拒绝 |
 | POST `W/agents/{A}/contexts/{C}/outcomes` | client_operation_id、kind=wait/blocked/abandoned、reason、wake_proposal? | 无动作轮次收口；校验当前 context 后关闭或走既有 Runtime continuation admission，不伪造世界效果 |
 | POST `W/agents/{A}/actions`；GET `W/operations/{id}` | context_id、client_operation_id、action_ref、arguments；OperationView | AdmissionPort；待决、结果待恢复确认、拒绝、失败和结算分开 |
 | GET `W/operations/by-client-id` | actor-scoped client_operation_id + operation_kind + agent_id | 不确定响应时找回原操作；不能读取他人操作 |
@@ -480,12 +480,13 @@ ErrorV1 = {code, message, request_trace_id, operation_id?, retryable,
 <a id="api-operation-recovery"></a>
 ### 6.3 操作状态、回查和恢复协议
 
-| OperationView 状态 | 可依赖事实 | 后续行为 |
+| OperationView / 写前准备状态 | 可依赖事实 | 后续行为 |
 | --- | --- | --- |
 | pending | 权威登记/受理已确认，仍沿正常处理路径等待结果 | retry_advice=wait；按原 operation 查询，不新建重复行动 |
 | recovery_required | 已有操作关联，但因恢复/回读缺口无法证明其执行结果；不是终态失败 | retry_advice=lookup_original，recovery 必填；保留原身份和最后已验证 binding，暂停相关新副作用并对账 |
 | committed | 原请求的持久 receipt 与有效 finality binding 已核对 | retry_advice=none；回放同一结果，不再执行 |
 | rejected / failed | 权威 disposition 已确认拒绝或终态失败，不是由超时推断 | retry_advice=none；展示真实原因及已产生的费用/预留等结果，不自动换键重做 |
+| replan_required（写前基线漂移） | 基础 revision 1 在延迟获取写 Context / 报价准备阶段确认观察切点、goal/grant 或关键前置已漂移，尚未开启写 turn 或提交业务副作用 | refresh=task_snapshot/context，retry_advice=none；重读最新受权状态后交由执行方重新决策，SDK 不自动改写参数（已提交 SR2 intent 的同名 canonical 终态见下表） |
 
 `GET operations/{id}` 和 `by-client-id` 在当前读取获权且操作记录可读时，以 `200 OperationViewV1` 返回 recovery_required；不得伪装成 404、failed 或无区别的 pending。`world_binding` 在该状态是最后已验证的关联，不宣称当前最终性。若连操作记录也无法受信回读，返回 503/明确 error 并保留客户端原键，而非制造终态；401/403 仍先执行且不得泄露操作存在性。传输 ErrorV1 的 retryable 仅是对应请求的恢复建议，绝不授权重建世界意图。
 
@@ -498,7 +499,7 @@ ErrorV1 = {code, message, request_trace_id, operation_id?, retryable,
 
 Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6。承接 AC-DWE-002/003，读取 Runtime 的 [原件与持久接收](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)、[原子 lineage](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication) 和唯一 `PendingIntentV1 / IntentDecisionV1` 字段 authority。这里新增的是**尚未实施的 SR2 结果适配**；上文当前 bootstrap、native task、cognition、Gameplay、Chat、Prompt 及控制操作继续各自的原 wire、五态 registry、proof 和恢复合同，不因同名状态自动转换为 SR2。
 
-§6.2 的 `intent` 及新增 `expired / replan_required / terminated_without_effect` 只属于这个目标扩展。实际采用必须在 `/info`、同版本 schema 和客户端协商中明确声明 `sr2_intent_results` 能力；未实现不得发布。未协商的客户端查询此类结果时，在当前读取鉴权后明确返回能力/协议不支持并保留原查询身份，不能把新态降成旧 `failed/pending/committed`；旧客户端遇未知状态仍阻断。本文不修改现行 API revision、生成 schema 或共享 Rust enum，也不声称当前线上响应已经含有这些字段。
+§6.2 的 `intent` 关联投影、新增 `expired / terminated_without_effect` 状态及 SR2 已提交 intent 的 canonical `IntentDecisionV1.disposition=replan_required` 映射只属于这个目标扩展（基础 revision 1 在写前延迟获取 Context 或报价准备阶段因观察基线漂移返回的无副作用 `replan_required` 属于基础合同，不依赖 `sr2_intent_results` 协商）。实际采用 SR2 结果适配必须在 `/info`、同版本 schema 和客户端协商中明确声明 `sr2_intent_results` 能力；未实现不得发布。未协商的客户端查询此类 SR2 结果时，在当前读取鉴权后明确返回能力/协议不支持并保留原查询身份，不能把新态降成旧 `failed/pending/committed`；旧客户端遇未知状态仍阻断。本文不修改现行 API revision、生成 schema 或共享 Rust enum，也不声称当前线上响应已经含有这些字段。
 
 | 受信原来源及必要条件 | SR2 的目标 `OperationView.status` 与关联 | 可执行下一步与不成立的结论 |
 | --- | --- | --- |

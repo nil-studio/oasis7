@@ -89,7 +89,7 @@ CLI / 工具适配                     Rust 调用
 
 外部独立客户端也可直接实现公共协议；官方 SDK 是复用选项，不是授权前提。Skill 是说明资产，不是 daemon、安全边界或世界写权。CLI/工具包装只转换输入输出，不能重实现游戏授权/资源规则。
 
-**依赖方向：** Harness/第一方执行器 → 客户端端口与轻量合同；SDK/CLI → 轻量合同、签名/验证和 transport；服务端 → 同一合同 + Runtime。复用现有 `oasis7_agent_api` 与 `oasis7_client_api` 分工，必要公共 wire 类型或纯 codec 向合同层移动，保留唯一声明和兼容再导出，禁止复制 Action/schema。内置工厂种类与十一种内置配方的规范定义继续以 `oasis7_agent_api::world_quote`（`factory_catalog` / `recipe_catalog`）为唯一权威源；易变的客户端 Native Task 工具元数据、参数校验与有界只读等待（`wait`）统一置于 `oasis7_game_client`（Cargo CI 拓扑 `L1`，native 目标 `oasis7_agent_harness` 已直接依赖），避免在 Cargo `L0` 的 `oasis7_agent_api` 放入高频迭代工具描述引发全仓重编，也不另建大型动态工具注册框架或第二份配方字符串表。
+**依赖方向：** Harness/第一方执行器 → 客户端端口与轻量合同；SDK/CLI → 轻量合同、签名/验证和 transport；服务端 → 同一合同 + Runtime。复用现有 `oasis7_agent_api` 与 `oasis7_client_api` 分工，必要公共 wire 类型或纯 codec 向合同层移动，保留唯一声明和兼容再导出，禁止复制 Action/schema。内置工厂种类与十一种内置配方的规范定义继续以 `oasis7_agent_api::world_quote`（`factory_catalog` / `recipe_catalog`）为唯一权威源；易变的客户端 Native Task 工具元数据、参数校验与有界只读等待（`wait`）统一置于 `oasis7_game_client`（Cargo CI 拓扑 `L1`，native 目标 `oasis7_agent_harness` 已直接依赖并在 `not(wasm32)` 下保留兼容再导出，同时维持浏览器/`wasm32` 目标无原生运行时反向耦合），避免在 Cargo `L0` 的 `oasis7_agent_api` 放入高频迭代工具描述引发全仓重编，也不另建大型动态工具注册框架或第二份配方字符串表。
 
 SDK 和 Harness 的受支持 feature/target 依赖闭包不得反向包含主 `oasis7`、World/kernel 或 Viewer 实现。单独构建 CLI/SDK 不应拉入模型 SDK 或模拟器。组合 binary 可组装两侧，但组合入口不能成为反向依赖漏洞；世界执行核心关闭 Agent 集成后仍能独立构建和推进。crate 名称按实际依赖拆分决定，不按图的层数机械建包。
 
@@ -184,9 +184,11 @@ IndexedDB provider按完整分区保存不可导出的AES-GCM密钥和有界密�
 
 原 action 结果未知时只查原结果或按合同重投完全相同请求，不重新报价、换 action 或捕获新身份来替代该副作用。明确拒绝不必然释放活动 Context；原 outcome 也可能拒绝，按既有终结/租期条件收口后才取新 Context。查询权限被撤销时保持未知，不擅自恢复旧授权。
 
-过期空 Context 的恢复必须显式收口活动 turn，不能假设新建 Context 会由服务端隐式抹除旧 turn；但该确定性收口编排统一收归共享 `oasis7_game_client`（基于本地 `OperationStore` 单 Agent 最近未结 slot 索引与 `device_client_lifecycle` 既有原语），不再要求外部模型或 Skill 手工串行执行多步锁回收命令。客户端在申请新写 Context 前先对本地未结 slot 执行 `recover_operation` 核对原 `prefix`/`action`/`outcome`：仅当原 `prefix` 已权威 `committed`、本地与远端核实无任何已创建或 `unknown`/`pending` 的 `action` 原件、当前已验签任务仍 Active 且完整 fence 与原 Context 一致、当前已验签 `logical_tick` 严格超过原 `valid_until_tick` 时，由客户端复用 `terminate_context(..., ContextTermination::RetireExpired)` 以缓存公共 `prefix` 身份和当前已验签 Runtime base 首次持久化并提交固定 `context_expired` outcome（不解密过期私有正文，不续租或恢复过期业务授权，重试仅查询或重投完全相同原件，换 reason／base／nonce 均不能覆盖）。
+过期空 Context 的恢复必须显式收口活动 turn，不能假设新建 Context 会由服务端隐式抹除旧 turn；但该确定性收口编排统一收归共享 `oasis7_game_client`（基于本地 `OperationStore` 按 `(world, agent)` 加系统文件锁维护的单未结 slot 索引与 `device_client_lifecycle` 既有原语），不再要求外部模型或 Skill 手工串行执行多步锁回收命令。该未结 slot 索引须满足两条不变量：
+1. **发送前持锁登记与未决防覆盖**：新写 Context 在网络发送前先于 `(world, agent)` 文件锁内写入未结 slot 标记；索引缺失或损坏一律 fail-closed，且当 `recover_operation` 判定当前索引 slot 仍处于未决或未释放 turn 状态（`unknown`、`pending`、`received`、`history_unavailable` 或未释放活动 turn 的非规范拒绝）时，严禁被新 slot ID 覆盖而产生孤儿原件。
+2. **已结终态核销与空过期有界退休分离**：客户端在申请新写 Context 前先对当前索引 slot 执行 `recover_operation` 核对原 `prefix`/`action`/`outcome`——若该 slot 已到达释放活动 turn 的已验证终态（`ActionCommitted`、`ContextTerminated`、§7 下文已验证释放 turn 的规范 `stale_base` `Rejected`，或当前已验签任务 fence 已越过该旧 Context），客户端先对账并上浮/确认该原件终态回执后核销未结索引，**不**对其误发 `RetireExpired`，避免进程崩溃丢失响应后永久死锁；仅当索引 slot 处于 `ContextReady`（原 `prefix` 已权威 `committed`）、本地与远端核实无任何已创建或未决 `action` 原件、当前已验签任务仍 Active 且完整 fence 与原 Context 一致、当前已验签 `logical_tick` 严格超过原 `valid_until_tick` 时，才复用 `terminate_context(..., ContextTermination::RetireExpired)` 以缓存公共 `prefix` 身份和当前已验签 Runtime base 首次持久化并提交固定 `context_expired` outcome（不解密过期私有正文，不续租或恢复过期业务授权，重试仅查询或重投完全相同原件，换 reason／base／nonce 均不能覆盖），并在确认 `ContextTerminated` 已 `committed` 后核销未结索引、继续捕获新写 Context。
 
-只有该终止结果已 `committed` 且当前任务仍授权，客户端才继续捕获新写 Context；若存在任何 `action` 原件（含 `unknown`、`pending`、`committed`、`rejected`）、终止被拒绝、状态未知、fence 变化或 Stop，必须严格 fail-closed 并返回明确原件恢复或停止结果，绝不生成竞争写。CLI、Broker 与 Harness 均消费该单一客户端编排，不得各自复制恢复策略；Runtime 仍最终校验过期、fence 和终止准入。
+凡存在任何未决 `action` 原件（`unknown`、`pending`、`received`、`history_unavailable`）、未释放 turn 的拒绝、终止被拒绝/状态未知、fence 变化或 Stop，客户端必须严格 fail-closed 并返回明确原件恢复或停止结果，绝不生成竞争写。CLI、Broker 与 Harness 均消费该单一客户端编排，不得各自复制恢复策略；Runtime 仍最终校验过期、fence 和终止准入。
 
 只读恢复保留原身份与权限边界：原结果轮询只查询缓存请求；准备阶段只可重投已持久化的同一签名。传输失败、HTTP 503 和已分类的有界 cooldown 可在调用窗口内恢复，普通 403/409/429、签名或主体验证失败不自动重试。context read 仅在服务端重验当前权限、fence 与 TTL 后确认交付切点变化时返回 `task_context_read_delivery_drift`；factory/recipe quote 仅用 `task_quote_base_drift` / `task_quote_delivery_drift` 区分已知只读基准竞态。SDK 对这些固定路由/状态/代码的有限重读不续期、不换 Context/nonce、不改变业务选择；已有 action/outcome 时优先恢复原件，不再次报价。此机制不能消除响应返回到行动准入之间的世界变化，权威 `stale_base` 拒绝仍按原结果处理，观察基线漂移按 `replan_required` 交由执行方策略重新规划。
 
@@ -201,7 +203,7 @@ canonical 远端 cognition 的 `stale_base` 恢复反馈只在现有签名、任
 
 本节细化 DES-AGC-002 / DES-AGC-004，承接 [REQ-AGENT-PARITY-003](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) 与 [REQ-AGENT-PARITY-002](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-002)。Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；O7-REQ-70188c23-ddbf-49ca-8a70-3fa05c152ba5。
 
-原生适配由 `device_client::Client::recover_operation` 提供只读事实，`terminate_context` 接受显式 abort、预算终结或过期退休（`ContextTermination::RetireExpired`）意图及调用者 fence；无状态 CLI / Broker 的跨进程单 Agent 未结 slot 有界自动过期收口直接复用这两个接口（不把查询变成隐式写副作用，显式 `recover --context` 仍保持纯只读），Harness SDK 继续保留全 run slots 扫描屏障、持久模型预算与 Stop 决策。原件加载复用 `OperationStore` 的既有签名、correlation 和 lane 校验，不另造第二套权限缓存或推断业务效果。原生旧缓存没有 durable dispatch 元数据，读取阶段保持 `unknown`。
+原生适配由 `device_client::Client::recover_operation` 提供只读事实，`terminate_context` 接受显式 abort、预算终结或过期退休（`ContextTermination::RetireExpired`）意图及调用者 fence（受控 Broker `ExecutorDeviceConfig` 必须传入不可变的算子固定 `config.fence` 而非回显远端 `current.task_fence()`，原生 `DeviceConfig` 则绑定与已验签视图核对一致的原缓存 `context.fence`）；无状态 CLI / Broker 的跨进程单 Agent 未结 slot 有界自动过期收口直接复用这两个接口（不把查询变成隐式写副作用，显式 `recover --context` 仍保持纯只读），Harness SDK 继续保留全 run slots 扫描屏障、持久模型预算与 Stop 决策。原件加载复用 `OperationStore` 的既有签名、correlation 和 lane 校验，不另造第二套权限缓存或推断业务效果。原生旧缓存没有 durable dispatch 元数据，读取阶段保持 `unknown`。
 
 `operation_lifecycle` 与浏览器的窄纯 adapter 消费共同状态/动作向量。browser participant/owner 在现有 schema-1 记录中增加可选 delivery phase，缺失仍是未知；可靠未发原件只能经显式 `continueOriginal` 入口继续。phase 在实际 POST 前的 `beforeSend` 中按相同原件 CAS 持久化；失败、Stop 或 scope 变化不发送。首次准备时的 owner/task scope 在该边界复查。private goal preparation 的既有同 proof 重放保持独立政策，不扩展为 action 重投。
 

@@ -72,9 +72,9 @@ operation 原件在网络前持久化。重试及重启复用原 schema、mode�
 
 控制循环独立于一次模型推理：核对当前 task/fence，增量读取目标、未完问题线程（含已回答未处理内容）及授权变更，维持有时效的诊断心跳。没有执行许可、预算或 driver 时保持 awaiting_executor/blocked，不发起模型调用。
 
-决策循环：读取当前 task snapshot 并验证内联 active_goal 正文、revision/digest 和切点 → 获得匹配该激活版本的 Game API context → 把受权观察、完整目标、Skill 和待处理消息交给实际 Runtime → Runtime 按需查询、提案、汇报或提问 → 回读世界结果 → 在仍有效的许可下继续。worker 不固定“移动三次即完成”之类策略，也不把默认 Wait 替代未取得的模型结果。
+决策循环：免写锁读取当前 task snapshot 并验证内联 active_goal 正文、revision/digest、同切点受权观察、能力与读取切点（不提前开启 16-tick 写 Context） → 把已验证受权观察、完整目标、Skill、切点基线和待处理消息交给实际 Runtime → Runtime 多轮推理并按需发起只读查询、有界只读 `wait`、汇报或提问（期间不占用活动写 turn） → 进入报价或世界副作用提交前尽可能晚地申请匹配该观察基线的 Game API 写 context（基线/目标/授权/fence 已漂移则返回结构化 `replan_required` 重读重排） → 提交并回读权威世界结果 → 在仍有效的许可下继续。worker 不固定“移动三次即完成”之类策略，也不把默认 Wait 替代未取得的模型结果。
 
-Runtime 可以在一次本地推理中调用多个只读工具；等待、阻塞或放弃当前轮次时使用 Game API context outcomes 收口，不能一直占用活动 turn。每次副作用都经 Game API 当前 context/fence/goal/grant 校验。目标变化时允许完成旧本地计算，但旧 context 的新 action 必须被阻断；worker 给出新的上下文后才能重新规划。对硬撤销立即停止新的工具出站，并请求 driver 中断，世界侧 fence 才是最终防线。
+Runtime 可以在一次本地推理中调用多个只读工具及有界只读 `wait` 而不占用活动写 turn；仅当已开启写 Context 后需要等待、阻塞或放弃当前写轮次时使用 Game API context outcomes 收口（跨进程遗留的空过期 Context 由共享客户端有界自动收口），不能一直占用活动 turn。每次副作用都经 Game API 当前 context/fence/goal/grant 校验。目标变化时允许完成旧本地计算，但旧观察基线与旧 context 的新 action 必须被阻断；worker 给出新的上下文后才能重新规划。对硬撤销立即停止新的工具出站，并请求 driver 中断，世界侧 fence 才是最终防线。
 
 <a id="adapter-result-feedback"></a>
 ### 5.1.1 原结果进入后续真实 Runtime 输入
