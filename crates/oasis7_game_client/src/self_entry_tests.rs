@@ -756,8 +756,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
         let mut prepared_receipt: Option<PreparedGoalReceiptV1> = None;
         let mut current_task = control_v1;
         let mut published = false;
-        let done = false;
-        while !done {
+        loop {
             let (mut stream, _) = listener.accept().unwrap();
             let (path, body) = read_http(&mut stream);
             if path.ends_with("/entry/discovery") {
