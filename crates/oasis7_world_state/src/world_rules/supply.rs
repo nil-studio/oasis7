@@ -1,4 +1,5 @@
 use super::*;
+use oasis7_agent_api::world_action::ResourceKind;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
