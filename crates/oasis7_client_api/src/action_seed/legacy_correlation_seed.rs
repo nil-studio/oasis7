@@ -107,16 +107,19 @@ decode_struct!(oasis7_wasm_abi::CapabilityCatalogSnapshot, roundtrip_capability_
 });
 
 // Source: crates/oasis7_agent_api/src/provider.rs :: CapabilityInvocationContext
-decode_struct!(oasis7_agent_api::CapabilityInvocationContext, roundtrip_capability_invocation_context {
-    grant_id: ("grant_id", String, required),
-    subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
-    presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
-    audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
-    catalog_snapshot_id: ("catalog_snapshot_id", String, required),
-    module_id: ("module_id", String, required),
-    module_version: ("module_version", String, required),
-    response_nonce: ("response_nonce", String, required),
-});
+decode_struct!(
+    oasis7_agent_api::CapabilityInvocationContext,
+    roundtrip_capability_invocation_context {
+        grant_id: ("grant_id", String, required),
+        subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+        presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+        audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+        catalog_snapshot_id: ("catalog_snapshot_id", String, required),
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        response_nonce: ("response_nonce", String, required),
+    }
+);
 
 // Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityPresenter
 decode_struct!(oasis7_wasm_abi::CapabilityPresenter, roundtrip_capability_presenter {
@@ -578,15 +581,18 @@ decode_struct!(
 );
 
 // Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleCommandCatalogEntry
-decode_struct!(oasis7_wasm_abi::ModuleCommandCatalogEntry, roundtrip_module_command_catalog_entry {
-    module_id: ("module_id", String, required),
-    module_version: ("module_version", String, required),
-    namespace: ("namespace", String, required),
-    name: ("name", String, required),
-    schema_version: ("schema_version", u32, required),
-    schema_hash: ("schema_hash", String, required),
-    max_payload_bytes: ("max_payload_bytes", u64, required),
-});
+decode_struct!(
+    oasis7_wasm_abi::ModuleCommandCatalogEntry,
+    roundtrip_module_command_catalog_entry {
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        namespace: ("namespace", String, required),
+        name: ("name", String, required),
+        schema_version: ("schema_version", u32, required),
+        schema_hash: ("schema_hash", String, required),
+        max_payload_bytes: ("max_payload_bytes", u64, required),
+    }
+);
 
 // Source: crates/oasis7_proto/src/viewer.rs :: PlayerAuthProof
 decode_struct!(
