@@ -114,6 +114,7 @@ enum Domain {
     ProfileGovernance(u64),
     Review(u64),
     Market(u64),
+    WorldRuleResult(u64),
     RecipeStart(u64),
     Production(u64),
     ClaimAcquisition(u64),
@@ -150,6 +151,7 @@ impl Domain {
             | Self::ProfileGovernance(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
+            | Self::WorldRuleResult(action_id)
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
             | Self::Restricted(action_id)
@@ -265,6 +267,9 @@ impl Domain {
                     | crate::DomainEvent::FactoryProductionResumed { job_id: action_id, .. }
                 ) if *action_id == id
             ),
+            Self::WorldRuleResult(id) => {
+                matches!(body,WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted{action_id,..}|crate::DomainEvent::ActionRejected{action_id,..}) if *action_id==id)
+            }
             Self::RecipeStart(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })

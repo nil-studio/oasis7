@@ -95,6 +95,7 @@ pub(super) fn serialize_world_state<S>(
     tick_alliances: Option<&TickAllianceRows<'_>>,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
+    tick_rule_debits: Option<&TickRuleDebits<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     tick_votes: Option<&[TickVoteRow<'_>]>,
     tick_crises: Option<&[CrisisEdit<'_>]>,
@@ -248,6 +249,7 @@ where
         )
         + usize::from(
             state.world_rules.is_some()
+                || tick_rule_debits.is_some()
                 || world_rule_overlay.is_some()
                 || industry_overlay
                     .and_then(|o| o.world_rules_projection())
@@ -321,19 +323,24 @@ where
         tick_contract_fields.map_or(&[][..], |rows| rows.organization_settlements);
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
-    } else if tick_organization_membership.is_some() || !tick_settlements.is_empty() {
-        let rules = state.world_rules.as_ref().ok_or_else(|| {
-            let reason = if tick_organization_membership.is_some() {
-                "missing Tick organization membership rules"
-            } else {
-                "missing Tick organization settlement rules"
-            };
-            serde::ser::Error::custom(reason)
-        })?;
+    } else if tick_rule_debits.is_some()
+        || tick_organization_membership.is_some()
+        || !tick_settlements.is_empty()
+    {
+        let empty;
+        let rules = match state.world_rules.as_ref() {
+            Some(rules) => rules,
+            None if tick_rule_debits.is_some_and(|d| !d.enabled.is_empty()) => {
+                empty = Default::default();
+                &empty
+            }
+            None => return Err(serde::ser::Error::custom("missing Tick organization rules")),
+        };
         output.serialize_field(
             "world_rules",
             &super::tick_organization_membership::project_tick_rules(
                 rules,
+                tick_rule_debits,
                 tick_organization_membership,
                 tick_settlements,
             ),

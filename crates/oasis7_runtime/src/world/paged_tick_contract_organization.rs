@@ -124,7 +124,9 @@ impl<C: FnMut() -> bool> ContractSource<'_, '_, '_, '_, C> {
                         world_binding,
                         maximum,
                     )?,
-                    organization.input_position() != 0,
+                    // Current edits are projected with the same TickRuleDebits
+                    // at the root. Only detached evidence has no paired owner.
+                    false,
                 )
             }
         };
@@ -157,5 +159,20 @@ impl ContractRows<'_> {
             view.append_contract_observations(observation.change().stages(), ctx)?;
         }
         check(view.contract_read(self.base), ctx)
+    }
+}
+
+impl ContractRows<'_> {
+    pub(in super::super) fn registration_stage<'a, C: FnMut() -> bool>(
+        &'a self,
+        key: &'a str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<OrganizationActivityStage<'a>>> {
+        Ok(self
+            .current(key, ctx)?
+            .map(|row| OrganizationActivityStage::EconomicContract {
+                key,
+                row: row.terms,
+            }))
     }
 }

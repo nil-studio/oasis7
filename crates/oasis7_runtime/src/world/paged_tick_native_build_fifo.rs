@@ -78,7 +78,7 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
-                    if !with_modules || base.state.world_rules.is_some() {
+                    if !with_modules {
                         return Err(unsupported("native actor/factory module/rule profile"));
                     }
                     Ok::<(), PagedActionError>(())
@@ -99,6 +99,19 @@ where
             }
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
+                if let Action::WorldRule { command, .. } = &front.original.action
+                    && !super::super::organization_deposit_action::supported(command)
+                {
+                    return Err(unsupported("native actor/factory FIFO front"));
+                }
+                if (base.state.world_rules.is_some() || frame.organization.input_position() != 0)
+                    && !matches!(
+                        &front.original.action,
+                        Action::ScheduleEssentialRecipe { .. } | Action::WorldRule { .. }
+                    )
+                {
+                    return Err(unsupported("native actor/factory module/rule profile"));
+                }
                 if !matches!(
                     &front.original.action,
                     Action::BuildFactoryWithModule { .. }
@@ -106,6 +119,9 @@ where
                         | Action::ScheduleRecipeWithModule { .. }
                         | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
+                        | Action::WorldServiceIntent { .. }
+                        | Action::ScheduleEssentialRecipe { .. }
+                        | Action::WorldRule { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }

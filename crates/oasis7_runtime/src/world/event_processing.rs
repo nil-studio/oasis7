@@ -1,3 +1,6 @@
+pub(in crate::world) const SERVICE_ADMISSION_REQUIRED: &str =
+    "world-service intent requires canonical driver admission";
+
 pub(in crate::world) fn industrial_registration_rejection(
     action: &crate::Action,
 ) -> Option<&'static str> {
@@ -402,7 +405,7 @@ impl World {
                 }
             }
             Action::WorldServiceIntent { .. } => Err(WorldError::DistributedValidationFailed {
-                reason: "world-service intent requires canonical driver admission".into(),
+                reason: SERVICE_ADMISSION_REQUIRED.into(),
             }),
             Action::RegisterAgent { .. }
             | Action::MoveAgent { .. }
