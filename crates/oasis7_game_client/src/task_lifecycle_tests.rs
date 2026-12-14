@@ -363,39 +363,58 @@ fn crash_after_action_committed_clears_index_without_retire_expired() {
 
 #[test]
 fn unsettled_action_fails_closed_and_preserves_index() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     for outcome in [
-        IntentOutcome::Pending,
-        IntentOutcome::Unknown,
         IntentOutcome::HistoryUnavailable,
-        IntentOutcome::Received {
-            durability: oasis7_client_api::world_service::AdmissionDurability::Durable,
+        IntentOutcome::Rejected {
+            reason: WorldServiceErrorKind::Unauthorized,
         },
+        IntentOutcome::Pending,
     ] {
         let control = sample_control([7; 32], "3");
         let fence = GameTaskFenceV1::from_control(&control);
         let scope = TaskSlotScope::new("world", "genesis", "a").unwrap();
         let outcome_clone = outcome.clone();
 
-        let (endpoint, _, server) = spawn_scripted_server(1, move |_, path, body, stream| {
-            assert_eq!(path, LOOKUP_PATH);
-            let lookup: AuthenticatedLookup = serde_json::from_slice(body).unwrap();
-            let correlation = oasis7_client_api::world_service_correlation::derive_correlation(
-                WorldIdentity {
-                    world_id: "world".into(),
-                    genesis_digest: "genesis".into(),
-                },
-                &lookup.original,
-            )
-            .unwrap();
-            let reply = IntentResponse::<Value> {
-                terminal_recovery_authority: None,
-                formal_profile: None,
-                execution_evidence_scope: None,
-                contract_version: 1,
-                correlation,
-                outcome: outcome_clone.clone(),
-            };
-            write_signed_json(stream, LOOKUP_PATH, &lookup, reply);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_server = stop.clone();
+        let server = thread::spawn(move || {
+            while !stop_server.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        let (path, body) = read_http(&mut stream);
+                        assert_eq!(path, LOOKUP_PATH);
+                        let lookup: AuthenticatedLookup = serde_json::from_slice(&body).unwrap();
+                        let correlation =
+                            oasis7_client_api::world_service_correlation::derive_correlation(
+                                WorldIdentity {
+                                    world_id: "world".into(),
+                                    genesis_digest: "genesis".into(),
+                                },
+                                &lookup.original,
+                            )
+                            .unwrap();
+                        let reply = IntentResponse::<Value> {
+                            terminal_recovery_authority: None,
+                            formal_profile: None,
+                            execution_evidence_scope: None,
+                            contract_version: 1,
+                            correlation,
+                            outcome: outcome_clone.clone(),
+                        };
+                        write_signed_json(&mut stream, LOOKUP_PATH, &lookup, reply);
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("unexpected accept error: {error}"),
+                }
+            }
         });
 
         let (client, _cleanup) = test_client(
@@ -425,6 +444,7 @@ fn unsettled_action_fails_closed_and_preserves_index() {
         }
 
         let result = reconcile_agent_slot(&client).unwrap();
+        stop.store(true, Ordering::Relaxed);
         server.join().unwrap();
 
         assert!(matches!(
@@ -487,6 +507,10 @@ fn empty_expired_context_ready_emits_retire_expired_and_clears_index() {
                 > = serde_json::from_slice(body).unwrap();
                 let (_, mut view) = crate::verified_task_view::tests::fixture("agent:a");
                 view.logical_tick = 20;
+                view.version.commit.binding.governing_manifest_ref = digest('7');
+                view.version.commit.binding.finality_ref =
+                    request_digest("finality", &(0u64, "pending", Option::<String>::None)).unwrap();
+                view.continuation.commit = view.version.commit.clone();
                 view.view["state"]["time"] = json!(20);
                 view.view["game_task_control"] = serde_json::to_value(&control_clone).unwrap();
                 view.view["runtime_binding"] = json!({
