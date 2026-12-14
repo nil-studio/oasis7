@@ -96,6 +96,9 @@ mod effect_publication;
 // dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
+// dark: #9169, scoped candidate accounting before full host integration.
+#[allow(dead_code)]
+mod paid_rule_budget_scope;
 // dark: #8344 — the sole paged Effects owner consumes this private stage.
 mod effect_event_stage;
 #[cfg(test)]
