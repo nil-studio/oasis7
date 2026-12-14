@@ -465,6 +465,22 @@ fn lease_quote_defaults_are_prepaid_and_omitted_wire_remains_noncanonical() {
     roundtrip(expected);
 }
 
+#[test]
+fn scheduler_task_context_preserves_legacy_and_native_original_wire() {
+    use oasis7_agent_api::game::{DecimalU64, TaskContextAuthorityModeV1, TaskContextIdentityV1};
+    let mut context = <TaskContextIdentityV1 as Fixture>::fixture();
+    context.authority_mode = None;
+    context.native_authorization_root = None;
+    context.schema_revision = 1;
+    context.valid_until_tick = DecimalU64(u64::MAX);
+    roundtrip(context.clone());
+    context.authority_mode = Some(TaskContextAuthorityModeV1::NativeExecutorV1);
+    context.native_authorization_root = Some("native-root".into());
+    context.schema_revision = 2;
+    context.retry_seq = u64::MAX;
+    roundtrip(context);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

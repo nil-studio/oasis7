@@ -28,16 +28,28 @@ pub trait ModuleSourceCompiler: Send + Sync {
     /// Stream compiler output through the caller's metered sink. Implementors
     /// must poll the original caller work during IO and process waits. There is
     /// no fallback to the bare-Vec method, which cannot enforce an output cap.
+    ///
+    /// The caller reserves min(max_output_bytes, 64 KiB) for the returned
+    /// diagnostic before invoking this capability. Count String capacity,
+    /// including spare bytes. Never truncate a consensus-visible diagnostic.
+    /// If it cannot fit, or output would exceed the cap, use Unavailable with
+    /// an empty String. An unavailable capability aborts the paid transaction.
+    /// Stop on sink or progress failure and discard partial output.
     fn compile_to(
         &self,
         _module_id: &str,
         _package: &ModuleSourcePackage,
-        _max_output_bytes: usize,
+        max_output_bytes: usize,
         _output: &mut dyn io::Write,
         _progress: &mut dyn FnMut(u64, u64) -> Result<(), ModuleSourceCompileError>,
     ) -> Result<(), ModuleSourceCompileError> {
+        let note = "host compiler does not provide metered streaming output";
         Err(ModuleSourceCompileError::Unavailable(
-            "host compiler does not provide metered streaming output".into(),
+            if note.len() <= max_output_bytes {
+                note.into()
+            } else {
+                String::new()
+            },
         ))
     }
 
