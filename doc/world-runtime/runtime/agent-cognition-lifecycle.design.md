@@ -943,7 +943,7 @@ configured retention window and all readers have migrated.
 The implementation review must record immutable fixture input, schema/version, request/envelope digests, journal head, provider call count, recovery disposition, event/receipt/state roots and compatibility adapter status. Until those artifacts exist, this design remains target/partial rather than proven.
 
 Executable targets are fixed as follows: docs use `./scripts/doc-governance-check.sh`; P0.1 uses
-`env -u RUSTC_WRAPPER cargo test -p oasis7 --lib agent_cognition_identity`; P0.2 uses
+`env -u RUSTC_WRAPPER cargo test -p oasis7_runtime_host --lib agent_cognition_identity`; P0.2 uses
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_mvcc`; P0.3 uses
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_recovery`; integration uses
 `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib agent_cognition_scheduler_backpressure` for the

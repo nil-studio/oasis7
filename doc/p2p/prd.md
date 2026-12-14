@@ -37,7 +37,7 @@ Owner role：runtime_engineer；canonical repository：eng-cc/oasis7；审读 so
 上述关系不表示产品全部义务已覆盖、实现或验收；本条工程前置、目标协议及外部依赖仍按原文区分。
 
 - **唯一追加权**：Stage S1 单机部署通过 `flock(LOCK_EX | LOCK_NB)`（同 inode guard）+ `waitpid` 保证单写者排他，云端高可用部署通过协调层 `32 B` 单调 `active_epoch` 租约与 WAL 帧头 `leader_epoch` 硬校验隔离过期旧写者（`StaleEpochRejected`），无需跨进程 `SIGSTOP` 冻结接管或单行 `PostgreSQL SERIALIZABLE` 巨型事务信封；隔离无法证明时保持停写。
-- **持久性先于 committed 回应**：Stage S1 健康路径下以顺序追加 `CommandWal`（`O7W1`）更新同 inode guard、完成 Group Commit `fdatasync` 且通过安全发布守卫作为提交生效点（云端多副本场景另按声明故障域完成 WAL 段持久确认后回应 committed）；锁释放异常或发布状态不明时，已同步的 tick 仍保留、不得回滚，亦不得发成功确认或在同一实例盲重试（见 `crates/oasis7_runtime/src/stage_s1/lock_release_tests.rs`）。异步 CoW 快照（`SnapshotView -> CheckpointManifest`）用于加速冷启动与裁剪旧 WAL 段，不替代 WAL 提交点；多个独立故障域同时毁损不在单域容灾保证内。
+- **持久性先于 committed 回应**：Stage S1 健康路径下以顺序追加 `CommandWal`（`O7W1`）更新同 inode guard、完成 Group Commit `fdatasync` 且通过安全发布守卫作为提交生效点（云端多副本场景另按声明故障域完成 WAL 段持久确认后回应 committed）；锁释放异常或发布状态不明时，已同步的 tick 仍保留、不得回滚，亦不得发成功确认或在同一实例盲重试（见 `crates/oasis7_local_wal/src/stage_s1/lock_release_tests.rs`）。异步 CoW 快照（`SnapshotView -> CheckpointManifest`）用于加速冷启动与裁剪旧 WAL 段，不替代 WAL 提交点；多个独立故障域同时毁损不在单域容灾保证内。
 - **准备与提交决定分开**：所有恢复路径遵守同一持久提交判定规则；仅满足[完整守卫规则](../world-runtime/design.md#des-runtime-trusted-ack-anchor-v1)且证明为未完成 `fdatasync`、从未对外承诺回执的 EOF 尾部残帧可在冷启动校验时安全截断，任意非尾部损坏或已确认区异常必须故障拒绝，已生效 epoch 不回退。超时/断连且不能证明未提交时保留“提交状态未知、待核对”，`DedupTable` 按 `(actor_id, session_epoch, client_seq)` 协助防重复执行，但表槽水位本身不替代完整原请求与原回执证明，不能作为新动作重复扣费执行。
 - **实际开放路径共同提交**：输入扣除、产出、事件、执行结果、持久里程碑及去重事实共同提交；回复丢失、恢复与 replay 不产生第二效果。外部 effect 按 runtime 提交后派发与幂等合同执行，replay 不重新调用 LLM 或重复派发。
 - **同世界恢复**：固定身份 → 合法 profile/epoch 与 manifest 激活链 → `LATEST_CHECKPOINT` → 连续 `CommandWal` 重放 → `state_root` 核验。先提供验证只读；当前追加权、head、版本与持久条件全成立后才恢复写入。
