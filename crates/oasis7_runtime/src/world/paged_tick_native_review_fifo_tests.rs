@@ -532,12 +532,14 @@ fn upgrade_without_activation_still_checks_m1_reducer_history() {
     world.state.module_states.insert(module_id.into(), vec![1]);
     next.module_id = module_id.into();
     next.version = crate::M1_STORAGE_POWER_MODULE_VERSION.into();
-    world.submit_action(Action::UpgradeModuleFromArtifact {
+    let last = world.submit_action(Action::UpgradeModuleFromArtifact {
         upgrader_agent_id: "payer".into(),
         instance_id: id.into(),
         from_module_version: "1.0.0".into(),
         manifest: next,
         activate: false,
     });
-    assert_unsupported(world, "M1 activation history");
+    compare(world, last, |_, events| {
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{reason:crate::RejectReason::RuleDenied{notes},..}) if notes.iter().any(|n|n.contains("explicit migration")))));
+    });
 }

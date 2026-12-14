@@ -77,7 +77,7 @@ where
         let module = &row.manifest;
         let changes = &row.profile_changes;
         let current = self.governance.manifest(ctx)?;
-        let (registry, paid) =
+        let (registry, storage, paid) =
             self.validation_registry(module, row.activate, None, graph, maximum, ctx)?;
         for p in &changes.product_profiles {
             pay_lookup(state.product_profiles.len(), &p.product_id, ctx)?;
@@ -109,7 +109,7 @@ where
                 changes,
                 crate::world::module_actions::ShadowInput {
                     current,
-                    registry: &registry,
+                    registry: &registry,storage:Some(storage),
                     artifact,
                     now: self.clock.time(),
                     admission: &|candidate| {
@@ -126,6 +126,55 @@ where
         Ok((result, paid))
     }
 
+    fn check_latest_battery_positions(
+        &self,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        let pending = self
+            .commands
+            .stage
+            .as_ref()
+            .ok_or_else(invalid)?
+            .pending_reducer_rows();
+        let base = &self.base.state.module_states;
+        let view = self.modules.view();
+        for (id, bytes) in base.iter().chain(pending) {
+            pay_lookup(pending.len(), id, ctx)?;
+            if pending
+                .get(id)
+                .is_some_and(|value| !std::ptr::eq(bytes, value))
+                || bytes.is_empty()
+            {
+                continue;
+            }
+            if id != crate::M1_STORAGE_POWER_MODULE_ID
+                && !view
+                    .instance(id, ctx)?
+                    .is_some_and(|r| r.module_id == crate::M1_STORAGE_POWER_MODULE_ID)
+            {
+                continue;
+            }
+            // One CBOR byte can introduce a container. Include a complete
+            // small map node per byte, nested values and the position object.
+            let scratch = add(8192, mul(2048, bytes.len())?)?;
+            if scratch > maximum {
+                return Err(invalid());
+            }
+            ctx.charge_work(mul(64, bytes.len())? as u64, mul(4, scratch)? as u64)?;
+            let _source = ctx
+                .memory_budget()
+                .reserve(scratch, MemoryClass::Ordinary)?;
+            if !crate::World::m1_battery_positions_match(bytes, |agent| {
+                self.agents
+                    .read(agent, ctx)
+                    .map(|row| row.map(|a| a.position()))
+            })? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
     pub(super) fn validation_registry(
         &self,
         module: &oasis7_wasm_abi::ModuleManifest,
@@ -134,7 +183,7 @@ where
         graph: usize,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(oasis7_wasm_abi::ModuleRegistry, MemoryReservation)> {
+    ) -> Result<(oasis7_wasm_abi::ModuleRegistry, bool, MemoryReservation)> {
         use super::super::module_read_view::paid_module_record_key;
         let state = &self.base.state;
         for cap in &module.required_caps {
@@ -144,19 +193,14 @@ where
                 return Err(invalid());
             }
         }
-        if activate
+        let storage = if activate
             && module.module_id == crate::M1_STORAGE_POWER_MODULE_ID
             && module.version == crate::M1_STORAGE_POWER_MODULE_VERSION
-            && (!state.module_states.is_empty()
-                || self
-                    .commands
-                    .stage
-                    .as_ref()
-                    .ok_or_else(invalid)?
-                    .has_pending_reducer_state())
         {
-            return Err(PagedActionError::Unsupported("M1 activation history"));
-        }
+            self.check_latest_battery_positions(maximum, ctx)?
+        } else {
+            true
+        };
         let view = self.modules.view();
         let current = self.governance.manifest(ctx)?;
         let mut source = ctx.tick_shadow_source_bytes(current)?;
@@ -246,7 +290,7 @@ where
             copy(id, version, ctx)?;
             registry.active.insert(id.to_owned(), version.to_owned());
         }
-        Ok((registry, paid))
+        Ok((registry, storage, paid))
     }
     fn decide_review(
         &self,

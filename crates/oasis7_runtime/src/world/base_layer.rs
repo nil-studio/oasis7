@@ -23,7 +23,7 @@ impl World {
         &self,
         changes: &super::super::ModuleChangeSet,
     ) -> Result<(), WorldError> {
-        self.validate_registry_change(changes, &self.module_registry, |m| {
+        self.validate_registry_change(changes, &self.module_registry, None, |m| {
             self.ensure_module_admission_allowed(m)
         })
     }
@@ -31,8 +31,19 @@ impl World {
         &self,
         changes: &crate::ModuleChangeSet,
         registry: &ModuleRegistry,
+        storage: Option<bool>,
         admission: impl Fn(&ModuleManifest) -> Result<(), WorldError>,
     ) -> Result<(), WorldError> {
+        let check_storage = |id: &str, version: &str| match storage {
+            None => self.validate_m1_storage_activation(id, version),
+            Some(compatible)
+                if id == crate::M1_STORAGE_POWER_MODULE_ID
+                    && version == crate::M1_STORAGE_POWER_MODULE_VERSION =>
+            {
+                Self::check_storage_migration(compatible)
+            }
+            Some(_) => Ok(()),
+        };
         let mut register_ids = BTreeSet::new();
         let mut activate_ids = BTreeSet::new();
         let mut deactivate_ids = BTreeSet::new();
@@ -48,7 +59,7 @@ impl World {
         }
 
         for activation in &changes.activate {
-            self.validate_m1_storage_activation(&activation.module_id, &activation.version)?;
+            check_storage(&activation.module_id, &activation.version)?;
             if !activate_ids.insert(activation.module_id.clone()) {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("duplicate activate module_id {}", activation.module_id),
@@ -65,7 +76,7 @@ impl World {
         }
 
         for upgrade in &changes.upgrade {
-            self.validate_m1_storage_activation(&upgrade.module_id, &upgrade.to_version)?;
+            check_storage(&upgrade.module_id, &upgrade.to_version)?;
             if upgrade.module_id != upgrade.manifest.module_id {
                 return Err(WorldError::ModuleChangeInvalid {
                     reason: format!("upgrade manifest module_id mismatch {}", upgrade.module_id),

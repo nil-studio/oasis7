@@ -387,7 +387,7 @@ where
                 "lifecycle active subscription routing",
             ));
         }
-        let (registry, scratch) = self.validation_registry(
+        let (registry, storage, scratch) = self.validation_registry(
             module,
             activate || (instance.is_some() && !rollback),
             instance.map(|r| r.module_version.as_str()),
@@ -492,7 +492,7 @@ where
             let artifact = view.has_module_artifact(&wasm_hash, ctx)?;
             let shadow = self
                 .base
-                .validate_registry_change(&changes, &registry, |m| {
+                .validate_registry_change(&changes, &registry, Some(storage), |m| {
                     if m == module {
                         Ok(())
                     } else {

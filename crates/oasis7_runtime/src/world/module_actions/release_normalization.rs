@@ -191,6 +191,7 @@ impl World {
             profile_changes,
             ShadowInput {
                 registry: &self.module_registry,
+                storage: None,
                 current: &self.manifest,
                 artifact: self.module_artifacts.contains(&manifest.wasm_hash),
                 now: self.state.time,
@@ -212,6 +213,7 @@ impl World {
             artifact,
             now,
             admission,
+            storage,
         } = input;
         let mut changes = ModuleChangeSet::default();
         let record_key = oasis7_wasm_abi::ModuleRegistry::record_key(
@@ -250,7 +252,7 @@ impl World {
                 .map_err(|err| format!("module release shadow hash failed: {err:?}"));
         }
 
-        self.validate_registry_change(&changes, registry, admission)
+        self.validate_registry_change(&changes, registry, storage, admission)
             .map_err(|err| format!("module release shadow validate failed: {err:?}"))?;
         for candidate in &changes.register {
             self.validate_module_manifest_at(candidate, artifact, now)

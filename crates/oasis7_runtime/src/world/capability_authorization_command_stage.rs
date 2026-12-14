@@ -398,8 +398,8 @@ impl<'a> TrustedCommandStage<'a> {
         Ok(account.remaining_units)
     }
 
-    pub(in crate::world) fn has_pending_reducer_state(&self) -> bool {
-        !self.module_states.is_empty()
+    pub(in crate::world) fn pending_reducer_rows(&self) -> &BTreeMap<String, Vec<u8>> {
+        &self.module_states
     }
     pub(super) fn module_state(&self, module_id: &str) -> Vec<u8> {
         self.module_states
