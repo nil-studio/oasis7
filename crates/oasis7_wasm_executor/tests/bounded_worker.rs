@@ -645,6 +645,27 @@ mod baseline {
         sorted[(sorted.len() * percentile).div_ceil(100) - 1]
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    struct LatencySummary {
+        repeated_calls: usize,
+        p50_ns: u128,
+        p95_ns: u128,
+        p99_ns: u128,
+    }
+
+    // Keep cold-start and repeat populations separate. Preserve the original
+    // sample order in the raw report; percentile calculation uses a copy.
+    fn summarize_repeated(samples: &[u128]) -> LatencySummary {
+        let mut sorted = samples.to_vec();
+        sorted.sort_unstable();
+        LatencySummary {
+            repeated_calls: sorted.len(),
+            p50_ns: nearest_rank(&sorted, 50),
+            p95_ns: nearest_rank(&sorted, 95),
+            p99_ns: nearest_rank(&sorted, 99),
+        }
+    }
+
     fn measure(input_bytes: usize, repeat: usize, sealed: bool) {
         let source = File::open(executable()).unwrap();
         let executable_fee = if sealed {
@@ -708,7 +729,7 @@ mod baseline {
             elapsed_ns
         };
         let first_ns = call_once();
-        let mut samples: Vec<_> = (0..repeat).map(|_| call_once()).collect();
+        let samples: Vec<_> = (0..repeat).map(|_| call_once()).collect();
         // Preserve the original sequence for independent aggregation.
         eprintln!(
             "bounded_worker_baseline_v1 sealed_fixture={} sealed_setup_ns={} handshake_ns={:?} encode_probe_ns={} input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
@@ -722,14 +743,18 @@ mod baseline {
             first_ns,
             samples,
         );
-        samples.sort_unstable();
+        let summary = summarize_repeated(&samples);
         eprintln!(
-            "bounded_worker_summary_v1 sealed_fixture={} completed_calls={} p50_ns={} p95_ns={} p99_ns={}",
+            "bounded_worker_summary_v1 sealed_fixture={} input_bytes={} completed_calls={} repeated_calls={} first_ns={} p50_ns={} p95_ns={} p99_ns={} population=repeat_only debug_assertions={}",
             sealed,
-            repeat + 1,
-            nearest_rank(&samples, 50),
-            nearest_rank(&samples, 95),
-            nearest_rank(&samples, 99),
+            input_bytes,
+            summary.repeated_calls + 1,
+            summary.repeated_calls,
+            first_ns,
+            summary.p50_ns,
+            summary.p95_ns,
+            summary.p99_ns,
+            cfg!(debug_assertions),
         );
     }
 
@@ -967,6 +992,21 @@ mod baseline {
         }
         // Sampling can miss a short-lived child. A missing observation stays
         // None; this test proves execution, not a production RSS threshold.
+    }
+
+    #[test]
+    fn latency_summary_preserves_raw_order_and_repeat_population() {
+        let samples = [90, 10, 30, 20, 40];
+        assert_eq!(
+            summarize_repeated(&samples),
+            LatencySummary {
+                repeated_calls: 5,
+                p50_ns: 30,
+                p95_ns: 90,
+                p99_ns: 90,
+            }
+        );
+        assert_eq!(samples, [90, 10, 30, 20, 40]);
     }
 
     #[test]

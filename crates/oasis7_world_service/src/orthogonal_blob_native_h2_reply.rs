@@ -61,7 +61,9 @@ fn preflight_headers(out: &mut [u8], origin: Option<&str>, route: BlobRoute) -> 
             "POST",
             "Content-Type, X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate, X-Oasis7-Upload-Token",
         ),
-        BlobRoute::Other => return Err(io::ErrorKind::InvalidInput.into()),
+        BlobRoute::Other | BlobRoute::Resume | BlobRoute::Intent => {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
     };
     let mut block = io::Cursor::new(out);
     block.write_all(&[0x89])?; // static :status 204, no Content-Length or DATA

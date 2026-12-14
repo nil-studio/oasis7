@@ -472,6 +472,140 @@ class MixedLibraryWorkspaceCache(WorkspaceCache):
         self.assertTrue(all(unit['fresh'] for unit in local), local)
         self.assertEqual(value, 'alpha:outside:one:one')
 
+    def test_excluded_in_checkout_dependency_supersedes_stale_dependency_cache_outputs(self):
+        self.sources['Cargo.toml'] = self.sources['Cargo.toml'].replace(
+            'members=["support", "app"]', 'members=["app"]\nexclude=["support"]')
+        self.sources['support/build.rs'] = (
+            'fn main() {\n'
+            '    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());\n'
+            '    std::fs::write(out.join("vendor_note.rs"), "pub const VENDOR_NOTE: &str = \\"ok\\";").unwrap();\n'
+            '    println!("cargo:rerun-if-changed=src/lib.rs");\n'
+            '}\n'
+        )
+        self.checkout()
+        subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=self.root,
+                       check=True, capture_output=True)
+        self.sources['Cargo.lock'] = (self.root / 'Cargo.lock').read_text()
+        self.seed(selection='libraries')
+
+        # Simulate Swatinem/rust-cache: it cleans only workspace members (`app`)
+        # and retains `[workspace.exclude]` path crates (`support`) from an older
+        # dependency-cache build with differing build-script receipts, extra stale
+        # unit files, and a retired unhashed library fingerprint directory.
+        manifest = json.loads((self.cache / 'manifest.json').read_text())
+        support_files = [
+            name for name in manifest['files']
+            if 'cache_support' in name
+        ]
+        self.assertTrue(any('run-build-script-build-script-build' in name for name in support_files), support_files)
+        for name in support_files:
+            dep_file = self.dependencies / name
+            dep_file.parent.mkdir(parents=True, exist_ok=True)
+            dep_file.write_bytes((self.cache / 'target' / name).read_bytes() + b'\nstale-rust-cache-generation')
+        support_dirs = [name for name in manifest['directories'] if 'cache_support-' in name]
+        self.assertTrue(support_dirs)
+        stale_extra_paths = []
+        for unit_dir in support_dirs:
+            extra = self.dependencies / unit_dir / 'stale-rust-cache-extra'
+            extra.parent.mkdir(parents=True, exist_ok=True)
+            extra.write_text('leftover file from prior dependency cache')
+            stale_extra_paths.append(unit_dir + '/stale-rust-cache-extra')
+        retired_unhashed_fp = self.dependencies / 'debug/.fingerprint/cache_support-0000000000000000'
+        retired_unhashed_fp.mkdir(parents=True, exist_ok=True)
+        (retired_unhashed_fp / 'lib-cache_support').write_text('retired unhashed fingerprint')
+
+        self.checkout()
+        restored = artifacts.cache_restore(self.root, self.cache)
+        self.assertTrue(restored['restored'], restored)
+        for rel_extra in stale_extra_paths:
+            self.assertFalse((self.root / 'target' / rel_extra).exists(), rel_extra)
+        self.assertFalse((self.root / 'target/debug/.fingerprint/cache_support-0000000000000000').exists())
+
+        # Rebuilding on top of the layered restore keeps excluded + external libraries fresh,
+        # and re-capturing workspace cache state does not trip duplicate unhashed library errors.
+        recapture = artifacts.cache_begin(self.root, selection='libraries')
+        units, value = self.cargo(recapture)
+        self.assertEqual(value, 'alpha:outside:one:one')
+        for unit in units:
+            if 'bin' not in unit['target']['kind']:
+                self.assertTrue(unit['fresh'], unit)
+        restaged = artifacts.cache_stage(recapture, self.base / 'restaged-cache')
+        self.assertTrue(restaged['save'], restaged)
+
+    def test_restore_rejects_type_collisions_symlinks_broad_directories_and_rolls_back(self):
+        self.seed(selection='libraries')
+        original = json.loads((self.cache / 'manifest.json').read_text())
+        sample_file = next(name for name in original['files'] if name.startswith('debug/deps/'))
+        sample_dir = next(
+            name for name in original['directories']
+            if not any(parent.as_posix() in original['directories'] for parent in Path(name).parents if parent != Path('.'))
+        )
+
+        # 1. Existing directory where a regular file output is expected fails closed.
+        self.checkout()
+        collision_dir = self.root / 'target' / sample_file
+        collision_dir.unlink(missing_ok=True)
+        collision_dir.mkdir(parents=True, exist_ok=True)
+        report = artifacts.cache_restore(self.root, self.cache)
+        self.assertFalse(report['restored'], report)
+        self.assertIn('non-file', report['reason'])
+
+        # 2. Existing regular file where a Cargo unit directory is expected fails closed.
+        self.checkout()
+        collision_file = self.root / 'target' / sample_dir
+        if collision_file.is_dir():
+            shutil.rmtree(collision_file)
+        collision_file.parent.mkdir(parents=True, exist_ok=True)
+        collision_file.write_text('not a directory')
+        report = artifacts.cache_restore(self.root, self.cache)
+        self.assertFalse(report['restored'], report)
+        self.assertIn('non-directory', report['reason'])
+
+        # 3. Symlink inside an existing overlapping unit directory fails closed without touching target.
+        self.checkout()
+        outside = self.base / 'outside-sentinel.txt'
+        outside.write_text('keep')
+        overlap_dir = self.root / 'target' / sample_dir
+        overlap_dir.mkdir(parents=True, exist_ok=True)
+        (overlap_dir / 'symlink-child').symlink_to(outside)
+        report = artifacts.cache_restore(self.root, self.cache)
+        self.assertFalse(report['restored'], report)
+        self.assertIn('symlink', report['reason'])
+        self.assertEqual(outside.read_text(), 'keep')
+
+        # 4. Forged broad shared directory in manifest['directories'] (e.g. 'debug/deps') fails closed
+        #    and never deletes external dependency outputs in target/debug/deps.
+        self.checkout()
+        external_sentinel = next((self.root / 'target/debug/deps').glob('*cache_external*'))
+        forged_cache = self.base / 'forged-broad-dir'
+        shutil.copytree(self.cache, forged_cache, copy_function=shutil.copy2)
+        forged_manifest = copy.deepcopy(original)
+        forged_manifest['directories']['debug/deps'] = {'mode': 0o755, 'mtime_ns': 1_000_000}
+        (forged_cache / 'manifest.json').write_text(json.dumps(forged_manifest))
+        report = artifacts.cache_restore(self.root, forged_cache)
+        self.assertFalse(report['restored'], report)
+        self.assertIn('unsupported cache unit directory', report['reason'])
+        self.assertTrue(external_sentinel.exists())
+
+        # 5. Mid-restore failure after copy cleans up both files and restored unit directories.
+        self.checkout()
+        real_utime = artifacts.os.utime
+        calls = 0
+
+        def fail_during_source_refresh(path, *args, **kwargs):
+            nonlocal calls
+            if Path(path).is_relative_to(self.root) and not Path(path).is_relative_to(self.root / 'target'):
+                calls += 1
+                if calls >= 1:
+                    raise OSError('simulated source utime failure')
+            return real_utime(path, *args, **kwargs)
+
+        with patch.object(artifacts.os, 'utime', side_effect=fail_during_source_refresh):
+            report = artifacts.cache_restore(self.root, self.cache)
+        self.assertFalse(report['restored'], report)
+        self.assertFalse((self.root / 'target' / sample_file).exists())
+        self.assertFalse((self.root / 'target' / sample_dir).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

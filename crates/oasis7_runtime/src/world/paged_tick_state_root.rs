@@ -143,6 +143,16 @@ fn pay_material_replay<C: FnMut() -> bool>(
     for id in base.material_ledgers.keys() {
         pay_ledger(id, replay.material_balances.len(), ctx)?;
     }
+    let edits = replay.industry;
+    if !edits.is_empty() {
+        pay_string_map(&base.material_profiles, &edits.materials, ctx)?;
+        pay_string_map(&base.recipe_profiles, &edits.recipes, ctx)?;
+        pay_string_map(&base.product_profiles, &edits.products, ctx)?;
+        pay_string_map(&base.factory_profiles, &edits.factories, ctx)?;
+        pay_string_map(&base.logistics_routes, &edits.routes, ctx)?;
+        pay_string_map(&edits.routes, replay.route_reservations, ctx)?;
+        pay_string_map(&edits.routes, replay.route_availability, ctx)?;
+    }
     pay_string_map(&base.logistics_routes, replay.route_reservations, ctx)?;
     if !replay.route_availability.is_empty() {
         pay_string_map(&base.logistics_routes, replay.route_availability, ctx)?;
@@ -269,7 +279,8 @@ where
                     ctx,
                 )?;
                 let replay = (materials.uses_sparse_projection(ctx)?
-                    || transit.has_route_availability())
+                    || transit.has_route_availability()
+                    || !transit.industry.is_empty())
                 .then(|| transit.projection(materials, ctx))
                 .transpose()?;
                 let material_view = materials.projection(ctx)?;
@@ -344,7 +355,24 @@ where
                 // Both canonical passes validate the retained outer keys and pointers.
                 // A completion can compare its key to the adjacent key, the next
                 // retained key, its embedded ID and the next receipt key in each pass.
-                let (visits, key_bytes) = if factories.completed == 0 {
+                let (visits, key_bytes) = if !factories.recycled.is_empty() {
+                    // Active + recycled validation, then two sorted merges for
+                    // retired IDs and terminal receipts in both canonical passes.
+                    for key in world
+                        .state
+                        .retired_factory_ids
+                        .iter()
+                        .chain(world.state.factory_recycle_receipts.keys())
+                        .map(String::as_str)
+                        .chain(factories.recycled.iter().map(|(key, _)| *key))
+                    {
+                        let bytes = (key.len() as u64)
+                            .checked_mul(48)
+                            .ok_or(PagedActionError::Invalid("tick recycle key work"))?;
+                        ctx.charge_work(32, bytes)?;
+                    }
+                    (16, 24)
+                } else if factories.completed == 0 {
                     (2, 4)
                 } else {
                     (10, 16)
@@ -454,11 +482,15 @@ where
                     projection = projection
                         .with_tick_gameplay_policy(&world.state.gameplay_policy, industry_stage);
                 }
-                if !pending_builds.started.is_empty() || !pending_builds.settled.is_empty() {
+                if !pending_builds.started.is_empty()
+                    || !pending_builds.settled.is_empty()
+                    || !factories.recycled.is_empty()
+                {
                     projection = projection.with_tick_factory_builds(TickFactoryBuildFields {
                         started: pending_builds.started,
                         settled: pending_builds.settled,
                         receipts: &factories.receipts,
+                        recycled: &factories.recycled,
                         stage: factories.progress,
                     });
                 }

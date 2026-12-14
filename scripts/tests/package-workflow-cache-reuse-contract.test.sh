@@ -932,6 +932,8 @@ budget_entries = {
     **({'rust-full.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                           1 if 'uses: ./.github/workflows/_reusable-rust-formal-debug-builds.yml' in (root / '.github/workflows/rust-full.yml').read_text() else 2)}
        if (root / '.github/workflows/rust-full.yml').is_file() else {}),
+    'ordinary-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
+    '_reusable-ordinary-cache-retry.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES', 0),
     'rust-cache.yml': ('CI_CACHE_REPOSITORY_BUDGET_BYTES',
                        4 if 'windows-qualification-cache:' in (root / '.github/workflows/rust-cache.yml').read_text() else 3),
     'ecs-packages.yml': ('ECS_CACHE_REPOSITORY_BUDGET_BYTES',

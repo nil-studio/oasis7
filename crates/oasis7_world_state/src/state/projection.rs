@@ -28,7 +28,8 @@ pub use tick_factory_builds::TickFactoryBuildFields;
 pub use tick_governance_votes::TickVoteRow;
 pub type TickPendingRecipeJobs<'a> = BTreeMap<ActionId, &'a RecipeJobState>;
 pub use tick_material_replay::{
-    TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
+    TickIndustryEdits, TickIndustryRow, TickMaterialCellEdit, TickMaterialLedgerEdits,
+    TickMaterialReplayFields,
 };
 pub use tick_modules::TickModuleStateFields;
 pub use tick_organization_membership::{

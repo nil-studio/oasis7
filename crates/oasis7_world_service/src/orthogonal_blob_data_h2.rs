@@ -39,7 +39,9 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                     read::get_request(head, payloads)?;
                 }
                 read::BlobRoute::Presign | read::BlobRoute::Upload => preflight(&head)?,
-                read::BlobRoute::Other => return Err(404),
+                read::BlobRoute::Other | read::BlobRoute::Resume | read::BlobRoute::Intent => {
+                    return Err(404);
+                }
             }
             return headers
                 .receive_body(syntax, 0, |_| Err(io::ErrorKind::InvalidData.into()))
@@ -61,7 +63,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
         if head.method != read::BlobMethod::Post {
             return Err(405);
         }
-        let length = head.fields.content_length()?;
+        let declared = head.fields.h2_declared_length()?;
         let cert = payloads.certificate.ok_or(400_u16)??;
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&cert)
             .map_err(|_| 400_u16)?;
@@ -89,6 +91,7 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             {
                 return Err(415);
             }
+            let length = declared.ok_or(411_u16)?;
             let mut raw = headers.opening.traffic.presign_buffer(length)?;
             let mut target = &mut raw[..];
             let completed = headers
@@ -109,7 +112,10 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             })
             .map_err(read::storage)?;
         let request = authorized.request();
-        if upload && encoded_length(request.byte_len) != length {
+        // Fetch duplex bodies omit Content-Length. Only the signed upload
+        // determines the exact DATA budget, including all proof bytes.
+        let length = encoded_length(request.byte_len);
+        if upload && declared.is_some_and(|value| value != length) {
             return Err(400);
         }
         let key = (
@@ -167,11 +173,16 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
             .restrict_deadline(deadline)
             .map_err(transport)?;
         drop(authorized);
-        let upload = self
+        let mut upload = self
             .get
             .provider
             .start_upload(self.get.current, permit.ok_or(409_u16)?)
             .map_err(read::storage)?;
+        // Keep the phase account available through the signed ACK. The
+        // consumed connection drops before this guard also on reset or error.
+        let _carrier = headers
+            .promote_upload(upload.carrier_account().map_err(transport)?)
+            .map_err(transport)?;
         let (upload, completed) = upload
             .stage_h2(self.get.current, headers, syntax, length, || {
                 check(deadline)

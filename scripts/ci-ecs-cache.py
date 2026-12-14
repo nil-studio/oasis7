@@ -200,7 +200,7 @@ def stage_cache(args, budget, report):
     # inventory or its capacity observation as a reservation for this save.
     maintenance, api = api_client()
     entries = capacity_context(maintenance, api, budget, report)
-    report.update(save_policy(entries, key, report['upload_bound_bytes'],
+    report.update(policy.writer_policy(entries, key, report['upload_bound_bytes'],
                               report['effective_repository_budget_bytes']))
     if units._cache_inputs(ROOT) != state['inputs']:
         raise ValueError('source inputs changed while packing the ECS cache')

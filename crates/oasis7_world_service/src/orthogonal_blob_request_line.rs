@@ -31,6 +31,8 @@ pub(crate) enum BlobRoute {
     Read([u8; 32]),
     Presign,
     Upload,
+    Resume,
+    Intent,
     Other,
 }
 
@@ -41,6 +43,12 @@ impl BlobRoute {
         }
         if token == UPLOAD_PATH.as_bytes() {
             return Self::Upload;
+        }
+        if token == b"/v1/sessions/resume" {
+            return Self::Resume;
+        }
+        if token == b"/v1/intents" {
+            return Self::Intent;
         }
         match parse_cid(token) {
             Some(cid) => Self::Read(cid),

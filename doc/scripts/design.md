@@ -46,6 +46,18 @@ scripts 模块不另行设计工程任务生命周期，统一引用
 
 这是可选的线程操作工具，合入检查由[开发流程规范](../engineering/workflow/source-of-truth.md#42-评审与合入)拥有。`scripts/tests/pr-review-threads.test.py` 核验分页、查询错误、显式目标及写后确认失败；线程全关闭不证明必要 CI、独立评审或合入授权已满足。
 
+### PR CI 静默等待（PRD-SCRIPTS-007D / AC-18E）
+
+在仓库内运行 python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json。需要时以 --repo OWNER/REPO 指定仓库。省略 SHA 时锁定第一次读取的 source HEAD。--run ID 仅核对诊断对象，不缩减门禁。--interval 30、--registration-grace 180、--timeout-seconds 3600 均以秒计。Python 3.11+ 与 gh 即可使用。等待中无输出，终态一次返回文本或 JSON，含换行最多 2048 字节。
+
+按来源仓库、分支和 SHA 核对 PR 运行，允许关联数组为空。检查、运行和指定尝试的 Job 完整分页。各工作流分别选最新有效运行及尝试，合并树可不同。标签空跑不替代正常运行，尚未分类时限时复核。必要 Job 失败可提前返回，未知 Job 等汇总判定。通过前复核 HEAD 与运行。默认 main 双门禁见[开发流程](../engineering/workflow/source-of-truth.md#42-评审与合入)，合并可读保护配置，可重复 --required-check NAME 补充。保护不可读时摘要标明覆盖限制。
+
+退出 0 仅代表当前检查通过。1 按 Job 链接排障（`gh api` 受终端转义保护拦截时自动追加 `--allow-escape-sequences` 读取并剥离全部 ANSI/控制字符后写入 `log_excerpt`，仍不可读则标 `log_unavailable=true`），2 重新核对被取代的任务，3 处理 Draft 或取消，4 核对权限和注册，124 核对超时未完成项（首轮快照未完成即超时会附带 `snapshot_incomplete=true` 与待核对门禁）。日志片段只作诊断。下列为精简字段示例，实际运行还报告各工作流的运行 ID、尝试和耗时。
+
+    {"code":0,"status":"passed","pr":42,"required_count":2,"pending":[]}
+    {"code":1,"status":"failed","pr":42,"job":"fast-preflight","log_excerpt":"error: format","truncated":true}
+
+
 ### Harness 启动主链路
 
 - `worktree-harness.sh` 从解析后的当前 worktree 路径派生稳定身份，并把 runtime、artifact、browser、bundle、metadata、日志和 browser session 资源隔离到 `output/harness/<worktree_id>/`。它以 loopback endpoint 启动 lower-level launcher，并把 worktree-specific run ID、输出目录、metadata 文件和 chain node ID 传给 `run-launcher-stack.sh`。

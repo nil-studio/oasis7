@@ -167,7 +167,11 @@ impl Serialize for WorldStateProjection<'_> {
             return Err(serde::ser::Error::custom("invalid Tick MetaProgress rows"));
         }
         if let Some(replay) = self.tick_material_replay.as_ref()
-            && (self.industry_overlay.is_some() || !replay.matches_routes(self.state))
+            && (self.industry_overlay.is_some()
+                || !replay.matches_routes(self.state)
+                || (!replay.industry.is_empty()
+                    && (self.module_release_overlay.is_some()
+                        || self.core_policy_overlay.is_some())))
         {
             return Err(serde::ser::Error::custom(
                 "invalid tick material replay projection",
@@ -179,7 +183,7 @@ impl Serialize for WorldStateProjection<'_> {
                     if let Some(builds) = self
                         .tick_factory_builds
                         .as_ref()
-                        .filter(|builds| !builds.settled.is_empty())
+                        .filter(|builds| !builds.settled.is_empty() || !builds.recycled.is_empty())
                     {
                         return !builds.matches_factory_rows(self.state, rows);
                     }

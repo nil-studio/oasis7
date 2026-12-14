@@ -15,12 +15,53 @@ use oasis7_proto::orthogonal_intent::{
 use oasis7_runtime::{World, stage_s1::host_contract::SessionAuthorityView};
 use serde::{Serialize, de::DeserializeOwned};
 type Result<T> = std::result::Result<T, String>;
+/// Decode directly into the closed resume schema. A bounded byte slice
+/// can still expand into thousands of nodes in a generic JSON value tree.
+/// Both this envelope and ResumeRequest reject duplicates and unknown keys.
+pub(crate) fn decode_resume(raw: &[u8]) -> Result<SignedReadRequest<ResumeRequest>> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Envelope {
+        request: ResumeRequest,
+        subject_public_key: String,
+        signature_hex: String,
+    }
+    if raw.len() > orthogonal_control::MAX_CONTROL_BYTES {
+        return Err("control JSON malformed".into());
+    }
+    let signed: Envelope = serde_json::from_slice(raw).map_err(|_| "control JSON malformed")?;
+    Ok(SignedReadRequest {
+        request: signed.request,
+        subject_public_key: signed.subject_public_key,
+        signature_hex: signed.signature_hex,
+    })
+}
+
 /// The owner must supply its durable Host commit tick, never WorldTime or request claims.
 pub struct WorldAuthority<'a> {
     world: &'a World,
     identity: WorldIdentity,
     tick: u64,
 }
+/// A verified resume request and its exact response-binding bytes. The writer
+/// must recheck the session at its own current height before reading history.
+pub struct AuthorizedResume<'wire> {
+    original: &'wire [u8],
+    request: ResumeRequest,
+    session: SessionAuthorityView,
+}
+impl AuthorizedResume<'_> {
+    pub fn original(&self) -> &[u8] {
+        self.original
+    }
+    pub fn request(&self) -> &ResumeRequest {
+        &self.request
+    }
+    pub fn session(&self) -> &SessionAuthorityView {
+        &self.session
+    }
+}
+
 pub struct AuthorizedBlob {
     request: PresignRequest,
     certificate: Vec<u8>,
@@ -97,6 +138,26 @@ impl<'a> WorldAuthority<'a> {
             .map_err(|_| "delegation invalid")?;
         Ok(view)
     }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn gameplay_session(
+        &self,
+        intent: &oasis7_proto::orthogonal_intent::IntentEnvelope,
+        certificate: &[u8],
+    ) -> Result<SessionAuthorityView> {
+        let session = self.session(
+            certificate,
+            intent.world_id,
+            intent.actor_id,
+            intent.session_epoch,
+            oasis7_proto::orthogonal_intent::SCOPE_GAMEPLAY,
+        )?;
+        intent
+            .verify_session_signature_with_key(session.session_pubkey)
+            .map_err(|_| "intent signature")?;
+        // The Host alone classifies retry, expiry, asset availability and spend.
+        Ok(session)
+    }
+
     fn control<T: Serialize + DeserializeOwned>(
         &self,
         raw: &[u8],
@@ -197,7 +258,16 @@ impl<'a> WorldAuthority<'a> {
     }
     /// Authenticates a ledger read only; no slot is converted into historical proofs.
     pub fn authorize_resume(&self, raw: &[u8], certificate: &[u8]) -> Result<ResumeRequest> {
-        let signed = self.control::<ResumeRequest>(raw, ControlKind::Resume.path())?;
+        Ok(self.authorize_resume_original(raw, certificate)?.request)
+    }
+
+    pub fn authorize_resume_original<'wire>(
+        &self,
+        raw: &'wire [u8],
+        certificate: &[u8],
+    ) -> Result<AuthorizedResume<'wire>> {
+        let signed = decode_resume(raw)?;
+        Self::verify_control(ControlKind::Resume.path(), &signed)?;
         let r = signed.request;
         let view = self.session(
             certificate,
@@ -212,7 +282,11 @@ impl<'a> WorldAuthority<'a> {
         {
             return Err("resume subject differs".into());
         }
-        Ok(r)
+        Ok(AuthorizedResume {
+            original: raw,
+            request: r,
+            session: view,
+        })
     }
 }
 
