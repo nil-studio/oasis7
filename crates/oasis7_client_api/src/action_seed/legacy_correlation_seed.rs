@@ -144,6 +144,60 @@ decode_struct!(crate::world_service_wire::CognitionIntentV1, roundtrip_cognition
     task_fence: ("task_fence", Option<oasis7_agent_api::game::GameTaskFenceV1>, default),
 });
 
+// Source: crates/oasis7_agent_api/src/legacy_economy.rs :: CognitionLeaseQuoteV1
+decode_struct!(oasis7_agent_api::legacy_economy::CognitionLeaseQuoteV1, roundtrip_cognition_lease_quote_v1 {
+    schema_version: ("schema_version", String, required),
+    quote_id: ("quote_id", String, required),
+    payer_id: ("payer_id", String, default),
+    resource: ("resource", String, required),
+    resource_version: (
+        "resource_version",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_resource_version_default_v1())
+    ),
+    amount: ("amount", u64, required),
+    purpose: (
+        "purpose",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_purpose_default_v1())
+    ),
+    scope: (
+        "scope",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_scope_default_v1())
+    ),
+    policy_revision: (
+        "policy_revision",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_policy_revision_default_v1())
+    ),
+    authority_context: (
+        "authority_context",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_authority_context_default_v1())
+    ),
+    world_binding: (
+        "world_binding",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_world_binding_default_v1())
+    ),
+    valid_until_tick: ("valid_until_tick", Option<u64>, default),
+    quote_digest: ("quote_digest", String, required),
+});
+
+// Source: crates/oasis7_agent_api/src/legacy_economy.rs :: CognitionLeaseRequestV1
+decode_struct!(oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1, roundtrip_cognition_lease_request_v1 {
+    schema_version: ("schema_version", String, required),
+    idempotency_key: ("idempotency_key", String, required),
+    account_id: ("account_id", String, required),
+    agent_id: ("agent_id", String, required),
+    agent_session_id: ("agent_session_id", String, required),
+    agent_turn_id: ("agent_turn_id", String, required),
+    decision_request_id: ("decision_request_id", String, required),
+    request_digest: ("request_digest", String, required),
+    quote: ("quote", oasis7_agent_api::legacy_economy::CognitionLeaseQuoteV1, required),
+});
+
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: CognitionWakeDispositionV1
 decode_enum!(oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1, roundtrip_cognition_wake_disposition_v1, external, "", "", {
     "Terminal" => Terminal {

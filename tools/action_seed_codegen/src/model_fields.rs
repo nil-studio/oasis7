@@ -162,6 +162,14 @@ impl Model {
             } else {
                 return Err(format!("unreviewed custom {custom}"));
             }
+        } else if let Some(Some(fun)) = a.default.clone()
+            && p == Path::new("crates/oasis7_agent_api/src/legacy_economy.rs")
+        {
+            if ty != "String" || fun != format!("default_{n}") {
+                return Err("unreviewed lease quote text default".into());
+            }
+            let getter = self.graph.verify_lease_quote_text_default(p, &n)?;
+            format!("text_default({getter}())")
         } else if let Some(Some(fun)) = a.default.clone() {
             self.graph.verify_function(p, &fun)?;
             let default_source =

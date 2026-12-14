@@ -45,6 +45,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             &["CanonicalAgentChatAuthorityV1"][..],
         ),
         (
+            "crates/oasis7_agent_api/src/legacy_economy.rs",
+            &["CognitionLeaseQuoteV1", "CognitionLeaseRequestV1"][..],
+        ),
+        (
             "crates/oasis7_agent_api/src/legacy_scheduler.rs",
             &[
                 "CognitionContextDigestsV1",
@@ -99,6 +103,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "AgentChatRequest",
         "CognitionCausalProposalV1",
         "CognitionContextDigestsV1",
+        "CognitionLeaseRequestV1",
         "CognitionContinuationResumeRequestV1",
         "CognitionWakeDispositionV1",
         "RuntimeCognitionCommitRequestV1",
@@ -206,6 +211,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "RuntimeCognitionCommitRequestV1"
             | "RuntimeCognitionResponseArtifactV1" => {
                 Some("crates/oasis7_agent_api/src/world_cognition.rs")
+            }
+            "CognitionLeaseQuoteV1" | "CognitionLeaseRequestV1" => {
+                Some("crates/oasis7_agent_api/src/legacy_economy.rs")
             }
             "CognitionContextDigestsV1"
             | "CognitionContinuationProposalV1"
@@ -338,6 +346,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let default_only = field_id.is_some_and(|id| match name.as_str() {
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
+                "CognitionLeaseQuoteV1" => id == "payer_id" || id == "valid_until_tick",
                 "CognitionContinuationProposalV1" => matches!(
                     id.to_string().as_str(),
                     "schema_version"
@@ -370,7 +379,17 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 ),
                 _ => false,
             });
-            let expected_field = if skip_none {
+            let quote_default = field_id.filter(|id| {
+                name == "CognitionLeaseQuoteV1"
+                    && ["resource_version", "purpose", "scope", "policy_revision", "authority_context", "world_binding"]
+                        .contains(&id.to_string().as_str())
+            });
+            let expected_field = if let Some(id) = quote_default {
+                Attrs {
+                    default: Some(Some(format!("default_{id}"))),
+                    ..Attrs::default()
+                }
+            } else if skip_none {
                 Attrs {
                     default: Some(None),
                     predicate: Some("Option::is_none".into()),
