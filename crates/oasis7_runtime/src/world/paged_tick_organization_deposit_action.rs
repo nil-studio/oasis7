@@ -277,27 +277,37 @@ pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
     matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
 }
 pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
-    if let WorldRuleCommandV1::RecipeSubstitution { command } = command {
-        return matches!(
-            command.as_ref(),
-            oasis7_agent_api::world_action::RecipeSubstitutionCommandV1::PublishAuthority { .. }
-        );
+    // No wildcard: every new wire command must explicitly choose its paid path.
+    use WorldRuleCommandV1::*;
+    match command {
+        IndustrialWork { .. }
+        | RecipeSubstitution { .. }
+        | MinimumService { .. }
+        | OrganizationContinuity { .. }
+        | EmergencySupply { .. }
+        | DepositOrganizationEstate { .. }
+        | SettleSupply { .. }
+        | CloseSupply { .. }
+        | OrdinaryStarter { .. } => true,
+        ConfirmAgentOrder { .. }
+        | AdvanceAgentOrder { .. }
+        | CancelAgentOrder { .. }
+        | DisposeAgentOrder { .. }
+        | DeliverAgentOrder { .. } => super::organization::order_command(command),
+        OpenOrganizationProtection { .. }
+        | BeginOrganizationDissolution { .. }
+        | AdvanceOrganization { .. }
+        | GrantOrganizationScope { .. }
+        | RevokeOrganizationScope { .. }
+        | RequestOrganizationRecovery { .. }
+        | ResolveOrganizationRecovery { .. }
+        | DisposeOrganizationEstate { .. }
+        | AuthorizeSupply { .. }
+        | RequestSupply { .. }
+        | FreezeSupply { .. }
+        | AllocateSupply { .. }
+        | DispatchSupply { .. } => oasis7_world_state::world_rules::terminal_world_rule(command),
     }
-    if let WorldRuleCommandV1::IndustrialWork { command } = command {
-        return oasis7_world_state::world_rules::escrow_command(command);
-    }
-    matches!(
-        command,
-        WorldRuleCommandV1::OrganizationContinuity { .. }
-            | WorldRuleCommandV1::OrdinaryStarter { .. }
-            | WorldRuleCommandV1::EmergencySupply { .. }
-            | WorldRuleCommandV1::MinimumService { .. }
-            | WorldRuleCommandV1::SettleSupply { .. }
-            | WorldRuleCommandV1::CloseSupply { .. }
-    ) || matches!(
-        command,
-        WorldRuleCommandV1::DepositOrganizationEstate { .. }
-    ) || oasis7_world_state::world_rules::terminal_world_rule(command)
 }
 fn require_deposit(command: &WorldRuleCommandV1) -> Result<()> {
     if matches!(
