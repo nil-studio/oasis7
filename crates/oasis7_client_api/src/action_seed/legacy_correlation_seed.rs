@@ -599,15 +599,12 @@ decode_struct!(
 );
 
 // Source: crates/oasis7_agent_api/src/provider.rs :: ProviderSelfState
-decode_struct!(
-    oasis7_agent_api::ProviderSelfState,
-    roundtrip_provider_self_state {
-        location_ref: ("location_ref", String, required),
-        pose_hint: ("pose_hint", String, required),
-        status_flags: ("status_flags", Vec<String>, default),
-        resource_summary: ("resource_summary", std::collections::BTreeMap<String, i64>, default),
-    }
-);
+decode_struct!(oasis7_agent_api::ProviderSelfState, roundtrip_provider_self_state {
+    location_ref: ("location_ref", String, required),
+    pose_hint: ("pose_hint", String, required),
+    status_flags: ("status_flags", Vec<String>, default),
+    resource_summary: ("resource_summary", std::collections::BTreeMap<String, i64>, default),
+});
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: RequestCorrelation
 decode_struct!(
