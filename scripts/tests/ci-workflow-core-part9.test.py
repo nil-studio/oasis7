@@ -452,7 +452,7 @@ class WorkflowCorePart9(unittest.TestCase):
         self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', writer)
         self.assertIn(f'shared-key: ci-rust-full-regression-{pin}-native-v1', candidate)
         self.assertIn('save-if: false', candidate)
-        self.assertIn('shard: [core, support, wasmtime]', writer)
+        self.assertIn('shard:\n          - core\n          - support\n          - wasmtime', writer)
         self.assertIn('fail-fast: false', writer)
         self.assertIn("job.status == 'success' && matrix.shard == 'core'", writer)
         self.assertIn("steps.full-cache-tools.outputs.guard_ready == 'true'", writer)

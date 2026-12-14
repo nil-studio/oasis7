@@ -4343,7 +4343,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, support, wasmtime]
+        shard:
+          - core
+          - support
+          - wasmtime
     timeout-minutes: 210
     container:
       image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df
@@ -4485,6 +4488,7 @@ jobs:
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           save-if: >-
             ${{ job.status == 'success' && matrix.shard == 'core' &&
+            (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) &&
             steps.full-cache-tools.outputs.guard_ready == 'true' &&
             github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
             needs.select.outputs.trusted_source == 'true' && needs.select.outputs.source_sha == github.sha }}

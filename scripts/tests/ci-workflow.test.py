@@ -894,8 +894,8 @@ def full_regression_cache_token_steps(job):
             installer = '      - name: Install Full dependency admission\n'
             assert not dependency and steps.count(installer) == 1
             block = steps[steps.index(installer):steps.index(step) + len(step)]
-            assert hashlib.sha256(block.encode()).hexdigest() == 'c914f946eaf3674949cdeadca089981a5b994a48cd39ec6a334179318d72c96c'
-            assert "        shard: [core, support, wasmtime]\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
+            assert hashlib.sha256(block.encode()).hexdigest() == '8df12c28a539f9c19a5a692dccb2c1c1e521b52b47fb428e0f2cffa35e3398d2'
+            assert "        shard:\n          - core\n          - support\n          - wasmtime\n" in header and "      OASIS7_FULL_SHARD: ${{ matrix.shard }}\n" in header
             dependency.append(step)
             continue
         assert step.count('GH_TOKEN:') == step.count(token) == 1 and step.count(action) == 1
