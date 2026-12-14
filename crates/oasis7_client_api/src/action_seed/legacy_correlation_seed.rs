@@ -548,11 +548,7 @@ decode_struct!(oasis7_agent_api::RuntimeBindingV1, roundtrip_runtime_binding_v1 
     base_tick: ("base_tick", u64, required),
     base_world_hash: ("base_world_hash", oasis7_agent_api::Digest32, required),
     reorg_epoch: ("reorg_epoch", u64, required),
-    runtime_manifest_hash: (
-        "runtime_manifest_hash",
-        oasis7_agent_api::Digest32,
-        required
-    ),
+    runtime_manifest_hash: ("runtime_manifest_hash", oasis7_agent_api::Digest32, required),
 });
 
 // Source: crates/oasis7_agent_api/src/world_cognition.rs :: RuntimeCognitionBaseBindingV1
