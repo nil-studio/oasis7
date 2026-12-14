@@ -30,21 +30,67 @@ fn send(mut client: ClientConnection, mut socket: TcpStream, request: &[u8]) -> 
 
 #[test]
 fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
-    mixed_upload(false);
+    mixed_upload(UploadCase::Small);
 }
 
 #[test]
 fn admitted_h2_two_chunk_upload_returns_credit_and_reconciles_over_h1() {
-    mixed_upload(true);
+    mixed_upload(UploadCase::TwoChunks);
 }
 
-fn mixed_upload(two_chunks: bool) {
+#[test]
+fn h2_disconnect_after_verified_first_chunk_removes_staging_and_refunds_admission() {
+    mixed_upload(UploadCase::Disconnect);
+}
+
+#[test]
+fn h2_invalid_final_chunk_discards_verified_prefix_without_ack() {
+    mixed_upload(UploadCase::InvalidTail);
+}
+
+#[test]
+fn stalled_h2_upload_expires_without_capacity_denial_or_staging_leak() {
+    mixed_upload(UploadCase::Stall);
+}
+
+enum TailAction {
+    Disconnect,
+    Invalid(u8),
+    Stall,
+}
+
+enum UploadCase {
+    Stall,
+    Small,
+    TwoChunks,
+    Disconnect,
+    InvalidTail,
+}
+
+fn staged_uploads(f: &Storage) -> Vec<u64> {
+    std::fs::read_dir(&f.path)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("orthogonal-upload-")
+        })
+        .map(|entry| entry.metadata().unwrap().len())
+        .collect()
+}
+
+fn mixed_upload(case: UploadCase) {
+    let two_chunks = !matches!(case, UploadCase::Small);
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
     );
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(20));
+    let stall = matches!(case, UploadCase::Stall);
+    let timeout = Duration::from_secs(if stall { 5 } else { 20 });
+    let http = service(&f, &signer, timeout);
     let (profile, _) =
         verified_ring_pair_with_server(b"h2", vec![b"h2".to_vec(), b"http/1.1".to_vec()]);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -144,7 +190,49 @@ fn mixed_upload(two_chunks: bool) {
         wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let (client, socket, task) = held.remove(0);
-        let reply = send_upload(client, socket, wire, &body);
+        if matches!(
+            case,
+            UploadCase::Disconnect | UploadCase::InvalidTail | UploadCase::Stall
+        ) {
+            if stall {
+                // The other sockets have the same timeout. Release them now
+                // so their deadlines cannot race the admission count below.
+                for (client, socket, task) in held.drain(..) {
+                    drop((client, socket));
+                    assert!(task.join().unwrap().is_err());
+                }
+            }
+            assert!(staged_uploads(&f).is_empty());
+            let (&last, prefix) = body.split_last().unwrap();
+            let invalid = matches!(case, UploadCase::InvalidTail);
+            let tail = if stall {
+                TailAction::Stall
+            } else if invalid {
+                TailAction::Invalid(last ^ 1)
+            } else {
+                TailAction::Disconnect
+            };
+            let reply = send_upload(client, socket, wire, prefix, Some((&f, tail)));
+            assert!(reply.is_empty());
+            let outcome = task.join().unwrap();
+            if stall {
+                assert_eq!(outcome, Err(408));
+            } else if invalid {
+                // ChunkRejected maps to an internal transport error.
+                assert_eq!(outcome, Err(503));
+            } else {
+                assert!(matches!(outcome, Err(400 | 503)));
+            }
+            assert!(staged_uploads(&f).is_empty());
+            assert!(!f.store.has(&hex::encode(req.cid)).unwrap());
+            assert_eq!(http.active_headers(), held.len());
+            for (client, socket, task) in held {
+                drop((client, socket));
+                assert!(task.join().unwrap().is_err());
+            }
+            return;
+        }
+        let reply = send_upload(client, socket, wire, &body, None);
         task.join().unwrap().unwrap();
         let expected = ExpectedStorageReply::new(
             f.provider.identity().clone(),
@@ -244,11 +332,12 @@ fn send_upload(
     mut socket: TcpStream,
     mut wire: Vec<u8>,
     body: &[u8],
+    after_prefix: Option<(&Storage, TailAction)>,
 ) -> Vec<u8> {
     let mut parts = body.chunks(16 * 1024).peekable();
     let mut prefix = 24;
     while let Some(part) = parts.next() {
-        let end = parts.peek().is_none();
+        let end = parts.peek().is_none() && after_prefix.is_none();
         let [hi, lo] = (part.len() as u16).to_be_bytes();
         wire.extend_from_slice(&[0, hi, lo, 0, u8::from(end), 0, 0, 0, 1]);
         wire.extend_from_slice(part);
@@ -277,8 +366,240 @@ fn send_upload(
         assert_eq!(&reply[prefix + 13..], &stream);
         prefix = 0;
     }
-    panic!("missing upload body")
+    // Both WINDOW_UPDATE frames have arrived for the final partial DATA.
+    // Confirm the first proof passed and its bytes reached disk before finishing the stream.
+    let (storage, tail) = after_prefix.expect("missing upload body");
+    assert_eq!(staged_uploads(storage), [262144]);
+    match tail {
+        TailAction::Invalid(byte) => {
+            // Send a complete one-byte DATA frame with END_STREAM. Keep the
+            // connection open so the server has to reject the body on its own.
+            client
+                .writer()
+                .write_all(&[0, 0, 1, 0, 1, 0, 0, 0, 1, byte])
+                .unwrap();
+            while client.wants_write() {
+                assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            }
+        }
+        TailAction::Disconnect => socket.shutdown(std::net::Shutdown::Write).unwrap(),
+        TailAction::Stall => socket
+            .set_read_timeout(Some(Duration::from_secs(12)))
+            .unwrap(),
+    }
+    // Keep the read half open. After both credits, report any application
+    // bytes the server sends before TLS close_notify or transport EOF.
+    let mut trailing = Vec::new();
+    while client.read_tls(&mut socket).unwrap() != 0 {
+        let state = client.process_new_packets().unwrap();
+        let start = trailing.len();
+        trailing.resize(start + state.plaintext_bytes_to_read(), 0);
+        client.reader().read_exact(&mut trailing[start..]).unwrap();
+        if state.peer_has_closed() {
+            break;
+        }
+    }
+    trailing
 }
 
 #[path = "orthogonal_blob_chromium_tests.rs"]
 mod chromium;
+
+#[test]
+fn native_resume_reuses_the_eighth_tls_slot_and_rejects_before_signing() {
+    use oasis7_client_api::{orthogonal_control::ResumeRequest, orthogonal_response::ControlKind};
+    let f = Storage::with_extra(
+        Fixture::new(),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(10));
+    let (profile, _) = verified_ring_pair_for(b"http/1.1");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let endpoint = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let baseline = f.budget.used();
+    let (req, _, certificate) = request(&f, b"abc", 1);
+    let path = ControlKind::Resume.path();
+    let sign = |seed| {
+        raw(
+            path,
+            ResumeRequest {
+                actor_pubkey: req.actor_pubkey,
+                world_wire_id: req.world_wire_id,
+                session_epoch: req.session_epoch,
+                requested_session_epoch: req.session_epoch,
+                nonce: 1u64.into(),
+            },
+            seed,
+        )
+    };
+    let mut original = sign(8);
+    original.resize(4096, b' ');
+    let wire = |bytes: &[u8], extra: &str| {
+        format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n{extra}\r\n",
+            hex::encode(bytes),
+            hex::encode(&certificate)
+        )
+    };
+    let held: Vec<_> = (0..7)
+        .map(|_| {
+            let peer = TcpStream::connect(address).unwrap();
+            (peer, endpoint.accept().unwrap().unwrap())
+        })
+        .collect();
+    for (input, enabled, expected) in [
+        (wire(&original, ""), false, 404),
+        (wire(&sign(7), ""), true, 403),
+        (wire(&original, "Content-Length: 1\r\n"), true, 400),
+        (wire(&[b' '; 4097], ""), true, 413),
+        (wire(&original, ""), true, 200),
+    ] {
+        let (mut client, mut socket) = handshake(address, b"http/1.1");
+        let admitted = endpoint.accept().unwrap().unwrap();
+        assert_eq!(http.active_headers(), 8);
+        let reply = std::thread::scope(|scope| {
+            let task = scope.spawn(move || {
+                client.complete_io(&mut socket).unwrap();
+                send(client, socket, input.as_bytes())
+            });
+            if enabled {
+                admitted
+                    .serve_with_resume(|verified, body| {
+                        assert_eq!(expected, 200);
+                        assert_eq!(http.active_headers(), 8);
+                        assert_eq!(verified.original(), original.as_slice());
+                        body[..2049].fill(b' ');
+                        body[..2].copy_from_slice(b"{}");
+                        Ok(2049)
+                    })
+                    .unwrap();
+            } else {
+                admitted.serve().unwrap();
+            }
+            task.join().unwrap()
+        });
+        assert!(reply.starts_with(format!("HTTP/1.1 {expected} ").as_bytes()));
+        if expected == 200 {
+            let (head, body) = std::str::from_utf8(&reply)
+                .unwrap()
+                .split_once("\r\n\r\n")
+                .unwrap();
+            assert!(head.contains("Content-Length: 2049"));
+            assert_eq!(body.len(), 2049);
+            assert_eq!(body.trim(), "{}");
+        }
+        assert_eq!(http.active_headers(), 7);
+        assert_eq!(f.budget.used(), baseline);
+    }
+    drop(held);
+    assert_eq!(http.active_headers(), 0);
+}
+
+#[test]
+fn tls_intent_preserves_expired_original_and_prefunds_before_dispatch() {
+    use crate::orthogonal_blob_data_http::NativeControl;
+    use oasis7_proto::{
+        orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY},
+        viewer::GameplayActionRequest,
+    };
+    let f = Storage::with_extra(
+        Fixture::with_scope(SCOPE_GAMEPLAY),
+        HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
+    );
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(10));
+    let (profile, _) = verified_ring_pair_for(b"http/1.1");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let endpoint = NativeDataListener::new(listener, &http, &profile, "localhost").unwrap();
+    let cert = f.current.fixture.lock().unwrap().cert.clone();
+    let mut envelope = IntentEnvelope {
+        world_id: cert.world_id,
+        actor_id: cert.actor_id,
+        session_epoch: cert.session_epoch,
+        client_seq: 1,
+        max_tick_expiry: 1,
+        action: GameplayActionRequest {
+            action_id: "build_smelter_mk1".into(),
+            target_agent_id: "owner".into(),
+            actor_agent_id: None,
+            player_id: "player".into(),
+            public_key: None,
+            auth: None,
+        },
+        blob_refs: Default::default(),
+        signature: [0; 64],
+    };
+    envelope.sign(&SigningKey::from_bytes(&[8; 32])).unwrap();
+    let original = envelope.encode().unwrap();
+    let mut bad = original.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    let baseline = f.budget.used();
+    let wire = |bytes: &[u8], length: usize, extra: &str| {
+        let mut data=format!("POST /v1/intents HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {length}\r\nX-Oasis7-Session-Certificate: {}\r\n{extra}\r\n",hex::encode(cert.encode())).into_bytes();
+        data.extend_from_slice(bytes);
+        data
+    };
+    let valid = || wire(&original, original.len(), "");
+    for (data, status) in [
+        (valid(), 404),
+        (wire(&[], 4097, ""), 413),
+        (wire(&bad, bad.len(), ""), 403),
+        (wire(&original, original.len() - 1, ""), 400),
+        (
+            wire(&original, original.len(), "Content-Length: 1\r\n"),
+            400,
+        ),
+        (valid(), 429),
+        (valid(), 422),
+        (valid(), 200),
+    ] {
+        let (mut client, mut socket) = handshake(addr, b"http/1.1");
+        let admitted = endpoint.accept().unwrap().unwrap();
+        let pressure =
+            (status == 429).then(|| f.budget.reserve_ordinary((8 << 20) - (32 << 10)).unwrap());
+        let reply = std::thread::scope(|scope| {
+            let task = scope.spawn(move || {
+                client.complete_io(&mut socket).unwrap();
+                send(client, socket, &data)
+            });
+            if status == 404 {
+                admitted
+                    .serve_with_resume(|_, _| panic!("intent on resume-only path"))
+                    .unwrap();
+            } else {
+                admitted
+                    .serve_with_controls(|request, body| {
+                        assert!(matches!(status, 422 | 200));
+                        let NativeControl::Intent(intent) = request else {
+                            panic!("expected intent")
+                        };
+                        assert_eq!(intent.original(), original);
+                        assert_eq!(intent.session().session_pubkey, cert.session_pubkey);
+                        assert!(std::ptr::eq(intent.scope(), f.provider.intent_scope()));
+                        assert!(f.budget.used() >= baseline + body.len());
+                        if status == 422 {
+                            return Err(422);
+                        }
+                        body[..2].copy_from_slice(b"{}");
+                        Ok(2)
+                    })
+                    .unwrap();
+            }
+            task.join().unwrap()
+        });
+        drop(pressure);
+        assert!(
+            reply.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
+            "{:?}",
+            String::from_utf8_lossy(&reply)
+        );
+        if status == 429 {
+            assert!(String::from_utf8_lossy(&reply).contains("Retry-After: 1"));
+        }
+        assert_eq!(http.active_headers(), 0);
+        assert_eq!(f.budget.used(), baseline);
+    }
+}

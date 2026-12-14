@@ -5554,10 +5554,65 @@ def _cache_input_refresh(root, inputs, current, owners, report, unrelated_member
     return refresh, directories
 
 
+def _stale_unhashed_library_fingerprints(target, files, unit_roots):
+    """Find retired unhashed-library `.fingerprint/<pkg>-<hash>` directories left by dependency caches."""
+    stale = []
+    unit_root_set = set(unit_roots)
+    for unit_dir in unit_roots:
+        rel = Path(unit_dir)
+        if rel.parent.name != '.fingerprint':
+            continue
+        match = re.fullmatch(r'(.+)-([0-9a-f]{16})', rel.name)
+        if not match:
+            continue
+        package, active_hash = match.group(1), match.group(2)
+        profile = rel.parent.parent
+        prefix = unit_dir + '/lib-'
+        lib_names = [
+            name[len(prefix):]
+            for name in files
+            if name.startswith(prefix)
+            and '/' not in name[len(prefix):]
+            and not name.endswith('.json')
+            and (profile / 'deps' / (name[len(prefix):] + '.d')).as_posix() in files
+        ]
+        if not lib_names:
+            continue
+        fp_root = _cache_path(target, rel.parent.as_posix())
+        if not fp_root.exists():
+            continue
+        if not fp_root.is_dir():
+            raise ValueError('cache overlaps a non-directory Cargo path: ' + rel.parent.as_posix())
+        deps_root = _cache_path(target, (profile / 'deps').as_posix())
+        if deps_root.exists() and not deps_root.is_dir():
+            raise ValueError('cache overlaps a non-directory Cargo path: ' + (profile / 'deps').as_posix())
+        deps_names = [p.name for p in deps_root.iterdir()] if deps_root.is_dir() else []
+        for candidate in fp_root.iterdir():
+            cand_rel = (rel.parent / candidate.name).as_posix()
+            if cand_rel in unit_root_set or not re.fullmatch(re.escape(package) + r'-[0-9a-f]{16}', candidate.name):
+                continue
+            cand_path = _cache_path(target, cand_rel)
+            if not cand_path.is_dir():
+                continue
+            cand_hash = candidate.name.rsplit('-', 1)[-1]
+            if cand_hash == active_hash:
+                continue
+            for lib_name in lib_names:
+                if not _cache_path(target, cand_rel + '/lib-' + lib_name).exists():
+                    continue
+                hashed_re = re.compile(r'(?:lib)?' + re.escape(lib_name) + '-' + cand_hash + r'(?:\..+)?')
+                if not any(hashed_re.fullmatch(dep_name) for dep_name in deps_names):
+                    _cache_walk(cand_path)
+                    stale.append(cand_rel)
+                    break
+    return sorted(set(stale))
+
+
 def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, unrelated_members=None):
     started = time.monotonic()
     report = dict(restored=False)
     written = False
+    unit_roots = ()
     try:
         root = root.resolve()
         target = (root / 'target').resolve()
@@ -5582,6 +5637,14 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
             if (type(metadata['bytes']) is not int or metadata['bytes'] < 0
                     or not isinstance(metadata['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', metadata['sha256'])):
                 raise ValueError('invalid cache file length or checksum')
+        unit_roots = tuple(sorted(
+            name for name in directories
+            if not any(parent.as_posix() in directories for parent in Path(name).parents if parent != Path('.'))
+        ))
+        for name in unit_roots:
+            rel = Path(name)
+            if rel.parent.name not in ('.fingerprint', 'build') or not re.fullmatch(r'.+-[0-9a-f]{16}', rel.name):
+                raise ValueError('unsupported cache unit directory: ' + name)
         refresh, input_directories = _cache_input_refresh(
             root, inputs, current, manifest.get('input_owners'), report, unrelated_members)
         if not 0 < sum(item['bytes'] for item in files.values()) <= maximum:
@@ -5594,23 +5657,48 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
                 raise ValueError('cache payload checksum, size or mode mismatch: ' + name)
             source_paths[name] = path
         payload_digests = _digest_pairs(source_paths.items())
+        checked_parents = set()
+        replaced_outputs = 0
         for name, metadata in files.items():
             if payload_digests[name] != metadata['sha256']:
                 raise ValueError('cache payload checksum, size or mode mismatch: ' + name)
+            for parent in Path(name).parents:
+                if parent == Path('.') or parent.as_posix() in checked_parents:
+                    continue
+                checked_parents.add(parent.as_posix())
+                parent_dest = _cache_path(target, parent.as_posix())
+                if parent_dest.exists() and not parent_dest.is_dir():
+                    raise ValueError('cache overlaps a non-directory Cargo path: ' + parent.as_posix())
             destination = _cache_path(target, name)
-            if destination.exists() and (not destination.is_file() or digest(destination) != metadata['sha256']):
-                raise ValueError('cache overlaps a different existing Cargo output: ' + name)
+            if destination.exists():
+                if not destination.is_file():
+                    raise ValueError('cache overlaps a non-file Cargo output: ' + name)
+                replaced_outputs += 1
         for name, metadata in directories.items():
             path = _cache_path(cache / 'target', name)
             if not path.is_dir() or stat.S_IMODE(path.stat().st_mode) != metadata['mode']:
                 raise ValueError('missing cache unit directory or directory mode mismatch')
+            for parent in Path(name).parents:
+                if parent == Path('.') or parent.as_posix() in checked_parents:
+                    continue
+                checked_parents.add(parent.as_posix())
+                parent_dest = _cache_path(target, parent.as_posix())
+                if parent_dest.exists() and not parent_dest.is_dir():
+                    raise ValueError('cache overlaps a non-directory Cargo path: ' + parent.as_posix())
+            destination = _cache_path(target, name)
+            if destination.exists() and not destination.is_dir():
+                raise ValueError('cache overlaps a non-directory Cargo unit: ' + name)
+        overlapping_unit_roots = []
+        for name in unit_roots:
             destination = _cache_path(target, name)
             if destination.exists():
-                existing, _ = _cache_walk(destination)
-                if any((Path(name) / child).as_posix() not in files for child in existing):
-                    raise ValueError('cache overlaps an incomplete existing Cargo unit')
-        _cache_copy(cache / 'target', target, files, directories, consume_source=consume_source)
+                _cache_walk(destination)
+                overlapping_unit_roots.append(name)
+        stale_unhashed_roots = _stale_unhashed_library_fingerprints(target, files, unit_roots)
         written = True
+        for name in [*overlapping_unit_roots, *stale_unhashed_roots]:
+            shutil.rmtree(_cache_path(target, name))
+        _cache_copy(cache / 'target', target, files, directories, consume_source=consume_source)
         changed = matched = refreshed = 0
         # Validation rejects future metadata; this stamp is strictly newer than
         # every restored Cargo freshness reference, including build-script runs.
@@ -5633,11 +5721,23 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
             if path.is_dir():
                 os.utime(path, ns=(stamp, stamp))
         report.update(restored=True, changed_inputs=changed, matched_inputs=matched,
-                      refreshed_inputs=refreshed, raw_bytes=sum(item['bytes'] for item in files.values()))
+                      refreshed_inputs=refreshed, replaced_outputs=replaced_outputs,
+                      replaced_unit_directories=len(overlapping_unit_roots) + len(stale_unhashed_roots),
+                      raw_bytes=sum(item['bytes'] for item in files.values()))
     except (OSError, ValueError, KeyError, TypeError) as error:
         if written:
             for name in files:
-                _cache_path(target, name).unlink(missing_ok=True)
+                try:
+                    _cache_path(target, name).unlink(missing_ok=True)
+                except (OSError, ValueError):
+                    pass
+            for name in unit_roots:
+                try:
+                    unit_dir = _cache_path(target, name)
+                    if unit_dir.is_dir():
+                        shutil.rmtree(unit_dir)
+                except (OSError, ValueError):
+                    pass
         report['reason'] = str(error)
     finally:
         report['elapsed_seconds'] = round(time.monotonic() - started, 3)

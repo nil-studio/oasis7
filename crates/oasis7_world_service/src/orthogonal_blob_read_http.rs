@@ -26,6 +26,17 @@ use std::{
 )]
 #[path = "orthogonal_authority_read_http.rs"]
 mod authority_read_http;
+#[cfg(target_os = "linux")]
+// dark: #8602
+pub use authority_read_http::NativeResumeReply;
+#[cfg(target_os = "linux")]
+pub(crate) use authority_read_http::write_control;
+impl CorsHeaders<'_> {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_origin(&self) -> bool {
+        self.0.is_some()
+    }
+}
 #[path = "orthogonal_blob_compact_fields.rs"]
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
@@ -79,6 +90,17 @@ pub(crate) struct Timed<'a> {
     pub(crate) deadline: Instant,
 }
 impl Timed<'_> {
+    // Each entry point sets blocking mode first. A timed socket wait can
+    // return WouldBlock on Unix even if timer rounding leaves time on our
+    // clock. Nonblocking peeks and capacity errors never use this adapter.
+    fn socket_error(error: io::Error) -> io::Error {
+        if error.kind() == io::ErrorKind::WouldBlock {
+            io::ErrorKind::TimedOut.into()
+        } else {
+            error
+        }
+    }
+
     pub(crate) fn remaining(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -90,13 +112,13 @@ impl Timed<'_> {
 impl Read for Timed<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.socket.set_read_timeout(Some(self.remaining()?))?;
-        self.socket.read(bytes)
+        self.socket.read(bytes).map_err(Self::socket_error)
     }
 }
 impl Write for Timed<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.socket.set_write_timeout(Some(self.remaining()?))?;
-        self.socket.write(bytes)
+        self.socket.write(bytes).map_err(Self::socket_error)
     }
     fn flush(&mut self) -> io::Result<()> {
         self.socket.flush()
@@ -146,11 +168,24 @@ impl<'slot> AuthorityPayloads<'slot> {
         };
         match (method, route) {
             (BlobMethod::Get | BlobMethod::Options, BlobRoute::Read(_)) => {}
+            (BlobMethod::Get, BlobRoute::Resume) if data => {}
             (BlobMethod::Post, BlobRoute::Upload) if data => {}
-            (BlobMethod::Post, BlobRoute::Presign)
+            (BlobMethod::Post, BlobRoute::Presign | BlobRoute::Intent)
                 if data && field == AuthorityField::Certificate => {}
             _ => return,
         }
+        self.observe_control(event, admission, active);
+    }
+
+    fn observe_control(
+        &mut self,
+        event: AuthorityEvent,
+        admission: &'slot Admission<'_>,
+        active: &mut Option<HexPayload<'slot>>,
+    ) {
+        let field = match event {
+            AuthorityEvent::Value(field, _) | AuthorityEvent::End(field) => field,
+        };
         let limit = match field {
             AuthorityField::SignedRequest => 4096,
             AuthorityField::Certificate => 256,

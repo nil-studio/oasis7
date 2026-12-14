@@ -39,7 +39,9 @@ impl<C: CurrentWorld> BlobDataHttp<'_, C> {
                     read::get_request(head, payloads)?;
                 }
                 read::BlobRoute::Presign | read::BlobRoute::Upload => preflight(&head)?,
-                read::BlobRoute::Other => return Err(404),
+                read::BlobRoute::Other | read::BlobRoute::Resume | read::BlobRoute::Intent => {
+                    return Err(404);
+                }
             }
             return headers
                 .receive_body(syntax, 0, |_| Err(io::ErrorKind::InvalidData.into()))

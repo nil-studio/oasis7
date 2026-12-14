@@ -255,6 +255,11 @@ impl BlobProvider {
             _slot: slot,
         }))
     }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn intent_scope(&self) -> &VerifiedAssetScope {
+        &self.scope
+    }
+
     pub(crate) fn identity(&self) -> &WorldIdentity {
         &self.identity
     }

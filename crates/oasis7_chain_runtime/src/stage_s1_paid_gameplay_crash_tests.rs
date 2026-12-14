@@ -34,6 +34,11 @@ const DIRECTORY: &str = "OASIS7_STAGE_S1_PAID_CRASH_DIRECTORY";
 const WORLD: &str = "paid-smelter-crash-world";
 const PLAYER: &str = "paid-smelter-builder";
 const COMMIT: u64 = 2;
+// Local fence, two live endpoint checks and inventory read. The directory
+// walk visits INVENTORY plus each segment, then each segment is opened.
+const fn tls_scan_metadata(segments: u64) -> u64 {
+    32 + 2 * 32 + 8 + (1 + segments) + segments
+}
 const WRITER_DIRECTORY: &str = "writer";
 
 struct CaseDirectory(PathBuf);
@@ -59,6 +64,10 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         let dir = PathBuf::from(std::env::var_os(DIRECTORY).unwrap());
         run_child(&dir, mode.to_str().unwrap());
         return;
+    }
+    #[cfg(target_os = "linux")]
+    for mode in ["tls-commit", "tls-window"] {
+        exercise_crash_window(mode);
     }
     for mode in [
         "commit",
@@ -86,7 +95,7 @@ fn exercise_crash_window(mode: &str) {
     let test = format!(
         "{module}::sigkill_after_native_paid_commit_returns_exact_original_without_second_debit"
     );
-    let child = |mode| {
+    let child = |mode: &str| {
         KillOnDrop(
             Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", &test, "--nocapture"])
@@ -98,6 +107,10 @@ fn exercise_crash_window(mode: &str) {
         )
     };
 
+    #[cfg(target_os = "linux")]
+    if matches!(mode, "tls-commit" | "tls-window") {
+        return tls_crash::exercise(&dir.0, child, mode == "tls-window");
+    }
     let mut first = child(mode);
     let original_pid = first.0.id();
     let deadline = Instant::now() + Duration::from_secs(40);
@@ -203,9 +216,20 @@ fn run_child(dir: &Path, mode: &str) {
     let authority = matches!(mode, "authority" | "recover-authority");
     let commit = matches!(
         mode,
-        "authority" | "commit" | "installed" | "after-expired" | "pruned" | "group" | "group-sync"
+        "tls-commit"
+            | "tls-window"
+            | "authority"
+            | "commit"
+            | "installed"
+            | "after-expired"
+            | "pruned"
+            | "group"
+            | "group-sync"
     );
-    let with_expired = matches!(mode, "after-expired" | "recover-expired");
+    let with_expired = matches!(
+        mode,
+        "after-expired" | "recover-expired" | "tls-window" | "tls-window-recover"
+    );
     // Tick one is registration. The third window exercises real client
     // sequences 1..=42 without injecting a synthetic watermark.
     let paid_tick: u64 = if with_expired {
@@ -244,7 +268,10 @@ fn run_child(dir: &Path, mode: &str) {
     };
     let manifest = world.chain_resource_manifest();
     let world_id = world_wire_id(&manifest.world_id, manifest.genesis_ref.as_deref().unwrap());
-    let (certificate, mut request) = sign_original(world_id);
+    let (certificate, mut request) = group_tail::sign_original(
+        world_id,
+        grouped || with_expired || mode.starts_with("tls-"),
+    );
     let group = grouped.then(|| group_tail::factory_group_wires(&mut request));
     let expired_wire = with_expired.then(|| {
         use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
@@ -293,9 +320,12 @@ fn run_child(dir: &Path, mode: &str) {
         event_bytes: 1 << 20,
     };
     let mut anchor_work = AnchorRecoveryWork {
-        metadata_ops: batches * 1000,
-        // Recover once, read 40 and 41, then retry 42 twice.
-        frames: (5 * paid_tick).max(32),
+        // The group also replays three originals twice after the three resume reads.
+        metadata_ops: batches * 1000
+            + u64::from(grouped || with_expired) * 4 * tls_scan_metadata(1),
+        // Recover once, scan direct, HTTP and TLS resume, read 40 and 41, then retry 42 twice.
+        // Replay three more exact originals through the TLS listener.
+        frames: (11 * paid_tick).max(32),
         bytes: batches * (16 << 20),
     };
     let page_dir = dir.join("pages");
@@ -584,6 +614,20 @@ fn run_child(dir: &Path, mode: &str) {
             &mut ctx,
         )
         .unwrap();
+        #[cfg(target_os = "linux")]
+        if matches!(mode, "tls-commit" | "tls-window") {
+            drop(scope);
+            tls_crash::serve(
+                dir,
+                &mut host,
+                true,
+                with_expired,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            );
+            panic!("first TLS response escaped the crash window");
+        }
         if let Some(group) = group {
             let wires = group.each_ref().map(Vec::as_slice);
             fs::write(&request_path, serde_cbor::to_vec(&group).unwrap()).unwrap();
@@ -846,8 +890,7 @@ fn run_child(dir: &Path, mode: &str) {
             wait_for_kill(dir);
         }
         host.submit_with_durability_probe(
-            &wire,
-            &scope,
+            PaidSubmission::Local(&wire, &scope),
             &mut anchor_work,
             limits,
             &mut ctx,
@@ -904,6 +947,34 @@ fn run_child(dir: &Path, mode: &str) {
             &request,
         );
         let digest = ctx.root_digest(&host.roots).unwrap();
+        #[cfg(target_os = "linux")]
+        if matches!(mode, "tls-recover" | "tls-window-recover") {
+            tls_crash::serve(
+                dir,
+                &mut host,
+                false,
+                with_expired,
+                &mut anchor_work,
+                limits,
+                &mut ctx,
+            );
+            assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
+            assert_each_build_paid_once(
+                host.world.as_deref().unwrap(),
+                &initial_material,
+                initial_electricity,
+                &request,
+            );
+            return;
+        }
+        group_tail::check_resume_before_retry(
+            dir,
+            &mut host,
+            &certificate,
+            &mut anchor_work,
+            limits,
+            &mut ctx,
+        );
         let scope = VerifiedAssetScope::recover(
             cas.clone(),
             &memory,
@@ -918,6 +989,7 @@ fn run_child(dir: &Path, mode: &str) {
             paid_tick,
         )
         .unwrap();
+        assert_eq!(ctx.root_digest(&host.roots).unwrap(), digest);
         if grouped {
             let mut bytes = Vec::new();
             std::io::stdin()
@@ -1099,94 +1171,10 @@ fn initial_world(with_prior_settlement: bool) -> Box<World> {
     Box::new(oasis7_runtime_host::world::from_snapshot(snapshot, world.journal().clone()).unwrap())
 }
 
-fn sign_original(world_id: [u8; 16]) -> (SessionDelegationCert, IntentEnvelope) {
-    let master = SigningKey::from_bytes(&[72; 32]);
-    let session = SigningKey::from_bytes(&[90; 32]);
-    let mut certificate = SessionDelegationCert {
-        world_id,
-        actor_id: master.verifying_key().to_bytes(),
-        session_pubkey: session.verifying_key().to_bytes(),
-        session_epoch: 0,
-        issued_at_tick: 0,
-        expires_at_tick: 100,
-        allowed_scope_mask: SCOPE_GAMEPLAY,
-        max_quota_spend: 100,
-        master_signature: [0; 64],
-    };
-    certificate.sign(&master).unwrap();
-    let mut request = IntentEnvelope {
-        world_id,
-        actor_id: certificate.actor_id,
-        session_epoch: 0,
-        client_seq: 1,
-        max_tick_expiry: COMMIT,
-        action: GameplayActionRequest {
-            action_id: ACTION_BUILD_SMELTER_MK1.into(),
-            target_agent_id: BUILDER.into(),
-            actor_agent_id: None,
-            player_id: PLAYER.into(),
-            public_key: None,
-            auth: None,
-        },
-        blob_refs: BlobRefList::default(),
-        signature: [0; 64],
-    };
-    request.sign(&session).unwrap();
-    (certificate, request)
-}
-
-fn assert_each_build_paid_once(
-    world: &World,
-    initial_material: &BTreeMap<&str, i64>,
-    initial_electricity: i64,
-    request: &IntentEnvelope,
-) {
-    let starts: Vec<_> = world
-        .journal()
-        .events
-        .iter()
-        .filter_map(|event| match &event.body {
-            WorldEventBody::Domain(DomainEvent::FactoryBuildStarted { site_id, spec, .. }) => {
-                Some((site_id.as_str(), spec))
-            }
-            _ => None,
-        })
-        .collect();
-    let expected: &[&str] = if matches!(request.client_seq, 3 | 42) {
-        &["site-smelter", "site-assembler"]
-    } else {
-        assert_eq!(world.state().pending_factory_builds.len(), 1);
-        &["site-smelter"]
-    };
-    assert_eq!(
-        starts.iter().map(|(site, _)| *site).collect::<Vec<_>>(),
-        expected
-    );
-    let electricity = 10 * starts.len() as i64;
-    assert_eq!(
-        world
-            .agent_resource_balance(BUILDER, ResourceKind::Electricity)
-            .unwrap(),
-        initial_electricity - electricity
-    );
-    let ledger = MaterialLedgerId::agent(BUILDER);
-    let mut spend = u64::try_from(electricity).unwrap();
-    let mut remaining = initial_material.clone();
-    for (_, spec) in starts {
-        for stack in &spec.build_cost {
-            *remaining.get_mut(stack.kind.as_str()).unwrap() -= stack.amount;
-            spend += u64::try_from(stack.amount).unwrap();
-        }
-    }
-    for (kind, amount) in remaining {
-        assert_eq!(world.ledger_material_balance(&ledger, kind), amount);
-    }
-    let authority = world
-        .stage_s1_session_authority(request.world_id, request.actor_id, request.max_tick_expiry)
-        .unwrap()
-        .unwrap();
-    assert_eq!(authority.cumulative_quota_spend, spend);
-}
-
+use group_tail::assert_each_build_paid_once;
 #[path = "stage_s1_paid_group_tail_tests.rs"]
 mod group_tail;
+
+#[cfg(target_os = "linux")]
+#[path = "stage_s1_paid_tls_crash_tests.rs"]
+mod tls_crash;

@@ -246,9 +246,19 @@ class Github:
         steps = [s["name"] for s in main.get("steps", []) if s["conclusion"] == "failure"]
         if steps:
             result["step"] = steps[0]
+        path = f"actions/jobs/{main['id']}/logs"
         try:
-            log = self.api(f"actions/jobs/{main['id']}/logs")
-        except QueryError:
+            log = self.api(path)
+        except QueryError as error:
+            if "--allow-escape-sequences" not in str(error):
+                result["log_unavailable"] = True
+                return
+            try:
+                log = self.api(path, "--allow-escape-sequences")
+            except (QueryError, Retry):
+                result["log_unavailable"] = True
+                return
+        except Retry:
             result["log_unavailable"] = True
             return
         result.update(excerpt(log))
@@ -256,15 +266,33 @@ class Github:
 
 def excerpt(log):
     lines = []
+    escape_re = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))|[\x00-\x1f\x7f]")
     for line in log.splitlines():
-        clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|[\x00-\x1f\x7f]", "", line)
+        clean = escape_re.sub("", line)
         clean = re.sub(r"^\d{4}-\d\d-\d\dT\S+ ", "", clean)
-        if clean and not clean.endswith(" ... ok"):
+        if clean and not clean.endswith(" ... ok") and not re.search(r"\btest result: ok\.", clean):
             lines.append(clean)
-    pattern = r"##\[error\]|error\[|panicked at|FAILED|RuntimeError|\berror:"
-    index = next((i for i, line in enumerate(lines) if re.search(pattern, line, re.I)),
-                 max(0, len(lines)-8))
-    return dict(log_excerpt="\n".join(lines[index:index+12]), truncated=len(lines)>12 or index>0)
+    exit_re = re.compile(r"##\[error\]Process completed with exit code", re.I)
+    exit_idx = next((i for i in range(len(lines) - 1, -1, -1) if exit_re.search(lines[i])), None)
+    start_bound = 0
+    end_bound = len(lines)
+    if exit_idx is not None:
+        end_bound = exit_idx + 1
+        group_idx = next((i for i in range(exit_idx - 1, -1, -1) if lines[i].startswith("##[group]Run ")), None)
+        if group_idx is not None:
+            start_bound = group_idx + 1
+        start_bound = max(start_bound, exit_idx - 80)
+    marker_re = re.compile(
+        r"##\[error\](?![Pp]rocess completed with exit code)"
+        r"|^FAIL: |\bFAILED\b|panicked at|AssertionError|RuntimeError|CalledProcessError"
+        r"|(?i:error\[|npm ERR!|\bnpm error\b|\berror:)"
+    )
+    index = next((i for i in range(start_bound, end_bound) if marker_re.search(lines[i])), None)
+    if index is None:
+        anchor = exit_idx if exit_idx is not None else len(lines)
+        index = max(start_bound, anchor - 8)
+    window = lines[index:min(end_bound, index + 12)] if exit_idx is not None else lines[index:index + 12]
+    return dict(log_excerpt="\n".join(window), truncated=len(window) < len(lines))
 
 
 def render(result, as_json):
@@ -310,6 +338,8 @@ def wait(client, args, deadline):
     grace = None
     errors = 0
     last = {}
+    pr = None
+    discovered = None
     while time.monotonic() < deadline:
         try:
             pr = client.read_pr()
@@ -317,6 +347,7 @@ def wait(client, args, deadline):
             if head != pr["headRefOid"]:
                 return dict(code=2, status="superseded", head_sha=head, current=pr["headRefOid"])
             required, source = client.required(pr["baseRefName"])
+            discovered = required
             last = client.snapshot(pr, required)
             last.update(head_sha=head, required_source=source)
             if last["code"] is not None:
@@ -350,7 +381,16 @@ def wait(client, args, deadline):
                 raise QueryError(str(error)) from error
             delay = 2**errors
         time.sleep(max(0, min(delay, deadline-time.monotonic())))
-    return dict(code=124, status="timeout", head_sha=head, pending=last.get("pending", []))
+    if "pending" in last:
+        return dict(code=124, status="timeout", head_sha=head, pending=last["pending"])
+    known = set(discovered) if discovered is not None else set(getattr(client, "extra", set()))
+    if pr and pr.get("isDraft"):
+        known.discard(GATE)
+        gates = {BOUNDARY}
+    else:
+        gates = {GATE, BOUNDARY}
+    pending = sorted(known | gates)
+    return dict(code=124, status="timeout", head_sha=head, pending=pending, snapshot_incomplete=True)
 
 
 def positive(value):
