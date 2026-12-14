@@ -79,14 +79,31 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
-                    if !with_modules
-                        || !base.module_registry.active.is_empty()
-                        || !base.module_registry.records.is_empty()
-                        || !base.state.module_instances.is_empty()
-                        || !base.state.installed_module_targets.is_empty()
-                        || !base.state.module_states.is_empty()
-                    {
+                    if !with_modules {
                         return Err(unsupported("native actor/factory module/rule profile"));
+                    }
+                    // Only modules active at entry could have subscribed to the prologue.
+                    // Later activations are routed from the staged module view.
+                    let registry = &base.module_registry;
+                    ctx.charge_work(registry.active.len() as u64, 0)?;
+                    let instances = &base.state.module_instances;
+                    ctx.charge_work(instances.len() as u64, 0)?;
+                    let active_instances = instances
+                        .values()
+                        .filter(|row| row.active)
+                        .map(|row| (&row.module_id, &row.module_version));
+                    for (id, version) in registry.active.iter().chain(active_instances) {
+                        let key = super::super::module_read_view::paid_module_record_key(
+                            id, version, maximum, ctx,
+                        )?;
+                        pay_lookup(registry.records.len(), key.as_str(), ctx)?;
+                        if registry
+                            .records
+                            .get(key.as_str())
+                            .is_none_or(|r| !r.manifest.subscriptions.is_empty())
+                        {
+                            return Err(unsupported("native actor/factory module/rule profile"));
+                        }
                     }
                     // SafeAlternative binds an actual action ID independently of
                     // its family. Do not authorize any row until the paid guard
@@ -144,10 +161,21 @@ where
                         | Action::ValidateProduct { .. }
                         | Action::DeployModuleArtifact { .. }
                         | Action::CompileModuleArtifactFromSource { .. }
+                        | Action::ModuleReleaseApply { .. }
+                        | Action::ModuleReleaseApplyWithFinality { .. }
+                        | Action::InstallModuleFromArtifact { .. }
+                        | Action::InstallModuleFromArtifactWithFinality { .. }
+                        | Action::InstallModuleToTargetFromArtifact { .. }
+                        | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+                        | Action::UpgradeModuleFromArtifact { .. }
+                        | Action::UpgradeModuleFromArtifactWithFinality { .. }
+                        | Action::RollbackModuleInstance { .. }
+                        | Action::RollbackModuleInstanceWithFinality { .. }
                         | Action::ModuleReleaseSubmit { .. }
                         | Action::ModuleReleaseSubmitAttestation { .. }
                         | Action::ModuleReleaseApproveRole { .. }
                         | Action::ModuleReleaseBindRoles { .. }
+                        | Action::ModuleReleaseShadow { .. }
                         | Action::ModuleReleaseReject { .. }
                         | Action::ListModuleArtifactForSale { .. }
                         | Action::RedeemPower { .. }
@@ -226,6 +254,12 @@ where
             frame
                 .run_settled_post_action(&front, published, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Rule)?;
+            // PostAction can append events. Route the latest journal event once,
+            // including subscriptions activated by this front.
+            let tail = frame.qualified_journal_tail()?;
+            frame
+                .run_private_post_event(tail, None, prefix(), worker, maximum)
+                .map_err(NativeBuildFifoFailure::Event)?;
             frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
         }
         Ok(NativeFifoDrained { frame })

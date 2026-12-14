@@ -35,6 +35,8 @@ pub(super) struct RuleActionOrigin<'front> {
 }
 
 enum SettledEventRoutes {
+    // Hot handles module operations internally. PostAction receives no result.
+    Handled,
     None,
     Original,
     Material(Option<usize>),
@@ -156,7 +158,7 @@ where
             }));
         }
         let selected = self.admitted_rule_action(front, &settled)?;
-        let production = self.production_context(front)?;
+        let mut production = self.production_context(front)?;
         let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
             // This terminal error belongs after Rule and its fees. Only the
@@ -265,19 +267,38 @@ where
             }
             Action::DeployModuleArtifact { .. }
             | Action::CompileModuleArtifactFromSource { .. } => {
+                routes = SettledEventRoutes::Handled;
                 self.publish_artifact(front, settled, maximum)?
+            }
+            Action::ModuleReleaseApply { .. }
+            | Action::ModuleReleaseApplyWithFinality { .. }
+            | Action::InstallModuleFromArtifact { .. }
+            | Action::InstallModuleFromArtifactWithFinality { .. }
+            | Action::InstallModuleToTargetFromArtifact { .. }
+            | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+            | Action::UpgradeModuleFromArtifact { .. }
+            | Action::UpgradeModuleFromArtifactWithFinality { .. }
+            | Action::RollbackModuleInstance { .. }
+            | Action::RollbackModuleInstanceWithFinality { .. } => {
+                routes = SettledEventRoutes::Handled;
+                self.publish_lifecycle(front, settled, maximum)?
             }
             Action::ModuleReleaseSubmit { .. }
             | Action::ModuleReleaseSubmitAttestation { .. }
             | Action::ModuleReleaseApproveRole { .. }
             | Action::ModuleReleaseBindRoles { .. }
-            | Action::ModuleReleaseReject { .. } => self.publish_review(front, settled, maximum)?,
+            | Action::ModuleReleaseShadow { .. }
+            | Action::ModuleReleaseReject { .. } => {
+                routes = SettledEventRoutes::Handled;
+                self.publish_review(front, settled, maximum)?
+            }
             Action::ListModuleArtifactForSale { .. }
             | Action::BuyModuleArtifact { .. }
             | Action::DelistModuleArtifact { .. }
             | Action::DestroyModuleArtifact { .. }
             | Action::PlaceModuleArtifactBid { .. }
             | Action::CancelModuleArtifactBid { .. } => {
+                routes = SettledEventRoutes::Handled;
                 self.publish_market(front, settled, maximum)?
             }
             Action::RedeemPower { .. }
@@ -343,6 +364,9 @@ where
                 ))
             });
         };
+        if matches!(routes, SettledEventRoutes::Handled) {
+            production = None;
+        }
         Ok(Some(PublishedSettledAction {
             origin,
             result,
@@ -399,7 +423,7 @@ where
         };
         let route = std::mem::replace(&mut published.routes, SettledEventRoutes::Complete);
         let (tail, earlier_calls) = match route {
-            SettledEventRoutes::None => return Ok(0),
+            SettledEventRoutes::None | SettledEventRoutes::Handled => return Ok(0),
             SettledEventRoutes::Complete => {
                 return self
                     .contribute(|_| {
@@ -446,7 +470,7 @@ where
         .map_err(Into::into)
     }
 
-    fn qualified_journal_tail(&self) -> Result<usize, PagedActionError> {
+    pub(super) fn qualified_journal_tail(&self) -> Result<usize, PagedActionError> {
         self.contribute(|ctx| {
             ctx.charge_work(2, 0)?;
             self.commands
@@ -488,7 +512,8 @@ where
         self.run_front_post_action(
             front,
             origin.replacement.as_ref(),
-            Some(published.result.index),
+            (!matches!(published.routes, SettledEventRoutes::Handled))
+                .then_some(published.result.index),
             prefix,
             worker,
             maximum,

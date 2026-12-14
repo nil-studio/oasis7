@@ -113,6 +113,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "SafeAlternativeCommandV1",
         "GameStarterClaimV1",
         "GameTaskCreateV1",
+        "TaskContextIdentityV1",
         "GameGoalPublishV1",
         "GameExecutorControlV1",
         "GameNativeDelegationControlV1",
@@ -190,9 +191,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         ]
         .contains(&name.as_str());
         let game_owner = match name.as_str() {
-            "GameExecutorControlV1" | "GameExecutorOperationV1" => {
-                Some("crates/oasis7_agent_api/src/game/executor.rs")
-            }
+            "GameExecutorControlV1"
+            | "GameExecutorOperationV1"
+            | "TaskContextIdentityV1"
+            | "TaskContextAuthorityModeV1" => Some("crates/oasis7_agent_api/src/game/executor.rs"),
             "GameNativeDelegationControlV1" | "GameNativeDelegationOperationV1" => {
                 Some("crates/oasis7_agent_api/src/game/native_delegation.rs")
             }
@@ -256,7 +258,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ..Attrs::default()
                 },
             )
-        } else if name == "ContinuationStatusV1" {
+        } else if ["ContinuationStatusV1", "TaskContextAuthorityModeV1"].contains(&name.as_str()) {
             let Decl::Enum(variants) = decl else {
                 return Err("continuation status shape changed".into());
             };
@@ -341,6 +343,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "AgentChatRequest" => id != "agent_id" && id != "message",
                 "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
                 "SafeAlternativeOperationV1" => id == "predecessor_request_id",
+                "TaskContextIdentityV1" => {
+                    id == "authority_mode" || id == "native_authorization_root"
+                }
                 _ => false,
             });
             let default_only = field_id.is_some_and(|id| match name.as_str() {

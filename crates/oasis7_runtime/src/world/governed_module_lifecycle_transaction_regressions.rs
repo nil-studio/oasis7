@@ -8,7 +8,7 @@ use oasis7_wasm_abi::*;
 #[path = "rollback_admission_freeze_test.rs"]
 mod rollback_admission_freeze_regressions;
 
-fn manifest(world: &mut World, version: &str) -> ModuleManifest {
+pub(super) fn manifest(world: &mut World, version: &str) -> ModuleManifest {
     let bytes = format!("governed-atomic-{version}").into_bytes();
     let hash = crate::util::sha256_hex(&bytes);
     world
@@ -31,7 +31,7 @@ fn manifest(world: &mut World, version: &str) -> ModuleManifest {
     }
 }
 
-fn install(module: ModuleManifest) -> Action {
+pub(super) fn install(module: ModuleManifest) -> Action {
     Action::InstallModuleFromArtifact {
         installer_agent_id: "payer".into(),
         manifest: module,
@@ -39,7 +39,7 @@ fn install(module: ModuleManifest) -> Action {
     }
 }
 
-fn upgrade(module: ModuleManifest) -> Action {
+pub(super) fn upgrade(module: ModuleManifest) -> Action {
     Action::UpgradeModuleFromArtifact {
         upgrader_agent_id: "payer".into(),
         instance_id: "m.governed-atomic#1".into(),
@@ -52,13 +52,13 @@ fn upgrade(module: ModuleManifest) -> Action {
 fn dispatch(world: &mut World, action: Action) -> Result<bool, WorldError> {
     world.try_apply_runtime_module_action(&ActionEnvelope {
         governance_authorization: None,
-            committed_recipe_origin: None,
+        committed_recipe_origin: None,
         id: 900,
         action,
     })
 }
 
-fn fixture(level: usize) -> (World, ModuleManifest) {
+pub(super) fn fixture(level: usize) -> (World, ModuleManifest) {
     let mut world = World::new();
     world.submit_action(Action::RegisterAgent {
         agent_id: "payer".into(),

@@ -81,34 +81,48 @@ impl World {
             if !belongs || bytes.is_empty() {
                 continue;
             }
-            let compatible = serde_cbor::from_slice::<serde_json::Value>(bytes)
-                .ok()
-                .is_some_and(|state| {
-                    let marker = state.get("last_settled_event_id");
-                    marker.is_some_and(|value| value.is_null() || value.as_u64().is_some())
-                        && state
-                            .get("agents")
-                            .and_then(serde_json::Value::as_object)
-                            .is_some_and(|agents| {
-                                agents.iter().all(|(agent_id, battery)| {
-                                    let Some(agent) = self.state.agents.get(agent_id) else {
-                                        return false;
-                                    };
-                                    let position_matches = battery.get("pos")
-                                        == serde_json::to_value(agent.state.pos).ok().as_ref();
-                                    let bounded_level = battery
-                                        .get("level")
-                                        .and_then(serde_json::Value::as_i64)
-                                        .is_some_and(|level| (0..=12).contains(&level));
-                                    position_matches && bounded_level
-                                })
-                            })
-                });
-            if !compatible {
-                return Err(WorldError::ModuleChangeInvalid {
-                    reason: "M1 storage 0.2.0 activation requires explicit migration of historical battery state".into(),
-                });
+            let compatible = Self::m1_battery_positions_match(bytes, |id| {
+                Ok::<_, WorldError>(self.state.agents.get(id).map(|agent| agent.state.pos))
+            })?;
+            Self::check_storage_migration(compatible)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn m1_battery_positions_match<E>(
+        bytes: &[u8],
+        mut position: impl FnMut(&str) -> Result<Option<oasis7_agent_api::world_action::GeoPos>, E>,
+    ) -> Result<bool, E> {
+        let Ok(state) = serde_cbor::from_slice::<serde_json::Value>(bytes) else {
+            return Ok(false);
+        };
+        if !state
+            .get("last_settled_event_id")
+            .is_some_and(|v| v.is_null() || v.as_u64().is_some())
+        {
+            return Ok(false);
+        }
+        let Some(agents) = state.get("agents").and_then(serde_json::Value::as_object) else {
+            return Ok(false);
+        };
+        for (agent_id, battery) in agents {
+            let Some(pos) = position(agent_id)? else {
+                return Ok(false);
+            };
+            if battery.get("pos") != serde_json::to_value(pos).ok().as_ref()
+                || !battery
+                    .get("level")
+                    .and_then(serde_json::Value::as_i64)
+                    .is_some_and(|level| (0..=12).contains(&level))
+            {
+                return Ok(false);
             }
+        }
+        Ok(true)
+    }
+    pub(super) fn check_storage_migration(compatible: bool) -> Result<(), WorldError> {
+        if !compatible {
+            return Err(WorldError::ModuleChangeInvalid{reason:"M1 storage 0.2.0 activation requires explicit migration of historical battery state".into()});
         }
         Ok(())
     }

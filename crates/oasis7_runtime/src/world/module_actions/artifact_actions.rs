@@ -18,7 +18,9 @@ impl World {
             .max(2)
     }
 
-    pub(super) fn module_install_fee_amount(manifest: &oasis7_wasm_abi::ModuleManifest) -> i64 {
+    pub(in crate::world) fn module_install_fee_amount(
+        manifest: &oasis7_wasm_abi::ModuleManifest,
+    ) -> i64 {
         let export_cost = manifest.exports.len() as i64;
         let subscription_cost = manifest.subscriptions.len() as i64;
         1_i64
@@ -32,7 +34,7 @@ impl World {
         format!("{module_id}#{seq}")
     }
 
-    pub(super) fn validate_upgrade_interface_compatible(
+    pub(in crate::world) fn validate_upgrade_interface_compatible(
         current: &oasis7_wasm_abi::ModuleManifest,
         next: &oasis7_wasm_abi::ModuleManifest,
     ) -> Result<(), String> {
