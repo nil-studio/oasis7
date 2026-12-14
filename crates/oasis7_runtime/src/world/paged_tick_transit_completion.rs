@@ -1,6 +1,10 @@
 //! The autonomous material tail owns its ordered census, effects and SLA counters.
 //! All state below belongs to the private Tick, including partial failure paths.
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
+use crate::world::capability_authorization_command_stage::{
+    RawCommandWorker, event_route::EventRouteFailure,
+};
 use crate::world::{LogisticsSlaMetrics, logistics::material_transit_loss_amount};
 use oasis7_proto::memory_budget::{ReservedValue, requested_btree_bytes};
 use oasis7_world_state::{
@@ -217,12 +221,50 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    /// A single group is published before any of its PostEvent routes.
+    /// Fix the source range before routing. A reducer may append its own
+    /// audit events, but those cannot become additional source transits.
     // dark: #8600
-    pub(in super::super) fn contribute_due_material_transits(
+    pub(in super::super) fn run_due_material_transits(
         &mut self,
+        worker: &mut RawCommandWorker<'_>,
         maximum: usize,
-    ) -> Result<usize> {
+    ) -> std::result::Result<usize, EventRouteFailure> {
+        let count = self.contribute_due_material_transits(maximum)?;
+        if count == 0 {
+            return Ok(0);
+        }
+        let end = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            Ok(self
+                .commands
+                .stage
+                .as_ref()
+                .ok_or_else(invalid)?
+                .private_event_count())
+        })?;
+        let base = self.base;
+        let state = &base.state.module_states;
+        let read = |key: &str, ctx: &mut ControlPageContext<'_, C>| {
+            pay_lookup(state.len(), key, ctx)?;
+            Ok(state.get(key).map(Vec::as_slice))
+        };
+        for index in end.checked_sub(count).ok_or_else(invalid)?..end {
+            self.run_private_post_event(
+                index,
+                None,
+                TickRulePrefix {
+                    treasury: &base.state.resources,
+                    read_reducer_state: &read,
+                },
+                worker,
+                maximum,
+            )?;
+        }
+        Ok(count)
+    }
+
+    /// A single group is published before any of its PostEvent routes.
+    fn contribute_due_material_transits(&mut self, maximum: usize) -> Result<usize> {
         let now = self.clock.time();
         let due = self.contribute(|ctx| self.transit.census(now, maximum, ctx))?;
         if !due.is_empty() {
@@ -592,5 +634,39 @@ mod tests {
                 },
             );
         }
+    }
+    #[test]
+    fn due_source_range_precedes_its_first_real_post_event_failure() {
+        use super::super::{
+            super::build_factory::tests::with_frame_owner,
+            tests::{NoModuleWorker, missing_post_event, worker},
+        };
+        use std::sync::atomic::AtomicBool;
+        let mut source = world();
+        missing_post_event(&mut source, "domain.material_transit_completed");
+        let mut hot = source.clone();
+        let cancelled = AtomicBool::new(false);
+        let (owner, ()) = with_frame_owner(
+            source,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                let events = hot.process_due_material_transits().unwrap();
+                assert_eq!(events.len(), 3);
+                assert!(matches!(
+                    hot.route_event_to_modules(&events[0], &mut NoModuleWorker),
+                    Err(WorldError::ModuleCallFailed { .. })
+                ));
+                let Err(EventRouteFailure::Vm(actual)) =
+                    frame.run_due_material_transits(&mut worker(&cancelled), MAX)
+                else {
+                    panic!("expected failed first completion subscription");
+                };
+                assert_eq!(Some(actual.audit.value()), hot.journal.events.last());
+                assert!(frame.prefix_state_root(MAX).is_err());
+            },
+        );
+        assert!(owner.state().world.journal.events.is_empty());
+        assert_eq!(owner.state().world.state.pending_material_transits.len(), 4);
     }
 }
