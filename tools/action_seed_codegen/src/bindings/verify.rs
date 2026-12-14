@@ -489,7 +489,7 @@ impl Graph {
             &exported.split("::").map(str::to_owned).collect::<Vec<_>>(),
             &mut BTreeSet::new(),
         )?;
-        let local = self.resolve(&module, &[getter.clone()], &mut BTreeSet::new())?;
+        let local = self.resolve(&module, std::slice::from_ref(&getter), &mut BTreeSet::new())?;
         if actual != local {
             return Err("quote default getter redirected".into());
         }
