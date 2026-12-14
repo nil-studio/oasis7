@@ -291,6 +291,7 @@ impl PreparedWorldRule {
         }
         self.apply_emergency_supply(
             &mut SupplyFacts {
+                prior: &[],
                 state,
                 electricity: None,
                 owner: &mut |agent, player, id, operator| {
@@ -316,6 +317,7 @@ impl PreparedWorldRule {
         now: u64,
     ) -> Result<String, WorldError> {
         let state = facts.state;
+        let prior = facts.prior;
         match command {
             C::Observe { region_id } => self.observe_supply(state, region_id, now),
             C::RegisterService { registration, .. } => {
@@ -335,11 +337,12 @@ impl PreparedWorldRule {
                     return Err(invalid("need_source_unverifiable"));
                 }
                 if !facts.current(source)
-                    || !super::observation::validate_location(
+                    || !super::observation::validate_location_with(
                         state,
                         &registration.beneficiary_id,
                         &registration.location_id,
                         now,
+                        latest_location(state, prior, &registration.beneficiary_id),
                     )
                 {
                     return Err(invalid("need_source_unverifiable"));
@@ -401,6 +404,7 @@ impl PreparedWorldRule {
                 self.rules.emergency_supply.validate_evidence(&e, now)?;
                 self.rules.emergency_supply.validate_current_sources_with(
                     state,
+                    prior,
                     &mut |source| facts.current(source),
                     &e,
                     now,
@@ -904,12 +908,19 @@ impl PreparedWorldRule {
                     .ok_or_else(|| invalid("need_source_unverifiable"))?;
                 if source.registration.beneficiary_id != n.beneficiary_id
                     || source.registration.location_id != n.location_id
-                    || !super::observation::validate_location(state, actor, &n.location_id, now)
-                    || !super::observation::validate_location(
+                    || !super::observation::validate_location_with(
+                        state,
+                        actor,
+                        &n.location_id,
+                        now,
+                        latest_location(state, prior, actor),
+                    )
+                    || !super::observation::validate_location_with(
                         state,
                         &n.beneficiary_id,
                         &n.location_id,
                         now,
+                        latest_location(state, prior, &n.beneficiary_id),
                     )
                 {
                     return Err(invalid("unsupported_resource_path"));
@@ -1136,6 +1147,7 @@ impl PreparedWorldRule {
         now: u64,
     ) -> Result<Evidence, WorldError> {
         let state = facts.state;
+        let prior = facts.prior;
         let e = self
             .rules
             .emergency_supply
@@ -1174,6 +1186,7 @@ impl PreparedWorldRule {
         }
         self.rules.emergency_supply.validate_current_sources_with(
             state,
+            prior,
             &mut |source| facts.current(source),
             e,
             now,

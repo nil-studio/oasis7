@@ -142,7 +142,15 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     pay_lookup(supply.minimum_services.len(), id, ctx)?;
     pay_lookup(supply.services.len(), id, ctx)?;
     pay_lookup(supply.services.len(), id, ctx)?;
-    if let Err(error) = supply.check_consumption_source(state, actor, id, now, owner) {
+    if let Err(error) = supply.check_consumption_at(
+        state,
+        actor,
+        id,
+        now,
+        owner,
+        read.location
+            .or_else(|| state.agent_location_authorities.get(actor)),
+    ) {
         reject!(error);
     }
     let lookup = need_key(id, now / 60 * 60);
@@ -177,6 +185,7 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     };
     let mut preview = Replay {
         supply: read.supply,
+        location: read.location,
         policy: read.policy,
         factories: read.factories,
         agents: read.agents,

@@ -10,16 +10,27 @@ pub fn snapshot_key(region: &str, window: u64) -> String {
     )
 }
 pub fn validate_location(state: &WorldState, agent: &str, location: &str, now: u64) -> bool {
-    state
-        .agent_location_authorities
-        .get(agent)
-        .is_some_and(|a| {
-            a.active && a.agent_id == agent && a.location_id == location && a.effective_at <= now
-        })
-        && state
-            .location_anchors
-            .get(location)
-            .is_some_and(|a| a.active && a.location_id == location && a.effective_at <= now)
+    validate_location_with(
+        state,
+        agent,
+        location,
+        now,
+        state.agent_location_authorities.get(agent),
+    )
+}
+pub(super) fn validate_location_with(
+    state: &WorldState,
+    agent: &str,
+    location: &str,
+    now: u64,
+    authority: Option<&crate::AgentLocationAuthorityV1>,
+) -> bool {
+    authority.is_some_and(|a| {
+        a.active && a.agent_id == agent && a.location_id == location && a.effective_at <= now
+    }) && state
+        .location_anchors
+        .get(location)
+        .is_some_and(|a| a.active && a.location_id == location && a.effective_at <= now)
 }
 impl PreparedWorldRule {
     pub fn observe_supply(
@@ -183,6 +194,7 @@ impl EmergencySupplyStateV1 {
     ) -> Result<(), WorldError> {
         self.validate_current_sources_with(
             state,
+            &[],
             &mut |source| super::minimum_service::source_owner_is_current(state, source),
             e,
             now,
@@ -191,6 +203,7 @@ impl EmergencySupplyStateV1 {
     pub(super) fn validate_current_sources_with(
         &self,
         state: &WorldState,
+        prior: &[&SupplyRecovery],
         current: &mut impl FnMut(&MinimumServiceContractV1) -> bool,
         e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
         now: u64,
@@ -210,7 +223,13 @@ impl EmergencySupplyStateV1 {
                     .minimum_services
                     .get(id)
                     .is_none_or(|source| !current(source))
-                || !validate_location(state, &service.beneficiary_id, &service.location_id, now)
+                || !validate_location_with(
+                    state,
+                    &service.beneficiary_id,
+                    &service.location_id,
+                    now,
+                    latest_location(state, prior, &service.beneficiary_id),
+                )
                 || state
                     .gameplay_policy
                     .blocked_agents
@@ -278,6 +297,24 @@ impl EmergencySupplyStateV1 {
         now: u64,
         owner: Option<crate::world::ResolvedAgentOwnerView<'_>>,
     ) -> Result<(), WorldError> {
+        self.check_consumption_at(
+            state,
+            actor,
+            obligation,
+            now,
+            owner,
+            state.agent_location_authorities.get(actor),
+        )
+    }
+    pub fn check_consumption_at(
+        &self,
+        state: &WorldState,
+        actor: &str,
+        obligation: &str,
+        now: u64,
+        owner: Option<crate::world::ResolvedAgentOwnerView<'_>>,
+        location: Option<&crate::AgentLocationAuthorityV1>,
+    ) -> Result<(), WorldError> {
         let source = self
             .minimum_services
             .get(obligation)
@@ -305,7 +342,7 @@ impl EmergencySupplyStateV1 {
         {
             return Err(invalid("need_source_unverifiable"));
         }
-        if !validate_location(state, actor, &service.location_id, now) {
+        if !validate_location_with(state, actor, &service.location_id, now, location) {
             return Err(invalid("unsupported_resource_path"));
         }
         Ok(())

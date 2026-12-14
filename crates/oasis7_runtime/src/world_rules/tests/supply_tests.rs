@@ -467,3 +467,5 @@ pub fn essential_recipe_fixture() -> (World, Action) {
 pub fn freeze_fixture() -> World {
     adapter_tests::freeze_fixture()
 }
+
+pub(crate) use adapter_tests::starter_minimum;

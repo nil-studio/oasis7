@@ -390,7 +390,7 @@ impl PreparedWorldRule {
                 if system
                     || owner_binding.is_empty()
                     || *owner_generation == 0
-                    || state.is_manufactured_agent(actor)
+                    || (account.is_none() && state.is_manufactured_agent(actor))
                 {
                     return Err(invalid("ordinary_starter_participant_required"));
                 }

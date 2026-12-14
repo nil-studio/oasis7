@@ -970,6 +970,16 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
         .apply_participant_registration(&owner, &registration, "main", 0)
         .unwrap();
     let actor = member.agent_id.clone();
+    world.state.starter_oc_claims.insert(
+        actor.clone(),
+        crate::gameplay_state::StarterOcClaimState {
+            agent_id: actor.clone(),
+            player_id: member.owner_binding.clone(),
+            public_key: Some(member.owner_public_key.clone()),
+            claimed_at: 0,
+            ..Default::default()
+        },
+    );
     let supplier = "public-supplier";
     let factory = "smelter-0";
     let site = "site-0";
@@ -1067,7 +1077,9 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
     let forged = submit("forged", claim(member.owner_generation.0 + 1));
     submit("claim", claim(member.owner_generation.0));
     submit("claim", claim(member.owner_generation.0));
-    let last = submit("again", claim(member.owner_generation.0));
+    let duplicate = submit("again", claim(member.owner_generation.0));
+    let register = crate::world_rules::tests::starter_minimum(&mut world, &actor);
+    let last = world.submit_action(register);
     industry_fifo::compare(world, last, |prefix, events| {
         assert_eq!(
             prefix
@@ -1110,7 +1122,17 @@ fn starter_claim_uses_live_participant_and_spends_the_published_package_once() {
                 *amount
             );
         }
-        for rejected in [forged, last] {
+        assert!(
+            prefix
+                .state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .emergency_supply
+                .minimum_services
+                .contains_key("starter-service")
+        );
+        for rejected in [forged, duplicate] {
             assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==rejected)));
         }
     });

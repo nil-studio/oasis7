@@ -812,3 +812,41 @@ pub fn essential_preparation_fixture() -> (World, Action) {
         },
     )
 }
+
+pub fn starter_minimum(world: &mut World, actor: &str) -> Action {
+    let keys = install_finality_registry(&mut world.state);
+    let owner = world.state.resolved_agent_owner(actor).unwrap();
+    let now = world.state.time + 1;
+    let registration = oasis7_agent_api::world_action::EmergencyServiceRegistrationV1 {
+        obligation_id: "starter-service".into(),
+        beneficiary_id: actor.into(),
+        controller_id: owner.player_id,
+        region_id: "region".into(),
+        location_id: "yard".into(),
+        registered_at: now,
+        electricity_per_interval: 9,
+        public_critical: false,
+        recipe_ids: ["recipe.smelter.iron_ingot".into()].into(),
+        source_ref: owner.source_id,
+    };
+    let line = "starter-region";
+    let hash = minimum_service_authority_manifest(
+        actor,
+        &registration,
+        line,
+        &world.world_rule_binding().unwrap(),
+        now,
+    )
+    .unwrap();
+    Action::WorldRule {
+        actor_id: actor.into(),
+        request_id: "new-location".into(),
+        command: WorldRuleCommandV1::MinimumService {
+            command: MinimumServiceCommandV1::Register {
+                registration,
+                region_budget_lineage: line.into(),
+                certificate: certificate(&world.state, &keys, hash, now),
+            },
+        },
+    }
+}

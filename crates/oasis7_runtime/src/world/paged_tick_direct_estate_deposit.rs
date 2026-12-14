@@ -97,6 +97,39 @@ struct DepositState<'a> {
 }
 
 impl<'a> OrganizationRows<'a> {
+    pub(in super::super) fn starter_location(
+        &self,
+        actor: &str,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Option<&oasis7_world_state::state::AgentLocationAuthorityV1>> {
+        for entry in self.entries.iter().rev() {
+            ctx.charge_work(1, actor.len() as u64)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(g) = &row.starter
+                && g.location.0 == actor
+            {
+                return Ok(Some(&g.location.1));
+            }
+        }
+        Ok(None)
+    }
+    pub(in super::super) fn latest_supply(
+        &self,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Option<&oasis7_world_state::world_rules::EmergencySupplyStateV1>> {
+        self.qualify(ctx)?;
+        for entry in self.entries.iter().rev() {
+            ctx.charge_work(1, 0)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(s) = row.emergency.as_deref()
+            {
+                return Ok(Some(s));
+            }
+        }
+        Ok(None)
+    }
     fn prepare_deposit_entry(
         &self,
         owned: OwnedOrganizationDepositDelta,
@@ -257,6 +290,41 @@ where
         })
     }
 
+    fn starter_denial(
+        &self,
+        claim: &oasis7_agent_api::world_action::OrdinaryStarterClaimV1,
+        maximum: usize,
+    ) -> Result<Option<&'static str>> {
+        let actor = &claim.agent_id;
+        let member = self.contribute(|ctx| {
+            for receipt in self
+                .base
+                .capability_revocation_state()
+                .participants
+                .bindings
+                .values()
+            {
+                ctx.charge_work(1, actor.len() as u64)?;
+                if receipt.agent_id == *actor {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })?;
+        if !member {
+            return Ok(Some("ordinary_starter_participant_required"));
+        }
+        let Some(owner) = self.safe_retained_owner(actor, maximum)? else {
+            return Ok(Some("ordinary_starter_current_owner_unavailable"));
+        };
+        self.contribute(|ctx| {
+            ctx.charge_work(3, (actor.len() + claim.owner_binding.len()) as u64)?;
+            Ok((owner.primary_agent_id != *actor
+                || owner.player_id != claim.owner_binding
+                || owner.generation != claim.owner_generation)
+                .then_some("ordinary_starter_current_owner_mismatch"))
+        })
+    }
     fn plan_current_rule(
         &self,
         envelope: &crate::ActionEnvelope,
@@ -407,52 +475,30 @@ where
         // A retry or an earlier business guard must never walk the whole world.
         // The pure first pass can request a digest before admitting any body.
         let mut state_digest: Option<oasis7_proto::memory_budget::ReservedValue<String>> = None;
-        let mut admit = Some(admit);
+
         let planned = loop {
             let request_digest = std::cell::Cell::new(false);
-            let planned =
-                self.contribute(|ctx| {
-                    ctx.qualify_owned_control_allocations()?;
-                    ctx.charge_work(1, 0)?;
-                    if !front.original.uses_budget(ctx.memory_budget())
-                        || rewritten.is_some_and(|envelope| {
-                            !envelope.uses_budget(ctx.memory_budget())
-                                || envelope.envelope().id != front.original.id
-                        })
-                    {
-                        return Err(invalid());
-                    }
-                    let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
-                    let Some(DepositActionPlan { body, delta }) = self.plan_current_rule(
-                        envelope,
-                        loans,
-                        maximum,
-                        state_digest.as_deref().map(String::as_str),
-                        &request_digest,
-                        ctx,
-                    )?
-                    else {
-                        return Ok(None);
-                    };
-                    if request_digest.get() {
-                        return Ok(None);
-                    }
-                    let mailbox: Option<PreparedAgentMailbox> =
-                        if let Some(actor) = body.value().agent_id() {
-                            Some(
-                                self.agents
-                                    .prepare_mailbox_data(actor, body.value(), maximum, ctx)?
-                                    .ok_or_else(invalid)?,
-                            )
-                        } else {
-                            None
-                        };
-                    let state = delta
-                        .map(|update| self.prepare_rule_update(update, maximum, ctx))
-                        .transpose()?;
-                    Ok(admit.take().ok_or_else(invalid)?(&body, ctx)?
-                        .then_some((body, mailbox, state)))
-                })?;
+            let planned = self.contribute(|ctx| {
+                ctx.qualify_owned_control_allocations()?;
+                ctx.charge_work(1, 0)?;
+                if !front.original.uses_budget(ctx.memory_budget())
+                    || rewritten.is_some_and(|envelope| {
+                        !envelope.uses_budget(ctx.memory_budget())
+                            || envelope.envelope().id != front.original.id
+                    })
+                {
+                    return Err(invalid());
+                }
+                let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
+                self.plan_current_rule(
+                    envelope,
+                    loans,
+                    maximum,
+                    state_digest.as_deref().map(String::as_str),
+                    &request_digest,
+                    ctx,
+                )
+            })?;
             if !request_digest.get() {
                 break planned;
             }
@@ -461,6 +507,37 @@ where
             }
             state_digest = Some(self.prefix_state_digest(maximum)?);
         };
+        let Some(mut plan) = planned else {
+            return Ok(None);
+        };
+        if let Some(Update::Recovery(row)) = &plan.delta
+            && let Some(grant) = &row.change().starter
+            && let Some(reason) = self.starter_denial(&grant.claim, maximum)?
+        {
+            drop(plan);
+            plan = self.contribute(|ctx| {
+                use super::super::organization_deposit_action::{paid_rule_error, reject_action};
+                let error = paid_rule_error(reason, ctx)?;
+                reject_action(front.original.id, &error, maximum, ctx)
+            })?;
+        }
+        let DepositActionPlan { body, delta } = plan;
+        let planned = self.contribute(|ctx| {
+            let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id()
+            {
+                Some(
+                    self.agents
+                        .prepare_mailbox_data(actor, body.value(), maximum, ctx)?
+                        .ok_or_else(invalid)?,
+                )
+            } else {
+                None
+            };
+            let state = delta
+                .map(|update| self.prepare_rule_update(update, maximum, ctx))
+                .transpose()?;
+            Ok(admit(&body, ctx)?.then_some((body, mailbox, state)))
+        })?;
         let Some((body, mailbox, state)) = planned else {
             return Ok(None);
         };

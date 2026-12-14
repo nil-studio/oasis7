@@ -152,3 +152,5 @@ pub fn essential_recipe_fixture() -> (World, Action) {
 pub fn freeze_fixture() -> World {
     supply_tests::freeze_fixture()
 }
+
+pub(crate) use supply_tests::starter_minimum;

@@ -56,7 +56,9 @@ fn footprint(work: &WorkState, meter: &mut Meter<'_>) -> Result<usize> {
     Ok(bytes)
 }
 
-fn pay_ledger<'a>(
+fn pay_ledger<'a, 'rows>(
+    prior: &[&'rows SupplyRecovery],
+    prefix: &mut IndustrialPrefix<'rows>,
     state: &WorldState,
     ledger: &'a MaterialLedgerId,
     actor: &str,
@@ -74,7 +76,17 @@ fn pay_ledger<'a>(
     };
     if let Some(site) = site {
         meter.lookup(state.factory_site_authorities.len(), site.len())?;
-        if let Some(row) = state.factory_site_authorities.get(site) {
+        meter.charge(prior.len(), product(prior.len(), site.len())?)?;
+        prefix.site = prior
+            .iter()
+            .rev()
+            .filter_map(|r| r.starter.as_deref())
+            .find(|g| g.site.0 == *site)
+            .map(|g| &g.site.1);
+        if let Some(row) = prefix
+            .site
+            .or_else(|| state.factory_site_authorities.get(site))
+        {
             let count = checked_sum(&[row.authorized_agent_ids.len(), 1])?;
             meter.charge(count, product(count, actor.len())?)?;
         }
@@ -156,7 +168,7 @@ impl Transition<'_> {
             _ => return Err(ControlPageError::Invalid("industrial escrow command").into()),
         };
         if let Some((ledger, kind)) = selected {
-            let key = pay_ledger(state, ledger, actor, meter)?;
+            let key = pay_ledger(self.prior, &mut prefix, state, ledger, actor, meter)?;
             let amount = self
                 .read
                 .raw_material_balance(ledger, key, kind, None, meter)?;

@@ -590,9 +590,11 @@ impl Source<'_> {
         }
         meter.lookup(state.agent_location_authorities.len(), agent.len())?;
         meter.lookup(state.location_anchors.len(), r.location_id.len())?;
-        let location = state
-            .agent_location_authorities
-            .get(agent)
+        meter.charge(
+            self.prior.len(),
+            emergency::product(self.prior.len(), agent.len())?,
+        )?;
+        let location = crate::world_rules::latest_location(state, self.prior, agent)
             .ok_or_else(unavailable)?;
         let anchor = state
             .location_anchors

@@ -505,6 +505,7 @@ pub(super) fn check_terminal_supply(
 
 type OwnerCheck<'a> = dyn FnMut(&str, &str, &str, Option<&str>) -> bool + 'a;
 pub(in crate::world_rules) struct SupplyFacts<'a> {
+    pub prior: &'a [&'a SupplyRecovery],
     pub state: &'a WorldState,
     pub electricity: Option<&'a mut i64>,
     pub owner: &'a mut OwnerCheck<'a>,
@@ -520,4 +521,18 @@ impl SupplyFacts<'_> {
                 Some(&source.operator_agent_id),
             )
     }
+}
+
+pub(super) fn latest_location<'a>(
+    state: &'a WorldState,
+    prior: &'a [&'a SupplyRecovery],
+    agent: &str,
+) -> Option<&'a crate::AgentLocationAuthorityV1> {
+    prior
+        .iter()
+        .rev()
+        .filter_map(|r| r.starter.as_ref())
+        .find(|g| g.location.0 == agent)
+        .map(|g| &g.location.1)
+        .or_else(|| state.agent_location_authorities.get(agent))
 }

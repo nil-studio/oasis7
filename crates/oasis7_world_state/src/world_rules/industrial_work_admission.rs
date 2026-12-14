@@ -95,22 +95,32 @@ pub fn industrial_ledger_access(
     ledger: &MaterialLedgerId,
     now: WorldTime,
 ) -> Result<(), WorldError> {
+    ledger_access(state, actor, ledger, now, None)
+}
+fn ledger_access(
+    state: &WorldState,
+    actor: &str,
+    ledger: &MaterialLedgerId,
+    now: WorldTime,
+    latest: Option<&crate::FactorySiteAuthorityV1>,
+) -> Result<(), WorldError> {
     let allowed = match ledger {
         MaterialLedgerId::Agent(owner) => owner == actor,
-        MaterialLedgerId::Site(site) => state.factory_site_authorities.get(site).is_some_and(|a| {
-            a.active
-                && a.chunk_ready
-                && a.registered_at <= now
-                && (a.owner_agent_id == actor
-                    || a.authorized_agent_ids.iter().any(|id| id == actor))
-        }),
+        MaterialLedgerId::Site(site) => latest
+            .or_else(|| state.factory_site_authorities.get(site))
+            .is_some_and(|a| {
+                a.active
+                    && a.chunk_ready
+                    && a.registered_at <= now
+                    && (a.owner_agent_id == actor
+                        || a.authorized_agent_ids.iter().any(|id| id == actor))
+            }),
         MaterialLedgerId::Factory(id) => state.factories.get(id).is_some_and(|f| {
             f.builder_agent_id == actor
                 && !state.retired_factory_ids.contains(id)
                 && f.durability_ppm > 0
-                && state
-                    .factory_site_authorities
-                    .get(&f.site_id)
+                && latest
+                    .or_else(|| state.factory_site_authorities.get(&f.site_id))
                     .is_some_and(|a| {
                         a.active
                             && a.chunk_ready
@@ -187,6 +197,7 @@ fn material_profile(profile: &oasis7_wasm_abi::SubstitutionProfileRefV1) -> Resu
 }
 #[derive(Default)]
 pub(super) struct IndustrialPrefix<'a> {
+    pub site: Option<&'a crate::FactorySiteAuthorityV1>,
     pub factory: Option<crate::state::TickFactoryFields<'a>>,
     pub request_digest: Option<&'a std::cell::Cell<bool>>,
     pub digest: Option<&'a str>,
@@ -269,7 +280,13 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("industrial_import_authority_invalid"));
                 }
-                industrial_ledger_access(state, actor, &facts.source_ledger, now)?;
+                ledger_access(
+                    state,
+                    actor,
+                    &facts.source_ledger,
+                    now,
+                    prefix.as_ref().and_then(|p| p.site),
+                )?;
                 material_profile(&facts.material_profile)?;
                 for item in [
                     &facts.material,
@@ -590,7 +607,13 @@ impl PreparedWorldRule {
                     })
                     .ok_or_else(|| invalid("industrial_release_lot_invalid"))?
                     .clone();
-                industrial_ledger_access(state, actor, &lot.source_ledger, now)?;
+                ledger_access(
+                    state,
+                    actor,
+                    &lot.source_ledger,
+                    now,
+                    prefix.as_ref().and_then(|p| p.site),
+                )?;
                 let authority = self
                     .rules
                     .industrial_work

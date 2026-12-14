@@ -142,22 +142,6 @@ pub(super) struct OrganizationRows<'a> {
 }
 
 impl<'a> OrganizationRows<'a> {
-    pub(super) fn latest_supply(
-        &self,
-        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
-    ) -> Result<Option<&oasis7_world_state::world_rules::EmergencySupplyStateV1>> {
-        self.qualify(ctx)?;
-        for entry in self.entries.iter().rev() {
-            ctx.charge_work(1, 0)?;
-            if let Entry::Effect(effect, _) = entry
-                && let OrganizationEffect::Recovery(row) = &effect.delta
-                && let Some(s) = row.emergency.as_deref()
-            {
-                return Ok(Some(s));
-            }
-        }
-        Ok(None)
-    }
     pub(super) fn new(
         base: &'a World,
         fence: ExecutionFence,

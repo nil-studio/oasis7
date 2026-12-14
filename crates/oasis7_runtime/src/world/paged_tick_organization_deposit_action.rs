@@ -120,29 +120,6 @@ impl DepositActionRead<'_> {
                 Err(OrganizationAvailabilityError::Control(error)) => return Err(error.into()),
             };
             if delta.is_some()
-                && let Action::WorldRule {
-                    command: WorldRuleCommandV1::OrdinaryStarter { command },
-                    ..
-                } = &envelope.action
-                && let oasis7_agent_api::world_action::OrdinaryStarterCommandV1::Claim {
-                    owner_binding,
-                    owner_generation,
-                    ..
-                } = command.as_ref()
-                && let Some(reason) = super::safe_binding::owner::starter_denial(
-                    self.world,
-                    actor_id,
-                    owner_binding,
-                    *owner_generation,
-                    ctx,
-                )?
-            {
-                drop(delta);
-                drop(body);
-                let error = paid_rule_error(reason, ctx)?;
-                return reject_action(envelope.id, &error, limits.event_bytes, ctx);
-            }
-            if delta.is_some()
                 && envelope.id != 0
                 && !self.current_actor(actor_id, binding.as_deref(), ctx)?
             {
@@ -371,7 +348,7 @@ fn hash_error(
     }
 }
 
-fn paid_rule_error<C: FnMut() -> bool>(
+pub(super) fn paid_rule_error<C: FnMut() -> bool>(
     reason: &'static str,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<WorldError>> {
@@ -383,7 +360,7 @@ fn paid_rule_error<C: FnMut() -> bool>(
     Ok(fee.retain(rule_denied(reason)))
 }
 
-fn reject_action<T, C: FnMut() -> bool>(
+pub(super) fn reject_action<T, C: FnMut() -> bool>(
     action_id: u64,
     error: &WorldError,
     maximum: usize,

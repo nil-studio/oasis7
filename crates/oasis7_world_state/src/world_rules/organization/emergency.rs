@@ -172,7 +172,7 @@ impl Transition<'_> {
                 .ok_or(ControlPageError::Invalid("missing restricted power"))?
                 .remaining = *value;
         }
-        pay_source_checks(state, actor, self.operation, &supply, meter)?;
+        pay_source_checks(state, prior.len(), actor, self.operation, &supply, meter)?;
         let mut next = draft(
             self.event,
             WorldRulesStateV1 {
@@ -208,6 +208,7 @@ impl Transition<'_> {
         };
         let result = next.apply_emergency_supply(
             &mut SupplyFacts {
+                prior,
                 state,
                 electricity: electricity.as_mut(),
                 owner: &mut owner,
@@ -241,12 +242,14 @@ impl Transition<'_> {
 // stores a set of distinct service IDs. Charge the full service upper bound.
 fn pay_source_checks(
     state: &WorldState,
+    prior: usize,
     actor: &str,
     op: &Operation,
     supply: &Emergency,
     meter: &mut Meter<'_>,
 ) -> Result<()> {
     let location = |agent: &str, site: &str, meter: &mut Meter<'_>| -> Result<()> {
+        meter.charge(prior, product(prior, agent.len())?)?;
         meter.lookup(state.agent_location_authorities.len(), agent.len())?;
         meter.lookup(state.location_anchors.len(), site.len())?;
         meter.charge(3, checked_sum(&[agent.len(), site.len(), site.len()])?)?;
