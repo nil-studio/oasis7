@@ -207,8 +207,12 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         boundary.trace_id = format!("usage-process-boundary-{gas}");
         boundary.limits.max_gas = gas;
         let mut output = Sink::default();
-        let result =
-            worker.call_to_typed_with_usage_v1(&boundary, &mut output, &mut || false, &mut |_, _| true);
+        let result = worker.call_to_typed_with_usage_v1(
+            &boundary,
+            &mut output,
+            &mut || false,
+            &mut |_, _| true,
+        );
         match result {
             Err(WorkerExecutionErrorV1::Host(error)) => {
                 assert_eq!(error.code, ModuleCallErrorCode::SandboxUnavailable);
