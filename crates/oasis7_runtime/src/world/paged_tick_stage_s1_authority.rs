@@ -255,6 +255,7 @@ where
         self.contribute(|ctx| {
             let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
             let (steps, _fee) = step_refs(steps, ctx)?;
+            self.require_complete_business()?;
             let spends = self.business_spends(commit_tick, ctx)?;
             let Some(registry) = ctx.prepare_stage_s1_session_install(
                 SessionAuthorityPrefix {
@@ -768,10 +769,6 @@ impl<C: FnMut() -> bool> IndustrialIdentityMeter for SessionIdentityMeter<'_, '_
 #[path = "paged_tick_stage_s1_authority_recovery.rs"]
 mod original_recovery;
 
-#[cfg(test)]
-#[path = "paged_tick_stage_s1_authority_tests.rs"]
-mod tests;
-
 #[path = "paged_tick_stage_s1_batch.rs"]
 mod batch;
 pub(super) use batch::BusinessLedger;
@@ -811,3 +808,7 @@ fn authenticated_refs(
         Err(SignedIntentWireError::Control(e)) => Err(e.into()),
     }
 }
+
+#[cfg(test)]
+#[path = "paged_tick_stage_s1_authority_tests.rs"]
+mod tests;

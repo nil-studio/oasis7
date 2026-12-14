@@ -61,6 +61,17 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    pub(in super::super) fn require_complete_business(&self) -> Result<(), PagedActionError> {
+        if self
+            .stage_s1_batch
+            .as_ref()
+            .is_some_and(|ledger| ledger.operations.len() != ledger.count)
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
     pub(in super::super) fn business_spends(
         &self,
         tick: u64,
@@ -140,8 +151,22 @@ where
         })?;
         let (receipt, spend) = if let Some((action_id, result)) = published {
             let stage = self.commands.stage.as_ref().expect("checked journal");
-            if !((start..end).contains(&result.index)) {
+            if !(start..end).contains(&result.index) {
                 return self.contribute(|_| Err(invalid()));
+            }
+            for index in start..end {
+                if index == result.index {
+                    continue;
+                }
+                stage.with_private_tick_event(self.control, index, |event, _| {
+                    if matches!(
+                        event.body,
+                        WorldEventBody::Domain(crate::DomainEvent::FactoryBuildStarted { .. })
+                    ) {
+                        return Err(invalid());
+                    }
+                    Ok(())
+                })?;
             }
             stage.with_private_tick_event(self.control, result.index, |event, ctx| {
                 if event.id != result.id || event.caused_by != Some(CausedBy::Action(action_id)) {

@@ -99,7 +99,7 @@ where
         }
         self.contribute_stage_s1_authority_prefix(tick, authority, maximum)?;
 
-        let (mut ordered, fee, guard) = self.contribute(|ctx| {
+        let (mut ordered, ordered_fee, guard) = self.contribute(|ctx| {
             let bytes = count * (size_of::<Original<'_>>() + 4 * MAX_INTENT_BYTES);
             let guard_bytes = size_of::<Admitted<'_>>()
                 + 3 * size_of::<BlobRefList>()
@@ -203,7 +203,7 @@ where
             Some(self.contribute(|_| BusinessLedger::new(tick, count, fee.clone()))?);
         Ok(Admitted {
             parent,
-            ordered: fee.retain(ordered),
+            ordered: ordered_fee.retain(ordered),
             lease,
             fee,
         })
@@ -246,6 +246,10 @@ where
         })
     }
 }
+
+#[path = "paged_tick_stage_s1_business.rs"]
+mod business;
+pub(in super::super) use business::BusinessLedger;
 
 #[cfg(test)]
 mod tests {
@@ -296,7 +300,3 @@ mod tests {
         assert!(append_fresh(&mut union, &refs(&[item(99)]), &mut ctx).is_err());
     }
 }
-
-#[path = "paged_tick_stage_s1_business.rs"]
-mod business;
-pub(in super::super) use business::BusinessLedger;
