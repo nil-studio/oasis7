@@ -1,4 +1,7 @@
 use super::*;
+use oasis7_world_state::world::node_points_settlement_publication::{
+    SettlementDelta, SettlementRead,
+};
 
 impl World {
     pub(super) fn evaluate_apply_node_points_settlement_action(
@@ -7,6 +10,37 @@ impl World {
         report: &EpochSettlementReport,
         signer_node_id: &str,
         mint_records: &[NodeRewardMintRecord],
+    ) -> DomainEvent {
+        let state = &self.state;
+        let read = SettlementRead {
+            state,
+            rows: &Default::default(),
+            issuance: &Default::default(),
+            supply: &state.main_token_supply,
+            treasury: state
+                .main_token_treasury_balances
+                .get(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD)
+                .copied()
+                .unwrap_or_default(),
+            account: &|key| state.main_token_balances.get(key),
+        };
+        self.decide_settlement(
+            &read,
+            action_id,
+            report,
+            signer_node_id,
+            mint_records,
+            &mut None,
+        )
+    }
+    pub(in crate::world) fn decide_settlement(
+        &self,
+        read: &SettlementRead<'_>,
+        action_id: ActionId,
+        report: &EpochSettlementReport,
+        signer_node_id: &str,
+        mint_records: &[NodeRewardMintRecord],
+        delta: &mut Option<SettlementDelta>,
     ) -> DomainEvent {
         let settlement_hash = match hash_json(report) {
             Ok(hash) => hash,
@@ -20,7 +54,7 @@ impl World {
             }
         };
         let (main_token_bridge_total_amount, main_token_bridge_distributions) =
-            match self.build_main_token_bridge_distributions_for_settlement(report) {
+            match self.build_main_token_bridge_distributions_for_settlement(read, report) {
                 Ok(values) => values,
                 Err(reason) => {
                     return DomainEvent::ActionRejected {
@@ -40,53 +74,36 @@ impl World {
             main_token_bridge_total_amount,
             main_token_bridge_distributions,
         };
-        if let Err(err) =
-            super::super::node_points_settlement_publication::PreparedNodePointsSettlement::prepare(
-                &self.state,
-                &event,
-            )
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("apply node points settlement rejected: {err:?}")],
-                },
-            };
+        match read.decide(&event) {
+            Ok(d) => *delta = Some(d),
+            Err(err) => {
+                return DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec![format!("apply node points settlement rejected: {err:?}")],
+                    },
+                };
+            }
         }
         event
     }
 
     fn build_main_token_bridge_distributions_for_settlement(
         &self,
+        read: &SettlementRead<'_>,
         report: &EpochSettlementReport,
     ) -> Result<(u64, Vec<MainTokenNodePointsBridgeDistribution>), String> {
-        if self
-            .state
-            .main_token_node_points_bridge_records
-            .contains_key(&report.epoch_index)
-        {
+        if read.processed(report.epoch_index) {
             return Err(format!(
                 "main token bridge already processed for epoch={}",
                 report.epoch_index
             ));
         }
-        let Some(issuance) = self
-            .state
-            .main_token_epoch_issuance_records
-            .get(&report.epoch_index)
-        else {
-            return Ok((0, Vec::new()));
-        };
-        let bridge_budget = issuance.node_service_reward_amount;
+        let bridge_budget = read.reward(report.epoch_index);
         if bridge_budget == 0 {
             return Ok((0, Vec::new()));
         }
-        let treasury_balance = self
-            .state
-            .main_token_treasury_balances
-            .get(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD)
-            .copied()
-            .unwrap_or(0);
+        let treasury_balance = read.treasury;
         if treasury_balance < bridge_budget {
             return Err(format!(
                 "main token bridge treasury insufficient for epoch={} balance={} budget={}",
@@ -104,6 +121,10 @@ impl World {
             return Ok((0, Vec::new()));
         }
 
+        eligible
+            .iter()
+            .try_fold(0u64, |n, row| n.checked_add(row.awarded_points))
+            .ok_or("bridge awarded points overflow")?;
         let (total_amount, raw_distributions) =
             distribute_main_token_bridge_budget(bridge_budget, eligible.as_slice());
         let mut distributions = Vec::with_capacity(raw_distributions.len());

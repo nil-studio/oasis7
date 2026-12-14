@@ -41,6 +41,10 @@ pub(in crate::world) struct ContractActorStockSource<'a> {
 }
 
 enum NativeStockEvent<T> {
+    Power {
+        units: i64,
+        nonce: u64,
+    },
     Contract(T),
     Market {
         kind: ResourceKind,
@@ -149,7 +153,8 @@ impl PreparedNativeActorStocks {
                         NativeStockEvent::Transit { .. } => {
                             (first_actor(), 11, first_actor().len())
                         }
-                        NativeStockEvent::FactoryBuild { .. }
+                        NativeStockEvent::Power { .. }
+                        | NativeStockEvent::FactoryBuild { .. }
                         | NativeStockEvent::RecipeStart { .. }
                         | NativeStockEvent::CollectData { .. } => {
                             let actor = first_actor();
@@ -163,6 +168,19 @@ impl PreparedNativeActorStocks {
                     ctx.charge_work(visits, bytes as u64)?;
                     tx.validate_exact_transaction_identity(&self.guard)?;
                     let correct_event = match (&self.event, &event.body) {
+                        (
+                            NativeStockEvent::Power { units, nonce },
+                            WorldEventBody::Domain(DomainEvent::PowerRedeemed {
+                                target_agent_id,
+                                granted_power_units,
+                                nonce: n,
+                                ..
+                            }),
+                        ) => {
+                            event_key == target_agent_id
+                                && units == granted_power_units
+                                && nonce == n
+                        }
                         (
                             NativeStockEvent::Market { kind, amount },
                             WorldEventBody::Domain(body),
@@ -376,6 +394,42 @@ impl TrustedCommandStage<'_> {
     }
 
     // dark: #8600
+    pub(in crate::world) fn prepare_native_power_stock<C: FnMut() -> bool>(
+        &self,
+        input:crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        let (id, guard, event, stocks) = input.into_stage_input();
+        let DomainEvent::PowerRedeemed {
+            target_agent_id,
+            granted_power_units,
+            nonce,
+            ..
+        } = event
+        else {
+            return Err(PagedActionError::Invalid("power stock event"));
+        };
+        ctx.charge_work(4, target_agent_id.len() as u64)?;
+        if stocks[1].is_some()
+            || !stocks[0]
+                .as_ref()
+                .is_some_and(|s| s.id == target_agent_id && s.kind == ResourceKind::Electricity)
+        {
+            return Err(PagedActionError::Invalid("power stock target"));
+        }
+        self.prepare_stock_event(
+            id,
+            guard,
+            NativeStockEvent::Power {
+                units: *granted_power_units,
+                nonce: *nonce,
+            },
+            stocks,
+            maximum,
+            ctx,
+        )
+    }
     pub(in crate::world) fn prepare_native_market_stocks<C: FnMut() -> bool>(
         &self,
         input:crate::world::paged_actions::commands::authorization::tick::resource_transfer::NativeResourceTransferStock<'_>,
@@ -647,6 +701,7 @@ impl TrustedCommandStage<'_> {
             NativeStockEvent::Market { .. } => 0,
             NativeStockEvent::ResourceTransfer { .. }
             | NativeStockEvent::Transit { .. }
+            | NativeStockEvent::Power { .. }
             | NativeStockEvent::FactoryBuild { .. }
             | NativeStockEvent::RecipeStart { .. }
             | NativeStockEvent::CollectData { .. } => 0,
@@ -664,9 +719,17 @@ impl TrustedCommandStage<'_> {
         for (source, slot) in stocks.into_iter().zip(&mut updates) {
             if let Some(source) = source {
                 let mut resources = source.stock.clone();
-                resources
-                    .set(source.kind, source.amount)
-                    .map_err(|_| PagedActionError::Invalid("native Actor resource amount"))?;
+                // A checked grant can partially offset legacy negative electricity.
+                // Only PowerRead::redeem and its verified predecessor permit that.
+                if matches!(&event, NativeStockEvent::Power { .. }) && source.amount < 0 {
+                    resources
+                        .amounts
+                        .insert(ResourceKind::Electricity, source.amount);
+                } else {
+                    resources
+                        .set(source.kind, source.amount)
+                        .map_err(|_| PagedActionError::Invalid("native Actor resource amount"))?;
+                }
                 if let Some((kind, amount)) = source.other_edit {
                     resources.set(kind, amount).map_err(|_| {
                         PagedActionError::Invalid("native Actor other resource amount")
@@ -685,6 +748,9 @@ impl TrustedCommandStage<'_> {
             stage: std::ptr::from_ref(self).cast::<()>(),
             action_id,
             event: match event {
+                NativeStockEvent::Power { units, nonce } => {
+                    NativeStockEvent::Power { units, nonce }
+                }
                 NativeStockEvent::Contract(id) => NativeStockEvent::Contract(id.to_owned()),
                 NativeStockEvent::Market { kind, amount } => {
                     NativeStockEvent::Market { kind, amount }
@@ -829,7 +895,13 @@ impl TrustedCommandStage<'_> {
 
 fn market_stock_fields(event: &DomainEvent) -> Option<(&str, Option<&str>, ResourceKind, i64)> {
     match event {
-        DomainEvent::ModuleArtifactListed {
+        DomainEvent::ModuleArtifactDeployed {
+            publisher_agent_id: actor,
+            fee_kind,
+            fee_amount,
+            ..
+        }
+        | DomainEvent::ModuleArtifactListed {
             seller_agent_id: actor,
             fee_kind,
             fee_amount,

@@ -115,6 +115,7 @@ enum Domain {
     ClaimRelease(u64),
     StarterClaim(u64),
     Monetary(u64),
+    Reward(u64),
     Restricted(u64),
 }
 
@@ -146,6 +147,7 @@ impl Domain {
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
             | Self::Restricted(action_id)
+            | Self::Reward(action_id)
             | Self::Monetary(action_id)
             | Self::StarterClaim(action_id)
             | Self::ClaimAcquisition(action_id)
@@ -304,6 +306,14 @@ impl Domain {
                     GovernanceEvent::RestrictedStarterClaimAdminRegistryUpdated { .. }
                 )
             ),
+            Self::Reward(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::PowerRedeemed { .. }
+                        | crate::DomainEvent::PowerRedeemRejected { .. }
+                        | crate::DomainEvent::NodePointsSettlementApplied { .. }
+                )
+            ),
             Self::Monetary(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -341,7 +351,8 @@ impl Domain {
             Self::Market(_) => matches!(
                 body,
                 WorldEventBody::Domain(
-                    crate::DomainEvent::ModuleArtifactListed { .. }
+                    crate::DomainEvent::ModuleArtifactDeployed { .. }
+                        | crate::DomainEvent::ModuleArtifactListed { .. }
                         | crate::DomainEvent::ModuleArtifactBidPlaced { .. }
                         | crate::DomainEvent::ModuleArtifactDelisted { .. }
                         | crate::DomainEvent::ModuleArtifactDestroyed { .. }

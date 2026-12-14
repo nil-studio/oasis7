@@ -86,92 +86,29 @@ impl PreparedPowerRedemptionEvent {
         nonce: u64,
         now: WorldTime,
     ) -> Result<(), WorldError> {
-        if burned_credits == 0 {
-            return Err(invalid("burned_credits must be > 0"));
+        let (balance, reserve, next_electricity) = PowerRead {
+            state,
+            balance: state.node_asset_balances.get(node_id),
+            reserve: &state.protocol_power_reserve,
+            last_nonce: state.node_redeem_nonces.get(node_id),
+            electricity: state
+                .agents
+                .get(target_agent_id)
+                .map(|t| t.state.resources.get(ResourceKind::Electricity)),
         }
-        if granted <= 0 {
-            return Err(invalid(format!(
-                "granted_power_units must be > 0, got {granted}"
-            )));
-        }
-        let min = state.reward_asset_config.min_redeem_power_unit;
-        if min <= 0 {
-            return Err(invalid("min_redeem_power_unit must be positive"));
-        }
-        if granted < min {
-            return Err(invalid(format!(
-                "granted_power_units below minimum: granted={granted} min={min}"
-            )));
-        }
-        if nonce == 0 {
-            return Err(invalid("nonce must be > 0"));
-        }
-        if let Some(last) = state.node_redeem_nonces.get(node_id)
-            && nonce <= *last
-        {
-            return Err(invalid(format!(
-                "nonce replay detected: node_id={node_id} nonce={nonce} last_nonce={last}"
-            )));
-        }
-        let mut balance = state
-            .node_asset_balances
-            .get(node_id)
+        .redeem(
+            node_id,
+            target_agent_id,
+            burned_credits,
+            granted,
+            reserve_remaining,
+            nonce,
+        )?;
+        let mut target = state
+            .agents
+            .get(target_agent_id)
             .cloned()
-            .ok_or_else(|| {
-                invalid(format!(
-                    "power redeem burn failed: node balance not found: {node_id}"
-                ))
-            })?;
-        if balance.power_credit_balance < burned_credits {
-            return Err(invalid(format!(
-                "power redeem burn failed: insufficient power credits: balance={} burn={burned_credits}",
-                balance.power_credit_balance
-            )));
-        }
-        let next_burned = balance.total_burned_credits.checked_add(burned_credits).ok_or_else(|| invalid(format!("power redeem burn failed: total_burned_credits overflow: current={} burn={burned_credits}", balance.total_burned_credits)))?;
-        if state.protocol_power_reserve.available_power_units < granted {
-            return Err(invalid(format!(
-                "insufficient protocol power reserve: available={} requested={granted}",
-                state.protocol_power_reserve.available_power_units
-            )));
-        }
-        let next_available = state.protocol_power_reserve.available_power_units - granted;
-        if next_available != reserve_remaining {
-            return Err(invalid(format!(
-                "reserve remaining mismatch: computed={next_available} event={reserve_remaining}"
-            )));
-        }
-        let cap = state.reward_asset_config.max_redeem_power_per_epoch;
-        if cap <= 0 {
-            return Err(invalid("max_redeem_power_per_epoch must be positive"));
-        }
-        let next_redeemed = state
-            .protocol_power_reserve
-            .redeemed_power_units
-            .checked_add(granted)
-            .ok_or_else(|| invalid("redeemed_power_units overflow"))?;
-        if next_redeemed > cap {
-            return Err(invalid(format!(
-                "epoch redeem cap exceeded: next={next_redeemed} cap={cap}"
-            )));
-        }
-        let mut target = state.agents.get(target_agent_id).cloned().ok_or_else(|| {
-            WorldError::AgentNotFound {
-                agent_id: target_agent_id.to_string(),
-            }
-        })?;
-        let current = target.state.resources.get(ResourceKind::Electricity);
-        let next_electricity = current.checked_add(granted).ok_or_else(|| {
-            invalid(format!(
-                "power redeem add electricity failed: overflow current={current} delta={granted}"
-            ))
-        })?;
-
-        balance.power_credit_balance -= burned_credits;
-        balance.total_burned_credits = next_burned;
-        let mut reserve = state.protocol_power_reserve.clone();
-        reserve.available_power_units = next_available;
-        reserve.redeemed_power_units = next_redeemed;
+            .expect("electricity read requires target");
         if next_electricity == 0 {
             target
                 .state
@@ -342,5 +279,106 @@ impl PreparedPowerRedemptionEvent {
 fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {
         reason: reason.into(),
+    }
+}
+
+pub struct PowerRead<'a> {
+    pub state: &'a WorldState,
+    pub balance: Option<&'a NodeAssetBalance>,
+    pub reserve: &'a ProtocolPowerReserve,
+    pub last_nonce: Option<&'a u64>,
+    pub electricity: Option<i64>,
+}
+impl PowerRead<'_> {
+    pub fn redeem(
+        &self,
+        node_id: &str,
+        target_agent_id: &str,
+        burned_credits: u64,
+        granted: i64,
+        reserve_remaining: i64,
+        nonce: u64,
+    ) -> Result<(NodeAssetBalance, ProtocolPowerReserve, i64), WorldError> {
+        if burned_credits == 0 {
+            return Err(invalid("burned_credits must be > 0"));
+        }
+        if granted <= 0 {
+            return Err(invalid(format!(
+                "granted_power_units must be > 0, got {granted}"
+            )));
+        }
+        let min = self.state.reward_asset_config.min_redeem_power_unit;
+        if min <= 0 {
+            return Err(invalid("min_redeem_power_unit must be positive"));
+        }
+        if granted < min {
+            return Err(invalid(format!(
+                "granted_power_units below minimum: granted={granted} min={min}"
+            )));
+        }
+        if nonce == 0 {
+            return Err(invalid("nonce must be > 0"));
+        }
+        if let Some(last) = self.last_nonce
+            && nonce <= *last
+        {
+            return Err(invalid(format!(
+                "nonce replay detected: node_id={node_id} nonce={nonce} last_nonce={last}"
+            )));
+        }
+        let mut balance = self.balance.cloned().ok_or_else(|| {
+            invalid(format!(
+                "power redeem burn failed: node balance not found: {node_id}"
+            ))
+        })?;
+        if balance.power_credit_balance < burned_credits {
+            return Err(invalid(format!(
+                "power redeem burn failed: insufficient power credits: balance={} burn={burned_credits}",
+                balance.power_credit_balance
+            )));
+        }
+        let next_burned = balance.total_burned_credits.checked_add(burned_credits).ok_or_else(|| invalid(format!("power redeem burn failed: total_burned_credits overflow: current={} burn={burned_credits}", balance.total_burned_credits)))?;
+        if self.reserve.available_power_units < granted {
+            return Err(invalid(format!(
+                "insufficient protocol power reserve: available={} requested={granted}",
+                self.reserve.available_power_units
+            )));
+        }
+        let next_available = self.reserve.available_power_units - granted;
+        if next_available != reserve_remaining {
+            return Err(invalid(format!(
+                "reserve remaining mismatch: computed={next_available} event={reserve_remaining}"
+            )));
+        }
+        let cap = self.state.reward_asset_config.max_redeem_power_per_epoch;
+        if cap <= 0 {
+            return Err(invalid("max_redeem_power_per_epoch must be positive"));
+        }
+        let next_redeemed = self
+            .reserve
+            .redeemed_power_units
+            .checked_add(granted)
+            .ok_or_else(|| invalid("redeemed_power_units overflow"))?;
+        if next_redeemed > cap {
+            return Err(invalid(format!(
+                "epoch redeem cap exceeded: next={next_redeemed} cap={cap}"
+            )));
+        }
+        let current = self.electricity.ok_or_else(|| WorldError::AgentNotFound {
+            agent_id: target_agent_id.to_string(),
+        })?;
+        let next_electricity = current.checked_add(granted).ok_or_else(|| {
+            invalid(format!(
+                "power redeem add electricity failed: overflow current={current} delta={granted}"
+            ))
+        })?;
+
+        balance.power_credit_balance -= burned_credits;
+        balance.total_burned_credits = next_burned;
+        let mut reserve = self.reserve.clone();
+        reserve.available_power_units = next_available;
+        reserve.redeemed_power_units = next_redeemed;
+
+        Ok((balance, reserve, next_electricity))
     }
 }

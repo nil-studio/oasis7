@@ -215,6 +215,10 @@ where
             Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
                 self.publish_data_permission(front, settled, maximum)?
             }
+            Action::DeployModuleArtifact { .. }
+            | Action::CompileModuleArtifactFromSource { .. } => {
+                self.publish_artifact(front, settled, maximum)?
+            }
             Action::ListModuleArtifactForSale { .. }
             | Action::BuyModuleArtifact { .. }
             | Action::DelistModuleArtifact { .. }
@@ -222,6 +226,11 @@ where
             | Action::PlaceModuleArtifactBid { .. }
             | Action::CancelModuleArtifactBid { .. } => {
                 self.publish_market(front, settled, maximum)?
+            }
+            Action::RedeemPower { .. }
+            | Action::RedeemPowerSigned { .. }
+            | Action::ApplyNodePointsSettlementSigned { .. } => {
+                self.publish_reward(front, settled, maximum)?
             }
             Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
             | Action::IssueRestrictedStarterClaimGrant { .. }

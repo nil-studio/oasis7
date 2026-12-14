@@ -161,3 +161,5 @@ fn retained_nonpositive_listing_aborts_direct_purchase_and_bid_match() {
         });
     }
 }
+#[path = "paged_tick_native_artifact_fifo_tests.rs"]
+mod artifact_fifo;

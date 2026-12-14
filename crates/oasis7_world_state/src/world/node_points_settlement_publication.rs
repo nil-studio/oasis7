@@ -24,8 +24,51 @@ pub struct PreparedNodePointsSettlement {
     world_materials: BTreeMap<String, i64>,
 }
 
-impl PreparedNodePointsSettlement {
-    pub fn prepare(state: &WorldState, event: &DomainEvent) -> Result<Self, WorldError> {
+use super::main_token_monetary_publication::MonetaryDelta;
+use crate::NodeRewardMintRecord;
+
+/// Each epoch can commit at most once. Mint batches are keyed by append
+/// ordinal (not by epoch), so replay preserves the actual FIFO order.
+#[derive(Debug, Default)]
+pub struct RewardRows {
+    pub nodes: BTreeMap<String, NodeAssetBalance>,
+    pub nonces: BTreeMap<String, u64>,
+    pub reserve: Option<crate::ProtocolPowerReserve>,
+    pub mints: BTreeMap<usize, Vec<NodeRewardMintRecord>>,
+    pub budgets: BTreeMap<u64, SystemOrderPoolBudget>,
+    pub bridges: BTreeMap<u64, MainTokenNodePointsBridgeEpochRecord>,
+}
+pub struct SettlementRead<'a> {
+    pub state: &'a WorldState,
+    pub rows: &'a RewardRows,
+    pub issuance: &'a BTreeMap<u64, crate::MainTokenEpochIssuanceRecord>,
+    pub supply: &'a crate::MainTokenSupplyState,
+    pub treasury: u64,
+    pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
+}
+pub struct SettlementDelta {
+    pub money: MonetaryDelta,
+    pub nodes: BTreeMap<String, NodeAssetBalance>,
+    pub mints: Vec<NodeRewardMintRecord>,
+    pub budget: Option<(u64, SystemOrderPoolBudget)>,
+    pub bridge: (u64, MainTokenNodePointsBridgeEpochRecord),
+}
+impl SettlementRead<'_> {
+    pub fn processed(&self, epoch: u64) -> bool {
+        self.rows.bridges.contains_key(&epoch)
+            || self
+                .state
+                .main_token_node_points_bridge_records
+                .contains_key(&epoch)
+    }
+    pub fn reward(&self, epoch: u64) -> u64 {
+        self.issuance
+            .get(&epoch)
+            .or_else(|| self.state.main_token_epoch_issuance_records.get(&epoch))
+            .map_or(0, |r| r.node_service_reward_amount)
+    }
+    pub fn decide(&self, event: &DomainEvent) -> Result<SettlementDelta, WorldError> {
+        let state = self.state;
         let DomainEvent::NodePointsSettlementApplied {
             report,
             signer_node_id,
@@ -88,6 +131,16 @@ impl PreparedNodePointsSettlement {
             .get(&report.epoch_index)
             .cloned();
         if let Some(item) = budget.as_mut() {
+            if item.node_credit_caps.is_empty()
+                && item.total_credit_budget > 0
+                && report
+                    .settlements
+                    .iter()
+                    .try_fold(0u64, |n, r| n.checked_add(r.awarded_points))
+                    .is_none()
+            {
+                return Err(invalid("budget awarded points overflow"));
+            }
             super::super::state::support::ensure_system_order_budget_caps_for_epoch(report, item);
         }
         let mut seen_nodes = BTreeSet::new();
@@ -197,9 +250,10 @@ impl PreparedNodePointsSettlement {
             let balance = node_balances
                 .entry(record.node_id.clone())
                 .or_insert_with(|| {
-                    state
-                        .node_asset_balances
+                    self.rows
+                        .nodes
                         .get(&record.node_id)
+                        .or_else(|| state.node_asset_balances.get(&record.node_id))
                         .cloned()
                         .unwrap_or_else(|| NodeAssetBalance {
                             node_id: record.node_id.clone(),
@@ -213,13 +267,7 @@ impl PreparedNodePointsSettlement {
                 .total_minted_credits
                 .saturating_add(record.minted_power_credits);
         }
-        let mut reward_mint_records = state.reward_mint_records.clone();
-        reward_mint_records.extend_from_slice(minted_records);
-
-        if state
-            .main_token_node_points_bridge_records
-            .contains_key(&report.epoch_index)
-        {
+        if self.processed(report.epoch_index) {
             return Err(invalid(format!(
                 "main token node points bridge already processed for epoch={}",
                 report.epoch_index
@@ -228,11 +276,7 @@ impl PreparedNodePointsSettlement {
         if settlement_hash.trim().is_empty() {
             return Err(invalid("main token bridge settlement_hash cannot be empty"));
         }
-        let expected_budget = state
-            .main_token_epoch_issuance_records
-            .get(&report.epoch_index)
-            .map(|record| record.node_service_reward_amount)
-            .unwrap_or(0);
+        let expected_budget = self.reward(report.epoch_index);
         if *total_amount > expected_budget {
             return Err(invalid(format!(
                 "main token bridge total exceeds epoch node_service budget: epoch={} total={} budget={expected_budget}",
@@ -278,11 +322,7 @@ impl PreparedNodePointsSettlement {
                 report.epoch_index, total_amount
             )));
         }
-        let treasury = state
-            .main_token_treasury_balances
-            .get(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD)
-            .copied()
-            .unwrap_or(0);
+        let treasury = self.treasury;
         if treasury < *total_amount {
             return Err(invalid(format!(
                 "main token bridge treasury insufficient: epoch={} balance={treasury} total={}",
@@ -291,7 +331,7 @@ impl PreparedNodePointsSettlement {
         }
         let mut treasury_balances = BTreeMap::new();
         let mut account_balances = BTreeMap::new();
-        let mut supply = state.main_token_supply.clone();
+        let mut supply = self.supply.clone();
         if *total_amount > 0 {
             treasury_balances.insert(
                 MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD.to_string(),
@@ -301,9 +341,7 @@ impl PreparedNodePointsSettlement {
                 let account = account_balances
                     .entry(item.account_id.clone())
                     .or_insert_with(|| {
-                        state
-                            .main_token_balances
-                            .get(&item.account_id)
+                        (self.account)(&item.account_id)
                             .cloned()
                             .unwrap_or_else(|| MainTokenAccountBalance {
                                 account_id: item.account_id.clone(),
@@ -345,6 +383,37 @@ impl PreparedNodePointsSettlement {
                 distributions: distributions.clone(),
             },
         );
+        Ok(SettlementDelta {
+            money: MonetaryDelta {
+                supply: Some(supply),
+                accounts: account_balances,
+                treasury: treasury_balances,
+                edits: Default::default(),
+            },
+            nodes: node_balances,
+            mints: minted_records.clone(),
+            budget: budget.map(|item| (report.epoch_index, item)),
+            bridge: bridge_record,
+        })
+    }
+}
+impl PreparedNodePointsSettlement {
+    pub fn prepare(state: &WorldState, event: &DomainEvent) -> Result<Self, WorldError> {
+        let delta = SettlementRead {
+            state,
+            rows: &RewardRows::default(),
+            issuance: &BTreeMap::new(),
+            supply: &state.main_token_supply,
+            treasury: state
+                .main_token_treasury_balances
+                .get(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD)
+                .copied()
+                .unwrap_or_default(),
+            account: &|key| state.main_token_balances.get(key),
+        }
+        .decide(event)?;
+        let mut reward_mint_records = state.reward_mint_records.clone();
+        reward_mint_records.extend(delta.mints);
         let world_materials = state
             .material_ledgers
             .get(&MaterialLedgerId::world())
@@ -353,13 +422,13 @@ impl PreparedNodePointsSettlement {
             .clone();
         Ok(Self {
             event: event.clone(),
-            node_balances,
+            node_balances: delta.nodes,
             reward_mint_records,
-            budget: budget.map(|item| (report.epoch_index, item)),
-            treasury_balances,
-            account_balances,
-            supply,
-            bridge_record,
+            budget: delta.budget,
+            treasury_balances: delta.money.treasury,
+            account_balances: delta.money.accounts,
+            supply: delta.money.supply.expect("settlement supply"),
+            bridge_record: delta.bridge,
             world_materials,
         })
     }

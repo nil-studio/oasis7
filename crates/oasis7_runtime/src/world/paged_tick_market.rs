@@ -15,6 +15,8 @@ use std::fmt;
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("native module market")
 }
+#[path = "paged_tick_artifact.rs"]
+mod artifact;
 type Stocks = BTreeMap<String, CommandAgentResourceUpdate>;
 type BookChange = (String, ReservedValue<Book>, MapGrowth);
 struct Read<'a> {
@@ -443,7 +445,11 @@ where
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<BookChange> {
-        let current = self.market_read(key, ctx)?;
+        let mut current = self.market_read(key, ctx)?;
+        if matches!(body, DomainEvent::ModuleArtifactDeployed { .. }) {
+            current.listing = None;
+            current.bids = None;
+        }
         let mut bytes = size_of::<Book>()
             .checked_add(key.len())
             .ok_or_else(invalid)?;
@@ -520,7 +526,8 @@ where
                 })
             }
             DomainEvent::ModuleArtifactDelisted { .. } => book.listing = None,
-            DomainEvent::ModuleArtifactDestroyed { .. } => book = Book::default(),
+            DomainEvent::ModuleArtifactDeployed { .. }
+            | DomainEvent::ModuleArtifactDestroyed { .. } => book = Book::default(),
             DomainEvent::ModuleArtifactBidPlaced {
                 bidder_agent_id,
                 price_kind,
@@ -572,6 +579,7 @@ where
         &mut self,
         id: u64,
         event: OwnedTickDomainEvent,
+        artifact: Option<&[u8]>,
         maximum: usize,
     ) -> Result<PublishedActionResult> {
         let body = event.value();
@@ -586,7 +594,14 @@ where
                 wasm_hash,
                 ..
             } => (wasm_hash, bidder_agent_id, None),
-            DomainEvent::ModuleArtifactListed {
+            DomainEvent::ModuleArtifactDeployed {
+                publisher_agent_id: from,
+                wasm_hash,
+                fee_kind,
+                fee_amount,
+                ..
+            }
+            | DomainEvent::ModuleArtifactListed {
                 seller_agent_id: from,
                 wasm_hash,
                 fee_kind,
@@ -697,6 +712,24 @@ where
         control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 match body {
+                    DomainEvent::ModuleArtifactDeployed {
+                        publisher_agent_id,
+                        bytes_len,
+                        ..
+                    } => {
+                        let bytes = artifact.ok_or_else(invalid)?;
+                        if bytes.len() as u64 != *bytes_len {
+                            return Err(invalid());
+                        }
+                        modules.contribute_artifact(key, Some(bytes), maximum, ctx)?;
+                        modules.contribute_module_artifact_hash(key, ctx)?;
+                        modules.contribute_artifact_owner(
+                            key,
+                            Some(publisher_agent_id),
+                            maximum,
+                            ctx,
+                        )?;
+                    }
                     DomainEvent::ModuleArtifactSaleCompleted {
                         buyer_agent_id,
                         sale_id,
@@ -791,7 +824,7 @@ where
         let mut result = if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
             self.publish_industry_denial(front, event, maximum)?
         } else {
-            self.append_market(id, event, maximum)?
+            self.append_market(id, event, None, maximum)?
         };
         if let Some(hash) = matching {
             let stage = self.commands.stage.as_ref().ok_or_else(invalid)?;
@@ -801,7 +834,7 @@ where
             if let Some(sale) =
                 self.contribute(|ctx| self.matching_market_sale(hash, stocks, maximum, ctx))?
             {
-                result = self.append_market(id, sale, maximum)?;
+                result = self.append_market(id, sale, None, maximum)?;
             }
         }
         Ok(Some((result, settled.into_origin())))
