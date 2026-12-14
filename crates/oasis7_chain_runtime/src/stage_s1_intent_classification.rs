@@ -8,7 +8,7 @@ use oasis7_runtime::stage_s1::{
     anchored_writer::{
         AnchoredWriter, QualifiedIntentAppend, QualifiedIntentTip, WalFence, WalScope,
     },
-    dedup_table::{DedupTable, SequenceDecision},
+    dedup_table::{DedupCheckpointBinding, DedupTable, SequenceDecision},
     host_contract::{HostAdmissionError, SessionAuthorityView, VerifiedIntent, actor_key_digest},
 };
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
@@ -43,8 +43,17 @@ pub(crate) enum IntentPath {
 /// establish the same owner invariant through their actual ordered replay.
 pub(crate) struct StageS1IntentOwner {
     writer: AnchoredWriter,
-    watermarks: DedupTable,
-    watermark_tick: u64,
+    watermarks: BoundStreams,
+}
+struct BoundStreams {
+    binding: DedupCheckpointBinding,
+    table: DedupTable,
+}
+impl std::ops::Deref for BoundStreams {
+    type Target = DedupTable;
+    fn deref(&self) -> &Self::Target {
+        &self.table
+    }
 }
 
 impl StageS1IntentOwner {
@@ -63,8 +72,14 @@ impl StageS1IntentOwner {
             .map_err(HostAdmissionError::Persistence)?;
         Ok(Self {
             writer,
-            watermarks,
-            watermark_tick: 0,
+            watermarks: BoundStreams {
+                table: watermarks,
+                binding: DedupCheckpointBinding {
+                    scope,
+                    tick: 0,
+                    ledger: initial_ledger,
+                },
+            },
         })
     }
 
@@ -181,7 +196,7 @@ impl StageS1IntentOwner {
         fence: WalFence<'_>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<IntentParent<'_>, HostAdmissionError> {
-        if self.writer.is_poisoned() || self.watermark_tick != self.writer.last_tick() {
+        if self.writer.is_poisoned() || self.watermarks.binding.tick != self.writer.last_tick() {
             return Err(HostAdmissionError::RecoveryRequired);
         }
         let append = ctx
@@ -197,10 +212,15 @@ impl StageS1IntentOwner {
                     .map_err(PreflightError::Io)
             })
             .map_err(PreflightError::into_host)?;
+        ctx.charge_work(4, 2 * size_of::<DedupCheckpointBinding>() as u64)
+            .map_err(|e| PreflightError::Control(e).into_host())?;
+        if append.tip().dedup_binding() != self.watermarks.binding {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
         Ok(IntentParent {
             append,
-            watermarks: &mut self.watermarks,
-            watermark_tick: &mut self.watermark_tick,
+            watermarks: &mut self.watermarks.table,
+            binding: &mut self.watermarks.binding,
         })
     }
 }
@@ -216,9 +236,22 @@ fn prepare_intent_watermarks<C: FnMut() -> bool>(
 pub(crate) struct IntentParent<'owner> {
     append: QualifiedIntentAppend<'owner>,
     watermarks: &'owner mut DedupTable,
-    watermark_tick: &'owner mut u64,
+    binding: &'owner mut DedupCheckpointBinding,
 }
 
+/// Shared only for the duration of the admitted prefix or replay callback.
+struct StreamParent<'a> {
+    binding: DedupCheckpointBinding,
+    table: &'a DedupTable,
+}
+impl IntentParent<'_> {
+    fn streams(&self) -> StreamParent<'_> {
+        StreamParent {
+            binding: *self.binding,
+            table: self.watermarks,
+        }
+    }
+}
 /// Borrow the actual writer and private watermarks through pre-CAS admission.
 /// A classified original is never a durable result.
 pub(crate) struct ClassifiedIntent<'owner, 'wire> {

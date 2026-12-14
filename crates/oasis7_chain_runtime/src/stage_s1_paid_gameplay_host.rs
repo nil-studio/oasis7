@@ -231,7 +231,7 @@ impl<'lock> PaidGameplayHost<'lock> {
             .clone()
             .ok_or(HostAdmissionError::Invalid("paid gameplay genesis"))?;
         let mut world = Some(world);
-        let mut latest = None;
+        let mut latest: Option<ReservedValue<RootSetV1>> = None;
         let recovered = RecoveredIntentLedger::recover_with_originals(
             directory,
             IntentRecoveryGenesis {
@@ -243,7 +243,14 @@ impl<'lock> PaidGameplayHost<'lock> {
             WalFence::Local(fence),
             limits,
             ctx,
-            |original, ctx| {
+            |parent, original, ctx| {
+                ctx.charge_work(4, 192).map_err(io::Error::other)?;
+                if !parent.table.uses_paid_budget(ctx.memory_budget())
+                    || parent.binding.tick != latest.as_ref().unwrap_or(&initial.roots).height
+                    || parent.binding.ledger != original.metadata().parent_ledger
+                {
+                    return Err(io::Error::other("paid replay stream parent"));
+                }
                 let current = world
                     .take()
                     .ok_or_else(|| io::Error::other("missing replay candidate"))?;

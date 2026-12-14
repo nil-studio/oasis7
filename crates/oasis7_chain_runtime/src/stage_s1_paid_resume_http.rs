@@ -180,7 +180,7 @@ impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
             )
             .map_err(intent_status)?;
         let height = host.owner.writer.last_tick();
-        if height != host.owner.watermark_tick
+        if height != host.owner.watermarks.binding.tick
             || height != host.roots.height
             || host.world.is_none()
         {
