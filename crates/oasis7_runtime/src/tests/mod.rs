@@ -138,6 +138,16 @@ pub(crate) mod capability_command_raw_publication_transaction_regressions;
 mod capability_effect_receipt_raw_publication_transaction_regressions;
 mod capability_effect_receipt_service_result;
 mod capability_grant_v2;
+pub(super) fn seed_expired_requirement(world: &mut crate::World) -> String {
+    let grant = capability_grant_v2::signed_grant(capability_grant_v2::grant_json(
+        serde_json::json!({"expires_at_tick":1}),
+    ));
+    world.seed_capability_grant_for_test(
+        grant.grant_id.clone(),
+        serde_json::to_value(&grant).unwrap(),
+    );
+    grant.grant_id
+}
 mod capability_grant_v2_catalog;
 mod capability_grant_v2_fixture;
 #[cfg(feature = "test_tier_full")]

@@ -250,9 +250,8 @@ fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
 
     let world = fixture();
     let treasury = world.state.resources.clone();
-    let replacement = Action::ModuleReleaseShadow {
-        operator_agent_id: "builder".into(),
-        request_id: 1,
+    let replacement = Action::WorldServiceIntent {
+        request: serde_json::json!({}),
     };
     with_frame(
         world,
