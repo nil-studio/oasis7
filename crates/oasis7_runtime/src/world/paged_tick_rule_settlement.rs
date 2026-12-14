@@ -223,6 +223,13 @@ where
             | Action::CancelModuleArtifactBid { .. } => {
                 self.publish_market(front, settled, maximum)?
             }
+            Action::InitializeMainTokenGenesis { .. }
+            | Action::ClaimMainTokenVesting { .. }
+            | Action::TransferMainToken { .. }
+            | Action::ApplyMainTokenEpochIssuance { .. }
+            | Action::SettleMainTokenFee { .. } => {
+                self.publish_monetary(front, settled, maximum)?
+            }
             Action::RegisterLogisticsRoute { .. }
             | Action::GovernMaterialProfile { .. }
             | Action::GovernProductProfile { .. }

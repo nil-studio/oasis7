@@ -13,12 +13,11 @@ use super::super::capability_authorization::CapabilityInvocationContext;
 use super::super::{
     Action, ActionEnvelope, ActionId, CausedBy, DomainEvent, EpochSettlementReport,
     GovernanceEvent, GovernanceIdentityPenaltyRecord, GovernanceIdentityProfileState,
-    MainTokenConfig, MainTokenFeeKind,
-    MainTokenGenesisAllocationBucketState, MainTokenGenesisAllocationPlan,
-    MainTokenNodePointsBridgeDistribution, MaterialLedgerId, MaterialStack, NodeRewardMintRecord,
-    NodeSettlement, ProposalId, ProposalStatus, RejectReason, TickConsensusRecord, WorldError,
-    WorldEvent, WorldEventBody, WorldEventId, WorldTime, main_token_bucket_unlocked_amount,
-    util::hash_json,
+    MainTokenConfig, MainTokenFeeKind, MainTokenGenesisAllocationBucketState,
+    MainTokenGenesisAllocationPlan, MainTokenNodePointsBridgeDistribution, MaterialLedgerId,
+    MaterialStack, NodeRewardMintRecord, NodeSettlement, ProposalId, ProposalStatus, RejectReason,
+    TickConsensusRecord, WorldError, WorldEvent, WorldEventBody, WorldEventId, WorldTime,
+    main_token_bucket_unlocked_amount, util::hash_json,
 };
 use super::World;
 use super::body::{
@@ -74,6 +73,7 @@ mod action_to_event_policy_contract;
 pub(in crate::world) mod action_to_event_policy_contract_rejection;
 mod core_policy_root;
 mod main_token;
+pub(in crate::world) use main_token::evaluate_monetary;
 pub(super) mod prepared_governance_events;
 pub(crate) mod publication;
 

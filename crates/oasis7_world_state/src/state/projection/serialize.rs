@@ -1086,6 +1086,8 @@ where
     if let Some(overlay) = main_token_monetary_overlay {
         overlay.serialize_buckets(state, &mut output)?;
         overlay.serialize_issuance(state, &mut output)?;
+    } else if let Some(tokens) = tick_claim_tokens {
+        tokens.serialize_vesting_and_issuance(state, &mut output)?;
     } else {
         output.serialize_field(
             "main_token_genesis_buckets",
@@ -1121,6 +1123,8 @@ where
     if let Some(overlay) = main_token_monetary_overlay {
         overlay.serialize_claim_nonces(state, &mut output)?;
         overlay.serialize_transfer_nonces(state, &mut output)?;
+    } else if let Some(tokens) = tick_claim_tokens {
+        tokens.serialize_nonces(state, &mut output)?;
     } else {
         output.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
         output.serialize_field(

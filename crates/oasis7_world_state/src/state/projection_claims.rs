@@ -16,6 +16,7 @@ pub struct TickClaimFields<'a> {
 /// Ordered sparse writes made by the native Tick's Claim token owner.
 #[derive(Debug)]
 pub struct TickClaimTokenFields<'a> {
+    pub monetary: Option<&'a crate::world::main_token_monetary_publication::MonetaryEdits>,
     pub starter_claims: &'a [Edit<'a, StarterOcClaimState>],
     pub accounts: &'a [Edit<'a, MainTokenAccountBalance>],
     pub treasury: &'a [Edit<'a, u64>],
@@ -265,6 +266,7 @@ mod tests {
         let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                monetary: None,
                 starter_claims: &starter_claims,
                 accounts: &accounts,
                 treasury: &treasury,
@@ -280,6 +282,7 @@ mod tests {
         let deletion = [("old-key", None)];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                monetary: None,
                 starter_claims: &deletion,
                 accounts: &[],
                 treasury: &[],
@@ -352,5 +355,69 @@ mod tests {
                 last_epoch: 7,
             });
         assert!(serde_cbor::to_vec(&projection).is_err());
+    }
+}
+
+impl TickClaimTokenFields<'_> {
+    pub(super) fn serialize_vesting_and_issuance<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = self.monetary {
+            output.serialize_field(
+                "main_token_genesis_buckets",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_genesis_buckets,
+                    changes: &edits.buckets,
+                },
+            )?;
+            output.serialize_field(
+                "main_token_epoch_issuance_records",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_epoch_issuance_records,
+                    changes: &edits.issuance,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_genesis_buckets",
+                &state.main_token_genesis_buckets,
+            )?;
+            output.serialize_field(
+                "main_token_epoch_issuance_records",
+                &state.main_token_epoch_issuance_records,
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn serialize_nonces<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = self.monetary {
+            output.serialize_field(
+                "main_token_claim_nonces",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_claim_nonces,
+                    changes: &edits.claims,
+                },
+            )?;
+            output.serialize_field(
+                "main_token_transfer_nonces",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_transfer_nonces,
+                    changes: &edits.transfers,
+                },
+            )?;
+        } else {
+            output.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
+            output.serialize_field(
+                "main_token_transfer_nonces",
+                &state.main_token_transfer_nonces,
+            )?;
+        }
+        Ok(())
     }
 }

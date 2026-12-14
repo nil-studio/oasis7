@@ -44,7 +44,7 @@ fn pay_lookup<C: FnMut() -> bool>(
     ctx.charge_work(visits as u64, bytes as u64)?;
     Ok(())
 }
-fn pay_string_map<K, V, C: FnMut() -> bool>(
+pub(super) fn pay_string_map<K, V, C: FnMut() -> bool>(
     base: &std::collections::BTreeMap<String, K>,
     updates: &std::collections::BTreeMap<String, V>,
     ctx: &mut ControlPageContext<'_, C>,

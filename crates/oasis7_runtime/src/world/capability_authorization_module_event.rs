@@ -114,6 +114,7 @@ enum Domain {
     ClaimAcquisition(u64),
     ClaimRelease(u64),
     StarterClaim(u64),
+    Monetary(u64),
 }
 
 impl Domain {
@@ -143,6 +144,7 @@ impl Domain {
             | Self::FactoryBuild(action_id)
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
+            | Self::Monetary(action_id)
             | Self::StarterClaim(action_id)
             | Self::ClaimAcquisition(action_id)
             | Self::ClaimRelease(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
@@ -289,6 +291,16 @@ impl Domain {
             Self::ClaimRelease(_) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::AgentClaimReleaseRequested { .. })
+            ),
+            Self::Monetary(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::MainTokenGenesisInitialized { .. }
+                        | crate::DomainEvent::MainTokenVestingClaimed { .. }
+                        | crate::DomainEvent::MainTokenTransferred { .. }
+                        | crate::DomainEvent::MainTokenEpochIssued { .. }
+                        | crate::DomainEvent::MainTokenFeeSettled { .. }
+                )
             ),
             Self::StarterClaim(_) => matches!(
                 body,
@@ -919,41 +931,6 @@ impl TrustedCommandStage<'_> {
         Ok(id)
     }
 
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_starter_claim_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        route: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let charge =
-            io.with_control(|_, _, _, ctx| ctx.charge_work(2, std::mem::size_of::<u64>() as u64));
-        if io.record(charge).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("starter claim event work"),
-            ));
-        }
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::StarterClaim(action_id),
-            |_, _| Ok(()),
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("starter claim domain body"));
-                };
-                route(body)
-            },
-        )
-    }
-
     pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -1192,3 +1169,7 @@ impl TrustedCommandStage<'_> {
 #[cfg(test)]
 #[path = "capability_authorization_module_event_tests.rs"]
 mod tests;
+
+// dark: #8600
+#[path = "capability_authorization_token_event.rs"]
+mod token_event;
