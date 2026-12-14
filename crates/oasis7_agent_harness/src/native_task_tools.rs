@@ -71,7 +71,7 @@ pub enum NativeTaskTool {
     QuoteSchedule(ScheduleArguments),
     Schedule(ScheduleArguments),
     ScheduleEssential(ScheduleEssentialArguments),
-    WorldRule(WorldRuleArguments),
+    WorldRule(Box<WorldRuleArguments>),
     Move(MoveArguments),
     Transfer(TransferArguments),
     Wait(WaitArguments),
