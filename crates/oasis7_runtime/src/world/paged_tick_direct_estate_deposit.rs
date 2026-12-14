@@ -57,16 +57,18 @@ fn prepare_delta(
             ),
         );
     };
-    if matches!(
-        command,
-        WorldRuleCommandV1::OrdinaryStarter { .. }
-            | WorldRuleCommandV1::RecipeSubstitution { .. }
-            | WorldRuleCommandV1::IndustrialWork { .. }
-            | WorldRuleCommandV1::EmergencySupply { .. }
-            | WorldRuleCommandV1::MinimumService { .. }
-            | WorldRuleCommandV1::SettleSupply { .. }
-            | WorldRuleCommandV1::CloseSupply { .. }
-    ) {
+    if order_command(command)
+        || matches!(
+            command,
+            WorldRuleCommandV1::OrdinaryStarter { .. }
+                | WorldRuleCommandV1::RecipeSubstitution { .. }
+                | WorldRuleCommandV1::IndustrialWork { .. }
+                | WorldRuleCommandV1::EmergencySupply { .. }
+                | WorldRuleCommandV1::MinimumService { .. }
+                | WorldRuleCommandV1::SettleSupply { .. }
+                | WorldRuleCommandV1::CloseSupply { .. }
+        )
+    {
         ctx.prepare_supply_recovery(read, supply, event, now, maximum)
             .map(|v| v.map(Update::Recovery))
     } else if matches!(
@@ -88,7 +90,22 @@ fn prepare_delta(
             .map(|v| v.map(Update::Deposit))
     }
 }
+pub(in super::super) fn order_command(c: &WorldRuleCommandV1) -> bool {
+    use WorldRuleCommandV1 as R;
+    matches!(
+        c,
+        R::ConfirmAgentOrder { .. }
+            | R::AdvanceAgentOrder { .. }
+            | R::CancelAgentOrder { .. }
+            | R::DisposeAgentOrder { .. }
+            | R::DeliverAgentOrder { .. }
+    )
+}
 struct DepositState<'a> {
+    payment: Option<super::super::starter_claims::PreparedTokens>,
+    delivery: Option<super::super::claims::PreparedAcquiredClaim>,
+    terminal: Option<super::super::recipe_rows::TerminalWrites>,
+    recipe: Option<super::super::recipe_rows::PreparedRecipeRows>,
     starter: Option<super::super::agents::PreparedActivityBatch>,
     absorbed_power: bool,
     debits_power: bool,
@@ -107,10 +124,17 @@ impl<'a> OrganizationRows<'a> {
             ctx.charge_work(1, actor.len() as u64)?;
             if let Entry::Effect(effect, _) = entry
                 && let OrganizationEffect::Recovery(row) = &effect.delta
-                && let Some(g) = &row.starter
-                && g.location.0 == actor
             {
-                return Ok(Some(&g.location.1));
+                if let Some(d) = row.order.as_ref().and_then(|o| o.delivery.as_ref())
+                    && d.claim.target_agent_id == actor
+                {
+                    return Ok(Some(&d.location));
+                }
+                if let Some(g) = &row.starter
+                    && g.location.0 == actor
+                {
+                    return Ok(Some(&g.location.1));
+                }
             }
         }
         Ok(None)
@@ -130,6 +154,93 @@ impl<'a> OrganizationRows<'a> {
             }
         }
         Ok(None)
+    }
+    pub(in super::super) fn order(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Option<&oasis7_world_state::world_rules::AgentIndustrialOrderV1>> {
+        self.qualify(ctx)?;
+        for entry in self.entries.iter().rev() {
+            ctx.charge_work(1, key.len() as u64)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(o) = &row.order
+                && o.key == key
+            {
+                return Ok(Some(&o.row));
+            }
+        }
+        let Some(rules) = &self.base.state.world_rules else {
+            return Ok(None);
+        };
+        pay_lookup(rules.agent_orders.len(), key, ctx)?;
+        Ok(rules.agent_orders.get(key))
+    }
+    fn operation_factory(
+        &self,
+        op: &oasis7_agent_api::world_action::RecipeSubstitutionCommandV1,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Option<&str>> {
+        use oasis7_agent_api::world_action::RecipeSubstitutionCommandV1 as Op;
+        self.qualify(ctx)?;
+        let base = self.base.state.world_rules.as_ref();
+        let id = match op {
+            Op::PublishAuthority { .. } => return Ok(None),
+            Op::Confirm { confirmation } => &confirmation.preview.request.root_ref.id,
+            Op::Convert { decision_ref }
+            | Op::ApplyBinding { decision_ref }
+            | Op::Cutover { decision_ref, .. } => {
+                for entry in self.entries.iter().rev() {
+                    ctx.charge_work(1, 0)?;
+                    if let Entry::Effect(effect, _) = entry
+                        && let OrganizationEffect::Recovery(row) = &effect.delta
+                        && let Some(sub) = row.execution.as_deref()
+                    {
+                        pay_lookup(sub.decisions.len(), &decision_ref.id, ctx)?;
+                        if let Some(d) = sub.decisions.get(&decision_ref.id) {
+                            return self.root_factory(&d.intent.preview.request.root_ref.id, ctx);
+                        }
+                    }
+                }
+                let Some(sub) = base.map(|r| &r.substitution) else {
+                    return Ok(None);
+                };
+                pay_lookup(sub.decisions.len(), &decision_ref.id, ctx)?;
+                let Some(d) = sub.decisions.get(&decision_ref.id) else {
+                    return Ok(None);
+                };
+                &d.intent.preview.request.root_ref.id
+            }
+        };
+        self.root_factory(id, ctx)
+    }
+    fn root_factory(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Option<&str>> {
+        for entry in self.entries.iter().rev() {
+            ctx.charge_work(1, 0)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(work) = row.work.as_deref()
+            {
+                pay_lookup(work.roots.len(), id, ctx)?;
+                if let Some(root) = work.roots.get(id) {
+                    return Ok(Some(&root.factory_id));
+                }
+            }
+        }
+        let Some(rules) = &self.base.state.world_rules else {
+            return Ok(None);
+        };
+        pay_lookup(rules.industrial_work.roots.len(), id, ctx)?;
+        Ok(rules
+            .industrial_work
+            .roots
+            .get(id)
+            .map(|r| r.factory_id.as_str()))
     }
     fn lot_factory(
         &self,
@@ -272,7 +383,94 @@ where
             }
             Update::Registration(_) | Update::Availability(_) => None,
         };
-        let material = if let Some(g) = grant {
+        let conversion = match &update {
+            Update::Recovery(r) => r.change().conversion.as_ref(),
+            _ => None,
+        };
+        let order = match &update {
+            Update::Recovery(row) => row.change().order.as_deref(),
+            _ => None,
+        };
+        let delivered = order.and_then(|o| o.delivery.as_deref());
+        let payment = if let Some(o) = order
+            && let Some(a) = &o.payment
+        {
+            let supply = match delivered {
+                Some(d) => d.supply.clone(),
+                None => self.starter_claims.supply(ctx)?.clone(),
+            };
+            Some(self.starter_claims.prepare_token_write(
+                super::super::starter_claims::ClaimTokenWrite {
+                    key: &o.row.owner_id,
+                    account_id: &a.account_id,
+                    liquid: a.liquid_balance,
+                    vested: a.vested_balance,
+                    restricted: a.restricted_starter_claim_balance,
+                    supply,
+                    ecosystem: delivered.map(|d| d.ecosystem),
+                    // Manufacturing reserves liquid only. Preserve an absent LiveOps bucket.
+                    liveops: None,
+                },
+                maximum,
+                ctx,
+            )?)
+        } else {
+            None
+        };
+        let delivery = if let Some(d) = delivered {
+            let fee = reserve(d.claim_bytes, maximum, ctx)?;
+            Some(self.claims.prepare_acquired(
+                &d.claim.target_agent_id,
+                d.claim.clone(),
+                fee,
+                d.sequence,
+                None,
+                ctx,
+            )?)
+        } else {
+            None
+        };
+        let terminal = match &update {
+            Update::Recovery(r) => r
+                .change()
+                .stop
+                .as_deref()
+                .map(|stop| {
+                    self.factories.service.get(&stop.failure.factory_id, ctx)?;
+                    self.factories.recipes.terminate(stop, maximum, ctx)
+                })
+                .transpose()?,
+            _ => None,
+        };
+        let start = match &update {
+            Update::Recovery(r) => r.change().start.as_deref(),
+            _ => None,
+        };
+        let recipe = start
+            .map(|s| self.factories.recipes.industrial_start(s, maximum, ctx))
+            .transpose()?;
+        let material = if let Some(start) = start {
+            Some(self.materials.prepare_ledger_writes(
+                &start.job.consume_ledger,
+                || start.consumed.iter().map(|(k, v)| (k.as_str(), *v)),
+                false,
+                maximum,
+                ctx,
+            )?)
+        } else if delivered.is_some() {
+            Some(self.materials.prepare_ledger_writes(
+                &crate::MaterialLedgerId::World,
+                std::iter::empty,
+                false,
+                maximum,
+                ctx,
+            )?)
+        } else if let Some((ledger, values)) = conversion {
+            Some(
+                self.materials
+                    .prepare_conversion(ledger, values, maximum, ctx)?,
+            )
+        } else if let Some(g) = grant {
             Some(self.materials.prepare_starter_materials(g, maximum, ctx)?)
         } else {
             balance
@@ -315,6 +513,10 @@ where
             )?,
         };
         Ok(DepositState {
+            payment,
+            delivery,
+            terminal,
+            recipe,
             starter,
             absorbed_power,
             debits_power: electricity.is_some(),
@@ -426,7 +628,29 @@ where
     ) -> Result<Option<DepositActionPlan<Update>>> {
         let now = self.clock.time();
         use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as Industrial;
+        let Action::WorldRule {
+            command, actor_id, ..
+        } = &envelope.action
+        else {
+            return Ok(None);
+        };
+        use WorldRuleCommandV1 as R;
+        let order = match command {
+            R::AdvanceAgentOrder { order_id }
+            | R::CancelAgentOrder { order_id }
+            | R::DisposeAgentOrder { order_id }
+            | R::DeliverAgentOrder { order_id } => self.organization.order(order_id, ctx)?,
+            _ => None,
+        };
         let root_factory = match &envelope.action {
+            Action::WorldRule {
+                command: R::ConfirmAgentOrder { factory_id, .. },
+                ..
+            } => Some(factory_id.as_str()),
+            Action::WorldRule {
+                command: WorldRuleCommandV1::RecipeSubstitution { command },
+                ..
+            } => self.organization.operation_factory(command, ctx)?,
             Action::WorldRule {
                 command: WorldRuleCommandV1::IndustrialWork { command },
                 ..
@@ -438,18 +662,13 @@ where
                 Industrial::ReleaseLot { lot_ref } => {
                     self.organization.lot_factory(&lot_ref.id, ctx)?
                 }
+                Industrial::StartRoot { root_ref, .. } | Industrial::TerminateRoot { root_ref } => {
+                    self.organization.root_factory(&root_ref.id, ctx)?
+                }
                 Industrial::AcceptRoot { factory_id, .. } => Some(factory_id.as_str()),
-                _ => None,
             },
-            _ => None,
+            _ => order.map(|o| o.factory_id.as_str()),
         };
-        let Action::WorldRule {
-            command, actor_id, ..
-        } = &envelope.action
-        else {
-            return Ok(None);
-        };
-
         if !super::super::organization_deposit_action::supported(command) {
             return Ok(None);
         }
@@ -469,13 +688,17 @@ where
         } else {
             None
         };
-        let electricity = if matches!(
-            command,
-            WorldRuleCommandV1::OrdinaryStarter { .. }
-                | WorldRuleCommandV1::EmergencySupply {
-                    command: oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize { .. }
-                }
-        ) {
+        let electricity = if order_command(command)
+            || matches!(
+                command,
+                WorldRuleCommandV1::OrdinaryStarter { .. }
+                    | WorldRuleCommandV1::RecipeSubstitution { .. }
+                    | WorldRuleCommandV1::IndustrialWork { .. }
+                    | WorldRuleCommandV1::EmergencySupply {
+                        command:
+                            oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize { .. }
+                    }
+            ) {
             self.current_supply_power(actor_id, ctx)?
         } else {
             None
@@ -500,20 +723,151 @@ where
         } else {
             None
         };
+        let num = self.claims.claim_stage_count();
+        let cost = bytes::<(
+            &str,
+            Option<&oasis7_world_state::gameplay_state::AgentClaimState>,
+        )>(num)?;
+        let _fee = reserve(cost, remaining, ctx)?;
+        let mut claims = Vec::with_capacity(num);
+        self.claims.append_claim_stages(&mut claims, ctx)?;
+        let prior = self.contracts.prior_observations(remaining - cost, ctx)?;
         let mut views = self.organization.views_with_tail(
             Some(&self.agents),
             loans,
-            usize::from(contract.is_some()),
-            remaining,
+            Some(&prior),
+            num.checked_mul(2)
+                .and_then(|n| n.checked_add(usize::from(contract.is_some())))
+                .ok_or_else(invalid)?,
+            remaining
+                .checked_sub(cost)
+                .and_then(|n| n.checked_sub(prior.fee.bytes()))
+                .ok_or_else(invalid)?,
             ctx,
         )?;
         views.append_contract_observations(contract.into_iter(), ctx)?;
+        for (key, row) in claims {
+            ctx.charge_work(2, 0)?;
+            views
+                .activity
+                .push(OrganizationActivityStage::AgentClaim { key, row });
+            if let Some(value) = self.claims.accepted_sequence(key, ctx)? {
+                views
+                    .activity
+                    .push(OrganizationActivityStage::ClaimSequence {
+                        key,
+                        value: Some(value),
+                    });
+            }
+        }
         let read = OrganizationAvailabilityRead::from_world(base)
+            .with_blocked_agents(&self.latest_gameplay_policy(ctx)?.blocked_agents)
             .with_settlement_alliances(alliances.as_ref().map_or(&[], |r| r.settlement_edits()))
             .with_staged(&views.availability)
             .with_staged_activity(&views.activity)
             .with_staged_governance(&views.governance)
             .with_latest_material_edits(edits);
+        let jobs = &self.factories.recipes;
+        let coupled = order_command(command)
+            || matches!(command,WorldRuleCommandV1::RecipeSubstitution{command} if !matches!(command.as_ref(),oasis7_agent_api::world_action::RecipeSubstitutionCommandV1::PublishAuthority{..}))
+            || matches!(command,WorldRuleCommandV1::IndustrialWork{command} if !oasis7_world_state::world_rules::escrow_command(command));
+        let mut other_factories = Vec::new();
+        let _factory_fee = if coupled && let Some(f) = &factory {
+            let payment = reserve(
+                2 * std::mem::size_of::<oasis7_world_state::state::TickFactoryFields<'_>>(),
+                maximum,
+                ctx,
+            )?;
+            other_factories.reserve_exact(2);
+            for ledger in [&f.factory.input_ledger, &f.factory.output_ledger] {
+                if let crate::MaterialLedgerId::Factory(id) = ledger
+                    && id != f.id
+                    && let Some(row) = self.factories.industrial_factory(id, ctx)?
+                {
+                    other_factories.push(row);
+                }
+            }
+            Some(payment)
+        } else {
+            None
+        };
+        let ids = match command {
+            WorldRuleCommandV1::IndustrialWork { command } => match command.as_ref() {
+                Industrial::StartRoot {
+                    logistics_path_ids, ..
+                } => logistics_path_ids.as_slice(),
+                _ => &[],
+            },
+            _ => &[],
+        };
+        let _path_fee = reserve(
+            ids.len()
+                .checked_mul(std::mem::size_of::<(&str, i64)>())
+                .ok_or_else(invalid)?,
+            maximum,
+            ctx,
+        )?;
+        let mut paths = Vec::with_capacity(ids.len());
+        for id in ids {
+            pay_lookup(base.completed_logistics_paths.len(), id, ctx)?;
+            if let Some(path) = base.completed_logistics_paths.get(id) {
+                paths.push((
+                    id.as_str(),
+                    jobs.remaining(id, path.remaining_recipe_amount, ctx)?,
+                ));
+            }
+        }
+        let count = if coupled { jobs.pending_len() } else { 0 };
+        let _pending = reserve(
+            count
+                .checked_mul(std::mem::size_of::<usize>())
+                .ok_or_else(invalid)?,
+            maximum,
+            ctx,
+        )?;
+        ctx.charge_work(count as u64, 0)?;
+        let pending: Vec<_> = jobs.pending_jobs().take(count).collect();
+        let files = if order_command(command) {
+            let principal = if let Some(o) = order {
+                Some((o.owner_id.as_str(), o.quote.owner_player_id.as_str()))
+            } else if matches!(command, R::ConfirmAgentOrder { .. }) {
+                ctx.read_organization_actor_files(read, actor_id)?
+                    .owner
+                    .map(|o| (actor_id.as_str(), o.player_id))
+            } else {
+                None
+            };
+            let conflict = if let Some((owner, player)) = principal {
+                super::super::factory_depreciation::order_identity_conflict(
+                    &self.factories,
+                    owner,
+                    player,
+                    ctx,
+                )?
+            } else {
+                false
+            };
+            let token = &self.starter_claims;
+            pay_lookup(base.restricted_starter_claim_grants.len(), actor_id, ctx)?;
+            Some(oasis7_world_state::world_rules::OrderFiles {
+                reputation: self.contracts.reputation_entry(actor_id, ctx)?,
+                account: token.account(actor_id, ctx)?,
+                supply: token.supply(ctx)?,
+                ecosystem: token.treasury(crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL, ctx)?,
+                grant: token
+                    .accepted_grant(actor_id, ctx)?
+                    .or_else(|| base.restricted_starter_claim_grants.get(actor_id)),
+                position: self
+                    .agents
+                    .read(actor_id, ctx)?
+                    .map_or(oasis7_agent_api::world_action::GeoPos::new(0, 0, 0), |r| {
+                        r.position()
+                    }),
+                conflict,
+            })
+        } else {
+            None
+        };
         let plan = DepositActionRead {
             world: self.organization.base,
             organization: read,
@@ -530,6 +884,12 @@ where
                 prepare_delta(
                     read,
                     oasis7_world_state::world_rules::SupplyInputs {
+                        order: files,
+                        stage: self.factories.industry_stage(),
+                        industry: &self.transit.industry,
+                        paths: &paths,
+                        other_factories: &other_factories,
+                        pending: &pending,
                         supplier,
                         request_digest,
                         state_digest,
@@ -609,6 +969,23 @@ where
             })?;
         }
         let DepositActionPlan { body, delta } = plan;
+        let manufactured = match &delta {
+            Some(Update::Recovery(r)) => r
+                .change()
+                .order
+                .as_ref()
+                .and_then(|o| o.delivery.as_deref()),
+            _ => None,
+        };
+        let target = if let Some(d) = manufactured {
+            Some(self.contribute(|ctx| {
+                let id = &d.claim.target_agent_id;
+                let fee = reserve(id.len(), maximum, ctx)?;
+                Ok((fee.retain(id.clone()), d.position))
+            })?)
+        } else {
+            None
+        };
         let planned = self.contribute(|ctx| {
             let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id()
             {
@@ -631,10 +1008,28 @@ where
         if let Some(change) = state.as_ref() {
             self.install_supply_power(change, maximum)?;
         }
+        if let Some((id, pos)) = target {
+            let now = self.clock.time();
+            self.control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| self.agents.manufactured(&id, pos, now, maximum, ctx))
+            })?;
+        }
         if let Some(mailbox) = mailbox {
             mailbox.apply(&mut self.agents);
         }
         if let Some(state) = state {
+            if let Some(payment) = state.payment {
+                payment.apply(&mut self.starter_claims);
+            }
+            if let Some(claim) = state.delivery {
+                claim.apply(&mut self.claims);
+            }
+            if let Some(terminal) = state.terminal {
+                terminal.apply(&mut self.factories);
+            }
+            if let Some(recipe) = state.recipe {
+                recipe.apply(&mut self.factories.recipes);
+            }
             if let Some(starter) = state.starter {
                 starter.apply(&mut self.agents);
             }
@@ -656,3 +1051,119 @@ where
 #[cfg(test)]
 #[path = "paged_tick_direct_estate_deposit_tests.rs"]
 mod tests;
+
+pub(super) fn count_evidence(
+    evidence: &OrganizationEvidence<'_>,
+    counts: &mut [usize; 4],
+) -> Result<()> {
+    let slot = if matches!(evidence, OrganizationEvidence::Proposal { .. }) {
+        2
+    } else {
+        1
+    };
+    counts[slot] = counts[slot].checked_add(1).ok_or_else(invalid)?;
+    if matches!(
+        evidence,
+        OrganizationEvidence::Activity(OrganizationActivityStage::RuleReceipt { .. })
+    ) {
+        counts[3] = counts[3].checked_add(1).ok_or_else(invalid)?;
+    }
+    Ok(())
+}
+
+impl OrganizationRows<'_> {
+    pub(in super::super) fn append_orders<'a>(
+        &'a self,
+        rows: &mut Vec<(
+            &'a str,
+            Option<&'a oasis7_world_state::world_rules::AgentIndustrialOrderV1>,
+        )>,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<()> {
+        self.qualify(ctx)?;
+        if rows.capacity() - rows.len() < self.entries.len() {
+            return Err(invalid());
+        }
+        for entry in &self.entries {
+            ctx.charge_work(1, 0)?;
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(o) = &row.order
+            {
+                rows.push((&o.key, Some(&o.row)));
+            }
+        }
+        Ok(())
+    }
+    pub(in super::super) fn reserved_slots(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<usize> {
+        use oasis7_world_state::world_rules::AgentIndustrialPhaseV1::{
+            Producing, ProductionBlocked, Reserved,
+        };
+        self.qualify(ctx)?;
+        let mut count = 0;
+        let retained = self
+            .base
+            .state
+            .world_rules
+            .iter()
+            .flat_map(|rules| rules.agent_orders.iter());
+        ctx.charge_work(self.entries.len() as u64, 0)?;
+        let staged = self.entries.iter().filter_map(|entry| {
+            if let Entry::Effect(effect, _) = entry
+                && let OrganizationEffect::Recovery(row) = &effect.delta
+                && let Some(o) = &row.order
+            {
+                Some((&o.key, &o.row))
+            } else {
+                None
+            }
+        });
+        for (key, row) in retained.chain(staged) {
+            ctx.charge_work(1, id.len().saturating_add(row.factory_id.len()) as u64)?;
+            if row.factory_id == id
+                && matches!(row.phase, Reserved | Producing | ProductionBlocked)
+                && self
+                    .order(key, ctx)?
+                    .is_some_and(|latest| std::ptr::eq(latest, row))
+            {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+}
+
+impl OrganizationRows<'_> {
+    pub(in super::super) fn contract_views<'r>(
+        &'r self,
+        base: &WorldState,
+        actors: &'r AgentRows<'_>,
+        prior: &PriorObservations<'r>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<OrganizationViews<'r>> {
+        ctx.charge_work(2, 0)?;
+        if !std::ptr::eq(&self.base.state, base) {
+            return Err(invalid());
+        }
+        self.views_with_tail(Some(actors), &[], Some(prior), 0, maximum, ctx)
+    }
+}
+
+#[cfg(test)]
+impl OrganizationViews<'_> {
+    pub(in super::super) fn settlement_order_for_test(&self) -> Vec<&'static str> {
+        self.activity
+            .iter()
+            .filter_map(|row| match row {
+                OrganizationActivityStage::Settlement { .. } => Some("settlement"),
+                OrganizationActivityStage::Registration(_) => Some("registration"),
+                _ => None,
+            })
+            .collect()
+    }
+}

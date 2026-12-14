@@ -247,7 +247,7 @@ fn durable_expired_original_reopens_without_cas_and_returns_the_same_receipt() {
     assert_ne!(committed_wal, initial_wal);
     assert_eq!(snapshot(&cas), initial_cas);
     assert_eq!(host.owner.writer.last_tick(), 1);
-    assert_eq!(host.owner.watermark_tick, 0);
+    assert_eq!(host.owner.watermarks.binding.tick, 0);
     assert!(host.owner.watermarks.slots().is_empty());
 
     drop(scope);
@@ -276,7 +276,7 @@ fn durable_expired_original_reopens_without_cas_and_returns_the_same_receipt() {
         key,
         directory,
     };
-    assert_eq!(reopened.owner.watermark_tick, 1);
+    assert_eq!(reopened.owner.watermarks.binding.tick, 1);
     let [slot] = reopened.owner.watermarks.slots() else {
         panic!("one durable expired original must restore exactly one watermark");
     };

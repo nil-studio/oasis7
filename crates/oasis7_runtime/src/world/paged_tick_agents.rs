@@ -236,8 +236,33 @@ impl<'a> AgentRows<'a> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), PagedActionError> {
+        self.register_cell(id, pos, now, maximum, false, ctx)
+    }
+    pub(super) fn manufactured(
+        &mut self,
+        id: &str,
+        pos: GeoPos,
+        now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<(), PagedActionError> {
+        self.register_cell(id, pos, now, maximum, true, ctx)
+    }
+    fn register_cell(
+        &mut self,
+        id: &str,
+        pos: GeoPos,
+        now: u64,
+        maximum: usize,
+        empty: bool,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<(), PagedActionError> {
         ctx.contribute(|ctx| {
-            let cell = ctx.construct_registered_agent(id, pos, now, maximum)?;
+            let cell = if empty {
+                ctx.construct_manufactured_agent(id, pos, now, maximum)?
+            } else {
+                ctx.construct_registered_agent(id, pos, now, maximum)?
+            };
             // The opaque cell already holds all children and its root fee.
             // The latest map separately admits its nodes and physical key.
             let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;

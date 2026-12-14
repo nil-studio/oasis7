@@ -54,6 +54,24 @@ impl OrganizationEffect {
             }
             Self::Recovery(row) => {
                 let row = *row;
+                if let Some(stop) = row.stop {
+                    let id = stop.failure.action_id;
+                    state.pending_recipe_jobs.remove(&id);
+                    state.settled_recipe_job_ids.insert(id);
+                    state.industry_settlement_orders.insert(id, stop.order);
+                    state.next_industry_settlement_order = stop.next;
+                    state
+                        .factory_production_failure_dispositions
+                        .insert(id, stop.failure);
+                }
+                if let Some(o) = row.order {
+                    if let Some(d) = o.delivery {
+                        state
+                            .agent_location_authorities
+                            .insert(d.claim.target_agent_id, d.location);
+                    }
+                    rules.agent_orders.insert(o.key, o.row);
+                }
                 if let Some(g) = row.starter {
                     let g = *g;
                     rules.ordinary_starter.claims.insert(g.owner, g.claim);
@@ -62,11 +80,29 @@ impl OrganizationEffect {
                         .insert(g.location.0, g.location.1);
                     state.factory_site_authorities.insert(g.site.0, g.site.1);
                 }
+                if let Some(r) = row.execution {
+                    rules.substitution.decisions.extend(r.decisions);
+                    rules.substitution.settlements.extend(r.settlements);
+                    rules.substitution.terminal_used.extend(r.terminal_used);
+                    rules
+                        .substitution
+                        .retained_residuals
+                        .extend(r.retained_residuals);
+                    rules
+                        .substitution
+                        .conversion_domains
+                        .extend(r.conversion_domains);
+                }
                 if let Some((id, authority)) = row.substitute {
                     rules.substitution.authorities.insert(id, *authority);
                 }
                 if let Some(work) = row.work {
                     let work = *work;
+                    rules.industrial_work.receipts.extend(work.receipts);
+                    rules.industrial_work.dispositions.extend(work.dispositions);
+                    rules.industrial_work.sink_keys.extend(work.sink_keys);
+                    rules.industrial_work.bindings.extend(work.bindings);
+
                     rules.industrial_work.roots.extend(work.roots);
                     rules.industrial_work.lots.extend(work.lots);
                     rules
@@ -411,6 +447,9 @@ impl InstallBacking {
     }
 
     fn vector<T>(&mut self, upper_len: usize, appends: usize) -> Result<()> {
+        if appends == 0 {
+            return Ok(());
+        }
         let new_len = upper_len.checked_add(appends).ok_or_else(invalid)?;
         self.add(bytes::<T>(
             new_len.max(4).checked_mul(2).ok_or_else(invalid)?,
@@ -487,6 +526,20 @@ impl OrganizationEffect {
                     gov_count,
                     usize::from(row.governance_effect.is_some()),
                 )?;
+                if let Some(o) = &row.order {
+                    backing
+                        .tree::<String, oasis7_world_state::world_rules::AgentIndustrialOrderV1>(
+                            plus(rules.map_or(0, |r| r.agent_orders.len()))?,
+                            1,
+                        )?;
+                    if o.delivery.is_some() {
+                        backing
+                            .tree::<String, oasis7_world_state::state::AgentLocationAuthorityV1>(
+                                plus(base.agent_location_authorities.len())?,
+                                1,
+                            )?;
+                    }
+                }
                 if row.starter.is_some() {
                     backing
                         .tree::<String, oasis7_agent_api::world_action::OrdinaryStarterClaimV1>(
@@ -500,6 +553,50 @@ impl OrganizationEffect {
                     backing.tree::<String, oasis7_world_state::state::FactorySiteAuthorityV1>(
                         plus(base.factory_site_authorities.len())?,
                         1,
+                    )?;
+                }
+                if row.stop.is_some() {
+                    backing.tree::<u64, ()>(plus(base.settled_recipe_job_ids.len())?, 1)?;
+                    backing.tree::<u64, u64>(plus(base.industry_settlement_orders.len())?, 1)?;
+                    backing.tree::<u64,oasis7_world_state::state::FactoryProductionFailureDispositionV1>(plus(base.factory_production_failure_dispositions.len())?,1)?;
+                }
+                if let Some(r) = row.execution.as_deref() {
+                    backing
+                        .tree::<String, oasis7_agent_api::world_action::SubstitutionDecisionV1>(
+                            plus(rules.map_or(0, |r| r.substitution.decisions.len()))?,
+                            r.decisions.len(),
+                        )?;
+                    backing
+                        .tree::<String, oasis7_agent_api::world_action::ConversionSettlementV1>(
+                            plus(rules.map_or(0, |r| r.substitution.settlements.len()))?,
+                            r.settlements.len(),
+                        )?;
+                    backing.tree::<String, u64>(
+                        plus(rules.map_or(0, |r| r.substitution.terminal_used.len()))?,
+                        r.terminal_used.len(),
+                    )?;
+                    backing.tree::<String,oasis7_agent_api::world_action::SubstitutionResidualBalanceV1>(plus(rules.map_or(0,|r|r.substitution.retained_residuals.len()))?,r.retained_residuals.len())?;
+                    backing.tree::<String, ()>(
+                        plus(rules.map_or(0, |r| r.substitution.conversion_domains.len()))?,
+                        r.conversion_domains.len(),
+                    )?;
+                }
+                if let Some(r) = row.work.as_deref() {
+                    backing.tree::<String, oasis7_agent_api::world_action::IndustrialReceiptV1>(
+                        plus(rules.map_or(0, |r| r.industrial_work.receipts.len()))?,
+                        r.receipts.len(),
+                    )?;
+                    backing.tree::<String, oasis7_agent_api::world_action::DispositionPlanV1>(
+                        plus(rules.map_or(0, |r| r.industrial_work.dispositions.len()))?,
+                        r.dispositions.len(),
+                    )?;
+                    backing.tree::<String, ()>(
+                        plus(rules.map_or(0, |r| r.industrial_work.sink_keys.len()))?,
+                        r.sink_keys.len(),
+                    )?;
+                    backing.vector::<oasis7_agent_api::world_action::ParentBindingRevisionV1>(
+                        plus(rules.map_or(0, |r| r.industrial_work.bindings.len()))?,
+                        r.bindings.len(),
                     )?;
                 }
                 if row.substitute.is_some() {

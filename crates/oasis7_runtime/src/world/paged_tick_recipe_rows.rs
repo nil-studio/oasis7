@@ -179,6 +179,9 @@ impl<T> PreparedStringRows<T> {
 
 #[derive(Default)]
 pub(super) struct RecipeRows {
+    terminated: BTreeMap<ActionId, ()>,
+    terminal_nodes: Option<MemoryReservation>,
+    terminal_factories: StringRows<crate::FactoryState>,
     pub(super) power: super::recipe::essential::PowerRows,
     pending: BTreeMap<ActionId, ReservedValue<RecipeJobState>>,
     pending_nodes: Option<MemoryReservation>,
@@ -328,6 +331,9 @@ impl RecipeRows {
             .chain(state.pending_recipe_jobs.values())
         {
             ctx.charge_work(1, job.factory_id.len().saturating_add(id.len()) as u64)?;
+            if self.terminated(job.job_id, ctx)? {
+                continue;
+            }
             count = count
                 .checked_add(usize::from(job.factory_id == id))
                 .ok_or_else(invalid)?;
@@ -543,5 +549,182 @@ impl RecipeRows {
             ctx,
         )?;
         Ok(BlockedActivity(writes))
+    }
+}
+
+impl RecipeRows {
+    pub(super) fn industrial_start<C: FnMut() -> bool>(
+        &self,
+        start: &oasis7_world_state::world_rules::IndustrialStart,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedRecipeRows> {
+        let job = &start.job;
+        let count = self.pending.len().checked_add(1).ok_or_else(invalid)?;
+        pay_id_lookup(count, ctx)?;
+        let growth = MapGrowth::prepare::<ActionId, ReservedValue<RecipeJobState>, _>(
+            count,
+            self.pending_nodes.as_ref(),
+            ctx,
+        )?;
+        if start.job_bytes > maximum {
+            return Err(invalid());
+        }
+        ctx.charge_work(1, start.job_bytes as u64)?;
+        let pending = ctx
+            .memory_budget()
+            .reserve(start.job_bytes, MemoryClass::Ordinary)?
+            .retain(job.clone());
+        let productions = self.productions.prepare(
+            || std::iter::once((job.factory_id.as_str(), ())),
+            |(), ctx| {
+                Ok(Admitted::new(
+                    RecipeProduction {
+                        job_id: job.job_id,
+                        active_jobs: start.active_jobs,
+                        started_at: start.at,
+                    },
+                    ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        let activities = self.activities.prepare(
+            || std::iter::once((job.requester_agent_id.as_str(), ())),
+            |(), ctx| {
+                let fee = ctx.memory_budget().reserve(
+                    job.factory_id.len().checked_add(6).ok_or_else(invalid)?,
+                    MemoryClass::Ordinary,
+                )?;
+                Ok(Admitted::new(
+                    AgentActivityV1::executing("recipe", job.job_id, &job.factory_id, start.at),
+                    fee,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        let paths = self.paths.prepare(
+            || start.paths.iter().map(|(id, v)| (id.as_str(), *v)),
+            |amount, ctx| {
+                Ok(Admitted::new(
+                    amount,
+                    ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        let quotes = self.quotes.prepare(
+            std::iter::empty::<(&str, MaterialMarketQuote)>,
+            |q, ctx| {
+                Ok(Admitted::new(
+                    q,
+                    ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        Ok(PreparedRecipeRows {
+            pending,
+            growth,
+            productions,
+            activities,
+            paths,
+            quotes,
+        })
+    }
+}
+
+pub(super) struct TerminalWrites {
+    id: ActionId,
+    growth: MapGrowth,
+    factories: PreparedStringRows<crate::FactoryState>,
+    activities: PreparedStringRows<AgentActivityV1>,
+    factory_id: ReservedValue<String>,
+}
+
+impl RecipeRows {
+    pub(super) fn terminated<C: FnMut() -> bool>(
+        &self,
+        id: ActionId,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        pay_id_lookup(self.terminated.len(), ctx)?;
+        Ok(self.terminated.contains_key(&id))
+    }
+    pub(super) fn terminal_factory<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&crate::FactoryState>> {
+        self.terminal_factories.get(id, ctx)
+    }
+    pub(super) fn terminate<C: FnMut() -> bool>(
+        &self,
+        stop: &oasis7_world_state::world_rules::IndustrialStop,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<TerminalWrites> {
+        let f = &stop.failure;
+        let id = f.action_id;
+        let payment = |ctx: &mut ControlPageContext<'_, C>| -> Result<MemoryReservation> {
+            if stop.bytes > maximum {
+                return Err(invalid());
+            }
+            ctx.charge_work(1, stop.bytes as u64)?;
+            Ok(ctx
+                .memory_budget()
+                .reserve(stop.bytes, MemoryClass::Ordinary)?)
+        };
+        let count = self.terminated.len().checked_add(1).ok_or_else(invalid)?;
+        let growth =
+            MapGrowth::prepare::<ActionId, (), _>(count, self.terminal_nodes.as_ref(), ctx)?;
+        pay_id_lookup(count, ctx)?;
+        pay_id_lookup(self.pending.len(), ctx)?;
+        pay_lookup(self.productions.values.len(), &f.factory_id, ctx)?;
+        let factory_id = ctx
+            .memory_budget()
+            .reserve(f.factory_id.len(), MemoryClass::Ordinary)?
+            .retain(f.factory_id.clone());
+        let factories = self.terminal_factories.prepare(
+            || stop.factory.iter().map(|v| (f.factory_id.as_str(), v)),
+            |v, ctx| {
+                let fee = payment(ctx)?;
+                Ok(Admitted::new(v.clone(), fee))
+            },
+            maximum,
+            ctx,
+        )?;
+        let activities = self.activities.prepare(
+            || std::iter::once((f.requester_agent_id.as_str(), ())),
+            |(), ctx| {
+                let fee = payment(ctx)?;
+                Ok(Admitted::new(stop.activity.clone(), fee))
+            },
+            maximum,
+            ctx,
+        )?;
+        Ok(TerminalWrites {
+            id,
+            growth,
+            factories,
+            activities,
+            factory_id,
+        })
+    }
+}
+impl TerminalWrites {
+    pub(super) fn apply(self, rows: &mut super::factories::FactoryRows<'_>) {
+        let target = &mut rows.recipes;
+        self.growth.apply(&mut target.terminal_nodes);
+        target.terminated.insert(self.id, ());
+        target.pending.remove(&self.id);
+        target.productions.values.remove(self.factory_id.as_str());
+        rows.service.clear_before_terminal(self.factory_id.as_str());
+        self.factories.apply(&mut target.terminal_factories);
+        self.activities.apply(&mut target.activities);
     }
 }

@@ -531,8 +531,16 @@ pub(super) fn latest_location<'a>(
     prior
         .iter()
         .rev()
-        .filter_map(|r| r.starter.as_ref())
-        .find(|g| g.location.0 == agent)
-        .map(|g| &g.location.1)
+        .find_map(|r| {
+            if let Some(d) = r.order.as_ref().and_then(|o| o.delivery.as_ref())
+                && d.claim.target_agent_id == agent
+            {
+                return Some(&d.location);
+            }
+            r.starter
+                .as_ref()
+                .filter(|g| g.location.0 == agent)
+                .map(|g| &g.location.1)
+        })
         .or_else(|| state.agent_location_authorities.get(agent))
 }
