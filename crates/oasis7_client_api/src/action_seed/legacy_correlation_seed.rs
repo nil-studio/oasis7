@@ -38,6 +38,14 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_agent_api/src/cognition.rs :: BudgetContractV1
+decode_struct!(oasis7_agent_api::BudgetContractV1, roundtrip_budget_contract_v1 {
+    max_latency_ms: ("max_latency_ms", u64, required),
+    max_repair_attempts: ("max_repair_attempts", u32, required),
+    max_model_calls: ("max_model_calls", u32, required),
+    max_tool_calls: ("max_tool_calls", u32, required),
+});
+
 // Source: crates/oasis7_proto/src/canonical_agent_chat.rs :: CanonicalAgentChatAuthorityV1
 decode_struct!(
     oasis7_proto::viewer::CanonicalAgentChatAuthorityV1,
@@ -242,6 +250,9 @@ decode_enum!(oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, roundtrip
     "expired" => Expired,
     "rejected" => Rejected,
 });
+
+// Source: crates/oasis7_agent_api/src/cognition.rs :: Digest32
+decode_transparent_string!(oasis7_agent_api::Digest32, roundtrip_digest32);
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: FeedbackAckIntentV1
 decode_struct!(crate::world_service_wire::FeedbackAckIntentV1, roundtrip_feedback_ack_intent_v1 {
@@ -523,6 +534,27 @@ decode_struct!(
         request_id_or_nonce: ("request_id_or_nonce", String, required),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/cognition.rs :: RuntimeBindingV1
+decode_struct!(oasis7_agent_api::RuntimeBindingV1, roundtrip_runtime_binding_v1 {
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    finality_block_hash: (
+        "finality_block_hash",
+        Option<oasis7_agent_api::Digest32>,
+        default
+    ),
+    finality_status: ("finality_status", String, required),
+    base_tick: ("base_tick", u64, required),
+    base_world_hash: ("base_world_hash", oasis7_agent_api::Digest32, required),
+    reorg_epoch: ("reorg_epoch", u64, required),
+    runtime_manifest_hash: (
+        "runtime_manifest_hash",
+        oasis7_agent_api::Digest32,
+        required
+    ),
+});
 
 // Source: crates/oasis7_agent_api/src/world_cognition.rs :: RuntimeCognitionBaseBindingV1
 decode_struct!(oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1, roundtrip_runtime_cognition_base_binding_v1 {

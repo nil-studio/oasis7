@@ -170,6 +170,27 @@ macro_rules! decode_struct {
         #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::action_seed::tests::roundtrip);}
     };
 }
+// A transparent String wrapper uses the exact same span and prepaid String
+// construction, with no extra wire container or allocating conversion.
+macro_rules! decode_transparent_string {
+    ($ty:path, $test:ident) => {
+        impl ActionSeedDecode for $ty {
+            fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+                String::read_in_frame(d, s, depth).map(Self)
+            }
+        }
+        impl sealed::Sealed for $ty {
+            fn fixture() -> Self {
+                Self(String::fixture())
+            }
+        }
+        #[cfg(test)]
+        #[test]
+        fn $test() {
+            crate::action_seed::tests::roundtrip(<$ty as Fixture>::fixture());
+        }
+    };
+}
 macro_rules! decode_generic_struct {
     ($($ty:ident)::+, $param:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{
         impl<$param: ActionSeedDecode> ActionSeedDecode for $($ty)::+<$param> {
