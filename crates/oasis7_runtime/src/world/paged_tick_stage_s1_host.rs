@@ -368,7 +368,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 ctx.charge_work(v, b).map_err(io::Error::other)
             })
             .map_err(Error::History)?;
-        let seal = (sealed.binding(), &sealed.transition().record.after);
+        let seal: (&SealedExecutionBindingV1, &RootSetV1) =
+            (sealed.binding(), &sealed.transition().record.after);
         let ledger = match input {
             Source::Physical(_, payload) => {
                 cut.transfer(self, identity, seal, limits, ctx, |ready, ctx| {
