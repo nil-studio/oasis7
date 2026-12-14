@@ -61,7 +61,7 @@ fn one_writer_qualifies_an_ordered_prefix_without_publishing_provisional_sequenc
     assert_eq!(fresh_candidate.fresh_blob_refs().unwrap().iter().count(), 1);
     drop(prefix);
     assert_eq!(host.owner.writer.last_tick(), 40);
-    assert_eq!(host.owner.watermark_tick, 40);
+    assert_eq!(host.owner.watermarks.binding.tick, 40);
     let key = actor_key_digest(world, ACTOR);
     assert_eq!(
         host.owner.watermarks.classify(&key, EPOCH, 41),
@@ -159,7 +159,7 @@ fn full_wire_capacity_accepts_128_signed_originals_without_installing_watermarks
     }
     drop(prefix);
     assert_eq!(host.owner.writer.last_tick(), 0);
-    assert_eq!(host.owner.watermark_tick, 0);
+    assert_eq!(host.owner.watermarks.binding.tick, 0);
     let key = actor_key_digest(world, ACTOR);
     assert_eq!(
         host.owner.watermarks.classify(&key, EPOCH, 1),
@@ -334,7 +334,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
             drop(prepared);
             assert_eq!(host.owner.writer.last_tick(), 0);
             assert!(host.owner.watermarks.slots().is_empty());
-            assert_eq!(host.owner.watermark_tick, 0);
+            assert_eq!(host.owner.watermarks.binding.tick, 0);
             assert_eq!(std::fs::read(&wal_path).unwrap(), before);
         } else {
             let prepared = prepared.unwrap();
@@ -359,7 +359,7 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
                 assert_eq!(std::fs::read(&wal_path).unwrap(), before);
                 assert_eq!(host.owner.writer.last_tick(), 0);
                 assert!(host.owner.watermarks.slots().is_empty());
-                assert_eq!(host.owner.watermark_tick, 0);
+                assert_eq!(host.owner.watermarks.binding.tick, 0);
                 return;
             }
             let durable = result.unwrap();
@@ -369,14 +369,15 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
         }
     }
     if end == GroupedPrefixEnd::InstallWatermarks {
-        assert_eq!(host.owner.watermark_tick, 1);
+        assert_eq!(host.owner.watermarks.binding.tick, 1);
+        assert_eq!(Some(host.owner.watermarks.binding.ledger), committed);
         let [slot] = host.owner.watermarks.slots() else {
             panic!("one native FIFO frame advances one live session slot");
         };
         assert_eq!((slot.last_seq, slot.receipt_hash), (3, [3; 32]));
     } else {
         assert!(host.owner.watermarks.slots().is_empty());
-        assert_eq!(host.owner.watermark_tick, 0);
+        assert_eq!(host.owner.watermarks.binding.tick, 0);
     }
     assert_eq!(host.owner.writer.last_tick(), 1);
     assert_ne!(std::fs::read(wal_path).unwrap(), before);
@@ -385,11 +386,105 @@ fn assert_grouped_intent_recovery(end: GroupedPrefixEnd) {
         recover_original_ledger(&host.directory, &host.lock, &memory, [0; 32], 1).unwrap();
     let (owner, ledger) = recovered.observed();
     assert_eq!(Some(ledger), committed);
+    assert_eq!(owner.watermarks.binding.ledger, ledger);
     assert_eq!(owner.writer.last_tick(), 1);
-    assert_eq!(owner.watermark_tick, 1);
+    assert_eq!(owner.watermarks.binding.tick, 1);
     let [slot] = owner.watermarks.slots() else {
         panic!("all three originals progressed the same durable session");
     };
     assert_eq!(slot.last_seq, 3);
     assert_eq!(slot.receipt_hash, [3; 32]);
+}
+
+impl Fixture {
+    pub(super) fn bind_fixture_tip(&mut self, tick: u64) {
+        let tip = self
+            .owner
+            .writer
+            .qualify_intent_tip(WalFence::Local(&self.lock), |_, _| Ok(()))
+            .unwrap();
+        assert_eq!(tip.tick(), tick);
+        self.owner.watermarks.binding = tip.dedup_binding();
+    }
+}
+
+#[test]
+fn crossed_paid_streams_at_equal_height_never_reach_history_or_cas() {
+    for (genesis, ledger) in [("fixture-genesis", [7; 32]), ("other-genesis", [0; 32])] {
+        let mut host = Fixture::new();
+        let memory = host.memory.clone();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(32 << 20), 1000, no_stop).unwrap();
+        let mut other = StageS1IntentOwner::create_genesis(
+            &host.directory.0.join("second"),
+            WalScope::new("fixture-world", genesis).unwrap(),
+            ledger,
+            WalFence::Local(&host.lock),
+            &mut ctx,
+        )
+        .unwrap();
+        let baseline = memory.used();
+        let fence = || WalFence::Local(&host.lock);
+        std::mem::swap(&mut host.owner.watermarks, &mut other.watermarks);
+        assert!(matches!(
+            host.owner.begin_intent_prefix(1, fence(), &mut ctx),
+            Err(HostAdmissionError::RecoveryRequired)
+        ));
+        assert!(matches!(
+            other.qualify_intent_parent(fence(), &mut ctx),
+            Err(HostAdmissionError::RecoveryRequired)
+        ));
+        assert_eq!(memory.used(), baseline);
+        assert_eq!(host.owner.writer.last_tick(), 0);
+        assert_eq!(other.writer.last_tick(), 0);
+        std::mem::swap(&mut host.owner.watermarks, &mut other.watermarks);
+        let parent = host.owner.qualify_intent_parent(fence(), &mut ctx).unwrap();
+        assert_eq!(*parent.binding, parent.append.tip().dedup_binding());
+        assert_eq!(parent.binding.ledger, [0; 32]);
+    }
+}
+
+#[test]
+fn recovered_sequence_gap_is_rejected_before_invoking_the_runtime_on_that_frame() {
+    let mut host = Fixture::new();
+    let first = host.encoded(host.world, 1, 4, "first");
+    let third = host.encoded(host.world, 3, 4, "skip second");
+    let (_, ledger) = commit_original(&mut host, 1, 1, &first, [0; 32], 0);
+    commit_original(&mut host, 2, 3, &third, ledger, 0);
+    drop(host.owner);
+    let directory = host.directory.0.join("wal");
+    let path = directory.join("wal_00000000000000000001.seg");
+    let bytes = std::fs::read(&path).unwrap();
+    let roots = RootSetV1::empty("fixture-world".into(), [7; 32]).unwrap();
+    let mut io = quota();
+    let mut ctx =
+        ControlPageContext::new(&host.memory, &mut io, work(32 << 20), 1000, no_stop).unwrap();
+    let baseline = host.memory.used();
+    let mut seen = Vec::new();
+    let result = RecoveredIntentLedger::recover_with_originals(
+        &directory,
+        IntentRecoveryGenesis {
+            roots: &roots,
+            genesis_ref: "fixture-genesis",
+            ledger: [0; 32],
+        },
+        &mut AnchorRecoveryWork {
+            frames: 3,
+            metadata_ops: 256,
+            bytes: 8 << 20,
+        },
+        WalFence::Local(&host.lock),
+        HISTORY_LIMITS,
+        &mut ctx,
+        |original, _| {
+            seen.push(original.metadata().tick);
+            Ok(())
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(seen, [1]);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    drop(result);
+    assert_eq!(host.memory.used(), baseline);
 }

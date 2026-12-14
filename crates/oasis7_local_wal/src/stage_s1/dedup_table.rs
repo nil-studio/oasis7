@@ -219,6 +219,47 @@ impl DedupTable {
         memory: &MemoryBudget,
         work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
     ) -> std::io::Result<PreparedDedupBatch<'a>> {
+        let updates = self.plan_updates(slots, |slot| *slot, memory, work)?;
+        Ok(PreparedDedupBatch {
+            table: self,
+            updates,
+        })
+    }
+    /// Check aggregate capacity, collisions and all sequences before CAS.
+    /// No receipt is supplied and no install handle can escape.
+    pub fn preflight_sequences<T>(
+        &self,
+        originals: &[T],
+        mut sequence: impl FnMut(&T) -> ([u8; 16], u32, u64),
+        memory: &MemoryBudget,
+        work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let updates = self.plan_updates(
+            originals,
+            |row| {
+                let (actor_key_digest, session_epoch, last_seq) = sequence(row);
+                DedupSlot64 {
+                    actor_key_digest,
+                    session_epoch,
+                    last_seq,
+                    outcome_code: 0,
+                    last_active_window: 0,
+                    receipt_hash: [0; 32],
+                }
+            },
+            memory,
+            work,
+        )?;
+        drop(updates);
+        Ok(())
+    }
+    fn plan_updates<T>(
+        &self,
+        slots: &[T],
+        mut read: impl FnMut(&T) -> DedupSlot64,
+        memory: &MemoryBudget,
+        work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
+    ) -> std::io::Result<ReservedValue<Vec<PreparedUpdate>>> {
         use std::io;
         if slots.len() > 128 || !self.uses_paid_budget(memory) {
             return Err(io::Error::other("dedup preparation bound/unpaid table"));
@@ -234,7 +275,8 @@ impl DedupTable {
             return Err(io::Error::other("dedup update capacity"));
         }
         let mut count = self.slots.len();
-        for slot in slots {
+        for source in slots {
+            let slot = read(source);
             work(16, 20)?;
             let mut bucket = first_bucket(&slot.actor_key_digest, slot.session_epoch);
             let (index, last, is_new) = loop {
@@ -276,15 +318,12 @@ impl DedupTable {
             // Debit the later no-fail slot/bucket installation now as well.
             work(1, 2 * std::mem::size_of::<DedupSlot64>() as u64 + 4)?;
             updates.push(PreparedUpdate {
-                slot: *slot,
+                slot,
                 bucket,
                 index,
             });
         }
-        Ok(PreparedDedupBatch {
-            table: self,
-            updates: fee.retain(updates),
-        })
+        Ok(fee.retain(updates))
     }
 }
 impl PreparedDedupBatch<'_> {
