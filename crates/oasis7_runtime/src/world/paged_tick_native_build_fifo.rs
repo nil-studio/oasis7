@@ -78,14 +78,10 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
-                    if !with_modules
-                        || !base.module_registry.active.is_empty()
-                        || !base.module_registry.records.is_empty()
-                        || !base.state.module_instances.is_empty()
-                        || !base.state.installed_module_targets.is_empty()
-                        || !base.state.module_states.is_empty()
-                        || base.state.world_rules.is_some()
-                    {
+                    // Depreciation has already routed its event prefix through
+                    // this Stage. Resolve active targets at each actual phase
+                    // so preceding reducer changes and rule rewrites are visible.
+                    if !with_modules || base.state.world_rules.is_some() {
                         return Err(unsupported("native actor/factory module/rule profile"));
                     }
                     Ok::<(), PagedActionError>(())
