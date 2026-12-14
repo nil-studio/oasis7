@@ -2,12 +2,20 @@ use super::*;
 
 #[test]
 fn mixed_latest_maps_and_new_audit_closure_match_original_hot_encoder() {
-    let hot = Hot::populated(BTreeMap::from([(
+    let mut hot = Hot::populated(BTreeMap::from([(
         "cold-link".into(),
         CapabilityEffectReceiptLink {
             authorization_receipt_id: "receipt".into(),
         },
     )]));
+    hot.revocation
+        .safe_alternatives
+        .insert("bound".into(), json!({"state":"execution_bound"}));
+    hot.revocation
+        .safe_alternatives
+        .insert("other".into(), json!({"state":"proposed"}));
+    let terminal =
+        json!({"state":"applied","outcome":{"event_id":27,"action_id":11,"reason":null}});
     let grants = BTreeMap::from([
         ("grant".to_owned(), json!({"latest":"replacement"})),
         (
@@ -50,7 +58,7 @@ fn mixed_latest_maps_and_new_audit_closure_match_original_hot_encoder() {
     let audit_refs: Vec<_> = audits.iter().map(|(k, v)| (k.as_str(), v)).collect();
     let context_refs: Vec<_> = contexts.iter().map(|(k, v)| (k.as_str(), v)).collect();
     let overlay = MixedCommandAuthorizationOverlay {
-        safe_alternatives: &[],
+        safe_alternatives: &[("bound", &terminal)],
         grants: &grant_refs,
         nonces: &nonce_refs,
         budgets: &budget_refs,
@@ -67,6 +75,10 @@ fn mixed_latest_maps_and_new_audit_closure_match_original_hot_encoder() {
         receipts: hot.receipts.clone(),
         links: hot.links.clone(),
     };
+    expected
+        .revocation
+        .safe_alternatives
+        .insert("bound".into(), terminal.clone());
     expected.grants.extend(grants.clone());
     expected.nonces.extend(nonces.clone());
     expected.budgets.extend(budgets.clone());
@@ -124,15 +136,16 @@ fn mixed_unsorted_duplicate_or_unbound_closures_fail_without_retaining_workspace
         first: None,
         committed: Default::default(),
     };
-    for mode in 0..5 {
+    for mode in 0..6 {
         let result = with_order(&hot, |order| {
             let keys = if mode == 0 {
                 [("z", &value), ("a", &value)]
             } else {
                 [("a", &value), ("a", &value)]
             };
+            let absent = [("missing", &value)];
             let overlay = MixedCommandAuthorizationOverlay {
-                safe_alternatives: &[],
+                safe_alternatives: if mode == 5 { &absent } else { &[] },
                 grants: if mode < 2 || mode == 4 { &keys } else { &[] },
                 nonces: &[],
                 budgets: &[],
@@ -195,6 +208,10 @@ fn mixed_unsorted_duplicate_or_unbound_closures_fail_without_retaining_workspace
                     ControlPageError::Value(ValueTreeError::ResourceLimited(
                         "control consumer bytes"
                     ))
+                )),
+                5 => assert!(matches!(
+                    &error,
+                    ControlPageError::Invalid("unbound SafeAlternative terminal")
                 )),
                 _ => unreachable!(),
             }
