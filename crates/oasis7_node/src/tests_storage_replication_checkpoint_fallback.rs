@@ -931,13 +931,17 @@ fn fresh_observer_fetch_head_refreshes_after_height_one_execution_mismatch() {
         .load_commit_message_by_height(world_id, 1)
         .expect("inspect source height-one commit")
         .expect("source height-one commit");
-    let height_one_payload =
+    let mut height_one_payload =
         super::replication_state_reconcile::parse_replication_commit_payload(
             persisted_height_one.payload.as_slice(),
         )
         .expect("decode source height-one commit");
     let structured_error = engine_b
-        .execute_synced_replication_commit(world_id, height_one_payload, Some(&mut execution_hook))
+        .execute_synced_replication_commit(
+            world_id,
+            &mut height_one_payload,
+            Some(&mut execution_hook),
+        )
         .expect_err("height-one execution mismatch must be structured before fallback");
     assert!(
         matches!(
