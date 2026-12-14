@@ -331,7 +331,26 @@ pub(super) fn recover<'a>(
     }
     let edits = &mut rows.recovery;
     if let Some(work) = delta.work.as_deref() {
-        edits.work = Some(work);
+        extend(
+            fee,
+            tree::<&str, &String>(1)?
+                .checked_mul(3)
+                .ok_or_else(invalid)?,
+            maximum,
+            ctx,
+        )?;
+        for (k, v) in &work.lots {
+            pay_lookup(edits.lots.len(), k, ctx)?;
+            edits.lots.insert(k, v);
+        }
+        for (k, v) in &work.imported_lot_authorities {
+            pay_lookup(edits.authorities.len(), k, ctx)?;
+            edits.authorities.insert(k, v);
+        }
+        for (k, v) in &work.roots {
+            pay_lookup(edits.roots.len(), k, ctx)?;
+            edits.roots.insert(k, v);
+        }
     }
     if let Some(s) = delta.emergency.as_deref() {
         edits.emergency = Some(s);
@@ -384,6 +403,21 @@ pub(super) fn pay_recovery(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
     let edits = &rows.recovery;
+    if !edits.lots.is_empty() || !edits.authorities.is_empty() || !edits.roots.is_empty() {
+        let work = &base.industrial_work;
+        for id in work
+            .lots
+            .keys()
+            .chain(work.imported_lot_authorities.keys())
+            .chain(work.roots.keys())
+            .map(String::as_str)
+            .chain(edits.lots.keys().copied())
+            .chain(edits.authorities.keys().copied())
+            .chain(edits.roots.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
     if edits.world.is_some() {
         let supply = edits.emergency.unwrap_or(&base.emergency_supply);
         for id in supply

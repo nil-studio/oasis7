@@ -205,6 +205,23 @@ where
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         let now = self.clock.time();
+        let selected = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
+        let root_factory = match &selected.action {
+            Action::WorldRule {
+                command: WorldRuleCommandV1::IndustrialWork { command },
+                ..
+            } => match command.as_ref() {
+                oasis7_agent_api::world_action::IndustrialWorkCommandV1::AcceptRoot {
+                    factory_id,
+                    ..
+                } => Some(factory_id.as_str()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let state_digest = root_factory
+            .map(|_| self.prefix_state_digest(maximum))
+            .transpose()?;
         let planned = self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, 0)?;
@@ -227,7 +244,8 @@ where
             let electricity=if matches!(command,WorldRuleCommandV1::EmergencySupply{command:oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize{..}}){
     self.agents.latest_actor_stock(actor_id,oasis7_agent_api::world_action::ResourceKind::Electricity,ctx)?
 }else{None};
-let (body, delta) = {
+let factory=if let Some(id)=root_factory{self.factories.industrial_factory(id,ctx)?}else{None};
+ let (body, delta) = {
                 let edits = self.materials.organization_material_edits(ctx)?;
                 let base = &self.organization.base.state;
                 let alliances = self.alliances.settlement_rows(base, maximum, ctx)?;
@@ -277,7 +295,7 @@ let (body, delta) = {
                                 | WorldRuleCommandV1::SettleSupply { .. }
                                 | WorldRuleCommandV1::CloseSupply { .. }
                         ) {
-                            ctx.prepare_supply_recovery(read, oasis7_world_state::world_rules::SupplyInputs{prior:&views.recovery,electricity,restricted:&self.factories.recipes.power.values}, event, now, maximum)
+                            ctx.prepare_supply_recovery(read, oasis7_world_state::world_rules::SupplyInputs{state_digest:state_digest.as_deref().map(String::as_str),factory,prior:&views.recovery,electricity,restricted:&self.factories.recipes.power.values}, event, now, maximum)
                                 .map(|v| v.map(Update::Recovery))
                         } else if matches!(
                             command,

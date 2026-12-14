@@ -805,3 +805,57 @@ fn certified_lot_escrow_and_release_share_one_material_cell_and_authority() {
         }
     });
 }
+
+#[test]
+fn certified_root_reads_the_paid_world_digest_before_each_distinct_request() {
+    use crate::world_rules::industrial_work_admission::{
+        industrial_root_manifest,
+        tests::{certificate, root_fixture},
+    };
+    use oasis7_agent_api::world_action::{
+        IndustrialWorkCommandV1 as Op, WorldRuleCommandV1 as Rule,
+    };
+    let (state, key, mut op) = root_fixture();
+    let mut source = World::new_with_state(state);
+    source.chain_resource_manifest.world_id = "root-world".into();
+    source.chain_resource_manifest.chain_id = "root-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("genesis".into());
+    let world = source.world_rule_binding().unwrap();
+    let mut initial = source.state.clone();
+    initial.time += 1;
+    let Op::AcceptRoot { authority, .. } = &mut op else {
+        unreachable!()
+    };
+    authority.world_binding = world.clone();
+    authority.quoted_at = initial.time;
+    authority.expires_at = initial.time + 2;
+    authority.state_digest = crate::util::hash_json(&initial).unwrap();
+    let signed = |request: &str| {
+        let mut cmd = op.clone();
+        let k = oasis7_world_state::world_rules::request_key("owner", request);
+        let manifest = industrial_root_manifest(&world, "owner", &k, &cmd, &initial).unwrap();
+        let Op::AcceptRoot {
+            certificate: proof, ..
+        } = &mut cmd
+        else {
+            unreachable!()
+        };
+        *proof = certificate(manifest, &key);
+        Action::WorldRule {
+            actor_id: "owner".into(),
+            request_id: request.into(),
+            command: Rule::IndustrialWork {
+                command: Box::new(cmd),
+            },
+        }
+    };
+    source.submit_action(signed("root"));
+    source.submit_action(signed("root"));
+    let last = source.submit_action(signed("stale"));
+    industry_fifo::compare(source, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.industrial_work.roots.len(), 1);
+        assert_eq!(rules.requests.len(), 1);
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}

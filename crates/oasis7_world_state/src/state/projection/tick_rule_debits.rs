@@ -36,7 +36,7 @@ impl TickRuleDebits<'_> {
             && self.manifests.is_empty()
     }
 }
-pub(super) struct Overlay<'a, V, T>(
+pub(crate) struct Overlay<'a, V, T>(
     pub &'a BTreeMap<String, V>,
     pub Option<&'a BTreeMap<&'a str, T>>,
 );

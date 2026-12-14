@@ -1,10 +1,16 @@
 //! Apply certified lot import and release atop the latest work and material rows.
 use super::emergency::{product, table};
 use super::*;
-use crate::world_rules::industrial_work_admission::{IndustrialRequest, owner_binding_digest};
+use crate::world_rules::industrial_work_admission::{
+    IndustrialPrefix, IndustrialRequest, owner_binding_digest,
+};
 use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as Op;
 
+#[path = "industrial_prefix.rs"]
+mod prefix;
 pub(super) struct Transition<'a> {
+    pub factory: Option<crate::state::TickFactoryFields<'a>>,
+    pub state_digest: Option<&'a str>,
     pub read: OrganizationAvailabilityRead<'a>,
     pub prior: &'a [&'a SupplyRecovery],
     pub event: &'a DomainEvent,
@@ -106,18 +112,12 @@ impl Transition<'_> {
         meter.charge(owner_bytes, product(owner_bytes, 16)?)?;
         let _identity = meter.reserve(product(owner_bytes, 16)?)?;
         let binding = owner_binding_digest(Some(owner.materialize()))?;
-        meter.scan(self.prior.len())?;
-        let retained = self
-            .prior
-            .iter()
-            .rev()
-            .find_map(|row| row.work.as_deref())
-            .or_else(|| self.read.rules.map(|r| &r.industrial_work));
+        let source = prefix::Source::new(&self, meter)?;
+        let _ids = meter.reserve(256)?;
+        let (mut prefix, extra) = source.prepare(&self, &change.receipt.0, meter)?;
+        prefix.factory = self.factory;
         let bytes = checked_sum(&[
-            retained
-                .map(|w| footprint(w, meter))
-                .transpose()?
-                .unwrap_or_default(),
+            extra,
             self.command,
             actor.len(),
             world.len(),
@@ -128,13 +128,21 @@ impl Transition<'_> {
         ])?;
         meter.charge(product(bytes, 16)?, product(bytes, 32)?)?;
         let _scratch = meter.reserve(product(bytes, 12)?)?;
-        let mut next = draft(
-            self.event,
-            WorldRulesStateV1 {
-                industrial_work: retained.cloned().unwrap_or_default(),
-                ..Default::default()
-            },
-        );
+        let mut next = draft(self.event, WorldRulesStateV1::default());
+        if let Op::ReleaseLot { lot_ref } = self.op {
+            if let Some(l) = prefix.same_lot {
+                next.rules
+                    .industrial_work
+                    .lots
+                    .insert(lot_ref.id.clone(), l.clone());
+            }
+            if let Some(a) = source.authority(&lot_ref.id, meter)? {
+                next.rules
+                    .industrial_work
+                    .imported_lot_authorities
+                    .insert(lot_ref.id.clone(), a.clone());
+            }
+        }
         let selected = match self.op {
             Op::ImportQualifiedLot { facts, .. } => Some((&facts.source_ledger, &facts.material)),
             Op::ReleaseLot { lot_ref } => next
@@ -143,6 +151,7 @@ impl Transition<'_> {
                 .lots
                 .get(&lot_ref.id)
                 .map(|l| (&l.source_ledger, &l.material)),
+            Op::AcceptRoot { .. } => None,
             _ => return Err(ControlPageError::Invalid("industrial escrow command").into()),
         };
         if let Some((ledger, kind)) = selected {
@@ -155,6 +164,7 @@ impl Transition<'_> {
         }
         let mut failure = None;
         let request = IndustrialRequest {
+            prefix: Some(prefix),
             actor,
             world,
             key: &change.receipt.0,
@@ -183,7 +193,17 @@ impl Transition<'_> {
             return Err(error.into());
         }
         let result = result?;
-        let work = next.rules.industrial_work;
+        let mut work = next.rules.industrial_work;
+        if matches!(self.op, Op::ReleaseLot { .. }) {
+            work.imported_lot_authorities.clear();
+        }
+        if matches!(self.op, Op::AcceptRoot { .. }) {
+            let bytes = checked_sum(&[footprint(&work, meter)?, result.capacity()])?;
+            fund.add(meter, bytes)?;
+            change.receipt.1.result_id = result;
+            change.work = Some(Box::new(work));
+            return Ok(());
+        }
         let invalid_delta = || ControlPageError::Invalid("industrial escrow material");
         let (ledger, mut row) = next.ledgers.pop_first().ok_or_else(invalid_delta)?;
         let (kind, amount) = row.pop_first().ok_or_else(invalid_delta)?;

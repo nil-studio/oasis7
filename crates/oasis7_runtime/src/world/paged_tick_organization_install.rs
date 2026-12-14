@@ -55,7 +55,13 @@ impl OrganizationEffect {
             Self::Recovery(row) => {
                 let row = *row;
                 if let Some(work) = row.work {
-                    rules.industrial_work = *work;
+                    let work = *work;
+                    rules.industrial_work.roots.extend(work.roots);
+                    rules.industrial_work.lots.extend(work.lots);
+                    rules
+                        .industrial_work
+                        .imported_lot_authorities
+                        .extend(work.imported_lot_authorities);
                 }
                 if let Some(s) = row.emergency {
                     rules.emergency_supply = *s;
@@ -470,6 +476,25 @@ impl OrganizationEffect {
                     gov_count,
                     usize::from(row.governance_effect.is_some()),
                 )?;
+                if let Some(work) = &row.work {
+                    use oasis7_agent_api::world_action::{
+                        IndustrialLotAuthorityV1, IndustrialLotV1, RootOperationV1,
+                    };
+                    backing.tree::<String, IndustrialLotV1>(
+                        plus(rules.map_or(0, |r| r.industrial_work.lots.len()))?,
+                        work.lots.len(),
+                    )?;
+                    backing.tree::<String, IndustrialLotAuthorityV1>(
+                        plus(
+                            rules.map_or(0, |r| r.industrial_work.imported_lot_authorities.len()),
+                        )?,
+                        work.imported_lot_authorities.len(),
+                    )?;
+                    backing.tree::<String, RootOperationV1>(
+                        plus(rules.map_or(0, |r| r.industrial_work.roots.len()))?,
+                        work.roots.len(),
+                    )?;
+                }
                 if row.minimum.is_some() {
                     backing
                         .tree::<String, oasis7_world_state::world_rules::MinimumServiceContractV1>(

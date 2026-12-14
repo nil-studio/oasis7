@@ -71,6 +71,7 @@ pub mod module_release_transition;
 mod module_visual;
 pub use module_visual::MAX_MODULE_VISUAL_ENTITIES;
 mod projection;
+pub(crate) use projection::RuleOverlay;
 mod starter_industrial;
 #[path = "state_defaults.rs"]
 mod state_defaults;

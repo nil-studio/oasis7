@@ -8,7 +8,7 @@ use crate::world_rules::{
     OrganizationMembershipHistoryV1, OrganizationRegistrationV1, WorldRulesContinuityProjection,
     WorldRulesStateV1,
 };
-use debits::Overlay;
+pub(crate) use debits::Overlay;
 pub use debits::{TickActivityContracts, TickRuleDebits};
 use serde::{
     Serialize, Serializer,

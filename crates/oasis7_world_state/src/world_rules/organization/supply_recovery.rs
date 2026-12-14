@@ -30,6 +30,8 @@ mod escrow;
 use crate::world_rules::EmergencySupplyStateV1 as Emergency;
 use oasis7_agent_api::world_action::IndustrialWorkStateV1 as WorkState;
 pub struct SupplyInputs<'a> {
+    pub state_digest: Option<&'a str>,
+    pub factory: Option<crate::state::TickFactoryFields<'a>>,
     pub prior: &'a [&'a SupplyRecovery],
     pub electricity: Option<i64>,
     pub restricted: &'a BTreeMap<String, i64>,
@@ -356,6 +358,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             let result = match input.command {
                 WorldRuleCommandV1::IndustrialWork { command: op } if escrow_command(op) => {
                     escrow::Transition {
+                        state_digest: latest.state_digest,
+                        factory: latest.factory,
                         read,
                         prior: latest.prior,
                         event,
@@ -408,7 +412,10 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
     pub emergency: Option<&'a Emergency>,
-    pub work: Option<&'a WorkState>,
+    pub lots: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialLotV1>,
+    pub authorities:
+        BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialLotAuthorityV1>,
+    pub roots: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::RootOperationV1>,
     pub world: Option<&'a String>,
     pub minimum: BTreeMap<&'a str, &'a Contract>,
     pub regions: BTreeMap<&'a str, &'a String>,
@@ -659,7 +666,10 @@ impl Source<'_> {
 
 pub fn escrow_command(op: &oasis7_agent_api::world_action::IndustrialWorkCommandV1) -> bool {
     use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as C;
-    matches!(op, C::ImportQualifiedLot { .. } | C::ReleaseLot { .. })
+    matches!(
+        op,
+        C::ImportQualifiedLot { .. } | C::ReleaseLot { .. } | C::AcceptRoot { .. }
+    )
 }
 
 fn draft(event: &DomainEvent, rules: WorldRulesStateV1) -> PreparedWorldRule {
