@@ -37,6 +37,37 @@ pub struct OrganizationAvailabilityRead<'a> {
 }
 
 impl<'a> OrganizationAvailabilityRead<'a> {
+    pub(super) fn latest_alliance(
+        self,
+        organization_id: &str,
+        meter: &mut Meter<'_>,
+    ) -> availability_work::Result<Option<&'a crate::AllianceState>> {
+        let edits = self.settlement_alliances;
+        let mut current = None;
+        if !edits.is_empty() {
+            meter.scan(edits.len())?;
+            let mut previous = None;
+            for &(key, row) in edits {
+                meter.charge(2, key.len().saturating_mul(2))?;
+                if previous.is_some_and(|prior: &str| prior >= key) {
+                    return Err(allocation_limit().into());
+                }
+                previous = Some(key);
+                if key == organization_id {
+                    current = Some(row);
+                }
+            }
+        }
+        let alliance = match current {
+            Some(row) => row,
+            None => {
+                meter.lookup(self.world.alliances.len(), organization_id.len())?;
+                self.world.alliances.get(organization_id)
+            }
+        };
+        Ok(alliance)
+    }
+
     pub fn from_world(world: &'a WorldState) -> Self {
         Self::from_rules(world, world.world_rules.as_ref())
     }
@@ -869,6 +900,7 @@ pub(super) fn prepare_rule_commit(
     if observation && !system {
         return Err(invalid("runtime_observation_is_system_only").into());
     }
+    crate::world_rules::supply::check_terminal_supply(read.rules, event.command, meter)?;
     Ok(Some(CommitKey { key, fee: key_fee }))
 }
 

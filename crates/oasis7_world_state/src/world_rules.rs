@@ -408,7 +408,9 @@ pub fn retired_organization_command(command: &WorldRuleCommandV1) -> bool {
 }
 /// These originals can only replay a stored effect or terminate at admission.
 pub fn terminal_world_rule(command: &WorldRuleCommandV1) -> bool {
-    retired_organization_command(command) || command.is_runtime_observation()
+    retired_organization_command(command)
+        || command.is_runtime_observation()
+        || supply::terminal_supply(command)
 }
 pub fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {

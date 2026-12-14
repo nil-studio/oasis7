@@ -284,36 +284,148 @@ fn case_disposition_spends_custody_once_and_advances_latest_revision() {
 
 #[test]
 fn enables_organization_and_preserves_original_membership_on_retry() {
-    let (mut world, event) = super::super::super::super::organization::tests::enable_fixture();
-    let DomainEvent::WorldRuleCommitted {
-        actor_id,
-        request_id,
-        command,
-        ..
-    } = event
-    else {
-        unreachable!()
+    for form in [false, true] {
+        let (mut world, event) = super::super::super::super::organization::tests::enable_fixture();
+        if form {
+            use crate::{agent_cell::AgentCell, gameplay_state::StarterOcClaimState};
+            use oasis7_world_state::agent_state::AgentState;
+            let source = world.state.alliances.remove("org").unwrap();
+            world.state.agents.insert(
+                "member".into(),
+                AgentCell::new(AgentState::new("member", GeoPos::new(0, 0, 0)), 1),
+            );
+            world.state.starter_oc_claims.insert(
+                "member".into(),
+                StarterOcClaimState {
+                    agent_id: "member".into(),
+                    player_id: "member-player".into(),
+                    claimed_at: 1,
+                    ..Default::default()
+                },
+            );
+            for kind in [ResourceKind::Electricity, ResourceKind::Data] {
+                world
+                    .set_agent_resource_balance("owner", kind, 100)
+                    .unwrap();
+            }
+            world.submit_action(Action::FormAlliance {
+                proposer_agent_id: "owner".into(),
+                alliance_id: "org".into(),
+                members: vec!["member".into()],
+                charter: source.charter,
+            });
+        }
+        let DomainEvent::WorldRuleCommitted {
+            actor_id,
+            request_id,
+            command,
+            ..
+        } = event
+        else {
+            unreachable!()
+        };
+        let action = Action::WorldRule {
+            actor_id,
+            request_id,
+            command,
+        };
+        world.submit_action(action.clone());
+        let last = world.submit_action(action);
+        industry_fifo::compare(world, last, |prefix, _| {
+            let rules = prefix.state.world_rules.as_ref().unwrap();
+            assert!(
+                rules
+                    .organization_continuity
+                    .registrations
+                    .contains_key("org")
+            );
+            assert!(
+                rules.organization_continuity.membership_history["org"]
+                    .values()
+                    .all(|history| history.len() == 1)
+            );
+            assert_eq!(rules.requests.len(), 1);
+            assert_eq!(
+                rules.organization_continuity.membership_history["org"].contains_key("member"),
+                form
+            );
+        });
+    }
+}
+#[test]
+fn material_supply_preserves_policy_and_missing_dependency_order() {
+    use super::super::super::super::organization_deposit_action::tests::setup;
+    use oasis7_agent_api::world_action::WorldRuleCommandV1 as Command;
+    let mut world = setup(crate::WorldState::default(), "owner", 7);
+    let mut submit = |key: &str, command| {
+        world.submit_action(Action::WorldRule {
+            actor_id: "owner".into(),
+            request_id: key.into(),
+            command,
+        })
     };
-    let action = Action::WorldRule {
-        actor_id,
-        request_id,
-        command,
-    };
-    world.submit_action(action.clone());
-    let last = world.submit_action(action);
-    industry_fifo::compare(world, last, |prefix, _| {
-        let rules = prefix.state.world_rules.as_ref().unwrap();
-        assert!(
-            rules
-                .organization_continuity
-                .registrations
-                .contains_key("org")
+    for material in ["Electricity", "iron"] {
+        submit(
+            material,
+            Command::AuthorizeSupply {
+                proposal_key: "proposal".into(),
+                crisis_id: "crisis".into(),
+                material: material.into(),
+                beneficiaries: Default::default(),
+                budget: 5,
+                expires_at: 42,
+            },
         );
-        assert!(
-            rules.organization_continuity.membership_history["org"]
-                .values()
-                .all(|history| history.len() == 1)
-        );
-        assert_eq!(rules.requests.len(), 1);
+    }
+    submit(
+        "request",
+        Command::RequestSupply {
+            authorization_id: "auth".into(),
+            cumulative_demand: 2,
+        },
+    );
+    submit(
+        "freeze",
+        Command::FreezeSupply {
+            authorization_id: "auth".into(),
+        },
+    );
+    submit(
+        "allocate",
+        Command::AllocateSupply {
+            batch_id: "batch".into(),
+        },
+    );
+    let last = submit(
+        "dispatch",
+        Command::DispatchSupply {
+            batch_id: "batch".into(),
+            beneficiary_id: "owner".into(),
+            amount: 1,
+            route_id: "route".into(),
+        },
+    );
+    industry_fifo::compare(world, last, |_, events| {
+        let errors = events
+            .iter()
+            .filter_map(|e| match &e.body {
+                WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
+                    Some(format!("{reason:?}"))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let expected = [
+            "unsupported_resource_path",
+            "scope_mismatch",
+            "authorization_missing",
+            "authorization_missing",
+            "batch_missing",
+            "batch_missing",
+        ];
+        assert_eq!(errors.len(), expected.len());
+        for (reason, code) in errors.iter().zip(expected) {
+            assert!(reason.contains(code), "{reason}");
+        }
     });
 }

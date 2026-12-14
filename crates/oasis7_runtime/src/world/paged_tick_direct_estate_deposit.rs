@@ -203,10 +203,31 @@ where
             }
             let (body, delta) = {
                 let edits = self.materials.organization_material_edits(ctx)?;
-                let views = self
-                    .organization
-                    .views(Some(&self.agents), loans, maximum, ctx)?;
-                let read = OrganizationAvailabilityRead::from_world(&self.organization.base.state)
+                let base = &self.organization.base.state;
+                let alliances = self.alliances.settlement_rows(base, maximum, ctx)?;
+                let remaining = maximum
+                    .checked_sub(alliances.as_ref().map_or(0, |rows| rows.bytes()))
+                    .ok_or_else(invalid)?;
+                let contract = if let WorldRuleCommandV1::OrganizationContinuity {
+                    command: Command::RegisterActivityContract { contract_id, .. },
+                } = command
+                {
+                    self.contracts.registration_stage(contract_id, ctx)?
+                } else {
+                    None
+                };
+                let mut views = self.organization.views_with_tail(
+                    Some(&self.agents),
+                    loans,
+                    usize::from(contract.is_some()),
+                    remaining,
+                    ctx,
+                )?;
+                views.append_contract_observations(contract.into_iter(), ctx)?;
+                let read = OrganizationAvailabilityRead::from_world(base)
+                    .with_settlement_alliances(
+                        alliances.as_ref().map_or(&[], |r| r.settlement_edits()),
+                    )
                     .with_staged(&views.availability)
                     .with_staged_activity(&views.activity)
                     .with_staged_governance(&views.governance)

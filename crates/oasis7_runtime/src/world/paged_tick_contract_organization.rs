@@ -159,3 +159,18 @@ impl ContractRows<'_> {
         check(view.contract_read(self.base), ctx)
     }
 }
+
+impl ContractRows<'_> {
+    pub(in super::super) fn registration_stage<'a, C: FnMut() -> bool>(
+        &'a self,
+        key: &'a str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<OrganizationActivityStage<'a>>> {
+        Ok(self
+            .current(key, ctx)?
+            .map(|row| OrganizationActivityStage::EconomicContract {
+                key,
+                row: row.terms,
+            }))
+    }
+}
