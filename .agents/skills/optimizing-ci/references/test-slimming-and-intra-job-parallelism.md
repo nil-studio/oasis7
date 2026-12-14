@@ -71,11 +71,11 @@
 ## 5. LPT 装箱权重刷新闭环、双层成本隔离与防回退门禁
 
 1. **批量瘦身或拆分后的 LPT 分片成本表刷新与防回退门禁（`#5804`、`#6401`、`#6919`、`#6712`、`#7057`）**：
-   - 完成一批测试分层或拆分后，必须核对静态装箱权重（`scripts/ci-required-scope.json` 的 `ordinary_harness_costs` 与 `scripts/ci-custody-platform.py` 的 `FILE_SECONDS`；自 `#7057` 起 `ci-custody-platform.py::validate_results()` 仅校验非空有序无交集与全集覆盖，刷新 `FILE_SECONDS` 可单文件单 PR 直接完成）；
+   - 完成一批测试分层或拆分后，必须核对静态装箱权重（`scripts/ci-required-scope.json` 的 `ordinary_harness_costs` 与历史脚本 `scripts/ci-custody-platform.py`（已退役）的 `FILE_SECONDS`；自 `#7057` 起校验端仅验证非空有序无交集与全集覆盖，刷新权重表可单文件单 PR 直接完成）；
    - **`required` vs `required-full` 双层成本严格隔离**：仅在 `test_tier_full` 下生效的 `[[test]]` 目标、`#[cfg(...test_tier_full...)]` 模块/函数或双分支大负载耗时**必须**登记在 `variant: "required-full"` 下（仅在二进制启用 `test_tier_full` 时覆盖生效，常规 `pr-fast` 严格忽略），**严禁把全量态分钟级耗时写入 `variant: "required"`** 挤占 `native-0` 预算（由 `plan-rust-required-scope-targeted-plans.test.py` 静态源码门控 + `300s` `pr-fast` 单项上限与 `ci-formal-process-ordinary-delivery.test.py` 全工作区零饥饿/偏斜比 `<=1.20` 回放门禁双重阻断；运行时通过分片日志 `ordinary_partition_telemetry` 监控 `>=2x` 且 `>=30s` 的成本漂移）；
    - 刷新 `ordinary_harness_costs` 时单独提交 1 文件校准 PR：绑定真实标准 4 核 Hosted GHA `evidence`（跨多 run 合并时以同机未改目标如 `--lib` 归一化消除机器差异），**零修改其他顶层键**（保持 `test_policy_changed=false`，走 `ordinary_scope_config_slice_version` 快速切片）；提交前先跑静态分配回放确认最大分片显著下降（若回放变差或改善 `<2%` 则不提交，`#5374` 实证）。
 2. **第三方引擎已知瞬态故障的受控进程内单次重试（`#6667`）**：
-   - 自有代码竞态或超时（如 `.tmp` 原子写竞态 `#6365`）一律修根因，严禁靠重试掩盖；仅对已由 GDB 定位到第三方引擎精确指令位点的外部瞬态崩溃（如 Cloudflare `workerd` `0x573f313` `SIGSEGV`），可在捕获器（`scripts/ci-custody-workerd-capture.py`）内做进程内单次重试避免 ~11m 整 Job 重跑，须同时满足四条红线：
+   - 自有代码竞态或超时（如 `.tmp` 原子写竞态 `#6365`）一律修根因，严禁靠重试掩盖；仅对已由 GDB 定位到第三方引擎精确指令位点的外部瞬态崩溃（如 Cloudflare `workerd` `0x573f313` `SIGSEGV`），可在历史捕获器 `scripts/ci-custody-workerd-capture.py`（已退役）这类包装层内做进程内单次重试避免 ~11m 整 Job 重跑，须同时满足四条红线：
      1. 精确匹配故障 PC 偏移、信号与进程启动先后时序（如识别 `finally { await mf.dispose(); }` 在崩溃退出后顺序拉起并 `SIGKILL` 收尾的第 2 子进程 `post_fault_dispose_only`，继续拒绝并发双进程或未知崩溃）；
      2. 首败报告自身的 `passed` 与 `validate()` 保持严格 `False` / 拒绝不变；
      3. 完整保留并归档首败原件（`workerd-fault-attempt-1`），最多重试 **1 次**，二次失败立即 fail-closed 判红；
