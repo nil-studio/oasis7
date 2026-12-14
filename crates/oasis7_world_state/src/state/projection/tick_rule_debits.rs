@@ -7,7 +7,7 @@ use crate::world_rules::{OrganizationDepositDelta, WorldRuleReceiptV1};
 pub struct TickRuleDebits<'a> {
     pub recovery: crate::world_rules::TickSupplyChanges<'a>,
     pub enabled: BTreeMap<&'a str, &'a OrganizationRegistrationV1>,
-    pub members: BTreeMap<&'a str, BTreeMap<&'a str, &'a (u64, Option<u64>, String)>>,
+    pub members: BTreeMap<&'a str, MembershipEdits<'a>>,
     pub contracts: BTreeMap<&'a str, TickActivityContracts<'a>>,
     pub cases: BTreeMap<&'a str, crate::world_rules::OrganizationContinuityCaseV1>,
     pub assets: BTreeMap<&'a str, &'a crate::world_rules::OrganizationManifestAssetV1>,
@@ -208,10 +208,11 @@ impl Serialize for HistoryEdits<'_> {
         map.end()
     }
 }
+type MembershipEdits<'a> = BTreeMap<&'a str, &'a IntervalRecord>;
 type IntervalRecord = (u64, Option<u64>, String);
 struct NewMembers<'a>(
     Option<&'a BTreeMap<String, Vec<IntervalRecord>>>,
-    &'a BTreeMap<&'a str, &'a IntervalRecord>,
+    &'a MembershipEdits<'a>,
 );
 impl Serialize for NewMembers<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {

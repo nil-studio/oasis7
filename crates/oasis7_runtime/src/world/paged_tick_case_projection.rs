@@ -95,7 +95,7 @@ fn extend(
 pub(super) fn project<'a>(
     rows: &mut TickRuleDebits<'a>,
     effect: &'a InstallEffect,
-    rules: &Rules,
+    rules: Option<&'a Rules>,
     fee: &mut MemoryReservation,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
@@ -104,7 +104,6 @@ pub(super) fn project<'a>(
         return Err(invalid());
     };
 
-    let retained = &rules.organization_continuity;
     let id = delta.case_key.as_str();
     let (key, receipt) = &delta.receipt;
     pay_lookup(rows.receipts.len(), key, ctx)?;
@@ -122,6 +121,7 @@ pub(super) fn project<'a>(
         let current = if let Change::Open(new) = &delta.change {
             new.as_ref()
         } else {
+            let retained = &rules.ok_or_else(invalid)?.organization_continuity;
             pay_lookup(retained.cases.len(), id, ctx)?;
             retained.cases.get(id).ok_or_else(invalid)?
         };
@@ -161,6 +161,7 @@ pub(super) fn project<'a>(
                 let slot = match rows.deposits.entry(asset) {
                     std::collections::btree_map::Entry::Occupied(row) => row.into_mut(),
                     std::collections::btree_map::Entry::Vacant(row) => {
+                        let rules = rules.ok_or_else(invalid)?;
                         pay_lookup(rules.organization_estate.len(), asset, ctx)?;
                         row.insert(Cow::Borrowed(
                             rules.organization_estate.get(asset).ok_or_else(invalid)?,

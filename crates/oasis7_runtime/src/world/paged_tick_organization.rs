@@ -291,7 +291,14 @@ impl<'a> OrganizationRows<'a> {
                 continue;
             }
             if matches!(effect.delta, OrganizationEffect::Case(_)) {
-                case_projection::project(&mut rows, effect, base, &mut fee, maximum, ctx)?;
+                case_projection::project(
+                    &mut rows,
+                    effect,
+                    self.base.state.world_rules.as_ref(),
+                    &mut fee,
+                    maximum,
+                    ctx,
+                )?;
                 continue;
             }
             if let OrganizationEffect::Availability(delta) = &effect.delta {
