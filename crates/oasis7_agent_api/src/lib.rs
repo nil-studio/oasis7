@@ -30,7 +30,8 @@ pub use provider::{
     ProviderDiagnostics, ProviderErrorEnvelope, ProviderExecutionMode, ProviderInteractionTarget,
     ProviderMissionContext, ProviderModuleCommand, ProviderNavigationNode, ProviderNearbyEntity,
     ProviderObservation, ProviderRecentEvent, ProviderSelfState, ProviderTokenUsage,
-    ProviderTraceEnvelope, ProviderTranscriptEntry,
+    ProviderTraceEnvelope, ProviderTranscriptEntry, provider_action_schema_version_default_v1,
+    provider_observation_schema_version_default_v1,
 };
 pub use runtime::{
     CognitionLeaseConsumptionViewV1, CognitionLeaseStatusV1, RuntimeReceiptLineageV1,
