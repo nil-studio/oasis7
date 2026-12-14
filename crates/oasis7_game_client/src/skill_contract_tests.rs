@@ -408,7 +408,9 @@ fn fixed_sequence_lock_free_observe_long_think_late_context_act_bounded_wait_and
                         serde_json::from_slice(&body).unwrap();
                     let (_, mut view) = crate::verified_task_view::tests::fixture(&scope_srv);
                     view.logical_tick = cur_tick;
+                    view.view["state"]["time"] = json!(cur_tick);
                     view.version.commit.world = world_srv.clone();
+                    view.version.commit.position = 40 + cur_tick;
                     view.version.commit.binding.provider_world_id = world_srv.world_id.clone();
                     view.version.commit.binding.branch_id = snap.control.branch_id.clone();
                     view.version.commit.binding.reorg_generation = snap.control.reorg_epoch.0;
@@ -424,7 +426,9 @@ fn fixed_sequence_lock_free_observe_long_think_late_context_act_bounded_wait_and
                         serde_json::from_slice(&body).unwrap();
                     let (_, mut view) = crate::verified_task_view::tests::fixture(&scope_srv);
                     view.logical_tick = cur_tick;
+                    view.view["state"]["time"] = json!(cur_tick);
                     view.version.commit.world = world_srv.clone();
+                    view.version.commit.position = 40 + cur_tick;
                     view.version.commit.binding.provider_world_id = world_srv.world_id.clone();
                     view.version.commit.binding.branch_id = snap.control.branch_id.clone();
                     view.version.commit.binding.reorg_generation = snap.control.reorg_epoch.0;
