@@ -374,3 +374,42 @@ fn latest_sources_feed_actual_paid_selector_with_hot_clone_apply_oracle() {
         && row.manifest.version == "v2"
         && row.manifest.wasm_hash == "new-artifact-hash"));
 }
+
+#[test]
+fn recipe_validator_uses_latest_builtin_then_ordered_fallback() {
+    let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1000000, || false).unwrap();
+    let builtin = crate::M4_PRODUCT_IRON_INGOT_MODULE_ID;
+    let mut base = World::new();
+    base.module_registry
+        .active
+        .insert("z.product.iron_ingot".into(), "v0".into());
+    let mut hot = base.clone();
+    let mut rows = ModuleRows::new(&base, &mut ctx).unwrap();
+    for (id, value) in [
+        ("a.product.iron_ingot", Some("v1")),
+        (builtin, Some("v2")),
+        (builtin, Some("v3")),
+        (builtin, None),
+        ("a.product.iron_ingot", None),
+        ("z.product.iron_ingot", None),
+    ] {
+        rows.contribute_active(id, value, 1 << 20, &mut ctx)
+            .unwrap();
+        if let Some(version) = value {
+            hot.module_registry.active.insert(id.into(), version.into());
+        } else {
+            hot.module_registry.active.remove(id);
+        }
+        let expected = hot
+            .resolve_product_module_for_stack_ref("iron_ingot")
+            .map(|key| (key, hot.module_registry.active[key].as_str()));
+        assert_eq!(
+            rows.view()
+                .product_validator("iron_ingot", &mut ctx)
+                .unwrap(),
+            expected
+        );
+    }
+}
