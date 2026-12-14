@@ -847,7 +847,9 @@ mod intent_session_recheck {
                         );
                         if matches!(case, "live" | "expired") {
                             let batch = result.unwrap();
-                            assert!(std::ptr::eq(batch.parent, writer.tip()));
+                            assert!(
+                                matches!(batch.source,super::BatchSource::Live{parent,..} if std::ptr::eq(parent,writer.tip()))
+                            );
                             assert_eq!(batch.ordered.len(), 2);
                             for (index, row) in batch.ordered.iter().enumerate() {
                                 assert_eq!(row.ordinal as usize, index + 1);

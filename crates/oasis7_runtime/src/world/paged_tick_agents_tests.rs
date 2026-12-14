@@ -62,8 +62,7 @@ fn registration_and_movement_read_latest_fields_and_reregistration_resets_move()
     let before = serde_cbor::to_vec(&base.state).unwrap();
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     let first = GeoPos::new(1, 2, 3);
     let second = GeoPos::new(4, 5, 6);
@@ -150,8 +149,7 @@ fn registration_replaces_an_existing_base_cell_without_cloning_or_mutating_it() 
     let before = serde_cbor::to_vec(&base.state).unwrap();
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     rows.contribute_move("same", GeoPos::new(4, 5, 6), 9, &mut ctx)
         .unwrap();
@@ -180,8 +178,7 @@ fn registration_allocation_failure_poison_prevents_reading_an_earlier_candidate(
     let base = World::new();
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, no_stop).unwrap();
     let mut rows = AgentRows::new(&base);
     rows.contribute_registration("first", GeoPos::new(1, 2, 3), 9, 1 << 20, &mut ctx)
         .unwrap();
@@ -310,5 +307,24 @@ fn reregistration_prepays_pending_domain_graph_destruction_before_removing_delta
     drop(ctx);
     assert_eq!(memory.used(), before);
     drop(rows);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn ordinary_registration_cannot_inherit_manufactured_mailbox_exemption() {
+    let base = World::new();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, no_stop).unwrap();
+    let mut rows = AgentRows::new(&base);
+    let pos = GeoPos::new(1, 2, 3);
+    rows.manufactured("new", pos, 1, 1 << 20, &mut ctx).unwrap();
+    rows.contribute_registration("new", pos, 1, 1 << 20, &mut ctx)
+        .unwrap();
+    assert!(matches!(
+        rows.prepare_registration_map(&MapAllocations::default(), &mut ctx),
+        Err(PagedActionError::Invalid("registration mailbox source"))
+    ));
+    drop(ctx);
     assert_eq!(memory.used(), 0);
 }
