@@ -568,6 +568,7 @@ fn activity_source_uses_the_accepted_contract_and_preserves_watermarks_on_retry(
     });
 }
 
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 #[test]
 fn certified_minimum_services_share_a_region_and_reject_duplicate_obligations() {
     use oasis7_agent_api::world_action::{MinimumServiceCommandV1, WorldRuleCommandV1};

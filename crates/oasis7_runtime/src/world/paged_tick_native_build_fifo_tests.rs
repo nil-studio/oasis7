@@ -193,6 +193,8 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
+#[path = "paged_tick_native_admission_tests.rs"]
+mod admission;
 #[path = "paged_tick_native_claim_fifo_tests.rs"]
 mod claim_fifo;
 
@@ -1187,8 +1189,6 @@ mod industry_fifo;
 #[path = "paged_tick_native_market_fifo_tests.rs"]
 mod market_fifo;
 
-#[path = "paged_tick_native_admission_tests.rs"]
-mod admission;
 #[path = "paged_tick_native_monetary_fifo_tests.rs"]
 mod monetary_fifo;
 #[path = "paged_tick_native_restricted_fifo_tests.rs"]

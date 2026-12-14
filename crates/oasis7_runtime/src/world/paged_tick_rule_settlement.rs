@@ -161,6 +161,31 @@ where
         let mut production = self.production_context(front)?;
         let mut routes = SettledEventRoutes::Original;
         let published = match &selected.action {
+            Action::MoveAgent { .. } => {
+                let Some(prepared) = settled.movement.take() else {
+                    return self.contribute(|_| {
+                        Err(PagedActionError::Invalid("priced movement body missing"))
+                    });
+                };
+                let result = self.publish_actor_action(front, prepared, maximum)?;
+                Some((result, settled.into_origin()))
+            }
+            Action::RegisterAgent { .. }
+            | Action::QueryObservation { .. }
+            | Action::EmitObservation { .. }
+            | Action::BodyAction { .. }
+            | Action::EmitBodyAttributes { .. }
+            | Action::ExpandBodyInterface { .. } => {
+                let Some(prepared) =
+                    self.prepare_actor(front, settled.final_action.as_ref(), &[], maximum)?
+                else {
+                    return self.contribute(|_| {
+                        Err(PagedActionError::Invalid("selected Actor body missing"))
+                    });
+                };
+                let result = self.publish_actor_action(front, prepared, maximum)?;
+                Some((result, settled.into_origin()))
+            }
             // This terminal error belongs after Rule and its fees. Only the
             // canonical replicated driver may execute a service intent.
             Action::WorldServiceIntent { .. } => {
@@ -206,31 +231,6 @@ where
                 let id =
                     stage.append_indexed_rule_result(self.control, front.original.id, event)?;
                 Some((PublishedActionResult { id, index }, settled.into_origin()))
-            }
-            Action::MoveAgent { .. } => {
-                let Some(prepared) = settled.movement.take() else {
-                    return self.contribute(|_| {
-                        Err(PagedActionError::Invalid("priced movement body missing"))
-                    });
-                };
-                let result = self.publish_actor_action(front, prepared, maximum)?;
-                Some((result, settled.into_origin()))
-            }
-            Action::RegisterAgent { .. }
-            | Action::QueryObservation { .. }
-            | Action::EmitObservation { .. }
-            | Action::BodyAction { .. }
-            | Action::EmitBodyAttributes { .. }
-            | Action::ExpandBodyInterface { .. } => {
-                let Some(prepared) =
-                    self.prepare_actor(front, settled.final_action.as_ref(), &[], maximum)?
-                else {
-                    return self.contribute(|_| {
-                        Err(PagedActionError::Invalid("selected Actor body missing"))
-                    });
-                };
-                let result = self.publish_actor_action(front, prepared, maximum)?;
-                Some((result, settled.into_origin()))
             }
             Action::MaintainFactory { .. }
             | Action::RecycleFactory { .. }

@@ -118,8 +118,6 @@ where
         // Every front reads the candidate produced by the preceding one.
         // An unsupported later original aborts the entire private transaction.
         while let Some(front) = frame.next_governance_front(maximum, maximum)? {
-            let has_rules =
-                base.state.world_rules.is_some() || frame.organization.input_position() != 0;
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
                 if let Action::WorldRule { command, .. } = &front.original.action
@@ -127,7 +125,7 @@ where
                 {
                     return Err(unsupported("native actor/factory FIFO front"));
                 }
-                if has_rules
+                if (base.state.world_rules.is_some() || frame.organization.input_position() != 0)
                     && !matches!(
                         &front.original.action,
                         Action::ScheduleEssentialRecipe { .. } | Action::WorldRule { .. }
@@ -137,9 +135,9 @@ where
                 }
                 if !matches!(
                     &front.original.action,
-                    Action::WorldServiceIntent { .. }
-                        | Action::BuildFactory { .. }
+                    Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
+                        | Action::WorldServiceIntent { .. }
                         | Action::ScheduleEssentialRecipe { .. }
                         | Action::WorldRule { .. }
                         | Action::MaintainFactory { .. }
