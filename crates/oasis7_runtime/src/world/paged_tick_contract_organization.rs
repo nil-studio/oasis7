@@ -124,7 +124,9 @@ impl<C: FnMut() -> bool> ContractSource<'_, '_, '_, '_, C> {
                         world_binding,
                         maximum,
                     )?,
-                    organization.input_position() != 0,
+                    // Current edits are projected with the same TickRuleDebits
+                    // at the root. Only detached evidence has no paired owner.
+                    false,
                 )
             }
         };

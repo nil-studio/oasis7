@@ -96,7 +96,15 @@ fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() 
                         else {
                             panic!("expected the original paid Organization registration");
                         };
-                        frame.organization.accept(*original, MAX, ctx)
+                        // This test injects a prepared registration directly.
+                        // Mirror the normal dispatcher's paid mailbox route.
+                        let mailbox = frame
+                            .agents
+                            .prepare_mailbox_data(CREATOR, &registered, MAX, ctx)?
+                            .unwrap();
+                        frame.organization.accept(*original, MAX, ctx)?;
+                        mailbox.apply(&mut frame.agents);
+                        Ok::<(), PagedActionError>(())
                     })
                 })
                 .unwrap();

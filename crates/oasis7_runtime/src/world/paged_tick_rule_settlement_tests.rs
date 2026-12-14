@@ -245,7 +245,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
 }
 
 #[test]
-fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
+fn service_replacement_preserves_the_original_id_and_aborts_without_driver_admission() {
     use super::super::build_factory::tests::with_frame;
 
     let world = fixture();
@@ -261,23 +261,22 @@ fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
             let settled = frame
                 .settle_rule_override_for_test(&front, replacement.clone(), &treasury, MAX)
                 .unwrap();
-            let before = frame.commands.stage.as_ref().unwrap().private_event_count();
-            let mut selection = Some(settled);
-            assert!(
-                frame
-                    .dispatch_settled_action(&front, &mut selection, MAX)
-                    .unwrap()
-                    .is_none()
-            );
-            let selection =
-                selection.expect("unsupported release keeps its exact selected Rule input");
-            let envelope = frame.admitted_rule_action(&front, &selection).unwrap();
+            let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
             assert_eq!(envelope.action, replacement);
             assert_eq!(envelope.id, front.original.id);
-            assert_eq!(
-                frame.commands.stage.as_ref().unwrap().private_event_count(),
-                before
+            let mut selection = Some(settled);
+            let Err(PagedActionError::Effects(error)) =
+                frame.dispatch_settled_action(&front, &mut selection, MAX)
+            else {
+                panic!("service replacement must require driver admission");
+            };
+            assert!(
+                matches!(error.world_error(),Some(crate::WorldError::DistributedValidationFailed{reason}) if reason==crate::world::event_processing::SERVICE_ADMISSION_REQUIRED)
             );
+            assert!(selection.is_none());
+            frame
+                .control
+                .with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
         },
     );
 }
