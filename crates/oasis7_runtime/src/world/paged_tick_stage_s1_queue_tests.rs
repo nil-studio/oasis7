@@ -1,4 +1,7 @@
-use super::super::super::factory_depreciation::native_build_fifo::queue::QueueInput;
+use super::super::super::factory_depreciation::native_build_fifo::{
+    NativeBuildFifoFailure,
+    queue::{QueueFailure, QueueInput},
+};
 use super::intent_session_recheck::with_writer;
 use super::*;
 use crate::world::{
@@ -23,6 +26,7 @@ enum Scenario {
     Unrelated,
     ExpiredOnly,
     ActiveModule,
+    ActiveInstance,
 }
 
 #[test]
@@ -38,6 +42,7 @@ fn private_queue_never_evicts_or_returns_partial_results() {
         Scenario::Unrelated,
         Scenario::ExpiredOnly,
         Scenario::ActiveModule,
+        Scenario::ActiveInstance,
     ] {
         exercise(scenario);
     }
@@ -50,6 +55,22 @@ fn exercise(scenario: Scenario) {
             .module_registry
             .active
             .insert("subscriber".into(), "1".into());
+    }
+    if matches!(scenario, Scenario::ActiveInstance) {
+        assert!(world.module_registry.active.is_empty());
+        world.state.module_instances.insert(
+            "i".into(),
+            oasis7_world_state::state::ModuleInstanceState {
+                instance_id: "i".into(),
+                module_id: "subscriber".into(),
+                module_version: "1".into(),
+                wasm_hash: "hash".into(),
+                owner_agent_id: original.action.target_agent_id.clone(),
+                install_target: oasis7_agent_api::world_action::ModuleInstallTarget::SelfAgent,
+                active: true,
+                installed_at: 0,
+            },
+        );
     }
     let register = world
         .capability_revocation_state
@@ -137,6 +158,14 @@ fn exercise(scenario: Scenario) {
         );
         if !matches!(scenario, Scenario::Mixed) {
             assert!(result.is_err(), "{scenario:?}");
+            if matches!(scenario, Scenario::ActiveInstance | Scenario::ActiveModule) {
+                assert!(matches!(
+                    result,
+                    Err(QueueFailure::Execution(NativeBuildFifoFailure::Control(
+                        PagedActionError::Unsupported("Stage S1 FIFO module replay")
+                    )))
+                ));
+            }
             control.with_io(|tx, _, _, ctx| {
                 assert!(ctx.is_poisoned());
                 assert!(matches!(
