@@ -488,6 +488,14 @@ where
     }
     if let Some(overlay) = core_policy_overlay {
         overlay.serialize_profile(state, &mut output)?;
+    } else if let Some(replay) = tick_material_replay.filter(|r| !r.industry.materials.is_empty()) {
+        output.serialize_field(
+            "material_profiles",
+            &tick_material_replay::PatchedRows {
+                base: &state.material_profiles,
+                changes: &replay.industry.materials,
+            },
+        )?;
     } else {
         output.serialize_field("material_profiles", &state.material_profiles)?;
     }
@@ -539,6 +547,14 @@ where
                 updates: &overlay.products,
             },
         )?;
+    } else if let Some(replay) = tick_material_replay.filter(|r| !r.industry.products.is_empty()) {
+        output.serialize_field(
+            "product_profiles",
+            &tick_material_replay::PatchedRows {
+                base: &state.product_profiles,
+                changes: &replay.industry.products,
+            },
+        )?;
     } else {
         output.serialize_field("product_profiles", &state.product_profiles)?;
     }
@@ -570,8 +586,28 @@ where
             },
         )?;
     } else {
-        output.serialize_field("recipe_profiles", &state.recipe_profiles)?;
-        output.serialize_field("factory_profiles", &state.factory_profiles)?;
+        if let Some(replay) = tick_material_replay.filter(|r| !r.industry.recipes.is_empty()) {
+            output.serialize_field(
+                "recipe_profiles",
+                &tick_material_replay::PatchedRows {
+                    base: &state.recipe_profiles,
+                    changes: &replay.industry.recipes,
+                },
+            )?;
+        } else {
+            output.serialize_field("recipe_profiles", &state.recipe_profiles)?;
+        }
+        if let Some(replay) = tick_material_replay.filter(|r| !r.industry.factories.is_empty()) {
+            output.serialize_field(
+                "factory_profiles",
+                &tick_material_replay::PatchedRows {
+                    base: &state.factory_profiles,
+                    changes: &replay.industry.factories,
+                },
+            )?;
+        } else {
+            output.serialize_field("factory_profiles", &state.factory_profiles)?;
+        }
     }
     if let Some(overlay) = industry_history_overlay {
         overlay.serialize_authorities(state, &mut output)?;

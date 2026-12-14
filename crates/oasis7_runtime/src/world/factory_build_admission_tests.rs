@@ -175,6 +175,7 @@ fn paid(read: &Latest<'_>, request: BuildRequest<'_>) -> DomainEvent {
         read.world.state.time,
         request,
         read,
+        &Default::default(),
         LIMIT,
         &mut ctx,
     )

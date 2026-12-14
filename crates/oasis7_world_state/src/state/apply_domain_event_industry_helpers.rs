@@ -68,13 +68,21 @@ pub fn recipe_consume_with_maintenance(
     consume: &[crate::MaterialStack],
     produce: &[crate::MaterialStack],
 ) -> Vec<crate::MaterialStack> {
+    recipe_consume_with_product_lookup(consume, produce, |key| state.product_profiles.get(key))
+}
+
+pub fn recipe_consume_with_product_lookup<'a>(
+    consume: &[crate::MaterialStack],
+    produce: &[crate::MaterialStack],
+    product: impl Fn(&str) -> Option<&'a oasis7_wasm_abi::ProductProfileV1>,
+) -> Vec<crate::MaterialStack> {
     let mut merged = std::collections::BTreeMap::<String, i64>::new();
     for stack in consume {
         let entry = merged.entry(stack.kind.clone()).or_default();
         *entry = entry.saturating_add(stack.amount);
     }
     for stack in produce.iter().filter(|s| s.amount > 0) {
-        if let Some(profile) = state.product_profiles.get(&stack.kind) {
+        if let Some(profile) = product(&stack.kind) {
             for sink in profile.maintenance_sink.iter().filter(|s| s.amount > 0) {
                 let entry = merged.entry(sink.kind.clone()).or_default();
                 *entry = entry.saturating_add(sink.amount.saturating_mul(stack.amount));

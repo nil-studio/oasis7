@@ -1182,3 +1182,6 @@ fn recycled_factory_root_preserves_existing_history_and_matches_hot_prefix() {
         });
     }
 }
+
+#[path = "paged_tick_native_industry_fifo_tests.rs"]
+mod industry_fifo;

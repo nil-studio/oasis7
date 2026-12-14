@@ -125,6 +125,11 @@ where
                         | Action::OpenGovernanceProposal { .. }
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
+                        | Action::RegisterLogisticsRoute { .. }
+                        | Action::GovernMaterialProfile { .. }
+                        | Action::GovernProductProfile { .. }
+                        | Action::GovernRecipeProfile { .. }
+                        | Action::GovernFactoryProfile { .. }
                         | Action::SetLogisticsRouteAvailability { .. }
                         | Action::TransferMaterial { .. }
                         | Action::TransferResource { .. }

@@ -66,7 +66,8 @@ where
             }
             let routes = &self.transit.base.logistics_routes;
             pay_lookup(routes.len(), route_id, ctx)?;
-            let Some(route) = routes.get(route_id) else {
+            self.transit.pay_new_route(route_id, ctx)?;
+            let Some((_, route)) = self.transit.lookup_row(route_id) else {
                 return deny(RouteDenial::MissingRoute(route_id), ctx);
             };
             let owner = route.owner_agent_id.as_str();
@@ -140,26 +141,7 @@ where
             write.actor.apply(&mut self.agents);
             result
         } else {
-            let rejection = self.contribute(|ctx| {
-                ctx.charge_work(2, 0)?;
-                let DomainEvent::ActionRejected { action_id, reason } = event.value() else {
-                    return Err(invalid());
-                };
-                if *action_id != front.original.id {
-                    return Err(invalid());
-                }
-                Ok(MaterialTransferRejection { front, reason })
-            })?;
-            let outcome = self.prepare_material_transfer_rejected(front, &rejection, maximum)?;
-            drop(event);
-            let index = self
-                .commands
-                .stage
-                .as_ref()
-                .expect("admitted logistics Stage")
-                .private_event_count();
-            let id = self.publish_action_outcome(front, outcome, maximum)?;
-            PublishedActionResult { id, index }
+            self.publish_industry_denial(front, event, maximum)?
         };
         Ok(Some((published, settled.into_origin())))
     }

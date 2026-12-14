@@ -250,6 +250,7 @@ fn direct_receipt_replay_and_sparse_projection_keep_legacy_order() {
         ),
     ]);
     let changes = TickMaterialReplayFields {
+        industry: &Default::default(),
         normalized_world: Some(&base.materials),
         material_balances: &balances,
         route_reservations: &BTreeMap::new(),
@@ -357,6 +358,7 @@ fn started_replay_uses_latest_route_capacity_escrow_and_job_rows() {
         )]),
     )]);
     let changes = TickMaterialReplayFields {
+        industry: &Default::default(),
         normalized_world: Some(&base.materials),
         material_balances: &balances,
         route_reservations: &plan

@@ -320,6 +320,7 @@ fn decide<'a, R: AdmissionRead>(
     now: WorldTime,
     request: BuildRequest<'a>,
     validate_materials: bool,
+    industry: Option<&oasis7_world_state::state::TickIndustryEdits>,
     read: &mut R,
 ) -> PaidResult<Decision<'a, R::Hold>> {
     let BuildRequest {
@@ -358,7 +359,14 @@ fn decide<'a, R: AdmissionRead>(
     }
 
     lookup(read, state.factory_profiles.len(), id)?;
-    let Some(profile) = state.factory_profiles.get(id) else {
+    if let Some(rows) = industry.filter(|rows| !rows.factories.is_empty()) {
+        lookup(read, rows.factories.len(), id)?;
+    }
+    let Some(profile) = industry
+        .and_then(|rows| rows.factories.get(id))
+        .map(|row| &*row.0)
+        .or_else(|| state.factory_profiles.get(id))
+    else {
         deny!("factory profile unknown: factory_id={id}");
     };
     if let Some(note) = profile_mismatch(read, profile, spec)? {
@@ -601,6 +609,7 @@ pub(super) fn build_admission_hot(
         world.state.time,
         request,
         validate_materials,
+        None,
         &mut HotAdmission(world),
     )
     .map_err(|error| WorldError::ResourceBalanceInvalid {
@@ -702,6 +711,7 @@ pub(super) fn prepare_paid_build_admission<C: FnMut() -> bool>(
     now: WorldTime,
     request: BuildRequest<'_>,
     reader: &impl PaidBuildAdmissionRead<C>,
+    industry: &oasis7_world_state::state::TickIndustryEdits,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> PaidResult<OwnedTickDomainEvent> {
@@ -712,6 +722,7 @@ pub(super) fn prepare_paid_build_admission<C: FnMut() -> bool>(
             now,
             request,
             true,
+            Some(industry),
             &mut PaidAdmission {
                 state,
                 view: reader,

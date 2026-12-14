@@ -101,9 +101,9 @@ pub use logistics_path_authority::{
 pub use projection::TickVoteRow;
 pub use projection::{
     BodyOverlay, TickAllianceRows, TickClaimFields, TickClaimTokenFields, TickContractFields,
-    TickFactoryBuildFields, TickGameplayFinalization, TickGameplayProposals, TickMaterialCellEdit,
-    TickMaterialLedgerEdits, TickMaterialReplayFields, TickMembershipBinding,
-    TickMembershipInterval, TickMembershipMember, TickModuleStateFields,
+    TickFactoryBuildFields, TickGameplayFinalization, TickGameplayProposals, TickIndustryEdits,
+    TickIndustryRow, TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
+    TickMembershipBinding, TickMembershipInterval, TickMembershipMember, TickModuleStateFields,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
     TickPendingRecipeJobs, TickRecipeFields, TickWarFields, WorldStateProjection,
 };

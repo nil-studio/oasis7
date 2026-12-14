@@ -35,11 +35,58 @@ impl TickMaterialCellEdit {
 
 pub type TickMaterialLedgerEdits = BTreeMap<MaterialLedgerId, AmountEdits>;
 
+/// A sparse row kept alive by the ordinary Tick's paid graph.
+#[derive(Debug)]
+pub struct TickIndustryRow<T>(pub oasis7_proto::memory_budget::ReservedValue<T>);
+impl<T> Borrow<T> for TickIndustryRow<T> {
+    fn borrow(&self) -> &T {
+        &self.0
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct TickIndustryEdits {
+    pub routes: BTreeMap<String, TickIndustryRow<LogisticsRouteV1>>,
+    pub materials: BTreeMap<String, TickIndustryRow<MaterialProfileV1>>,
+    pub products: BTreeMap<String, TickIndustryRow<ProductProfileV1>>,
+    pub recipes: BTreeMap<String, TickIndustryRow<RecipeProfileV1>>,
+    pub factories: BTreeMap<String, TickIndustryRow<FactoryProfileV1>>,
+}
+
+impl TickIndustryEdits {
+    pub fn is_empty(&self) -> bool {
+        self.routes.is_empty()
+            && self.materials.is_empty()
+            && self.products.is_empty()
+            && self.recipes.is_empty()
+            && self.factories.is_empty()
+    }
+
+    /// Routes only support insertion. Both the execution view and the
+    /// canonical projection must visit their disjoint union in key order.
+    pub fn merged_routes<'a>(
+        &'a self,
+        state: &'a WorldState,
+    ) -> impl Iterator<Item = (&'a String, &'a LogisticsRouteV1)> {
+        let mut old = state.logistics_routes.iter().peekable();
+        let mut new = self.routes.iter().peekable();
+        std::iter::from_fn(move || {
+            if let Some((key, _)) = new.peek()
+                && old.peek().is_none_or(|(base, _)| key < base)
+            {
+                return new.next().map(|(id, row)| (id, &*row.0));
+            }
+            old.next()
+        })
+    }
+}
+
 /// The installer owns these latest rows. A normalized producer supplies the
 /// current World compatibility source before applying its sparse edits.
 /// Raw-only edits preserve the retained compatibility and ledger layout.
 #[derive(Debug, Clone, Copy)]
 pub struct TickMaterialReplayFields<'a> {
+    pub industry: &'a TickIndustryEdits,
     pub normalized_world: Option<&'a Amounts>,
     pub material_balances: &'a TickMaterialLedgerEdits,
     pub route_reservations: &'a BTreeMap<String, i64>,
@@ -51,10 +98,18 @@ pub struct TickMaterialReplayFields<'a> {
 
 impl TickMaterialReplayFields<'_> {
     pub(super) fn matches_routes(&self, state: &WorldState) -> bool {
-        self.route_reservations
-            .keys()
-            .chain(self.route_availability.keys())
-            .all(|key| state.logistics_routes.contains_key(key))
+        self.industry
+            .routes
+            .iter()
+            .all(|(id, row)| id == &row.0.route_id && !state.logistics_routes.contains_key(id))
+            && self
+                .route_reservations
+                .keys()
+                .chain(self.route_availability.keys())
+                .all(|key| {
+                    state.logistics_routes.contains_key(key)
+                        || self.industry.routes.contains_key(key)
+                })
     }
 
     pub(super) fn serialize_materials<S: SerializeStruct>(
@@ -93,7 +148,8 @@ impl TickMaterialReplayFields<'_> {
         out.serialize_field(
             "logistics_routes",
             &PatchedRoutes {
-                base: &state.logistics_routes,
+                state,
+                industry: self.industry,
                 reservations: self.route_reservations,
                 availability: self.route_availability,
             },
@@ -265,14 +321,17 @@ impl Serialize for PatchedLedgers<'_> {
 }
 
 struct PatchedRoutes<'a> {
-    base: &'a BTreeMap<String, LogisticsRouteV1>,
+    state: &'a WorldState,
+    industry: &'a TickIndustryEdits,
     reservations: &'a BTreeMap<String, i64>,
     availability: &'a BTreeMap<String, bool>,
 }
 impl Serialize for PatchedRoutes<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut output = serializer.serialize_map(Some(self.base.len()))?;
-        for (key, route) in self.base {
+        let mut output = serializer.serialize_map(Some(
+            self.state.logistics_routes.len() + self.industry.routes.len(),
+        ))?;
+        for (key, route) in self.industry.merged_routes(self.state) {
             let reserved = self.reservations.get(key).copied();
             let available = self.availability.get(key).copied();
             if reserved.is_some() || available.is_some() {
