@@ -511,6 +511,37 @@ fn provider_observation_original_wire_covers_populated_collections() {
     roundtrip(observation);
 }
 
+#[test]
+fn provider_capability_catalog_original_wire_covers_populated_entries() {
+    use oasis7_wasm_abi::{CapabilityCatalogEntry, CapabilityCatalogSnapshot, CapabilitySubject};
+    let mut catalog = <CapabilityCatalogSnapshot as Fixture>::fixture();
+    let mut entry = <CapabilityCatalogEntry as Fixture>::fixture();
+    entry.eligible_grant_ids.push("grant".into());
+    catalog.entries.push(entry);
+    catalog.presenter.session_id = Some("session".into());
+    catalog.presenter.attestation_ref = Some("attestation".into());
+    catalog.audience.target_id = Some("target".into());
+    for subject in [
+        CapabilitySubject::Agent {
+            agent_id: "agent".into(),
+            owner_binding: "owner".into(),
+            generation: 1,
+        },
+        CapabilitySubject::Module {
+            module_id: "module".into(),
+            module_version: "version".into(),
+            instance_id: "instance".into(),
+        },
+        CapabilitySubject::System {
+            system_id: "system".into(),
+            epoch: 2,
+        },
+    ] {
+        catalog.subject = subject;
+        roundtrip(catalog.clone());
+    }
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

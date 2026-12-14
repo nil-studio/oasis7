@@ -67,6 +67,86 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityAudience
+decode_struct!(oasis7_wasm_abi::CapabilityAudience, roundtrip_capability_audience {
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    target_kind: ("target_kind", String, required),
+    target_id: ("target_id", Option<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityCatalogEntry
+decode_struct!(oasis7_wasm_abi::CapabilityCatalogEntry, roundtrip_capability_catalog_entry {
+    module_id: ("module_id", String, required),
+    module_version: ("module_version", String, required),
+    namespace: ("namespace", String, required),
+    command: ("command", String, required),
+    schema_version: ("schema_version", u32, required),
+    schema_hash: ("schema_hash", String, required),
+    max_payload_bytes: ("max_payload_bytes", u64, required),
+    eligible_grant_ids: ("eligible_grant_ids", Vec<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityCatalogSnapshot
+decode_struct!(oasis7_wasm_abi::CapabilityCatalogSnapshot, roundtrip_capability_catalog_snapshot {
+    snapshot_id: ("snapshot_id", String, required),
+    world_id: ("world_id", String, required),
+    world_head: ("world_head", u64, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    logical_tick: ("logical_tick", u64, required),
+    module_registry_hash: ("module_registry_hash", String, required),
+    policy_hash: ("policy_hash", String, required),
+    revocation_epoch: ("revocation_epoch", u64, required),
+    subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+    presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+    audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+    entries: ("entries", Vec<oasis7_wasm_abi::CapabilityCatalogEntry>, default),
+    valid_until_tick: ("valid_until_tick", u64, required),
+});
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: CapabilityInvocationContext
+decode_struct!(
+    oasis7_agent_api::CapabilityInvocationContext,
+    roundtrip_capability_invocation_context {
+        grant_id: ("grant_id", String, required),
+        subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+        presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+        audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+        catalog_snapshot_id: ("catalog_snapshot_id", String, required),
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        response_nonce: ("response_nonce", String, required),
+    }
+);
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilityPresenter
+decode_struct!(oasis7_wasm_abi::CapabilityPresenter, roundtrip_capability_presenter {
+    presenter_id: ("presenter_id", String, required),
+    presenter_kind: ("presenter_kind", String, required),
+    session_id: ("session_id", Option<String>, default),
+    attestation_ref: ("attestation_ref", Option<String>, default),
+});
+
+// Source: crates/oasis7_wasm_abi/src/capability_v2.rs :: CapabilitySubject
+decode_enum!(oasis7_wasm_abi::CapabilitySubject, roundtrip_capability_subject, internal, "kind", "", {
+    "agent" => Agent {
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        generation: ("generation", u64, required),
+    },
+    "module" => Module {
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        instance_id: ("instance_id", String, required),
+    },
+    "system" => System {
+        system_id: ("system_id", String, required),
+        epoch: ("epoch", u64, required),
+    },
+});
+
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: CognitionCausalProposalV1
 decode_struct!(crate::world_service_wire::CognitionCausalProposalV1, roundtrip_cognition_causal_proposal_v1 {
     expected_consequence: ("expected_consequence", serde_json::Value, required),
@@ -497,6 +577,20 @@ decode_struct!(
             oasis7_agent_api::game::DecimalU64,
             required
         ),
+    }
+);
+
+// Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleCommandCatalogEntry
+decode_struct!(
+    oasis7_wasm_abi::ModuleCommandCatalogEntry,
+    roundtrip_module_command_catalog_entry {
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        namespace: ("namespace", String, required),
+        name: ("name", String, required),
+        schema_version: ("schema_version", u32, required),
+        schema_hash: ("schema_hash", String, required),
+        max_payload_bytes: ("max_payload_bytes", u64, required),
     }
 );
 
