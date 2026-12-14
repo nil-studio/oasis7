@@ -656,7 +656,6 @@ mod runtime_broker_cli;
 #[cfg(unix)]
 mod cold_entry;
 
-// dark: #9439
 #[cfg(unix)]
 pub mod self_entry;
 

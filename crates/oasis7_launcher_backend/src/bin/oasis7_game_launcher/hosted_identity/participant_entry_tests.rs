@@ -361,3 +361,39 @@ fn discovery_does_not_advertise_mismatched_or_disabled_world_authority() {
         assert_eq!(v["runtime_profiles"], json!([]));
     }
 }
+
+#[test]
+fn open_registration_machine_entry_parity_advertises_all_phases_and_honors_kill_switch() {
+    let mut f = IdentityService::model_executor_test_fixture();
+    f.service
+        .config
+        .enable_open_registration_machine_entry_parity();
+    assert!(f.service.config.open_registration_machine_entry_parity());
+    let server = configure(&mut f.service, |_| {});
+    let e = f.service.participant_entry.as_mut().unwrap();
+    e.owner_control_enabled = true;
+    e.executor_control_enabled = true;
+
+    let open = f.service.entry_discovery("local", now_ms()).unwrap();
+    server.join().unwrap();
+    for key in [
+        "machine_registration",
+        "participant_registration",
+        "owner_control",
+        "executor_control",
+    ] {
+        assert_eq!(open["phase_capabilities"][key], true, "{key}");
+    }
+
+    // Emergency registration kill-switch must immediately close machine entry
+    // without touching quotas, admission policy, or world trust pins.
+    f.service.config.registration_enabled = false;
+    assert!(!f.service.config.open_registration_machine_entry_parity());
+    let server2 = configure(&mut f.service, |_| {});
+    let e2 = f.service.participant_entry.as_mut().unwrap();
+    e2.owner_control_enabled = true;
+    e2.executor_control_enabled = true;
+    let closed = f.service.entry_discovery("local", now_ms()).unwrap();
+    server2.join().unwrap();
+    assert_eq!(closed["phase_capabilities"]["machine_registration"], false);
+}
