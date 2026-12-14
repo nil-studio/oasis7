@@ -17,10 +17,10 @@ fn invalid() -> PagedActionError {
 pub(in super::super::super) struct BusinessLedger {
     tick: u64,
     count: usize,
-    // Shared allocation identity binds the external lease and wires to this Frame.
-    fee: Arc<MemoryReservation>,
     spends: Vec<SessionQuotaSpend>,
     operations: Vec<StageS1OriginalOperation>,
+    // Release backing after the vectors even when the admission loan drops first.
+    fee: Arc<MemoryReservation>,
 }
 
 impl BusinessLedger {
