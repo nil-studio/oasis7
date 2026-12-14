@@ -459,6 +459,10 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             _memory: memory,
         })
     }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn returned_header_peaks(&self) -> [usize; 8] {
+        self.headers.returned_peaks()
+    }
     #[cfg(test)]
     pub(crate) fn active_headers(&self) -> usize {
         self.headers.active()
