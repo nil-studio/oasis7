@@ -71,7 +71,6 @@ where
         let base = frame.base;
         let unsupported = PagedActionError::Unsupported;
         let invalid = PagedActionError::Invalid;
-        let safe_alt = &base.capability_revocation_state.safe_alternatives;
         frame.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
@@ -82,35 +81,6 @@ where
                     if !with_modules || base.state.world_rules.is_some() {
                         return Err(unsupported("native actor/factory module/rule profile"));
                     }
-                    // Only modules active at entry could have subscribed to the prologue.
-                    // Later activations are routed from the staged module view.
-                    let registry = &base.module_registry;
-                    ctx.charge_work(registry.active.len() as u64, 0)?;
-                    let instances = &base.state.module_instances;
-                    ctx.charge_work(instances.len() as u64, 0)?;
-                    let active_instances = instances
-                        .values()
-                        .filter(|row| row.active)
-                        .map(|row| (&row.module_id, &row.module_version));
-                    for (id, version) in registry.active.iter().chain(active_instances) {
-                        let key = super::super::module_read_view::paid_module_record_key(
-                            id, version, maximum, ctx,
-                        )?;
-                        pay_lookup(registry.records.len(), key.as_str(), ctx)?;
-                        if registry
-                            .records
-                            .get(key.as_str())
-                            .is_none_or(|r| !r.manifest.subscriptions.is_empty())
-                        {
-                            return Err(unsupported("native actor/factory module/rule profile"));
-                        }
-                    }
-                    // SafeAlternative binds an actual action ID independently of
-                    // its family. Do not authorize any row until the paid guard
-                    // and terminal checks are wired; no caller-supplied flag.
-                    if !safe_alt.is_empty() {
-                        return Err(unsupported("native actor/factory SafeAlternative"));
-                    }
                     Ok::<(), PagedActionError>(())
                 })
             })
@@ -118,6 +88,15 @@ where
         // Every front reads the candidate produced by the preceding one.
         // An unsupported later original aborts the entire private transaction.
         while let Some(front) = frame.next_governance_front(maximum, maximum)? {
+            if let Some(reason) = frame.prepare_retained_safe_guard(
+                &front,
+                &base.state.gameplay_policy.forbidden_location_ids,
+                maximum,
+            )? {
+                let result = frame.publish_safe_refusal(&front, &reason, maximum)?;
+                frame.publish_safe_terminal(&front, &result, maximum)?;
+                continue;
+            }
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
                 if !matches!(
@@ -210,6 +189,9 @@ where
                 }
                 Ok(())
             })?;
+            // Depreciation has already routed its event prefix through
+            // this Stage. Resolve active targets at each actual phase
+            // so preceding reducer changes and rule rewrites are visible.
             let state = &base.state.module_states;
             let read_reducer = |key: &str, ctx: &mut super::ControlPageContext<'_, C>| {
                 pay_lookup(state.len(), key, ctx)?;
@@ -276,6 +258,7 @@ where
                     .run_settled_pre_post_events(&front, &mut published, prefix(), worker, maximum)
                     .map_err(NativeBuildFifoFailure::Event)?;
             }
+            frame.publish_safe_terminal(&front, published.result(), maximum)?;
             frame
                 .run_settled_post_action(&front, published, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Rule)?;

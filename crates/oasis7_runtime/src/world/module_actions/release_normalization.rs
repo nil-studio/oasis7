@@ -194,7 +194,7 @@ impl World {
                 storage: None,
                 current: &self.manifest,
                 artifact: self.module_artifacts.contains(&manifest.wasm_hash),
-                now: self.state.time,
+                check_cap: &mut |cap| self.validate_module_cap_at(cap, self.state.time),
                 admission: &|m| self.ensure_module_admission_allowed(m),
             },
         )
@@ -211,7 +211,7 @@ impl World {
             current,
             registry,
             artifact,
-            now,
+            check_cap,
             admission,
             storage,
         } = input;
@@ -255,7 +255,7 @@ impl World {
         self.validate_registry_change(&changes, registry, storage, admission)
             .map_err(|err| format!("module release shadow validate failed: {err:?}"))?;
         for candidate in &changes.register {
-            self.validate_module_manifest_at(candidate, artifact, now)
+            self.validate_module_manifest_at(candidate, artifact, &mut *check_cap)
                 .map_err(|err| format!("module release shadow dry-run failed: {err:?}"))?;
         }
 

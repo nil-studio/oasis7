@@ -346,6 +346,7 @@ where
         {
             Ok(value) => value,
             Err(event) => {
+                self.check_manifest_root(maximum)?;
                 let result = self.publish_industry_denial(front, event, maximum)?;
                 return Ok(Some((result, settled.into_origin())));
             }
@@ -367,6 +368,7 @@ where
                 ctx,
             )
         })?;
+        self.check_manifest_root(maximum)?;
         let event = match decision {
             Err(reason) => reason,
             Ok(Plan {
