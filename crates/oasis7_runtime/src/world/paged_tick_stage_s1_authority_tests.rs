@@ -715,9 +715,30 @@ mod intent_session_recheck {
         });
     }
 
-    fn batch_wire(cert: &SessionDelegationCert, seq: u64, expiry: u64, missing: bool) -> Vec<u8> {
+    fn batch_wire(
+        world: &World,
+        wrong_player: bool,
+        cert: &SessionDelegationCert,
+        seq: u64,
+        expiry: u64,
+        missing: bool,
+    ) -> Vec<u8> {
         use oasis7_proto::orthogonal_intent::{BlobKind, BlobRef};
         let mut env = IntentEnvelope::decode(&signed_intent(cert, 90)).unwrap();
+        let member = world
+            .capability_revocation_state
+            .participants
+            .bindings
+            .values()
+            .next()
+            .unwrap();
+        if expiry > 0 {
+            env.action.target_agent_id = member.agent_id.clone();
+            env.action.player_id = member.owner_binding.clone();
+            if wrong_player {
+                env.action.player_id.push('x');
+            }
+        }
         env.client_seq = seq;
         env.max_tick_expiry = expiry;
         if missing {
@@ -741,7 +762,7 @@ mod intent_session_recheck {
         let cert = certificate(&world, 72, 0);
         let register = cert.encode();
         let revoked = revoke(&cert);
-        let first = batch_wire(&cert, 1, 0, true);
+        let first = batch_wire(&world, false, &cert, 1, 0, true);
         with_writer(&world, None, |writer| {
             for case in [
                 "live",
@@ -752,6 +773,8 @@ mod intent_session_recheck {
                 "missing",
                 "revoked",
                 "wrong scope",
+                "wrong player",
+                "low memory",
                 "limit",
                 "trailing",
             ] {
@@ -780,6 +803,8 @@ mod intent_session_recheck {
                             _ => 2,
                         };
                         let mut second = batch_wire(
+                            &world,
+                            case == "wrong player",
                             &cert,
                             seq,
                             u64::from(case != "expired"),
@@ -800,8 +825,13 @@ mod intent_session_recheck {
                         if case == "limit" {
                             wires.resize(128, &second);
                         }
-                        let result =
-                            frame.admit_stage_s1_batch(writer, auth, &wires, &scope, LIMIT);
+                        let result = frame.admit_stage_s1_batch(
+                            writer,
+                            auth,
+                            &wires,
+                            &scope,
+                            if case == "low memory" { 16384 } else { LIMIT },
+                        );
                         if matches!(case, "live" | "expired") {
                             let batch = result.unwrap();
                             assert!(std::ptr::eq(batch.parent, writer.tip()));

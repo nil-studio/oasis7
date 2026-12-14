@@ -102,6 +102,9 @@ where
         let (mut ordered, fee, guard) = self.contribute(|ctx| {
             let bytes = count * (size_of::<Original<'_>>() + 4 * MAX_INTENT_BYTES);
             let guard_bytes = size_of::<Admitted<'_>>() + 3 * size_of::<BlobRefList>();
+            if bytes + guard_bytes > maximum {
+                return Err(PagedActionError::Invalid("Stage S1 admission byte limit"));
+            }
             ctx.charge_work(count as u64, (bytes + guard_bytes) as u64)?;
             let guard = ctx
                 .memory_budget()
@@ -162,6 +165,9 @@ where
                     }
                     Ok((intent, view.cumulative_quota_spend))
                 })?;
+            if intent.max_tick_expiry >= tick {
+                self.check_batch_owner(&envelope, maximum)?;
+            }
             ordered.push(Original {
                 intent,
                 envelope,
@@ -196,5 +202,92 @@ where
             lease,
             _fee: guard,
         })
+    }
+
+    // Resolve both sides through the paid participant / claim paths. The
+    // optional viewer player key is never authority for a signed original.
+    fn check_batch_owner(
+        &self,
+        envelope: &IntentEnvelope,
+        maximum: usize,
+    ) -> Result<(), PagedActionError> {
+        let request = &envelope.action;
+        let actor = request.target_agent_id.trim();
+        let identity = self.safe_retained_identity(actor, maximum)?;
+        let owner = self.safe_retained_owner(actor, maximum)?;
+        self.contribute(|ctx| {
+            let (Some(identity), Some(owner)) = (identity, owner) else {
+                return Err(denied(ctx, "gameplay Agent has no current owner")?);
+            };
+            ctx.charge_work(
+                6,
+                (request.player_id.len()
+                    + owner.player_id.len()
+                    + identity.owner_binding.len()
+                    + 192) as u64,
+            )?;
+            let mut key = [0u8; 64];
+            hex::encode_to_slice(envelope.actor_id, &mut key).expect("fixed owner key");
+            if owner.player_id != identity.owner_binding
+                || owner.player_id != request.player_id
+                || owner.public_key.as_deref().map(str::as_bytes) != Some(key.as_slice())
+            {
+                return Err(denied(
+                    ctx,
+                    "gameplay player or signer differs from Agent owner",
+                )?);
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::paged_actions::tests::{quota, work};
+    use oasis7_proto::{
+        memory_budget::MemoryBudget,
+        orthogonal_intent::{BlobKind, BlobRef},
+    };
+
+    #[test]
+    fn ordered_union_keeps_first_reference_and_rejects_conflicting_or_excess_assets() {
+        let budget = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&budget, &mut io, work(), 1_000_000, || false).unwrap();
+        let item = |key: u8| BlobRef {
+            cid: [key; 32],
+            byte_len: 11,
+            kind: BlobKind::Blueprint,
+        };
+        let refs = |items: &[BlobRef]| {
+            let mut list = BlobRefList::default();
+            for &row in items {
+                list.push(row).unwrap();
+            }
+            list
+        };
+        let mut union = BlobRefList::default();
+        append_fresh(&mut union, &refs(&[item(2), item(1)]), &mut ctx).unwrap();
+        append_fresh(&mut union, &refs(&[item(1), item(3)]), &mut ctx).unwrap();
+        assert_eq!(union, refs(&[item(2), item(1), item(3)]));
+        for conflict in [
+            BlobRef {
+                byte_len: 12,
+                ..item(1)
+            },
+            BlobRef {
+                kind: BlobKind::WasmModule,
+                ..item(2)
+            },
+        ] {
+            assert!(append_fresh(&mut union, &refs(&[conflict]), &mut ctx).is_err());
+        }
+        for i in 4..=MAX_BLOB_REFS_PER_INTENT {
+            append_fresh(&mut union, &refs(&[item(i as u8)]), &mut ctx).unwrap();
+        }
+        assert!(append_fresh(&mut union, &refs(&[item(99)]), &mut ctx).is_err());
     }
 }
