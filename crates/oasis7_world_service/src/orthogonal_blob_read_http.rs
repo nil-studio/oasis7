@@ -90,6 +90,17 @@ pub(crate) struct Timed<'a> {
     pub(crate) deadline: Instant,
 }
 impl Timed<'_> {
+    // Each entry point sets blocking mode first. A timed socket wait can
+    // return WouldBlock on Unix even if timer rounding leaves time on our
+    // clock. Nonblocking peeks and capacity errors never use this adapter.
+    fn socket_error(error: io::Error) -> io::Error {
+        if error.kind() == io::ErrorKind::WouldBlock {
+            io::ErrorKind::TimedOut.into()
+        } else {
+            error
+        }
+    }
+
     pub(crate) fn remaining(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -101,13 +112,13 @@ impl Timed<'_> {
 impl Read for Timed<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.socket.set_read_timeout(Some(self.remaining()?))?;
-        self.socket.read(bytes)
+        self.socket.read(bytes).map_err(Self::socket_error)
     }
 }
 impl Write for Timed<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.socket.set_write_timeout(Some(self.remaining()?))?;
-        self.socket.write(bytes)
+        self.socket.write(bytes).map_err(Self::socket_error)
     }
     fn flush(&mut self) -> io::Result<()> {
         self.socket.flush()

@@ -48,7 +48,19 @@ fn h2_invalid_final_chunk_discards_verified_prefix_without_ack() {
     mixed_upload(UploadCase::InvalidTail);
 }
 
+#[test]
+fn stalled_h2_upload_expires_without_capacity_denial_or_staging_leak() {
+    mixed_upload(UploadCase::Stall);
+}
+
+enum TailAction {
+    Disconnect,
+    Invalid(u8),
+    Stall,
+}
+
 enum UploadCase {
+    Stall,
     Small,
     TwoChunks,
     Disconnect,
@@ -76,7 +88,9 @@ fn mixed_upload(case: UploadCase) {
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
     );
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(20));
+    let stall = matches!(case, UploadCase::Stall);
+    let timeout = Duration::from_secs(if stall { 5 } else { 20 });
+    let http = service(&f, &signer, timeout);
     let (profile, _) =
         verified_ring_pair_with_server(b"h2", vec![b"h2".to_vec(), b"http/1.1".to_vec()]);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -176,15 +190,34 @@ fn mixed_upload(case: UploadCase) {
         wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let (client, socket, task) = held.remove(0);
-        if matches!(case, UploadCase::Disconnect | UploadCase::InvalidTail) {
+        if matches!(
+            case,
+            UploadCase::Disconnect | UploadCase::InvalidTail | UploadCase::Stall
+        ) {
+            if stall {
+                // The other sockets have the same timeout. Release them now
+                // so their deadlines cannot race the admission count below.
+                for (client, socket, task) in held.drain(..) {
+                    drop((client, socket));
+                    assert!(task.join().unwrap().is_err());
+                }
+            }
             assert!(staged_uploads(&f).is_empty());
             let (&last, prefix) = body.split_last().unwrap();
             let invalid = matches!(case, UploadCase::InvalidTail);
-            let tail = invalid.then_some(last ^ 1);
+            let tail = if stall {
+                TailAction::Stall
+            } else if invalid {
+                TailAction::Invalid(last ^ 1)
+            } else {
+                TailAction::Disconnect
+            };
             let reply = send_upload(client, socket, wire, prefix, Some((&f, tail)));
             assert!(reply.is_empty());
             let outcome = task.join().unwrap();
-            if invalid {
+            if stall {
+                assert_eq!(outcome, Err(408));
+            } else if invalid {
                 // ChunkRejected maps to an internal transport error.
                 assert_eq!(outcome, Err(503));
             } else {
@@ -299,7 +332,7 @@ fn send_upload(
     mut socket: TcpStream,
     mut wire: Vec<u8>,
     body: &[u8],
-    after_prefix: Option<(&Storage, Option<u8>)>,
+    after_prefix: Option<(&Storage, TailAction)>,
 ) -> Vec<u8> {
     let mut parts = body.chunks(16 * 1024).peekable();
     let mut prefix = 24;
@@ -337,18 +370,22 @@ fn send_upload(
     // Confirm the first proof passed and its bytes reached disk before finishing the stream.
     let (storage, tail) = after_prefix.expect("missing upload body");
     assert_eq!(staged_uploads(storage), [262144]);
-    if let Some(byte) = tail {
-        // Send a complete one-byte DATA frame with END_STREAM. Keep the
-        // connection open so the server has to reject the body on its own.
-        client
-            .writer()
-            .write_all(&[0, 0, 1, 0, 1, 0, 0, 0, 1, byte])
-            .unwrap();
-        while client.wants_write() {
-            assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+    match tail {
+        TailAction::Invalid(byte) => {
+            // Send a complete one-byte DATA frame with END_STREAM. Keep the
+            // connection open so the server has to reject the body on its own.
+            client
+                .writer()
+                .write_all(&[0, 0, 1, 0, 1, 0, 0, 0, 1, byte])
+                .unwrap();
+            while client.wants_write() {
+                assert_ne!(client.write_tls(&mut socket).unwrap(), 0);
+            }
         }
-    } else {
-        socket.shutdown(std::net::Shutdown::Write).unwrap();
+        TailAction::Disconnect => socket.shutdown(std::net::Shutdown::Write).unwrap(),
+        TailAction::Stall => socket
+            .set_read_timeout(Some(Duration::from_secs(12)))
+            .unwrap(),
     }
     // Keep the read half open. After both credits, report any application
     // bytes the server sends before TLS close_notify or transport EOF.
