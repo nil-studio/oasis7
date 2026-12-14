@@ -15,7 +15,7 @@ description: Use when diagnosing an oasis7 bug, failed test, or regression.
 
 不用重启、跳过测试或吞错误掩盖根因，也不改写正确设计或放宽测试迁就错误实现。对可自动复现行为，先运行能检出问题的已有回归，覆盖不足时才新增或修正，观察失败后再修复；测试保护真实行为，避免镜像实现。验证受影响消费者、兼容和失败路径，说明环境限制。在当前 PR 或已有 Task 简述根因、设计判断及依据、修复与验证结果，不新建排障表单或流程任务。
 
-复杂问题按需请求领域协作，给出复现、上下文、写入范围和期望结果；不依赖流程身份。重复失败时修正假设，不堆叠猜测补丁；必要前置或新发现改变范围时，按[范围变化的处置](../../../doc/engineering/workflow/source-of-truth.md#task-scope-change)判断归属。
+复杂问题按需请求领域协作，给出复现、上下文、写入范围和期望结果；不依赖流程身份。重复失败时修正假设，不堆叠猜测补丁；当同一接缝反复修补、需追加黑名单/特判豁免或把风险跨反馈环转移时，切换到 [systems-thinking](../systems-thinking/SKILL.md) 做结构不变量诊断；必要前置或新发现改变范围时，按[范围变化的处置](../../../doc/engineering/workflow/source-of-truth.md#task-scope-change)判断归属。
 
 ## 选择能检出原症状的反馈环
 
@@ -40,6 +40,7 @@ description: Use when diagnosing an oasis7 bug, failed test, or regression.
 ## Related methods
 
 - [executing-project-tasks](../executing-project-tasks/SKILL.md)
+- [systems-thinking](../systems-thinking/SKILL.md)
 - [verification-before-completion](../verification-before-completion/SKILL.md)
 - [requesting-repo-owned-review](../requesting-repo-owned-review/SKILL.md)
 
