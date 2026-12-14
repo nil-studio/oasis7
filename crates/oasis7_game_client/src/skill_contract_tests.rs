@@ -433,6 +433,7 @@ fn fixed_sequence_lock_free_observe_long_think_late_context_act_bounded_wait_and
                     view.version.commit.binding.branch_id = snap.control.branch_id.clone();
                     view.version.commit.binding.reorg_generation = snap.control.reorg_epoch.0;
                     view.continuation.commit = view.version.commit.clone();
+                    view.view["state"]["agents"] = json!({});
                     view.view["game_task_control"] = serde_json::to_value(&snap.control).unwrap();
                     let original: ReadWorldViewResponse<OriginalTaskReadProjectionV1> =
                         serde_json::from_value(serde_json::to_value(view).unwrap()).unwrap();
