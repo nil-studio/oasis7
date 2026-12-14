@@ -68,6 +68,9 @@ pub(in crate::world) enum MaterialTransferEventKind {
     Result,
     Reroute,
     Availability,
+    Registration,
+    Profile,
+    Market,
 }
 
 #[derive(Clone, Copy)]
@@ -103,11 +106,16 @@ enum Domain {
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RouteAvailability(u64),
+    RouteRegistration(u64),
+    ProfileGovernance(u64),
+    Market(u64),
     RecipeStart(u64),
     Production(u64),
     ClaimAcquisition(u64),
     ClaimRelease(u64),
     StarterClaim(u64),
+    Monetary(u64),
+    Restricted(u64),
 }
 
 impl Domain {
@@ -130,10 +138,15 @@ impl Domain {
             | Self::DataPermission(action_id)
             | Self::MaterialTransferResult(action_id)
             | Self::RouteAvailability(action_id)
+            | Self::RouteRegistration(action_id)
+            | Self::Market(action_id)
+            | Self::ProfileGovernance(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
+            | Self::Restricted(action_id)
+            | Self::Monetary(action_id)
             | Self::StarterClaim(action_id)
             | Self::ClaimAcquisition(action_id)
             | Self::ClaimRelease(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
@@ -281,6 +294,28 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::AgentClaimReleaseRequested { .. })
             ),
+            Self::Restricted(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::RestrictedStarterClaimLiveopsPoolToppedUp { .. }
+                        | crate::DomainEvent::RestrictedStarterClaimGrantIssued { .. }
+                        | crate::DomainEvent::RestrictedStarterClaimGrantRevoked { .. }
+                ) | WorldEventBody::Governance(
+                    GovernanceEvent::RestrictedStarterClaimAdminRegistryUpdated { .. }
+                )
+            ),
+            Self::Monetary(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::MainTokenGenesisInitialized { .. }
+                        | crate::DomainEvent::MainTokenVestingClaimed { .. }
+                        | crate::DomainEvent::MainTokenTransferred { .. }
+                        | crate::DomainEvent::MainTokenEpochIssued { .. }
+                        | crate::DomainEvent::MainTokenFeeSettled { .. }
+                        | crate::DomainEvent::MainTokenPolicyUpdateScheduled { .. }
+                        | crate::DomainEvent::MainTokenTreasuryDistributed { .. }
+                )
+            ),
             Self::StarterClaim(_) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::StarterOcClaimed { .. })
@@ -296,6 +331,33 @@ impl Domain {
                 }) => *job_id == id,
                 _ => false,
             },
+            Self::RouteRegistration(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::LogisticsRouteRegistered {
+                    route_id: Some(_),
+                    ..
+                })
+            ),
+            Self::Market(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ModuleArtifactListed { .. }
+                        | crate::DomainEvent::ModuleArtifactBidPlaced { .. }
+                        | crate::DomainEvent::ModuleArtifactDelisted { .. }
+                        | crate::DomainEvent::ModuleArtifactDestroyed { .. }
+                        | crate::DomainEvent::ModuleArtifactSaleCompleted { .. }
+                        | crate::DomainEvent::ModuleArtifactBidCancelled { .. }
+                )
+            ),
+            Self::ProfileGovernance(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::MaterialProfileGoverned { .. }
+                        | crate::DomainEvent::ProductProfileGoverned { .. }
+                        | crate::DomainEvent::RecipeProfileGoverned { .. }
+                        | crate::DomainEvent::FactoryProfileGoverned { .. }
+                )
+            ),
             Self::RouteAvailability(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -883,41 +945,6 @@ impl TrustedCommandStage<'_> {
         Ok(id)
     }
 
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_starter_claim_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        route: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let charge =
-            io.with_control(|_, _, _, ctx| ctx.charge_work(2, std::mem::size_of::<u64>() as u64));
-        if io.record(charge).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("starter claim event work"),
-            ));
-        }
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::StarterClaim(action_id),
-            |_, _| Ok(()),
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("starter claim domain body"));
-                };
-                route(body)
-            },
-        )
-    }
-
     pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -943,6 +970,9 @@ impl TrustedCommandStage<'_> {
         }
         let domain = match kind {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
+            MaterialTransferEventKind::Registration => Domain::RouteRegistration(action_id),
+            MaterialTransferEventKind::Market => Domain::Market(action_id),
+            MaterialTransferEventKind::Profile => Domain::ProfileGovernance(action_id),
             MaterialTransferEventKind::Availability => Domain::RouteAvailability(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
         };
@@ -1153,3 +1183,7 @@ impl TrustedCommandStage<'_> {
 #[cfg(test)]
 #[path = "capability_authorization_module_event_tests.rs"]
 mod tests;
+
+// dark: #8600
+#[path = "capability_authorization_token_event.rs"]
+mod token_event;

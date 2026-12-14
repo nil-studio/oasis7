@@ -26,6 +26,17 @@ use std::{
 )]
 #[path = "orthogonal_authority_read_http.rs"]
 mod authority_read_http;
+#[cfg(target_os = "linux")]
+// dark: #8602
+pub use authority_read_http::NativeResumeReply;
+#[cfg(target_os = "linux")]
+pub(crate) use authority_read_http::write_control;
+impl CorsHeaders<'_> {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_origin(&self) -> bool {
+        self.0.is_some()
+    }
+}
 #[path = "orthogonal_blob_compact_fields.rs"]
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
@@ -54,8 +65,11 @@ pub(crate) use head_fields::NativeContentType;
 use head_fields::{AuthorityEvent, AuthorityField, HeadFields};
 use head_hex::HexPayload;
 use head_semantics::HeadScan;
+use header_admission::HeaderPool;
 pub(crate) use header_admission::{Admission, HeaderBytes};
-use header_admission::{HeaderPool, OwnedHeaderBytes};
+#[path = "orthogonal_blob_h1_carrier.rs"]
+mod h1_carrier;
+pub(crate) use h1_carrier::{H1Carrier, H1Slot};
 use header_framing::HeaderProgress;
 use origin_match::MAX_ORIGINS;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
@@ -76,6 +90,17 @@ pub(crate) struct Timed<'a> {
     pub(crate) deadline: Instant,
 }
 impl Timed<'_> {
+    // Each entry point sets blocking mode first. A timed socket wait can
+    // return WouldBlock on Unix even if timer rounding leaves time on our
+    // clock. Nonblocking peeks and capacity errors never use this adapter.
+    fn socket_error(error: io::Error) -> io::Error {
+        if error.kind() == io::ErrorKind::WouldBlock {
+            io::ErrorKind::TimedOut.into()
+        } else {
+            error
+        }
+    }
+
     pub(crate) fn remaining(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -87,13 +112,13 @@ impl Timed<'_> {
 impl Read for Timed<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.socket.set_read_timeout(Some(self.remaining()?))?;
-        self.socket.read(bytes)
+        self.socket.read(bytes).map_err(Self::socket_error)
     }
 }
 impl Write for Timed<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.socket.set_write_timeout(Some(self.remaining()?))?;
-        self.socket.write(bytes)
+        self.socket.write(bytes).map_err(Self::socket_error)
     }
     fn flush(&mut self) -> io::Result<()> {
         self.socket.flush()
@@ -143,11 +168,24 @@ impl<'slot> AuthorityPayloads<'slot> {
         };
         match (method, route) {
             (BlobMethod::Get | BlobMethod::Options, BlobRoute::Read(_)) => {}
+            (BlobMethod::Get, BlobRoute::Resume) if data => {}
             (BlobMethod::Post, BlobRoute::Upload) if data => {}
-            (BlobMethod::Post, BlobRoute::Presign)
+            (BlobMethod::Post, BlobRoute::Presign | BlobRoute::Intent)
                 if data && field == AuthorityField::Certificate => {}
             _ => return,
         }
+        self.observe_control(event, admission, active);
+    }
+
+    fn observe_control(
+        &mut self,
+        event: AuthorityEvent,
+        admission: &'slot Admission<'_>,
+        active: &mut Option<HexPayload<'slot>>,
+    ) {
+        let field = match event {
+            AuthorityEvent::Value(field, _) | AuthorityEvent::End(field) => field,
+        };
         let limit = match field {
             AuthorityField::SignedRequest => 4096,
             AuthorityField::Certificate => 256,
@@ -468,17 +506,17 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let Some(prepared) = self.prepare_read(output, started, cors, request)? else {
             return Ok(());
         };
-        self.serve_read(output, started, cors, prepared, admission)
+        self.serve_read(output, started, cors, prepared, H1Slot::Plain(admission))
     }
 
     pub(crate) fn prepare_read(
         &self,
-        output: &mut Timed<'_>,
+        output: &mut impl H1Carrier,
         started: &mut bool,
         cors: &CorsHeaders<'_>,
         request: Request<'_>,
     ) -> Result<Option<PreparedRead>> {
-        no_extra(output)?;
+        output.check_end()?;
         if request.options {
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
@@ -539,26 +577,67 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
 
     pub(crate) fn serve_read(
         &self,
-        output: &mut Timed<'_>,
+        output: &mut impl H1Carrier,
         started: &mut bool,
         cors: &mut CorsHeaders<'_>,
         prepared: PreparedRead,
-        admission: Admission<'_>,
+        admission: H1Slot<'_>,
     ) -> Result<()> {
         let PreparedRead {
             token,
             expected,
             tick,
         } = prepared;
-        let metadata = expected
-            .sign_with_backing(tick, self.signer, |length| {
-                admission
-                    .owned_zeroed_buffer(length)
-                    .map_err(|_| "download metadata backing unavailable".to_owned())
-            })
-            .map_err(|_| 503_u16)?;
-        drop(expected);
+        match admission {
+            H1Slot::Plain(slot) => {
+                let metadata = expected
+                    .sign_with_backing(tick, self.signer, |length| {
+                        slot.owned_zeroed_buffer(length)
+                            .map_err(|_| "download metadata backing unavailable".to_owned())
+                    })
+                    .map_err(|_| 503_u16)?;
+                drop(expected);
+                self.stream_read(output, started, cors, token, metadata, |_, _, _, _| Ok(()))
+            }
+            #[cfg(target_os = "linux")]
+            H1Slot::Native(slot) => {
+                let metadata = expected
+                    .sign_with_backing(tick, self.signer, |length| {
+                        let mut bytes = slot
+                            .buffer(length)
+                            .map_err(|_| "download header capacity")?;
+                        bytes
+                            .extend_zeroed(length)
+                            .map_err(|_| "download metadata capacity")?;
+                        Ok(bytes)
+                    })
+                    .map_err(|_| 503_u16)?;
+                drop(expected);
+                self.stream_read(
+                    output,
+                    started,
+                    cors,
+                    token,
+                    metadata,
+                    |output, metadata, provider, phase| {
+                        output.begin_download(provider.phase_account(phase, 32 * 1024)?, metadata)
+                    },
+                )
+            }
+        }
+    }
+    fn stream_read<W: H1Carrier, B: AsRef<[u8]>>(
+        &self,
+        output: &mut W,
+        started: &mut bool,
+        cors: &mut CorsHeaders<'_>,
+        token: AuthorizedBlobRead,
+        metadata: B,
+        begin: BeginRead<W, B>,
+    ) -> Result<()> {
         let mut sink = HttpReadSink {
+            begin,
+            provider: self.provider,
             output,
             started,
             cors,
@@ -595,16 +674,20 @@ impl<B: AsRef<[u8]>> fmt::Display for ReadMetadataHeader<B> {
     }
 }
 
-struct HttpReadSink<'output, 'socket, 'headers, 'origin> {
-    output: &'output mut Timed<'socket>,
+type BeginRead<W, B> = fn(&mut W, &mut B, &BlobProvider, &mut OrdinaryPhase) -> io::Result<()>;
+struct HttpReadSink<'output, 'origin, W, B> {
+    begin: BeginRead<W, B>,
+    provider: &'output BlobProvider,
+    output: &'output mut W,
     started: &'output mut bool,
     cors: &'output mut CorsHeaders<'origin>,
-    metadata: Option<ReadMetadataHeader<OwnedHeaderBytes<'headers>>>,
+    metadata: Option<ReadMetadataHeader<B>>,
 }
 
-impl ReadTransportSink for HttpReadSink<'_, '_, '_, '_> {
-    fn begin_phase(&mut self, _: &mut OrdinaryPhase) -> io::Result<()> {
-        Ok(())
+impl<W: Write, B: AsRef<[u8]>> ReadTransportSink for HttpReadSink<'_, '_, W, B> {
+    fn begin_phase(&mut self, phase: &mut OrdinaryPhase) -> io::Result<()> {
+        let metadata = self.metadata.as_mut().ok_or(io::ErrorKind::InvalidData)?;
+        (self.begin)(self.output, &mut metadata.0, self.provider, phase)
     }
 
     fn part(&mut self, bytes: &[u8]) -> io::Result<()> {

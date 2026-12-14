@@ -229,7 +229,7 @@ impl<'origin> H2HeadFields<'origin> {
         let data = match target.route {
             BlobRoute::Read(_) => false,
             BlobRoute::Presign | BlobRoute::Upload => true,
-            BlobRoute::Other => return Err(404),
+            BlobRoute::Other | BlobRoute::Resume | BlobRoute::Intent => return Err(404),
         };
         let head = Head {
             method: target.method,

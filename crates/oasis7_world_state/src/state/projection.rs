@@ -21,16 +21,18 @@ use oasis7_agent_api::world_entity::ModuleVisualEntity;
 use serde::Serialize;
 use serde::ser::SerializeStruct;
 // dark: #8600 supplies selected native module maps.
-pub use claims::{TickClaimFields, TickClaimTokenFields};
+pub use claims::{TickClaimFields, TickClaimTokenFields, TickRestrictedRows};
 pub use tick_alliances::TickAllianceRows;
 pub use tick_contracts::TickContractFields;
 pub use tick_factory_builds::TickFactoryBuildFields;
 pub use tick_governance_votes::TickVoteRow;
+pub use tick_material_replay::TickIndustryRow as TickPaidRow;
 pub type TickPendingRecipeJobs<'a> = BTreeMap<ActionId, &'a RecipeJobState>;
 pub use tick_material_replay::{
-    TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
+    TickIndustryEdits, TickIndustryRow, TickMaterialCellEdit, TickMaterialLedgerEdits,
+    TickMaterialReplayFields,
 };
-pub use tick_modules::TickModuleStateFields;
+pub use tick_modules::{TickMarket, TickMarketBook, TickModuleStateFields};
 pub use tick_organization_membership::{
     TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,

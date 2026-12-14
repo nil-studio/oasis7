@@ -215,6 +215,36 @@ where
             Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
                 self.publish_data_permission(front, settled, maximum)?
             }
+            Action::ListModuleArtifactForSale { .. }
+            | Action::BuyModuleArtifact { .. }
+            | Action::DelistModuleArtifact { .. }
+            | Action::DestroyModuleArtifact { .. }
+            | Action::PlaceModuleArtifactBid { .. }
+            | Action::CancelModuleArtifactBid { .. } => {
+                self.publish_market(front, settled, maximum)?
+            }
+            Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+            | Action::IssueRestrictedStarterClaimGrant { .. }
+            | Action::RevokeRestrictedStarterClaimGrant { .. }
+            | Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
+                self.publish_restricted(front, settled, maximum)?
+            }
+            Action::UpdateMainTokenPolicy { .. }
+            | Action::DistributeMainTokenTreasury { .. }
+            | Action::InitializeMainTokenGenesis { .. }
+            | Action::ClaimMainTokenVesting { .. }
+            | Action::TransferMainToken { .. }
+            | Action::ApplyMainTokenEpochIssuance { .. }
+            | Action::SettleMainTokenFee { .. } => {
+                self.publish_monetary(front, settled, maximum)?
+            }
+            Action::RegisterLogisticsRoute { .. }
+            | Action::GovernMaterialProfile { .. }
+            | Action::GovernProductProfile { .. }
+            | Action::GovernRecipeProfile { .. }
+            | Action::GovernFactoryProfile { .. } => {
+                self.publish_industry_governance(front, settled, maximum)?
+            }
             Action::SetLogisticsRouteAvailability { .. } => {
                 self.publish_logistics_route_availability(front, settled, maximum)?
             }

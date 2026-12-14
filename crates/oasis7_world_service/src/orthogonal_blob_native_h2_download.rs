@@ -34,6 +34,7 @@ impl<C: CurrentWorld> BlobReadHttp<'_, C> {
             .map_err(|_| 503_u16)?;
         drop(expected);
         let mut sink = Download {
+            slot,
             connection: Some(completed),
             metadata: Some(metadata),
             origin,
@@ -53,6 +54,7 @@ impl<C: CurrentWorld> BlobReadHttp<'_, C> {
 }
 
 struct Download<'io, 'socket, 'a, 'world, C> {
+    slot: &'io read::Admission<'io>,
     connection: Option<CompletedBody<'io, 'socket>>,
     metadata: Option<HeaderBytes<'io>>,
     origin: Option<&'a str>,
@@ -80,8 +82,16 @@ impl<C: CurrentWorld> Download<'_, '_, '_, '_, C> {
 }
 
 impl<C: CurrentWorld> ReadTransportSink for Download<'_, '_, '_, '_, C> {
-    fn begin_phase(&mut self, _: &mut OrdinaryPhase) -> io::Result<()> {
-        Ok(())
+    fn begin_phase(&mut self, phase: &mut OrdinaryPhase) -> io::Result<()> {
+        // 24 KiB header arena, 4 KiB HPACK and room for account control.
+        let account = self.owner.provider.phase_account(phase, 32 * 1024)?;
+        self.connection
+            .as_mut()
+            .ok_or(io::ErrorKind::InvalidData)?
+            .promote_read(
+                self.metadata.as_mut().ok_or(io::ErrorKind::InvalidData)?,
+                account,
+            )
     }
 
     fn part(&mut self, mut bytes: &[u8]) -> io::Result<()> {
@@ -168,6 +178,7 @@ impl<C: CurrentWorld> ReadTransportSink for Download<'_, '_, '_, '_, C> {
     fn abort(&mut self) {
         drop(self.metadata.take());
         drop(self.connection.take());
+        self.slot.finish_phase();
     }
 }
 

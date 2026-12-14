@@ -2,289 +2,142 @@ use super::*;
 use crate::main_token::{
     MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
     MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
-    MainTokenTreasuryDistribution, RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY,
-    RestrictedStarterClaimGrantStatus, is_main_token_treasury_distribution_bucket,
+    RESTRICTED_STARTER_CLAIM_GRANT_SPEND_SCOPE_SLOT_1_ONLY, RestrictedStarterClaimGrantStatus,
 };
-use std::collections::BTreeSet;
 
-impl World {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Main-token transfer validation keeps the signed action fields explicit and ordered."
-    )]
-    pub(super) fn evaluate_transfer_main_token_action(
-        &self,
-        action_id: ActionId,
-        from_account_id: &str,
-        to_account_id: &str,
-        amount: u64,
-        nonce: u64,
-        asset_id: Option<&str>,
-        memo: Option<&str>,
-    ) -> DomainEvent {
-        let from_account_id = from_account_id.trim();
-        let to_account_id = to_account_id.trim();
-        let asset_id = asset_id.map(str::trim).filter(|value| !value.is_empty());
-        let memo = memo.map(str::trim).filter(|value| !value.is_empty());
-        if from_account_id.is_empty() {
-            return DomainEvent::ActionRejected {
+use crate::GovernanceMainTokenControllerRegistry as Registry;
+use oasis7_world_state::world::main_token_restricted_claim_publication::{
+    RestrictedDelta, RestrictedRead,
+};
+pub(super) fn hot(world: &World, id: ActionId, action: &Action) -> DomainEvent {
+    let state = &world.state;
+    let read = RestrictedRead {
+        supply: &state.main_token_supply,
+        account: &|key| state.main_token_balances.get(key),
+        treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
+        grant: &|key| state.restricted_starter_claim_grants.get(key),
+        topup: &|key| {
+            state
+                .restricted_starter_claim_liveops_pool_top_up_records
+                .contains_key(key)
+        },
+        can_insert: &|key| world.restricted_starter_claim_grant_can_be_reissued(key),
+    };
+    evaluate_restricted(
+        read,
+        world.governance_main_token_controller_registry(),
+        world.current_governance_epoch(),
+        id,
+        action,
+    )
+    .expect("restricted claim action")
+    .0
+}
+pub(in crate::world) fn evaluate_restricted<'a>(
+    read: RestrictedRead<'a>,
+    registry: Option<&'a Registry>,
+    epoch: u64,
+    id: ActionId,
+    action: &Action,
+) -> Option<(DomainEvent, Option<RestrictedDelta>)> {
+    let mut decision = Decision {
+        read,
+        registry,
+        epoch,
+        delta: None,
+    };
+    let body = decision.evaluate(id, action)?;
+    Some((body, decision.delta))
+}
+struct Decision<'a> {
+    read: RestrictedRead<'a>,
+    registry: Option<&'a Registry>,
+    epoch: u64,
+    delta: Option<RestrictedDelta>,
+}
+impl Decision<'_> {
+    fn validate(&mut self, event: &DomainEvent) -> Result<(), WorldError> {
+        self.delta = Some(self.read.decide(event)?);
+        Ok(())
+    }
+    fn evaluate(&mut self, action_id: ActionId, action: &Action) -> Option<DomainEvent> {
+        match action {
+            Action::TopUpRestrictedStarterClaimLiveopsPool {
+                controller_account_id,
+                top_up_id,
+                amount,
+            } => Some(
+                self.evaluate_top_up_restricted_starter_claim_liveops_pool_action(
+                    action_id,
+                    controller_account_id.as_str(),
+                    top_up_id.as_str(),
+                    *amount,
+                ),
+            ),
+            Action::IssueRestrictedStarterClaimGrant {
+                issuer_account_id,
+                beneficiary_account_id,
+                amount,
+                issuance_reason,
+                expires_at_epoch,
+            } => Some(self.evaluate_issue_restricted_starter_claim_grant_action(
                 action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["from_account_id cannot be empty".to_string()],
-                },
-            };
-        }
-        if to_account_id.is_empty() {
-            return DomainEvent::ActionRejected {
+                issuer_account_id.as_str(),
+                beneficiary_account_id.as_str(),
+                *amount,
+                issuance_reason.as_str(),
+                *expires_at_epoch,
+            )),
+            Action::RevokeRestrictedStarterClaimGrant {
+                issuer_account_id,
+                beneficiary_account_id,
+                revoke_reason,
+            } => Some(self.evaluate_revoke_restricted_starter_claim_grant_action(
                 action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["to_account_id cannot be empty".to_string()],
-                },
-            };
+                issuer_account_id.as_str(),
+                beneficiary_account_id.as_str(),
+                revoke_reason.as_str(),
+            )),
+            _ => None,
         }
-        if from_account_id == to_account_id {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["from_account_id and to_account_id cannot be the same".to_string()],
-                },
-            };
-        }
-        if amount == 0 {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["amount must be > 0".to_string()],
-                },
-            };
-        }
-        if nonce == 0 {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["nonce must be > 0".to_string()],
-                },
-            };
-        }
-
-        let event = DomainEvent::MainTokenTransferred {
-            from_account_id: from_account_id.to_string(),
-            to_account_id: to_account_id.to_string(),
-            amount,
-            nonce,
-            asset_id: asset_id.map(ToOwned::to_owned),
-            memo: memo.map(ToOwned::to_owned),
-        };
-        if let Err(err) =
-            super::super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare(
-                &self.state,
-                &event,
-                self.state.time,
-            )
+    }
+    fn ensure_restricted_starter_claim_admin(&self, issuer_account_id: &str) -> Result<(), String> {
+        let registry = self
+            .registry
+            .ok_or_else(|| "restricted grant admin registry is not configured".to_string())?;
+        if registry
+            .restricted_starter_claim_admin_account_ids
+            .is_empty()
         {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("main token transfer rejected: {err:?}")],
-                },
-            };
+            return Err("restricted grant admin registry is empty".to_string());
         }
-        event
+        if !registry
+            .restricted_starter_claim_admin_account_ids
+            .contains(issuer_account_id)
+        {
+            return Err(format!(
+                "restricted grant issuer is not allowlisted admin: issuer_account_id={issuer_account_id}"
+            ));
+        }
+        if !registry
+            .controller_signer_policies
+            .contains_key(issuer_account_id)
+        {
+            return Err(format!(
+                "restricted grant admin signer policy is not configured: issuer_account_id={issuer_account_id}"
+            ));
+        }
+        Ok(())
     }
 
-    pub(super) fn evaluate_distribute_main_token_treasury_action(
-        &self,
-        action_id: ActionId,
-        proposal_id: ProposalId,
-        distribution_id: &str,
-        bucket_id: &str,
-        distributions: &[MainTokenTreasuryDistribution],
-    ) -> DomainEvent {
-        if self.state.main_token_genesis_buckets.is_empty() {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["main token genesis is not initialized".to_string()],
-                },
-            };
-        }
-        if proposal_id == 0 {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["proposal_id must be > 0".to_string()],
-                },
-            };
-        }
-        let Some(proposal) = self.proposals.get(&proposal_id) else {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "distribute main token treasury rejected: governance proposal not found ({proposal_id})"
-                    )],
-                },
-            };
-        };
-        match proposal.status {
-            ProposalStatus::Approved { .. } | ProposalStatus::Applied { .. } => {}
-            _ => {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "distribute main token treasury rejected: governance proposal must be approved or applied ({proposal_id})"
-                        )],
-                    },
-                };
-            }
-        }
-
-        let distribution_id = distribution_id.trim();
-        if distribution_id.is_empty() {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["distribution_id cannot be empty".to_string()],
-                },
-            };
-        }
-        if self
-            .state
-            .main_token_treasury_distribution_records
-            .contains_key(distribution_id)
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "distribute main token treasury rejected: distribution_id already exists ({distribution_id})"
-                    )],
-                },
-            };
-        }
-
-        let bucket_id = bucket_id.trim();
-        if !is_main_token_treasury_distribution_bucket(bucket_id) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "distribute main token treasury rejected: unsupported bucket ({bucket_id})"
-                    )],
-                },
-            };
-        }
-        if distributions.is_empty() {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["distributions cannot be empty".to_string()],
-                },
-            };
-        }
-
-        let mut normalized_distributions = Vec::with_capacity(distributions.len());
-        let mut seen_accounts = BTreeSet::new();
-        let mut total_amount = 0_u64;
-        for item in distributions {
-            let account_id = item.account_id.trim();
-            if account_id.is_empty() {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "distribute main token treasury rejected: account_id cannot be empty (distribution_id={distribution_id})"
-                        )],
-                    },
-                };
-            }
-            if item.amount == 0 {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "distribute main token treasury rejected: amount must be > 0 (distribution_id={distribution_id} account_id={account_id})"
-                        )],
-                    },
-                };
-            }
-            if !seen_accounts.insert(account_id.to_string()) {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "distribute main token treasury rejected: duplicate account_id ({account_id})"
-                        )],
-                    },
-                };
-            }
-            total_amount = match total_amount.checked_add(item.amount) {
-                Some(value) => value,
-                None => {
-                    return DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "distribute main token treasury rejected: total_amount overflow (distribution_id={distribution_id})"
-                            )],
-                        },
-                    };
-                }
-            };
-            normalized_distributions.push(MainTokenTreasuryDistribution {
-                account_id: account_id.to_string(),
-                amount: item.amount,
-            });
-        }
-
-        let bucket_balance = self
-            .state
-            .main_token_treasury_balances
-            .get(bucket_id)
-            .copied()
-            .unwrap_or(0);
-        if bucket_balance < total_amount {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "distribute main token treasury rejected: treasury bucket insufficient (bucket={bucket_id} balance={bucket_balance} total={total_amount})"
-                    )],
-                },
-            };
-        }
-
-        let event = DomainEvent::MainTokenTreasuryDistributed {
-            proposal_id,
-            distribution_id: distribution_id.to_string(),
-            bucket_id: bucket_id.to_string(),
-            total_amount,
-            distributions: normalized_distributions,
-        };
-        if let Err(err) = super::super::super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(
-            &self.state,
-            &event,
-            self.state.time,
-        ) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("distribute main token treasury rejected: {err:?}")],
-                },
-            };
-        }
-        event
-    }
-
-    pub(super) fn evaluate_top_up_restricted_starter_claim_liveops_pool_action(
-        &self,
+    fn evaluate_top_up_restricted_starter_claim_liveops_pool_action(
+        &mut self,
         action_id: ActionId,
         controller_account_id: &str,
         top_up_id: &str,
         amount: u64,
     ) -> DomainEvent {
-        let Some(registry) = self.governance_main_token_controller_registry() else {
+        let Some(registry) = self.registry else {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -307,7 +160,7 @@ impl World {
                 },
             };
         }
-        let expected_controller_account_id = match Self::ecosystem_treasury_controller_account_id(
+        let expected_controller_account_id = match World::ecosystem_treasury_controller_account_id(
             registry,
             "restricted claim liveops pool top-up",
         ) {
@@ -345,11 +198,7 @@ impl World {
                 },
             };
         }
-        if self
-            .state
-            .restricted_starter_claim_liveops_pool_top_up_records
-            .contains_key(top_up_id)
-        {
+        if (self.read.topup)(top_up_id) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -370,7 +219,7 @@ impl World {
             };
         }
         let source_bucket_balance =
-            self.main_token_treasury_balance(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL);
+            (self.read.treasury)(MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL).unwrap_or_default();
         if source_bucket_balance < amount {
             return DomainEvent::ActionRejected {
                 action_id,
@@ -390,9 +239,9 @@ impl World {
             target_treasury_bucket_id:
                 MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL.to_string(),
             amount,
-            topped_up_at_epoch: self.current_governance_epoch(),
+            topped_up_at_epoch: self.epoch,
         };
-        if let Err(err) = super::super::super::main_token_restricted_claim_publication::PreparedMainTokenRestrictedClaimEvent::prepare(&self.state, &event) {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -405,8 +254,8 @@ impl World {
         event
     }
 
-    pub(super) fn evaluate_issue_restricted_starter_claim_grant_action(
-        &self,
+    fn evaluate_issue_restricted_starter_claim_grant_action(
+        &mut self,
         action_id: ActionId,
         issuer_account_id: &str,
         beneficiary_account_id: &str,
@@ -457,7 +306,7 @@ impl World {
                 },
             };
         }
-        let current_epoch = self.current_governance_epoch();
+        let current_epoch = self.epoch;
         if expires_at_epoch <= current_epoch {
             return DomainEvent::ActionRejected {
                 action_id,
@@ -469,7 +318,7 @@ impl World {
             };
         }
         let source_bucket_id = MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL;
-        let source_bucket_balance = self.main_token_treasury_balance(source_bucket_id);
+        let source_bucket_balance = (self.read.treasury)(source_bucket_id).unwrap_or_default();
         if source_bucket_balance < amount {
             return DomainEvent::ActionRejected {
                 action_id,
@@ -480,7 +329,7 @@ impl World {
                 },
             };
         }
-        if !self.restricted_starter_claim_grant_can_be_reissued(beneficiary_account_id) {
+        if !(self.read.can_insert)(beneficiary_account_id) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -490,7 +339,10 @@ impl World {
                 },
             };
         }
-        if self.main_token_restricted_starter_claim_balance(beneficiary_account_id) > 0 {
+        if (self.read.account)(beneficiary_account_id)
+            .map_or(0, |row| row.restricted_starter_claim_balance)
+            > 0
+        {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -511,7 +363,7 @@ impl World {
             issued_at_epoch: current_epoch,
             expires_at_epoch,
         };
-        if let Err(err) = super::super::super::main_token_restricted_claim_publication::PreparedMainTokenRestrictedClaimEvent::prepare(&self.state, &event) {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -522,8 +374,8 @@ impl World {
         event
     }
 
-    pub(super) fn evaluate_revoke_restricted_starter_claim_grant_action(
-        &self,
+    fn evaluate_revoke_restricted_starter_claim_grant_action(
+        &mut self,
         action_id: ActionId,
         issuer_account_id: &str,
         beneficiary_account_id: &str,
@@ -565,11 +417,7 @@ impl World {
             };
         }
 
-        let Some(grant) = self
-            .state
-            .restricted_starter_claim_grants
-            .get(beneficiary_account_id)
-        else {
+        let Some(grant) = (self.read.grant)(beneficiary_account_id) else {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -609,14 +457,14 @@ impl World {
             spend_scope: grant.spend_scope.clone(),
             source_treasury_bucket_id: grant.source_treasury_bucket_id.clone(),
             issued_amount: grant.issued_amount,
-            revoked_amount: self
-                .main_token_restricted_starter_claim_balance(beneficiary_account_id),
+            revoked_amount: (self.read.account)(beneficiary_account_id)
+                .map_or(0, |row| row.restricted_starter_claim_balance),
             issued_at_epoch: grant.issued_at_epoch,
-            revoked_at_epoch: self.current_governance_epoch(),
+            revoked_at_epoch: self.epoch,
             configured_expires_at_epoch: grant.expires_at_epoch,
             revoke_reason: revoke_reason.to_string(),
         };
-        if let Err(err) = super::super::super::main_token_restricted_claim_publication::PreparedMainTokenRestrictedClaimEvent::prepare(&self.state, &event) {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {

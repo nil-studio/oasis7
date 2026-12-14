@@ -125,6 +125,28 @@ where
                         | Action::OpenGovernanceProposal { .. }
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
+                        | Action::ListModuleArtifactForSale { .. }
+                        | Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+                        | Action::IssueRestrictedStarterClaimGrant { .. }
+                        | Action::RevokeRestrictedStarterClaimGrant { .. }
+                        | Action::UpdateRestrictedStarterClaimAdminRegistry { .. }
+                        | Action::UpdateMainTokenPolicy { .. }
+                        | Action::DistributeMainTokenTreasury { .. }
+                        | Action::InitializeMainTokenGenesis { .. }
+                        | Action::ClaimMainTokenVesting { .. }
+                        | Action::TransferMainToken { .. }
+                        | Action::ApplyMainTokenEpochIssuance { .. }
+                        | Action::SettleMainTokenFee { .. }
+                        | Action::BuyModuleArtifact { .. }
+                        | Action::DelistModuleArtifact { .. }
+                        | Action::DestroyModuleArtifact { .. }
+                        | Action::PlaceModuleArtifactBid { .. }
+                        | Action::CancelModuleArtifactBid { .. }
+                        | Action::RegisterLogisticsRoute { .. }
+                        | Action::GovernMaterialProfile { .. }
+                        | Action::GovernProductProfile { .. }
+                        | Action::GovernRecipeProfile { .. }
+                        | Action::GovernFactoryProfile { .. }
                         | Action::SetLogisticsRouteAvailability { .. }
                         | Action::TransferMaterial { .. }
                         | Action::TransferResource { .. }

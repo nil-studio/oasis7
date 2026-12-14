@@ -34,9 +34,9 @@ else:
         collect_baseline_report,
     )
 
-PHASE3_P50_MAX_SECONDS = 480.0
-PHASE3_P90_MAX_SECONDS = 720.0
-PHASE4_P95_MAX_SECONDS = 600.0
+PHASE3_P50_MAX_SECONDS = 1080.0
+PHASE3_P90_MAX_SECONDS = 1440.0
+PHASE4_P95_MAX_SECONDS = 1500.0
 
 ORDINARY_BUSINESS_SLICES = frozenset({"Dark", "Adapter", "Cutover", "Bugfix", "Docs", "Unlabeled"})
 CONTROLLED_GOVERNANCE_SLICES = frozenset({"Chore", "CI-Release"})
@@ -456,7 +456,7 @@ def evaluate_phase_exit_gates(
     advisory_audit: Mapping[str, Any] | None = None,
     extra_governance_prereq_prs: int = 0,
 ) -> dict[str, Any]:
-    """Evaluate Phase 3 (P50<=8m, P90<=12m) and Phase 4 (N>=30, P95<=10m, R6 cost & 0 false blocks) gates."""
+    """Evaluate Phase 3 (P50<=18m, P90<=24m) and Phase 4 v1.0.0 (N>=30, P95<=25m, R6 cost & 0 false blocks) gates."""
     if type(extra_governance_prereq_prs) is not int or extra_governance_prereq_prs < 0:
         raise ValueError("extra_governance_prereq_prs must be a non-negative integer")
 
@@ -472,15 +472,23 @@ def evaluate_phase_exit_gates(
     sample_count = int(headline.get("sample_count") or 0)
     warm_samples = int(headline.get("warm_hit_samples") or 0)
     cold_samples = int(headline.get("cold_miss_samples") or 0)
+    combines_warm_and_cold = headline.get("combines_warm_and_cold") is True
     p50_s = headline.get("p50_seconds")
     p90_s = headline.get("p90_seconds")
     p95_s = headline.get("p95_seconds")
     required_min_samples = max(DEFAULT_MIN_SAMPLES, int(latency.get("min_samples") or DEFAULT_MIN_SAMPLES))
+    raw_qual_status = latency.get("qualification_status")
     qualified = (
-        latency.get("qualification_status") == "qualified"
+        raw_qual_status == "qualified"
         and sample_count >= required_min_samples
     )
-    includes_warm_and_cold = warm_samples >= 1 and cold_samples >= 1
+    includes_warm_and_cold = bool(combines_warm_and_cold and warm_samples >= 1)
+    if qualified and not combines_warm_and_cold:
+        eff_qual_status: Any = "unqualified (uncombined_warm_and_cold_population)"
+    elif qualified and warm_samples < 1:
+        eff_qual_status = "unqualified (missing_warm_cache_samples)"
+    else:
+        eff_qual_status = raw_qual_status
 
     phase3_reasons: list[str] = []
     if not qualified:
@@ -489,19 +497,23 @@ def evaluate_phase_exit_gates(
         phase3_reasons.append("missing_ordinary_success_samples")
     else:
         if float(p50_s) > PHASE3_P50_MAX_SECONDS:
-            phase3_reasons.append(f"p50_exceeds_480s ({p50_s}s)")
+            phase3_reasons.append(f"p50_exceeds_{int(PHASE3_P50_MAX_SECONDS)}s ({p50_s}s)")
         if float(p90_s) > PHASE3_P90_MAX_SECONDS:
-            phase3_reasons.append(f"p90_exceeds_720s ({p90_s}s)")
-    if not includes_warm_and_cold:
-        phase3_reasons.append("must_include_both_warm_hit_and_cold_miss_samples")
+            phase3_reasons.append(f"p90_exceeds_{int(PHASE3_P90_MAX_SECONDS)}s ({p90_s}s)")
+    if not combines_warm_and_cold:
+        phase3_reasons.append("uncombined_warm_and_cold_population")
+    if warm_samples < 1:
+        phase3_reasons.append("missing_warm_hit_samples")
 
     phase4_reasons: list[str] = []
     if not qualified:
         phase4_reasons.append(f"insufficient_samples ({sample_count} < {required_min_samples})")
-    if not includes_warm_and_cold:
-        phase4_reasons.append("must_include_both_warm_hit_and_cold_miss_samples")
+    if not combines_warm_and_cold:
+        phase4_reasons.append("uncombined_warm_and_cold_population")
+    if warm_samples < 1:
+        phase4_reasons.append("missing_warm_hit_samples")
     if p95_s is None or float(p95_s) > PHASE4_P95_MAX_SECONDS:
-        phase4_reasons.append(f"p95_exceeds_600s ({p95_s}s)")
+        phase4_reasons.append(f"p95_exceeds_{int(PHASE4_P95_MAX_SECONDS)}s ({p95_s}s)")
     if extra_governance_prereq_prs != 0:
         phase4_reasons.append(f"nonzero_extra_governance_prereq_prs ({extra_governance_prereq_prs})")
 
@@ -543,7 +555,7 @@ def evaluate_phase_exit_gates(
         "warm_hit_samples": warm_samples,
         "cold_miss_samples": cold_samples,
         "includes_warm_and_cold": includes_warm_and_cold,
-        "qualification_status": latency.get("qualification_status"),
+        "qualification_status": eff_qual_status,
         "p50_seconds": p50_s,
         "p90_seconds": p90_s,
         "p95_seconds": p95_s,

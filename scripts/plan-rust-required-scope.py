@@ -9874,10 +9874,15 @@ def validate_local_inputs(base, source_head, test_head, local_inputs):
 
 
 def select(config, base, source_head, test_head=None, additions=(), profile=None,
-           formal_inventory=None, policy_ref=None, local_inputs=None):
+           formal_inventory=None, policy_ref=None, local_inputs=None, *, ci_hotfix=False):
+    if ci_hotfix:
+        if profile != 'pr-fast':
+            raise ValueError('--ci-hotfix requires --profile pr-fast')
+        if local_inputs is not None or additions:
+            raise ValueError('--ci-hotfix does not accept local input snapshots or additional group requests')
     if local_inputs is None:
         return _select(config, base, source_head, test_head, additions, profile,
-                       formal_inventory, policy_ref)
+                       formal_inventory, policy_ref, ci_hotfix=ci_hotfix)
     snapshot = validate_local_inputs(base, source_head, test_head, local_inputs)
     if policy_ref is not None:
         try:
@@ -9902,7 +9907,7 @@ def select(config, base, source_head, test_head=None, additions=(), profile=None
 
 
 def _select(config, base, source_head, test_head=None, additions=(), profile=None,
-            formal_inventory=None, policy_ref=None, snapshot=None):
+            formal_inventory=None, policy_ref=None, snapshot=None, *, ci_hotfix=False):
     validate_config(config)
     ord_pkg_set = set(_ordinary_packages(config))
     sup_profiles = _support_profiles(config)
@@ -10305,6 +10310,25 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     if python_controls.get('python_control_paths'):
         chosen.add('workflow_governance')
         reasons.append('trusted Python control contracts run in workflow_governance')
+    if ci_hotfix:
+        full = False
+        affected = set()
+        architecture_inputs = set()
+        support_rule = False
+        path_support_profiles = set()
+        path_affected = {path: set() for path in paths}
+        path_rules = {path: set() for path in paths}
+        feature_owners = {path: set() for path in paths}
+        scope_config_slice = None
+        member_manifests = {}
+        retirement_owners = None
+        chosen = {'baseline', 'workflow_governance'}
+        python_control_set = set(python_controls.get('python_control_paths', ()))
+        for owner, spec in config.get('python_control_contracts', {}).items():
+            if owner in python_control_set or python_control_set.intersection(spec.get('tests', ())):
+                if isinstance(spec, dict) and spec.get('group') in groups:
+                    chosen.add(spec['group'])
+        reasons.append('authorized ci-hotfix fast lane: narrowed to control-plane baseline and workflow_governance')
     if full:
         chosen = set(groups)
         reasons.append('ordinary required fallback')
@@ -10327,8 +10351,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
         if full or support_rule or unmapped_support or not support_profiles or 'workspace_support' in additions:
             support_profiles = sorted(sup_profiles)
     plan = {'groups': sorted(chosen), 'resources': resources,
-            'architecture': {'version': 1, 'mode': 'full' if full or additions or any(
-                fnmatch.fnmatchcase(path, 'scripts/cargo-dev*') for path in paths) else 'targeted',
+            'architecture': {'version': 1, 'mode': 'full' if (not ci_hotfix and (full or additions or any(
+                fnmatch.fnmatchcase(path, 'scripts/cargo-dev*') for path in paths))) else 'targeted',
                 'packages': sorted(architecture_inputs), 'base': base, 'source': source_head,
                 'tested': test_head or source_head},
             'workspace_support_profiles': support_profiles,
@@ -10340,13 +10364,15 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     if profile is not None:
         if profile not in ('pr-fast', 'main-fast'):
             raise ValueError('select requires a fast execution profile')
-        plan = fast_plan(config, plan, base, source_head, test_head, paths, affected,
+        plan = fast_plan(config, plan, base, source_head, test_head, [] if ci_hotfix else paths, affected,
                          path_affected, path_rules, additions, profile, formal_inventory, policy_ref,
                          policy_comparisons, feature_owners, feature_manifests, test_target_roots, source_inputs,
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
         plan['windows_qualification'] = windows_qualification_contract(plan)
-        if not route_feature_policy_scope(
+        if ci_hotfix:
+            plan['ci_hotfix_override'] = True
+        elif not route_feature_policy_scope(
             config, plan, paths, affected, graphs, graph_refs,
             policy_comparisons, source_inputs, member_manifests,
             additions=additions, snapshot=snapshot,
@@ -10425,6 +10451,8 @@ def main():
     parser.add_argument('--formal-config', default=str(Path(__file__).with_name('ci-formal-process-suites.json')))
     parser.add_argument('--config', default=str(Path(__file__).with_name('ci-required-scope.json')))
     parser.add_argument('--add-group', action='append', default=[])
+    parser.add_argument('--ci-hotfix', action='store_true',
+                        help='authorized PR control-plane fast lane')
     parser.add_argument('--github-output')
     parser.add_argument('--output')
     parser.add_argument('--explain-fallbacks', action='store_true',
@@ -10442,13 +10470,16 @@ def main():
                 raise ValueError('full inventory does not accept local input snapshots')
             if args.add_group:
                 raise ValueError('full inventory does not accept additional group requests')
+            if args.ci_hotfix:
+                raise ValueError('full inventory does not accept --ci-hotfix')
             plan = full_plan(config, args.profile, args.head_ref, args.test_ref,
                              args.policy_ref or args.base_ref, formal_inventory)
         else:
             if not args.base_ref:
                 raise ValueError('--base-ref is required for changed-files planning')
             plan = select(config, args.base_ref, args.head_ref, args.test_ref, args.add_group,
-                          args.profile, formal_inventory, args.policy_ref, local_inputs)
+                          args.profile, formal_inventory, args.policy_ref, local_inputs,
+                          ci_hotfix=args.ci_hotfix)
     except (UnknownInputsError, TestPolicyError, ValueError, OSError) as error:
         parser.exit(2, f"CI scope planning failed: {error}\n")
     encoded = json.dumps(plan, ensure_ascii=True, separators=(',', ':'))

@@ -136,12 +136,15 @@ impl<C: FnMut() -> bool> AcquisitionRead for PaidAcquisition<'_, '_, '_, '_, C> 
     }
     fn funding(&mut self, id: &str) -> Result<ClaimFunding> {
         let account = latest_token_account(self.tokens, self.state, self.staged, id, self.ctx)?;
-        let active_grant = latest(
-            &self.state.restricted_starter_claim_grants,
-            self.staged.grants,
-            id,
-            self.ctx,
-        )?
+        let active_grant = match self.tokens.accepted_grant(id, self.ctx)? {
+            Some(grant) => Some(grant),
+            None => latest(
+                &self.state.restricted_starter_claim_grants,
+                self.staged.grants,
+                id,
+                self.ctx,
+            )?,
+        }
         .is_some_and(|row| row.status == RestrictedStarterClaimGrantStatus::Issued);
         let liveops = latest_treasury(self.tokens, LIVEOPS, self.staged.liveops_balance, self.ctx)?;
         Ok(ClaimFunding {
@@ -666,12 +669,15 @@ fn prepare_writes<C: FnMut() -> bool>(
         read.staged.ecosystem_balance,
         read.ctx,
     )?;
-    let active_restricted_grant = latest(
-        &read.state.restricted_starter_claim_grants,
-        read.staged.grants,
-        actor,
-        read.ctx,
-    )?
+    let active_restricted_grant = match read.tokens.accepted_grant(actor, read.ctx)? {
+        Some(grant) => Some(grant),
+        None => latest(
+            &read.state.restricted_starter_claim_grants,
+            read.staged.grants,
+            actor,
+            read.ctx,
+        )?,
+    }
     .is_some_and(|row| row.status == RestrictedStarterClaimGrantStatus::Issued);
     let supply = match read.tokens.accepted_supply().or(read.staged.supply) {
         Some(supply) => supply,

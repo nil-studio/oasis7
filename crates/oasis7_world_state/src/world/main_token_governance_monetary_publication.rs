@@ -1,5 +1,6 @@
 //! Event-bound projection for raw main-token governance monetary events.
 
+use super::main_token_monetary_publication::{MonetaryDelta, MonetaryEdits, MonetaryRead};
 use serde::ser::SerializeStruct;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,6 +28,43 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        Self::evaluate(
+            &MonetaryRead {
+                base: state,
+                now,
+                edits: &MonetaryEdits::default(),
+                supply: &state.main_token_supply,
+                account: &|key| state.main_token_balances.get(key),
+                treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
+                pending_ledger: false,
+            },
+            event,
+            true,
+        )
+    }
+    pub(super) fn sparse(
+        read: &MonetaryRead<'_>,
+        event: &DomainEvent,
+    ) -> Result<MonetaryDelta, WorldError> {
+        let result = Self::evaluate(read, event, false)?;
+        Ok(MonetaryDelta {
+            supply: result.supply,
+            accounts: result.balances,
+            treasury: result.treasury_balances,
+            edits: MonetaryEdits {
+                policies: result.scheduled_updates,
+                distributions: result.distribution_records,
+                ..Default::default()
+            },
+        })
+    }
+    fn evaluate(
+        read: &MonetaryRead<'_>,
+        event: &DomainEvent,
+        hot: bool,
+    ) -> Result<Self, WorldError> {
+        let state = read.base;
+        let now = read.now;
         let mut prepared = Self {
             event: event.clone(),
             scheduled_updates: BTreeMap::new(),
@@ -34,19 +72,23 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             balances: BTreeMap::new(),
             supply: None,
             distribution_records: BTreeMap::new(),
-            world_materials: state
-                .material_ledgers
-                .get(&MaterialLedgerId::world())
-                .filter(|ledger| !ledger.is_empty())
-                .unwrap_or(&state.materials)
-                .clone(),
+            world_materials: if !hot {
+                BTreeMap::new()
+            } else {
+                state
+                    .material_ledgers
+                    .get(&MaterialLedgerId::world())
+                    .filter(|ledger| !ledger.is_empty())
+                    .unwrap_or(&state.materials)
+                    .clone()
+            },
         };
         match event {
             DomainEvent::MainTokenPolicyUpdateScheduled {
                 proposal_id,
                 effective_epoch,
                 next,
-            } => prepared.prepare_policy(state, *proposal_id, *effective_epoch, next, now)?,
+            } => prepared.prepare_policy(read, *proposal_id, *effective_epoch, next, now)?,
             DomainEvent::MainTokenTreasuryDistributed {
                 proposal_id,
                 distribution_id,
@@ -54,7 +96,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                 total_amount,
                 distributions,
             } => prepared.prepare_distribution(
-                state,
+                read,
                 *proposal_id,
                 distribution_id,
                 bucket_id,
@@ -73,7 +115,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
 
     fn prepare_policy(
         &mut self,
-        state: &WorldState,
+        read: &MonetaryRead<'_>,
         proposal_id: ProposalId,
         effective_epoch: u64,
         next: &MainTokenConfig,
@@ -92,33 +134,26 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                 "main token policy config out of bounds: {reason}"
             )));
         }
-        if next.initial_supply != state.main_token_config.initial_supply {
+        if next.initial_supply != read.base.main_token_config.initial_supply {
             return Err(invalid(format!(
                 "main token policy cannot change initial_supply: current={} next={}",
-                state.main_token_config.initial_supply, next.initial_supply
+                read.base.main_token_config.initial_supply, next.initial_supply
             )));
         }
         if let Some(max) = next.max_supply
-            && max < state.main_token_supply.total_supply
+            && max < read.supply.total_supply
         {
             return Err(invalid(format!(
                 "main token policy max_supply cannot be below current total_supply: max={max} total={}",
-                state.main_token_supply.total_supply
+                read.supply.total_supply
             )));
         }
-        if state
-            .main_token_scheduled_policy_updates
-            .contains_key(&effective_epoch)
-        {
+        if read.scheduled(effective_epoch) {
             return Err(invalid(format!(
                 "main token policy effective_epoch already scheduled: {effective_epoch}"
             )));
         }
-        if state
-            .main_token_scheduled_policy_updates
-            .values()
-            .any(|item| item.proposal_id == proposal_id)
-        {
+        if read.scheduled_proposal(proposal_id) {
             return Err(invalid(format!(
                 "main token policy proposal already scheduled: {proposal_id}"
             )));
@@ -137,7 +172,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
     #[allow(clippy::too_many_arguments)]
     fn prepare_distribution(
         &mut self,
-        state: &WorldState,
+        read: &MonetaryRead<'_>,
         proposal_id: ProposalId,
         distribution_id: &str,
         bucket_id: &str,
@@ -170,10 +205,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                 "main token treasury distribution list cannot be empty",
             ));
         }
-        if state
-            .main_token_treasury_distribution_records
-            .contains_key(distribution_id)
-        {
+        if read.distributed(distribution_id) {
             return Err(invalid(format!(
                 "main token treasury distribution_id already exists: {distribution_id}"
             )));
@@ -208,11 +240,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                 "main token treasury distribution sum mismatch: distribution_id={distribution_id} total={total_amount} sum={sum}"
             )));
         }
-        let bucket_balance = state
-            .main_token_treasury_balances
-            .get(bucket_id)
-            .copied()
-            .unwrap_or(0);
+        let bucket_balance = (read.treasury)(bucket_id).unwrap_or(0);
         if bucket_balance < total_amount {
             return Err(invalid(format!(
                 "main token treasury bucket insufficient: bucket={bucket_id} balance={bucket_balance} total={total_amount}"
@@ -226,7 +254,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
                 .balances
                 .get(account_id)
                 .cloned()
-                .or_else(|| state.main_token_balances.get(account_id).cloned())
+                .or_else(|| (read.account)(account_id).cloned())
                 .unwrap_or_else(|| MainTokenAccountBalance {
                     account_id: account_id.to_string(),
                     ..MainTokenAccountBalance::default()
@@ -245,7 +273,7 @@ impl PreparedMainTokenGovernanceMonetaryEvent {
             })?;
             self.balances.insert(account_id.to_string(), account);
         }
-        let mut supply = state.main_token_supply.clone();
+        let mut supply = read.supply.clone();
         supply.circulating_supply = supply
             .circulating_supply
             .checked_add(total_amount)

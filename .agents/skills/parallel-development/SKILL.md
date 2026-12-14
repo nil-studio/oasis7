@@ -73,6 +73,8 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；承接任务拆分、�
 
 ## 5. 在独立会话中推进就绪任务
 
+宿主确认接管后台等待后，才可复用执行槽推进已授权独立工作。否则静默阻塞或交接 PR、预期 HEAD 与下一步。恢复先核实版本，依赖切片等前序实际合入。
+
 按[独立开发会话](../../../doc/engineering/workflow/source-of-truth.md#independent-development-sessions)与[验收准备](../../../doc/engineering/workflow/source-of-truth.md#code-task-acceptance-readiness)派发就绪子项（采用代码队列时按[领取与状态维护](../../../doc/engineering/workflow/source-of-truth.md#coding-agent-task-claim)更新标签）。每个子 Issue 原则上只保持一个在途开放 PR；适用锁边界的切片仅为当前 `k/N` 建零改动契约 Draft，其余切片本地堆叠准备。
 
 - **交接最小集：** 引用子 Issue、设计版本与 PR，仅补充本轮目标、工作区、允许写入范围、共享文件负责人及预算，不重复抄写已有合同。
