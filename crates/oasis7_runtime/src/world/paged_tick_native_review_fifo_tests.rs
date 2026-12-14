@@ -497,6 +497,7 @@ fn activating_registered_code_does_not_revalidate_an_expired_requirement() {
     let (mut world, mut old) = lifecycle::fixture(0);
     old.required_caps
         .push(crate::tests::seed_expired_requirement(&mut world));
+    world.refresh_capability_authorization_root().unwrap();
     old.subscriptions.push(ModuleSubscription {
         event_kinds: vec![],
         action_kinds: vec!["action.economy.build_factory".into()],
@@ -549,4 +550,35 @@ fn upgrade_without_activation_still_checks_m1_reducer_history() {
     compare(world, last, |_, events| {
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{reason:crate::RejectReason::RuleDenied{notes},..}) if notes.iter().any(|n|n.contains("explicit migration")))));
     });
+}
+
+#[test]
+fn first_registration_validates_v2_at_the_candidate_tick() {
+    for live in [true, false] {
+        let (mut world, mut manifest) = lifecycle::fixture(0);
+        let id = if live {
+            crate::tests::register_manifest_requirement(&mut world)
+        } else {
+            let id = crate::tests::seed_expired_requirement(&mut world);
+            world.refresh_capability_authorization_root().unwrap();
+            id
+        };
+        manifest.required_caps.push(id);
+        let last = world.submit_action(lifecycle::install(manifest));
+        compare(world, last, |prefix, events| {
+            assert_eq!(
+                prefix
+                    .module_registry
+                    .active
+                    .contains_key("m.governed-atomic"),
+                live,
+                "{events:?}"
+            );
+            if !live {
+                assert!(
+                    format!("{events:?}").contains("v2 capability lifetime is not currently valid")
+                );
+            }
+        });
+    }
 }

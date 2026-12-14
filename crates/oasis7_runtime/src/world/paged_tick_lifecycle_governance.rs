@@ -341,6 +341,7 @@ where
         self.ensure_tick_journal_stage()?;
         let selected = self.admitted_rule_action(front, &settled)?;
         let action_id = front.original.id;
+        self.check_manifest_root(maximum)?;
         let release = match self
             .contribute(|ctx| self.prepare_release(action_id, &selected.action, maximum, ctx))?
         {
