@@ -12,6 +12,7 @@ pub struct TickFactoryBuildFields<'a> {
     pub started: &'a Jobs,
     pub settled: &'a BTreeSet<ActionId>,
     pub receipts: &'a [(&'a str, &'a FactoryBuildPowerObligationV1)],
+    pub recycled: &'a [(&'a str, &'a FactoryRecycleReceiptV1)],
     pub stage: Option<(IndustryStage, WorldTime)>,
 }
 
@@ -21,36 +22,87 @@ impl TickFactoryBuildFields<'_> {
         state: &WorldState,
         rows: &[TickFactoryFields<'_>],
     ) -> bool {
-        if state.factories.len().checked_add(self.settled.len()) != Some(rows.len())
+        if state
+            .factories
+            .len()
+            .checked_add(self.settled.len())
+            .and_then(|total| total.checked_sub(self.recycled.len()))
+            != Some(rows.len())
             || !rows.windows(2).all(|pair| pair[0].id < pair[1].id)
+            || !self.recycled.windows(2).all(|pair| pair[0].0 < pair[1].0)
         {
             return false;
         }
 
+        // Reconstitute the ordered factory keys before retirement. Construction
+        // receipts survive even when a newly completed row was recycled.
         let mut retained = state.factories.iter().peekable();
         let mut receipts = self.receipts.iter().peekable();
-        for row in rows {
-            if let Some((id, factory)) = retained.peek() {
-                match row.id.cmp(id.as_str()) {
-                    std::cmp::Ordering::Equal => {
-                        if !std::ptr::eq(row.factory, *factory) {
-                            return false;
-                        }
-                        retained.next();
-                        continue;
-                    }
-                    std::cmp::Ordering::Greater => return false,
-                    std::cmp::Ordering::Less => {}
+        visit_sorted(
+            rows.iter().map(|row| (row.id, row.factory)),
+            self.recycled.iter().copied(),
+            |id, active, retired| {
+                if active.is_some() == retired.is_some()
+                    || retired.is_some_and(|receipt| receipt.factory_id != id)
+                {
+                    return Err(());
                 }
-            }
-            if row.id != row.factory.factory_id {
-                return false;
-            }
-            if receipts.peek().is_some_and(|(id, _)| *id == row.id) {
-                receipts.next();
-            }
+                if let Some((key, factory)) = retained.peek() {
+                    match id.cmp(key.as_str()) {
+                        std::cmp::Ordering::Equal => {
+                            if active.is_some_and(|row| !std::ptr::eq(row, *factory)) {
+                                return Err(());
+                            }
+                            retained.next();
+                            return Ok(());
+                        }
+                        std::cmp::Ordering::Greater => return Err(()),
+                        std::cmp::Ordering::Less => {}
+                    }
+                }
+                if active.is_some_and(|row| row.factory_id != id) {
+                    return Err(());
+                }
+                if receipts.peek().is_some_and(|(key, _)| *key == id) {
+                    receipts.next();
+                }
+                Ok(())
+            },
+        )
+        .is_ok()
+            && retained.next().is_none()
+            && receipts.next().is_none()
+    }
+
+    pub(super) fn serialize_retired<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if self.recycled.is_empty() {
+            return output.serialize_field("retired_factory_ids", &state.retired_factory_ids);
         }
-        retained.next().is_none() && receipts.next().is_none()
+        output.serialize_field(
+            "retired_factory_ids",
+            &RetiredIds {
+                retained: &state.retired_factory_ids,
+                latest: self.recycled,
+            },
+        )
+    }
+
+    pub(super) fn serialize_recycled<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        output.serialize_field(
+            "factory_recycle_receipts",
+            &RecycleReceipts {
+                retained: &state.factory_recycle_receipts,
+                latest: self.recycled,
+            },
+        )
     }
 
     pub(super) fn serialize_jobs<S: SerializeStruct>(
@@ -103,25 +155,6 @@ impl TickFactoryBuildFields<'_> {
                 latest: self.receipts,
             },
         )
-    }
-
-    pub(super) fn serialize_progress<S: SerializeStruct>(
-        &self,
-        state: &WorldState,
-        output: &mut S,
-    ) -> Result<(), S::Error> {
-        if let Some((stage, time)) = self.stage {
-            output.serialize_field(
-                "industry_progress",
-                &Progress {
-                    retained: &state.industry_progress,
-                    stage,
-                    time,
-                },
-            )
-        } else {
-            output.serialize_field("industry_progress", &state.industry_progress)
-        }
     }
 }
 
@@ -227,7 +260,26 @@ impl Serialize for ConstructionReceipts<'_> {
     }
 }
 
+pub(super) fn serialize_progress<S: SerializeStruct>(
+    retained: &IndustryProgressState,
+    update: Option<(IndustryStage, WorldTime)>,
+    recipe: Option<&super::TickRecipeFields<'_>>,
+    output: &mut S,
+) -> Result<(), S::Error> {
+    let (stage, time) = update.unwrap_or((retained.stage, retained.stage_updated_at));
+    output.serialize_field(
+        "industry_progress",
+        &Progress {
+            retained,
+            stage,
+            time,
+            recipe,
+        },
+    )
+}
+
 struct Progress<'a> {
+    recipe: Option<&'a super::TickRecipeFields<'a>>,
     retained: &'a IndustryProgressState,
     stage: IndustryStage,
     time: WorldTime,
@@ -254,7 +306,96 @@ impl Serialize for Progress<'_> {
         if let Some(milestone) = starter_industrial_milestone {
             output.serialize_field("starter_industrial_milestone", milestone)?;
         }
-        output.serialize_field("latest_market_quotes", latest_market_quotes)?;
+        if let Some(recipe) = self.recipe.filter(|fields| !fields.quotes.is_empty()) {
+            output.serialize_field(
+                "latest_market_quotes",
+                &super::tick_recipe::Quotes {
+                    base: latest_market_quotes,
+                    changes: recipe.quotes,
+                },
+            )?;
+        } else {
+            output.serialize_field("latest_market_quotes", latest_market_quotes)?;
+        }
         output.end()
     }
+}
+
+struct RetiredIds<'a> {
+    retained: &'a BTreeSet<String>,
+    latest: &'a [(&'a str, &'a FactoryRecycleReceiptV1)],
+}
+
+impl Serialize for RetiredIds<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self
+            .retained
+            .len()
+            .checked_add(self.latest.len())
+            .ok_or_else(|| S::Error::custom("retired factory count"))?;
+        let mut output = serializer.serialize_seq(Some(count))?;
+        visit_sorted(
+            self.retained.iter().map(|id| (id.as_str(), ())),
+            self.latest.iter().copied(),
+            |id, retained, added| {
+                if retained.is_some() && added.is_some() {
+                    return Err(S::Error::custom("factory already retired"));
+                }
+                output.serialize_element(id)
+            },
+        )?;
+        output.end()
+    }
+}
+
+struct RecycleReceipts<'a> {
+    retained: &'a BTreeMap<String, FactoryRecycleReceiptV1>,
+    latest: &'a [(&'a str, &'a FactoryRecycleReceiptV1)],
+}
+
+impl Serialize for RecycleReceipts<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self
+            .retained
+            .len()
+            .checked_add(self.latest.len())
+            .ok_or_else(|| S::Error::custom("factory recycle receipt count"))?;
+        let mut output = serializer.serialize_map(Some(count))?;
+        visit_sorted(
+            self.retained.iter().map(|(key, row)| (key.as_str(), row)),
+            self.latest.iter().copied(),
+            |key, retained, latest| match (retained, latest) {
+                (Some(row), None) | (None, Some(row)) => output.serialize_entry(key, row),
+                _ => Err(S::Error::custom("duplicate factory recycle receipt")),
+            },
+        )?;
+        output.end()
+    }
+}
+
+#[test]
+fn same_tick_completion_can_retire_once_with_the_matching_receipt() {
+    let state = WorldState::default();
+    let receipt = FactoryRecycleReceiptV1 {
+        factory_id: "f".into(),
+        ..Default::default()
+    };
+    let started = Jobs::new();
+    let settled = BTreeSet::from([1]);
+    let mut builds = TickFactoryBuildFields {
+        started: &started,
+        settled: &settled,
+        receipts: &[],
+        recycled: &[("f", &receipt)],
+        stage: None,
+    };
+    assert!(builds.matches_factory_rows(&state, &[]));
+    let wrong = [("other", &receipt)];
+    builds.recycled = &wrong;
+    assert!(!builds.matches_factory_rows(&state, &[]));
+    let double = [("f", &receipt), ("f", &receipt)];
+    builds.recycled = &double;
+    assert!(!builds.matches_factory_rows(&state, &[]));
+    builds.recycled = &[];
+    assert!(!builds.matches_factory_rows(&state, &[]));
 }

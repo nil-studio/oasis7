@@ -4,22 +4,323 @@ use super::*;
 
 const OUTLET: &str = "crates/oasis7_client_api/src/action_seed/legacy_correlation_seed.rs";
 const OWNER: &str = "crates/oasis7_client_api/src/world_service.rs";
+const WIRE_OWNER: &str = "crates/oasis7_client_api/src/world_service_wire.rs";
+const SAFE_OWNER: &str = "crates/oasis7_client_api/src/safe_alternative.rs";
+
+fn owner_path(path: &str) -> String {
+    path.replace(
+        "crate::service_admission::AgentSignerDelegationChangeV1",
+        "crate::world_service_wire::AgentSignerDelegationChangeV1",
+    )
+    .replace(
+        "crate::service_admission::FeedbackAckIntentV1",
+        "crate::world_service_wire::FeedbackAckIntentV1",
+    )
+    .replace(
+        "oasis7_client_api::world_service_wire::Cognition",
+        "crate::world_service_wire::Cognition",
+    )
+    .replace("crate::service_admission::", "crate::world_service::")
+    .replace(
+        "oasis7_client_api::safe_alternative::",
+        "crate::safe_alternative::",
+    )
+}
 
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
-    let model = Model::load(root)?;
-    let closure = model.closure_from(&["RequestCorrelation"])?;
+    let mut model = Model::load(root)?;
+    // Restrict extra inventory to the exact Viewer declarations consumed by
+    // this profile. Other Viewer messages must not pollute the shared model.
+    for (path, names) in [
+        (
+            "crates/oasis7_proto/src/viewer.rs",
+            &["AgentChatRequest", "PlayerAuthProof"][..],
+        ),
+        (
+            "crates/oasis7_proto/src/viewer/negotiation.rs",
+            &["PlayerAuthScheme"][..],
+        ),
+        (
+            "crates/oasis7_proto/src/canonical_agent_chat.rs",
+            &["CanonicalAgentChatAuthorityV1"][..],
+        ),
+        (
+            "crates/oasis7_agent_api/src/legacy_scheduler.rs",
+            &[
+                "CognitionContextDigestsV1",
+                "CognitionContinuationProposalV1",
+                "CognitionContinuationResumeRequestV1",
+                "CognitionWakeDispositionV1",
+                "ContinuationBudgetV1",
+                "ContinuationStatusV1",
+                "PreconditionSubjectV1",
+                "WakeConditionV1",
+            ][..],
+        ),
+        (
+            "crates/oasis7_agent_api/src/world_cognition.rs",
+            &[
+                "RuntimeCognitionBaseBindingV1",
+                "RuntimeCognitionCommitRequestV1",
+                "RuntimeCognitionResponseArtifactV1",
+            ][..],
+        ),
+    ] {
+        let relative = Path::new(path);
+        let source = std::fs::read_to_string(root.join(relative)).map_err(|e| e.to_string())?;
+        let mut extracted = extract_model_file(relative, &source)?;
+        extracted
+            .types
+            .retain(|(name, _)| names.contains(&name.as_str()));
+        if extracted.types.len() != names.len() {
+            return Err(format!("missing legacy Viewer declaration in {path}"));
+        }
+        extracted.aliases.clear();
+        extracted.defaults.clear();
+        extracted.item_semantics.clear();
+        extracted
+            .manual_defaults
+            .retain(|name| names.contains(&name.as_str()));
+        extracted
+            .manual_order
+            .retain(|name| names.contains(&name.as_str()));
+        extracted
+            .manual_drop
+            .retain(|name| names.contains(&name.as_str()));
+        extracted
+            .manual_clone
+            .retain(|name| names.contains(&name.as_str()));
+        model.absorb_model_file(relative, extracted)?;
+    }
+    model.graph.verify_legacy_signed_leaf_instances()?;
+    let mut closure = model.closure_from(&[
+        "SignedReadRequest",
+        "SubmitIntentRequest",
+        "AgentChatRequest",
+        "CognitionCausalProposalV1",
+        "CognitionContextDigestsV1",
+        "CognitionContinuationResumeRequestV1",
+        "CognitionWakeDispositionV1",
+        "RuntimeCognitionCommitRequestV1",
+        "RuntimeCognitionResponseArtifactV1",
+        "AgentSignerDelegationChangeV1",
+        "FeedbackAckIntentV1",
+        "SafeAlternativeCommandV1",
+        "GameStarterClaimV1",
+        "GameTaskCreateV1",
+        "GameGoalPublishV1",
+        "GameExecutorControlV1",
+        "GameNativeDelegationControlV1",
+        "GameParticipantRegisterV1",
+        "GameParticipantAdmissionV1",
+    ])?;
+    // The shared Action outlet already owns the Action closure. Qualify the
+    // exact nested Action identity, without recursively emitting a second copy.
+    let (file, _) = &model.types["Action"];
+    model.graph.verify_seed_export(
+        file,
+        "Action",
+        "oasis7_agent_api::world_action::Action",
+        Path::new(OUTLET),
+    )?;
+    if !closure.insert("CognitionIntentV1".into()) {
+        return Err("unexpected recursive Cognition root".into());
+    }
+    // GeoPos already has a generated sealed seed in the shared Action outlet.
+    // Verify its original identity rather than generating a competing impl.
+    if !closure.remove("GeoPos") {
+        return Err("missing SafeAlternative position dependency".into());
+    }
+    let (file, _) = &model.types["GeoPos"];
+    model.graph.verify_seed_export(
+        file,
+        "GeoPos",
+        "oasis7_agent_api::world_action::GeoPos",
+        Path::new(OUTLET),
+    )?;
+    // DecimalU64 has the existing reviewed manual seed used by Cleanup.
+    // This new profile only composes it, preserving the decimal wire image.
+    if !closure.remove("DecimalU64") {
+        return Err("missing Game decimal dependency".into());
+    }
+    let (file, _) = &model.types["DecimalU64"];
+    model.graph.verify_seed_export(
+        file,
+        "DecimalU64",
+        "oasis7_agent_api::game::DecimalU64",
+        Path::new(OUTLET),
+    )?;
+    // The shared Action support already owns the complete task fence subtree.
+    for name in [
+        "GameTaskFenceV1",
+        "GameExecutorBindingV1",
+        "GameGoalReferenceV1",
+        "GameTaskStatusV1",
+    ] {
+        if !closure.remove(name) {
+            return Err(format!("missing Game fence dependency {name}"));
+        }
+        let (file, _) = &model.types[name];
+        model.graph.verify_seed_export(
+            file,
+            name,
+            &format!("oasis7_agent_api::game::{name}"),
+            Path::new(OUTLET),
+        )?;
+    }
     let mut identities = BTreeSet::new();
     for name in &closure {
         let (file, decl) = &model.types[name];
-        if file != Path::new(OWNER)
-            || !matches!(decl, Decl::Struct(item) if item.generics.params.is_empty())
-            || site_attrs(decl.attributes(), Site::Struct)? != Attrs::default()
+        let signed_leaf = [
+            "AgentSignerDelegationChangeV1",
+            "FeedbackAckIntentV1",
+            "CognitionIntentV1",
+            "CognitionCausalProposalV1",
+        ]
+        .contains(&name.as_str());
+        let safe = [
+            "FineGrainedMoveRequestV1",
+            "SafeAlternativeCommandV1",
+            "SafeAlternativeOperationV1",
+        ]
+        .contains(&name.as_str());
+        let game_owner = match name.as_str() {
+            "GameExecutorControlV1" | "GameExecutorOperationV1" => {
+                Some("crates/oasis7_agent_api/src/game/executor.rs")
+            }
+            "GameNativeDelegationControlV1" | "GameNativeDelegationOperationV1" => {
+                Some("crates/oasis7_agent_api/src/game/native_delegation.rs")
+            }
+            "GameStarterClaimV1" => Some("crates/oasis7_agent_api/src/game/starter.rs"),
+            "GameTaskCreateV1" => Some("crates/oasis7_agent_api/src/game/task.rs"),
+            "GameGoalPublishV1" => Some("crates/oasis7_agent_api/src/game/goal_publish.rs"),
+            "GameParticipantRegisterV1"
+            | "GameParticipantAdmissionV1"
+            | "GameIdentityNamespaceV1" => Some("crates/oasis7_agent_api/src/game/participant.rs"),
+            _ => None,
+        };
+        let viewer_owner = match name.as_str() {
+            "AgentChatRequest" | "PlayerAuthProof" => Some("crates/oasis7_proto/src/viewer.rs"),
+            "PlayerAuthScheme" => Some("crates/oasis7_proto/src/viewer/negotiation.rs"),
+            "RuntimeCognitionBaseBindingV1"
+            | "RuntimeCognitionCommitRequestV1"
+            | "RuntimeCognitionResponseArtifactV1" => {
+                Some("crates/oasis7_agent_api/src/world_cognition.rs")
+            }
+            "CognitionContextDigestsV1"
+            | "CognitionContinuationProposalV1"
+            | "CognitionContinuationResumeRequestV1"
+            | "CognitionWakeDispositionV1"
+            | "ContinuationBudgetV1"
+            | "ContinuationStatusV1"
+            | "PreconditionSubjectV1"
+            | "WakeConditionV1" => Some("crates/oasis7_agent_api/src/legacy_scheduler.rs"),
+            "CanonicalAgentChatAuthorityV1" => {
+                Some("crates/oasis7_proto/src/canonical_agent_chat.rs")
+            }
+            _ => None,
+        };
+        let owner = if let Some(owner) = viewer_owner {
+            owner
+        } else if let Some(owner) = game_owner {
+            owner
+        } else if safe {
+            SAFE_OWNER
+        } else if signed_leaf {
+            WIRE_OWNER
+        } else {
+            OWNER
+        };
+        let (site, expected_attrs) = if name == "PlayerAuthScheme" {
+            let Decl::Enum(variants) = decl else {
+                return Err("Viewer auth scheme shape changed".into());
+            };
+            if !matches!(variants.variants.iter().collect::<Vec<_>>().as_slice(), [v]
+                if v.ident == "Ed25519" && matches!(v.fields, Fields::Unit)
+                    && v.attrs.iter().any(|a| a.path().is_ident("default")))
+            {
+                return Err("Viewer auth scheme default changed".into());
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "ContinuationStatusV1" {
+            let Decl::Enum(variants) = decl else {
+                return Err("continuation status shape changed".into());
+            };
+            if variants
+                .variants
+                .iter()
+                .any(|v| !matches!(v.fields, Fields::Unit))
+            {
+                return Err("continuation status must remain a unit enum".into());
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
+        } else if name == "CognitionWakeDispositionV1" {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err("wake disposition shape changed".into());
+            }
+            (Site::Enum(name), Attrs::default())
+        } else if name == "SafeAlternativeOperationV1" {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err("SafeAlternative operation shape changed".into());
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("operation".into()),
+                    content: Some("data".into()),
+                    rename_all: Some("snake_case".into()),
+                    deny_unknown: true,
+                    ..Attrs::default()
+                },
+            )
+        } else if ["GameExecutorOperationV1", "GameNativeDelegationOperationV1"]
+            .contains(&name.as_str())
         {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err(format!("Game control operation shape changed: {name}"));
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("operation".into()),
+                    rename_all: Some("snake_case".into()),
+                    deny_unknown: true,
+                    ..Attrs::default()
+                },
+            )
+        } else {
+            if !matches!(decl, Decl::Struct(_)) {
+                return Err(format!("unreviewed legacy declaration shape {name}"));
+            }
+            (
+                Site::Struct,
+                Attrs {
+                    deny_unknown: safe
+                        || game_owner.is_some()
+                        || name == "FeedbackAckIntentV1"
+                        || name == "CanonicalAgentChatAuthorityV1"
+                        || name == "CognitionCausalProposalV1",
+                    ..Attrs::default()
+                },
+            )
+        };
+        if file != Path::new(owner) || site_attrs(decl.attributes(), site)? != expected_attrs {
             return Err(format!("unreviewed legacy correlation declaration {name}"));
         }
-        let target = model
-            .name(name)?
-            .replace("crate::service_admission::", "crate::world_service::");
+        let generic = model.generic_struct(name)?;
+        let target = owner_path(&model.name(name)?);
         identities.insert(model.graph.verify_seed_export(
             file,
             name,
@@ -27,21 +328,82 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             Path::new(OUTLET),
         )?);
         for field in decl.fields() {
-            if site_attrs(&field.attrs, Site::Field)? != Attrs::default() {
+            let field_id = field.ident.as_ref();
+            let skip_none = field_id.is_some_and(|id| match name.as_str() {
+                "AgentChatRequest" => id != "agent_id" && id != "message",
+                "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
+                "SafeAlternativeOperationV1" => id == "predecessor_request_id",
+                _ => false,
+            });
+            let default_only = field_id.is_some_and(|id| match name.as_str() {
+                "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
+                "PlayerAuthProof" => id == "scheme",
+                "CognitionContinuationProposalV1" => matches!(
+                    id.to_string().as_str(),
+                    "schema_version"
+                        | "branch_id"
+                        | "finality_epoch"
+                        | "finality_block_hash"
+                        | "finality_status"
+                        | "reorg_epoch"
+                        | "runtime_manifest_hash"
+                        | "action_or_plan_kind"
+                        | "action_or_envelope_digest"
+                        | "baseline_observation_digest"
+                        | "goal_digest"
+                        | "policy_digest"
+                        | "policy_revision"
+                        | "precondition_summary"
+                        | "next_wake_tick"
+                        | "valid_until_tick"
+                        | "source"
+                ),
+                "WakeConditionV1" => matches!(
+                    id.to_string().as_str(),
+                    "logical_tick"
+                        | "event_digest"
+                        | "receipt_id"
+                        | "subject"
+                        | "path_or_rule"
+                        | "operator"
+                        | "expected_value_bytes"
+                ),
+                _ => false,
+            });
+            let expected_field = if skip_none {
+                Attrs {
+                    default: Some(None),
+                    predicate: Some("Option::is_none".into()),
+                    skip: true,
+                    ..Attrs::default()
+                }
+            } else if default_only {
+                Attrs {
+                    default: Some(None),
+                    ..Attrs::default()
+                }
+            } else {
+                Attrs::default()
+            };
+            if site_attrs(&field.attrs, Site::Field)? != expected_field {
                 return Err(format!("unreviewed legacy correlation field {name}"));
             }
-            let ty = model
-                .ty_at(file, &field.ty)?
-                .replace("crate::service_admission::", "crate::world_service::");
+            // The only admitted generic parameter is the exact owner-local T.
+            // Concrete arguments must themselves implement the sealed seed.
+            if field.ty.to_token_stream().to_string() == "T" {
+                if !generic {
+                    return Err(format!("unbound legacy wrapper parameter {name}"));
+                }
+                continue;
+            }
+            let ty = owner_path(&model.ty_at(file, &field.ty)?);
             model
                 .graph
                 .verify_seed_type(file, &field.ty, &ty, Path::new(OUTLET))?;
         }
     }
     model.graph.audit_closed_effects(identities)?;
-    let source = model
-        .generate_types(closure)?
-        .replace("crate::service_admission::", "crate::world_service::");
+    let source = owner_path(&model.generate_types(closure)?);
     emitter::save_generated(&root.join(OUTLET), &source, check)
 }
 

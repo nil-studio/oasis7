@@ -94,6 +94,53 @@ class MonitorTests(unittest.TestCase):
             (proc / "self/cgroup").unlink()
             self.assertIsNone(monitor.cgroup_path(proc))
 
+    def test_aggregate_memory_composition_is_allowlisted_and_optional(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "memory.stat").write_text(
+                "anon 123\nfile 456\nkernel -1\nshmem bad\nprivate_field 789\n")
+            self.assertNotIn("memory_stat_bytes", monitor.sample(root, root))
+            composition = monitor.sample(root, root, composition=True)["memory_stat_bytes"]
+            self.assertEqual(set(composition), set(monitor.CGROUP_COMPOSITION_KEYS))
+            self.assertEqual(composition["anon"], 123)
+            self.assertEqual(composition["file"], 456)
+            self.assertIsNone(composition["kernel"])
+            self.assertIsNone(composition["shmem"])
+            self.assertNotIn("private_field", composition)
+            self.assertTrue(all(value is None for value in
+                monitor.sample(root, None, composition=True)["memory_stat_bytes"].values()))
+
+    def test_peak_pressure_preserves_corresponding_sample_and_rejects_stale_process_data(self):
+        report = {"sample_count": 1, "process_tree": {"available": True,
+            "latest": {"rss_by_group_bytes": {"rustc": 100}}}}
+        current = {"host": {"mem_available_bytes": 1000},
+            "cgroup": {"memory_current_bytes": 2000},
+            "memory_stat_bytes": {"anon": 300, "file": 400, "private_field": 700}}
+        monitor.record_rustc_peak_pressure(report, current)
+        first = report["sampled_rustc_peak_pressure"].copy()
+        self.assertEqual(first["sample_index"], 1)
+        self.assertEqual(first["rustc_rss_bytes"], 100)
+        self.assertEqual(first["memory_stat_bytes"]["file"], 400)
+        self.assertNotIn("private_field", first["memory_stat_bytes"])
+        report["sample_count"] = 2
+        current["memory_stat_bytes"]["file"] = 50
+        current["host"]["mem_available_bytes"] = 90
+        monitor.record_rustc_peak_pressure(report, current)
+        self.assertEqual(report["sampled_rustc_peak_pressure"], first)
+        report["process_tree"]["latest"]["rss_by_group_bytes"]["rustc"] = 200
+        report["process_tree"]["available"] = False
+        monitor.record_rustc_peak_pressure(report, current)
+        self.assertEqual(report["sampled_rustc_peak_pressure"], first)
+        report["process_tree"]["available"] = True
+        monitor.record_rustc_peak_pressure(report, current)
+        second = report["sampled_rustc_peak_pressure"]
+        self.assertEqual(second["sample_index"], 2)
+        self.assertEqual(second["rustc_rss_bytes"], 200)
+        self.assertEqual(second["host_mem_available_bytes"], 90)
+        self.assertEqual(second["memory_stat_bytes"]["file"], 50)
+        self.assertIsNone(second["memory_stat_bytes"]["kernel"])
+        self.assertLess(len(json.dumps(report)), monitor.AGGREGATE_REPORT_LIMIT)
+
     def test_real_sampling_and_signal_shutdown(self):
         for signum in (signal.SIGTERM, signal.SIGINT):
             with self.subTest(signal=signum), tempfile.TemporaryDirectory() as directory:
@@ -138,6 +185,18 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("warning: ECS resource monitor", result.stderr)
 
+    def test_unwritable_aggregate_output_is_failure_without_a_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "private-report-directory"
+            output.mkdir()
+            result = subprocess.run([sys.executable, str(SCRIPT), "--out", str(output), "--jobs", "1",
+                                     "--pid", str(os.getpid()), "--aggregate-process-tree"],
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 1)
+            self.assertRegex(result.stderr, r"^warning: ECS resource monitor could not write its report: \w+Error\n$")
+            self.assertNotIn(directory, result.stderr)
+            self.assertNotIn(output.name, result.stderr)
+
 
 class ProcessMonitorTests(unittest.TestCase):
     def process(self, proc, pid, *, parent=1, start=10, user=0, system=0, pages=1,
@@ -178,6 +237,35 @@ class ProcessMonitorTests(unittest.TestCase):
             self.assertEqual(latest["rss_bytes"], 9 * 4096)
             self.assertEqual(observed["sampled_peak_rss_bytes"], 9 * 4096)
             self.assertFalse(observed["target_exited"])
+
+    def test_aggregate_rss_is_bounded_redacted_and_tracks_each_peak(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            self.process(proc, 100, pages=2)
+            self.process(proc, 101, parent=100, start=20, pages=3, name="rustc")
+            self.process(proc, 102, parent=101, start=30, pages=4, name="mold")
+            for pid in range(200, 456):
+                self.process(proc, pid, parent=100, start=20, pages=1, name="private name")
+            self.process(proc, 999, pages=1000, name="unrelated")
+            observer = monitor.ProcessTree(100, proc=proc, clock_ticks=100, page_size=4096, aggregate=True)
+            first = observer.sample()
+            self.assertEqual(first["latest"]["process_count"], 259)
+            self.assertEqual(first["latest"]["rss_by_group_bytes"],
+                             dict(cargo=8192, rustc=12288, linker=16384, other=1048576))
+            self.process(proc, 101, parent=100, start=20, pages=12, name="rustc")
+            self.process(proc, 102, parent=101, start=30, pages=1, name="mold")
+            current = observer.sample()
+            self.assertEqual(current["sampled_peak_rss_by_group_bytes"],
+                             dict(cargo=8192, rustc=49152, linker=16384, other=1048576))
+            output = proc / "resources.json"
+            monitor.write_report(output, current, aggregate=True)
+            data = output.read_bytes()
+            self.assertLess(len(data), monitor.AGGREGATE_REPORT_LIMIT)
+            for value in (b"private name", b"unrelated", b"root_pid", b"processes", b"cmdline"):
+                self.assertNotIn(value, data)
+            with self.assertRaisesRegex(OSError, "byte limit"):
+                monitor.write_report(output, {"oversize": "x" * monitor.AGGREGATE_REPORT_LIMIT}, aggregate=True)
+            self.assertEqual(output.read_bytes(), data)
 
     def test_reused_parent_cannot_adopt_older_descendants(self):
         with tempfile.TemporaryDirectory() as directory:

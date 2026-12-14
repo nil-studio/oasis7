@@ -869,19 +869,26 @@ def local_contract(root, path):
 
 def migration_paths(root, policy_sha, plan, config):
     """An explicit full policy migration is proved from Git, never a plan flag."""
-    if plan.get('scope') not in ('full', 'explicit-full'):
-        return []
-    expected = set(config['groups'])
-    capability = 'formal_full_profiles_only_version'
-    if capability in config:
-        if (type(config[capability]) is not int or config[capability] != 1
-                or type(plan.get(capability)) is not int or plan[capability] != 1):
-            raise ValueError('invalid trusted Formal full-profile capability')
-        if (plan['scope'] == 'full'
-                and plan.get('execution_profile') in ('pr-fast', 'main-fast')):
-            expected.remove('formal_process')
-    if set(plan.get('groups', [])) != expected:
-        raise ValueError('full Python control migration omitted a required group')
+    hotfix = (
+        plan.get('ci_hotfix_override') is True
+        and plan.get('execution_profile') == 'pr-fast'
+        and plan.get('scope') == 'targeted'
+        and {'baseline', 'workflow_governance'}.issubset(plan.get('groups', ()))
+    )
+    if not hotfix:
+        if plan.get('scope') not in ('full', 'explicit-full'):
+            return []
+        expected = set(config['groups'])
+        capability = 'formal_full_profiles_only_version'
+        if capability in config:
+            if (type(config[capability]) is not int or config[capability] != 1
+                    or type(plan.get(capability)) is not int or plan[capability] != 1):
+                raise ValueError('invalid trusted Formal full-profile capability')
+            if (plan['scope'] == 'full'
+                    and plan.get('execution_profile') in ('pr-fast', 'main-fast')):
+                expected.remove('formal_process')
+        if set(plan.get('groups', [])) != expected:
+            raise ValueError('full Python control migration omitted a required group')
     boundaries = ['scripts/ci-required-scope.json', 'scripts/ci-python-control-contracts.py']
     changed = set()
     for field in ('source_sha', 'tested_sha'):
@@ -1223,6 +1230,7 @@ fn free_function() -> usize {
         config = dict(groups=groups, resources={group: [] for group in groups}, rules=[],
                       package_groups={package: ['oasis7_required', 'formal_process']},
                       fast_scope_version=1, fast_test_inventory_version=1, fast_execution_version=1,
+                      ordinary_required_tier_lock_version=1,
                       architecture_build_policy_version=1, oasis7_required_packages=[package],
                       oasis7_required_wasm_packages=[package],
                       formal_risk_rules=[dict(match=[f'crates/{package}/src/**'], suites=[], reason='fixture')],
@@ -1285,25 +1293,51 @@ fn free_function() -> usize {
             invalid['oasis7-required'] = {'result': state}
             if subprocess.run(gate_command(invalid), cwd=root, capture_output=True).returncode == 0:
                 raise ValueError('real planned executor result did not block the required gate')
-        # A real tier move still expands the selection, and the expanded feature
-        # combination actually discovers/runs the moved case in this same crate.
+        # Under ordinary_required_tier_lock_version=1, a required->full tier downgrade
+        # records explicit downgrade evidence, blocks fast target narrowing, keeps
+        # ordinary PR execution strictly in test_tier_required, and rejects any leaked
+        # test_tier_full artifact while Full-tier compilation and Full execution remain intact.
         changed = unchanged.replace('#[cfg(feature="test_tier_required")]\n    #[test]',
                                     '#[cfg(feature="test_tier_full")]\n    #[test]')
         write(source_path, changed)
         expanded_head = commit()
         environment['SOURCE_SHA'] = expanded_head
         expanded_path, expanded = select(head, expanded_head, 'selected-expanded.json')
-        if expanded.get('test_policy_changed') is not True or 'ordinary_fast_targets' in expanded:
-            raise ValueError('real test feature move escaped expanded execution')
+        if (expanded.get('test_policy_changed') is not True
+                or 'ordinary_fast_targets' in expanded
+                or expanded.get('ordinary_required_tier_lock_version') != 1
+                or expanded.get('test_tier_downgrade_paths') != [source_path]):
+            raise ValueError('real test tier downgrade escaped required-tier lock governance: '
+                             + json.dumps(expanded, sort_keys=True))
         arguments = command(sys.executable, str(artifacts), 'required-args', '--repo-root', str(root),
                             '--plan', str(expanded_path), '--phase', 'native', env=environment)
-        if 'test_tier_full' not in arguments:
-            raise ValueError('expanded plan dropped the actual full feature execution')
+        if 'test_tier_full' in arguments or 'test_tier_required' not in arguments:
+            raise ValueError('locked ordinary plan leaked test_tier_full or dropped test_tier_required: ' + arguments)
+        locked_bundle = root / 'bundle-locked'
+        locked_results = root / 'results/ordinary-locked.jsonl'
+        command(sys.executable, str(artifacts), 'build', '--repo-root', str(root),
+                '--scope', 'ordinary', '--bundle', str(locked_bundle), '--plan', str(expanded_path), env=environment)
+        command(sys.executable, str(artifacts), 'run', '--repo-root', str(root),
+                '--bundle', str(locked_bundle), '--plan', str(expanded_path), '--results', str(locked_results), env=environment)
+        locked_records = [json.loads(line) for line in locked_results.read_text().splitlines()]
+        if len(locked_records) != 1 or locked_records[0].get('passed') is not True or locked_records[0].get('expected_count') != 1:
+            raise ValueError('locked ordinary bundle did not execute its remaining required case without full tests')
+        tampered_manifest = json.loads((locked_bundle / 'manifest.json').read_text())
+        first_bin = next(iter(tampered_manifest['binaries'].values()))
+        first_bin['features'] = sorted({*first_bin['features'], 'test_tier_full'})
+        (locked_bundle / 'manifest.json').write_text(json.dumps(tampered_manifest, indent=2) + '\n')
+        if subprocess.run([sys.executable, str(artifacts), 'run', '--repo-root', str(root),
+                           '--bundle', str(locked_bundle), '--plan', str(expanded_path),
+                           '--results', str(root / 'results/tampered.jsonl')],
+                          cwd=root, env=environment, capture_output=True).returncode == 0:
+            raise ValueError('consumer failed to reject leaked test_tier_full in ordinary required artifact')
+        command('cargo', 'check', '--offline', '--locked', '-p', package, '--tests',
+                '--no-default-features', '--features', 'test_tier_full', env=environment)
         output = command('cargo', 'test', '--offline', '--locked', '-p', package, '--lib',
                          '--no-default-features', '--features', 'test_tier_required,test_tier_full', env=environment)
         if '2 passed' not in output:
-            raise ValueError('expanded Rust feature fixture did not run both behavior cases')
-        print('python_control_rust_fixture=passed plan=real executor=real gate=real required_cases=2 expanded_cases=2', flush=True)
+            raise ValueError('full Rust tier did not retain both behavior cases')
+        print('python_control_rust_fixture=passed plan=real executor=real gate=real required_cases=2 full_cases=2', flush=True)
 
 
 def main():

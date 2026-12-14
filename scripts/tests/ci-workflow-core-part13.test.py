@@ -132,6 +132,78 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
 
 
 class WorkflowCorePart13(unittest.TestCase):
+    def test_current_merge_classification(self):
+        from unittest.mock import patch
+        gate = JOBS['required-gate']
+        token = '          MERGE_GRAPH_TOKEN: ${{ github.token }}'
+        self.assertEqual(RAW_WORKFLOW.count('MERGE_GRAPH_TOKEN:'), 1)
+        self.assertIn(token, gate)
+        self.assertNotIn(': write', gate.split('    steps:', 1)[0])
+        script = workflow_step_script(gate, 'Check current PR merge job classification')
+        code = script.split("<<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
+        self.assertNotIn("git/ref/pull/", code)
+        scope = {"__name__": "fixture"}
+        exec(code, scope)
+        waiter = (ROOT / 'scripts/governance/wait-pr-ci.py').read_text()
+        scope['classify'](RAW_WORKFLOW, waiter)
+        with self.assertRaisesRegex(SystemExit, 'ordinary-cache-retry'):
+            scope['classify'](RAW_WORKFLOW, waiter.replace(', "ordinary-cache-retry"', ''))
+        with self.assertRaisesRegex(SystemExit, 'workflow-governance'):
+            scope['classify'](RAW_WORKFLOW.replace(', workflow-governance, fleet-health', ', fleet-health'), waiter)
+
+        with self.assertRaisesRegex(SystemExit, 'display mismatch'):
+            scope['classify'](RAW_WORKFLOW.replace('Windows client library qualification', 'Renamed'), waiter)
+
+        with tempfile.TemporaryDirectory() as directory, patch('time.sleep'):
+            root = Path(directory)
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, text=True).strip()
+
+            git('init', '-q', '-b', 'main')
+            git('config', 'user.name', 'fixture')
+            git('config', 'user.email', 'fixture@example.invalid')
+            git('config', 'uploadpack.allowFilter', 'true')
+            workflow = root / '.github/workflows/rust.yml'
+            registry = root / 'scripts/governance/wait-pr-ci.py'
+            for path, content in [(workflow, RAW_WORKFLOW), (registry, waiter)]:
+                path.parent.mkdir(parents=True)
+                path.write_text(content)
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            git('switch', '-qc', 'topic')
+            workflow.write_text('# PR change\n' + RAW_WORKFLOW)
+            git('commit', '-qam', 'PR')
+            head = git('rev-parse', 'HEAD')
+            ref = 'refs/pull/42/head'
+            git('update-ref', ref, head)
+            git('switch', '-q', 'main')
+            git('commit', '--allow-empty', '-qm', 'unrelated main advance')
+            check = scope['check_merge']
+            original = subprocess.check_output
+            probes = []
+            def advance_once(args, **kwargs):
+                if args[:2] == ['git', 'ls-remote']:
+                    probes.append(args)
+                    if len(probes) == 1:
+                        raise subprocess.TimeoutExpired(args, 45)
+                    if len(probes) == 2:
+                        git('commit', '--allow-empty', '-qm', 'advance while checking')
+                return original(args, **kwargs)
+
+            with patch.object(subprocess, 'check_output', side_effect=advance_once):
+                check(root.as_uri(), ref, head)
+            self.assertEqual(len(probes), 3)
+            with self.assertRaisesRegex(SystemExit, 'PR head changed'):
+                check(root.as_uri(), ref, 'a' * 40)
+            registry.write_text(waiter.replace(', "ordinary-cache-retry"', ''))
+            git('commit', '-qam', 'main changes classification')
+            with self.assertRaisesRegex(SystemExit, 'ordinary-cache-retry'):
+                check(root.as_uri(), ref, head)
+            workflow.write_text('# conflicting main change\n' + RAW_WORKFLOW)
+            git('commit', '-qam', 'main conflicts with PR')
+            with self.assertRaisesRegex(SystemExit, 'PR conflicts'):
+                check(root.as_uri(), ref, head)
+
     def shared_cache_workflow(self):
         path = ROOT / '.github/workflows/rust-cache.yml'
         self.assertTrue(path.is_file(), 'dependency warming must have an independent workflow')

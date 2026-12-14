@@ -89,29 +89,19 @@ def extract_rolling_corpus(
     count: int = 100,
     *,
     merges_only: bool = False,
+    first_parent_all: bool = False,
 ) -> dict[str, Any]:
     """Extract recent merged commits from local git history, marking unresolvable diffs incomplete_coverage."""
     if count < 1:
         raise ValueError("count must be >= 1")
+    if merges_only and first_parent_all:
+        raise ValueError("merges_only and first_parent_all are mutually exclusive")
     root = Path(repo_root).resolve()
     rev_check = _run_git(root, "rev-parse", "--verify", "HEAD^{commit}")
     if rev_check.returncode != 0:
         raise ValueError(f"not a valid git repository with HEAD: {root}")
 
-    log_proc = _run_git(
-        root,
-        "log",
-        "--first-parent",
-        "--merges",
-        f"-n{count}",
-        "--format=%H%x00%P%x00%s%x1e",
-    )
-    history_mode = "first_parent_merges"
-    if log_proc.returncode != 0:
-        raise RuntimeError(log_proc.stderr.decode("utf-8", errors="replace").strip() or "git log failed")
-
-    raw_entries = [item for item in log_proc.stdout.split(b"\x1e") if item.strip(b"\n\r")]
-    if not raw_entries and not merges_only:
+    if first_parent_all:
         log_proc = _run_git(
             root,
             "log",
@@ -121,8 +111,34 @@ def extract_rolling_corpus(
         )
         if log_proc.returncode != 0:
             raise RuntimeError(log_proc.stderr.decode("utf-8", errors="replace").strip() or "git log failed")
-        history_mode = "first_parent_squash"
+        history_mode = "first_parent_all"
         raw_entries = [item for item in log_proc.stdout.split(b"\x1e") if item.strip(b"\n\r")]
+    else:
+        log_proc = _run_git(
+            root,
+            "log",
+            "--first-parent",
+            "--merges",
+            f"-n{count}",
+            "--format=%H%x00%P%x00%s%x1e",
+        )
+        history_mode = "first_parent_merges"
+        if log_proc.returncode != 0:
+            raise RuntimeError(log_proc.stderr.decode("utf-8", errors="replace").strip() or "git log failed")
+
+        raw_entries = [item for item in log_proc.stdout.split(b"\x1e") if item.strip(b"\n\r")]
+        if not raw_entries and not merges_only:
+            log_proc = _run_git(
+                root,
+                "log",
+                "--first-parent",
+                f"-n{count}",
+                "--format=%H%x00%P%x00%s%x1e",
+            )
+            if log_proc.returncode != 0:
+                raise RuntimeError(log_proc.stderr.decode("utf-8", errors="replace").strip() or "git log failed")
+            history_mode = "first_parent_squash"
+            raw_entries = [item for item in log_proc.stdout.split(b"\x1e") if item.strip(b"\n\r")]
 
     samples: list[dict[str, Any]] = []
     incomplete_count = 0
@@ -675,6 +691,11 @@ def main(argv: list[str] | None = None) -> int:
     p_extract.add_argument("--repo-root", required=True, type=Path)
     p_extract.add_argument("--count", type=int, default=100)
     p_extract.add_argument("--merges-only", action="store_true")
+    p_extract.add_argument(
+        "--first-parent-all",
+        action="store_true",
+        help="Sample the latest N first-parent commits directly (covering both squash and merge PRs).",
+    )
     p_extract.add_argument("--output", type=Path, default=None)
 
     p_self = subparsers.add_parser("replay-v0-selfcheck", help="Run Python v0.x self-reconciliation on corpus.")
@@ -695,7 +716,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.subcommand == "extract-rolling":
-        rolling = extract_rolling_corpus(args.repo_root, count=args.count, merges_only=args.merges_only)
+        rolling = extract_rolling_corpus(
+            args.repo_root,
+            count=args.count,
+            merges_only=args.merges_only,
+            first_parent_all=args.first_parent_all,
+        )
         _write_or_print(rolling, args.output)
         return 0
 

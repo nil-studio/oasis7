@@ -1,0 +1,284 @@
+//! Opt-in shared TLS data listener. H1 adds intent and resume to authorized CAS reads and
+//! uploads. H2 serves CAS only. No default bind or background World copy.
+use super::*;
+use ed25519_dalek::SigningKey;
+use oasis7_cas::{
+    LocalCasStore,
+    verified_retention::{BlobDescriptor, Recovery},
+};
+use oasis7_world_service::{
+    orthogonal_auth::WorldAuthority,
+    orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, TransferPool},
+    orthogonal_blob_data_http::{
+        AuthorizedIntent, BlobDataHttp, NativeControl, NativeDataListener, NativeTlsProfile,
+    },
+    orthogonal_blob_read_http::NativeResumeReply,
+};
+use std::{cell::RefCell, time::Duration};
+
+// dark: #8601
+pub(in super::super) struct ResumeOwner<'host, 'lock>(
+    RefCell<&'host mut PaidGameplayHost<'lock>>,
+    BlobProvider,
+);
+
+impl<'host, 'lock> ResumeOwner<'host, 'lock> {
+    // dark: #8601
+    pub(in super::super) fn recover<C: FnMut() -> bool>(
+        host: &'host mut PaidGameplayHost<'lock>,
+        store: LocalCasStore,
+        proof: Recovery<impl IntoIterator<Item = BlobDescriptor>>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        if !host.roots.uses_budget(ctx.memory_budget()) {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let tick = host.owner.writer.last_tick();
+        let world = host
+            .world
+            .as_deref()
+            .ok_or(HostAdmissionError::RecoveryRequired)?;
+        let identity = WorldAuthority::at_host_tick(world, tick)
+            .map_err(persistence)?
+            .identity()
+            .clone();
+        // The recovery owner supplies the full durable asset closure.
+        // Never relabel an older closure with the latest Host checkpoint.
+        if proof.checkpoint.commit_tick != tick
+            || proof.checkpoint.root_digest != ctx.root_digest(&host.roots).map_err(persistence)?
+        {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let provider = BlobProvider::recover(
+            store,
+            TransferPool::new(ctx.memory_budget().clone()),
+            identity,
+            Some(proof),
+            tick,
+        )
+        .map_err(|_| HostAdmissionError::RecoveryRequired)?;
+        Ok(Self(RefCell::new(host), provider))
+    }
+}
+
+impl CurrentWorld for ResumeOwner<'_, '_> {
+    fn with_current<T>(
+        &self,
+        read: impl FnOnce(&WorldAuthority<'_>) -> oasis7_world_service::orthogonal_blob::Result<T>,
+    ) -> oasis7_world_service::orthogonal_blob::Result<T> {
+        let host = self
+            .0
+            .try_borrow()
+            .map_err(|_| BlobError::AdmissionExpired)?;
+        let world = host.world.as_deref().ok_or(BlobError::AdmissionExpired)?;
+        let current = WorldAuthority::at_host_tick(world, host.owner.writer.last_tick())
+            .map_err(BlobError::Stream)?;
+        read(&current)
+    }
+}
+
+// dark: #8601
+pub(in super::super) struct ResumeHttp<'a, 'host, 'lock> {
+    reader: BlobDataHttp<'a, ResumeOwner<'host, 'lock>>,
+    owner: &'a ResumeOwner<'host, 'lock>,
+    service: &'a SigningKey,
+    #[cfg(test)]
+    pub(super) before_ack: Option<&'a AckProbe>,
+}
+
+#[cfg(test)]
+type AckProbe = dyn Fn(&[u8]);
+
+impl<'a, 'host, 'lock> ResumeHttp<'a, 'host, 'lock> {
+    // dark: #8601
+    pub(in super::super) fn new(
+        owner: &'a ResumeOwner<'host, 'lock>,
+        service: &'a SigningKey,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        let public = hex::encode(service.verifying_key().to_bytes());
+        let reader = BlobDataHttp::new(&owner.1, owner, service, public, Vec::new(), timeout)?;
+        Ok(Self {
+            reader,
+            owner,
+            service,
+            #[cfg(test)]
+            before_ack: None,
+        })
+    }
+
+    /// The input must already have a transport deadline. Release the mutable
+    /// writer borrow before the caller starts response I/O.
+    // dark: #8601
+    pub(in super::super) fn prepare<C: FnMut() -> bool>(
+        &self,
+        input: &mut impl io::Read,
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<NativeResumeReply<'_>, u16> {
+        self.reader.prepare_native_resume(input, |original, body| {
+            self.sign(original, body, work, limits, ctx)
+        })
+    }
+
+    /// Enables authenticated CAS reads, presign and uploads alongside Native intent submission and resume.
+    // dark: #8601
+    pub(in super::super) fn listen_with_gameplay_and_cas<'s>(
+        &'s self,
+        listener: std::net::TcpListener,
+        profile: &'s NativeTlsProfile,
+        authority: &'s str,
+    ) -> Result<GameplayListener<'s, 'a, 'host, 'lock>, u16> {
+        Ok(GameplayListener {
+            endpoint: NativeDataListener::new(listener, &self.reader, profile, authority)?,
+            http: self,
+        })
+    }
+
+    fn submit<C: FnMut() -> bool>(
+        &self,
+        request: AuthorizedIntent<'_>,
+        body: &mut [u8],
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<usize, u16> {
+        use oasis7_client_api::orthogonal_response::{
+            ControlKind, ControlResult, ExpectedResponse, MAX_RESPONSE_BYTES, sign_response,
+        };
+        let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
+        if !host.roots.uses_budget(ctx.memory_budget()) || body.len() != MAX_RESPONSE_BYTES {
+            return Err(503);
+        }
+        // Prepay the fixed receipt, canonical signing and strict self-check
+        // before admitting a write. A lost reply remains retryable by original.
+        let _scratch = ctx
+            .memory_budget()
+            .reserve_ordinary(4 * MAX_RESPONSE_BYTES)
+            .map_err(|_| 429_u16)?;
+        ctx.charge_work(65536, (4 * MAX_RESPONSE_BYTES) as u64)
+            .map_err(|_| 503_u16)?;
+        let world = host.world.as_deref().ok_or(503_u16)?;
+        let authority = WorldAuthority::at_host_tick(world, host.owner.writer.last_tick())
+            .map_err(|_| 503_u16)?;
+        let expected = ExpectedResponse::new(
+            ControlKind::Intent,
+            authority.identity().clone(),
+            hex::encode(self.service.verifying_key().to_bytes()),
+            request.original(),
+        )
+        .map_err(|_| 503_u16)?;
+        let receipt = host
+            .submit_with_durability_probe(
+                PaidSubmission::Native(&request),
+                work,
+                limits,
+                ctx,
+                #[cfg(test)]
+                |_, _| {},
+            )
+            .map_err(intent_status)?;
+        let height = host.owner.writer.last_tick();
+        if height != host.owner.watermark_tick
+            || height != host.roots.height
+            || host.world.is_none()
+        {
+            return Err(503);
+        }
+        let signed = sign_response(
+            &expected,
+            height,
+            ControlResult::Intent(receipt),
+            &hex::encode(self.service.to_bytes()),
+        )
+        .map_err(|_| 503_u16)?;
+        let mut out = io::Cursor::new(body);
+        serde_json::to_writer(&mut out, &signed).map_err(|_| 503_u16)?;
+        let used = out.position() as usize;
+        #[cfg(test)]
+        if let Some(probe) = self.before_ack {
+            probe(&out.get_ref()[..used]);
+        }
+        Ok(used)
+    }
+
+    fn sign<C: FnMut() -> bool>(
+        &self,
+        original: &oasis7_world_service::orthogonal_auth::AuthorizedResume<'_>,
+        body: &mut [u8],
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<usize, u16> {
+        let mut host = self.owner.0.try_borrow_mut().map_err(|_| 503_u16)?;
+        if !host.roots.uses_budget(ctx.memory_budget()) {
+            return Err(503);
+        }
+        host.write_signed_resume(
+            original,
+            ResumeSigningKeys {
+                public: &hex::encode(self.service.verifying_key().to_bytes()),
+                private: &hex::encode(self.service.to_bytes()),
+            },
+            work,
+            limits,
+            ctx,
+            body,
+        )
+        .map_err(|err| match err {
+            HostAdmissionError::Unauthorized(_) => 403,
+            _ => 503,
+        })
+    }
+}
+
+/// Keep listener, signer and recovered writer inseparable at dispatch.
+// dark: #8601
+pub(in super::super) struct GameplayListener<'s, 'a, 'host, 'lock> {
+    endpoint: NativeDataListener<'s, 'a, ResumeOwner<'host, 'lock>>,
+    http: &'s ResumeHttp<'a, 'host, 'lock>,
+}
+
+impl GameplayListener<'_, '_, '_, '_> {
+    /// Accept one connection under the listener's existing blocking mode.
+    /// Capacity rejection occurs before TLS and cannot write plaintext.
+    // dark: #8601
+    pub(in super::super) fn serve_next<C: FnMut() -> bool>(
+        &self,
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), u16> {
+        let socket = self
+            .endpoint
+            .accept()
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::WouldBlock => 408_u16,
+                _ => 503,
+            })?
+            .ok_or(429_u16)?;
+        socket.serve_with_controls(|control, body| match control {
+            NativeControl::Resume(original) => self.http.sign(original, body, work, limits, ctx),
+            NativeControl::Intent(intent) => self.http.submit(intent, body, work, limits, ctx),
+        })
+    }
+}
+
+fn intent_status(error: HostAdmissionError) -> u16 {
+    use oasis7_cas::verified_retention::RetentionError;
+    match error {
+        HostAdmissionError::Unauthorized(_) => 403,
+        HostAdmissionError::Invalid(_) => 400,
+        HostAdmissionError::Sequence(_) => 409,
+        HostAdmissionError::Persistence(source) => match source
+            .get_ref()
+            .and_then(|err| err.downcast_ref::<AssetRefusal>())
+        {
+            Some(AssetRefusal(RetentionError::MissingBlob)) => 422,
+            Some(AssetRefusal(RetentionError::Backpressure)) => 429,
+            _ => 503,
+        },
+        _ => 503,
+    }
+}

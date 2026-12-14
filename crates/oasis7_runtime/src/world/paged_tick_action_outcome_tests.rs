@@ -81,7 +81,8 @@ fn accepted_original_front_all_variants_match_hot_and_publish_real_mailbox_mater
     )
     .unwrap();
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut sink = p.clone();
     let control = crate::world::capability_authorization_command_stage::IndexedCommandControl::new(
         &mut tx,
@@ -186,7 +187,8 @@ fn actual_paid_fee_reason_rejection_is_no_state_and_does_not_route_actor_mailbox
     )
     .unwrap();
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut sink = p.clone();
     let control = crate::world::capability_authorization_command_stage::IndexedCommandControl::new(
         &mut tx,
@@ -317,7 +319,8 @@ fn real_paid_rule_denial_notes_publish_original_rejection_without_material_chang
     )
     .unwrap();
     let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancel).unwrap();
     let mut sink = p.clone();
     let control = crate::world::capability_authorization_command_stage::IndexedCommandControl::new(
         &mut tx,

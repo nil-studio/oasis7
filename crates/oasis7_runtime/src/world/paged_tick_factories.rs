@@ -12,9 +12,11 @@ use crate::world::World;
 use crate::{DomainEvent, WorldState};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::state::factory_durability_projection::{
-    FactoryDurabilityProjection, normalized_factory_durability_ppm,
+    FactoryDurabilityProjection, TickProductionFollowup, normalized_factory_durability_ppm,
 };
-use oasis7_world_state::state::{FactoryBuildPowerObligationV1, FactoryState, TickFactoryFields};
+use oasis7_world_state::state::{
+    FactoryBuildPowerObligationV1, FactoryRecycleReceiptV1, FactoryState, TickFactoryFields,
+};
 use std::collections::BTreeMap;
 
 // dark: #8600
@@ -37,6 +39,7 @@ pub(super) struct FactoryRead<'a> {
     factory: &'a FactoryState,
     durability_ppm: i64,
     paused: bool,
+    followup: TickProductionFollowup<'a>,
     recipe: Option<RecipeProduction>,
 }
 
@@ -54,13 +57,32 @@ impl<'a> FactoryRead<'a> {
             crate::FactoryProductionStatus::Running
         } else if self.paused {
             crate::FactoryProductionStatus::Paused
+        } else if self.followup.blocked.is_some() {
+            crate::FactoryProductionStatus::Blocked
         } else {
             self.factory.production.status
         }
     }
 
     pub(super) fn stable_history_cleared(&self) -> bool {
-        self.paused
+        self.paused || self.followup.blocked.is_some()
+    }
+
+    pub(super) fn blocker_history(&self) -> (Option<u64>, Option<&'a str>, Option<&'a str>) {
+        let base = &self.factory.production;
+        let block = self.followup.blocked;
+        let at = block.map(|row| row.at).or(base.last_blocked_at);
+        if self.paused || self.followup.resumed_at.is_some() {
+            (at, None, None)
+        } else if let Some(block) = block {
+            (at, Some(block.kind), Some(block.detail))
+        } else {
+            (
+                at,
+                base.current_blocker_kind.as_deref(),
+                base.current_blocker_detail.as_deref(),
+            )
+        }
     }
 
     pub(super) fn recipe_production(&self) -> Option<RecipeProduction> {
@@ -147,6 +169,7 @@ impl<'a> FactoryRows<'a> {
             Ok(Some(FactoryRead {
                 factory,
                 paused: service.is_some_and(|row| row.paused()),
+                followup: service.map(|row| row.followup()).unwrap_or_default(),
                 recipe: self.recipes.production(factory_id, ctx)?,
                 durability_ppm: update.map_or(factory.durability_ppm, |value| value.value),
             }))
@@ -251,6 +274,7 @@ impl PreparedFactoryDurability {
 pub(super) struct BorrowedTickFactories<'a> {
     pub(super) rows: Vec<TickFactoryFields<'a>>,
     pub(super) receipts: Vec<(&'a str, &'a FactoryBuildPowerObligationV1)>,
+    pub(super) recycled: Vec<(&'a str, &'a FactoryRecycleReceiptV1)>,
     pub(super) completed: usize,
     pub(super) progress: Option<(crate::IndustryStage, u64)>,
     _fee: MemoryReservation,
@@ -263,11 +287,7 @@ impl FactoryRows<'_> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
             let completed = self.built.len();
-            if completed != 0 && self.recipes.pending_len() != 0 {
-                return Err(PagedActionError::Unsupported(
-                    "paid factory completion with staged Recipe",
-                ));
-            }
+            let services = self.service.len();
             let count = self
                 .base
                 .state
@@ -285,6 +305,13 @@ impl FactoryRows<'_> {
                         )>())?)
                     })
                     .ok_or_else(invalid)?;
+            let bytes = bytes
+                .checked_add(
+                    services
+                        .checked_mul(std::mem::size_of::<(&str, &FactoryRecycleReceiptV1)>())
+                        .ok_or_else(invalid)?,
+                )
+                .ok_or_else(invalid)?;
             let total = bytes
                 .checked_add(std::mem::size_of::<BorrowedTickFactories<'_>>())
                 .ok_or_else(invalid)?;
@@ -292,34 +319,46 @@ impl FactoryRows<'_> {
             let fee = ctx.memory_budget().reserve(total, MemoryClass::Ordinary)?;
             let mut rows = Vec::with_capacity(count);
             let mut receipts = Vec::with_capacity(completed);
-            if rows.capacity() != count || receipts.capacity() != completed {
+            let mut recycled = Vec::with_capacity(services);
+            if recycled.capacity() != services
+                || rows.capacity() != count
+                || receipts.capacity() != completed
+            {
                 return Err(invalid());
             }
             let mut retained = self.base.state.factories.keys().peekable();
             let mut built = self.built.projection_keys(ctx)?.peekable();
             while let Some((id, newly_built)) = next_factory(&mut retained, &mut built, ctx)? {
+                if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
+                    receipts.push((id.as_str(), receipt));
+                }
                 let Some(read) = self.read(id, ctx)? else {
-                    if completed != 0 {
-                        return Err(PagedActionError::Unsupported(
-                            "paid factory completion with staged retirement",
-                        ));
-                    }
+                    let receipt = self
+                        .service
+                        .get(id, ctx)?
+                        .and_then(|row| row.recycle_receipt())
+                        .ok_or_else(invalid)?;
+                    recycled.push((id.as_str(), receipt));
                     continue;
                 };
                 ctx.charge_work(1, std::mem::size_of::<TickFactoryFields<'_>>() as u64)?;
+                let recipe_start = read
+                    .recipe_production()
+                    .map(|production| self.recipes.project_production(id, production, ctx))
+                    .transpose()?;
                 rows.push(TickFactoryFields {
                     id,
                     factory: read.factory,
                     durability_ppm: read.durability_ppm,
-                    paused: completed != 0 && read.paused,
+                    paused: read.paused,
+                    followup: read.followup,
+                    recipe_start,
                 });
-                if newly_built && let Some(receipt) = self.built.receipt(id, ctx)? {
-                    receipts.push((id.as_str(), receipt));
-                }
             }
             Ok(BorrowedTickFactories {
                 rows,
                 receipts,
+                recycled,
                 completed,
                 progress: (completed != 0)
                     .then(|| self.industry_stage_update())

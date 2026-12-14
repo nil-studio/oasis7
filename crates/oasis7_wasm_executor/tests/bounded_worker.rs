@@ -606,3 +606,155 @@ fn typed_work_rejection_does_not_construct_unadmitted_diagnostics() {
     assert_eq!(sink.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+mod baseline {
+    use super::*;
+    use std::{
+        fs::File,
+        os::fd::{AsRawFd, FromRawFd},
+        time::Instant,
+    };
+
+    fn sealed_fixture(source: &File) -> File {
+        // Reuse the same sealed test executable contract as the existing
+        // real_vm_executes_exact_kernel_sealed_fixture_fd test.
+        unsafe extern "C" {
+            fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
+            fn fcntl(fd: i32, command: i32, ...) -> i32;
+        }
+        // SAFETY: constant NUL-terminated name and Linux memfd flags.
+        let fd = unsafe { memfd_create(c"oasis7-worker-baseline".as_ptr(), 3) };
+        assert!(fd >= 0);
+        // SAFETY: successful memfd_create transfers ownership of this FD.
+        let mut file = unsafe { File::from_raw_fd(fd) };
+        let length = source.metadata().unwrap().len();
+        assert_eq!(std::io::copy(&mut &*source, &mut file).unwrap(), length);
+        // SAFETY: valid owned FD, F_ADD_SEALS with all four required seals.
+        assert_eq!(unsafe { fcntl(file.as_raw_fd(), 1033, 15) }, 0);
+        file
+    }
+
+    fn nearest_rank(sorted: &[u128], percentile: usize) -> u128 {
+        assert!(!sorted.is_empty());
+        assert!((1..=100).contains(&percentile));
+        sorted[(sorted.len() * percentile).div_ceil(100) - 1]
+    }
+
+    fn measure(input_bytes: usize, repeat: usize, sealed: bool) {
+        let source = File::open(executable()).unwrap();
+        let executable_fee = if sealed {
+            usize::try_from(source.metadata().unwrap().len())
+                .unwrap()
+                .checked_add(4096)
+                .unwrap()
+        } else {
+            0
+        };
+        let pool = Pool {
+            used: AtomicUsize::new(0),
+            limit: executable_fee.checked_add(600 << 20).unwrap(),
+        };
+        let allocator = Allocator(&pool);
+        let stop = AtomicBool::new(false);
+        let _executable_charge = allocator.reserve(executable_fee).unwrap();
+        let setup_started = Instant::now();
+        let sealed_file = sealed.then(|| sealed_fixture(&source));
+        let sealed_setup_ns = setup_started.elapsed().as_nanos();
+        let mut worker = BoundedWorkerSandboxV1 {
+            executable: match &sealed_file {
+                Some(file) => WorkerExecutableV1::SealedFd(file),
+                None => WorkerExecutableV1::FixturePath(executable()),
+            },
+            allocator: &allocator,
+            limits: limits(512 << 20),
+            cancelled: &stop,
+        };
+        let mut request = request(false);
+        request.input = vec![0; input_bytes];
+        request.limits.max_gas = 1024;
+        // Separate a diagnostic serialization probe from the actual Worker
+        // call. It is not the measured IPC or the worker's internal encoding.
+        let encode_started = Instant::now();
+        let request_bytes = serde_cbor::to_vec(&request).unwrap().len();
+        let encode_probe_ns = encode_started.elapsed().as_nanos();
+        // The handshake is a separate setup cost, not a guest-call sample.
+        let handshake_ns = if sealed {
+            let started = Instant::now();
+            worker.verify_native_protocol_v1(&request).unwrap();
+            Some(started.elapsed().as_nanos())
+        } else {
+            None
+        };
+        let mut call_once = || {
+            let mut sink = Sink {
+                bytes: Vec::new(),
+                calls: 0,
+            };
+            let started = Instant::now();
+            if sealed {
+                worker.call_to_typed_v1(&request, &mut sink).unwrap();
+            } else {
+                worker.call_to(&request, &mut sink).unwrap();
+            }
+            let elapsed_ns = started.elapsed().as_nanos();
+            assert_eq!(sink.calls, 1);
+            assert_eq!(sink.bytes, [0xa0]);
+            assert_eq!(pool.used.load(Ordering::Acquire), executable_fee);
+            elapsed_ns
+        };
+        let first_ns = call_once();
+        let mut samples: Vec<_> = (0..repeat).map(|_| call_once()).collect();
+        // Preserve the original sequence for independent aggregation.
+        eprintln!(
+            "bounded_worker_baseline_v1 sealed_fixture={} sealed_setup_ns={} handshake_ns={:?} encode_probe_ns={} input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
+            sealed,
+            sealed_setup_ns,
+            handshake_ns,
+            encode_probe_ns,
+            input_bytes,
+            request_bytes,
+            request.wasm_bytes.len(),
+            first_ns,
+            samples,
+        );
+        samples.sort_unstable();
+        eprintln!(
+            "bounded_worker_summary_v1 sealed_fixture={} completed_calls={} p50_ns={} p95_ns={} p99_ns={}",
+            sealed,
+            repeat + 1,
+            nearest_rank(&samples, 50),
+            nearest_rank(&samples, 95),
+            nearest_rank(&samples, 99),
+        );
+    }
+
+    #[test]
+    fn bounded_worker_baseline_smoke() {
+        // Every test build executes real workers. The explicit Release run
+        // expands the same test to the full measurement matrix; no ignored
+        // test or wall-clock pass threshold is needed.
+        if cfg!(debug_assertions) {
+            measure(1, 2, false);
+            measure(1, 2, true);
+        } else {
+            for bytes in [1, 256, 4096] {
+                measure(bytes, 128, false);
+                measure(bytes, 128, true);
+            }
+        }
+    }
+
+    #[test]
+    fn nearest_rank_preserves_tail() {
+        let sorted: Vec<_> = (1..=100).collect();
+        assert_eq!(nearest_rank(&sorted, 50), 50);
+        assert_eq!(nearest_rank(&sorted, 95), 95);
+        assert_eq!(nearest_rank(&sorted, 99), 99);
+        assert_eq!(nearest_rank(&[12], 99), 12);
+    }
+}

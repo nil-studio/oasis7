@@ -47,3 +47,10 @@ libc = "0.2"
 default = ["wasmtime"]
 wasmtime = ["oasis7_runtime/wasmtime"]
 test_tier_full = ["oasis7_runtime/test_tier_full"]
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L2"
+capabilities = ["world-service"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

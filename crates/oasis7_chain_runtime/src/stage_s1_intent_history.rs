@@ -133,12 +133,12 @@ impl RetainedAuthorityOriginal {
     }
 }
 
-struct AuthorityKey {
-    kind: StageS1OriginalKind,
-    actor: [u8; 32],
-    epoch: u32,
-    sequence: u64,
-    registration_window: Option<std::ops::RangeInclusive<u64>>,
+pub(super) struct AuthorityKey {
+    pub(super) kind: StageS1OriginalKind,
+    pub(super) actor: [u8; 32],
+    pub(super) epoch: u32,
+    pub(super) sequence: u64,
+    pub(super) registration_window: Option<std::ops::RangeInclusive<u64>>,
 }
 
 impl IntentParent<'_> {
@@ -259,7 +259,7 @@ impl IntentParent<'_> {
     }
 }
 
-fn authority_key<'wire, C: FnMut() -> bool>(
+pub(super) fn authority_key<'wire, C: FnMut() -> bool>(
     query: SessionAuthorityOriginal<'wire>,
     world: [u8; 16],
     ctx: &mut ControlPageContext<'_, C>,
@@ -278,6 +278,7 @@ fn authority_key<'wire, C: FnMut() -> bool>(
             };
             let cert = original.certificate();
             if cert.world_id != world
+                || cert.allowed_scope_mask & !oasis7_proto::orthogonal_intent::KNOWN_SCOPE_MASK != 0
                 || original
                     .verify(
                         cert.issued_at_tick,
@@ -327,3 +328,150 @@ fn authority_key<'wire, C: FnMut() -> bool>(
 #[cfg(all(test, unix))]
 #[path = "stage_s1_intent_authority_history_tests.rs"]
 mod authority_history_tests;
+
+impl IntentParent<'_> {
+    pub(super) fn resume_view<C: FnMut() -> bool>(
+        &self,
+        actor: [u8; 32],
+        epoch: u32,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<oasis7_runtime::stage_s1::host_contract::ResumeView, HostAdmissionError> {
+        let tip = self.append.tip();
+        ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
+            .map_err(|e| super::PreflightError::Control(e).into_host())?;
+        let slot = self
+            .watermarks
+            .lookup_metered(
+                &super::actor_key_digest(tip.world(), actor),
+                epoch,
+                &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
+            )
+            .map_err(HostAdmissionError::Persistence)?;
+        Ok(oasis7_runtime::stage_s1::host_contract::ResumeView {
+            current_tick: tip.tick(),
+            slot,
+        })
+    }
+
+    /// Missing historical records are not proof of an outcome. Only include
+    /// physical originals in the last protocol window, never synthesize a
+    /// receipt from the high-water slot.
+    // dark: #8601
+    pub(super) fn read_resume_records<C: FnMut() -> bool>(
+        self,
+        actor: [u8; 32],
+        epoch: u32,
+        fence: WalFence<'_>,
+        anchor_work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<
+        (
+            u64,
+            ReservedValue<oasis7_client_api::orthogonal_response::ResumeResult>,
+        ),
+        HostAdmissionError,
+    > {
+        use super::PreflightError;
+        use oasis7_client_api::orthogonal_response::{MAX_RESUME_RECORDS, ResumeResult};
+        let view = self.resume_view(actor, epoch, ctx)?;
+        let memory = ctx.memory_budget().clone();
+        ctx.contribute(|ctx| -> Result<_, PreflightError> {
+            ctx.qualify_owned_control_allocations()?;
+            let tip = self.append.tip();
+            let world = tip.world();
+            ctx.charge_work(3, 256)?;
+            if !self.watermarks.uses_paid_budget(&memory)
+                || tip.tick() != view.current_tick
+                || view.slot.is_some_and(|slot| {
+                    slot.session_epoch != epoch
+                        || slot.last_seq == 0
+                        || slot.actor_key_digest != super::actor_key_digest(world, actor)
+                })
+            {
+                return Err(ControlPageError::Invalid("resume writer binding").into());
+            }
+            let last = view.slot.map(|slot| slot.last_seq);
+            let capacity = last.unwrap_or(0).min(MAX_RESUME_RECORDS as u64) as usize;
+            let bytes = size_of::<ResumeResult>() + capacity * size_of::<IntentReceipt>();
+            ctx.charge_work(1, bytes as u64)?;
+            let fee = memory
+                .reserve(bytes, MemoryClass::Ordinary)
+                .map_err(|e| PreflightError::Io(io::Error::other(e)))?;
+            let mut records = Vec::new();
+            records
+                .try_reserve_exact(capacity)
+                .map_err(|e| PreflightError::Io(io::Error::other(e)))?;
+            if records.capacity() != capacity {
+                return Err(ControlPageError::Invalid("resume record capacity").into());
+            }
+            let mut previous = 0;
+            self.append
+                .scan_committed_linked(&memory, anchor_work, fence, |frame, parent_ledger| {
+                    let decoded = ctx
+                        .decode_stage_s1_original_record(
+                            &frame.payload,
+                            StageS1OriginalExpectation {
+                                tick: frame.tick,
+                                leader_epoch: frame.epoch,
+                                parent_ledger,
+                            },
+                            limits,
+                        )
+                        .map_err(data_error)?;
+                    let record = decoded.metadata();
+                    for operation in record.operations {
+                        ctx.charge_work(2, 1 + 32 + 4 + 8)
+                            .map_err(io::Error::other)?;
+                        if (operation.kind, operation.actor, operation.epoch)
+                            != (StageS1OriginalKind::Intent, actor, epoch)
+                        {
+                            continue;
+                        }
+                        let slot = view
+                            .slot
+                            .ok_or_else(|| corrupt("resume missing watermark"))?;
+                        let StageS1OriginalReceipt::Intent(receipt) = &operation.receipt else {
+                            return Err(corrupt("resume original kind"));
+                        };
+                        let seq = operation.sequence;
+                        ctx.charge_work(2, size_of::<IntentReceipt>() as u64)
+                            .map_err(io::Error::other)?;
+                        if seq <= previous
+                            || seq > slot.last_seq
+                            || (seq == slot.last_seq
+                                && (receipt.receipt_hash != slot.receipt_hash
+                                    || receipt.outcome_code != slot.outcome_code))
+                            || !crate::stage_s1_intent_verification::retained_intent_has_identity(
+                                &operation.original,
+                                world,
+                                actor,
+                                epoch,
+                                seq,
+                                ctx,
+                            )
+                            .map_err(io::Error::other)?
+                        {
+                            return Err(corrupt("resume original order or identity"));
+                        }
+                        previous = seq;
+                        if seq > slot.last_seq.saturating_sub(MAX_RESUME_RECORDS as u64) {
+                            records.push(receipt.clone());
+                        }
+                    }
+                    Ok(record.ledger)
+                })
+                .map_err(PreflightError::Io)?;
+            Ok((
+                view.current_tick,
+                fee.retain(ResumeResult {
+                    actor_pubkey: actor,
+                    session_epoch: epoch,
+                    last_committed_seq: last.map(Into::into),
+                    records,
+                }),
+            ))
+        })
+        .map_err(PreflightError::into_host)
+    }
+}

@@ -334,10 +334,18 @@ impl Model {
                     }
                 } else if p == "crates/oasis7_client_api/src/safe_alternative.rs" {
                     format!("oasis7_client_api::safe_alternative::{n}")
+                } else if p == "crates/oasis7_client_api/src/world_service_wire.rs"
+                    && ["CognitionIntentV1", "CognitionCausalProposalV1"].contains(&n)
+                {
+                    format!("oasis7_client_api::world_service_wire::{n}")
                 } else if p.starts_with("crates/oasis7_client_api/src/world_service") {
                     format!("crate::service_admission::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/world_quote/") {
                     format!("oasis7_agent_api::world_quote::{n}")
+                } else if p == "crates/oasis7_agent_api/src/legacy_scheduler.rs" {
+                    format!("oasis7_agent_api::legacy_scheduler::{n}")
+                } else if p == "crates/oasis7_agent_api/src/world_cognition.rs" {
+                    format!("oasis7_agent_api::world_cognition::{n}")
                 } else if p == "crates/oasis7_agent_api/src/provider.rs" {
                     format!("oasis7_agent_api::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/game/")
@@ -360,6 +368,14 @@ impl Model {
                     == "crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs"
                 {
                     format!("oasis7_formal_protocol::controlled_authority::formal::types::{n}")
+                } else if [
+                    "crates/oasis7_proto/src/viewer.rs",
+                    "crates/oasis7_proto/src/viewer/negotiation.rs",
+                    "crates/oasis7_proto/src/canonical_agent_chat.rs",
+                ]
+                .contains(&p)
+                {
+                    format!("oasis7_proto::viewer::{n}")
                 } else if p.starts_with("crates/oasis7_proto/") {
                     format!("oasis7_proto::gameplay_submission_origin::{n}")
                 } else {
@@ -426,8 +442,9 @@ impl Model {
         if st.generics.params.is_empty() && st.generics.where_clause.is_none() {
             return Ok(false);
         }
-        if name != "SignedReadRequest"
+        if !["SignedReadRequest", "SubmitIntentRequest"].contains(&name)
             || file != Path::new("crates/oasis7_client_api/src/world_service.rs")
+            || st.generics.where_clause.is_some()
             || st.generics.to_token_stream().to_string() != "< T >"
         {
             return Err(format!("unreviewed generic declaration {name}"));

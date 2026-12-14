@@ -111,11 +111,16 @@ class AdmissionTests(unittest.TestCase):
         self.api.list_caches.assert_not_called()
 
     def test_final_compressed_bytes_count_every_family_and_ref(self):
-        self.api.list_caches.return_value = [self.entry()]
+        self.api.list_caches.return_value = [self.entry(800)]
         result = admission.check_archive(self.archive, self.environment, self.api)
         self.assertTrue(result['allowed'])
         self.assertEqual(result['archive_bytes'], 100)
-        self.assertEqual(result['projected_repository_bytes'], 1000)
+        self.assertEqual(result['projected_repository_bytes'], 900)
+        self.assertEqual(result['ordinary_workspace_reserved_bytes'], 100)
+        self.api.list_caches.return_value = [self.entry(801)]
+        result = admission.check_archive(self.archive, self.environment, self.api)
+        self.assertFalse(result['allowed'])
+        self.assertEqual(result['reason'], 'ordinary workspace headroom')
         self.api.list_caches.return_value = [self.entry(901)]
         result = admission.check_archive(self.archive, self.environment, self.api)
         self.assertFalse(result['allowed'])
@@ -431,6 +436,11 @@ class AdmissionTests(unittest.TestCase):
             current = environment | {'GITHUB_EVENT_NAME': event, 'GITHUB_EVENT_PATH': str(event_file)}
             self.run['event'] = event
             self.assertTrue(admission.check_archive(self.archive, current, self.api)['allowed'])
+            warm = current | {'GITHUB_JOB': 'ordinary-dependency-warmup'}
+            self.assertTrue(admission.check_archive(self.archive, warm, self.api)['allowed'])
+            for invalid in ({'GITHUB_REF': 'refs/pull/1/merge'}, {'GITHUB_EVENT_NAME': 'pull_request'},
+                            {'ORDINARY_BUILD_IMAGE': ''}, {'GITHUB_WORKFLOW_SHA': 'c' * 40}):
+                self.assertFalse(admission.check_archive(self.archive, warm | invalid, self.api)['allowed'])
             for changes in ({'GITHUB_REF': 'refs/pull/1/merge'}, {'GITHUB_JOB': 'oasis7-test-build-candidate'},
                             {'GITHUB_WORKFLOW_SHA': 'c' * 40}, {'GITHUB_SHA': 'c' * 40},
                             {'GITHUB_REPOSITORY': 'fork/oasis7'},
@@ -881,7 +891,7 @@ class DualWorkflowIdentityTests(unittest.TestCase):
         ws_cache = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ws_cache)
         sha = 'a' * 40
-        key = f'ordinary-workspace-v1-{"0" * 64}-{sha}'
+        key = f'ordinary-workspace-v2-{"a" * 64}-{"0" * 64}-{sha}'
         for wf in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
             env = {
                 'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main', 'GITHUB_REPOSITORY': 'nil-studio/oasis7',

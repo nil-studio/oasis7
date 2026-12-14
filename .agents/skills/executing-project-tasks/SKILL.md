@@ -21,6 +21,8 @@ description: Use when implementing and finishing an authorized oasis7 change.
 
 ## 3. 自测、PR 与收尾
 
+先按范围执行 quick、边界和轻量测试。affected --dry-run 仅规划范围。收敛后批量推送，单次调用 python3 scripts/governance/wait-pr-ci.py --pr NUMBER --head-sha SHA --json。不要循环查询或转发全量日志。
+
 1. **验证：** 按[验证与评审](../../../doc/engineering/workflow/source-of-truth.md#3-验证与评审)与[本地 Rust 验证分工](../../../doc/engineering/workflow/source-of-truth.md#local-rust-validation)完成适用单测、无外部依赖集成测试及本地预检（`./scripts/cargo-dev.sh`、`scripts/check-local.py`、`./scripts/check-pr-boundaries.sh --slice <Type> --allowed-crates <csv>`）；重型 Rust 构建由 PR CI 验证。可复现缺陷先观察失败再修复。
 2. **PR 交付与清单同步：** 按[PR 描述要求](../../../doc/engineering/workflow/source-of-truth.md#pr-description)与[默认模板](../../../.github/pull_request_template.md)先写正文文件再用 `gh pr create --title '<English title>' --body-file <path>` 提交并回读确认。对照[前置事实与剩余承接](../../../doc/engineering/workflow/source-of-truth.md#decomposition-evidence-and-remainder)和[PR 实施 checklist](../../../doc/engineering/workflow/source-of-truth.md#planned-pr-checklist)回链实际 PR，仅实际合入且本片验收满足后才勾选 `[x]`。
 3. **合入与清理：** 合入前核对 HEAD、required checks、适用评审、冲突、权限与 hold，绑定预期 HEAD 执行合入。按[生命周期](../../../doc/engineering/workflow/source-of-truth.md#issue-lifecycle)完成转测或结项。清理独立进行，保留 dirty、未推送、使用中及身份不明资源。

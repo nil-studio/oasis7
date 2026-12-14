@@ -15,6 +15,14 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
+// dark: #8602
+#[cfg(target_os = "linux")]
+#[allow(
+    dead_code,
+    reason = "dark: #8602 native H2 upload precedes listener routing"
+)]
+#[path = "orthogonal_blob_native_h2_upload.rs"]
+mod h2_upload;
 #[path = "orthogonal_blob_read_sink.rs"]
 mod read_sink;
 pub(crate) use read_sink::ReadTransportSink;
@@ -120,6 +128,23 @@ impl BlobProvider {
             .budget
             .reserve_ordinary(bytes)
             .map_err(|_| RetentionError::Backpressure.into())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn phase_account(
+        &self,
+        phase: &mut OrdinaryPhase,
+        bytes: usize,
+    ) -> io::Result<oasis7_transport_storage::Account> {
+        let credit =
+            phase
+                .transport_credit_from(&self.scope, bytes)
+                .map_err(|error| match error {
+                    PhaseCreditError::Capacity { .. } => io::ErrorKind::WouldBlock,
+                    PhaseCreditError::InvalidScope => io::ErrorKind::InvalidData,
+                })?;
+        self.transport_account(credit)
+            .map_err(|_| io::ErrorKind::OutOfMemory.into())
     }
 
     #[cfg(target_os = "linux")]
@@ -230,6 +255,11 @@ impl BlobProvider {
             _slot: slot,
         }))
     }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn intent_scope(&self) -> &VerifiedAssetScope {
+        &self.scope
+    }
+
     pub(crate) fn identity(&self) -> &WorldIdentity {
         &self.identity
     }

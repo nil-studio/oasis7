@@ -882,7 +882,7 @@ export const requestScopeSnapshot = () => scopeSnapshotTransport.request();
 // Host authorizes the captured scope before this existing adopter triggers render.
 export const acceptScopeSnapshot = snapshot => handleSnapshot(snapshot);
 const {
-  clearInitialSnapshotRetryTimer, markSnapshotReceived, getInitialSnapshotState, handleViewerMessage, connect,
+  clearInitialSnapshotRetryTimer, markSnapshotReceived, getInitialSnapshotState, handleViewerMessage, connect, disposeForTest: disposeViewerTransportForTest,
 } = createViewerWsTransportModule({
   state, getSocket: () => socket, setSocket: (ws) => { socket = ws; },
   getViewerPromptControlModule: () => viewerPromptControlModule,
@@ -902,7 +902,7 @@ const {
   handleAuthoritativeRecoveryAck, handleAuthoritativeRecoveryError,
   cancelHostedLeaseRefresh, clearHostedRuntimeSyncTimer, clearPendingSessionRegisterWaiter,
   failPendingAgentChatAck, failPendingPromptControlAck, failPendingGameplayActionAck,
-  stopHostedSessionRefreshLoop, syncHostedSessionRefreshLoop,
+  stopHostedSessionRefreshLoop, syncHostedSessionRefreshLoop, clearEmptyEntitySnapshotRefreshTimer,
 });
 
 function modelLists() {
@@ -1112,6 +1112,7 @@ function updatePixelWorldRuntimeMeta(meta = {}) {
   return getState();
 }
 
+export { disposeViewerTransportForTest };
 export function initializeSoftwareSafeCore() {
   return application.start();
 }

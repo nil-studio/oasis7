@@ -26,6 +26,393 @@ pub(super) fn roundtrip<T: ActionSeedDecode + Serialize + PartialEq + std::fmt::
     assert_eq!(memory.used(), 0);
 }
 
+#[test]
+fn generic_world_service_wrappers_roundtrip_with_existing_cleanup_seed() {
+    use crate::world_service::{SignedReadRequest, SubmitIntentRequest};
+    use oasis7_agent_api::game::GameTaskRevokeAndCloseV2;
+    type Signed = SignedReadRequest<GameTaskRevokeAndCloseV2>;
+    let signed = <Signed as Fixture>::fixture();
+    roundtrip(signed.clone());
+    let mut request = <SubmitIntentRequest<Signed> as Fixture>::fixture();
+    request.signed_payload = signed;
+    roundtrip(request.clone());
+    request.deadline_unix_ms = Some(123);
+    roundtrip(request);
+}
+
+#[test]
+fn actual_legacy_signed_feedback_and_delegation_subtrees_roundtrip() {
+    use crate::{
+        legacy_world_service::WorldServicePayloadV1,
+        world_service::SignedReadRequest,
+        world_service_wire::{AgentSignerDelegationChangeV1, FeedbackAckIntentV1},
+    };
+    type Feedback = SignedReadRequest<FeedbackAckIntentV1>;
+    type Delegation = SignedReadRequest<AgentSignerDelegationChangeV1>;
+    let mut feedback = <Feedback as Fixture>::fixture();
+    let delegation = <Delegation as Fixture>::fixture();
+    roundtrip(feedback.clone());
+    feedback.request.runtime_receipt_id = Some("receipt".into());
+    roundtrip(feedback.clone());
+    roundtrip(delegation.clone());
+
+    // Test oracle only: use the actual Legacy enum producer, then compose
+    // the generated signed subtree. No partial production enum decoder.
+    for value in [
+        WorldServicePayloadV1::FeedbackAck(feedback),
+        WorldServicePayloadV1::Delegation(delegation),
+    ] {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(2, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "feedback_ack" => Feedback::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::FeedbackAck),
+                    "delegation" => Delegation::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::Delegation),
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn actual_safe_alternative_signed_branch_covers_all_operations() {
+    use crate::{
+        legacy_world_service::WorldServicePayloadV1,
+        safe_alternative::{SafeAlternativeCommandV1, SafeAlternativeOperationV1},
+        world_service::SignedReadRequest,
+    };
+    type Signed = SignedReadRequest<SafeAlternativeCommandV1>;
+    let mut cases = 0;
+    <SafeAlternativeOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Signed as Fixture>::fixture();
+        signed.request.operation = operation;
+        if let SafeAlternativeOperationV1::Propose { original, .. } = &mut signed.request.operation
+        {
+            original.waypoints = vec![GeoPos::new(1, 2, 3), GeoPos::new(4, 5, 6)];
+            original.arrival_tick = Some(12);
+        }
+        roundtrip(signed.clone());
+        let value = WorldServicePayloadV1::SafeAlternative(signed);
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(1, tag.0.len())?;
+                if tag.0 != "safe_alternative" {
+                    return Err(DecodeError::Invalid);
+                }
+                Signed::read_in_frame(frame, payload.ok_or(DecodeError::Invalid)?, depth)
+                    .map(WorldServicePayloadV1::SafeAlternative)
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+        cases += 1;
+    });
+    assert_eq!(cases, 6);
+}
+
+#[test]
+fn actual_legacy_game_signed_branches_roundtrip() {
+    use crate::{legacy_world_service::WorldServicePayloadV1, world_service::SignedReadRequest};
+    use oasis7_agent_api::game::{
+        DecimalU64, GameGoalPublishV1, GameParticipantAdmissionV1, GameParticipantRegisterV1,
+        GameStarterClaimV1, GameTaskCreateV1,
+    };
+    type Claim = SignedReadRequest<GameStarterClaimV1>;
+    type Task = SignedReadRequest<GameTaskCreateV1>;
+    type Goal = SignedReadRequest<GameGoalPublishV1>;
+    type Owner = SignedReadRequest<GameParticipantRegisterV1>;
+    type Admission = SignedReadRequest<GameParticipantAdmissionV1>;
+
+    let mut claim = <Claim as Fixture>::fixture();
+    claim.request.owner_generation = DecimalU64(u64::MAX);
+    let task = <Task as Fixture>::fixture();
+    let goal = <Goal as Fixture>::fixture();
+    let owner = <Owner as Fixture>::fixture();
+    let admission = <Admission as Fixture>::fixture();
+    roundtrip(claim.clone());
+    roundtrip(task.clone());
+    roundtrip(goal.clone());
+    roundtrip(owner.clone());
+    roundtrip(admission.clone());
+
+    for value in [
+        WorldServicePayloadV1::GameStarterClaim(claim),
+        WorldServicePayloadV1::GameTaskCreate(task),
+        WorldServicePayloadV1::GameGoalPublish(goal),
+        WorldServicePayloadV1::GameParticipantRegister { owner, admission },
+    ] {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(4, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "game_starter_claim" => Claim::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameStarterClaim),
+                    "game_task_create" => Task::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameTaskCreate),
+                    "game_goal_publish" => Goal::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameGoalPublish),
+                    "game_participant_register" => {
+                        let [owner, admission] =
+                            frame.fields(payload, ["owner", "admission"], None, depth)?;
+                        Ok(WorldServicePayloadV1::GameParticipantRegister {
+                            owner: frame.required::<Owner>(owner, depth + 1)?,
+                            admission: frame.required::<Admission>(admission, depth + 1)?,
+                        })
+                    }
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn actual_legacy_game_control_branches_cover_all_operations() {
+    use crate::{legacy_world_service::WorldServicePayloadV1, world_service::SignedReadRequest};
+    use oasis7_agent_api::game::{
+        GameExecutorControlV1, GameExecutorOperationV1, GameNativeDelegationControlV1,
+        GameNativeDelegationOperationV1,
+    };
+    type Executor = SignedReadRequest<GameExecutorControlV1>;
+    type Native = SignedReadRequest<GameNativeDelegationControlV1>;
+    let check = |value: WorldServicePayloadV1| {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(2, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "game_executor_control" => Executor::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameExecutorControl),
+                    "game_native_delegation" => Native::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameNativeDelegation),
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    };
+    let mut cases = 0;
+    <GameExecutorOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Executor as Fixture>::fixture();
+        signed.request.operation = operation;
+        check(WorldServicePayloadV1::GameExecutorControl(signed));
+        cases += 1;
+    });
+    <GameNativeDelegationOperationV1 as Fixture>::each(|operation| {
+        let mut signed = <Native as Fixture>::fixture();
+        signed.request.operation = operation;
+        if let GameNativeDelegationOperationV1::Install { action_kinds, .. } =
+            &mut signed.request.operation
+        {
+            *action_kinds = vec!["MoveAgent".into(), "TransferMaterial".into()];
+        }
+        check(WorldServicePayloadV1::GameNativeDelegation(signed));
+        cases += 1;
+    });
+    assert_eq!(cases, 4);
+}
+
+#[test]
+fn actual_legacy_chat_and_gameplay_branches_preserve_original_values() {
+    use crate::legacy_world_service::WorldServicePayloadV1;
+    use oasis7_proto::viewer::{AgentChatRequest, CanonicalAgentChatAuthorityV1, PlayerAuthProof};
+
+    let absent = <AgentChatRequest as Fixture>::fixture();
+    let mut present = absent.clone();
+    present.player_id = Some("player".into());
+    present.public_key = Some("key".into());
+    present.auth = Some(<PlayerAuthProof as Fixture>::fixture());
+    present.intent_tick = Some(u64::MAX);
+    present.intent_seq = Some(9);
+    present.world_id = Some("world".into());
+    present.reorg_epoch = Some(3);
+    present.authority_scope = Some("scope".into());
+    present.replaces_intent_id = Some("previous".into());
+    present.canonical_authority = Some(CanonicalAgentChatAuthorityV1 {
+        branch_id: "branch".into(),
+        agent_identity_generation: 8,
+    });
+    for value in [
+        WorldServicePayloadV1::AgentChat(absent),
+        WorldServicePayloadV1::AgentChat(present),
+        WorldServicePayloadV1::GameplayJson(vec![]),
+        WorldServicePayloadV1::GameplayJson(vec![0, 127, 128, 255]),
+    ] {
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(2, tag.0.len())?;
+                let payload = payload.ok_or(DecodeError::Invalid)?;
+                match tag.0 {
+                    "agent_chat" => AgentChatRequest::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::AgentChat),
+                    "gameplay_json" => Vec::<u8>::read_in_frame(frame, payload, depth)
+                        .map(WorldServicePayloadV1::GameplayJson),
+                    _ => Err(DecodeError::Invalid),
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn actual_legacy_cognition_branch_reuses_original_action_and_optional_data() {
+    use crate::{
+        legacy_world_service::WorldServicePayloadV1,
+        world_service::SignedReadRequest,
+        world_service_wire::{CognitionCausalProposalV1, CognitionIntentV1},
+    };
+    type Signed = SignedReadRequest<CognitionIntentV1>;
+    let mut absent = <Signed as Fixture>::fixture();
+    absent.request.action = Action::MoveAgent {
+        agent_id: "agent".into(),
+        to: GeoPos::new(10, -20, 30),
+    };
+    let mut present = absent.clone();
+    present.request.causal_proposal = Some(CognitionCausalProposalV1 {
+        expected_consequence: serde_json::json!({"delta": [1, -2, true]}),
+        alternative: serde_json::json!({"kind": "wait"}),
+        stakes: serde_json::json!({"cost": 5}),
+        reason: Some("fixture".into()),
+        evidence_refs: vec!["evidence".into()],
+        correction_refs: vec!["correction".into()],
+        dissent: None,
+    });
+    present.request.task_fence = Some(Fixture::fixture());
+    present
+        .request
+        .request
+        .captured_base_binding
+        .finality_block_hash = Some("hash".into());
+    for signed in [absent, present] {
+        let value = WorldServicePayloadV1::Cognition(signed);
+        let bytes = encode_canonical_cbor(&value).unwrap();
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let paid = decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            64 << 20,
+            |frame, span| {
+                let (tag, payload, depth) =
+                    frame.tag(span, "adjacent", "kind", "payload", 0, None)?;
+                frame.comparisons(1, tag.0.len())?;
+                if tag.0 != "cognition" {
+                    return Err(DecodeError::Invalid);
+                }
+                Signed::read_in_frame(frame, payload.ok_or(DecodeError::Invalid)?, depth)
+                    .map(WorldServicePayloadV1::Cognition)
+            },
+        )
+        .unwrap();
+        assert_eq!(paid.value(), &value);
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn legacy_scheduler_continuation_subtree_preserves_original_values() {
+    use oasis7_agent_api::legacy_scheduler::{
+        CognitionContextDigestsV1, CognitionContinuationProposalV1,
+        CognitionContinuationResumeRequestV1, CognitionWakeDispositionV1, ContinuationStatusV1,
+        PreconditionSubjectV1, WakeConditionV1,
+    };
+
+    let mut proposal = <CognitionContinuationProposalV1 as Fixture>::fixture();
+    let mut wake = <WakeConditionV1 as Fixture>::fixture();
+    wake.logical_tick = Some(u64::MAX);
+    wake.subject = Some(PreconditionSubjectV1 {
+        kind: "agent".into(),
+        id: "subject".into(),
+    });
+    wake.expected_value_bytes = Some(vec![0, 127, 128, 255]);
+    proposal.wake_conditions = vec![wake];
+    proposal.finality_block_hash = Some("finality".into());
+    proposal.next_wake_tick = Some(17);
+    proposal.valid_until_tick = Some(u64::MAX);
+    roundtrip(proposal.clone());
+    roundtrip(CognitionContextDigestsV1::from_proposal(&proposal));
+    roundtrip(<CognitionContinuationResumeRequestV1 as Fixture>::fixture());
+    roundtrip(CognitionWakeDispositionV1::Replan {
+        proposal,
+        budget_spent: u64::MAX,
+    });
+    <ContinuationStatusV1 as Fixture>::each(|status| {
+        roundtrip(CognitionWakeDispositionV1::Terminal {
+            status,
+            reason: "fixture".into(),
+        });
+    });
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

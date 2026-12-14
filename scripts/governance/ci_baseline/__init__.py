@@ -15,6 +15,17 @@ from .cost_telemetry import (
     compute_run_timing,
     parse_utc_timestamp,
 )
+from .phase4_readiness import (
+    PHASE3_P50_MAX_SECONDS,
+    PHASE3_P90_MAX_SECONDS,
+    PHASE4_P95_MAX_SECONDS,
+    audit_control_plane_lock_history,
+    classify_ci_control_plane_surface,
+    evaluate_phase_exit_gates,
+    is_dynamic_only_policy_toml_change,
+    normalize_github_actions_runs,
+    parse_slice_from_subject,
+)
 from .replay_contract import (
     ALLOWED_CARRIER_KINDS,
     ALLOWED_CORPUS_KINDS,
@@ -27,6 +38,12 @@ from .replay_contract import (
     validate_compile_unit_evidence,
     validate_replay_input,
     validate_replay_output,
+)
+from .tier2_live_bridge import (
+    build_live_tier2_input_toml,
+    extract_live_tier2_suites,
+    read_tier2_dual_pool_flag,
+    run_live_tier2_partition_bridge,
 )
 from .v0_manifest import (
     CARRIER_KIND,
@@ -69,5 +86,18 @@ __all__ = [
     "validate_compile_unit_evidence",
     "validate_replay_input",
     "validate_replay_output",
+    "PHASE3_P50_MAX_SECONDS",
+    "PHASE3_P90_MAX_SECONDS",
+    "PHASE4_P95_MAX_SECONDS",
+    "audit_control_plane_lock_history",
+    "classify_ci_control_plane_surface",
+    "evaluate_phase_exit_gates",
+    "is_dynamic_only_policy_toml_change",
+    "normalize_github_actions_runs",
+    "parse_slice_from_subject",
+    "build_live_tier2_input_toml",
+    "extract_live_tier2_suites",
+    "read_tier2_dual_pool_flag",
+    "run_live_tier2_partition_bridge",
     "verify_v0_manifest",
 ]

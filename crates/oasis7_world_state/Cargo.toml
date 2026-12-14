@@ -7,7 +7,7 @@ autotests = false
 
 [dependencies]
 oasis7_agent_api = { path = "../oasis7_agent_api" }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_client_api = { path = "../oasis7_client_api" }
@@ -32,3 +32,10 @@ test_tier_full = []
 [[test]]
 name = "pr_fast_reducers"
 path = "tests/pr_fast_reducers.rs"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L1"
+capabilities = ["world-state"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

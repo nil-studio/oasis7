@@ -1,5 +1,6 @@
 use super::super::rule_frame::TickRulePrefix;
 use super::*;
+use crate::world::paged_actions::tests::no_stop;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::{
@@ -126,18 +127,24 @@ fn world(factories: &[&str]) -> World {
     world
 }
 
-pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> T {
     with_frame_owner(world, cancelled, run).1
 }
 
-pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_frame_owner<'cancel, C: FnMut() -> bool + 'cancel, T>(
     world: World,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> (PagedActionWorld<Pages>, T) {
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
@@ -145,7 +152,7 @@ pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
     let owner = {
         let mut io = quota();
         let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, no_stop).unwrap();
         let mut roots = RootSetV1::empty("owner".into(), [9; 32]).unwrap();
         roots.simulation_tick = world.state.time;
         PagedActionWorld::bootstrap(
@@ -161,7 +168,7 @@ pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
     let owner = {
         let mut io = quota();
         let mut ctx =
-            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, no_stop).unwrap();
         owner
             .bootstrap_effects(&mut sink, &mut ctx)
             .map_err(|(_, error)| error)
@@ -170,15 +177,20 @@ pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
     with_live_owner_frame(owner, cancelled, run)
 }
 
-pub(in super::super) fn with_live_owner_frame<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_live_owner_frame<'cancel, C: FnMut() -> bool + 'cancel, T>(
     owner: PagedActionWorld<Pages>,
     cancelled: C,
-    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+    run: impl FnOnce(
+        &mut TickFrame<'_, '_, '_, '_, Pages, Pages, Box<dyn FnMut() -> bool + 'cancel>>,
+        &MemoryBudget,
+    ) -> T,
 ) -> (PagedActionWorld<Pages>, T) {
     let memory = owner.state().memory.clone();
     let pages = owner.state().source.clone();
     let mut sink = (*pages).clone();
     let mut io = quota();
+    // One cancellation type for every shared test driver invocation.
+    let cancelled: Box<dyn FnMut() -> bool + 'cancel> = Box::new(cancelled);
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
@@ -223,7 +235,7 @@ fn accepted_build_matches_hot_and_feeds_next_power_material_and_identity_reads()
         .unwrap();
     with_frame(
         world,
-        || false,
+        no_stop,
         |frame, memory| {
             hot.state.time = frame.clock.time();
             let front = frame
@@ -371,7 +383,7 @@ fn admission_and_last_cancellation_do_not_leave_child_writes() {
             assert!(frame.pending_builds.jobs.is_empty());
             let mut io = quota();
             let mut inspect =
-                ControlPageContext::new(memory, &mut io, work(), 1_000_000, || false).unwrap();
+                ControlPageContext::new(memory, &mut io, work(), 1_000_000, no_stop).unwrap();
             assert_eq!(
                 frame
                     .agents
@@ -402,7 +414,7 @@ fn nested_child_funding_succeeds_exactly_and_one_short_never_reaches_gate() {
     let run = |available: Option<usize>| {
         with_frame(
             world(&["first"]),
-            || false,
+            no_stop,
             |frame, memory| {
                 let front = frame
                     .next_governance_front(MAXIMUM, MAXIMUM)
@@ -449,7 +461,7 @@ fn action_admission_can_succeed_before_exact_paid_replay_rejection() {
     world.state.settled_factory_build_ids.insert(id);
     with_frame(
         world,
-        || false,
+        no_stop,
         |frame, memory| {
             let front = frame
                 .next_governance_front(MAXIMUM, MAXIMUM)
@@ -497,7 +509,7 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
     let mut hot = source.clone();
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             hot.state.time = frame.clock.time();
             let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
@@ -568,6 +580,14 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                     assert_eq!(events[actual.index].id, id);
                     assert_eq!(events, hot.journal.events.as_slice());
                 }
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let stock = StagedIndustryStock {
+                    stage,
+                    rows: stage
+                        .indexed_state_root_fields(frame.control)
+                        .unwrap()
+                        .agent_resources,
+                };
                 frame
                     .contribute(|ctx| {
                         assert_eq!(
@@ -579,7 +599,9 @@ fn actual_selected_build_journal_and_latest_queue_match_hot() {
                             hot.ledger_material_balance(&actor_ledger(), "ore")
                         );
                         assert_eq!(
-                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            frame
+                                .agents
+                                .industry_electricity(Some(stock), BUILDER, ctx)?,
                             hot.state.agents[BUILDER]
                                 .state
                                 .resources
@@ -631,7 +653,7 @@ fn paid_build_starts_hash_retained_and_selected_pending_jobs_in_native_order() {
     let treasury = source.state.resources.clone();
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             hot.state.time = frame.clock.time();
             let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
@@ -729,7 +751,7 @@ fn completed_factory_candidate_waits_for_the_saturating_ready_tick() {
     let treasury = source.state.resources.clone();
     let job_id = with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             let now = frame.clock.time();
             assert_eq!(now, u64::MAX - 1);
@@ -825,7 +847,7 @@ fn completed_factory_candidate_waits_for_the_saturating_ready_tick() {
     assert!(hot.state.factories.contains_key("latest-completion"));
     with_frame(
         retained,
-        || false,
+        no_stop,
         |frame, _| {
             assert_eq!(frame.clock.time(), u64::MAX);
             let staged = frame
@@ -894,7 +916,7 @@ fn completed_factory_candidate_replays_only_matching_native_terminal_receipt() {
         }
         with_frame(
             selected,
-            || false,
+            no_stop,
             |frame, _| {
                 let result = frame.prepare_factory_built(job_id, MAXIMUM);
                 if mismatch {
@@ -975,7 +997,7 @@ fn admitted_factory_completion_applies_exact_hot_owned_rows_and_journal() {
     let mut hot = source.clone();
     with_frame(
         source,
-        || false,
+        no_stop,
         |frame, _| {
             hot.state.time = frame.clock.time();
             let mut expected = hot.process_due_industrial_completions().unwrap();
@@ -1100,3 +1122,6 @@ fn factory_completion_late_cancel_does_not_change_candidate_rows() {
 
 #[path = "paged_tick_factory_build_root_tests.rs"]
 mod factory_roots;
+
+#[path = "paged_tick_industry_stock_tests.rs"]
+mod industry_stock;

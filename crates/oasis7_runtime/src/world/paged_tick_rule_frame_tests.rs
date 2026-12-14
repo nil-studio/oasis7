@@ -39,8 +39,8 @@ fn native_rule_frame_reuses_one_stage_and_its_event_prefix_without_touching_owne
     let owner = owner(world, &pages);
     let before = owner.roots().clone();
     let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
+    let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, cancel).unwrap();
     let mut tx =
         ExecutionTransaction::begin(parent(before.clone()), [8; 32], &pages, &memory, limits())
             .unwrap();
@@ -167,8 +167,9 @@ fn governed_manifest_updates_feed_the_actual_next_rule_route() {
     let owner = owner(World::new(), &pages);
     let before = owner.roots().clone();
     let mut io_budget = quota();
+    let cancel: Box<dyn FnMut() -> bool> = Box::new(|| false);
     let mut ctx =
-        ControlPageContext::new(&memory, &mut io_budget, work(), 1_000_000, || false).unwrap();
+        ControlPageContext::new(&memory, &mut io_budget, work(), 1_000_000, cancel).unwrap();
     let mut tx =
         ExecutionTransaction::begin(parent(before.clone()), [8; 32], &pages, &memory, limits())
             .unwrap();

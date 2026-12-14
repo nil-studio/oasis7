@@ -9,74 +9,16 @@ impl World {
         strategy: &str,
         success: bool,
     ) -> Result<WorldEventBody, WorldError> {
-        if !self.state.agents.contains_key(resolver_agent_id) {
-            return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+        use crate::world::gameplay_crisis_admission::{CrisisRequest, admit_hot};
+        Ok(WorldEventBody::Domain(admit_hot(
+            CrisisRequest {
                 action_id,
-                reason: RejectReason::AgentNotFound {
-                    agent_id: resolver_agent_id.to_string(),
-                },
-            }));
-        }
-        let crisis_id = crisis_id.trim();
-        if crisis_id.is_empty() {
-            return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["crisis_id cannot be empty".to_string()],
-                },
-            }));
-        }
-        let Some(crisis) = self.state.crises.get(crisis_id) else {
-            return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("crisis not found: {crisis_id}")],
-                },
-            }));
-        };
-        if crisis.status != CrisisStatus::Active {
-            return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "crisis is not active and cannot be resolved: {}",
-                        crisis_id
-                    )],
-                },
-            }));
-        }
-        if self.state.time > crisis.expires_at {
-            return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "crisis expired at {} and cannot be resolved: {}",
-                        crisis.expires_at, crisis_id
-                    )],
-                },
-            }));
-        }
-        let strategy = strategy.trim();
-        if strategy.is_empty() {
-            return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec!["crisis strategy cannot be empty".to_string()],
-                },
-            }));
-        }
-        let severity = crisis.severity.max(1);
-        let impact = if success {
-            i64::from(severity).saturating_mul(CRISIS_BASE_IMPACT_PER_SEVERITY)
-        } else {
-            -i64::from(severity).saturating_mul(CRISIS_BASE_IMPACT_PER_SEVERITY)
-        };
-        Ok(WorldEventBody::Domain(DomainEvent::CrisisResolved {
-            resolver_agent_id: resolver_agent_id.to_string(),
-            crisis_id: crisis_id.to_string(),
-            strategy: strategy.to_string(),
-            success,
-            impact,
-        }))
+                resolver: resolver_agent_id,
+                crisis_id,
+                strategy,
+                success,
+            },
+            &self.state,
+        )))
     }
 }

@@ -38,3 +38,10 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L2"
+capabilities = ["p2p-node"]
+forbidden_transitive_capabilities = ["host-docker", "browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

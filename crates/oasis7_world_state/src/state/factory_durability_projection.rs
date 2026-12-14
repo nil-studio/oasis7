@@ -1,9 +1,11 @@
-//! Borrowed FactoryState serialization with one sparse durability replacement.
+//! Borrowed FactoryState serialization with sparse Tick replacements.
 //!
 //! This projection keeps the canonical FactoryState shape and field order. It
-//! is used when a tick candidate changes only durability; every other field
-//! remains borrowed from the original state.
-use super::FactoryState;
+//! borrows retained fields when a Tick candidate changes durability or production.
+use super::{
+    FactoryProductionSnapshot, FactoryProductionState, FactoryProductionStatus, FactoryState,
+};
+use crate::types::{ActionId, WorldTime};
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
@@ -17,6 +19,8 @@ pub struct FactoryDurabilityProjection<'a> {
     factory: &'a FactoryState,
     durability_ppm: i64,
     paused: bool,
+    followup: TickProductionFollowup<'a>,
+    recipe_start: Option<TickRecipeProduction<'a>>,
 }
 
 impl<'a> FactoryDurabilityProjection<'a> {
@@ -25,12 +29,100 @@ impl<'a> FactoryDurabilityProjection<'a> {
             factory,
             durability_ppm,
             paused: false,
+            followup: TickProductionFollowup::default(),
+            recipe_start: None,
         }
     }
 
     pub(super) fn with_paused_production(mut self, paused: bool) -> Self {
         self.paused = paused;
         self
+    }
+    pub(super) fn with_followup(mut self, followup: TickProductionFollowup<'a>) -> Self {
+        self.followup = followup;
+        self
+    }
+    pub(super) fn with_recipe_start(mut self, start: Option<TickRecipeProduction<'a>>) -> Self {
+        self.recipe_start = start;
+        self
+    }
+}
+
+/// Borrowed production fields written by the original recipe-start reducer.
+#[derive(Debug, Clone, Copy)]
+pub struct TickRecipeProduction<'a> {
+    pub job_id: ActionId,
+    pub recipe_id: &'a str,
+    pub active_jobs: u16,
+    pub started_at: WorldTime,
+}
+
+/// Sparse nonterminal production changes. A later pause hides both strings
+/// but retains the block time. A later start precedes the resume event.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TickProductionFollowup<'a> {
+    pub blocked: Option<TickProductionBlock<'a>>,
+    pub resumed_at: Option<WorldTime>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TickProductionBlock<'a> {
+    pub at: WorldTime,
+    pub kind: &'a str,
+    pub detail: &'a str,
+}
+
+/// Keep the canonical field order while borrowing unchanged production history.
+#[derive(Serialize)]
+#[serde(rename = "FactoryProductionState")]
+struct ProjectedProduction<'a> {
+    status: FactoryProductionStatus,
+    active_jobs: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_job_id: Option<ActionId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_recipe_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_started_at: Option<WorldTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_completed_at: Option<WorldTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_blocked_at: Option<WorldTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_resumed_at: Option<WorldTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_blocker_kind: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_blocker_detail: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_blocker_action_id: Option<ActionId>,
+    completed_jobs: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_completed_recipe_id: Option<&'a str>,
+    same_recipe_repeat_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_completed_canonical_snapshot: Option<&'a FactoryProductionSnapshot>,
+}
+
+impl<'a> ProjectedProduction<'a> {
+    fn new(base: &'a FactoryProductionState) -> Self {
+        Self {
+            status: base.status,
+            active_jobs: base.active_jobs,
+            current_job_id: base.current_job_id,
+            current_recipe_id: base.current_recipe_id.as_deref(),
+            last_started_at: base.last_started_at,
+            last_completed_at: base.last_completed_at,
+            last_blocked_at: base.last_blocked_at,
+            last_resumed_at: base.last_resumed_at,
+            current_blocker_kind: base.current_blocker_kind.as_deref(),
+            current_blocker_detail: base.current_blocker_detail.as_deref(),
+            current_blocker_action_id: base.current_blocker_action_id,
+            completed_jobs: base.completed_jobs,
+            last_completed_recipe_id: base.last_completed_recipe_id.as_deref(),
+            same_recipe_repeat_count: base.same_recipe_repeat_count,
+            last_completed_canonical_snapshot: base.last_completed_canonical_snapshot.as_ref(),
+        }
     }
 }
 
@@ -80,14 +172,42 @@ impl Serialize for FactoryDurabilityProjection<'_> {
         state.serialize_field("input_ledger", input_ledger)?;
         state.serialize_field("output_ledger", output_ledger)?;
         state.serialize_field("durability_ppm", &self.durability_ppm)?;
-        if self.paused {
-            state.serialize_field(
-                "production",
-                &super::industry_transition::paused_factory_production(production),
-            )?;
+        // Both pause and nonterminal block clear the same previous job and
+        // stable-line history. Neither replaces current_blocker_action_id.
+        let cleared;
+        let base = if self.paused || self.followup.blocked.is_some() {
+            cleared = super::industry_transition::paused_factory_production(production);
+            &cleared
         } else {
-            state.serialize_field("production", production)?;
+            production
+        };
+        let mut row = ProjectedProduction::new(base);
+        if let Some(block) = self.followup.blocked {
+            row.last_blocked_at = Some(block.at);
+            if !self.paused {
+                row.status = FactoryProductionStatus::Blocked;
+                row.current_blocker_kind = Some(block.kind);
+                row.current_blocker_detail = Some(block.detail);
+            }
         }
+        if let Some(start) = self.recipe_start {
+            row.status = FactoryProductionStatus::Running;
+            row.active_jobs = start.active_jobs;
+            row.current_job_id = Some(start.job_id);
+            row.current_recipe_id = Some(start.recipe_id);
+            row.last_started_at = Some(start.started_at);
+        }
+        if let Some(at) = self.followup.resumed_at {
+            row.status = if row.active_jobs > 0 {
+                FactoryProductionStatus::Running
+            } else {
+                FactoryProductionStatus::Idle
+            };
+            row.last_resumed_at = Some(at);
+            row.current_blocker_kind = None;
+            row.current_blocker_detail = None;
+        }
+        state.serialize_field("production", &row)?;
         if let Some(value) = site_authority_revision {
             state.serialize_field("site_authority_revision", value)?;
         }

@@ -161,3 +161,10 @@ rustls = { version = "0.23", default-features = false, features = ["std", "ring"
 webpki-roots = "1.0.10"
 [target.'cfg(unix)'.dev-dependencies]
 rcgen = "0.13.2"
+
+[package.metadata.ci]
+schema_version = 1
+ring = "L3"
+capabilities = ["chain-runtime", "host-docker"]
+forbidden_transitive_capabilities = ["browser-dom"]
+required_lanes = ["oasis7-required", "clippy-strict", "unit-tests"]

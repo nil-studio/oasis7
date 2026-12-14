@@ -180,9 +180,9 @@ fn validate_locked_serde(root: &Path) -> Result<(), String> {
         std::fs::read_to_string(root.join("Cargo.lock")).map_err(|error| error.to_string())?;
     let lock: toml::Value = toml::from_str(&source).map_err(|error| error.to_string())?;
     for (name, expected) in [
-        ("serde", "1.0.229"),
-        ("serde_core", "1.0.229"),
-        ("serde_derive", "1.0.229"),
+        ("serde", "1.0.230"),
+        ("serde_core", "1.0.230"),
+        ("serde_derive", "1.0.230"),
         ("serde_json", "1.0.157"),
     ] {
         let found = lock
@@ -308,7 +308,7 @@ fn render_source(
     validate_locked_serde(root)?;
     let mut digest = blake3::Hasher::new();
     digest.update(model.graph.digest().as_bytes());
-    digest.update(b"serde-1.0.229-serde-core-1.0.229-serde-derive-1.0.229-serde-json-1.0.157");
+    digest.update(b"serde-1.0.230-serde-core-1.0.230-serde-derive-1.0.230-serde-json-1.0.157");
     let mut max_error = 0usize;
     for entry in sources {
         let path = entry.path();

@@ -40,8 +40,22 @@ pub(crate) struct HeadFields {
     content_type: Option<NativeContentType>,
 }
 impl HeadFields {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn host_matches(&self, authority: &str) -> bool {
+        self.facts
+            .host
+            .bytes
+            .get(..self.facts.host.len)
+            .is_some_and(|name| name.eq_ignore_ascii_case(authority.as_bytes()))
+    }
+
     pub(crate) fn content_length(&self) -> Result<u64> {
         self.facts.content_length.ok_or(411_u16)?
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn h2_declared_length(&self) -> Result<Option<u64>> {
+        self.facts.content_length.transpose()
     }
 
     pub(crate) fn content_length_is_zero_or_missing(&self) -> bool {
@@ -71,6 +85,26 @@ impl HeadFields {
     }
 }
 
+// The native H1 owner compares Host with the configured authority after
+// framing. Preserve the plain transport's grammar even for longer values.
+#[cfg(target_os = "linux")]
+struct Host {
+    bytes: [u8; 261],
+    trailing_space: bool,
+    len: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl Default for Host {
+    fn default() -> Self {
+        Self {
+            bytes: [0; 261],
+            trailing_space: false,
+            len: 0,
+        }
+    }
+}
+
 #[derive(Default)]
 struct FieldFacts {
     content_length: Option<Result<u64>>,
@@ -79,6 +113,8 @@ struct FieldFacts {
     content_type: Option<NativeContentType>,
     upload_token: Option<Result<UploadTokenValue>>,
     host_nonempty: bool,
+    #[cfg(target_os = "linux")]
+    host: Host,
     unsupported_encoding: bool,
 }
 
@@ -235,7 +271,25 @@ impl FieldScan {
                     return None;
                 }
                 match value {
-                    FieldValue::Host(nonempty) => *nonempty = true,
+                    FieldValue::Host(nonempty) => {
+                        *nonempty = true;
+                        #[cfg(target_os = "linux")]
+                        {
+                            let host = &mut self.facts.host;
+                            // Ignore edge spaces without retaining a potentially
+                            // long suffix. A space inside an authority is invalid.
+                            if byte == b' ' {
+                                host.trailing_space = host.len != 0;
+                            } else if host.trailing_space {
+                                host.len = host.bytes.len() + 1;
+                            } else {
+                                if let Some(target) = host.bytes.get_mut(host.len) {
+                                    *target = byte;
+                                }
+                                host.len += 1;
+                            }
+                        }
+                    }
                     FieldValue::ContentEncoding(encoding) => encoding.feed(byte, &ENCODING),
                     FieldValue::Length(length) => length.feed(byte),
                     FieldValue::PreflightMethod(method) => method.feed(byte, &PREFLIGHT_METHODS),

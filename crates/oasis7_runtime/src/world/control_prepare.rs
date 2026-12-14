@@ -75,6 +75,7 @@ pub(super) trait SafeAlternativeWork {
         key: &str,
     ) -> Result<&'a serde_json::Value, Self::Error>;
     fn next(&mut self) -> Result<(), Self::Error>;
+    fn text_equal(&mut self, left: &str, right: &str) -> Result<bool, Self::Error>;
     fn equal(
         &mut self,
         left: &serde_json::Value,
@@ -86,7 +87,7 @@ pub(super) trait SafeAlternativeWork {
     ) -> Result<oasis7_agent_api::world_action::GeoPos, Self::Error>;
     fn missing(&mut self) -> Self::Error;
 }
-struct HotSafeAlternativeWork;
+pub(super) struct HotSafeAlternativeWork;
 impl SafeAlternativeWork for HotSafeAlternativeWork {
     type Error = WorldError;
     fn field<'a>(
@@ -98,6 +99,9 @@ impl SafeAlternativeWork for HotSafeAlternativeWork {
     }
     fn next(&mut self) -> Result<(), WorldError> {
         Ok(())
+    }
+    fn text_equal(&mut self, left: &str, right: &str) -> Result<bool, WorldError> {
+        Ok(left == right)
     }
     fn equal(
         &mut self,

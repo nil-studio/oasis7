@@ -5,7 +5,7 @@ use oasis7_client_api::{orthogonal_blob_upload::UPLOAD_PATH, orthogonal_control:
 
 const READ_PREFIX: &[u8] = b"/v1/blobs/";
 const CID_HEX_BYTES: usize = 64;
-const MAX_TOKEN_BYTES: usize = READ_PREFIX.len() + CID_HEX_BYTES;
+pub(super) const MAX_TOKEN_BYTES: usize = READ_PREFIX.len() + CID_HEX_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BlobMethod {
@@ -15,21 +15,40 @@ pub(crate) enum BlobMethod {
     Other,
 }
 
+impl BlobMethod {
+    pub(super) fn from_token(token: &[u8]) -> Self {
+        match token {
+            b"GET" => Self::Get,
+            b"POST" => Self::Post,
+            b"OPTIONS" => Self::Options,
+            _ => Self::Other,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BlobRoute {
     Read([u8; 32]),
     Presign,
     Upload,
+    Resume,
+    Intent,
     Other,
 }
 
 impl BlobRoute {
-    fn from_token(token: &[u8]) -> Self {
+    pub(super) fn from_token(token: &[u8]) -> Self {
         if token == PRESIGN_PATH.as_bytes() {
             return Self::Presign;
         }
         if token == UPLOAD_PATH.as_bytes() {
             return Self::Upload;
+        }
+        if token == b"/v1/sessions/resume" {
+            return Self::Resume;
+        }
+        if token == b"/v1/intents" {
+            return Self::Intent;
         }
         match parse_cid(token) {
             Some(cid) => Self::Read(cid),
@@ -80,12 +99,7 @@ impl RequestLine {
                 let token = self.token.get(..self.len).unwrap_or_default();
                 self.part = match self.part {
                     Part::Method => {
-                        self.method = match token {
-                            b"GET" => BlobMethod::Get,
-                            b"POST" => BlobMethod::Post,
-                            b"OPTIONS" => BlobMethod::Options,
-                            _ => BlobMethod::Other,
-                        };
+                        self.method = BlobMethod::from_token(token);
                         Part::Path
                     }
                     Part::Path => {

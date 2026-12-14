@@ -1,4 +1,4 @@
-//! One successful native Smelter start held privately until Stage S1 durability.
+//! A native factory start or expired intent held privately until Stage S1 durability.
 use super::World;
 use crate::{
     Action, CapabilityAuthorizationEvent, CausedBy, DomainEvent, FactoryModuleSpec, WorldError,
@@ -6,14 +6,20 @@ use crate::{
     stage_s1::host_contract::{DelegationLimits, VerifiedIntent},
 };
 use oasis7_client_api::{
-    gameplay_actions::{ACTION_BUILD_SMELTER_MK1, FACTORY_SMELTER_MK1},
+    gameplay_actions::{
+        ACTION_BUILD_ASSEMBLER_MK1, ACTION_BUILD_SMELTER_MK1, FACTORY_ASSEMBLER_MK1,
+        FACTORY_SMELTER_MK1,
+    },
     orthogonal_response::IntentReceipt,
 };
-use oasis7_proto::orthogonal_intent::{IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert};
+use oasis7_proto::orthogonal_intent::{
+    IntentEnvelope, SCOPE_GAMEPLAY, SessionDelegationCert, SessionRevocation,
+};
 use oasis7_world_state::control_page_cbor::{
     StageS1OriginalKind, StageS1OriginalReceipt, StageS1OriginalRecord,
 };
 
+const ASSEMBLER_SITE: &str = "site-assembler";
 const SMELTER_SITE: &str = "site-smelter";
 
 /// The sole World and its actual native after-image, prepared ahead of WAL sync.
@@ -48,13 +54,16 @@ impl PreparedPaidGameplay {
     }
 }
 
-/// The native session registration after-image held by the sole Host writer.
-pub struct PreparedPaidSessionRegistration {
+/// Registration and revocation share the same single-event install boundary.
+pub type PreparedPaidSessionRegistration = PreparedPaidSessionChange;
+
+/// A native authority after-image held by the sole Host writer.
+pub struct PreparedPaidSessionChange {
     world: Box<World>,
     journal_start: usize,
 }
 
-impl PreparedPaidSessionRegistration {
+impl PreparedPaidSessionChange {
     pub fn events(&self) -> &[WorldEvent] {
         &self.world.journal().events[self.journal_start..]
     }
@@ -105,6 +114,78 @@ impl World {
         })
     }
 
+    /// Remove a delegation even after its certificate expired. The stored
+    /// registry checks the original master signature and active epoch. Keep
+    /// duplicate recovery on the Host history path, never append it anew.
+    pub fn prepare_stage_s1_paid_session_revocation(
+        mut self: Box<Self>,
+        bytes: &[u8],
+        commit_tick: u64,
+    ) -> Result<PreparedPaidSessionChange, WorldError> {
+        self.check_stage_s1_gameplay_predecessor()?;
+        let request = SessionRevocation::decode(bytes)
+            .map_err(|_| invalid("invalid original revocation wire"))?;
+        let view = self
+            .stage_s1_session_authority(request.world_id, request.actor_id, commit_tick)?
+            .ok_or_else(|| invalid("unregistered revocation actor"))?;
+        if commit_tick == 0
+            || view.active_session_epoch != request.revoked_epoch
+            || view
+                .next_revocation_nonce
+                .is_none_or(|minimum| request.revocation_nonce < minimum)
+        {
+            return Err(invalid("session revocation is not a fresh operation"));
+        }
+        let journal = JournalBoundary::capture(&self);
+        self.append_capability_authorization_event_batch(vec![
+            CapabilityAuthorizationEvent::SessionDelegationRevoked {
+                revocation_bytes: bytes.to_vec(),
+                host_tick: commit_tick,
+            },
+        ])?;
+        if journal.events(&self)?.len() != 1 {
+            return Err(invalid(
+                "native revocation did not produce exactly one event",
+            ));
+        }
+        Ok(PreparedPaidSessionChange {
+            world: self,
+            journal_start: journal.start,
+        })
+    }
+
+    /// Reapply exactly the physical signed revocation at its recorded height.
+    pub fn replay_stage_s1_paid_session_revocation(
+        self: Box<Self>,
+        record: &StageS1OriginalRecord,
+    ) -> Result<Box<Self>, WorldError> {
+        let operation = single_original_operation(record, StageS1OriginalKind::Revoke)?;
+        let StageS1OriginalReceipt::Revoke(receipt) = &operation.receipt else {
+            return Err(invalid("expected original revocation receipt"));
+        };
+        let request = SessionRevocation::decode(&operation.original)
+            .map_err(|_| invalid("invalid original revocation wire"))?;
+        if operation.actor != request.actor_id
+            || operation.epoch != request.revoked_epoch
+            || operation.sequence != request.revocation_nonce
+            || operation.spend != 0
+            || receipt.actor_pubkey != request.actor_id
+            || Some(receipt.session_epoch) != request.revoked_epoch.checked_add(1)
+        {
+            return Err(invalid(
+                "original revocation identity differs from operation",
+            ));
+        }
+        let prepared = self.prepare_stage_s1_paid_session_revocation(
+            &operation.original,
+            record.metadata().tick,
+        )?;
+        if prepared.events() != record.events() {
+            return Err(invalid("replayed revocation differs from durable original"));
+        }
+        Ok(prepared.install())
+    }
+
     /// Restore a physically selected native registration before gameplay replay.
     pub fn replay_stage_s1_paid_session_registration(
         self: Box<Self>,
@@ -137,7 +218,7 @@ impl World {
         Ok(prepared.install())
     }
 
-    /// Execute the production native Tick with a single verified Smelter build.
+    /// Execute the production native Tick with a single asset-free starter build.
     /// The Host owns signed admission, adjacent ledger identity and durability.
     pub fn prepare_stage_s1_paid_gameplay(
         self: Box<Self>,
@@ -146,18 +227,75 @@ impl World {
         action: Action,
         commit_tick: u64,
     ) -> Result<PreparedPaidGameplay, WorldError> {
-        let original = decode_intent(intent.signed_bytes)?;
-        if original.world_id != intent.world_wire_id
-            || original.actor_id != intent.actor_pubkey
-            || original.session_epoch != intent.session_epoch
-            || original.client_seq != intent.client_seq
-            || original.max_tick_expiry != intent.max_tick_expiry
-            || original.action.player_id != verified_player_id
-            || smelter_action(&original)? != action
-        {
+        self.prepare_stage_s1_leased_gameplay(intent, verified_player_id, action, commit_tick, None)
+    }
+
+    /// The single writer qualifies the lease for its world, tick and memory
+    /// pool and retains it through sync. Neither built-in starter factory
+    /// consumes blob contents. Replay therefore needs only the signed bytes.
+    pub fn prepare_stage_s1_leased_gameplay(
+        self: Box<Self>,
+        intent: &VerifiedIntent<'_>,
+        verified_player_id: &str,
+        action: Action,
+        commit_tick: u64,
+        lease: Option<&oasis7_cas::verified_retention::AssetLease<'_>>,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
+        let original = verified_original(intent)?;
+        let matches = match lease {
+            Some(lease) => lease.references() == &original.blob_refs,
+            None => original.blob_refs.iter().next().is_none(),
+        };
+        if !matches {
+            return Err(invalid(
+                "factory input lease differs from signed references",
+            ));
+        }
+        if original.action.player_id != verified_player_id || factory_action(&original)? != action {
             return Err(invalid("verified action differs from original gameplay"));
         }
         self.prepare_native_gameplay(&original, intent, action, commit_tick)
+    }
+
+    /// Commit only the signed identity and outcome. An expired request has
+    /// no simulation step, asset dependencies, events or delegation spend.
+    pub fn prepare_stage_s1_expired_gameplay(
+        self: Box<Self>,
+        intent: &VerifiedIntent<'_>,
+        commit_tick: u64,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
+        let original = verified_original(intent)?;
+        self.prepare_expired_original(&original, intent, commit_tick)
+    }
+
+    fn prepare_expired_original(
+        self: Box<Self>,
+        original: &IntentEnvelope,
+        intent: &VerifiedIntent<'_>,
+        commit_tick: u64,
+    ) -> Result<PreparedPaidGameplay, WorldError> {
+        self.check_stage_s1_gameplay_predecessor()?;
+        if self.pending_actions_len() != 0 || commit_tick <= original.max_tick_expiry {
+            return Err(invalid("expected expired gameplay on idle predecessor"));
+        }
+        let view = self
+            .stage_s1_session_authority(original.world_id, original.actor_id, commit_tick)?
+            .ok_or_else(|| invalid("missing expired gameplay session"))?;
+        self.validate_stage_s1_prepared_delegation(
+            intent,
+            commit_tick,
+            SCOPE_GAMEPLAY,
+            view.cumulative_quota_spend,
+        )?;
+        original
+            .verify_session_signature_with_key(view.session_pubkey)
+            .map_err(|_| invalid("expired gameplay session signature"))?;
+        Ok(PreparedPaidGameplay {
+            journal_start: self.journal.len(),
+            world: self,
+            receipt: expired_receipt(original, intent, commit_tick),
+            spend: 0,
+        })
     }
 
     /// Restore the exact accepted effect from a physically selected original.
@@ -196,8 +334,12 @@ impl World {
                 max_quota_spend: view.max_quota_spend,
             },
         };
-        let action = smelter_action(&original)?;
-        let prepared = self.prepare_native_gameplay(&original, &intent, action, metadata.tick)?;
+        let prepared = if metadata.tick > original.max_tick_expiry {
+            self.prepare_expired_original(&original, &intent, metadata.tick)?
+        } else {
+            let action = factory_action(&original)?;
+            self.prepare_native_gameplay(&original, &intent, action, metadata.tick)?
+        };
         if prepared.events() != record.events()
             || prepared.spend() != operation.spend
             || prepared.receipt() != receipt
@@ -223,6 +365,27 @@ impl World {
         Ok(())
     }
 
+    fn verify_paid_builder(
+        &self,
+        original: &IntentEnvelope,
+        intent: &VerifiedIntent<'_>,
+    ) -> Result<(), WorldError> {
+        let builder = original.action.target_agent_id.trim();
+        let owner = self
+            .current_agent_owner(builder)
+            .ok_or_else(|| invalid("gameplay Agent has no current owner"))?;
+        if owner.player_id != original.action.player_id
+            || crate::service_admission::agent_authority::owner_public_key(self, builder)
+                .map_err(|_| invalid("gameplay Agent has no canonical owner key"))?
+                != hex::encode(intent.actor_pubkey)
+        {
+            return Err(invalid(
+                "gameplay player or signer differs from Agent owner",
+            ));
+        }
+        Ok(())
+    }
+
     fn prepare_native_gameplay(
         mut self: Box<Self>,
         original: &IntentEnvelope,
@@ -238,18 +401,7 @@ impl World {
             return Err(invalid("gameplay predecessor or signed expiry"));
         }
         let builder = original.action.target_agent_id.trim();
-        let owner = self
-            .current_agent_owner(builder)
-            .ok_or_else(|| invalid("gameplay Agent has no current owner"))?;
-        if owner.player_id != original.action.player_id
-            || crate::service_admission::agent_authority::owner_public_key(&self, builder)
-                .map_err(|_| invalid("gameplay Agent has no canonical owner key"))?
-                != hex::encode(intent.actor_pubkey)
-        {
-            return Err(invalid(
-                "gameplay player or signer differs from Agent owner",
-            ));
-        }
+        self.verify_paid_builder(original, intent)?;
         let view = self
             .stage_s1_session_authority(original.world_id, original.actor_id, commit_tick)?
             .ok_or_else(|| invalid("missing gameplay session"))?;
@@ -259,10 +411,11 @@ impl World {
             .verify_session_signature_with_key(view.session_pubkey)
             .map_err(|_| invalid("original gameplay session signature"))?;
 
-        let Action::BuildFactory { spec, .. } = &action else {
+        let Action::BuildFactory { spec, site_id, .. } = &action else {
             return Err(invalid("unexpected admitted gameplay action"));
         };
         let expected_spec = spec.clone();
+        let expected_site = site_id.clone();
         let journal = JournalBoundary::capture(&self);
         let action_id = self.submit_action(action);
         self.step_inner()?;
@@ -278,7 +431,7 @@ impl World {
             .next()
             .filter(|_| starts.next().is_none())
             .ok_or_else(|| invalid("native Tick did not accept exactly one factory start"))?;
-        let spend = construction_spend(start, action_id, builder, &expected_spec)?;
+        let spend = construction_spend(start, action_id, builder, &expected_site, &expected_spec)?;
         let after = before
             .checked_add(spend)
             .ok_or_else(|| invalid("gameplay quota overflow"))?;
@@ -355,25 +508,39 @@ fn single_original_operation(
     Ok(operation)
 }
 
+fn verified_original(intent: &VerifiedIntent<'_>) -> Result<IntentEnvelope, WorldError> {
+    let original = decode_intent(intent.signed_bytes)?;
+    if original.world_id != intent.world_wire_id
+        || original.actor_id != intent.actor_pubkey
+        || original.session_epoch != intent.session_epoch
+        || original.client_seq != intent.client_seq
+        || original.max_tick_expiry != intent.max_tick_expiry
+    {
+        return Err(invalid("verified identity differs from original gameplay"));
+    }
+    Ok(original)
+}
+
 fn decode_intent(bytes: &[u8]) -> Result<IntentEnvelope, WorldError> {
     IntentEnvelope::decode(bytes).map_err(|_| invalid("invalid original gameplay wire"))
 }
 
-fn smelter_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
+fn factory_action(original: &IntentEnvelope) -> Result<Action, WorldError> {
     let request = &original.action;
     let builder = request.target_agent_id.trim();
-    if request.action_id != ACTION_BUILD_SMELTER_MK1
-        || request.player_id.is_empty()
-        || builder.is_empty()
-        || original.blob_refs.iter().next().is_some()
-    {
-        return Err(invalid("expected asset-free Smelter build gameplay"));
+    let (factory, site) = match request.action_id.as_str() {
+        ACTION_BUILD_SMELTER_MK1 => (FACTORY_SMELTER_MK1, SMELTER_SITE),
+        ACTION_BUILD_ASSEMBLER_MK1 => (FACTORY_ASSEMBLER_MK1, ASSEMBLER_SITE),
+        _ => return Err(invalid("unsupported native factory request")),
+    };
+    if request.player_id.is_empty() || builder.is_empty() {
+        return Err(invalid("expected factory build gameplay"));
     }
-    let spec = crate::builtin_factory_spec(FACTORY_SMELTER_MK1, FACTORY_SMELTER_MK1)
-        .ok_or_else(|| invalid("missing built-in Smelter spec"))?;
+    let spec = crate::builtin_factory_spec(factory, factory)
+        .ok_or_else(|| invalid("missing built-in factory spec"))?;
     Ok(Action::BuildFactory {
         builder_agent_id: builder.to_owned(),
-        site_id: SMELTER_SITE.to_owned(),
+        site_id: site.to_owned(),
         spec,
     })
 }
@@ -382,6 +549,7 @@ fn construction_spend(
     event: &WorldEvent,
     action_id: u64,
     builder: &str,
+    expected_site: &str,
     expected_spec: &FactoryModuleSpec,
 ) -> Result<u64, WorldError> {
     let WorldEventBody::Domain(DomainEvent::FactoryBuildStarted {
@@ -399,7 +567,7 @@ fn construction_spend(
     };
     if *job_id != action_id
         || builder_agent_id != builder
-        || site_id != SMELTER_SITE
+        || site_id != expected_site
         || spec != expected_spec
         || *contract_version != Some(crate::FACTORY_BUILD_STARTED_MODERN_VERSION)
     {
@@ -506,6 +674,30 @@ fn invalid(reason: &'static str) -> WorldError {
         reason: reason.to_owned(),
     }
 }
+
+fn expired_receipt(
+    original: &IntentEnvelope,
+    intent: &VerifiedIntent<'_>,
+    commit_tick: u64,
+) -> IntentReceipt {
+    let digest = *blake3::hash(intent.signed_bytes).as_bytes();
+    let mut hash = blake3::Hasher::new_derive_key("oasis7.stage-s1.expired-gameplay-receipt.v1");
+    hash.update(&digest);
+    hash.update(&commit_tick.to_le_bytes());
+    IntentReceipt {
+        actor_pubkey: original.actor_id,
+        session_epoch: original.session_epoch,
+        client_seq: original.client_seq.into(),
+        commit_tick: commit_tick.into(),
+        original_intent_digest: digest,
+        receipt_hash: *hash.finalize().as_bytes(),
+        outcome_code: 1, // OUTCOME_EXPIRED_NOOP in the WAL watermark.
+    }
+}
+
+#[path = "stage_s1_paid_group.rs"]
+mod group;
+pub use group::PreparedPaidGroup;
 
 #[cfg(test)]
 #[path = "stage_s1_paid_gameplay_tests.rs"]

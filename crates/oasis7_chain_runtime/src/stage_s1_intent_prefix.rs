@@ -21,6 +21,7 @@ pub(super) enum PrefixDecision {
 
 pub(super) struct OrderedIntent<'wire> {
     original: VerifiedIntent<'wire>,
+    pub(super) starting_spend: u64,
     actor_key: [u8; 16],
     fresh_blob_refs: Option<BlobRefList>,
 }
@@ -138,6 +139,34 @@ impl<'wire, C: FnMut() -> bool> IntentPrefix<'_, 'wire, '_, '_, C> {
             return Err(HostAdmissionError::Invalid("Stage S1 prefix memory pool"));
         }
         let fresh_blob_refs = verify_current_intent(tip.world(), &original, authority, ctx)?;
+        self.push_authenticated(original, fresh_blob_refs, authority.cumulative_quota_spend)
+    }
+
+    // dark: #8601. The Runtime reads the certificate from the retained
+    // registry at this writer tip, never from a caller-provided view.
+    pub(super) fn push_wire(
+        &mut self,
+        world: &oasis7_runtime::World,
+        bytes: &'wire [u8],
+    ) -> Result<PrefixDecision, HostAdmissionError> {
+        let (original, refs, starting_spend) =
+            oasis7_runtime::stage_s1::intent_wire::authenticate_gameplay_wire_with_spend(
+                world,
+                &self.parent.append,
+                bytes,
+                self.ctx,
+            )?;
+        self.push_authenticated(original, refs, starting_spend)
+    }
+
+    fn push_authenticated(
+        &mut self,
+        original: VerifiedIntent<'wire>,
+        fresh_blob_refs: BlobRefList,
+        starting_spend: u64,
+    ) -> Result<PrefixDecision, HostAdmissionError> {
+        let ctx = &mut *self.ctx;
+        let tip = self.parent.append.tip();
         let (key, decision) = ctx
             .contribute(|ctx| -> Result<_, PreflightError> {
                 let length = self.ordered.len() as u64;
@@ -190,7 +219,29 @@ impl<'wire, C: FnMut() -> bool> IntentPrefix<'_, 'wire, '_, '_, C> {
             })
             .map_err(PreflightError::into_host)?;
         match decision {
-            None => return Ok(PrefixDecision::PendingInPrefix),
+            None => {
+                // A contiguous but provisional sequence may refer to any
+                // earlier entry, not necessarily the actor's last one.
+                let count = self.ordered.len() as u64;
+                ctx.charge_work(
+                    count + 1,
+                    count * (16 + 4 + 8) + 2 * original.signed_bytes.len() as u64,
+                )
+                .map_err(|e| PreflightError::Control(e).into_host())?;
+                let same = self.ordered.iter().any(|candidate| {
+                    candidate.actor_key == key
+                        && candidate.original.session_epoch == original.session_epoch
+                        && candidate.original.client_seq == original.client_seq
+                        && candidate.original.signed_bytes == original.signed_bytes
+                });
+                return if same {
+                    Ok(PrefixDecision::PendingInPrefix)
+                } else {
+                    Err(HostAdmissionError::Invalid(
+                        "different signed Stage S1 original for pending sequence",
+                    ))
+                };
+            }
             Some(SequenceDecision::Execute) => {}
             Some(SequenceDecision::Cached(_) | SequenceDecision::StaleSequence) => {
                 return Ok(PrefixDecision::ReadCommittedHistory);
@@ -207,6 +258,7 @@ impl<'wire, C: FnMut() -> bool> IntentPrefix<'_, 'wire, '_, '_, C> {
         };
         self.ordered.push(OrderedIntent {
             original,
+            starting_spend,
             actor_key: key,
             fresh_blob_refs,
         });

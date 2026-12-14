@@ -5,7 +5,8 @@ pub(super) use super::event_processing::action_to_event_policy_contract_rejectio
 };
 use crate::{
     Action, ActionId, DomainEvent, EconomicContractFulfillmentKind, EconomicContractState,
-    EconomicContractStatus, RejectReason, WorldEventBody, WorldState, WorldTime,
+    EconomicContractStatus, GameplayPolicyState, RejectReason, WorldEventBody, WorldState,
+    WorldTime,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use std::convert::Infallible;
@@ -405,7 +406,7 @@ impl<'a> ContractRead<'a> for HotContractRead<'a> {
         Ok(self.0.has_data_access_permission(owner, accessor))
     }
     fn tax_bps(&self, kind: ResourceKind) -> u16 {
-        tax_bps(self.0, kind)
+        tax_bps(&self.0.gameplay_policy, kind)
     }
     fn balance(&mut self, id: &str, kind: ResourceKind) -> Result<Option<i64>, Self::Error> {
         Ok(self
@@ -419,8 +420,7 @@ impl<'a> ContractRead<'a> for HotContractRead<'a> {
     }
 }
 
-pub(super) fn tax_bps(state: &WorldState, kind: ResourceKind) -> u16 {
-    let policy = &state.gameplay_policy;
+pub(super) fn tax_bps(policy: &GameplayPolicyState, kind: ResourceKind) -> u16 {
     match kind {
         ResourceKind::Electricity => policy
             .electricity_tax_bps

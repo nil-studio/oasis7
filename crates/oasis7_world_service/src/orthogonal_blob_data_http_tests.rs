@@ -8,7 +8,7 @@ use std::{
     net::{TcpListener, TcpStream},
     time::Duration,
 };
-fn service<'a>(
+pub(super) fn service<'a>(
     f: &'a Storage,
     signer: &'a SigningKey,
     timeout: Duration,
@@ -23,7 +23,7 @@ fn service<'a>(
     )
     .unwrap()
 }
-fn request(f: &Storage, data: &[u8], nonce: u64) -> (PresignRequest, Vec<u8>, Vec<u8>) {
+pub(super) fn request(f: &Storage, data: &[u8], nonce: u64) -> (PresignRequest, Vec<u8>, Vec<u8>) {
     let fixture = f.current.fixture.lock().unwrap();
     let mut request = fixture.request();
     request.cid = *blake3::hash(data).as_bytes();
@@ -33,7 +33,10 @@ fn request(f: &Storage, data: &[u8], nonce: u64) -> (PresignRequest, Vec<u8>, Ve
     let original = raw(PRESIGN_PATH, &request, 8);
     (request, original, fixture.cert.encode().to_vec())
 }
-fn exchange<C: CurrentWorld + Sync>(server: &BlobDataHttp<'_, C>, request: &[u8]) -> Vec<u8> {
+pub(super) fn exchange<C: CurrentWorld + Sync>(
+    server: &BlobDataHttp<'_, C>,
+    request: &[u8],
+) -> Vec<u8> {
     std::thread::scope(|scope| {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
@@ -51,19 +54,19 @@ fn exchange<C: CurrentWorld + Sync>(server: &BlobDataHttp<'_, C>, request: &[u8]
         bytes
     })
 }
-fn presign(raw: &[u8], cert: &[u8]) -> Vec<u8> {
+pub(super) fn presign(raw: &[u8], cert: &[u8]) -> Vec<u8> {
     let mut bytes = format!("POST {PRESIGN_PATH} HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n", raw.len(), hex::encode(cert)).into_bytes();
     bytes.extend(raw);
     bytes
 }
-fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8> {
+pub(super) fn upload(raw: &[u8], cert: &[u8], ticket: &UploadTicket, data: &[u8]) -> Vec<u8> {
     let mut bytes = format!("POST {UPLOAD_PATH} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\nX-Oasis7-Upload-Token: {}.{}\r\n\r\n", data.len()+8, hex::encode(raw),hex::encode(cert),hex::encode(ticket.generation),hex::encode(ticket.token)).into_bytes();
     bytes.extend(0_u32.to_le_bytes());
     bytes.extend((data.len() as u32).to_le_bytes());
     bytes.extend(data);
     bytes
 }
-fn verify(
+pub(super) fn verify(
     f: &Storage,
     signer: &SigningKey,
     raw: &[u8],
@@ -297,7 +300,9 @@ fn data_http_headers_cors_proofs_and_disconnect_never_publish_success() {
 fn data_http_pending_and_active_uploads_share_get_slots_and_abort_workspaces() {
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
     let signer = SigningKey::from_bytes(&[31; 32]);
-    let http = service(&f, &signer, Duration::from_secs(5));
+    // Every ticket ages from presign, including while earlier sockets are
+    // admitted. Keep them live for the entire concurrent fixture.
+    let http = service(&f, &signer, Duration::from_secs(45));
     let data = vec![31; 1024];
     f.upload(&data);
     let baseline = f.budget.used();
@@ -353,13 +358,13 @@ fn data_http_pending_and_active_uploads_share_get_slots_and_abort_workspaces() {
                 borrowed.serve_connection(&mut socket)
             }));
             peers.push(peer);
-            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            let deadline = std::time::Instant::now() + Duration::from_secs(6);
             while f.budget.used() != baseline + (n + 1) * 512 * 1024 {
                 assert!(
                     std::time::Instant::now() < deadline,
                     "real upload workspace not acquired at phase {n}"
                 );
-                std::thread::yield_now();
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
         assert_eq!(f.budget.used(), baseline + 8 * 1024 * 1024);

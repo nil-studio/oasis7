@@ -1,7 +1,6 @@
 //! Bind one staged original to the authenticated writer and its input policy.
 use super::{
-    AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent,
-    prefix::{AdmittedPrefixInputs, AssetAdmittedPrefix},
+    AssetAdmittedIntent, IntentParent, IntentPath, VerifiedIntent, prefix::AdmittedPrefixInputs,
 };
 use oasis7_cas::verified_retention::RetentionError;
 use oasis7_cas::verified_retention::{MeteredAssetLeaseError, PreparedConsumedAssetLease};
@@ -130,13 +129,13 @@ impl DurableIntentPrefix<'_> {
     }
 }
 
-#[cfg(test)]
 impl<'owner, C: FnMut() -> bool> PreparedIntentPrefix<'owner, '_, '_, '_, '_, C> {
+    #[cfg(test)]
     pub(super) fn observe_ledger(&self) -> [u8; 32] {
         self.wal.ledger
     }
 
-    pub(super) fn persist_originals_fixture(
+    pub(super) fn persist_originals(
         self,
         fence: super::WalFence<'_>,
     ) -> Result<DurableIntentPrefix<'owner>, PersistIntentPrefixError> {
@@ -178,9 +177,9 @@ pub(super) enum PrepareIntentError {
 }
 
 impl<'owner> IntentParent<'owner> {
-    /// Registering a session changes the original writer's height but consumes
+    /// Changing session authority changes the original writer's height but consumes
     /// neither an Intent sequence nor a CAS reference.
-    pub(super) fn persist_registration<C: FnMut() -> bool>(
+    pub(super) fn persist_authority<C: FnMut() -> bool>(
         self,
         staged: &StageS1OriginalWrite<'_>,
         limits: StageS1OriginalLimits,
@@ -198,8 +197,16 @@ impl<'owner> IntentParent<'owner> {
             return Err(invalid);
         };
         let tick = append.tip().tick().checked_add(1).ok_or(invalid)?;
-        if operation.kind != StageS1OriginalKind::Register
-            || staged.consumed.iter().next().is_some()
+        if !matches!(
+            (operation.kind, &operation.receipt),
+            (
+                StageS1OriginalKind::Register,
+                StageS1OriginalReceipt::Register(_)
+            ) | (
+                StageS1OriginalKind::Revoke,
+                StageS1OriginalReceipt::Revoke(_)
+            )
+        ) || staged.consumed.iter().next().is_some()
             || !matches_parent(append.tip(), &staged.identity, tick)
             || !watermarks.uses_paid_budget(ctx.memory_budget())
         {
@@ -333,7 +340,7 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
 }
 
 impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
-    AssetAdmittedPrefix<'owner, '_, 'cas, 'run, 'budget, C>
+    AdmittedPrefixInputs<'owner, '_, 'cas, 'run, 'budget, C>
 {
     /// Bind the one candidate frame's exact FIFO and asset subset before the
     /// original, native watermark plan and physical lease can travel together.
@@ -355,7 +362,7 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
             authorized_refs,
             lease,
             ctx,
-        } = self.into_inputs();
+        } = self;
         let tip = append.tip();
         let slot_bytes = ordered.len() * size_of::<DedupSlot64>();
         ctx.charge_work(
@@ -381,7 +388,7 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
         if slots.capacity() != ordered.len() {
             return Err(PrepareIntentError::ForeignOriginal);
         }
-        for (candidate, operation) in ordered.iter().zip(staged.operations) {
+        for (index, (candidate, operation)) in ordered.iter().zip(staged.operations).enumerate() {
             let original = candidate.original();
             ctx.charge_work(
                 8,
@@ -396,6 +403,39 @@ impl<'owner, 'cas, 'run, 'budget, C: FnMut() -> bool>
                 || (expired
                     && (operation.spend != 0 || operation.event_start != operation.event_end))
             {
+                return Err(PrepareIntentError::ForeignOriginal);
+            }
+            // Every row was authenticated against the same committed tip.
+            // Sum prior validated deltas for this particular actor and epoch,
+            // including non-adjacent operations. The FIFO is capped at 128.
+            ctx.charge_work(
+                1 + index as u64,
+                24 + index as u64 * (32 + 4 + 8 + 8 + 32 + 8),
+            )
+            .map_err(PrepareIntentError::Control)?;
+            let mut cumulative = candidate
+                .starting_spend
+                .checked_add(operation.spend)
+                .ok_or(PrepareIntentError::ForeignOriginal)?;
+            for (prior, delta) in ordered[..index].iter().zip(&staged.operations[..index]) {
+                let previous = prior.original();
+                if previous.actor_pubkey == original.actor_pubkey
+                    && previous.session_epoch == original.session_epoch
+                {
+                    if prior.starting_spend != candidate.starting_spend
+                        || previous.delegation.certificate_digest
+                            != original.delegation.certificate_digest
+                        || previous.delegation.max_quota_spend
+                            != original.delegation.max_quota_spend
+                    {
+                        return Err(PrepareIntentError::ForeignOriginal);
+                    }
+                    cumulative = cumulative
+                        .checked_add(delta.spend)
+                        .ok_or(PrepareIntentError::ForeignOriginal)?;
+                }
+            }
+            if cumulative > original.delegation.max_quota_spend {
                 return Err(PrepareIntentError::ForeignOriginal);
             }
             slots.push(watermark_slot(tip, receipt, ctx)?);

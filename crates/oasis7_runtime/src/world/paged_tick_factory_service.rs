@@ -19,7 +19,10 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
-use oasis7_world_state::state::{FactoryRecycleReceiptV1, FactoryState};
+use oasis7_world_state::state::{
+    FactoryRecycleReceiptV1, FactoryState,
+    factory_durability_projection::{TickProductionBlock, TickProductionFollowup},
+};
 use oasis7_world_state::{
     control_page_cbor::{ControlPageContext, OwnedTickDomainEvent, TickEventMeta},
     state::industry_transition::{
@@ -66,12 +69,39 @@ pub(super) struct ServiceRows {
 #[derive(Default)]
 pub(super) struct ServiceFields {
     paused: bool,
+    block: Option<ReservedValue<Block>>,
+    resumed_at: Option<u64>,
     receipt: Option<ReservedValue<FactoryRecycleReceiptV1>>,
 }
 
+struct Block {
+    at: u64,
+    kind: String,
+    detail: String,
+}
+
 impl ServiceFields {
+    pub(super) fn followup(&self) -> TickProductionFollowup<'_> {
+        TickProductionFollowup {
+            blocked: self.block.as_ref().map(|block| TickProductionBlock {
+                at: block.at,
+                kind: &block.kind,
+                detail: &block.detail,
+            }),
+            resumed_at: self.resumed_at,
+        }
+    }
+
+    fn clears_history(&self) -> bool {
+        self.paused || self.block.is_some()
+    }
+
     pub(super) fn paused(&self) -> bool {
         self.paused
+    }
+
+    pub(super) fn recycle_receipt(&self) -> Option<&FactoryRecycleReceiptV1> {
+        self.receipt.as_deref()
     }
 
     pub(super) fn retired(&self) -> bool {
@@ -80,6 +110,10 @@ impl ServiceFields {
 }
 
 impl ServiceRows {
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
     pub(super) fn get<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -93,6 +127,11 @@ impl ServiceRows {
         if row.is_some_and(|row| {
             !row.fee.uses_budget(ctx.memory_budget())
                 || !row._key_fee.uses_budget(ctx.memory_budget())
+                || row
+                    .value
+                    .block
+                    .as_ref()
+                    .is_some_and(|block| !block.uses_budget(ctx.memory_budget()))
                 || row
                     .value
                     .receipt
@@ -115,7 +154,7 @@ impl ServiceRows {
         let old = self.get(id, ctx)?;
         let mut fields = ServiceFields {
             paused: old.is_some_and(|old| old.paused),
-            receipt: None,
+            ..Default::default()
         };
         match change {
             FactoryServiceChange::Pause { .. } => fields.paused = true,
@@ -128,10 +167,20 @@ impl ServiceRows {
                 ));
             }
         }
+        self.prepare_row(id, fields, old.is_none(), ctx)
+    }
+
+    fn prepare_row<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        fields: ServiceFields,
+        insert: bool,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedFactoryFields> {
         let count = self
             .rows
             .len()
-            .checked_add(usize::from(old.is_none()))
+            .checked_add(usize::from(insert))
             .ok_or_else(invalid)?;
         pay_lookup(count, id, ctx)?;
         pay_lookup(count, id, ctx)?;
@@ -146,15 +195,22 @@ impl ServiceRows {
     }
 }
 
-struct PreparedFactoryFields {
+pub(super) struct PreparedFactoryFields {
     fields: Update<ServiceFields>,
     growth: MapGrowth,
 }
 impl PreparedFactoryFields {
-    fn apply(self, rows: &mut ServiceRows) {
+    pub(super) fn apply(self, rows: &mut ServiceRows) {
         let Self { mut fields, growth } = self;
         growth.apply(&mut rows.nodes);
-        drop(rows.rows.remove_entry(&fields.key));
+        // Pause and resume hide the text, but retain the last block time.
+        // Transfer the paid row without allocating or cloning its strings.
+        if let Some((_, mut prior)) = rows.rows.remove_entry(&fields.key)
+            && fields.value.block.is_none()
+            && !fields.value.retired()
+        {
+            fields.value.block = prior.value.block.take();
+        }
         let key = std::mem::take(&mut fields.key);
         rows.rows.insert(key, fields);
     }
@@ -165,6 +221,86 @@ fn invalid() -> PagedActionError {
 }
 
 impl FactoryRows<'_> {
+    /// Only the ordinary scheduler can supply these nonterminal events.
+    /// Terminal failure dispositions use the separate job settlement path.
+    // dark: #8600
+    pub(super) fn prepare_production_fields<C: FnMut() -> bool>(
+        &self,
+        event: &DomainEvent,
+        now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedFactoryFields> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(
+            3,
+            (size_of::<DomainEvent>() + size_of::<ServiceFields>()) as u64,
+        )?;
+        let (id, fields) = match event {
+            DomainEvent::FactoryProductionBlocked {
+                factory_id,
+                blocker_kind,
+                blocker_detail,
+                ..
+            } => {
+                let bytes = blocker_kind
+                    .len()
+                    .checked_add(blocker_detail.len())
+                    .ok_or_else(invalid)?;
+                if bytes > maximum
+                    || matches!(
+                        blocker_kind.as_str(),
+                        "product_validation" | "industrial_termination"
+                    )
+                    || self
+                        .read(factory_id, ctx)?
+                        .is_none_or(|row| row.active_jobs() != 0)
+                {
+                    return Err(invalid());
+                }
+                ctx.charge_work(2, bytes as u64)?;
+                let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                let block = fee.retain(Block {
+                    at: now,
+                    kind: blocker_kind.clone(),
+                    detail: blocker_detail.clone(),
+                });
+                (
+                    factory_id,
+                    ServiceFields {
+                        block: Some(block),
+                        ..Default::default()
+                    },
+                )
+            }
+            DomainEvent::FactoryProductionResumed {
+                factory_id, job_id, ..
+            } => {
+                let row = self.read(factory_id, ctx)?.ok_or_else(invalid)?;
+                if row
+                    .recipe_production()
+                    .is_none_or(|start| start.job_id != *job_id)
+                {
+                    return Err(invalid());
+                }
+                (
+                    factory_id,
+                    ServiceFields {
+                        paused: self
+                            .service
+                            .get(factory_id, ctx)?
+                            .is_some_and(ServiceFields::paused),
+                        resumed_at: Some(now),
+                        ..Default::default()
+                    },
+                )
+            }
+            _ => return Err(invalid()),
+        };
+        let insert = self.service.get(id, ctx)?.is_none();
+        self.service.prepare_row(id, fields, insert, ctx)
+    }
+
     pub(super) fn apply_industry_stage(&mut self, progress: Option<(IndustryStage, u64)>) {
         if let Some(progress) = progress {
             self.service.progress = Some(progress);
@@ -197,10 +333,10 @@ impl FactoryRows<'_> {
         Ok(self.base.state.retired_factory_ids.contains(id))
     }
 
-    fn service_progress<C: FnMut() -> bool>(
+    pub(super) fn prepare_industry_progress<C: FnMut() -> bool>(
         &self,
-        id: &str,
-        remove: bool,
+        changed_factory: Option<(&str, bool)>,
+        governed: bool,
         now: u64,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<(IndustryStage, u64)>> {
@@ -208,15 +344,22 @@ impl FactoryRows<'_> {
         let mut stable = false;
         let mut completed = 0u64;
         for (key, row) in &state.factories {
-            ctx.charge_work(1, id.len() as u64 + size_of::<FactoryState>() as u64)?;
+            ctx.charge_work(
+                1,
+                changed_factory.map_or(0, |(id, _)| id.len()) as u64
+                    + size_of::<FactoryState>() as u64,
+            )?;
             let changes = self.service.get(key, ctx)?;
-            if (remove && key == id) || changes.is_some_and(ServiceFields::retired) {
+            let selected = changed_factory.is_some_and(|(id, _)| key == id);
+            if (selected && changed_factory.is_some_and(|(_, remove)| remove))
+                || changes.is_some_and(ServiceFields::retired)
+            {
                 continue;
             }
             completed = completed
                 .checked_add(row.production.completed_jobs)
                 .ok_or_else(invalid)?;
-            if !stable && key != id && !changes.is_some_and(|fields| fields.paused) {
+            if !stable && !selected && !changes.is_some_and(ServiceFields::clears_history) {
                 // The native stable predicate compares exactly these recipe IDs.
                 let recipe = row
                     .production
@@ -234,8 +377,6 @@ impl FactoryRows<'_> {
         }
         let progress = &state.industry_progress;
         let current = self.industry_stage();
-        let governed =
-            state.gameplay_policy.electricity_tax_bps > 0 || state.gameplay_policy.data_tax_bps > 0;
         let next = industry_stage_for_progress(
             stable,
             completed,
@@ -250,6 +391,7 @@ struct ServiceView<'a, 'base, 'io, 'ctx, C> {
     actors: &'a AgentRows<'base>,
     factories: &'a FactoryRows<'base>,
     materials: &'a MaterialRows<'base>,
+    governed: bool,
     ctx: &'io mut ControlPageContext<'ctx, C>,
 }
 
@@ -397,7 +539,12 @@ fn prepare_writes<'a, C: FnMut() -> bool>(
                     .service
                     .prepare(id, plan.change, value, maximum, read.ctx)?,
             ),
-            read.factories.service_progress(id, true, now, read.ctx)?,
+            read.factories.prepare_industry_progress(
+                Some((id, true)),
+                read.governed,
+                now,
+                read.ctx,
+            )?,
         ),
         FactoryServiceChange::Pause { id } => {
             let fields = read
@@ -413,7 +560,12 @@ fn prepare_writes<'a, C: FnMut() -> bool>(
             (
                 None,
                 fields,
-                read.factories.service_progress(id, false, now, read.ctx)?,
+                read.factories.prepare_industry_progress(
+                    Some((id, false)),
+                    read.governed,
+                    now,
+                    read.ctx,
+                )?,
             )
         }
         FactoryServiceChange::AlreadyRetired => (None, None, None),
@@ -473,6 +625,8 @@ where
             let Some(request) = Request::from_action(envelope.id, &envelope.action) else {
                 return Ok(None);
             };
+            let policy = self.latest_gameplay_policy(ctx)?;
+            let governed = policy.electricity_tax_bps > 0 || policy.data_tax_bps > 0;
             let event = service_paid(request, maximum, ctx, |ctx| {
                 decide(
                     request,
@@ -480,6 +634,7 @@ where
                         actors: &self.agents,
                         factories: &self.factories,
                         materials: &self.materials,
+                        governed,
                         ctx,
                     },
                 )
@@ -492,6 +647,7 @@ where
                     actors: &self.agents,
                     factories: &self.factories,
                     materials: &self.materials,
+                    governed,
                     ctx,
                 },
             )?;
@@ -510,9 +666,7 @@ where
             actor.apply(&mut self.agents);
         }
         writes.materials.apply(&mut self.materials);
-        if writes.progress.is_some() {
-            self.factories.service.progress = writes.progress;
-        }
+        self.factories.apply_industry_stage(writes.progress);
     }
 
     // dark: #8600
@@ -592,4 +746,4 @@ where
 
 #[cfg(test)]
 #[path = "paged_tick_factory_service_tests.rs"]
-mod tests;
+pub(super) mod tests;

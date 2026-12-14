@@ -264,5 +264,88 @@ class AdditiveGovernanceRegistrations(_ScopeFixtureBase):
         self.assertEqual(self.select(source, self.commit())['groups'], ['baseline', 'workflow_governance'])
 
 
+class CiHotfixFastLaneTests(_ScopeFixtureBase):
+    def trusted_config(self):
+        return json.loads((HERE / 'ci-required-scope.json').read_text())
+
+    def test_ci_hotfix_fast_lane_narrows_shared_controls_and_preserves_unknown_input_gate(self):
+        import sys
+
+        config = self.trusted_config()
+        self.write('.github/workflows/rust.yml', 'name: Rust\n')
+        self.write('scripts/ci-tests.sh', '#!/usr/bin/env bash\n')
+        self.write('scripts/cargo-dev-architecture.py', '# changed architecture checker\n')
+        self.write('scripts/ci-ecs-cache.py', '# compile_metrics contract owner\n')
+        self.write('crates/core/src/lib.rs', '#[cfg(target_os = "linux")] pub fn probe() {}\n')
+        head = self.commit()
+
+        # Without ci_hotfix, shared workflow and control edits fall back to scope=full.
+        ordinary = selector.select(config, self.base, head, profile='pr-fast')
+        self.assertEqual(ordinary['scope'], 'full')
+        self.assertNotIn('ci_hotfix_override', ordinary)
+
+        # With ci_hotfix on pr-fast, narrow to baseline + workflow_governance (+ matched Python contract groups).
+        hotfix = selector.select(config, self.base, head, profile='pr-fast', ci_hotfix=True)
+        self.assertEqual(hotfix['scope'], 'targeted')
+        self.assertIs(hotfix.get('ci_hotfix_override'), True)
+        self.assertEqual(hotfix['groups'], ['baseline', 'compile_metrics', 'workflow_governance'])
+        self.assertEqual(hotfix['oasis7_required_packages'], [])
+        self.assertEqual(hotfix['oasis7_required_wasm_packages'], [])
+        self.assertEqual(hotfix['workspace_support_profiles'], [])
+        self.assertEqual(hotfix['architecture']['mode'], 'targeted')
+        self.assertEqual(hotfix['architecture']['packages'], [])
+        self.assertEqual(hotfix['windows_qualification'], {'version': 1, 'mode': 'targeted', 'packages': []})
+        self.assertFalse(hotfix['test_policy_changed'])
+        self.assertIn(
+            'authorized ci-hotfix fast lane: narrowed to control-plane baseline and workflow_governance',
+            hotfix['reasons'],
+        )
+
+        # CLI --ci-hotfix writes run_rust_architecture=false and ci_hotfix_override=true.
+        gh_out = Path('gh-output.txt')
+        plan_out = Path('plan-output.json')
+        cli = subprocess.run(
+            [
+                sys.executable, str(HERE / 'plan-rust-required-scope.py'),
+                '--base-ref', self.base, '--head-ref', head,
+                '--profile', 'pr-fast', '--policy-ref', self.base,
+                '--ci-hotfix', '--github-output', str(gh_out), '--output', str(plan_out),
+            ],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        self.assertIs(json.loads(plan_out.read_text()).get('ci_hotfix_override'), True)
+        gh_lines = set(gh_out.read_text().splitlines())
+        self.assertIn('run_baseline=true', gh_lines)
+        self.assertIn('run_workflow_governance=true', gh_lines)
+        self.assertIn('run_rust_baseline=false', gh_lines)
+        self.assertIn('run_rust_architecture=false', gh_lines)
+        self.assertIn('run_oasis7_required=false', gh_lines)
+
+        # Reject invalid profiles, extra group requests, local snapshots, and unregistered unknown paths.
+        for bad_profile in (None, 'main-fast'):
+            with self.assertRaisesRegex(ValueError, '--ci-hotfix requires --profile pr-fast'):
+                selector.select(config, self.base, head, profile=bad_profile, ci_hotfix=True)
+        with self.assertRaisesRegex(ValueError, '--ci-hotfix does not accept'):
+            selector.select(config, self.base, head, additions=['net'], profile='pr-fast', ci_hotfix=True)
+        with self.assertRaisesRegex(ValueError, '--ci-hotfix does not accept'):
+            selector.select(config, self.base, head, profile='pr-fast', local_inputs={'version': 1}, ci_hotfix=True)
+        bad_full = subprocess.run(
+            [
+                sys.executable, str(HERE / 'plan-rust-required-scope.py'),
+                '--head-ref', head, '--profile', 'periodic-full', '--ci-hotfix',
+            ],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(bad_full.returncode, 2)
+        self.assertIn('full inventory does not accept --ci-hotfix', bad_full.stderr)
+
+        self.base = head
+        self.write('scripts/unregistered-mystery-file.py', '# unknown\n')
+        unknown_head = self.commit()
+        with self.assertRaises(selector.UnknownInputsError):
+            selector.select(config, self.base, unknown_head, profile='pr-fast', ci_hotfix=True)
+
+
 if __name__ == '__main__':
     unittest.main()
