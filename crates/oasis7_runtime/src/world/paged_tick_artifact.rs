@@ -7,6 +7,9 @@ use oasis7_agent_api::module_source::{
 use oasis7_proto::memory_budget::MemoryReservation;
 use std::{cell::RefCell, io};
 
+// Host streaming ABI: diagnostics share the output ceiling and have a
+// separate prepaid 64 KiB maximum, including unused String capacity.
+const MAX_DIAGNOSTIC: usize = 64 * 1024;
 struct Output {
     bytes: Vec<u8>,
     fee: Option<MemoryReservation>,
@@ -116,6 +119,17 @@ fn compile<C: FnMut() -> bool>(
     }
     if !meter.borrow_mut().charge(1, 0) {
         return Err(meter.borrow_mut().failure.take().unwrap_or_else(invalid));
+    }
+    if let Err(
+        CompileError::ModuleChangeInvalid { reason }
+        | CompileError::Io(reason)
+        | CompileError::Unavailable(reason),
+    ) = &result
+    {
+        if reason.capacity() > maximum.min(MAX_DIAGNOSTIC) {
+            return Err(invalid());
+        }
+        meter.borrow_mut().ctx.charge_work(2, reason.len() as u64)?;
     }
     match result {
         Ok(()) => Ok(Ok(sink.output)),
@@ -227,6 +241,11 @@ where
                     )?;
                     length = length.checked_add(bytes.len()).ok_or_else(invalid)?;
                 }
+                // Reserve before transferring control to the compiler and hold
+                // through construction of any rejection from the returned text.
+                let _diagnostic = ctx
+                    .memory_budget()
+                    .reserve(maximum.min(MAX_DIAGNOSTIC), MemoryClass::Ordinary)?;
                 let output = match compile(
                     self.base.source_compiler.metered(),
                     module_id,

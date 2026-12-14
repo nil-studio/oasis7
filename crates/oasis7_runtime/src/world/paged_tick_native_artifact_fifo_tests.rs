@@ -81,8 +81,15 @@ fn compiled_content_and_binary_use_one_deployment_and_reset_open_market() {
             state.agents["seller"]
                 .state
                 .resources
+                .get(ResourceKind::Data),
+            99
+        );
+        assert_eq!(
+            state.agents["seller"]
+                .state
+                .resources
                 .get(ResourceKind::Electricity),
-            96
+            97
         );
         assert_eq!(
             state.agents["other"]
@@ -192,6 +199,31 @@ fn ignored_stream_failure_discards_the_earlier_paid_deployment() {
     let mut w = fixture_market();
     w.set_module_source_compiler(Arc::new(Broken));
     w.submit_action(binary("buyer"));
+    w.submit_action(source());
+    with_phase(w, no_stop, |phase, worker| {
+        assert!(phase.drain_native_fifo(worker, MAX).is_err())
+    });
+}
+struct OversizedError;
+impl ModuleSourceCompiler for OversizedError {
+    fn compile(&self, _: &str, _: &ModuleSourcePackage) -> Result<Vec<u8>, Error> {
+        panic!("unmetered call")
+    }
+    fn compile_to(
+        &self,
+        _: &str,
+        _: &ModuleSourcePackage,
+        _: usize,
+        _: &mut dyn std::io::Write,
+        _: &mut dyn FnMut(u64, u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        Err(Error::Io(String::with_capacity(65537)))
+    }
+}
+#[test]
+fn compiler_error_capacity_cannot_escape_diagnostic_reservation() {
+    let mut w = fixture_market();
+    w.set_module_source_compiler(Arc::new(OversizedError));
     w.submit_action(source());
     with_phase(w, no_stop, |phase, worker| {
         assert!(phase.drain_native_fifo(worker, MAX).is_err())
