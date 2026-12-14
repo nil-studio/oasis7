@@ -660,28 +660,25 @@ decode_enum!(oasis7_agent_api::game::TaskContextAuthorityModeV1, roundtrip_task_
 });
 
 // Source: crates/oasis7_agent_api/src/game/executor.rs :: TaskContextIdentityV1
-decode_struct!(
-    oasis7_agent_api::game::TaskContextIdentityV1,
-    roundtrip_task_context_identity_v1 {
-        authority_mode: (
-            "authority_mode",
-            Option<oasis7_agent_api::game::TaskContextAuthorityModeV1>,
-            default
-        ),
-        native_authorization_root: ("native_authorization_root", Option<String>, default),
-        schema_revision: ("schema_revision", u32, required),
-        fence: ("fence", oasis7_agent_api::game::GameTaskFenceV1, required),
-        agent_session_id: ("agent_session_id", String, required),
-        agent_turn_id: ("agent_turn_id", String, required),
-        decision_request_id: ("decision_request_id", String, required),
-        retry_seq: ("retry_seq", u64, required),
-        transport_attempt: ("transport_attempt", u64, required),
-        request_commitment: ("request_commitment", String, required),
-        context_commitment: ("context_commitment", String, required),
-        provider_invocation_commitment: ("provider_invocation_commitment", String, required),
-        valid_until_tick: ("valid_until_tick", oasis7_agent_api::game::DecimalU64, required),
-    }
-);
+decode_struct!(oasis7_agent_api::game::TaskContextIdentityV1, roundtrip_task_context_identity_v1 {
+    authority_mode: (
+        "authority_mode",
+        Option<oasis7_agent_api::game::TaskContextAuthorityModeV1>,
+        default
+    ),
+    native_authorization_root: ("native_authorization_root", Option<String>, default),
+    schema_revision: ("schema_revision", u32, required),
+    fence: ("fence", oasis7_agent_api::game::GameTaskFenceV1, required),
+    agent_session_id: ("agent_session_id", String, required),
+    agent_turn_id: ("agent_turn_id", String, required),
+    decision_request_id: ("decision_request_id", String, required),
+    retry_seq: ("retry_seq", u64, required),
+    transport_attempt: ("transport_attempt", u64, required),
+    request_commitment: ("request_commitment", String, required),
+    context_commitment: ("context_commitment", String, required),
+    provider_invocation_commitment: ("provider_invocation_commitment", String, required),
+    valid_until_tick: ("valid_until_tick", oasis7_agent_api::game::DecimalU64, required),
+});
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: WakeConditionV1
 decode_struct!(oasis7_agent_api::legacy_scheduler::WakeConditionV1, roundtrip_wake_condition_v1 {
