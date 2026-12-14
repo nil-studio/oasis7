@@ -895,7 +895,13 @@ impl TrustedCommandStage<'_> {
 
 fn market_stock_fields(event: &DomainEvent) -> Option<(&str, Option<&str>, ResourceKind, i64)> {
     match event {
-        DomainEvent::ModuleArtifactListed {
+        DomainEvent::ModuleArtifactDeployed {
+            publisher_agent_id: actor,
+            fee_kind,
+            fee_amount,
+            ..
+        }
+        | DomainEvent::ModuleArtifactListed {
             seller_agent_id: actor,
             fee_kind,
             fee_amount,

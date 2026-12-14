@@ -1,14 +1,17 @@
 use super::*;
 
 impl World {
-    pub(super) fn module_deploy_fee_amount(bytes_len: usize) -> i64 {
+    pub(in crate::world) fn module_deploy_fee_amount(bytes_len: usize) -> i64 {
         let bytes_len = bytes_len as i64;
         (bytes_len.saturating_add(MODULE_DEPLOY_FEE_BYTES_PER_ELECTRICITY - 1)
             / MODULE_DEPLOY_FEE_BYTES_PER_ELECTRICITY)
             .max(1)
     }
 
-    pub(super) fn module_compile_fee_amount(source_bytes_len: usize, wasm_bytes_len: usize) -> i64 {
+    pub(in crate::world) fn module_compile_fee_amount(
+        source_bytes_len: usize,
+        wasm_bytes_len: usize,
+    ) -> i64 {
         let total_bytes = source_bytes_len.saturating_add(wasm_bytes_len) as i64;
         (total_bytes.saturating_add(MODULE_COMPILE_FEE_BYTES_PER_ELECTRICITY - 1)
             / MODULE_COMPILE_FEE_BYTES_PER_ELECTRICITY)

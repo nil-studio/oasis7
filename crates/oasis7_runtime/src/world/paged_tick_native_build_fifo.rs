@@ -125,6 +125,8 @@ where
                         | Action::OpenGovernanceProposal { .. }
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
+                        | Action::DeployModuleArtifact { .. }
+                        | Action::CompileModuleArtifactFromSource { .. }
                         | Action::ListModuleArtifactForSale { .. }
                         | Action::RedeemPower { .. }
                         | Action::RedeemPowerSigned { .. }
