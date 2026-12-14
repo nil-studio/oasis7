@@ -743,6 +743,18 @@ mod tests {
             Err(PlanCandidateError::PlanIdentity)
         ));
         let mut invalid = input();
+        invalid.identity.execution_version = "v2";
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, invalid),
+            Err(PlanCandidateError::PlanIdentity)
+        ));
+        let mut invalid = input();
+        invalid.identity.expected_plan_hash[0] ^= 1;
+        assert!(matches!(
+            world.compile_rule_plan_candidate(&wire, invalid),
+            Err(PlanCandidateError::PlanIdentity)
+        ));
+        let mut invalid = input();
         invalid.node_limits.total_artifact_bytes = artifact_len - 1;
         assert!(matches!(
             world.compile_rule_plan_candidate(&wire, invalid),
