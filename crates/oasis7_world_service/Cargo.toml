@@ -36,6 +36,9 @@ bounded_rustls = { package = "rustls", path = "../../vendor/rustls-0.23.46", def
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_simulator = { path = "../oasis7_simulator", default-features = false }
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+oasis7_transport_storage = { path = "../oasis7_transport_storage", features = ["test-support"] }
+
 [dev-dependencies]
 oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
