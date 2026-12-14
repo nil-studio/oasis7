@@ -862,7 +862,9 @@ fn certified_root_reads_the_paid_world_digest_before_each_distinct_request() {
     use oasis7_agent_api::world_action::{
         IndustrialWorkCommandV1 as Op, WorldRuleCommandV1 as Rule,
     };
-    let (state, key, mut op) = root_fixture();
+    let (mut state, key, mut op) = root_fixture();
+    // The first accepted root must initialize rules before the next digest.
+    state.world_rules = None;
     let mut source = World::new_with_state(state);
     source.chain_resource_manifest.world_id = "root-world".into();
     source.chain_resource_manifest.chain_id = "root-chain".into();
