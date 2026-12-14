@@ -246,6 +246,16 @@ impl EmergencySupplyStateV1 {
         now: u64,
         quantity: i64,
     ) -> Result<Self, WorldError> {
+        self.check_consumption_source(state, actor, obligation, now)?;
+        self.prepare_consumption(actor, obligation, recipe, now, quantity)
+    }
+    pub fn check_consumption_source(
+        &self,
+        state: &WorldState,
+        actor: &str,
+        obligation: &str,
+        now: u64,
+    ) -> Result<(), WorldError> {
         let source = self
             .minimum_services
             .get(obligation)
@@ -271,6 +281,6 @@ impl EmergencySupplyStateV1 {
         if !validate_location(state, actor, &service.location_id, now) {
             return Err(invalid("unsupported_resource_path"));
         }
-        self.prepare_consumption(actor, obligation, recipe, now, quantity)
+        Ok(())
     }
 }

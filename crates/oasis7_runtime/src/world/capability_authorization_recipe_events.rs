@@ -7,7 +7,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
-        stocks: PreparedNativeActorStocks,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -19,7 +19,23 @@ impl TrustedCommandStage<'_> {
             io,
             event,
             Domain::RecipeStart(action_id),
-            |stage, event| stocks.qualify(stage, io, action_id, event),
+            |stage, event| match (&stocks, &event.body) {
+                (
+                    None,
+                    WorldEventBody::Domain(crate::DomainEvent::RecipeStarted {
+                        emergency_power_obligation: Some(_),
+                        ..
+                    }),
+                ) => Ok(()),
+                (
+                    Some(stocks),
+                    WorldEventBody::Domain(crate::DomainEvent::RecipeStarted {
+                        emergency_power_obligation: None,
+                        ..
+                    }),
+                ) => stocks.qualify(stage, io, action_id, event),
+                _ => Err(PagedActionError::Invalid("recipe electricity authority")),
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Recipe start body"));
@@ -27,7 +43,9 @@ impl TrustedCommandStage<'_> {
                 apply(body)
             },
         )?;
-        stocks.install(self);
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
         Ok(id)
     }
 

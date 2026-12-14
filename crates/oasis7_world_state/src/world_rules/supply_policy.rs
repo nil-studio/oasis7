@@ -188,6 +188,26 @@ impl EmergencySupplyStateV1 {
         now: u64,
         quantity: i64,
     ) -> Result<Self, WorldError> {
+        let (key, remaining) =
+            self.consumption_balance(actor, obligation, recipe, now, quantity, None)?;
+        let mut next = self.clone();
+        next.restricted_power
+            .get_mut(&key)
+            .expect("validated restricted power")
+            .remaining = remaining;
+        Ok(next)
+    }
+    /// Sparse successor of the same ledger cell used by Hot. The Tick writer
+    /// supplies only a prior debit of this exact obligation and window.
+    pub fn consumption_balance(
+        &self,
+        actor: &str,
+        obligation: &str,
+        recipe: &str,
+        now: u64,
+        quantity: i64,
+        latest: Option<i64>,
+    ) -> Result<(String, i64), WorldError> {
         let service = self
             .services
             .get(obligation)
@@ -197,16 +217,15 @@ impl EmergencySupplyStateV1 {
             return Err(invalid("scope_mismatch"));
         }
         let key = need_key(obligation, now / 60 * 60);
-        let mut next = self.clone();
-        let power = next
+        let power = self
             .restricted_power
-            .get_mut(&key)
+            .get(&key)
             .ok_or_else(|| invalid("resource_blocked"))?;
-        if power.beneficiary_id != actor || power.remaining < quantity {
+        let remaining = latest.unwrap_or(power.remaining);
+        if power.beneficiary_id != actor || remaining > power.remaining || remaining < quantity {
             return Err(invalid("resource_blocked"));
         }
-        power.remaining -= quantity;
-        Ok(next)
+        Ok((key, remaining - quantity))
     }
 }
 /// Hamilton allocation: exact integer floors followed by descending fractional

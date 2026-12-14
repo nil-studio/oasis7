@@ -85,7 +85,6 @@ where
                         || !base.state.module_instances.is_empty()
                         || !base.state.installed_module_targets.is_empty()
                         || !base.state.module_states.is_empty()
-                        || base.state.world_rules.is_some()
                     {
                         return Err(unsupported("native actor/factory module/rule profile"));
                     }
@@ -104,11 +103,20 @@ where
         while let Some(front) = frame.next_governance_front(maximum, maximum)? {
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
+                if base.state.world_rules.is_some()
+                    && !matches!(
+                        &front.original.action,
+                        Action::ScheduleEssentialRecipe { .. }
+                    )
+                {
+                    return Err(unsupported("native actor/factory module/rule profile"));
+                }
                 if !matches!(
                     &front.original.action,
                     Action::WorldServiceIntent { .. }
                         | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
+                        | Action::ScheduleEssentialRecipe { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }

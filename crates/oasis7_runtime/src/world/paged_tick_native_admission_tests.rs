@@ -55,3 +55,63 @@ fn service_intent_requires_driver_and_preserves_governance_error_priority() {
         }
     }
 }
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn emergency_recipe_debits_only_restricted_interval_once() {
+    let (mut world, mut action) = crate::world_rules::essential_recipe_fixture();
+    let Action::ScheduleEssentialRecipe { batches, .. } = &mut action else {
+        unreachable!()
+    };
+    *batches = 2;
+    let key = oasis7_world_state::world_rules::need_key("minimum-primary", 960);
+    let before = world
+        .state
+        .world_rules
+        .as_ref()
+        .unwrap()
+        .emergency_supply
+        .restricted_power[&key]
+        .remaining;
+    let stock = world
+        .agent_resource_balance("primary", ResourceKind::Electricity)
+        .unwrap();
+    world.submit_action(action.clone());
+    let last = world.submit_action(action);
+    industry_fifo::compare(world, last, |prefix, events| {
+        let mut power = Vec::new();
+        for event in events {
+            if let WorldEventBody::Domain(DomainEvent::RecipeStarted {
+                power_required,
+                emergency_power_obligation,
+                ..
+            }) = &event.body
+            {
+                assert_eq!(
+                    emergency_power_obligation.as_deref(),
+                    Some("minimum-primary")
+                );
+                power.push(*power_required);
+            }
+        }
+        assert_eq!(power.len(), 1);
+        assert_eq!(
+            prefix
+                .state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .emergency_supply
+                .restricted_power[&key]
+                .remaining,
+            before - power[0]
+        );
+        assert_eq!(
+            prefix
+                .agent_resource_balance("primary", ResourceKind::Electricity)
+                .unwrap(),
+            stock
+        );
+        assert!(events.iter().any(|event|matches!(&event.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}

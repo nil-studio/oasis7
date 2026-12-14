@@ -71,6 +71,7 @@ pub struct WorldStateProjection<'a> {
     tick_contract_fields: Option<TickContractFields<'a>>,
     tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
     tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
+    tick_restricted_power: Option<&'a std::collections::BTreeMap<String,i64>>,
     tick_organization_membership: Option<&'a TickOrganizationMembership<'a>>,
     tick_gameplay_policy: Option<TickGameplayPolicy<'a>>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
@@ -155,6 +156,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_contract_fields: None,
             tick_data_permissions: None,
             tick_collect_data_nonces: None,
+            tick_restricted_power: None,
             tick_organization_membership: None,
             tick_gameplay_policy: None,
             tick_claim_fields: None,
@@ -387,6 +389,13 @@ impl<'a> WorldStateProjection<'a> {
     }
 
     // dark: #8600
+    pub fn with_tick_restricted_power(
+        mut self,
+        edits: &'a std::collections::BTreeMap<String, i64>,
+    ) -> Self {
+        self.tick_restricted_power = (!edits.is_empty()).then_some(edits);
+        self
+    }
     pub fn with_tick_organization_membership(
         mut self,
         membership: &'a TickOrganizationMembership<'a>,

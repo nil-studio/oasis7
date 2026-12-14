@@ -73,6 +73,15 @@ pub struct WorldRulesContinuityProjection<'a, T: ?Sized = OrganizationContinuity
 
 impl<T: Serialize + ?Sized> Serialize for WorldRulesContinuityProjection<'_, T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.serialize_with_supply(serializer, &self.base.emergency_supply)
+    }
+}
+impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
+    pub(crate) fn serialize_with_supply<S: serde::Serializer>(
+        &self,
+        serializer: S,
+        supply: &impl Serialize,
+    ) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
             11 + usize::from(!industrial_work_is_empty(&self.base.industrial_work))
@@ -88,7 +97,7 @@ impl<T: Serialize + ?Sized> Serialize for WorldRulesContinuityProjection<'_, T> 
         output.serialize_field("supply_lineages", &self.base.supply_lineages)?;
         output.serialize_field("supply_shipments", &self.base.supply_shipments)?;
         output.serialize_field("organization_continuity", self.organization_continuity)?;
-        output.serialize_field("emergency_supply", &self.base.emergency_supply)?;
+        output.serialize_field("emergency_supply", supply)?;
         output.serialize_field("agent_orders", &self.base.agent_orders)?;
         if !industrial_work_is_empty(&self.base.industrial_work) {
             output.serialize_field("industrial_work", &self.base.industrial_work)?;

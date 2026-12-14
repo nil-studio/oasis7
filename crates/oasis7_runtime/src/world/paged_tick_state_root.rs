@@ -316,6 +316,7 @@ where
                 let crises = crises.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
+                let restricted_power = &factories.recipes.power.values;
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
                 let gameplay_proposals =
@@ -494,6 +495,7 @@ where
                 let validation = World::admit_state_rotation_validation(&world.state, ctx, 2, 1)
                     .map_err(stage_error)?;
                 let mut projection = WorldStateProjection::borrowed(validation.state())
+                    .with_tick_restricted_power(restricted_power)
                     .with_command_overlay(CommandStateOverlay {
                         module_states: fields.module_states,
                         resources: treasury,

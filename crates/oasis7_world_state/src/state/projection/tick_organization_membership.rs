@@ -50,10 +50,12 @@ impl<'a> TickOrganizationSettlement<'a> {
 
 pub(super) fn project_tick_rules<'a>(
     base: &'a WorldRulesStateV1,
+    power: Option<&'a BTreeMap<String, i64>>,
     membership: Option<&'a TickOrganizationMembership<'a>>,
     settlements: &'a [TickOrganizationSettlement<'a>],
 ) -> impl Serialize + 'a {
     Rules {
+        power,
         base,
         edits: membership.map_or(&[][..], |membership| membership.edits),
         settlements,
@@ -88,6 +90,7 @@ impl<'a> TickOrganizationMembership<'a> {
 }
 
 struct Rules<'a> {
+    power: Option<&'a BTreeMap<String, i64>>,
     base: &'a WorldRulesStateV1,
     edits: &'a [TickOrganizationMembershipRow<'a>],
     settlements: &'a [TickOrganizationSettlement<'a>],
@@ -127,15 +130,25 @@ impl Serialize for Rules<'_> {
                 "invalid Tick organization continuity rows",
             ));
         }
-        WorldRulesContinuityProjection {
+        let rules = WorldRulesContinuityProjection {
             base: self.base,
             organization_continuity: &Continuity {
                 base,
                 edits: self.edits,
                 settlements: self.settlements,
             },
+        };
+        if let Some(edits) = self.power {
+            rules.serialize_with_supply(
+                serializer,
+                &power::Supply {
+                    base: &self.base.emergency_supply,
+                    edits,
+                },
+            )
+        } else {
+            rules.serialize(serializer)
         }
-        .serialize(serializer)
     }
 }
 
@@ -483,3 +496,6 @@ impl Serialize for Members<'_> {
         output.end()
     }
 }
+
+#[path = "tick_restricted_power.rs"]
+mod power;
