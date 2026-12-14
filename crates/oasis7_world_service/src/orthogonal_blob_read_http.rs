@@ -90,6 +90,16 @@ pub(crate) struct Timed<'a> {
     pub(crate) deadline: Instant,
 }
 impl Timed<'_> {
+    // Unix socket timeouts may surface as WouldBlock. Only normalize errors
+    // from the socket itself, never a storage or admission denial.
+    fn socket_error(&self, error: io::Error) -> io::Error {
+        if error.kind() == io::ErrorKind::WouldBlock && Instant::now() >= self.deadline {
+            io::ErrorKind::TimedOut.into()
+        } else {
+            error
+        }
+    }
+
     pub(crate) fn remaining(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -101,13 +111,13 @@ impl Timed<'_> {
 impl Read for Timed<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.socket.set_read_timeout(Some(self.remaining()?))?;
-        self.socket.read(bytes)
+        self.socket.read(bytes).map_err(|e| self.socket_error(e))
     }
 }
 impl Write for Timed<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.socket.set_write_timeout(Some(self.remaining()?))?;
-        self.socket.write(bytes)
+        self.socket.write(bytes).map_err(|e| self.socket_error(e))
     }
     fn flush(&mut self) -> io::Result<()> {
         self.socket.flush()
