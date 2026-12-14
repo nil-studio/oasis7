@@ -27,3 +27,11 @@ pub(super) const MODULE_DESTROY_FEE_AMOUNT: i64 = 1;
 const MODULE_RELEASE_DEFAULT_REQUIRED_ROLES: &[&str] = &["security", "economy", "runtime"];
 const MODULE_RELEASE_PROFILE_CHANGE_LIMIT: usize = 50;
 const MODULE_RELEASE_ATTESTATION_LIMIT: usize = 128;
+
+pub(in crate::world) struct ShadowInput<'a> {
+    pub registry: &'a oasis7_wasm_abi::ModuleRegistry,
+    pub current: &'a crate::Manifest,
+    pub artifact: bool,
+    pub now: crate::WorldTime,
+    pub admission: &'a dyn Fn(&oasis7_wasm_abi::ModuleManifest) -> Result<(), WorldError>,
+}

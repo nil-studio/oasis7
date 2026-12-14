@@ -189,9 +189,13 @@ impl World {
             manifest,
             activate,
             profile_changes,
-            &self.manifest,
-            self.module_artifacts.contains(&manifest.wasm_hash),
-            self.state.time,
+            ShadowInput {
+                registry: &self.module_registry,
+                current: &self.manifest,
+                artifact: self.module_artifacts.contains(&manifest.wasm_hash),
+                now: self.state.time,
+                admission: &|m| self.ensure_module_admission_allowed(m),
+            },
         )
     }
 
@@ -200,16 +204,21 @@ impl World {
         manifest: &oasis7_wasm_abi::ModuleManifest,
         activate: bool,
         profile_changes: &ModuleProfileChanges,
-        current: &crate::Manifest,
-        artifact: bool,
-        now: crate::WorldTime,
+        input: ShadowInput<'_>,
     ) -> Result<String, String> {
+        let ShadowInput {
+            current,
+            registry,
+            artifact,
+            now,
+            admission,
+        } = input;
         let mut changes = ModuleChangeSet::default();
         let record_key = oasis7_wasm_abi::ModuleRegistry::record_key(
             manifest.module_id.as_str(),
             manifest.version.as_str(),
         );
-        if let Some(record) = self.module_registry.records.get(record_key.as_str()) {
+        if let Some(record) = registry.records.get(record_key.as_str()) {
             if record.manifest != *manifest {
                 return Err(format!(
                     "module release shadow rejected: existing manifest mismatch for {}",
@@ -221,8 +230,7 @@ impl World {
         }
 
         if activate {
-            let already_active_same = self
-                .module_registry
+            let already_active_same = registry
                 .active
                 .get(&manifest.module_id)
                 .map(|version| version == &manifest.version)
@@ -242,7 +250,7 @@ impl World {
                 .map_err(|err| format!("module release shadow hash failed: {err:?}"));
         }
 
-        self.validate_module_changes(&changes)
+        self.validate_registry_change(&changes, registry, admission)
             .map_err(|err| format!("module release shadow validate failed: {err:?}"))?;
         for candidate in &changes.register {
             self.validate_module_manifest_at(candidate, artifact, now)

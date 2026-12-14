@@ -219,6 +219,16 @@ where
             | Action::CompileModuleArtifactFromSource { .. } => {
                 self.publish_artifact(front, settled, maximum)?
             }
+            Action::InstallModuleFromArtifact { .. }
+            | Action::InstallModuleFromArtifactWithFinality { .. }
+            | Action::InstallModuleToTargetFromArtifact { .. }
+            | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+            | Action::UpgradeModuleFromArtifact { .. }
+            | Action::UpgradeModuleFromArtifactWithFinality { .. }
+            | Action::RollbackModuleInstance { .. }
+            | Action::RollbackModuleInstanceWithFinality { .. } => {
+                self.publish_lifecycle(front, settled, maximum)?
+            }
             Action::ModuleReleaseSubmit { .. }
             | Action::ModuleReleaseSubmitAttestation { .. }
             | Action::ModuleReleaseApproveRole { .. }

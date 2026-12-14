@@ -305,7 +305,7 @@ impl<'a> TrustedCommandStage<'a> {
     pub(in crate::world) fn queued_effect_scan_len(&self) -> usize {
         self.events.len()
     }
-    pub(super) fn prefix_journal_len(&self) -> Result<usize, WorldError> {
+    pub(in crate::world) fn prefix_journal_len(&self) -> Result<usize, WorldError> {
         Ok(self
             .base
             .journal

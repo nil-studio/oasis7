@@ -71,88 +71,13 @@ where
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(std::result::Result<String, String>, MemoryReservation)> {
-        use super::super::module_read_view::paid_module_record_key;
         let state = &self.base.state;
         let edits = &self.transit.industry;
         let module = &row.manifest;
         let changes = &row.profile_changes;
         let current = self.governance.manifest(ctx)?;
-        // Never substitute a parent registry for a pending governed change,
-        // or use the legacy unmetered V2 authority-chain traversal.
-        if !self.modules.unchanged_validation_registry() {
-            return Err(invalid());
-        }
-        for cap in &module.required_caps {
-            pay_lookup(self.base.capability_grants_v2.len(), cap, ctx)?;
-            pay_lookup(self.base.capabilities.len(), cap, ctx)?;
-            if self.base.capability_grants_v2.contains_key(cap) {
-                return Err(invalid());
-            }
-        }
-        if row.activate
-            && module.module_id == crate::M1_STORAGE_POWER_MODULE_ID
-            && module.version == crate::M1_STORAGE_POWER_MODULE_VERSION
-            && !state.module_states.is_empty()
-        {
-            return Err(invalid());
-        }
-        let view = self.modules.view();
-        let mut source = ctx.tick_shadow_source_bytes(current)?;
-        if let Some(identity) = module.artifact_identity.as_ref() {
-            let signer = &identity.signer_node_id;
-            pay_lookup(state.node_identity_bindings.len(), signer, ctx)?;
-            if let Some(key) = state.node_identity_bindings.get(signer) {
-                source = add(source, key.len())?;
-            }
-        }
-        let count_modes = |m: &oasis7_wasm_abi::ModuleManifest| {
-            m.abi_contract
-                .gameplay
-                .as_ref()
-                .map_or(0, |g| g.game_modes.len())
-        };
-        let mut modes = count_modes(module);
-        let mut visit = |id: &str, version: &str| -> Result<()> {
-            let key = paid_module_record_key(id, version, maximum, ctx)?;
-            source = add(source, key.len())?;
-            if let Some(record) = view.record(key.as_str(), ctx)? {
-                source = add(source, ctx.tick_shadow_module_bytes(&record.manifest)?)?;
-                modes = add(modes, count_modes(&record.manifest))?;
-            }
-            Ok(())
-        };
-        visit(&module.module_id, &module.version)?;
-        // Hot checks conflicts against every active gameplay slot, including
-        // unchanged modules. Charge each record before comparing its borrowed modes.
-        for (id, version) in &self.base.module_registry.active {
-            visit(id, version)?;
-        }
-        let active = self.base.module_registry.active.len();
-        let nodes = add(
-            tree::<String, String>(add(active, 1)?)?,
-            tree::<(&str, crate::GameplayModuleKind), &str>(modes)?,
-        )?;
-        // Each mode can search and insert once. Bound all comparisons
-        // by the incoming mode length, including common prefixes.
-        let probes = mul(
-            24,
-            (usize::BITS - modes.max(1).leading_zeros() + 2) as usize,
-        )?;
-        ctx.charge_work(
-            mul(modes, probes)? as u64,
-            mul(add(source, graph)?, probes)? as u64,
-        )?;
-        let scratch = add(
-            32768,
-            add(mul(4, nodes)?, add(mul(32, source)?, mul(96, graph)?)?)?,
-        )?;
-        if scratch > maximum {
-            return Err(invalid());
-        }
-        ctx.charge_work(4096, mul(32, scratch)? as u64)?;
-        let paid = ctx
-            .memory_budget()
-            .reserve(scratch, MemoryClass::Ordinary)?;
+        let (registry, paid) =
+            self.validation_registry(module, row.activate, None, graph, maximum, ctx)?;
         for p in &changes.product_profiles {
             pay_lookup(state.product_profiles.len(), &p.product_id, ctx)?;
             pay_lookup(edits.products.len(), &p.product_id, ctx)?;
@@ -177,14 +102,141 @@ where
                 module,
                 row.activate,
                 changes,
-                current,
-                artifact,
-                self.clock.time(),
+                crate::world::module_actions::ShadowInput {
+                    current,
+                    registry: &registry,
+                    artifact,
+                    now: self.clock.time(),
+                    admission: &|candidate| {
+                        // The outer decision already checked this exact release against the latest freeze.
+                        if candidate == module {
+                            Ok(())
+                        } else {
+                            Err(WorldError::JournalMismatch)
+                        }
+                    },
+                },
             )
         });
         Ok((result, paid))
     }
 
+    pub(super) fn validation_registry(
+        &self,
+        module: &oasis7_wasm_abi::ModuleManifest,
+        activate: bool,
+        previous: Option<&str>,
+        graph: usize,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(oasis7_wasm_abi::ModuleRegistry, MemoryReservation)> {
+        use super::super::module_read_view::paid_module_record_key;
+        let state = &self.base.state;
+        for cap in &module.required_caps {
+            pay_lookup(self.base.capability_grants_v2.len(), cap, ctx)?;
+            pay_lookup(self.base.capabilities.len(), cap, ctx)?;
+            if self.base.capability_grants_v2.contains_key(cap) {
+                return Err(invalid());
+            }
+        }
+        if activate
+            && module.module_id == crate::M1_STORAGE_POWER_MODULE_ID
+            && module.version == crate::M1_STORAGE_POWER_MODULE_VERSION
+            && !state.module_states.is_empty()
+        {
+            return Err(invalid());
+        }
+        let view = self.modules.view();
+        let current = self.governance.manifest(ctx)?;
+        let mut source = ctx.tick_shadow_source_bytes(current)?;
+        if let Some(identity) = module.artifact_identity.as_ref() {
+            let signer = &identity.signer_node_id;
+            pay_lookup(state.node_identity_bindings.len(), signer, ctx)?;
+            if let Some(key) = state.node_identity_bindings.get(signer) {
+                source = add(source, key.len())?;
+            }
+        }
+        let count_modes = |m: &oasis7_wasm_abi::ModuleManifest| {
+            m.abi_contract
+                .gameplay
+                .as_ref()
+                .map_or(0, |g| g.game_modes.len())
+        };
+        let mut modes = count_modes(module);
+        let mut visit =
+            |id: &str, version: &str, ctx: &mut ControlPageContext<'_, C>| -> Result<()> {
+                let key = paid_module_record_key(id, version, maximum, ctx)?;
+                source = add(source, key.len())?;
+                if let Some(record) = view.record(key.as_str(), ctx)? {
+                    source = add(
+                        add(source, record.registered_by.len())?,
+                        ctx.tick_shadow_module_bytes(&record.manifest)?,
+                    )?;
+                    modes = add(modes, count_modes(&record.manifest))?;
+                }
+                Ok(())
+            };
+        visit(&module.module_id, &module.version, ctx)?;
+        if let Some(v) = previous {
+            visit(&module.module_id, v, ctx)?;
+        }
+        let mut active = 0;
+        let mut iter = view.iter_active(ctx)?;
+        while let Some((id, version)) = iter.next(ctx)? {
+            visit(id, version, ctx)?;
+            active = add(active, 1)?;
+        }
+        let nodes = add(
+            tree::<String, String>(add(active, 1)?)?,
+            tree::<(&str, crate::GameplayModuleKind), &str>(modes)?,
+        )?;
+        // Each mode can search and insert once. Bound all comparisons
+        // by the incoming mode length, including common prefixes.
+        let probes = mul(
+            24,
+            (usize::BITS - modes.max(1).leading_zeros() + 2) as usize,
+        )?;
+        ctx.charge_work(
+            mul(modes, probes)? as u64,
+            mul(add(source, graph)?, probes)? as u64,
+        )?;
+        let nodes = add(
+            nodes,
+            tree::<String, oasis7_wasm_abi::ModuleRecord>(add(active, 2)?)?,
+        )?;
+        let scratch = add(
+            32768,
+            add(mul(4, nodes)?, add(mul(32, source)?, mul(96, graph)?)?)?,
+        )?;
+        if scratch > maximum {
+            return Err(invalid());
+        }
+        ctx.charge_work(4096, mul(32, scratch)? as u64)?;
+        let paid = ctx
+            .memory_budget()
+            .reserve(scratch, MemoryClass::Ordinary)?;
+        // Only the addressed versions and live gameplay slots are required.
+        // Inactive unrelated records and artifact contents stay borrowed.
+        let mut registry = oasis7_wasm_abi::ModuleRegistry::default();
+        let mut copy =
+            |id: &str, version: &str, ctx: &mut ControlPageContext<'_, C>| -> Result<()> {
+                let key = paid_module_record_key(id, version, maximum, ctx)?;
+                if let Some(record) = view.record(key.as_str(), ctx)? {
+                    registry.records.insert(key.to_string(), record.clone());
+                }
+                Ok(())
+            };
+        copy(&module.module_id, &module.version, ctx)?;
+        if let Some(v) = previous {
+            copy(&module.module_id, v, ctx)?;
+        }
+        let mut iter = view.iter_active(ctx)?;
+        while let Some((id, version)) = iter.next(ctx)? {
+            copy(id, version, ctx)?;
+            registry.active.insert(id.to_owned(), version.to_owned());
+        }
+        Ok((registry, paid))
+    }
     fn decide_review(
         &self,
         id: u64,

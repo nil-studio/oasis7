@@ -316,3 +316,134 @@ fn shadow_rechecks_profile_collisions_after_submission() {
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{reason:crate::RejectReason::RuleDenied{notes},..}) if notes.iter().any(|note|note.contains("product profile_id already exists")))));
     });
 }
+
+use crate::world::governed_module_lifecycle_transaction_regressions as lifecycle;
+fn rollback() -> Action {
+    Action::RollbackModuleInstance {
+        operator_agent_id: "payer".into(),
+        instance_id: "m.governed-atomic#1".into(),
+        target_module_version: " 1.0.0 ".into(),
+    }
+}
+#[test]
+fn governed_install_upgrade_rollback_execute_against_the_same_private_registry() {
+    let (mut world, old) = lifecycle::fixture(0);
+    let next = lifecycle::manifest(&mut world, "2.0.0");
+    world.submit_action(lifecycle::install(old));
+    world.submit_action(lifecycle::upgrade(next.clone()));
+    world.submit_action(rollback());
+    let last = world.submit_action(lifecycle::upgrade(next));
+    compare(world, last, |prefix, events| {
+        let instance = &prefix.state.module_instances["m.governed-atomic#1"];
+        assert_eq!(instance.module_version, "1.0.0");
+        assert_eq!(prefix.module_registry.active["m.governed-atomic"], "1.0.0");
+        assert_eq!(prefix.state.module_admission_freezes.len(), 1);
+        assert_eq!(
+            prefix
+                .agent_resource_balance("payer", ResourceKind::Electricity)
+                .unwrap(),
+            994
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    &e.body,
+                    WorldEventBody::Governance(crate::GovernanceEvent::Applied { .. })
+                ))
+                .count(),
+            3
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}
+#[test]
+fn installing_an_existing_version_skips_the_proposal_and_charges_once() {
+    let (mut world, _) = lifecycle::fixture(1);
+    let old = world.module_registry.records
+        [&ModuleRegistry::record_key("m.governed-atomic", "1.0.0")]
+        .manifest
+        .clone();
+    let last = world.submit_action(Action::InstallModuleToTargetFromArtifact {
+        installer_agent_id: "payer".into(),
+        manifest: old,
+        activate: false,
+        install_target: Default::default(),
+    });
+    compare(world, last, |prefix, events| {
+        assert_eq!(prefix.state.module_instances.len(), 2);
+        assert!(events.iter().any(|e| matches!(
+            &e.body,
+            WorldEventBody::Domain(DomainEvent::ModuleInstalled { proposal_id: 0, .. })
+        )));
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(&e.body, WorldEventBody::Governance(_)))
+        );
+    });
+}
+#[test]
+fn finality_denial_keeps_queued_and_shadow_denial_keeps_proposed() {
+    let (mut world, old) = lifecycle::fixture(0);
+    let mut bad = old.clone();
+    bad.artifact_identity = None;
+    world.submit_action(lifecycle::install(bad));
+    let certificate = crate::GovernanceFinalityCertificate {
+        proposal_id: 0,
+        manifest_hash: "wrong".into(),
+        consensus_height: 1,
+        epoch_id: 0,
+        validator_set_hash: String::new(),
+        stake_root: String::new(),
+        threshold_bps: 0,
+        min_unique_signers: 0,
+        threshold: 0,
+        signatures: Default::default(),
+    };
+    let last = world.submit_action(Action::InstallModuleFromArtifactWithFinality {
+        installer_agent_id: "payer".into(),
+        manifest: old,
+        activate: true,
+        finality_certificate: certificate,
+    });
+    compare(world, last, |prefix, events| {
+        assert!(prefix.state.module_instances.is_empty());
+        assert_eq!(
+            prefix
+                .agent_resource_balance("payer", ResourceKind::Electricity)
+                .unwrap(),
+            1000
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    &e.body,
+                    WorldEventBody::Governance(crate::GovernanceEvent::Proposed { .. })
+                ))
+                .count(),
+            2
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    &e.body,
+                    WorldEventBody::Governance(crate::GovernanceEvent::Queued { .. })
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    &e.body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                ))
+                .count(),
+            2
+        );
+    });
+}

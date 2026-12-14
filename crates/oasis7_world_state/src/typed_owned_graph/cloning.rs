@@ -323,6 +323,15 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    pub fn tick_lifecycle_instance_bytes(
+        &mut self,
+        instance: &crate::state::ModuleInstanceState,
+    ) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            clone_children(ctx, instance, 0)
+        })
+    }
     /// Qualify the concrete sources read during a module release dry run.
     pub fn tick_shadow_source_bytes(&mut self, world: &crate::manifest::Manifest) -> Result<usize> {
         self.run(|ctx| {

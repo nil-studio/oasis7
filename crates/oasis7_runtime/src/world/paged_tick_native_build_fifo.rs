@@ -79,12 +79,15 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
+                    // Subscription routing is a separate qualification. A
+                    // subscription-free registry may already have live instances.
+                    ctx.charge_work(base.module_registry.records.len() as u64, 0)?;
                     if !with_modules
-                        || !base.module_registry.active.is_empty()
-                        || !base.module_registry.records.is_empty()
-                        || !base.state.module_instances.is_empty()
-                        || !base.state.installed_module_targets.is_empty()
-                        || !base.state.module_states.is_empty()
+                        || base
+                            .module_registry
+                            .records
+                            .values()
+                            .any(|r| !r.manifest.subscriptions.is_empty())
                         || base.state.world_rules.is_some()
                     {
                         return Err(unsupported("native actor/factory module/rule profile"));
@@ -127,6 +130,14 @@ where
                         | Action::ValidateProduct { .. }
                         | Action::DeployModuleArtifact { .. }
                         | Action::CompileModuleArtifactFromSource { .. }
+                        | Action::InstallModuleFromArtifact { .. }
+                        | Action::InstallModuleFromArtifactWithFinality { .. }
+                        | Action::InstallModuleToTargetFromArtifact { .. }
+                        | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+                        | Action::UpgradeModuleFromArtifact { .. }
+                        | Action::UpgradeModuleFromArtifactWithFinality { .. }
+                        | Action::RollbackModuleInstance { .. }
+                        | Action::RollbackModuleInstanceWithFinality { .. }
                         | Action::ModuleReleaseSubmit { .. }
                         | Action::ModuleReleaseSubmitAttestation { .. }
                         | Action::ModuleReleaseApproveRole { .. }
