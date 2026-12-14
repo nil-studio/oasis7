@@ -163,14 +163,38 @@ fn pay_material_replay<C: FnMut() -> bool>(
     for id in replay.completed_routes {
         pay_lookup(base.completed_logistics_route_ids.len(), id, 4, ctx)?;
     }
+    if !edits.paths.is_empty() {
+        pay_string_map(&base.completed_logistics_paths, &edits.paths, ctx)?;
+    }
+    let settled = edits.settlements.len();
     for (retained, changes) in [
+        (
+            if settled > 0 {
+                base.settled_logistics_transit_ids.len()
+            } else {
+                0
+            },
+            settled,
+        ),
+        (
+            if settled > 0 {
+                base.logistics_settlement_receipts.len()
+            } else {
+                0
+            },
+            settled,
+        ),
         (
             base.direct_material_transfer_receipts.len(),
             replay.direct_receipts.len(),
         ),
         (
             base.pending_material_transits.len(),
-            replay.pending_transits.len(),
+            replay
+                .pending_transits
+                .len()
+                .checked_add(settled)
+                .ok_or(PagedActionError::Invalid("transit root work"))?,
         ),
     ] {
         let count = retained

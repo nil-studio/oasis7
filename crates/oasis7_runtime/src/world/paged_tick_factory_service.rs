@@ -340,6 +340,16 @@ impl FactoryRows<'_> {
         now: u64,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<(IndustryStage, u64)>> {
+        self.prepare_progress_after_transits(changed_factory, governed, now, 0, ctx)
+    }
+    pub(super) fn prepare_progress_after_transits<C: FnMut() -> bool>(
+        &self,
+        changed_factory: Option<(&str, bool)>,
+        governed: bool,
+        now: u64,
+        extra: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(IndustryStage, u64)>> {
         let state = &self.base.state;
         let mut stable = false;
         let mut completed = 0u64;
@@ -380,7 +390,7 @@ impl FactoryRows<'_> {
         let next = industry_stage_for_progress(
             stable,
             completed,
-            progress.completed_material_transits,
+            progress.completed_material_transits.saturating_add(extra),
             governed,
         );
         Ok((next != current).then_some((next, now)))

@@ -262,6 +262,7 @@ impl Serialize for ConstructionReceipts<'_> {
 
 pub(super) fn serialize_progress<S: SerializeStruct>(
     retained: &IndustryProgressState,
+    completions: u64,
     update: Option<(IndustryStage, WorldTime)>,
     recipe: Option<&super::TickRecipeFields<'_>>,
     output: &mut S,
@@ -270,6 +271,7 @@ pub(super) fn serialize_progress<S: SerializeStruct>(
     output.serialize_field(
         "industry_progress",
         &Progress {
+            completions,
             retained,
             stage,
             time,
@@ -279,6 +281,7 @@ pub(super) fn serialize_progress<S: SerializeStruct>(
 }
 
 struct Progress<'a> {
+    completions: u64,
     recipe: Option<&'a super::TickRecipeFields<'a>>,
     retained: &'a IndustryProgressState,
     stage: IndustryStage,
@@ -302,7 +305,10 @@ impl Serialize for Progress<'_> {
         output.serialize_field("stage", &self.stage)?;
         output.serialize_field("stage_updated_at", &self.time)?;
         output.serialize_field("completed_recipe_jobs", completed_recipe_jobs)?;
-        output.serialize_field("completed_material_transits", completed_material_transits)?;
+        output.serialize_field(
+            "completed_material_transits",
+            &completed_material_transits.saturating_add(self.completions),
+        )?;
         if let Some(milestone) = starter_industrial_milestone {
             output.serialize_field("starter_industrial_milestone", milestone)?;
         }
