@@ -912,6 +912,10 @@ class Phase4ReadinessAndControlPlaneAuditTests(unittest.TestCase):
         )
         self.assertFalse(all_cold_gate["phase3_exit_passed"])
         self.assertFalse(all_cold_gate["phase4_exit_passed"])
+        self.assertEqual(
+            all_cold_gate["qualification_status"],
+            "unqualified (missing_warm_cache_samples)",
+        )
         self.assertIn("missing_warm_hit_samples", all_cold_gate["phase4_blocking_reasons"])
 
         # P95 > 1500s (25m) blocks Phase 4 with p95_exceeds_1500s

@@ -472,16 +472,23 @@ def evaluate_phase_exit_gates(
     sample_count = int(headline.get("sample_count") or 0)
     warm_samples = int(headline.get("warm_hit_samples") or 0)
     cold_samples = int(headline.get("cold_miss_samples") or 0)
-    combines_warm_and_cold = headline.get("combines_warm_and_cold") is not False
+    combines_warm_and_cold = headline.get("combines_warm_and_cold") is True
     p50_s = headline.get("p50_seconds")
     p90_s = headline.get("p90_seconds")
     p95_s = headline.get("p95_seconds")
     required_min_samples = max(DEFAULT_MIN_SAMPLES, int(latency.get("min_samples") or DEFAULT_MIN_SAMPLES))
+    raw_qual_status = latency.get("qualification_status")
     qualified = (
-        latency.get("qualification_status") == "qualified"
+        raw_qual_status == "qualified"
         and sample_count >= required_min_samples
     )
     includes_warm_and_cold = bool(combines_warm_and_cold and warm_samples >= 1)
+    if qualified and not combines_warm_and_cold:
+        eff_qual_status: Any = "unqualified (uncombined_warm_and_cold_population)"
+    elif qualified and warm_samples < 1:
+        eff_qual_status = "unqualified (missing_warm_cache_samples)"
+    else:
+        eff_qual_status = raw_qual_status
 
     phase3_reasons: list[str] = []
     if not qualified:
@@ -548,7 +555,7 @@ def evaluate_phase_exit_gates(
         "warm_hit_samples": warm_samples,
         "cold_miss_samples": cold_samples,
         "includes_warm_and_cold": includes_warm_and_cold,
-        "qualification_status": latency.get("qualification_status"),
+        "qualification_status": eff_qual_status,
         "p50_seconds": p50_s,
         "p90_seconds": p90_s,
         "p95_seconds": p95_s,

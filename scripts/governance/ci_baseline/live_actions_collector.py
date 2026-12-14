@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -44,8 +45,10 @@ from ci_baseline.phase4_readiness import (  # type: ignore[import-not-found]
     parse_slice_from_subject,
 )
 from ci_launcher.oasis7_ci_launcher import (  # type: ignore[import-not-found]
+    _default_cache_root,
     package_frozen_rust_bundle,
     resolve_or_bootstrap_binary,
+    verify_frozen_rust_bundle,
 )
 
 _GH_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -441,6 +444,52 @@ def _compute_billed_minutes_and_timestamps(
     return (created_s, started_s, completed_s, billed_minutes, gate_completed_iso)
 
 
+def _is_verified_zero_job_skipped_run(
+    run: Mapping[str, Any],
+    jobs: Sequence[Mapping[str, Any]],
+) -> bool:
+    """Return True iff a `conclusion == 'skipped'` workflow run has 0 billing and every job/step is explicitly skipped."""
+    for bill_key in ("billed_minutes", "billed_runner_minutes"):
+        raw_bill = run.get(bill_key)
+        if raw_bill is not None:
+            if (
+                type(raw_bill) is bool
+                or not isinstance(raw_bill, (int, float))
+                or not math.isfinite(raw_bill)
+                or float(raw_bill) != 0.0
+            ):
+                return False
+    raw_jobs = run.get("jobs")
+    if raw_jobs is not None:
+        if not isinstance(raw_jobs, Sequence) or isinstance(raw_jobs, (str, bytes)):
+            return False
+        if any(not isinstance(item, Mapping) for item in raw_jobs):
+            return False
+    for job in jobs:
+        j_conc_raw = job.get("conclusion")
+        if not isinstance(j_conc_raw, str) or j_conc_raw.strip().lower() != "skipped":
+            return False
+        j_start = job.get("startedAt") or job.get("started_at")
+        j_end = job.get("completedAt") or job.get("completed_at")
+        if j_start and j_end:
+            if parse_utc_timestamp(j_end, field_name="job.completedAt") > parse_utc_timestamp(
+                j_start,
+                field_name="job.startedAt",
+            ):
+                return False
+        steps = job.get("steps")
+        if steps is not None:
+            if not isinstance(steps, Sequence) or isinstance(steps, (str, bytes)):
+                return False
+            for step in steps:
+                if not isinstance(step, Mapping):
+                    return False
+                s_conc = step.get("conclusion")
+                if not isinstance(s_conc, str) or s_conc.strip().lower() != "skipped":
+                    return False
+    return True
+
+
 def convert_actions_runs_to_health_and_phase4(
     raw_runs: Sequence[Mapping[str, Any]],
     *,
@@ -476,10 +525,7 @@ def convert_actions_runs_to_health_and_phase4(
         )
 
         raw_conc = str(run.get("conclusion") or run.get("outcome") or run.get("status") or "").strip().lower()
-        if raw_conc == "skipped" and all(
-            str(j.get("conclusion") or "").strip().lower() in ("", "skipped")
-            for j in jobs
-        ):
+        if raw_conc == "skipped" and _is_verified_zero_job_skipped_run(run, jobs):
             skipped_zero_job_run_ids.append(run_id)
             continue
         if raw_conc == "success":
@@ -1024,15 +1070,12 @@ def fetch_github_actions_runs(
                 if min_created_s is not None and c_iso:
                     if parse_utc_timestamp(c_iso, field_name="created_at") < min_created_s:
                         continue
-                if (
-                    str(r_obj.get("conclusion") or "").strip().lower() == "skipped"
-                    and int(r_obj.get("run_attempt") or 1) <= 1
-                ):
-                    continue
+                is_skipped_listing = str(r_obj.get("conclusion") or "").strip().lower() == "skipped"
                 queued_runs.append((wf_file, r_obj))
-                collected += 1
-                if collected >= limit:
-                    break
+                if not is_skipped_listing:
+                    collected += 1
+                    if collected >= limit:
+                        break
             if collected >= limit:
                 break
 
@@ -1096,7 +1139,7 @@ def fetch_github_actions_runs(
         )
 
         sel_scope: str | None = None
-        if is_rust_pr:
+        if is_rust_pr and str(r_obj.get("conclusion") or "").strip().lower() != "skipped":
             art_raw = _gh_bytes_optional(
                 "api",
                 f"repos/{gh_repo}/actions/runs/{run_id}/artifacts?per_page=100",
@@ -1330,18 +1373,88 @@ def _copy_regular_tree_rejecting_symlinks(src: Path, dst: Path) -> None:
             shutil.copy2(f_src, cur_dst / fname, follow_symlinks=False)
 
 
-def _editable_source_digest(src_root: Path) -> str | None:
-    if not (src_root / "Cargo.toml").is_file() or not (src_root / "Cargo.lock").is_file() or not (src_root / "src").is_dir():
+def _editable_source_digest(base_root: Path, rel_parts: Sequence[str] = ()) -> str | None:
+    if base_root.is_symlink():
+        raise ValueError(f"refusing symlink in oasis7-ci source path: {base_root}")
+    if not base_root.exists():
         return None
-    h = hashlib.sha256()
-    for rel in ("Cargo.toml", "Cargo.lock"):
-        h.update(rel.encode("utf-8") + b"\0" + (src_root / rel).read_bytes() + b"\0")
+    if not stat.S_ISDIR(base_root.lstat().st_mode):
+        raise ValueError(f"expected directory in oasis7-ci source path: {base_root}")
+
+    cur = base_root
+    for part in rel_parts:
+        nxt = cur / part
+        if nxt.is_symlink():
+            raise ValueError(f"refusing symlink in oasis7-ci source path: {nxt}")
+        if not nxt.exists():
+            return None
+        if not stat.S_ISDIR(nxt.lstat().st_mode):
+            raise ValueError(f"expected directory in oasis7-ci source path: {nxt}")
+        cur = nxt
+
+    src_root = cur
+    for dirpath, dirnames, filenames in os.walk(src_root, topdown=True, followlinks=False):
+        cur_dir = Path(dirpath)
+        for dname in dirnames:
+            dpath = cur_dir / dname
+            if dpath.is_symlink() or not stat.S_ISDIR(dpath.lstat().st_mode):
+                raise ValueError(f"refusing symlink directory in oasis7-ci source tree: {dpath}")
+        if cur_dir == src_root:
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in ("target", "vendor", ".cargo", ".git")
+            )
+        else:
+            dirnames.sort()
+        for fname in sorted(filenames):
+            fpath = cur_dir / fname
+            if fpath.is_symlink() or not stat.S_ISREG(fpath.lstat().st_mode):
+                raise ValueError(f"refusing symlink or special file in oasis7-ci source tree: {fpath}")
+
+    for req in ("Cargo.toml", "Cargo.lock"):
+        rpath = src_root / req
+        if not rpath.exists() or rpath.is_symlink() or not stat.S_ISREG(rpath.lstat().st_mode):
+            raise ValueError(f"missing or invalid {req} in oasis7-ci source tree: {src_root}")
     s_src = src_root / "src"
-    for p in sorted(s_src.rglob("*"), key=lambda item: item.relative_to(s_src).as_posix()):
-        if p.is_file():
-            rel = p.relative_to(src_root).as_posix()
-            h.update(rel.encode("utf-8") + b"\0" + p.read_bytes() + b"\0")
+    if not s_src.exists() or s_src.is_symlink() or not stat.S_ISDIR(s_src.lstat().st_mode):
+        raise ValueError(f"missing or invalid src/ directory in oasis7-ci source tree: {src_root}")
+
+    h = hashlib.sha256()
+    top_files = ["Cargo.toml", "Cargo.lock"]
+    if (src_root / "build.rs").exists():
+        top_files.append("build.rs")
+    for rel in top_files:
+        h.update(rel.encode("utf-8") + b"\0" + (src_root / rel).read_bytes() + b"\0")
+    src_rel_files: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(s_src, topdown=True, followlinks=False):
+        dirnames.sort()
+        cur_dir = Path(dirpath)
+        for fname in sorted(filenames):
+            src_rel_files.append((cur_dir / fname).relative_to(src_root).as_posix())
+    for rel in sorted(src_rel_files):
+        h.update(rel.encode("utf-8") + b"\0" + (src_root / rel).read_bytes() + b"\0")
     return h.hexdigest()
+
+
+def _ensure_private_cache_dir(raw_dir: Path) -> Path:
+    for candidate in (raw_dir, *raw_dir.parents):
+        if candidate.is_symlink():
+            raise ValueError(f"refusing symlink in oasis7-ci cache root: {candidate}")
+    raw_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if raw_dir.is_symlink():
+        raise ValueError(f"refusing symlink in oasis7-ci cache root: {raw_dir}")
+    st = raw_dir.lstat()
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError(f"oasis7-ci cache root must be a regular directory: {raw_dir}")
+    if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+        raise ValueError(
+            f"oasis7-ci cache root {raw_dir} owned by uid {st.st_uid}, expected current uid {os.geteuid()}"
+        )
+    if (st.st_mode & 0o022) != 0:
+        os.chmod(raw_dir, 0o700)
+        st = raw_dir.lstat()
+        if (st.st_mode & 0o022) != 0:
+            raise ValueError(f"oasis7-ci cache root must not be group/world-writable: {raw_dir}")
+    return raw_dir
 
 
 def _resolve_oasis7_ci_binary(
@@ -1353,46 +1466,77 @@ def _resolve_oasis7_ci_binary(
 ) -> Path:
     bundle_dir = repo_root / "third_party" / "oasis7-ci"
     src_root = repo_root / "tools" / "oasis7-ci"
-    src_digest = _editable_source_digest(src_root)
-    bundle_digest = _editable_source_digest(bundle_dir)
+    src_digest = _editable_source_digest(repo_root, ("tools", "oasis7-ci"))
+    bundle_digest = _editable_source_digest(repo_root, ("third_party", "oasis7-ci"))
+
+    eff_cache = _ensure_private_cache_dir(
+        Path(cache_root) if cache_root is not None else _default_cache_root()
+    )
     if (
-        (bundle_dir / "RELEASE_MANIFEST.json").is_file()
+        bundle_digest is not None
+        and not (bundle_dir / "RELEASE_MANIFEST.json").is_symlink()
+        and (bundle_dir / "RELEASE_MANIFEST.json").is_file()
+        and not (bundle_dir / ".cargo").is_symlink()
+        and not (bundle_dir / ".cargo" / "config.toml").is_symlink()
         and (bundle_dir / ".cargo" / "config.toml").is_file()
         and (src_digest is None or src_digest == bundle_digest)
     ):
         return resolve_or_bootstrap_binary(
             bundle_dir=bundle_dir,
-            cache_root=cache_root,
+            cache_root=eff_cache,
             prebuilt_bin_dir=Path("/opt/oasis7-ci"),
             max_bootstrap_seconds=max_bootstrap_seconds,
+            verify_manifest_bin_sha=True,
         ).binary_path
 
-    eff_cache = cache_root or (Path(tempfile.gettempdir()) / "oasis7-ci-live-health-cache")
-    staged_bundle = (
-        eff_cache / f"staged-bundle-{src_digest[:16]}"
-        if src_digest is not None
-        else temp_dir / "staged-bundle"
-    )
-    if not (staged_bundle / "RELEASE_MANIFEST.json").is_file():
+    if src_digest is None:
+        raise ValueError(
+            f"missing both valid frozen third_party/oasis7-ci bundle and editable tools/oasis7-ci under {repo_root}"
+        )
+
+    staged_parent = _ensure_private_cache_dir(eff_cache / "staged-bundles")
+    staged_bundle = staged_parent / f"bundle-{src_digest}"
+    if staged_bundle.is_symlink():
+        raise ValueError(f"refusing symlink staged bundle directory: {staged_bundle}")
+
+    if not staged_bundle.exists():
         clean_src = temp_dir / "clean-source"
-        clean_src.mkdir(parents=True, exist_ok=True)
-        for item in ("Cargo.toml", "Cargo.lock", "src"):
+        clean_src.mkdir(mode=0o700, parents=True, exist_ok=True)
+        stage_items = ["Cargo.toml", "Cargo.lock", "src"]
+        if (src_root / "build.rs").exists():
+            stage_items.append("build.rs")
+        for item in stage_items:
             _copy_regular_tree_rejecting_symlinks(src_root / item, clean_src / item)
         ci_ver = str(
             tomllib.loads((src_root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
         )
-        package_frozen_rust_bundle(
-            source_dir=clean_src,
-            output_bundle_dir=staged_bundle,
-            ci_version=ci_ver,
-            measure_host_binary=True,
-            overwrite=True,
+        tmp_stage = staged_parent / f".tmp-{os.getpid()}-{os.urandom(8).hex()}"
+        try:
+            package_frozen_rust_bundle(
+                source_dir=clean_src,
+                output_bundle_dir=tmp_stage,
+                ci_version=ci_ver,
+                measure_host_binary=True,
+                overwrite=True,
+            )
+            verify_frozen_rust_bundle(tmp_stage)
+            if not staged_bundle.exists() and not staged_bundle.is_symlink():
+                os.replace(tmp_stage, staged_bundle)
+        finally:
+            if tmp_stage.exists() or tmp_stage.is_symlink():
+                shutil.rmtree(tmp_stage, ignore_errors=True)
+
+    verify_frozen_rust_bundle(staged_bundle)
+    if _editable_source_digest(staged_bundle) != src_digest:
+        raise ValueError(
+            f"cached staged bundle digest mismatch for {staged_bundle} (expected {src_digest})"
         )
     return resolve_or_bootstrap_binary(
         bundle_dir=staged_bundle,
         cache_root=eff_cache,
         prebuilt_bin_dir=Path("/nonexistent-oasis7-ci"),
         max_bootstrap_seconds=max_bootstrap_seconds,
+        verify_manifest_bin_sha=True,
     ).binary_path
 
 
