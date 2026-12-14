@@ -27,8 +27,11 @@ use oasis7_world_state::{
 const CAPACITY: &str = "tick product validation capacity or source pool";
 type Result<T> = std::result::Result<T, PagedActionError>;
 
+#[path = "paged_tick_validation_delivery.rs"]
+mod delivery;
 #[path = "paged_tick_validation_history.rs"]
 mod history;
+pub(in crate::world) use delivery::RecipeValidationEvent;
 
 pub(super) struct ProductRows<'a> {
     pub(super) history: oasis7_world_state::state::TickValidationHistory,

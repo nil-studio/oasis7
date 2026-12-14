@@ -115,6 +115,7 @@ mod organization_deposit_action;
 pub(in crate::world) mod policy_input;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
+pub(in crate::world) use product_validation::RecipeValidationEvent;
 // dark: #8600
 #[path = "paged_tick_economy.rs"]
 mod economy;

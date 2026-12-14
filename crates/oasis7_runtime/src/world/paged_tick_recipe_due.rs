@@ -173,5 +173,4 @@ impl<'a> super::module_read_view::ModuleReadView<'a> {
 
 #[path = "paged_tick_recipe_output.rs"]
 mod output;
-#[cfg(test)]
 pub(super) use output::Validation;

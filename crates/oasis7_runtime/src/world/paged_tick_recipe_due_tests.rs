@@ -315,3 +315,116 @@ fn output_history_matches_hot_after_each_checkpoint_and_duplicate() {
         },
     );
 }
+
+struct NoValidator;
+impl oasis7_wasm_abi::ModuleSandbox for NoValidator {
+    fn call(
+        &mut self,
+        _: &oasis7_wasm_abi::ModuleCallRequest,
+    ) -> std::result::Result<oasis7_wasm_abi::ModuleOutput, oasis7_wasm_abi::ModuleCallFailure>
+    {
+        panic!("committed validation must not re-invoke the module")
+    }
+}
+
+fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
+    RawCommandWorker {
+        executable: WorkerExecutableV1::FixturePath(Path::new("no-recipe-retry")),
+        limits: WorkerLimitsV1 {
+            address_space_bytes: MAX as u64,
+            max_request_bytes: MAX as u64,
+            max_output_bytes: MAX as u64,
+            wall_time_ms: 1000,
+        },
+        cancelled,
+        maximum_owned: MAX,
+    }
+}
+
+#[test]
+fn retained_output_recovery_reuses_journal_positions_and_only_appends_missing_delivery() {
+    use crate::{ProductValidationDecision, ProductValidationReceiptV1};
+    for delivered in [true, false] {
+        let mut source = fixture();
+        let stack = MaterialStack::new("metal", 2);
+        let mut pending = job(17, "refine");
+        pending.produce.push(stack.clone());
+        source.state.pending_recipe_jobs.insert(17, pending);
+        source.next_event_id = u64::MAX;
+        let receipt = ProductValidationReceiptV1 {
+            job_id: 17,
+            validation_index: Some(0),
+            requester_agent_id: BUILDER.into(),
+            module_id: "old".into(),
+            stack: stack.clone(),
+            decision: ProductValidationDecision::accepted("metal", 2, true, vec![]),
+            failure_detail: None,
+        };
+        source
+            .append_event(
+                WorldEventBody::Domain(DomainEvent::ProductValidationRecorded { receipt }),
+                None,
+            )
+            .unwrap();
+        if delivered {
+            source
+                .append_event(
+                    WorldEventBody::Domain(DomainEvent::ProductValidated {
+                        requester_agent_id: BUILDER.into(),
+                        module_id: "old".into(),
+                        stack: stack.clone(),
+                        stack_limit: 2,
+                        tradable: true,
+                        quality_levels: vec![],
+                        notes: vec![],
+                    }),
+                    None,
+                )
+                .unwrap();
+        }
+        let mut hot = source.clone();
+        let start = hot.journal.events.len();
+        let cancelled = AtomicBool::new(false);
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                let mut emitted = Vec::new();
+                assert_eq!(
+                    hot.resume_product_validation_receipt(
+                        17,
+                        Some(0),
+                        BUILDER,
+                        "other",
+                        "refine",
+                        &stack,
+                        &mut NoValidator,
+                        &mut emitted
+                    )
+                    .unwrap(),
+                    Some(false)
+                );
+                let queue = frame.due_recipes(MAX).unwrap();
+                assert!(matches!(
+                    frame.resume_accepted_output(&queue[0], 0, &mut worker(&cancelled), MAX),
+                    Ok(true)
+                ));
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let expected = &hot.journal.events[start..];
+                assert_eq!(expected.len(), if delivered { 2 } else { 3 });
+                assert_eq!(stage.private_event_count(), expected.len());
+                for (index, event) in expected.iter().enumerate() {
+                    let actual = stage
+                        .clone_private_tick_event(frame.control, index, MAX)
+                        .unwrap();
+                    assert_eq!(actual.value(), event);
+                }
+                assert_eq!(
+                    &*frame.prefix_state_root(8 << 20).unwrap(),
+                    &hot.current_state_root_hash().unwrap()
+                );
+            },
+        );
+    }
+}
