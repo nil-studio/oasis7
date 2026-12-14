@@ -1,33 +1,46 @@
-//! The Linux child fixture returns a framed, deterministic ABI response.
-//! Compare its actual request bytes, not just the projected business result.
+//! Compare input-sensitive Wasm state, events and roots across both executors.
 use super::super::super::super::recipe::tests::recipe_fifo_source;
 use super::*;
+use crate::world::paged_actions::raw_command_worker_tests::{binary, install as install_worker};
 use oasis7_wasm_abi::{MaterialStack, ModuleEmit, ProductValidationDecision};
-use std::{
-    fs,
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
-    path::PathBuf,
-};
-
-struct Sandbox {
-    output: ModuleOutput,
-    inputs: Vec<ModuleCallRequest>,
+use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
+fn artifact(emit: ModuleEmit) -> Vec<u8> {
+    let raw = serde_cbor::to_vec(&ModuleOutput {
+        new_state: Some(vec![8, 9, 10, 11, 12, 13, 14, 15]),
+        effects: vec![],
+        emits: vec![emit],
+        tick_lifecycle: None,
+        output_bytes: 0,
+    })
+    .unwrap();
+    // Encode FNV-1a of the ABI input in eight single-byte CBOR nibbles.
+    let offset = 16
+        + raw
+            .windows(8)
+            .position(|w| w == [8, 9, 10, 11, 12, 13, 14, 15])
+            .unwrap();
+    let writes=(0..8).map(|i|format!("(i32.store8 (i32.const {}) (i32.and (i32.shr_u (local.get $h) (i32.const {}))(i32.const 15)))",offset+i,4*i)).collect::<String>();
+    let escaped = raw.iter().map(|b| format!("\\{b:02x}")).collect::<String>();
+    format!(r#"(module (memory (export "memory") 1 1)
+(data (i32.const 16) "{escaped}")
+(func (export "alloc")(param i32)(result i32) i32.const 4096)
+(func (export "reduce")(param $ptr i32)(param $len i32)(result i32 i32)
+(local $h i32) (local $i i32)
+(local.set $h (i32.const 2166136261))
+(block $exit (loop $again
+(br_if $exit (i32.ge_u (local.get $i)(local.get $len)))
+(local.set $h (i32.mul (i32.xor (local.get $h) (i32.load8_u (i32.add (local.get $ptr)(local.get $i))))(i32.const 16777619)))
+(local.set $i (i32.add (local.get $i)(i32.const 1))) (br $again)))
+{writes} i32.const 16 i32.const {}))"#,raw.len()).into_bytes()
 }
-impl ModuleSandbox for Sandbox {
-    fn call(&mut self, request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
-        self.inputs.push(request.clone());
-        Ok(self.output.clone())
-    }
-}
-struct Directory(PathBuf);
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-fn install(world: &mut World) {
-    let bytes = b"\0asm\x01\0\0\0";
+fn install(world: &mut World, bytes: &[u8], paid: bool) {
     let hash = crate::util::sha256_hex(bytes);
+    if paid {
+        world
+            .state
+            .module_artifact_owners
+            .insert(hash.clone(), BUILDER.into());
+    }
     world.register_module_artifact(hash.clone(), bytes).unwrap();
     let manifest = ModuleManifest {
         module_id: "industrial".into(),
@@ -37,7 +50,7 @@ fn install(world: &mut World) {
         role: ModuleRole::Domain,
         wasm_hash: hash,
         interface_version: "wasm-1".into(),
-        exports: vec!["run".into()],
+        exports: vec!["reduce".into()],
         subscriptions: vec![],
         required_caps: vec![],
         abi_contract: Default::default(),
@@ -73,23 +86,15 @@ fn compare_call(
     emit: ModuleEmit,
     check: impl FnOnce(&[crate::WorldEvent]),
 ) {
-    install(&mut world);
+    install(
+        &mut world,
+        &artifact(emit),
+        matches!(&action, Action::BuildFactoryWithModule { .. }),
+    );
     let last = world.submit_action(action);
     let mut hot = world.clone();
     let start = hot.journal.events.len();
-    let mut output = ModuleOutput {
-        new_state: Some(vec![4]),
-        effects: vec![],
-        emits: vec![emit],
-        tick_lifecycle: None,
-        output_bytes: 0,
-    };
-    let wire = serde_cbor::to_vec(&output).unwrap();
-    output.output_bytes = wire.len() as u64;
-    let mut sandbox = Sandbox {
-        output,
-        inputs: Vec::new(),
-    };
+    let mut sandbox = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
     hot.step_with_modules(&mut sandbox).unwrap();
     let events = &hot.journal.events[start..];
     let end = events
@@ -107,35 +112,17 @@ fn compare_call(
             .unwrap();
     }
     let root = prefix.current_state_root_hash().unwrap();
-    let dir = std::env::temp_dir().join(format!(
-        "o7-industry-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
-    let dir = Directory(dir);
-    let path = dir.0.join("worker");
-    fs::write(
-        &path,
-        b"#!/bin/sh\nset -e\n/bin/cat > \"$0.in\"\n/bin/cat \"$0.out\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut framed = vec![0];
-    framed.extend_from_slice(&(wire.len() as u64).to_be_bytes());
-    framed.extend_from_slice(&wire);
-    fs::write(path.with_extension("out"), framed).unwrap();
-    with_phase(world, no_stop, |phase, worker| {
+    let (file, len) = binary();
+    let budget = MemoryBudget::new(len + 4096, 0).unwrap();
+    let installed = install_worker(file, len, &budget);
+    fixture::with_budget(world, no_stop, 640 << 20, |phase, worker| {
         let mut raw = RawCommandWorker {
-            executable: WorkerExecutableV1::FixturePath(&path),
+            executable: WorkerExecutableV1::SealedFd(&installed.file),
             limits: WorkerLimitsV1 {
-                address_space_bytes: 32 << 20,
+                address_space_bytes: 512 << 20,
                 max_request_bytes: MAX as u64,
                 max_output_bytes: MAX as u64,
-                wall_time_ms: 5000,
+                wall_time_ms: 10000,
             },
             cancelled: worker.cancelled,
             maximum_owned: MAX,
@@ -143,9 +130,6 @@ fn compare_call(
         let mut drained = phase
             .drain_native_fifo(&mut raw, MAX)
             .unwrap_or_else(|_| panic!("industrial module FIFO"));
-        let request: ModuleCallRequest =
-            serde_cbor::from_slice(&fs::read(path.with_extension("in")).unwrap()).unwrap();
-        assert_eq!(request, sandbox.inputs[0]);
         let frame = &mut drained.frame;
         let stage = frame.commands.stage.as_ref().unwrap();
         assert_eq!(stage.private_event_count(), events.len());
@@ -260,10 +244,6 @@ fn factory_trial_only_publishes_on_final_admission() {
         world
             .set_agent_resource_balance(BUILDER, ResourceKind::Data, 100)
             .unwrap();
-        world
-            .state
-            .module_artifact_owners
-            .insert(crate::util::sha256_hex(b"\0asm\x01\0\0\0"), BUILDER.into());
         let Action::BuildFactory {
             builder_agent_id,
             site_id,
