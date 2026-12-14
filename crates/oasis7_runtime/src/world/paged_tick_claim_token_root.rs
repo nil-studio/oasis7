@@ -5,6 +5,7 @@ use crate::world::claim_acquisition_admission::LIVEOPS;
 use oasis7_world_state::state::TickClaimTokenFields;
 
 pub(in super::super) struct ProjectedClaimTokens<'a> {
+    monetary: Option<&'a MonetaryEdits>,
     starter_claims: Vec<Edit<'a, StarterOcClaimState>>,
     accounts: Vec<Edit<'a, MainTokenAccountBalance>>,
     treasury: Vec<Edit<'a, u64>>,
@@ -15,6 +16,7 @@ pub(in super::super) struct ProjectedClaimTokens<'a> {
 impl ProjectedClaimTokens<'_> {
     pub(in super::super) fn fields(&self) -> TickClaimTokenFields<'_> {
         TickClaimTokenFields {
+            monetary: self.monetary,
             starter_claims: &self.starter_claims,
             accounts: &self.accounts,
             treasury: &self.treasury,
@@ -45,6 +47,7 @@ impl StarterRows<'_> {
             && self.accounts.is_empty()
             && treasury_count == 0
             && self.supply.is_none()
+            && self.monetary_fee.is_none()
         {
             return Ok(None);
         }
@@ -99,7 +102,35 @@ impl StarterRows<'_> {
         pay_projection(&base.starter_oc_claims, &starter_claims, ctx)?;
         pay_projection(&base.main_token_balances, &accounts, ctx)?;
         pay_projection(&base.main_token_treasury_balances, &treasury, ctx)?;
+        let monetary = if let Some(fee) = &self.monetary_fee {
+            if !fee.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            let edits = &self.monetary;
+            use super::super::state_root::pay_string_map;
+            pay_string_map(&base.main_token_genesis_buckets, &edits.buckets, ctx)?;
+            pay_string_map(&base.main_token_transfer_nonces, &edits.transfers, ctx)?;
+            pay_string_map(&base.main_token_claim_nonces, &edits.claims, ctx)?;
+            pay_string_map(
+                &base.main_token_treasury_distribution_records,
+                &edits.distributions,
+                ctx,
+            )?;
+            let rows = base
+                .main_token_epoch_issuance_records
+                .len()
+                .checked_add(edits.issuance.len())
+                .and_then(|n| n.checked_add(base.main_token_scheduled_policy_updates.len()))
+                .and_then(|n| n.checked_add(edits.policies.len()))
+                .ok_or_else(invalid)?;
+            let visits = (rows as u64).saturating_mul(64 * 12);
+            ctx.charge_work(visits, visits.saturating_mul(8))?;
+            Some(edits)
+        } else {
+            None
+        };
         Ok(Some(ProjectedClaimTokens {
+            monetary,
             starter_claims,
             accounts,
             treasury,

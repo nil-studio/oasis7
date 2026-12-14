@@ -126,6 +126,13 @@ where
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
                         | Action::ListModuleArtifactForSale { .. }
+                        | Action::UpdateMainTokenPolicy { .. }
+                        | Action::DistributeMainTokenTreasury { .. }
+                        | Action::InitializeMainTokenGenesis { .. }
+                        | Action::ClaimMainTokenVesting { .. }
+                        | Action::TransferMainToken { .. }
+                        | Action::ApplyMainTokenEpochIssuance { .. }
+                        | Action::SettleMainTokenFee { .. }
                         | Action::BuyModuleArtifact { .. }
                         | Action::DelistModuleArtifact { .. }
                         | Action::DestroyModuleArtifact { .. }

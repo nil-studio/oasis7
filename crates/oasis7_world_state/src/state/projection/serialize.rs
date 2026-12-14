@@ -1087,13 +1087,10 @@ where
         overlay.serialize_buckets(state, &mut output)?;
         overlay.serialize_issuance(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "main_token_genesis_buckets",
-            &state.main_token_genesis_buckets,
-        )?;
-        output.serialize_field(
-            "main_token_epoch_issuance_records",
-            &state.main_token_epoch_issuance_records,
+        TickClaimTokenFields::serialize_vesting_and_issuance(
+            tick_claim_tokens,
+            state,
+            &mut output,
         )?;
     }
     if let Some(tokens) = tick_claim_tokens {
@@ -1122,19 +1119,12 @@ where
         overlay.serialize_claim_nonces(state, &mut output)?;
         overlay.serialize_transfer_nonces(state, &mut output)?;
     } else {
-        output.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
-        output.serialize_field(
-            "main_token_transfer_nonces",
-            &state.main_token_transfer_nonces,
-        )?;
+        TickClaimTokenFields::serialize_nonces(tick_claim_tokens, state, &mut output)?;
     }
     if let Some(overlay) = main_token_governance_monetary_overlay {
         overlay.serialize_scheduled(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "main_token_scheduled_policy_updates",
-            &state.main_token_scheduled_policy_updates,
-        )?;
+        TickClaimTokenFields::serialize_policies(tick_claim_tokens, state, &mut output)?;
     }
     if let Some(overlay) = node_points_settlement_overlay {
         overlay.serialize_bridge(state, &mut output)?;
@@ -1147,10 +1137,7 @@ where
     if let Some(overlay) = main_token_governance_monetary_overlay {
         overlay.serialize_distributions(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "main_token_treasury_distribution_records",
-            &state.main_token_treasury_distribution_records,
-        )?;
+        TickClaimTokenFields::serialize_distributions(tick_claim_tokens, state, &mut output)?;
     }
     if let Some(overlay) = main_token_restricted_claim_overlay {
         overlay.serialize_topups(state, &mut output)?;

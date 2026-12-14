@@ -438,72 +438,14 @@ impl World {
                     mint_records.as_slice(),
                 ),
             )),
-            Action::InitializeMainTokenGenesis { allocations } => Ok(WorldEventBody::Domain(
-                self.evaluate_initialize_main_token_genesis_action(
-                    action_id,
-                    allocations.as_slice(),
-                ),
-            )),
-            Action::ClaimMainTokenVesting {
-                bucket_id,
-                beneficiary,
-                nonce,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_claim_main_token_vesting_action(
-                    action_id,
-                    bucket_id.as_str(),
-                    beneficiary.as_str(),
-                    *nonce,
-                ),
-            )),
-            Action::TransferMainToken {
-                from_account_id,
-                to_account_id,
-                amount,
-                nonce,
-                asset_id,
-                memo,
-                ..
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_transfer_main_token_action(
-                    action_id,
-                    from_account_id.as_str(),
-                    to_account_id.as_str(),
-                    *amount,
-                    *nonce,
-                    asset_id.as_deref(),
-                    memo.as_deref(),
-                ),
-            )),
-            Action::ApplyMainTokenEpochIssuance {
-                epoch_index,
-                actual_stake_ratio_bps,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_apply_main_token_epoch_issuance_action(
-                    action_id,
-                    *epoch_index,
-                    *actual_stake_ratio_bps,
-                ),
-            )),
-            Action::SettleMainTokenFee { fee_kind, amount } => Ok(WorldEventBody::Domain(
-                self.evaluate_settle_main_token_fee_action(action_id, *fee_kind, *amount),
-            )),
-            Action::UpdateMainTokenPolicy { proposal_id, next } => Ok(WorldEventBody::Domain(
-                self.evaluate_update_main_token_policy_action(action_id, *proposal_id, next),
-            )),
-            Action::DistributeMainTokenTreasury {
-                proposal_id,
-                distribution_id,
-                bucket_id,
-                distributions,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_distribute_main_token_treasury_action(
-                    action_id,
-                    *proposal_id,
-                    distribution_id.as_str(),
-                    bucket_id.as_str(),
-                    distributions.as_slice(),
-                ),
+            Action::InitializeMainTokenGenesis { .. }
+            | Action::ClaimMainTokenVesting { .. }
+            | Action::TransferMainToken { .. }
+            | Action::ApplyMainTokenEpochIssuance { .. }
+            | Action::SettleMainTokenFee { .. }
+            | Action::DistributeMainTokenTreasury { .. }
+            | Action::UpdateMainTokenPolicy { .. } => Ok(WorldEventBody::Domain(
+                super::main_token::hot_monetary(self, action_id, action),
             )),
             Action::TopUpRestrictedStarterClaimLiveopsPool {
                 controller_account_id,
