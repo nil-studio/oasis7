@@ -167,7 +167,7 @@ impl World {
             post_change_active.insert(activation.module_id.clone(), activation.version.clone());
         }
 
-        let mut claimed_slots: BTreeMap<(String, GameplayModuleKind), String> = BTreeMap::new();
+        let mut claimed_slots: BTreeMap<(&str, GameplayModuleKind), &str> = BTreeMap::new();
         for (module_id, version) in &post_change_active {
             let manifest =
                 self.resolve_module_manifest_for_version(changes, module_id.as_str(), version)?;
@@ -178,9 +178,9 @@ impl World {
                 continue;
             };
             for mode in &gameplay.game_modes {
-                let slot = (mode.clone(), gameplay.kind);
+                let slot = (mode.as_str(), gameplay.kind);
                 match claimed_slots.get(&slot) {
-                    Some(existing_module_id) if existing_module_id != module_id => {
+                    Some(existing_module_id) if *existing_module_id != module_id.as_str() => {
                         return Err(WorldError::ModuleChangeInvalid {
                             reason: format!(
                                 "gameplay slot conflict mode='{}' kind='{}': {} vs {}",
@@ -193,7 +193,7 @@ impl World {
                     }
                     Some(_) => {}
                     None => {
-                        claimed_slots.insert(slot, module_id.clone());
+                        claimed_slots.insert(slot, module_id.as_str());
                     }
                 }
             }

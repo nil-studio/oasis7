@@ -235,3 +235,84 @@ fn shadow_refuses_missing_request_then_invalid_manifest_without_promoting_it() {
         );
     });
 }
+
+#[test]
+fn release_shadow_checks_every_live_gameplay_slot_with_long_module_ids() {
+    let mut world = source();
+    let gameplay = || crate::GameplayContract {
+        kind: crate::GameplayModuleKind::War,
+        game_modes: (0..96).map(|i| format!("mode-{i}")).collect(),
+        min_players: 1,
+        max_players: None,
+    };
+    let mut submit = release();
+    let Action::ModuleReleaseSubmit {
+        manifest, activate, ..
+    } = &mut submit
+    else {
+        unreachable!()
+    };
+    manifest.role = ModuleRole::Gameplay;
+    manifest.abi_contract.gameplay = Some(gameplay());
+    *activate = true;
+    let mut existing = manifest.clone();
+    existing.module_id = "a".repeat(2048);
+    world
+        .module_registry
+        .active
+        .insert(existing.module_id.clone(), existing.version.clone());
+    world.module_registry.records.insert(
+        ModuleRegistry::record_key(&existing.module_id, &existing.version),
+        ModuleRecord {
+            manifest: existing,
+            registered_at: 0,
+            registered_by: "seller".into(),
+            audit_event_id: None,
+        },
+    );
+    world.submit_action(submit);
+    let last = world.submit_action(shadow(1));
+    compare(world, last, |prefix, events| {
+        assert_eq!(
+            prefix.state.module_release_requests[&1].status,
+            Status::Requested
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{reason:crate::RejectReason::RuleDenied{notes},..}) if notes.iter().any(|note|note.contains("gameplay slot conflict")))));
+    });
+}
+
+#[test]
+fn shadow_rechecks_profile_collisions_after_submission() {
+    let mut world = source();
+    industry_fifo::approve(&mut world);
+    let profile = oasis7_wasm_abi::ProductProfileV1 {
+        product_id: "plate".into(),
+        role_tag: "metal".into(),
+        maintenance_sink: vec![],
+        tradable: true,
+        unlock_stage: String::new(),
+    };
+    let mut submit = release();
+    let Action::ModuleReleaseSubmit {
+        profile_changes, ..
+    } = &mut submit
+    else {
+        unreachable!()
+    };
+    profile_changes.product_profiles.push(profile.clone());
+    world.submit_action(submit);
+    world.submit_action(Action::GovernProductProfile {
+        operator_agent_id: "seller".into(),
+        proposal_id: 17,
+        profile,
+    });
+    let last = world.submit_action(shadow(1));
+    compare(world, last, |prefix, events| {
+        assert_eq!(
+            prefix.state.module_release_requests[&1].status,
+            Status::Requested
+        );
+        assert!(prefix.state.product_profiles.contains_key("plate"));
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{reason:crate::RejectReason::RuleDenied{notes},..}) if notes.iter().any(|note|note.contains("product profile_id already exists")))));
+    });
+}

@@ -105,22 +105,43 @@ where
                 source = add(source, key.len())?;
             }
         }
+        let count_modes = |m: &oasis7_wasm_abi::ModuleManifest| {
+            m.abi_contract
+                .gameplay
+                .as_ref()
+                .map_or(0, |g| g.game_modes.len())
+        };
+        let mut modes = count_modes(module);
         let mut visit = |id: &str, version: &str| -> Result<()> {
             let key = paid_module_record_key(id, version, maximum, ctx)?;
             source = add(source, key.len())?;
             if let Some(record) = view.record(key.as_str(), ctx)? {
                 source = add(source, ctx.tick_shadow_module_bytes(&record.manifest)?)?;
+                modes = add(modes, count_modes(&record.manifest))?;
             }
             Ok(())
         };
         visit(&module.module_id, &module.version)?;
         // Hot checks conflicts against every active gameplay slot, including
-        // unchanged modules. Charge each record before its modes are copied.
+        // unchanged modules. Charge each record before comparing its borrowed modes.
         for (id, version) in &self.base.module_registry.active {
             visit(id, version)?;
         }
         let active = self.base.module_registry.active.len();
-        let nodes = tree::<String, String>(add(active, 1)?)?;
+        let nodes = add(
+            tree::<String, String>(add(active, 1)?)?,
+            tree::<(&str, crate::GameplayModuleKind), &str>(modes)?,
+        )?;
+        // Each mode can search and insert once. Bound all comparisons
+        // by the incoming mode length, including common prefixes.
+        let probes = mul(
+            24,
+            (usize::BITS - modes.max(1).leading_zeros() + 2) as usize,
+        )?;
+        ctx.charge_work(
+            mul(modes, probes)? as u64,
+            mul(add(source, graph)?, probes)? as u64,
+        )?;
         let scratch = add(
             32768,
             add(mul(4, nodes)?, add(mul(32, source)?, mul(96, graph)?)?)?,
