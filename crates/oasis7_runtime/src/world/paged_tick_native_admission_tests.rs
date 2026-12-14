@@ -543,3 +543,27 @@ fn retained_supply_recovers_escrow_and_reconciles_the_latest_lineage_once() {
         });
     }
 }
+
+#[test]
+fn activity_source_uses_the_accepted_contract_and_preserves_watermarks_on_retry() {
+    use super::super::super::super::economic_contracts::tests::{
+        CREATOR, organization_tests::activity_registration,
+    };
+    let (mut source, command) = activity_registration();
+    source.pending_actions.clear();
+    let action = Action::WorldRule {
+        actor_id: CREATOR.into(),
+        request_id: "register-atomic-source".into(),
+        command,
+    };
+    source.submit_action(action.clone());
+    let last = source.submit_action(action);
+    industry_fifo::compare(source, last, |prefix, _| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        let row = &rules.organization_continuity.registrations["seller-alliance"];
+        assert!(row.activity_sources.contains_key("contract.fixture"));
+        assert_eq!(row.activity_observation_started_at_world_tick, Some(1));
+        assert_eq!(row.activity_close_cursor_world_tick, 0);
+        assert_eq!(rules.requests.len(), 1);
+    });
+}

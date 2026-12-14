@@ -9,8 +9,7 @@ use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::world_rules::economic_contract_terms_hash;
 use std::{path::Path, sync::atomic::AtomicBool};
 
-#[test]
-fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() {
+pub(in super::super::super) fn activity_registration() -> (World, WorldRuleCommandV1) {
     const APPROVAL: &str = "native-contract-registration-approval";
     let mut source = bound_source(false);
     let rules = source.state.world_rules.as_mut().unwrap();
@@ -56,6 +55,12 @@ fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() 
             vote_weight_snapshot: BTreeMap::new(),
         },
     );
+    (source, command)
+}
+
+#[test]
+fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() {
+    let (source, command) = activity_registration();
     let mut hot = source.clone();
     let mut missing_registration = source.clone();
     let treasury = source.state.resources.clone();
