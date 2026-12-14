@@ -447,16 +447,16 @@ impl<'a> OrganizationRows<'a> {
                 Ok(())
             })?;
         }
-        let mut prior = 0;
+        let mut previous_position = 0;
         for loan in loans {
             ctx.charge_work(1, 0)?;
-            if loan.position < prior
+            if loan.position < previous_position
                 || loan.position > self.entries.len()
                 || !loan.evidence.uses_budget(ctx.memory_budget())
             {
                 return Err(invalid());
             }
-            prior = loan.position;
+            previous_position = loan.position;
             direct_deposit::count_evidence(&loan.evidence, &mut counts)?;
         }
         for entry in &self.entries {
@@ -513,7 +513,10 @@ impl<'a> OrganizationRows<'a> {
         {
             return Err(invalid());
         }
-        let mut observations = prior.into_iter().flat_map(|p| p.positioned()).peekable();
+        let mut observations = prior
+            .into_iter()
+            .flat_map(PriorObservations::positioned)
+            .peekable();
         let mut loans = loans.iter().peekable();
         for position in 0..=self.entries.len() {
             ctx.charge_work(1, 0)?;

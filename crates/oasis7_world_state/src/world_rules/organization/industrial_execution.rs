@@ -605,11 +605,7 @@ impl Transition<'_> {
             changed(w.imported_lot_authorities, &old.imported_lot_authorities);
         w.receipts = changed(w.receipts, &old.receipts);
         w.dispositions = changed(w.dispositions, &old.dispositions);
-        w.sink_keys = w
-            .sink_keys
-            .into_iter()
-            .filter(|k| !old.sink_keys.contains(k))
-            .collect();
+        w.sink_keys.retain(|k| !old.sink_keys.contains(k));
         w.bindings = w.bindings.split_off(old.bindings.len());
         let old = rules.substitution;
         s.authorities = Default::default();
@@ -617,11 +613,8 @@ impl Transition<'_> {
         s.settlements = changed(s.settlements, &old.settlements);
         s.terminal_used = changed(s.terminal_used, &old.terminal_used);
         s.retained_residuals = changed(s.retained_residuals, &old.retained_residuals);
-        s.conversion_domains = s
-            .conversion_domains
-            .into_iter()
-            .filter(|k| !old.conversion_domains.contains(k))
-            .collect();
+        s.conversion_domains
+            .retain(|k| !old.conversion_domains.contains(k));
         let retained = checked_sum(&[
             escrow::footprint(&w, meter)?,
             size(&s, meter)?,
