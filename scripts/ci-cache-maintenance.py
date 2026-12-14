@@ -51,6 +51,8 @@ RUST_IMAGE_DEPENDENCY_NAMESPACE = 'ci-rust-build-307e0ed9db69dc7376f18350b2c9d1d
 DEPENDENCY_PLATFORMS = {
     'ci-ordinary-image-676a45c38095a2c94d3cb359544974943b0ca4bf5249c7937e758cbccb7dc0d0':
         frozenset({('Linux', 'x64')}),
+    'ci-rust-full-regression-d673f5ff6fe58b0b5a6c838ba2d08925167457585bfe9299bf55228e6be738df-native-v1':
+        frozenset({('Linux', 'x64')}),
     RUST_IMAGE_DEPENDENCY_NAMESPACE: frozenset({('Linux', 'x64')}),
     **{name: frozenset({('Linux', 'x64')}) for name in (
         'ci-rust-build-components-307e0ed9db69dc7376f18350b2c9d1d3ddc85bad4b30475e4845795fd7b028ad',

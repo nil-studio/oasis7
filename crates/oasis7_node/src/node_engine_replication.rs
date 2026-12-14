@@ -392,17 +392,18 @@ impl PosNodeEngine {
             if let Some(payload) = payload_view.as_ref()
                 && payload.height == committed_successor
             {
-                let full_payload = parse_replication_commit_payload(message.payload.as_slice())
+                let mut full_payload = parse_replication_commit_payload(message.payload.as_slice())
                     .ok_or_else(|| NodeError::Replication {
                         reason: format!(
                             "replication message payload decode failed at height {}",
                             payload.height
                         ),
                     })?;
+                let height = full_payload.height;
                 let executed = with_execution_hook(&mut execution_hook, |hook| {
-                    self.execute_synced_replication_commit(world_id, &full_payload, hook)
+                    self.execute_synced_replication_commit(world_id, &mut full_payload, hook)
                 })?;
-                executed_commit = Some((full_payload.height, executed.0, executed.1));
+                executed_commit = Some((height, executed.0, executed.1));
             }
             let mut persisted_commit = false;
             match replication_runtime.apply_remote_message(node_id, world_id, &message) {
@@ -506,7 +507,7 @@ impl PosNodeEngine {
             } => (message, payload),
             GapSyncHeightOutcome::NotFound { .. } => return Ok(false),
         };
-        let (message, payload) = checkpoint;
+        let (message, mut payload) = checkpoint;
         if payload.execution_block_hash.is_none() || payload.execution_state_root.is_none() {
             return Ok(false);
         }
@@ -655,7 +656,7 @@ impl PosNodeEngine {
                 return Ok(false);
             }
             Some(with_execution_hook(execution_hook, |hook| {
-                self.execute_synced_replication_commit(world_id, &payload, hook)
+                self.execute_synced_replication_commit(world_id, &mut payload, hook)
             })?)
         }) else {
             return Ok(false);
@@ -953,9 +954,9 @@ impl PosNodeEngine {
                     }
                 }
             }
-            if let Some((message, payload)) = synced_commit {
+            if let Some((message, mut payload)) = synced_commit {
                 let execution_result = with_execution_hook(&mut execution_hook, |hook| {
-                    self.execute_synced_replication_commit(world_id, &payload, hook)
+                    self.execute_synced_replication_commit(world_id, &mut payload, hook)
                 });
                 let (block_hash, committed_at_ms) = match execution_result {
                     Ok(result) => result,

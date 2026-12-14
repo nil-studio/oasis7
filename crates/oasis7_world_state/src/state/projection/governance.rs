@@ -4,6 +4,7 @@ use super::*;
 pub(super) fn serialize_fields<S: serde::ser::SerializeStruct>(
     output: &mut S,
     state: &WorldState,
+    restricted: Option<&TickRestrictedRows>,
     governance_registry_overlay: Option<
         &crate::world::governance_registry_publication::PreparedGovernanceRegistryEvent,
     >,
@@ -42,8 +43,12 @@ pub(super) fn serialize_fields<S: serde::ser::SerializeStruct>(
     .map_err(serde::ser::Error::custom)?;
     output.serialize_field(
         "governance_main_token_controller_registry",
-        governance_registry_overlay.map_or(&state.governance_main_token_controller_registry, |o| {
-            &o.controller_registry
+        &restricted.and_then(|r| r.registry.as_deref()).or_else(|| {
+            governance_registry_overlay
+                .map_or(&state.governance_main_token_controller_registry, |o| {
+                    &o.controller_registry
+                })
+                .as_ref()
         }),
     )?;
     let authorization_nonces = governance_registry_overlay

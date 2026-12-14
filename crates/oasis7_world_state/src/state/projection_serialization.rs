@@ -133,7 +133,10 @@ impl Serialize for WorldStateProjection<'_> {
             ));
         }
         if let Some(modules) = self.tick_module_fields.as_ref() {
-            if self.module_instance_overlay.is_some() || self.module_marketplace_overlay.is_some() {
+            if (modules.review.is_some() && self.module_release_overlay.is_some())
+                || self.module_instance_overlay.is_some()
+                || self.module_marketplace_overlay.is_some()
+            {
                 return Err(serde::ser::Error::custom(
                     "conflicting tick module field projections",
                 ));
@@ -167,7 +170,11 @@ impl Serialize for WorldStateProjection<'_> {
             return Err(serde::ser::Error::custom("invalid Tick MetaProgress rows"));
         }
         if let Some(replay) = self.tick_material_replay.as_ref()
-            && (self.industry_overlay.is_some() || !replay.matches_routes(self.state))
+            && (self.industry_overlay.is_some()
+                || !replay.matches_routes(self.state)
+                || (!replay.industry.is_empty()
+                    && (self.module_release_overlay.is_some()
+                        || self.core_policy_overlay.is_some())))
         {
             return Err(serde::ser::Error::custom(
                 "invalid tick material replay projection",

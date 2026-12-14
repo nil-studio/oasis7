@@ -205,6 +205,36 @@ fn clone_children<T: Graph, C: FnMut() -> bool>(
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Pay separately for validating a profile after event construction.
+    /// Graph work covers the nested visits and first text scan. Adjacent
+    /// ordering and equality checks may read each reference twice more.
+    pub fn charge_tick_profile_validation(&mut self, source: &DomainEvent) -> Result<()> {
+        self.run(|ctx| {
+            let graph = clone_children(ctx, source, 0)?;
+            ctx.charge_work(1, add(graph, graph)? as u64)
+        })
+    }
+
+    /// Size and fund a selective row copy from a domain event, including
+    /// one separately owned map key. This does not grant publication rights.
+    pub fn reserve_tick_event_row(
+        &mut self,
+        source: &DomainEvent,
+        key: &str,
+        maximum: usize,
+    ) -> Result<MemoryReservation> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, key.len() as u64)?;
+            let graph = clone_children(ctx, source, 0)?;
+            reserve(
+                ctx,
+                add(graph, add(size_of::<DomainEvent>(), key.len())?)?,
+                maximum,
+            )
+        })
+    }
+
     pub fn clone_action_graph(
         &mut self,
         source: &Action,
@@ -288,6 +318,116 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 value: Some(source.clone()),
                 fee,
             })
+        })
+    }
+}
+
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    pub fn tick_lifecycle_instance_bytes(
+        &mut self,
+        instance: &crate::state::ModuleInstanceState,
+    ) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            clone_children(ctx, instance, 0)
+        })
+    }
+    /// Qualify the concrete sources read during a module release dry run.
+    pub fn tick_shadow_source_bytes(&mut self, world: &crate::manifest::Manifest) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            clone_children(ctx, world, 0)
+        })
+    }
+    pub fn tick_shadow_module_bytes(
+        &mut self,
+        module: &oasis7_wasm_abi::ModuleManifest,
+    ) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            clone_children(ctx, module, 0)
+        })
+    }
+    /// Prepay the selected release request and its evidence. No unrelated
+    /// request, agent, artifact bytes or world material ledger is copied.
+    pub fn tick_review_bytes(
+        &mut self,
+        action: &Action,
+        request: Option<&crate::state::ModuleReleaseRequestState>,
+        mapping: Option<&crate::state::ModuleReleaseManifestMappingState>,
+    ) -> Result<usize> {
+        use crate::state::ModuleReleaseAttestationState;
+        use oasis7_proto::memory_budget::requested_btree_bytes;
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let mut bytes = clone_children(ctx, action, 0)?;
+            if let Some(r) = request {
+                bytes = add(bytes, clone_children(ctx, &r.requester_agent_id, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &r.manifest, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &r.install_target, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &r.profile_changes, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &r.required_roles, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &r.shadow_manifest_hash, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &r.applied_manifest_hash, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &r.rejected_reason, 1)?)?;
+                ctx.charge_work(add(r.role_approvals.len(), r.attestations.len())? as u64, 0)?;
+                bytes = add(
+                    bytes,
+                    requested_btree_bytes::<String, String>(add(r.role_approvals.len(), 1)?)
+                        .ok_or_else(overflow)?,
+                )?;
+                bytes = add(
+                    bytes,
+                    requested_btree_bytes::<String, ModuleReleaseAttestationState>(add(
+                        r.attestations.len(),
+                        1,
+                    )?)
+                    .ok_or_else(overflow)?,
+                )?;
+                for (role, agent) in &r.role_approvals {
+                    bytes = add(bytes, add(role.len(), agent.len())?)?;
+                }
+                for (key, v) in &r.attestations {
+                    bytes = add(bytes, key.len())?;
+                    bytes = add(bytes, clone_children(ctx, &v.signer_node_id, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.platform, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.submitted_by_agent_id, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.build_manifest_hash, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.source_hash, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.wasm_hash, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.proof_cid, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.builder_image_digest, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.container_platform, 1)?)?;
+                    bytes = add(bytes, clone_children(ctx, &v.canonicalizer_version, 1)?)?;
+                }
+            }
+            if let Some(m) = mapping {
+                bytes = add(bytes, clone_children(ctx, &m.release_id, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &m.module_id, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &m.release_wasm_hash, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &m.release_source_hash, 1)?)?;
+                bytes = add(
+                    bytes,
+                    clone_children(ctx, &m.release_build_manifest_hash, 1)?,
+                )?;
+                bytes = add(
+                    bytes,
+                    clone_children(ctx, &m.release_builder_image_digest, 1)?,
+                )?;
+                bytes = add(
+                    bytes,
+                    clone_children(ctx, &m.release_container_platform, 1)?,
+                )?;
+                bytes = add(
+                    bytes,
+                    clone_children(ctx, &m.release_canonicalizer_version, 1)?,
+                )?;
+                bytes = add(bytes, clone_children(ctx, &m.attestation_platforms, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &m.attestation_proof_cids, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &m.shadow_manifest_hash, 1)?)?;
+                bytes = add(bytes, clone_children(ctx, &m.applied_manifest_hash, 1)?)?;
+            }
+            Ok(bytes)
         })
     }
 }

@@ -488,6 +488,14 @@ where
     }
     if let Some(overlay) = core_policy_overlay {
         overlay.serialize_profile(state, &mut output)?;
+    } else if let Some(replay) = tick_material_replay.filter(|r| !r.industry.materials.is_empty()) {
+        output.serialize_field(
+            "material_profiles",
+            &tick_material_replay::PatchedRows {
+                base: &state.material_profiles,
+                changes: &replay.industry.materials,
+            },
+        )?;
     } else {
         output.serialize_field("material_profiles", &state.material_profiles)?;
     }
@@ -539,6 +547,14 @@ where
                 updates: &overlay.products,
             },
         )?;
+    } else if let Some(replay) = tick_material_replay.filter(|r| !r.industry.products.is_empty()) {
+        output.serialize_field(
+            "product_profiles",
+            &tick_material_replay::PatchedRows {
+                base: &state.product_profiles,
+                changes: &replay.industry.products,
+            },
+        )?;
     } else {
         output.serialize_field("product_profiles", &state.product_profiles)?;
     }
@@ -570,8 +586,28 @@ where
             },
         )?;
     } else {
-        output.serialize_field("recipe_profiles", &state.recipe_profiles)?;
-        output.serialize_field("factory_profiles", &state.factory_profiles)?;
+        if let Some(replay) = tick_material_replay.filter(|r| !r.industry.recipes.is_empty()) {
+            output.serialize_field(
+                "recipe_profiles",
+                &tick_material_replay::PatchedRows {
+                    base: &state.recipe_profiles,
+                    changes: &replay.industry.recipes,
+                },
+            )?;
+        } else {
+            output.serialize_field("recipe_profiles", &state.recipe_profiles)?;
+        }
+        if let Some(replay) = tick_material_replay.filter(|r| !r.industry.factories.is_empty()) {
+            output.serialize_field(
+                "factory_profiles",
+                &tick_material_replay::PatchedRows {
+                    base: &state.factory_profiles,
+                    changes: &replay.industry.factories,
+                },
+            )?;
+        } else {
+            output.serialize_field("factory_profiles", &state.factory_profiles)?;
+        }
     }
     if let Some(overlay) = industry_history_overlay {
         overlay.serialize_authorities(state, &mut output)?;
@@ -928,14 +964,22 @@ where
         } else {
             output.serialize_field("module_artifact_owners", &state.module_artifact_owners)?;
         }
-        output.serialize_field("module_artifact_listings", &state.module_artifact_listings)?;
-        output.serialize_field("module_artifact_bids", &state.module_artifact_bids)?;
+        if let Some(market) = tick_module_fields.and_then(|m| m.market) {
+            market.serialize_books(state, &mut output)?;
+        } else {
+            output.serialize_field("module_artifact_listings", &state.module_artifact_listings)?;
+            output.serialize_field("module_artifact_bids", &state.module_artifact_bids)?;
+        }
     }
     if let Some(modules) = tick_module_fields {
         modules.serialize_instances(&mut output)?;
     } else {
         serialize_module_instance_projection(state, module_instance_overlay, &mut output)?;
     }
+    let module_release_overlay = tick_module_fields
+        .and_then(|m| m.review)
+        .map(|r| r.rows())
+        .or(module_release_overlay);
     if let Some(overlay) = module_release_overlay {
         output.serialize_field(
             "module_release_requests",
@@ -991,11 +1035,17 @@ where
     } else {
         output.serialize_field(
             "next_module_market_order_id",
-            &state.next_module_market_order_id,
+            &tick_module_fields
+                .and_then(|m| m.market)
+                .and_then(|m| m.order)
+                .unwrap_or(state.next_module_market_order_id),
         )?;
         output.serialize_field(
             "next_module_market_sale_id",
-            &state.next_module_market_sale_id,
+            &tick_module_fields
+                .and_then(|m| m.market)
+                .and_then(|m| m.sale)
+                .unwrap_or(state.next_module_market_sale_id),
         )?;
     }
     output.serialize_field("main_token_config", &state.main_token_config)?;
@@ -1029,8 +1079,18 @@ where
         output.serialize_field("main_token_supply", &state.main_token_supply)?;
         output.serialize_field("main_token_balances", &state.main_token_balances)?;
     }
+    let rewards = tick_claim_tokens.and_then(|r| r.rewards);
+    let restricted = tick_claim_tokens.and_then(|t| t.restricted);
     if let Some(overlay) = main_token_restricted_claim_overlay {
         overlay.serialize_grants(state, &mut output)?;
+    } else if let Some(rows) = restricted {
+        output.serialize_field(
+            "restricted_starter_claim_grants",
+            &tick_material_replay::PatchedRows {
+                base: &state.restricted_starter_claim_grants,
+                changes: &rows.grants,
+            },
+        )?;
     } else {
         output.serialize_field(
             "restricted_starter_claim_grants",
@@ -1041,13 +1101,10 @@ where
         overlay.serialize_buckets(state, &mut output)?;
         overlay.serialize_issuance(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "main_token_genesis_buckets",
-            &state.main_token_genesis_buckets,
-        )?;
-        output.serialize_field(
-            "main_token_epoch_issuance_records",
-            &state.main_token_epoch_issuance_records,
+        TickClaimTokenFields::serialize_vesting_and_issuance(
+            tick_claim_tokens,
+            state,
+            &mut output,
         )?;
     }
     if let Some(tokens) = tick_claim_tokens {
@@ -1076,22 +1133,23 @@ where
         overlay.serialize_claim_nonces(state, &mut output)?;
         overlay.serialize_transfer_nonces(state, &mut output)?;
     } else {
-        output.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
-        output.serialize_field(
-            "main_token_transfer_nonces",
-            &state.main_token_transfer_nonces,
-        )?;
+        TickClaimTokenFields::serialize_nonces(tick_claim_tokens, state, &mut output)?;
     }
     if let Some(overlay) = main_token_governance_monetary_overlay {
         overlay.serialize_scheduled(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "main_token_scheduled_policy_updates",
-            &state.main_token_scheduled_policy_updates,
-        )?;
+        TickClaimTokenFields::serialize_policies(tick_claim_tokens, state, &mut output)?;
     }
     if let Some(overlay) = node_points_settlement_overlay {
         overlay.serialize_bridge(state, &mut output)?;
+    } else if let Some(r) = rewards {
+        output.serialize_field(
+            "main_token_node_points_bridge_records",
+            &tick_material_replay::PatchedRows {
+                base: &state.main_token_node_points_bridge_records,
+                changes: &r.bridges,
+            },
+        )?;
     } else {
         output.serialize_field(
             "main_token_node_points_bridge_records",
@@ -1101,48 +1159,31 @@ where
     if let Some(overlay) = main_token_governance_monetary_overlay {
         overlay.serialize_distributions(state, &mut output)?;
     } else {
-        output.serialize_field(
-            "main_token_treasury_distribution_records",
-            &state.main_token_treasury_distribution_records,
-        )?;
+        TickClaimTokenFields::serialize_distributions(tick_claim_tokens, state, &mut output)?;
     }
     if let Some(overlay) = main_token_restricted_claim_overlay {
         overlay.serialize_topups(state, &mut output)?;
+    } else if let Some(rows) = restricted {
+        output.serialize_field(
+            "restricted_starter_claim_liveops_pool_top_up_records",
+            &tick_material_replay::PatchedRows {
+                base: &state.restricted_starter_claim_liveops_pool_top_up_records,
+                changes: &rows.topups,
+            },
+        )?;
     } else {
         output.serialize_field(
             "restricted_starter_claim_liveops_pool_top_up_records",
             &state.restricted_starter_claim_liveops_pool_top_up_records,
         )?;
     }
-    output.serialize_field("reward_asset_config", &state.reward_asset_config)?;
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_node_balances(state, &mut output)?;
-        output.serialize_field("protocol_power_reserve", &state.protocol_power_reserve)?;
-    } else if let Some(overlay) = power_redemption_overlay {
-        overlay.serialize_node_balances(state, &mut output)?;
-        overlay.serialize_reserve(state, &mut output)?;
-    } else {
-        output.serialize_field("node_asset_balances", &state.node_asset_balances)?;
-        output.serialize_field("protocol_power_reserve", &state.protocol_power_reserve)?;
-    }
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_reward_mints(&mut output)?;
-    } else {
-        output.serialize_field("reward_mint_records", &state.reward_mint_records)?;
-    }
-    if let Some(overlay) = power_redemption_overlay {
-        overlay.serialize_nonces(state, &mut output)?;
-    } else {
-        output.serialize_field("node_redeem_nonces", &state.node_redeem_nonces)?;
-    }
-    if let Some(overlay) = node_points_settlement_overlay {
-        overlay.serialize_budgets(state, &mut output)?;
-    } else {
-        output.serialize_field(
-            "system_order_pool_budgets",
-            &state.system_order_pool_budgets,
-        )?;
-    }
-    governance::serialize_fields(&mut output, state, governance_registry_overlay)?;
+    tick_rewards::serialize(
+        &mut output,
+        state,
+        rewards,
+        node_points_settlement_overlay,
+        power_redemption_overlay,
+    )?;
+    governance::serialize_fields(&mut output, state, restricted, governance_registry_overlay)?;
     output.end()
 }

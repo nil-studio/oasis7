@@ -71,7 +71,6 @@ where
         let base = frame.base;
         let unsupported = PagedActionError::Unsupported;
         let invalid = PagedActionError::Invalid;
-        let safe_alt = &base.capability_revocation_state.safe_alternatives;
         frame.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
@@ -79,21 +78,8 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
-                    if !with_modules
-                        || !base.module_registry.active.is_empty()
-                        || !base.module_registry.records.is_empty()
-                        || !base.state.module_instances.is_empty()
-                        || !base.state.installed_module_targets.is_empty()
-                        || !base.state.module_states.is_empty()
-                        || base.state.world_rules.is_some()
-                    {
+                    if !with_modules || base.state.world_rules.is_some() {
                         return Err(unsupported("native actor/factory module/rule profile"));
-                    }
-                    // SafeAlternative binds an actual action ID independently of
-                    // its family. Do not authorize any row until the paid guard
-                    // and terminal checks are wired; no caller-supplied flag.
-                    if !safe_alt.is_empty() {
-                        return Err(unsupported("native actor/factory SafeAlternative"));
                     }
                     Ok::<(), PagedActionError>(())
                 })
@@ -102,11 +88,23 @@ where
         // Every front reads the candidate produced by the preceding one.
         // An unsupported later original aborts the entire private transaction.
         while let Some(front) = frame.next_governance_front(maximum, maximum)? {
+            if let Some(reason) = frame.prepare_retained_safe_guard(
+                &front,
+                &base.state.gameplay_policy.forbidden_location_ids,
+                maximum,
+            )? {
+                let result = frame.publish_safe_refusal(&front, &reason, maximum)?;
+                frame.publish_safe_terminal(&front, &result, maximum)?;
+                continue;
+            }
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
                 if !matches!(
                     &front.original.action,
-                    Action::BuildFactory { .. }
+                    Action::BuildFactoryWithModule { .. }
+                        | Action::ValidateProductWithModule { .. }
+                        | Action::ScheduleRecipeWithModule { .. }
+                        | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
@@ -125,6 +123,49 @@ where
                         | Action::OpenGovernanceProposal { .. }
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
+                        | Action::DeployModuleArtifact { .. }
+                        | Action::CompileModuleArtifactFromSource { .. }
+                        | Action::ModuleReleaseApply { .. }
+                        | Action::ModuleReleaseApplyWithFinality { .. }
+                        | Action::InstallModuleFromArtifact { .. }
+                        | Action::InstallModuleFromArtifactWithFinality { .. }
+                        | Action::InstallModuleToTargetFromArtifact { .. }
+                        | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+                        | Action::UpgradeModuleFromArtifact { .. }
+                        | Action::UpgradeModuleFromArtifactWithFinality { .. }
+                        | Action::RollbackModuleInstance { .. }
+                        | Action::RollbackModuleInstanceWithFinality { .. }
+                        | Action::ModuleReleaseSubmit { .. }
+                        | Action::ModuleReleaseSubmitAttestation { .. }
+                        | Action::ModuleReleaseApproveRole { .. }
+                        | Action::ModuleReleaseBindRoles { .. }
+                        | Action::ModuleReleaseShadow { .. }
+                        | Action::ModuleReleaseReject { .. }
+                        | Action::ListModuleArtifactForSale { .. }
+                        | Action::RedeemPower { .. }
+                        | Action::RedeemPowerSigned { .. }
+                        | Action::ApplyNodePointsSettlementSigned { .. }
+                        | Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+                        | Action::IssueRestrictedStarterClaimGrant { .. }
+                        | Action::RevokeRestrictedStarterClaimGrant { .. }
+                        | Action::UpdateRestrictedStarterClaimAdminRegistry { .. }
+                        | Action::UpdateMainTokenPolicy { .. }
+                        | Action::DistributeMainTokenTreasury { .. }
+                        | Action::InitializeMainTokenGenesis { .. }
+                        | Action::ClaimMainTokenVesting { .. }
+                        | Action::TransferMainToken { .. }
+                        | Action::ApplyMainTokenEpochIssuance { .. }
+                        | Action::SettleMainTokenFee { .. }
+                        | Action::BuyModuleArtifact { .. }
+                        | Action::DelistModuleArtifact { .. }
+                        | Action::DestroyModuleArtifact { .. }
+                        | Action::PlaceModuleArtifactBid { .. }
+                        | Action::CancelModuleArtifactBid { .. }
+                        | Action::RegisterLogisticsRoute { .. }
+                        | Action::GovernMaterialProfile { .. }
+                        | Action::GovernProductProfile { .. }
+                        | Action::GovernRecipeProfile { .. }
+                        | Action::GovernFactoryProfile { .. }
                         | Action::SetLogisticsRouteAvailability { .. }
                         | Action::TransferMaterial { .. }
                         | Action::TransferResource { .. }
@@ -148,6 +189,9 @@ where
                 }
                 Ok(())
             })?;
+            // Depreciation has already routed its event prefix through
+            // this Stage. Resolve active targets at each actual phase
+            // so preceding reducer changes and rule rewrites are visible.
             let state = &base.state.module_states;
             let read_reducer = |key: &str, ctx: &mut super::ControlPageContext<'_, C>| {
                 pay_lookup(state.len(), key, ctx)?;
@@ -157,9 +201,49 @@ where
                 treasury: &base.state.resources,
                 read_reducer_state: &read_reducer,
             };
+            use crate::world::capability_authorization_command_stage::economy_call::Resolution;
+            let resolved = match frame
+                .resolve_industry_module(&front, prefix(), worker, maximum)
+                .map_err(NativeBuildFifoFailure::Rule)?
+            {
+                None => None,
+                Some(Resolution::Resolved(action)) => Some(action),
+                Some(Resolution::Denied(event)) => {
+                    // Hot routes a failed prologue in the reverse order from
+                    // normal settlement. PostAction may append a new tail.
+                    let production = frame.production_context(&front)?;
+                    let result = frame.publish_industry_denial(&front, event, maximum)?;
+                    frame
+                        .run_front_post_action(
+                            &front,
+                            None,
+                            Some(result.index),
+                            prefix(),
+                            worker,
+                            maximum,
+                        )
+                        .map_err(NativeBuildFifoFailure::Rule)?;
+                    let latest = frame.qualified_journal_tail()?;
+                    frame
+                        .run_private_post_event(latest, None, prefix(), worker, maximum)
+                        .map_err(NativeBuildFifoFailure::Event)?;
+                    if let Some(before) = production
+                        && let Some(followup) =
+                            frame.production_for_result(&front, &result, before, maximum)?
+                    {
+                        let index = frame.publish_production_event(&front, followup, maximum)?;
+                        frame
+                            .run_private_post_event(index, None, prefix(), worker, maximum)
+                            .map_err(NativeBuildFifoFailure::Event)?;
+                    }
+                    frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
+                    continue;
+                }
+            };
             let settled = frame
-                .run_and_settle_front_rule(
+                .settle_resolved_front(
                     &front,
+                    resolved,
                     prefix(),
                     worker,
                     &base.state.gameplay_policy.forbidden_location_ids,
@@ -174,9 +258,16 @@ where
                     .run_settled_pre_post_events(&front, &mut published, prefix(), worker, maximum)
                     .map_err(NativeBuildFifoFailure::Event)?;
             }
+            frame.publish_safe_terminal(&front, published.result(), maximum)?;
             frame
                 .run_settled_post_action(&front, published, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Rule)?;
+            // PostAction can append events. Route the latest journal event once,
+            // including subscriptions activated by this front.
+            let tail = frame.qualified_journal_tail()?;
+            frame
+                .run_private_post_event(tail, None, prefix(), worker, maximum)
+                .map_err(NativeBuildFifoFailure::Event)?;
             frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
         }
         Ok(NativeFifoDrained { frame })

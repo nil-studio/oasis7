@@ -44,7 +44,7 @@ fn pay_lookup<C: FnMut() -> bool>(
     ctx.charge_work(visits as u64, bytes as u64)?;
     Ok(())
 }
-fn pay_string_map<K, V, C: FnMut() -> bool>(
+pub(super) fn pay_string_map<K, V, C: FnMut() -> bool>(
     base: &std::collections::BTreeMap<String, K>,
     updates: &std::collections::BTreeMap<String, V>,
     ctx: &mut ControlPageContext<'_, C>,
@@ -142,6 +142,16 @@ fn pay_material_replay<C: FnMut() -> bool>(
     }
     for id in base.material_ledgers.keys() {
         pay_ledger(id, replay.material_balances.len(), ctx)?;
+    }
+    let edits = replay.industry;
+    if !edits.is_empty() {
+        pay_string_map(&base.material_profiles, &edits.materials, ctx)?;
+        pay_string_map(&base.recipe_profiles, &edits.recipes, ctx)?;
+        pay_string_map(&base.product_profiles, &edits.products, ctx)?;
+        pay_string_map(&base.factory_profiles, &edits.factories, ctx)?;
+        pay_string_map(&base.logistics_routes, &edits.routes, ctx)?;
+        pay_string_map(&edits.routes, replay.route_reservations, ctx)?;
+        pay_string_map(&edits.routes, replay.route_availability, ctx)?;
     }
     pay_string_map(&base.logistics_routes, replay.route_reservations, ctx)?;
     if !replay.route_availability.is_empty() {
@@ -269,7 +279,8 @@ where
                     ctx,
                 )?;
                 let replay = (materials.uses_sparse_projection(ctx)?
-                    || transit.has_route_availability())
+                    || transit.has_route_availability()
+                    || !transit.industry.is_empty())
                 .then(|| transit.projection(materials, ctx))
                 .transpose()?;
                 let material_view = materials.projection(ctx)?;
@@ -320,6 +331,46 @@ where
                 }
                 if !factories.receipts.is_empty() {
                     pay_construction_receipts(&world.state, &factories.receipts, ctx)?;
+                }
+                if let Some(fee) = &modules.review_fee {
+                    if !fee.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid("release review pool"));
+                    }
+                    let rows = modules.review.rows();
+                    pay_string_map(
+                        &world.state.module_release_role_bindings,
+                        &rows.role_bindings,
+                        ctx,
+                    )?;
+                    for (base, edits) in [
+                        (
+                            world.state.module_release_requests.len(),
+                            rows.requests.len(),
+                        ),
+                        (
+                            world.state.module_release_manifest_mappings.len(),
+                            rows.mappings.len(),
+                        ),
+                    ] {
+                        let visits = base
+                            .checked_add(edits.saturating_mul(256))
+                            .and_then(|n| n.checked_add(2))
+                            .and_then(|n| n.checked_mul(8))
+                            .ok_or(PagedActionError::Invalid("release projection work"))?;
+                        ctx.charge_work(visits as u64, (visits as u64).saturating_mul(16))?;
+                    }
+                }
+                if !modules.market.books.is_empty() {
+                    pay_string_map(
+                        &world.state.module_artifact_bids,
+                        &modules.market.books,
+                        ctx,
+                    )?;
+                    pay_string_map(
+                        &world.state.module_artifact_listings,
+                        &modules.market.books,
+                        ctx,
+                    )?;
                 }
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;

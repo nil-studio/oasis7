@@ -37,6 +37,17 @@ use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_tick_claim_token_treasury.rs"]
 mod terminal_treasury;
+// dark: #8600
+#[path = "paged_tick_monetary.rs"]
+mod monetary;
+#[path = "paged_tick_rewards.rs"]
+mod rewards;
+use oasis7_world_state::world::node_points_settlement_publication::RewardRows;
+// dark: #8600
+#[path = "paged_tick_restricted.rs"]
+mod restricted;
+use oasis7_world_state::state::TickRestrictedRows;
+use oasis7_world_state::world::main_token_monetary_publication::MonetaryEdits;
 #[path = "paged_tick_claim_token_root.rs"]
 mod root;
 use terminal_treasury::OtherTreasuries;
@@ -69,6 +80,13 @@ pub(super) struct StarterRows<'a> {
     ecosystem_treasury: Option<u64>,
     liveops_treasury: Option<u64>,
     other_treasury: OtherTreasuries,
+    monetary: MonetaryEdits,
+    rewards: RewardRows,
+    reward_fee: Option<MemoryReservation>,
+    restricted: TickRestrictedRows,
+    grant_nodes: Option<MemoryReservation>,
+    topup_nodes: Option<MemoryReservation>,
+    monetary_fee: Option<MemoryReservation>,
     memory: MemoryBudget,
 }
 
@@ -77,6 +95,13 @@ impl<'a> StarterRows<'a> {
         Self {
             base,
             rows: BTreeMap::new(),
+            monetary: Default::default(),
+            rewards: Default::default(),
+            reward_fee: None,
+            restricted: Default::default(),
+            grant_nodes: None,
+            topup_nodes: None,
+            monetary_fee: None,
             nodes: None,
             accounts: BTreeMap::new(),
             account_nodes: None,
@@ -242,17 +267,20 @@ impl<'a> StarterRows<'a> {
         self.qualify(ctx)?;
         let mut matches = 0_usize;
         let mut last = None;
-        let mut record = |row: &StarterOcClaimState, ctx: &mut ControlPageContext<'_, C>| -> Result<bool> {
-            ctx.charge_work(2, player.len().min(row.player_id.len()) as u64)?;
-            if row.player_id != player {
-                return Ok(false);
-            }
-            let expected = row.public_key.as_deref().unwrap_or_default();
-            ctx.charge_work(1, public_key.len().min(expected.len()) as u64)?;
-            let matched = row.public_key.as_deref() == Some(public_key);
-            matches = matches.checked_add(usize::from(matched)).ok_or_else(invalid)?;
-            Ok(matched)
-        };
+        let mut record =
+            |row: &StarterOcClaimState, ctx: &mut ControlPageContext<'_, C>| -> Result<bool> {
+                ctx.charge_work(2, player.len().min(row.player_id.len()) as u64)?;
+                if row.player_id != player {
+                    return Ok(false);
+                }
+                let expected = row.public_key.as_deref().unwrap_or_default();
+                ctx.charge_work(1, public_key.len().min(expected.len()) as u64)?;
+                let matched = row.public_key.as_deref() == Some(public_key);
+                matches = matches
+                    .checked_add(usize::from(matched))
+                    .ok_or_else(invalid)?;
+                Ok(matched)
+            };
         for (key, row) in &self.base.starter_oc_claims {
             if self.write_at(key, ctx)?.is_none() && record(row, ctx)? {
                 last = Some(row.agent_id.as_str());

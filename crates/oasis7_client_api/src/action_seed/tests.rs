@@ -413,6 +413,74 @@ fn legacy_scheduler_continuation_subtree_preserves_original_values() {
     });
 }
 
+#[test]
+fn lease_quote_defaults_are_prepaid_and_omitted_wire_remains_noncanonical() {
+    use oasis7_agent_api::legacy_economy::{CognitionLeaseQuoteV1, CognitionLeaseRequestV1};
+    let missing = serde_json::json!({
+        "schema_version": "schema", "quote_id": "quote", "resource": "resource",
+        "amount": 17, "quote_digest": "digest"
+    });
+    let expected: CognitionLeaseQuoteV1 = serde_json::from_value(missing.clone()).unwrap();
+    let mut request = <CognitionLeaseRequestV1 as Fixture>::fixture();
+    request.quote = expected.clone();
+    roundtrip(request);
+    let raw = encode_canonical_cbor(&missing).unwrap();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let owned = std::mem::size_of::<CognitionLeaseQuoteV1>()
+        + [
+            &expected.schema_version,
+            &expected.quote_id,
+            &expected.payer_id,
+            &expected.resource,
+            &expected.resource_version,
+            &expected.purpose,
+            &expected.scope,
+            &expected.policy_revision,
+            &expected.authority_context,
+            &expected.world_binding,
+            &expected.quote_digest,
+        ]
+        .iter()
+        .map(|s| s.len())
+        .sum::<usize>();
+    // The original Serde DTO emits defaults, so the omitted input is never
+    // admitted as a canonical root. A short owned limit fails first.
+    for (limit, error) in [
+        (owned - 1, DecodeError::Memory),
+        (owned, DecodeError::Verify),
+    ] {
+        let result = decode_budgeted_cbor_root(
+            &raw,
+            &memory,
+            &mut allowance(),
+            &mut || false,
+            limit,
+            |frame, span| CognitionLeaseQuoteV1::read_in_frame(frame, span, 0),
+        );
+        assert!(
+            matches!(result, Err(actual) if std::mem::discriminant(&actual) == std::mem::discriminant(&error))
+        );
+        assert_eq!(memory.used(), 0);
+    }
+    roundtrip(expected);
+}
+
+#[test]
+fn scheduler_task_context_preserves_legacy_and_native_original_wire() {
+    use oasis7_agent_api::game::{DecimalU64, TaskContextAuthorityModeV1, TaskContextIdentityV1};
+    let mut context = <TaskContextIdentityV1 as Fixture>::fixture();
+    context.authority_mode = None;
+    context.native_authorization_root = None;
+    context.schema_revision = 1;
+    context.valid_until_tick = DecimalU64(u64::MAX);
+    roundtrip(context.clone());
+    context.authority_mode = Some(TaskContextAuthorityModeV1::NativeExecutorV1);
+    context.native_authorization_root = Some("native-root".into());
+    context.schema_revision = 2;
+    context.retry_seq = u64::MAX;
+    roundtrip(context);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

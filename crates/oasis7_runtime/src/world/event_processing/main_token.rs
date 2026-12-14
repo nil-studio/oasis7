@@ -1,4 +1,7 @@
 use super::*;
+use oasis7_world_state::world::node_points_settlement_publication::{
+    SettlementDelta, SettlementRead,
+};
 
 impl World {
     pub(super) fn evaluate_apply_node_points_settlement_action(
@@ -7,6 +10,37 @@ impl World {
         report: &EpochSettlementReport,
         signer_node_id: &str,
         mint_records: &[NodeRewardMintRecord],
+    ) -> DomainEvent {
+        let state = &self.state;
+        let read = SettlementRead {
+            state,
+            rows: &Default::default(),
+            issuance: &Default::default(),
+            supply: &state.main_token_supply,
+            treasury: state
+                .main_token_treasury_balances
+                .get(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD)
+                .copied()
+                .unwrap_or_default(),
+            account: &|key| state.main_token_balances.get(key),
+        };
+        self.decide_settlement(
+            &read,
+            action_id,
+            report,
+            signer_node_id,
+            mint_records,
+            &mut None,
+        )
+    }
+    pub(in crate::world) fn decide_settlement(
+        &self,
+        read: &SettlementRead<'_>,
+        action_id: ActionId,
+        report: &EpochSettlementReport,
+        signer_node_id: &str,
+        mint_records: &[NodeRewardMintRecord],
+        delta: &mut Option<SettlementDelta>,
     ) -> DomainEvent {
         let settlement_hash = match hash_json(report) {
             Ok(hash) => hash,
@@ -20,7 +54,7 @@ impl World {
             }
         };
         let (main_token_bridge_total_amount, main_token_bridge_distributions) =
-            match self.build_main_token_bridge_distributions_for_settlement(report) {
+            match self.build_main_token_bridge_distributions_for_settlement(read, report) {
                 Ok(values) => values,
                 Err(reason) => {
                     return DomainEvent::ActionRejected {
@@ -40,53 +74,36 @@ impl World {
             main_token_bridge_total_amount,
             main_token_bridge_distributions,
         };
-        if let Err(err) =
-            super::super::node_points_settlement_publication::PreparedNodePointsSettlement::prepare(
-                &self.state,
-                &event,
-            )
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("apply node points settlement rejected: {err:?}")],
-                },
-            };
+        match read.decide(&event) {
+            Ok(d) => *delta = Some(d),
+            Err(err) => {
+                return DomainEvent::ActionRejected {
+                    action_id,
+                    reason: RejectReason::RuleDenied {
+                        notes: vec![format!("apply node points settlement rejected: {err:?}")],
+                    },
+                };
+            }
         }
         event
     }
 
     fn build_main_token_bridge_distributions_for_settlement(
         &self,
+        read: &SettlementRead<'_>,
         report: &EpochSettlementReport,
     ) -> Result<(u64, Vec<MainTokenNodePointsBridgeDistribution>), String> {
-        if self
-            .state
-            .main_token_node_points_bridge_records
-            .contains_key(&report.epoch_index)
-        {
+        if read.processed(report.epoch_index) {
             return Err(format!(
                 "main token bridge already processed for epoch={}",
                 report.epoch_index
             ));
         }
-        let Some(issuance) = self
-            .state
-            .main_token_epoch_issuance_records
-            .get(&report.epoch_index)
-        else {
-            return Ok((0, Vec::new()));
-        };
-        let bridge_budget = issuance.node_service_reward_amount;
+        let bridge_budget = read.reward(report.epoch_index);
         if bridge_budget == 0 {
             return Ok((0, Vec::new()));
         }
-        let treasury_balance = self
-            .state
-            .main_token_treasury_balances
-            .get(MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD)
-            .copied()
-            .unwrap_or(0);
+        let treasury_balance = read.treasury;
         if treasury_balance < bridge_budget {
             return Err(format!(
                 "main token bridge treasury insufficient for epoch={} balance={} budget={}",
@@ -104,6 +121,10 @@ impl World {
             return Ok((0, Vec::new()));
         }
 
+        eligible
+            .iter()
+            .try_fold(0u64, |n, row| n.checked_add(row.awarded_points))
+            .ok_or("bridge awarded points overflow")?;
         let (total_amount, raw_distributions) =
             distribute_main_token_bridge_budget(bridge_budget, eligible.as_slice());
         let mut distributions = Vec::with_capacity(raw_distributions.len());
@@ -141,7 +162,122 @@ impl World {
             .ok_or_else(|| format!("main token account binding missing for node={node_id}"))?;
         Ok(main_token_account_id_from_node_public_key(public_key))
     }
+}
+use super::super::main_token_monetary_publication::{MonetaryDelta, MonetaryEdits, MonetaryRead};
+#[path = "monetary_policy.rs"]
+mod monetary_policy;
+pub(super) fn hot_monetary(world: &World, id: ActionId, action: &Action) -> DomainEvent {
+    let state = &world.state;
+    let proposal = match action {
+        Action::UpdateMainTokenPolicy { proposal_id, .. }
+        | Action::DistributeMainTokenTreasury { proposal_id, .. } => {
+            world.proposals.get(proposal_id)
+        }
+        _ => None,
+    };
+    let read = MonetaryRead {
+        base: state,
+        now: state.time,
+        edits: &MonetaryEdits::default(),
+        supply: &state.main_token_supply,
+        account: &|key| state.main_token_balances.get(key),
+        treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
+        pending_ledger: false,
+    };
+    evaluate_monetary(read, id, action, proposal)
+        .expect("monetary action")
+        .0
+}
 
+/// Both execution paths use the same decision and replay arithmetic.
+pub(in crate::world) fn evaluate_monetary<'a>(
+    read: MonetaryRead<'a>,
+    id: ActionId,
+    action: &Action,
+    proposal: Option<&'a crate::Proposal>,
+) -> Option<(DomainEvent, Option<MonetaryDelta>)> {
+    let mut evaluator = MonetaryEvaluator {
+        read,
+        delta: None,
+        proposal,
+    };
+    let event = evaluator.evaluate(id, action)?;
+    Some((event, evaluator.delta))
+}
+struct MonetaryEvaluator<'a> {
+    proposal: Option<&'a crate::Proposal>,
+    read: MonetaryRead<'a>,
+    delta: Option<MonetaryDelta>,
+}
+impl MonetaryEvaluator<'_> {
+    fn validate(&mut self, event: &DomainEvent) -> Result<(), WorldError> {
+        self.delta = Some(self.read.decide(event)?);
+        Ok(())
+    }
+    fn evaluate(&mut self, action_id: ActionId, action: &Action) -> Option<DomainEvent> {
+        match action {
+            Action::UpdateMainTokenPolicy { proposal_id, next } => {
+                Some(self.evaluate_update_main_token_policy_action(action_id, *proposal_id, next))
+            }
+            Action::DistributeMainTokenTreasury {
+                proposal_id,
+                distribution_id,
+                bucket_id,
+                distributions,
+            } => Some(self.evaluate_distribute_main_token_treasury_action(
+                action_id,
+                *proposal_id,
+                distribution_id,
+                bucket_id,
+                distributions,
+            )),
+            Action::InitializeMainTokenGenesis { allocations } => {
+                Some(self.evaluate_initialize_main_token_genesis_action(
+                    action_id,
+                    allocations.as_slice(),
+                ))
+            }
+            Action::ClaimMainTokenVesting {
+                bucket_id,
+                beneficiary,
+                nonce,
+            } => Some(self.evaluate_claim_main_token_vesting_action(
+                action_id,
+                bucket_id.as_str(),
+                beneficiary.as_str(),
+                *nonce,
+            )),
+            Action::TransferMainToken {
+                from_account_id,
+                to_account_id,
+                amount,
+                nonce,
+                asset_id,
+                memo,
+                ..
+            } => Some(self.evaluate_transfer_main_token_action(
+                action_id,
+                from_account_id.as_str(),
+                to_account_id.as_str(),
+                *amount,
+                *nonce,
+                asset_id.as_deref(),
+                memo.as_deref(),
+            )),
+            Action::ApplyMainTokenEpochIssuance {
+                epoch_index,
+                actual_stake_ratio_bps,
+            } => Some(self.evaluate_apply_main_token_epoch_issuance_action(
+                action_id,
+                *epoch_index,
+                *actual_stake_ratio_bps,
+            )),
+            Action::SettleMainTokenFee { fee_kind, amount } => {
+                Some(self.evaluate_settle_main_token_fee_action(action_id, *fee_kind, *amount))
+            }
+            _ => None,
+        }
+    }
     fn build_main_token_genesis_allocations(
         &self,
         plans: &[MainTokenGenesisAllocationPlan],
@@ -182,7 +318,7 @@ impl World {
             ));
         }
 
-        let initial_supply = self.state.main_token_config.initial_supply;
+        let initial_supply = self.read.base.main_token_config.initial_supply;
         if initial_supply == 0 {
             return Err("main token initial_supply must be > 0".to_string());
         }
@@ -231,12 +367,12 @@ impl World {
         Ok(allocations)
     }
 
-    pub(super) fn evaluate_initialize_main_token_genesis_action(
-        &self,
+    fn evaluate_initialize_main_token_genesis_action(
+        &mut self,
         action_id: ActionId,
         allocations: &[MainTokenGenesisAllocationPlan],
     ) -> DomainEvent {
-        if !self.state.main_token_genesis_buckets.is_empty() {
+        if self.read.has_genesis() {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -244,9 +380,9 @@ impl World {
                 },
             };
         }
-        if self.state.main_token_supply.total_supply > 0
-            || self.state.main_token_supply.total_issued > 0
-            || self.state.main_token_supply.total_burned > 0
+        if self.read.supply.total_supply > 0
+            || self.read.supply.total_issued > 0
+            || self.read.supply.total_burned > 0
         {
             return DomainEvent::ActionRejected {
                 action_id,
@@ -269,16 +405,10 @@ impl World {
         };
 
         let event = DomainEvent::MainTokenGenesisInitialized {
-            total_supply: self.state.main_token_config.initial_supply,
+            total_supply: self.read.base.main_token_config.initial_supply,
             allocations: resolved_allocations,
         };
-        if let Err(err) =
-            super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare(
-                &self.state,
-                &event,
-                self.state.time,
-            )
-        {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -289,8 +419,8 @@ impl World {
         event
     }
 
-    pub(super) fn evaluate_claim_main_token_vesting_action(
-        &self,
+    fn evaluate_claim_main_token_vesting_action(
+        &mut self,
         action_id: ActionId,
         bucket_id: &str,
         beneficiary: &str,
@@ -320,7 +450,7 @@ impl World {
                 },
             };
         }
-        let Some(bucket) = self.state.main_token_genesis_buckets.get(bucket_id) else {
+        let Some(bucket) = self.read.bucket(bucket_id) else {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -339,7 +469,7 @@ impl World {
                 },
             };
         }
-        let unlocked = main_token_bucket_unlocked_amount(bucket, self.state.time);
+        let unlocked = main_token_bucket_unlocked_amount(bucket, self.read.now);
         let releasable = unlocked.saturating_sub(bucket.claimed_amount);
         if releasable == 0 {
             return DomainEvent::ActionRejected {
@@ -347,7 +477,7 @@ impl World {
                 reason: RejectReason::RuleDenied {
                     notes: vec![format!(
                         "no releasable vesting balance for bucket={} at epoch={}",
-                        bucket_id, self.state.time
+                        bucket_id, self.read.now
                     )],
                 },
             };
@@ -359,13 +489,7 @@ impl World {
             amount: releasable,
             nonce,
         };
-        if let Err(err) =
-            super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare(
-                &self.state,
-                &event,
-                self.state.time,
-            )
-        {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -377,12 +501,7 @@ impl World {
     }
 
     fn resolve_main_token_effective_config_for_epoch(&self, epoch_index: u64) -> &MainTokenConfig {
-        self.state
-            .main_token_scheduled_policy_updates
-            .range(..=epoch_index)
-            .next_back()
-            .map(|(_, item)| &item.next_config)
-            .unwrap_or(&self.state.main_token_config)
+        self.read.config(epoch_index)
     }
 
     fn resolve_main_token_effective_rate_bps(
@@ -428,7 +547,7 @@ impl World {
         config: &MainTokenConfig,
         inflation_rate_bps: u32,
     ) -> Result<u64, String> {
-        let supply = &self.state.main_token_supply;
+        let supply = self.read.supply;
         let policy = &config.inflation_policy;
         if policy.epochs_per_year == 0 {
             return Err("inflation_policy.epochs_per_year must be > 0".to_string());
@@ -510,13 +629,13 @@ impl World {
         ))
     }
 
-    pub(super) fn evaluate_apply_main_token_epoch_issuance_action(
-        &self,
+    fn evaluate_apply_main_token_epoch_issuance_action(
+        &mut self,
         action_id: ActionId,
         epoch_index: u64,
         actual_stake_ratio_bps: u32,
     ) -> DomainEvent {
-        if self.state.main_token_genesis_buckets.is_empty() {
+        if !self.read.has_genesis() {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -524,11 +643,7 @@ impl World {
                 },
             };
         }
-        if self
-            .state
-            .main_token_epoch_issuance_records
-            .contains_key(&epoch_index)
-        {
+        if self.read.issued(epoch_index) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -592,13 +707,7 @@ impl World {
             ecosystem_pool_amount,
             security_reserve_amount,
         };
-        if let Err(err) =
-            super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare(
-                &self.state,
-                &event,
-                self.state.time,
-            )
-        {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -622,13 +731,13 @@ impl World {
         }
     }
 
-    pub(super) fn evaluate_settle_main_token_fee_action(
-        &self,
+    fn evaluate_settle_main_token_fee_action(
+        &mut self,
         action_id: ActionId,
         fee_kind: MainTokenFeeKind,
         amount: u64,
     ) -> DomainEvent {
-        if self.state.main_token_genesis_buckets.is_empty() {
+        if !self.read.has_genesis() {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -644,7 +753,7 @@ impl World {
                 },
             };
         }
-        let effective_config = self.resolve_main_token_effective_config_for_epoch(self.state.time);
+        let effective_config = self.resolve_main_token_effective_config_for_epoch(self.read.now);
         let burn_bps = self.resolve_main_token_fee_burn_bps(effective_config, fee_kind);
         if burn_bps > MAIN_TOKEN_BPS_DENOMINATOR {
             return DomainEvent::ActionRejected {
@@ -667,13 +776,7 @@ impl World {
             burn_amount,
             treasury_amount,
         };
-        if let Err(err) =
-            super::super::main_token_monetary_publication::PreparedMainTokenMonetaryEvent::prepare(
-                &self.state,
-                &event,
-                self.state.time,
-            )
-        {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -684,131 +787,84 @@ impl World {
         event
     }
 
-    pub(super) fn evaluate_update_main_token_policy_action(
-        &self,
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Main-token transfer validation keeps the signed action fields explicit and ordered."
+    )]
+    fn evaluate_transfer_main_token_action(
+        &mut self,
         action_id: ActionId,
-        proposal_id: ProposalId,
-        next: &MainTokenConfig,
+        from_account_id: &str,
+        to_account_id: &str,
+        amount: u64,
+        nonce: u64,
+        asset_id: Option<&str>,
+        memo: Option<&str>,
     ) -> DomainEvent {
-        if proposal_id == 0 {
+        let from_account_id = from_account_id.trim();
+        let to_account_id = to_account_id.trim();
+        let asset_id = asset_id.map(str::trim).filter(|value| !value.is_empty());
+        let memo = memo.map(str::trim).filter(|value| !value.is_empty());
+        if from_account_id.is_empty() {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
-                    notes: vec!["proposal_id must be > 0".to_string()],
+                    notes: vec!["from_account_id cannot be empty".to_string()],
                 },
             };
         }
-        let Some(proposal) = self.proposals.get(&proposal_id) else {
+        if to_account_id.is_empty() {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: governance proposal not found ({proposal_id})"
-                    )],
-                },
-            };
-        };
-        match proposal.status {
-            ProposalStatus::Approved { .. } | ProposalStatus::Applied { .. } => {}
-            _ => {
-                return DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "update main token policy rejected: governance proposal must be approved or applied ({proposal_id})"
-                        )],
-                    },
-                };
-            }
-        }
-        if let Err(reason) = validate_main_token_config_bounds(next) {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!("update main token policy rejected: {reason}")],
+                    notes: vec!["to_account_id cannot be empty".to_string()],
                 },
             };
         }
-        if next.initial_supply != self.state.main_token_config.initial_supply {
+        if from_account_id == to_account_id {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: initial_supply cannot change (current={} next={})",
-                        self.state.main_token_config.initial_supply, next.initial_supply
-                    )],
+                    notes: vec!["from_account_id and to_account_id cannot be the same".to_string()],
                 },
             };
         }
-        if let Some(max_supply) = next.max_supply
-            && max_supply < self.state.main_token_supply.total_supply
-        {
+        if amount == 0 {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: max_supply cannot be below total_supply (max={} total={})",
-                        max_supply, self.state.main_token_supply.total_supply
-                    )],
+                    notes: vec!["amount must be > 0".to_string()],
+                },
+            };
+        }
+        if nonce == 0 {
+            return DomainEvent::ActionRejected {
+                action_id,
+                reason: RejectReason::RuleDenied {
+                    notes: vec!["nonce must be > 0".to_string()],
                 },
             };
         }
 
-        let effective_epoch = self
-            .state
-            .time
-            .saturating_add(MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS);
-        if self
-            .state
-            .main_token_scheduled_policy_updates
-            .contains_key(&effective_epoch)
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: effective_epoch already scheduled ({effective_epoch})"
-                    )],
-                },
-            };
-        }
-        if self
-            .state
-            .main_token_scheduled_policy_updates
-            .values()
-            .any(|item| item.proposal_id == proposal_id)
-        {
-            return DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::RuleDenied {
-                    notes: vec![format!(
-                        "update main token policy rejected: proposal already scheduled ({proposal_id})"
-                    )],
-                },
-            };
-        }
-
-        let event = DomainEvent::MainTokenPolicyUpdateScheduled {
-            proposal_id,
-            effective_epoch,
-            next: next.clone(),
+        let event = DomainEvent::MainTokenTransferred {
+            from_account_id: from_account_id.to_string(),
+            to_account_id: to_account_id.to_string(),
+            amount,
+            nonce,
+            asset_id: asset_id.map(ToOwned::to_owned),
+            memo: memo.map(ToOwned::to_owned),
         };
-        if let Err(err) = super::super::main_token_governance_monetary_publication::PreparedMainTokenGovernanceMonetaryEvent::prepare(
-            &self.state,
-            &event,
-            self.state.time,
-        ) {
+        if let Err(err) = self.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
-                    notes: vec![format!("update main token policy rejected: {err:?}")],
+                    notes: vec![format!("main token transfer rejected: {err:?}")],
                 },
             };
         }
         event
     }
 }
-
 fn distribute_main_token_bridge_budget(
     total_budget: u64,
     settlements: &[NodeSettlement],

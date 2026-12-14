@@ -23,7 +23,8 @@ use oasis7_world_state::control_page_cbor::{
 };
 use oasis7_world_state::state::FactoryBuildJobState;
 use oasis7_world_state::state::industry_transition::factory_build_start::{
-    FactoryBuildStart, FactoryBuildStartError, FactoryBuildStartSource, plan_factory_build_start,
+    FactoryBuildStart, FactoryBuildStartError, FactoryBuildStartSource,
+    plan_factory_build_start_with_profiles,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
@@ -301,6 +302,7 @@ pub(super) struct BuildEnvironment<'a> {
 }
 
 struct BuildRead<'a, 'base> {
+    industry: &'a oasis7_world_state::state::TickIndustryEdits,
     agents: &'a AgentRows<'base>,
     factories: &'a FactoryRows<'base>,
     materials: &'a MaterialRows<'base>,
@@ -442,11 +444,12 @@ fn prepare_writes<C: FnMut() -> bool>(
 ) -> Result<PreparedBuildWrites> {
     let input = FactoryBuildStart::from_event(event)
         .ok_or(PagedActionError::Invalid("tick factory build body"))?;
-    let plan = match plan_factory_build_start(
+    let plan = match plan_factory_build_start_with_profiles(
         state,
         input,
         now,
         &mut BuildReplayRead { latest, state, ctx },
+        Some(latest.industry),
     ) {
         Ok(plan) => plan,
         Err(FactoryBuildStartError::Source(error)) => return Err(error),
@@ -523,6 +526,81 @@ where
         Ok(Some(body))
     }
 
+    /// Both checks use current pending jobs and materials. Only the second
+    /// checks consumption, and it sees the module payer's trial electricity.
+    pub(super) fn check_industrial_build(
+        &self,
+        envelope: &ActionEnvelope,
+        trial_power: Option<i64>,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        let (builder, site, spec, validate) = match &envelope.action {
+            Action::BuildFactoryWithModule {
+                builder_agent_id,
+                site_id,
+                spec,
+                ..
+            } => (builder_agent_id, site_id, spec, false),
+            Action::BuildFactory {
+                builder_agent_id,
+                site_id,
+                spec,
+            } => (builder_agent_id, site_id, spec, true),
+            _ => return Err(PagedActionError::Invalid("industrial build action")),
+        };
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .ok_or(PagedActionError::Invalid("industrial build stage"))?;
+        let stock = StagedIndustryStock {
+            stage,
+            rows: stage
+                .indexed_state_root_fields(self.control)?
+                .agent_resources,
+        };
+        self.contribute(|ctx| {
+            let environment = trial_power
+                .map(|electricity| {
+                    ctx.memory_budget()
+                        .reserve(size_of::<BuildEnvironment<'_>>(), MemoryClass::Ordinary)
+                        .map(|fee| {
+                            fee.retain(BuildEnvironment {
+                                builder,
+                                electricity,
+                            })
+                        })
+                })
+                .transpose()?;
+            let latest = BuildRead {
+                industry: &self.transit.industry,
+                agents: &self.agents,
+                factories: &self.factories,
+                materials: &self.materials,
+                pending: &self.pending_builds,
+                environment: environment.as_ref(),
+                stock: Some(stock),
+            };
+            let request = BuildRequest {
+                action_id: envelope.id,
+                builder,
+                site,
+                spec,
+            };
+            let event = crate::world::factory_build_admission::prepare_paid_build_preview(
+                &self.base.state,
+                self.clock.time(),
+                request,
+                &latest,
+                latest.industry,
+                maximum,
+                ctx,
+                validate,
+            )?;
+            Ok(matches!(event.value(), DomainEvent::ActionRejected { .. }).then_some(event))
+        })
+    }
+
     fn prepare_factory_build(
         &self,
         envelope: &ActionEnvelope,
@@ -534,6 +612,7 @@ where
         let state = &self.agents.projection_base().state;
         let now = self.clock.time();
         let latest = BuildRead {
+            industry: &self.transit.industry,
             agents: &self.agents,
             factories: &self.factories,
             materials: &self.materials,
@@ -560,8 +639,15 @@ where
                         site: site_id,
                         spec,
                     };
-                    let event =
-                        prepare_paid_build_admission(state, now, request, &latest, maximum, ctx)?;
+                    let event = prepare_paid_build_admission(
+                        state,
+                        now,
+                        request,
+                        &latest,
+                        latest.industry,
+                        maximum,
+                        ctx,
+                    )?;
                     let writes = if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
                         None
                     } else {

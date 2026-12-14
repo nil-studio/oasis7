@@ -289,8 +289,8 @@ fn canonical_producer_candidate_preserves_complete_typed_payloads() {
 
 #[test]
 fn simulator_power_plant_canonical_producer_preserves_float_bits_and_submitter() {
-    use oasis7_proto::memory_budget::MemoryBudget;
-    use oasis7_wasm_abi::CanonicalCborWorkV1;
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    use oasis7_wasm_abi::{CanonicalCborStreamError, CanonicalCborWorkV1};
 
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     // Include half-width, single-width, double-width and signed zero.
@@ -342,6 +342,47 @@ fn simulator_power_plant_canonical_producer_preserves_float_bits_and_submitter()
             .unwrap();
             assert_eq!(paid.as_slice(), expected);
             assert!(paid.uses_budget(&memory));
+            // A second original must compete with the first one in the same
+            // pool, even when the Simulator payload and its floats are valid.
+            let retained = paid.reserved_bytes();
+            assert_eq!(memory.used(), retained);
+            assert_eq!(paid.capacity(), expected.len());
+            let blocker = memory
+                .reserve((16 << 20) - retained, MemoryClass::Ordinary)
+                .unwrap();
+            let allowance = || CanonicalCborWorkV1 {
+                visits_remaining: 1_000_000,
+                bytes_remaining: 16 << 20,
+                max_depth: 64,
+                max_map_keys: 256,
+                max_key_bytes: 4096,
+            };
+            assert!(matches!(
+                encode_paid_canonical_consensus_payload_v1(
+                    &envelope,
+                    &memory,
+                    &mut allowance(),
+                    &mut || false,
+                    expected.len(),
+                ),
+                Err(CanonicalCborStreamError::ResourceLimited(_))
+            ));
+            assert_eq!(memory.used(), 16 << 20);
+            assert_eq!(paid.as_slice(), expected);
+            drop(blocker);
+            assert_eq!(memory.used(), retained);
+            let retry = encode_paid_canonical_consensus_payload_v1(
+                &envelope,
+                &memory,
+                &mut allowance(),
+                &mut || false,
+                expected.len(),
+            )
+            .unwrap();
+            assert_eq!(retry.as_slice(), paid.as_slice());
+            assert_eq!(memory.used(), retained + retry.reserved_bytes());
+            drop(retry);
+            assert_eq!(memory.used(), retained);
             for bytes in [original.as_slice(), paid.as_slice()] {
                 let decoded = decode_consensus_action_payload_envelope(bytes).unwrap();
                 assert_eq!(decoded, envelope);

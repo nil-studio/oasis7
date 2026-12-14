@@ -257,6 +257,7 @@ fn sparse_transfer_and_factory_edits_share_latest_balances_and_projection() {
     let (normalized_world, material_balances) = rows.transit_projection(&mut ctx).unwrap();
     assert_eq!(normalized_world, Some(&balance(3)));
     let fields = TickMaterialReplayFields {
+        industry: &Default::default(),
         normalized_world,
         material_balances,
         route_reservations: &BTreeMap::new(),
@@ -343,37 +344,81 @@ fn raw_zero_and_normalized_removal_replay_in_both_orders() {
         let raw = rows
             .prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
             .unwrap();
-        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
+        assert_eq!(
+            rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(),
+            Some(41)
+        );
         raw.apply(&mut rows);
-        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(0));
+        assert_eq!(
+            rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(),
+            Some(0)
+        );
         assert!(rows.projection(&mut ctx).unwrap().is_none());
         let projected = WorldStateProjection::borrowed(&base.state)
             .with_tick_material_replay(transit.projection(&rows, &mut ctx).unwrap());
         let mut expected = base.state.clone();
-        expected.material_ledgers.get_mut(&owner).unwrap().insert("ore".into(), 0);
-        assert_eq!(serde_json::to_vec(&projected).unwrap(), serde_json::to_vec(&expected).unwrap());
-        assert_eq!(serde_cbor::to_vec(&projected).unwrap(), serde_cbor::to_vec(&expected).unwrap());
+        expected
+            .material_ledgers
+            .get_mut(&owner)
+            .unwrap()
+            .insert("ore".into(), 0);
+        assert_eq!(
+            serde_json::to_vec(&projected).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+        assert_eq!(
+            serde_cbor::to_vec(&projected).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
 
         rows.prepare_ledger_writes(&owner, || [("ore", 0)].into_iter(), true, 1 << 20, &mut ctx)
             .unwrap()
             .apply(&mut rows);
-        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), None);
-        expected.material_ledgers.get_mut(&owner).unwrap().remove("ore");
-        expected.apply_domain_event_industry(&depreciation(), expected.time).unwrap();
+        assert_eq!(
+            rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(),
+            None
+        );
+        expected
+            .material_ledgers
+            .get_mut(&owner)
+            .unwrap()
+            .remove("ore");
+        expected
+            .apply_domain_event_industry(&depreciation(), expected.time)
+            .unwrap();
         let projected = WorldStateProjection::borrowed(&base.state)
             .with_tick_material_replay(transit.projection(&rows, &mut ctx).unwrap());
-        assert_eq!(serde_json::to_vec(&projected).unwrap(), serde_json::to_vec(&expected).unwrap());
-        assert_eq!(serde_cbor::to_vec(&projected).unwrap(), serde_cbor::to_vec(&expected).unwrap());
+        assert_eq!(
+            serde_json::to_vec(&projected).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+        assert_eq!(
+            serde_cbor::to_vec(&projected).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
 
         rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
             .unwrap()
             .apply(&mut rows);
-        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(0));
-        expected.material_ledgers.get_mut(&owner).unwrap().insert("ore".into(), 0);
+        assert_eq!(
+            rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(),
+            Some(0)
+        );
+        expected
+            .material_ledgers
+            .get_mut(&owner)
+            .unwrap()
+            .insert("ore".into(), 0);
         let projected = WorldStateProjection::borrowed(&base.state)
             .with_tick_material_replay(transit.projection(&rows, &mut ctx).unwrap());
-        assert_eq!(serde_json::to_vec(&projected).unwrap(), serde_json::to_vec(&expected).unwrap());
-        assert_eq!(serde_cbor::to_vec(&projected).unwrap(), serde_cbor::to_vec(&expected).unwrap());
+        assert_eq!(
+            serde_json::to_vec(&projected).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+        assert_eq!(
+            serde_cbor::to_vec(&projected).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
     }
 }
 
@@ -393,31 +438,53 @@ fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
     assert!(peak > baseline);
     drop(accepted);
     assert_eq!(memory.used(), baseline);
-    let short = memory.reserve((8 << 20) - peak + 1, MemoryClass::Ordinary).unwrap();
-    assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx).is_err());
-    assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
+    let short = memory
+        .reserve((8 << 20) - peak + 1, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(
+        rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
+            .is_err()
+    );
+    assert_eq!(
+        rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(),
+        Some(41)
+    );
     assert!(rows.transit_projection(&mut ctx).unwrap().1.is_empty());
     drop(short);
 
     let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
     let mut foreign_io = quota();
-    let mut foreign_ctx = ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, || false).unwrap();
+    let mut foreign_ctx =
+        ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, || false).unwrap();
     let foreign_baseline = foreign.used();
-    assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut foreign_ctx).is_err());
+    assert!(
+        rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut foreign_ctx)
+            .is_err()
+    );
     assert_eq!(foreign.used(), foreign_baseline);
     drop(foreign_ctx);
     assert_eq!(foreign.used(), 0);
 
     let mut cancelled_io = quota();
     let cancel = Cell::new(false);
-    let mut cancelled = ControlPageContext::new(&memory, &mut cancelled_io, work(), 1_000_000, || cancel.get()).unwrap();
+    let mut cancelled =
+        ControlPageContext::new(&memory, &mut cancelled_io, work(), 1_000_000, || {
+            cancel.get()
+        })
+        .unwrap();
     let cancellation_baseline = memory.used();
     cancel.set(true);
-    assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut cancelled).is_err());
+    assert!(
+        rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut cancelled)
+            .is_err()
+    );
     assert_eq!(memory.used(), cancellation_baseline);
     drop(cancelled);
     assert_eq!(memory.used(), baseline);
-    assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
+    assert_eq!(
+        rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(),
+        Some(41)
+    );
 }
 
 #[test]

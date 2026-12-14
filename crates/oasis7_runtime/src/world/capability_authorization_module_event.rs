@@ -31,6 +31,8 @@ mod economic_events;
 mod gameplay_events;
 #[path = "capability_authorization_recipe_events.rs"]
 mod recipe_events;
+#[path = "capability_authorization_tick_authority_events.rs"]
+mod tick_authority_events;
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -68,6 +70,10 @@ pub(in crate::world) enum MaterialTransferEventKind {
     Result,
     Reroute,
     Availability,
+    Registration,
+    Profile,
+    Review,
+    Market,
 }
 
 #[derive(Clone, Copy)]
@@ -81,6 +87,7 @@ enum Domain {
     AllianceAction(u64),
     WarDeclaration(u64),
     StageS1Authority(u64),
+    SafeTerminal,
     GovernedRegistry,
     GovernedProposal,
     MetaProgress(u64),
@@ -103,11 +110,18 @@ enum Domain {
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RouteAvailability(u64),
+    RouteRegistration(u64),
+    ProfileGovernance(u64),
+    Review(u64),
+    Market(u64),
     RecipeStart(u64),
     Production(u64),
     ClaimAcquisition(u64),
     ClaimRelease(u64),
     StarterClaim(u64),
+    Monetary(u64),
+    Reward(u64),
+    Restricted(u64),
 }
 
 impl Domain {
@@ -130,10 +144,17 @@ impl Domain {
             | Self::DataPermission(action_id)
             | Self::MaterialTransferResult(action_id)
             | Self::RouteAvailability(action_id)
+            | Self::RouteRegistration(action_id)
+            | Self::Review(action_id)
+            | Self::Market(action_id)
+            | Self::ProfileGovernance(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
+            | Self::Restricted(action_id)
+            | Self::Reward(action_id)
+            | Self::Monetary(action_id)
             | Self::StarterClaim(action_id)
             | Self::ClaimAcquisition(action_id)
             | Self::ClaimRelease(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
@@ -142,6 +163,7 @@ impl Domain {
             | Self::OrganizationActivityClose
             | Self::FactoryBuilt
             | Self::FactoryDepreciation
+            | Self::SafeTerminal
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
             | Self::GovernedProposal
@@ -281,6 +303,36 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::AgentClaimReleaseRequested { .. })
             ),
+            Self::Restricted(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::RestrictedStarterClaimLiveopsPoolToppedUp { .. }
+                        | crate::DomainEvent::RestrictedStarterClaimGrantIssued { .. }
+                        | crate::DomainEvent::RestrictedStarterClaimGrantRevoked { .. }
+                ) | WorldEventBody::Governance(
+                    GovernanceEvent::RestrictedStarterClaimAdminRegistryUpdated { .. }
+                )
+            ),
+            Self::Reward(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::PowerRedeemed { .. }
+                        | crate::DomainEvent::PowerRedeemRejected { .. }
+                        | crate::DomainEvent::NodePointsSettlementApplied { .. }
+                )
+            ),
+            Self::Monetary(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::MainTokenGenesisInitialized { .. }
+                        | crate::DomainEvent::MainTokenVestingClaimed { .. }
+                        | crate::DomainEvent::MainTokenTransferred { .. }
+                        | crate::DomainEvent::MainTokenEpochIssued { .. }
+                        | crate::DomainEvent::MainTokenFeeSettled { .. }
+                        | crate::DomainEvent::MainTokenPolicyUpdateScheduled { .. }
+                        | crate::DomainEvent::MainTokenTreasuryDistributed { .. }
+                )
+            ),
             Self::StarterClaim(_) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::StarterOcClaimed { .. })
@@ -296,6 +348,46 @@ impl Domain {
                 }) => *job_id == id,
                 _ => false,
             },
+            Self::RouteRegistration(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::LogisticsRouteRegistered {
+                    route_id: Some(_),
+                    ..
+                })
+            ),
+            Self::Review(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ModuleReleaseRequested { .. }
+                        | crate::DomainEvent::ModuleReleaseRolesBound { .. }
+                        | crate::DomainEvent::ModuleReleaseAttested { .. }
+                        | crate::DomainEvent::ModuleReleaseRoleApproved { .. }
+                        | crate::DomainEvent::ModuleReleaseApplied { .. }
+                        | crate::DomainEvent::ModuleReleaseShadowed { .. }
+                        | crate::DomainEvent::ModuleReleaseRejected { .. }
+                )
+            ),
+            Self::Market(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ModuleArtifactDeployed { .. }
+                        | crate::DomainEvent::ModuleArtifactListed { .. }
+                        | crate::DomainEvent::ModuleArtifactBidPlaced { .. }
+                        | crate::DomainEvent::ModuleArtifactDelisted { .. }
+                        | crate::DomainEvent::ModuleArtifactDestroyed { .. }
+                        | crate::DomainEvent::ModuleArtifactSaleCompleted { .. }
+                        | crate::DomainEvent::ModuleArtifactBidCancelled { .. }
+                )
+            ),
+            Self::ProfileGovernance(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::MaterialProfileGoverned { .. }
+                        | crate::DomainEvent::ProductProfileGoverned { .. }
+                        | crate::DomainEvent::RecipeProfileGoverned { .. }
+                        | crate::DomainEvent::FactoryProfileGoverned { .. }
+                )
+            ),
             Self::RouteAvailability(_) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -344,6 +436,12 @@ impl Domain {
             Self::MetaProgress(_) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
+            ),
+            Self::SafeTerminal => matches!(
+                body,
+                WorldEventBody::CapabilityAuthorization(
+                    crate::CapabilityAuthorizationEvent::SafeAlternativeOutcomeRecorded { .. }
+                )
             ),
             Self::StageS1Authority(commit_tick) => matches!(
                 body,
@@ -463,45 +561,6 @@ impl TrustedCommandStage<'_> {
                 }
                 Ok(())
             },
-            |_, _| Ok(()),
-        )
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn stage_s1_authority_event_cursor(&self) -> (u64, u64, usize) {
-        (
-            self.next_event_id,
-            self.next_event_id_era,
-            self.events.len(),
-        )
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn reserve_stage_s1_authority_events(
-        &mut self,
-        count: usize,
-    ) -> Result<(), PagedActionError> {
-        self.ensure_indexed_event_capacity(count)
-            .map_err(Into::into)
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_stage_s1_authority<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        commit_tick: u64,
-        event: OwnedTickEvent,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::StageS1Authority(commit_tick),
-            |_, _| Ok(()),
             |_, _| Ok(()),
         )
     }
@@ -883,41 +942,6 @@ impl TrustedCommandStage<'_> {
         Ok(id)
     }
 
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_starter_claim_using<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-        route: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        let charge =
-            io.with_control(|_, _, _, ctx| ctx.charge_work(2, std::mem::size_of::<u64>() as u64));
-        if io.record(charge).is_err() {
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("starter claim event work"),
-            ));
-        }
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::StarterClaim(action_id),
-            |_, _| Ok(()),
-            |_, body| {
-                let WorldEventBody::Domain(body) = body else {
-                    return Err(PagedActionError::Invalid("starter claim domain body"));
-                };
-                route(body)
-            },
-        )
-    }
-
     pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -943,6 +967,10 @@ impl TrustedCommandStage<'_> {
         }
         let domain = match kind {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
+            MaterialTransferEventKind::Registration => Domain::RouteRegistration(action_id),
+            MaterialTransferEventKind::Review => Domain::Review(action_id),
+            MaterialTransferEventKind::Market => Domain::Market(action_id),
+            MaterialTransferEventKind::Profile => Domain::ProfileGovernance(action_id),
             MaterialTransferEventKind::Availability => Domain::RouteAvailability(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
         };
@@ -1015,53 +1043,6 @@ impl TrustedCommandStage<'_> {
             stocks.install(self);
         }
         Ok(id)
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_factory_built<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        event: NativeFactoryBuiltEvent,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event.into_owned(),
-            Domain::FactoryBuilt,
-            |_, _| Ok(()),
-            |_, _| Ok(()),
-        )
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_factory_depreciation<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        event: NativeFactoryDepreciationEvent,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<(), PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event.into_owned(),
-            Domain::FactoryDepreciation,
-            |_, _| Ok(()),
-            |_, body| match body {
-                WorldEventBody::Domain(body) => apply(body),
-                _ => Err(PagedActionError::Invalid(
-                    "factory depreciation domain body",
-                )),
-            },
-        )?;
-        Ok(())
     }
 
     fn append_owned_module_event<R, W, C>(
@@ -1153,3 +1134,9 @@ impl TrustedCommandStage<'_> {
 #[cfg(test)]
 #[path = "capability_authorization_module_event_tests.rs"]
 mod tests;
+
+// dark: #8600
+#[path = "capability_authorization_factory_append.rs"]
+mod factory_append;
+#[path = "capability_authorization_token_event.rs"]
+mod token_event;

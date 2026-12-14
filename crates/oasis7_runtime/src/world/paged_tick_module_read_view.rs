@@ -68,6 +68,12 @@ pub(super) struct ModuleRows<'a> {
     owners: Text,
     freezes: Freezes,
     module_artifacts: Members,
+    pub(super) review: oasis7_world_state::state::module_release_transition::TickReview,
+    pub(super) review_request_bytes: BTreeMap<u64, usize>,
+    pub(super) review_binding_bytes: BTreeMap<String, usize>,
+    pub(super) review_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    pub(super) market: oasis7_world_state::state::TickMarket,
+    pub(super) book_nodes: Option<oasis7_proto::memory_budget::MemoryReservation>,
     cache_invalidations: Members,
     next_instance_id: u64,
     // Actual maps and their values die before node funding.
@@ -504,6 +510,12 @@ impl<'a> ModuleRows<'a> {
                 owners: BTreeMap::new(),
                 freezes: BTreeMap::new(),
                 module_artifacts: BTreeMap::new(),
+                review: Default::default(),
+                review_fee: None,
+                review_request_bytes: Default::default(),
+                review_binding_bytes: Default::default(),
+                market: Default::default(),
+                book_nodes: None,
                 cache_invalidations: BTreeMap::new(),
                 next_instance_id: base.state.next_module_instance_id,
                 structures: std::array::from_fn(|_| LatestMapFee::default()),
@@ -523,7 +535,9 @@ impl<'a> ModuleRows<'a> {
     }
     #[cfg(test)]
     pub(super) fn cache_invalidated_for_test(&self, key: &str) -> bool {
-        self.cache_invalidations.get(key).is_some_and(|row| row.value.is_some())
+        self.cache_invalidations
+            .get(key)
+            .is_some_and(|row| row.value.is_some())
     }
 
     pub(super) fn view(&self) -> ModuleReadView<'_> {
@@ -689,6 +703,25 @@ impl ModuleRows<'_> {
                 ctx,
             )
         })
+    }
+    pub(super) fn retire_hash<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        self.check(ctx)?;
+        super::agents::pay_lookup(self.module_artifacts.len(), key, ctx)?;
+        if let Some((physical, old)) = self.module_artifacts.get_key_value(key) {
+            check_replaced_keys(physical, old, ctx)?;
+        }
+        let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+        let update = Update::new(key, Admitted::new(None, marker), ctx)?;
+        latest(
+            &mut self.module_artifacts,
+            &mut self.structures[7],
+            update,
+            ctx,
+        )
     }
     pub(super) fn contribute_artifact_owner<C: FnMut() -> bool>(
         &mut self,

@@ -38,6 +38,17 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_agent_api/src/cognition.rs :: BudgetContractV1
+decode_struct!(
+    oasis7_agent_api::BudgetContractV1,
+    roundtrip_budget_contract_v1 {
+        max_latency_ms: ("max_latency_ms", u64, required),
+        max_repair_attempts: ("max_repair_attempts", u32, required),
+        max_model_calls: ("max_model_calls", u32, required),
+        max_tool_calls: ("max_tool_calls", u32, required),
+    }
+);
+
 // Source: crates/oasis7_proto/src/canonical_agent_chat.rs :: CanonicalAgentChatAuthorityV1
 decode_struct!(
     oasis7_proto::viewer::CanonicalAgentChatAuthorityV1,
@@ -144,6 +155,67 @@ decode_struct!(crate::world_service_wire::CognitionIntentV1, roundtrip_cognition
     task_fence: ("task_fence", Option<oasis7_agent_api::game::GameTaskFenceV1>, default),
 });
 
+// Source: crates/oasis7_agent_api/src/legacy_economy.rs :: CognitionLeaseQuoteV1
+decode_struct!(oasis7_agent_api::legacy_economy::CognitionLeaseQuoteV1, roundtrip_cognition_lease_quote_v1 {
+    schema_version: ("schema_version", String, required),
+    quote_id: ("quote_id", String, required),
+    payer_id: ("payer_id", String, default),
+    resource: ("resource", String, required),
+    resource_version: (
+        "resource_version",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_resource_version_default_v1())
+    ),
+    amount: ("amount", u64, required),
+    purpose: (
+        "purpose",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_purpose_default_v1())
+    ),
+    scope: (
+        "scope",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_scope_default_v1())
+    ),
+    policy_revision: (
+        "policy_revision",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_policy_revision_default_v1())
+    ),
+    authority_context: (
+        "authority_context",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_authority_context_default_v1())
+    ),
+    world_binding: (
+        "world_binding",
+        String,
+        text_default(oasis7_agent_api::legacy_economy::lease_quote_world_binding_default_v1())
+    ),
+    valid_until_tick: ("valid_until_tick", Option<u64>, default),
+    quote_digest: ("quote_digest", String, required),
+});
+
+// Source: crates/oasis7_agent_api/src/legacy_economy.rs :: CognitionLeaseRequestV1
+decode_struct!(
+    oasis7_agent_api::legacy_economy::CognitionLeaseRequestV1,
+    roundtrip_cognition_lease_request_v1 {
+        schema_version: ("schema_version", String, required),
+        idempotency_key: ("idempotency_key", String, required),
+        account_id: ("account_id", String, required),
+        agent_id: ("agent_id", String, required),
+        agent_session_id: ("agent_session_id", String, required),
+        agent_turn_id: ("agent_turn_id", String, required),
+        decision_request_id: ("decision_request_id", String, required),
+        request_digest: ("request_digest", String, required),
+        quote: (
+            "quote",
+            oasis7_agent_api::legacy_economy::CognitionLeaseQuoteV1,
+            required
+        ),
+    }
+);
+
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: CognitionWakeDispositionV1
 decode_enum!(oasis7_agent_api::legacy_scheduler::CognitionWakeDispositionV1, roundtrip_cognition_wake_disposition_v1, external, "", "", {
     "Terminal" => Terminal {
@@ -181,6 +253,9 @@ decode_enum!(oasis7_agent_api::legacy_scheduler::ContinuationStatusV1, roundtrip
     "expired" => Expired,
     "rejected" => Rejected,
 });
+
+// Source: crates/oasis7_agent_api/src/cognition.rs :: Digest32
+decode_transparent_string!(oasis7_agent_api::Digest32, roundtrip_digest32);
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: FeedbackAckIntentV1
 decode_struct!(crate::world_service_wire::FeedbackAckIntentV1, roundtrip_feedback_ack_intent_v1 {
@@ -463,6 +538,19 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_agent_api/src/cognition.rs :: RuntimeBindingV1
+decode_struct!(oasis7_agent_api::RuntimeBindingV1, roundtrip_runtime_binding_v1 {
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    finality_block_hash: ("finality_block_hash", Option<oasis7_agent_api::Digest32>, default),
+    finality_status: ("finality_status", String, required),
+    base_tick: ("base_tick", u64, required),
+    base_world_hash: ("base_world_hash", oasis7_agent_api::Digest32, required),
+    reorg_epoch: ("reorg_epoch", u64, required),
+    runtime_manifest_hash: ("runtime_manifest_hash", oasis7_agent_api::Digest32, required),
+});
+
 // Source: crates/oasis7_agent_api/src/world_cognition.rs :: RuntimeCognitionBaseBindingV1
 decode_struct!(oasis7_agent_api::world_cognition::RuntimeCognitionBaseBindingV1, roundtrip_runtime_cognition_base_binding_v1 {
     world_id: ("world_id", String, required),
@@ -591,6 +679,32 @@ decode_generic_struct!(crate::world_service::SubmitIntentRequest, T {
     correlation: ("correlation", crate::world_service::RequestCorrelation, required),
     deadline_unix_ms: ("deadline_unix_ms", Option<u64>, default),
     signed_payload: ("signed_payload", T, required),
+});
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: TaskContextAuthorityModeV1
+decode_enum!(oasis7_agent_api::game::TaskContextAuthorityModeV1, roundtrip_task_context_authority_mode_v1, external, "", "", {
+    "native_executor_v1" => NativeExecutorV1,
+});
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: TaskContextIdentityV1
+decode_struct!(oasis7_agent_api::game::TaskContextIdentityV1, roundtrip_task_context_identity_v1 {
+    authority_mode: (
+        "authority_mode",
+        Option<oasis7_agent_api::game::TaskContextAuthorityModeV1>,
+        default
+    ),
+    native_authorization_root: ("native_authorization_root", Option<String>, default),
+    schema_revision: ("schema_revision", u32, required),
+    fence: ("fence", oasis7_agent_api::game::GameTaskFenceV1, required),
+    agent_session_id: ("agent_session_id", String, required),
+    agent_turn_id: ("agent_turn_id", String, required),
+    decision_request_id: ("decision_request_id", String, required),
+    retry_seq: ("retry_seq", u64, required),
+    transport_attempt: ("transport_attempt", u64, required),
+    request_commitment: ("request_commitment", String, required),
+    context_commitment: ("context_commitment", String, required),
+    provider_invocation_commitment: ("provider_invocation_commitment", String, required),
+    valid_until_tick: ("valid_until_tick", oasis7_agent_api::game::DecimalU64, required),
 });
 
 // Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: WakeConditionV1

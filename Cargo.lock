@@ -81,7 +81,7 @@ dependencies = [
  "quote",
  "serde_json",
  "syn 2.0.119",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]
@@ -5810,7 +5810,7 @@ dependencies = [
  "sha2 0.11.0",
  "tokio",
  "tokio-rustls",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
  "tungstenite",
@@ -6121,7 +6121,7 @@ dependencies = [
  "sha1 0.10.7",
  "sha2 0.11.0",
  "tokio",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
  "tracing",
  "url",
  "uuid",
@@ -6161,7 +6161,7 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
  "tracing",
  "tungstenite",
  "unicode-normalization",
@@ -6215,7 +6215,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
  "zeroize",
 ]
 
@@ -6454,7 +6454,7 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
- "toml",
+ "toml 1.1.6+spec-1.1.0",
  "tracing",
  "url",
 ]
@@ -6545,7 +6545,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "syn 2.0.119",
- "toml",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -9170,6 +9170,21 @@ dependencies = [
  "toml_parser",
  "toml_writer",
  "winnow 0.7.15",
+]
+
+[[package]]
+name = "toml"
+version = "1.1.6+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "920602543f0911ab71da12c50d59701da54c196d1a2bf5cb4b75667f137a406a"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime 1.1.1+spec-1.1.0",
+ "toml_parser",
+ "toml_writer",
+ "winnow 1.0.4",
 ]
 
 [[package]]

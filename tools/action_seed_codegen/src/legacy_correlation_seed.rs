@@ -45,6 +45,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             &["CanonicalAgentChatAuthorityV1"][..],
         ),
         (
+            "crates/oasis7_agent_api/src/legacy_economy.rs",
+            &["CognitionLeaseQuoteV1", "CognitionLeaseRequestV1"][..],
+        ),
+        (
             "crates/oasis7_agent_api/src/legacy_scheduler.rs",
             &[
                 "CognitionContextDigestsV1",
@@ -56,6 +60,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "PreconditionSubjectV1",
                 "WakeConditionV1",
             ][..],
+        ),
+        (
+            "crates/oasis7_agent_api/src/cognition.rs",
+            &["BudgetContractV1", "Digest32", "RuntimeBindingV1"][..],
         ),
         (
             "crates/oasis7_agent_api/src/world_cognition.rs",
@@ -96,9 +104,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let mut closure = model.closure_from(&[
         "SignedReadRequest",
         "SubmitIntentRequest",
+        "BudgetContractV1",
+        "RuntimeBindingV1",
         "AgentChatRequest",
         "CognitionCausalProposalV1",
         "CognitionContextDigestsV1",
+        "CognitionLeaseRequestV1",
         "CognitionContinuationResumeRequestV1",
         "CognitionWakeDispositionV1",
         "RuntimeCognitionCommitRequestV1",
@@ -108,6 +119,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "SafeAlternativeCommandV1",
         "GameStarterClaimV1",
         "GameTaskCreateV1",
+        "TaskContextIdentityV1",
         "GameGoalPublishV1",
         "GameExecutorControlV1",
         "GameNativeDelegationControlV1",
@@ -185,9 +197,10 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         ]
         .contains(&name.as_str());
         let game_owner = match name.as_str() {
-            "GameExecutorControlV1" | "GameExecutorOperationV1" => {
-                Some("crates/oasis7_agent_api/src/game/executor.rs")
-            }
+            "GameExecutorControlV1"
+            | "GameExecutorOperationV1"
+            | "TaskContextIdentityV1"
+            | "TaskContextAuthorityModeV1" => Some("crates/oasis7_agent_api/src/game/executor.rs"),
             "GameNativeDelegationControlV1" | "GameNativeDelegationOperationV1" => {
                 Some("crates/oasis7_agent_api/src/game/native_delegation.rs")
             }
@@ -206,6 +219,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "RuntimeCognitionCommitRequestV1"
             | "RuntimeCognitionResponseArtifactV1" => {
                 Some("crates/oasis7_agent_api/src/world_cognition.rs")
+            }
+            "BudgetContractV1" | "Digest32" | "RuntimeBindingV1" => {
+                Some("crates/oasis7_agent_api/src/cognition.rs")
+            }
+            "CognitionLeaseQuoteV1" | "CognitionLeaseRequestV1" => {
+                Some("crates/oasis7_agent_api/src/legacy_economy.rs")
             }
             "CognitionContextDigestsV1"
             | "CognitionContinuationProposalV1"
@@ -248,7 +267,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ..Attrs::default()
                 },
             )
-        } else if name == "ContinuationStatusV1" {
+        } else if ["ContinuationStatusV1", "TaskContextAuthorityModeV1"].contains(&name.as_str()) {
             let Decl::Enum(variants) = decl else {
                 return Err("continuation status shape changed".into());
             };
@@ -311,12 +330,19 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                         || game_owner.is_some()
                         || name == "FeedbackAckIntentV1"
                         || name == "CanonicalAgentChatAuthorityV1"
-                        || name == "CognitionCausalProposalV1",
+                        || name == "CognitionCausalProposalV1"
+                        || name == "BudgetContractV1",
                     ..Attrs::default()
                 },
             )
         };
-        if file != Path::new(owner) || site_attrs(decl.attributes(), site)? != expected_attrs {
+        let actual_attrs = if name == "Digest32" {
+            emitter::verify_digest32(file, decl)?;
+            Attrs::default()
+        } else {
+            site_attrs(decl.attributes(), site)?
+        };
+        if file != Path::new(owner) || actual_attrs != expected_attrs {
             return Err(format!("unreviewed legacy correlation declaration {name}"));
         }
         let generic = model.generic_struct(name)?;
@@ -332,12 +358,17 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let skip_none = field_id.is_some_and(|id| match name.as_str() {
                 "AgentChatRequest" => id != "agent_id" && id != "message",
                 "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
+                "RuntimeBindingV1" => id == "finality_block_hash",
                 "SafeAlternativeOperationV1" => id == "predecessor_request_id",
+                "TaskContextIdentityV1" => {
+                    id == "authority_mode" || id == "native_authorization_root"
+                }
                 _ => false,
             });
             let default_only = field_id.is_some_and(|id| match name.as_str() {
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
+                "CognitionLeaseQuoteV1" => id == "payer_id" || id == "valid_until_tick",
                 "CognitionContinuationProposalV1" => matches!(
                     id.to_string().as_str(),
                     "schema_version"
@@ -370,7 +401,24 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 ),
                 _ => false,
             });
-            let expected_field = if skip_none {
+            let quote_default = field_id.filter(|id| {
+                name == "CognitionLeaseQuoteV1"
+                    && [
+                        "resource_version",
+                        "purpose",
+                        "scope",
+                        "policy_revision",
+                        "authority_context",
+                        "world_binding",
+                    ]
+                    .contains(&id.to_string().as_str())
+            });
+            let expected_field = if let Some(id) = quote_default {
+                Attrs {
+                    default: Some(Some(format!("default_{id}"))),
+                    ..Attrs::default()
+                }
+            } else if skip_none {
                 Attrs {
                     default: Some(None),
                     predicate: Some("Option::is_none".into()),

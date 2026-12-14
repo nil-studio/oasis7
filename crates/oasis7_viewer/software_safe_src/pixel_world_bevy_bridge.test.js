@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createPixelWorldBevyBridge } from "./pixel_world_bevy_bridge.js";
 
@@ -205,6 +205,8 @@ describe("pixel world static canvas bridge", () => {
     globalThis.requestAnimationFrame = vi.fn(() => 1);
     globalThis.cancelAnimationFrame = vi.fn();
     const canvas = document.createElement("canvas");
+    document.body.append(canvas);
+    onTestFinished(() => canvas.remove());
     canvas.width = 320;
     canvas.height = 180;
     canvas.getContext = vi.fn(() => ({
@@ -241,6 +243,8 @@ describe("pixel world static canvas bridge", () => {
     globalThis.requestAnimationFrame = vi.fn(() => 1);
     globalThis.cancelAnimationFrame = vi.fn();
     const canvas = document.createElement("canvas");
+    document.body.append(canvas);
+    onTestFinished(() => canvas.remove());
     canvas.width = 320;
     canvas.height = 180;
     canvas.getContext = vi.fn(() => ({
@@ -268,6 +272,8 @@ describe("pixel world static canvas bridge", () => {
     globalThis.requestAnimationFrame = vi.fn(() => 1);
     globalThis.cancelAnimationFrame = vi.fn();
     const canvas = document.createElement("canvas");
+    document.body.append(canvas);
+    onTestFinished(() => canvas.remove());
     canvas.width = 320;
     canvas.height = 180;
     canvas.getContext = vi.fn(() => ({

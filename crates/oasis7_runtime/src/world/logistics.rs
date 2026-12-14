@@ -141,7 +141,13 @@ pub(super) fn material_transit_priority_for_state(
     state: &crate::WorldState,
     kind: &str,
 ) -> MaterialTransitPriority {
-    if let Some(profile) = state.material_profiles.get(kind) {
+    material_transit_priority_for_profile(state.material_profiles.get(kind), kind)
+}
+pub(super) fn material_transit_priority_for_profile(
+    profile: Option<&crate::MaterialProfileV1>,
+    kind: &str,
+) -> MaterialTransitPriority {
+    if let Some(profile) = profile {
         return match profile.default_priority {
             MaterialDefaultPriority::Urgent => MaterialTransitPriority::Urgent,
             MaterialDefaultPriority::Standard => MaterialTransitPriority::Standard,

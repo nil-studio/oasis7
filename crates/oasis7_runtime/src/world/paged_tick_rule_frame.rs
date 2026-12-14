@@ -109,7 +109,7 @@ where
         })
     }
 
-    fn with_ordinary_module_stage<T, E>(
+    pub(super) fn with_ordinary_module_stage<T, E>(
         &mut self,
         prefix: TickRulePrefix<'_, C>,
         route: impl FnOnce(
@@ -204,7 +204,8 @@ where
             .stage
             .as_mut()
             .expect("admitted ordinary command stage");
-        Ok(stage.apply_final_rule_fee(self.control, envelope, outcome, movement, treasury)?
+        Ok(stage
+            .apply_final_rule_fee(self.control, envelope, outcome, movement, treasury)?
             .map(|rejection| FrontRuleFeeRejection { front, rejection }))
     }
 

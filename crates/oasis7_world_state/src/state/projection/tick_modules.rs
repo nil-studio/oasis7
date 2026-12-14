@@ -9,6 +9,8 @@ use serde::{Serialize, Serializer};
 /// The caller retains every actual value owner through serialization.
 #[derive(Debug, Clone, Copy)]
 pub struct TickModuleStateFields<'a> {
+    pub review: Option<&'a module_release_transition::TickReview>,
+    pub market: Option<&'a TickMarket>,
     pub instances: &'a [(&'a str, &'a ModuleInstanceState)],
     pub targets: &'a [(&'a str, &'a ModuleInstallTarget)],
     pub artifact_owners: &'a [(&'a str, &'a str)],
@@ -72,3 +74,71 @@ impl<V: Serialize + ?Sized> Serialize for Rows<'_, V> {
 #[cfg(test)]
 #[path = "tick_modules_tests.rs"]
 mod tests;
+
+/// Complete order book for one touched artifact. An absent value removes
+/// the original map entry, including a final bid removed by settlement.
+#[derive(Debug, Default)]
+pub struct TickMarketBook {
+    pub listing: Option<ModuleArtifactListingState>,
+    pub bids: Option<Vec<ModuleArtifactBidState>>,
+}
+
+#[derive(Debug, Default)]
+pub struct TickMarket {
+    pub books: BTreeMap<String, oasis7_proto::memory_budget::ReservedValue<TickMarketBook>>,
+    pub order: Option<u64>,
+    pub sale: Option<u64>,
+}
+struct MarketMap<'a, V> {
+    base: &'a BTreeMap<String, V>,
+    market: &'a TickMarket,
+    select: fn(&TickMarketBook) -> Option<&V>,
+}
+impl<V: Serialize> Serialize for MarketMap<'_, V> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut count = self.base.len();
+        for (key, book) in &self.market.books {
+            match (self.base.contains_key(key), (self.select)(book).is_some()) {
+                (true, false) => count -= 1,
+                (false, true) => count += 1,
+                _ => {}
+            }
+        }
+        let mut out = serializer.serialize_map(Some(count))?;
+        super::tick_material_replay::visit_sorted(
+            self.base.iter(),
+            self.market.books.iter(),
+            |key, base, change| {
+                if let Some(value) = change.map_or(base, |book| (self.select)(book)) {
+                    out.serialize_entry(key, value)?;
+                }
+                Ok::<_, S::Error>(())
+            },
+        )?;
+        out.end()
+    }
+}
+impl TickMarket {
+    pub(super) fn serialize_books<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        out: &mut S,
+    ) -> Result<(), S::Error> {
+        out.serialize_field(
+            "module_artifact_listings",
+            &MarketMap {
+                base: &state.module_artifact_listings,
+                market: self,
+                select: |row| row.listing.as_ref(),
+            },
+        )?;
+        out.serialize_field(
+            "module_artifact_bids",
+            &MarketMap {
+                base: &state.module_artifact_bids,
+                market: self,
+                select: |row| row.bids.as_ref(),
+            },
+        )
+    }
+}

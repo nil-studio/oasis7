@@ -5,7 +5,7 @@ use oasis7_client_api::world_service::{
     RequestCorrelation, SubmitIntentRequest, request_digest, signing_bytes, verify_read_request,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
-use oasis7_wasm_abi::CanonicalCborWorkV1;
+use oasis7_wasm_abi::{CanonicalCborStreamError, CanonicalCborWorkV1};
 use serde_json::Value;
 
 #[test]
@@ -62,6 +62,66 @@ fn frozen_legacy_scheduler_originals_survive_both_consensus_envelopes() {
             .unwrap();
             assert_eq!(paid.as_slice(), expected);
             assert!(paid.uses_budget(&memory));
+            // Keep the first original live while rejecting a second encoding.
+            // Neither rejection may release or mutate the first owner's charge.
+            let retained = paid.reserved_bytes();
+            assert_eq!(memory.used(), retained);
+            assert_eq!(paid.capacity(), expected.len());
+            let allowance = || CanonicalCborWorkV1 {
+                visits_remaining: 100_000_000,
+                bytes_remaining: 1 << 30,
+                max_depth: 64,
+                max_map_keys: 4096,
+                max_key_bytes: 4096,
+            };
+            let mut short_work = allowance();
+            short_work.bytes_remaining -= work.bytes_remaining + 1;
+            assert!(matches!(
+                encode_paid_canonical_consensus_payload_v1(
+                    &envelope,
+                    &memory,
+                    &mut short_work,
+                    &mut || false,
+                    expected.len(),
+                ),
+                Err(CanonicalCborStreamError::ResourceLimited(_))
+            ));
+            assert_eq!(memory.used(), retained);
+            assert!(matches!(
+                encode_paid_canonical_consensus_payload_v1(
+                    &envelope,
+                    &memory,
+                    &mut allowance(),
+                    &mut || false,
+                    expected.len() - 1,
+                ),
+                Err(CanonicalCborStreamError::ResourceLimited(_))
+            ));
+            assert_eq!(memory.used(), retained);
+            assert!(matches!(
+                encode_paid_canonical_consensus_payload_v1(
+                    &envelope,
+                    &memory,
+                    &mut allowance(),
+                    &mut || true,
+                    expected.len(),
+                ),
+                Err(CanonicalCborStreamError::Cancelled)
+            ));
+            assert_eq!(memory.used(), retained);
+            assert_eq!(paid.as_slice(), expected);
+            let retry = encode_paid_canonical_consensus_payload_v1(
+                &envelope,
+                &memory,
+                &mut allowance(),
+                &mut || false,
+                expected.len(),
+            )
+            .unwrap();
+            assert_eq!(retry.as_slice(), paid.as_slice());
+            assert_eq!(memory.used(), retained + retry.reserved_bytes());
+            drop(retry);
+            assert_eq!(memory.used(), retained);
             let decoded = decode_consensus_action_payload_envelope(paid.as_slice()).unwrap();
             assert_eq!(decoded, envelope);
             let restored: SubmitIntentRequest<WorldServicePayloadV1> = match decoded.body {

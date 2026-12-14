@@ -116,6 +116,8 @@ pub(in crate::world) mod policy_input;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
 // dark: #8600
+#[path = "paged_tick_economy.rs"]
+mod economy;
 #[path = "paged_tick_organization.rs"]
 mod organization;
 #[path = "paged_tick_proposal_prepare.rs"]
@@ -131,10 +133,10 @@ mod rule_settlement;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
 // dark: #8600
-#[path = "paged_tick_stage_s1_authority.rs"]
-mod stage_s1_authority;
 #[path = "paged_tick_safe_binding.rs"]
 mod safe_binding;
+#[path = "paged_tick_stage_s1_authority.rs"]
+mod stage_s1_authority;
 #[path = "paged_tick_state_root.rs"]
 mod state_root;
 #[path = "paged_tick_threat_heatmap.rs"]
@@ -153,6 +155,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     base: &'frame crate::World,
     commands: MixedCommands<'frame>,
+    manifest_root_pending: std::cell::Cell<bool>,
     clock: TickClockDelta,
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
@@ -257,6 +260,7 @@ where
             control,
             base: &state.world,
             commands: MixedCommands::new(),
+            manifest_root_pending: Default::default(),
             clock,
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),

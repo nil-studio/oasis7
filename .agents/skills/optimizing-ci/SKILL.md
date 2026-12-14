@@ -73,6 +73,7 @@ file_names:
 - [verification-before-completion](../verification-before-completion/SKILL.md)
 - [requesting-repo-owned-review](../requesting-repo-owned-review/SKILL.md)
 - [systematic-debugging](../systematic-debugging/SKILL.md)
+- [systems-thinking](../systems-thinking/SKILL.md)
 - [evaluating-development-methods](../evaluating-development-methods/SKILL.md)
 
 ## Known Failure Modes

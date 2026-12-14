@@ -23,9 +23,9 @@ use super::World;
 pub(in crate::world) mod factory_depreciation;
 use oasis7_agent_api::world_action::ResourceKind;
 
-const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
-const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
-const PRODUCT_VALIDATION_EMIT_KIND: &str = "economy.product_validation";
+pub(super) const FACTORY_BUILD_DECISION_EMIT_KIND: &str = "economy.factory_build_decision";
+pub(super) const RECIPE_EXECUTION_PLAN_EMIT_KIND: &str = "economy.recipe_execution_plan";
+pub(super) const PRODUCT_VALIDATION_EMIT_KIND: &str = "economy.product_validation";
 const SURVIVAL_KEYWORDS: &[&str] = &[
     "survival",
     "lifeline",
@@ -65,12 +65,12 @@ pub(super) enum ProductionQueuePriority {
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct ProductValidationModuleCallRequest {
-    product_id: String,
-    stack: MaterialStack,
-    deterministic_seed: u64,
-    kind: String,
-    amount: i64,
+pub(super) struct ProductValidationModuleCallRequest {
+    pub(super) product_id: String,
+    pub(super) stack: MaterialStack,
+    pub(super) deterministic_seed: u64,
+    pub(super) kind: String,
+    pub(super) amount: i64,
 }
 
 #[expect(
@@ -80,6 +80,28 @@ struct ProductValidationModuleCallRequest {
 pub(super) enum EconomyActionResolution {
     Resolved(Action),
     Rejected(RejectReason),
+}
+
+pub(super) fn decode_emit<T: DeserializeOwned>(
+    output: &ModuleOutput,
+    expected_emit_kind: &str,
+) -> Result<T, String> {
+    let mut matches = output
+        .emits
+        .iter()
+        .filter(|emit| emit.kind == expected_emit_kind);
+    let Some(first) = matches.next() else {
+        return Err(format!(
+            "missing {expected_emit_kind} emit in module output"
+        ));
+    };
+    if matches.next().is_some() {
+        return Err(format!(
+            "multiple {expected_emit_kind} emits in module output"
+        ));
+    }
+    serde_json::from_value(first.payload.clone())
+        .map_err(|err| format!("decode {expected_emit_kind} failed: {err}"))
 }
 
 impl World {
@@ -359,7 +381,10 @@ impl World {
     }
 
     #[cfg(test)]
-    fn prepare_due_economy_event_bodies_at(&self, now: super::super::WorldTime) -> Vec<WorldEventBody> {
+    fn prepare_due_economy_event_bodies_at(
+        &self,
+        now: super::super::WorldTime,
+    ) -> Vec<WorldEventBody> {
         let mut due_builds: Vec<_> = self
             .state
             .pending_factory_builds
@@ -409,7 +434,9 @@ impl World {
 
         bodies.reserve(due_recipes.len());
         for job in due_recipes {
-            if let super::industrial_completion::IndustrialCompletionGuard::Blocked(body) = self.industrial_completion_guard(&job) {
+            if let super::industrial_completion::IndustrialCompletionGuard::Blocked(body) =
+                self.industrial_completion_guard(&job)
+            {
                 bodies.extend(body.map(|body| *body));
                 continue;
             }
@@ -995,34 +1022,9 @@ impl World {
         output: &ModuleOutput,
         expected_emit_kind: &str,
     ) -> Result<T, WorldError> {
-        let mut payload = None;
-        for emit in &output.emits {
-            if emit.kind != expected_emit_kind {
-                continue;
-            }
-            if payload.is_some() {
-                return self.economy_module_output_invalid(
-                    module_id,
-                    trace_id,
-                    format!("multiple {expected_emit_kind} emits in module output"),
-                );
-            }
-            payload = Some(emit.payload.clone());
-        }
-        let Some(payload) = payload else {
-            return self.economy_module_output_invalid(
-                module_id,
-                trace_id,
-                format!("missing {expected_emit_kind} emit in module output"),
-            );
-        };
-        match serde_json::from_value(payload) {
-            Ok(parsed) => Ok(parsed),
-            Err(err) => self.economy_module_output_invalid(
-                module_id,
-                trace_id,
-                format!("decode {expected_emit_kind} failed: {err}"),
-            ),
+        match decode_emit(output, expected_emit_kind) {
+            Ok(value) => Ok(value),
+            Err(detail) => self.economy_module_output_invalid(module_id, trace_id, detail),
         }
     }
 
