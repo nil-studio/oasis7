@@ -351,7 +351,8 @@ impl Domain {
             Self::Market(_) => matches!(
                 body,
                 WorldEventBody::Domain(
-                    crate::DomainEvent::ModuleArtifactListed { .. }
+                    crate::DomainEvent::ModuleArtifactDeployed { .. }
+                        | crate::DomainEvent::ModuleArtifactListed { .. }
                         | crate::DomainEvent::ModuleArtifactBidPlaced { .. }
                         | crate::DomainEvent::ModuleArtifactDelisted { .. }
                         | crate::DomainEvent::ModuleArtifactDestroyed { .. }
