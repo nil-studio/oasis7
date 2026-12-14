@@ -378,6 +378,41 @@ fn actual_legacy_cognition_branch_reuses_original_action_and_optional_data() {
     }
 }
 
+#[test]
+fn legacy_scheduler_continuation_subtree_preserves_original_values() {
+    use oasis7_agent_api::legacy_scheduler::{
+        CognitionContextDigestsV1, CognitionContinuationProposalV1,
+        CognitionContinuationResumeRequestV1, CognitionWakeDispositionV1, ContinuationStatusV1,
+        PreconditionSubjectV1, WakeConditionV1,
+    };
+
+    let mut proposal = <CognitionContinuationProposalV1 as Fixture>::fixture();
+    let mut wake = <WakeConditionV1 as Fixture>::fixture();
+    wake.logical_tick = Some(u64::MAX);
+    wake.subject = Some(PreconditionSubjectV1 {
+        kind: "agent".into(),
+        id: "subject".into(),
+    });
+    wake.expected_value_bytes = Some(vec![0, 127, 128, 255]);
+    proposal.wake_conditions = vec![wake];
+    proposal.finality_block_hash = Some("finality".into());
+    proposal.next_wake_tick = Some(17);
+    proposal.valid_until_tick = Some(u64::MAX);
+    roundtrip(proposal.clone());
+    roundtrip(CognitionContextDigestsV1::from_proposal(&proposal));
+    roundtrip(<CognitionContinuationResumeRequestV1 as Fixture>::fixture());
+    roundtrip(CognitionWakeDispositionV1::Replan {
+        proposal,
+        budget_spent: u64::MAX,
+    });
+    <ContinuationStatusV1 as Fixture>::each(|status| {
+        roundtrip(CognitionWakeDispositionV1::Terminal {
+            status,
+            reason: "fixture".into(),
+        });
+    });
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

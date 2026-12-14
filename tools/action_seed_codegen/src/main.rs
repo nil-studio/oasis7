@@ -342,6 +342,8 @@ impl Model {
                     format!("crate::service_admission::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/src/world_quote/") {
                     format!("oasis7_agent_api::world_quote::{n}")
+                } else if p == "crates/oasis7_agent_api/src/legacy_scheduler.rs" {
+                    format!("oasis7_agent_api::legacy_scheduler::{n}")
                 } else if p == "crates/oasis7_agent_api/src/world_cognition.rs" {
                     format!("oasis7_agent_api::world_cognition::{n}")
                 } else if p == "crates/oasis7_agent_api/src/provider.rs" {
