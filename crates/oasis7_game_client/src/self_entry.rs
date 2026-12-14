@@ -18,17 +18,24 @@ use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
 use oasis7_agent_api::game::{
     DecimalU64, GameTaskFenceV1, GameTaskStatusV1, GoalContentV1, TaskContextAuthorityModeV1,
 };
-use oasis7_client_api::world_service::{IntentOutcome, WorldIdentity};
+use oasis7_client_api::{
+    world_service::{IntentOutcome, WorldIdentity},
+    world_service_wire::{SchedulerOperationV1, WorldServicePayloadV1},
+};
 use oasis7_client_storage::{identity_store::OwnerControlStore, machine_seal, private_storage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::BTreeSet,
     io::{Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
 use zeroize::Zeroizing;
 
+#[cfg(test)]
+#[path = "self_entry_guard_tests.rs"]
+mod guard_tests;
 #[cfg(test)]
 #[path = "self_entry_tests.rs"]
 mod tests;
@@ -370,10 +377,8 @@ fn self_goal_inner(
 ) -> Result<SelfGoalOutcome, String> {
     goal.validate().map_err(str::to_owned)?;
     let seal = machine_seal::load_existing(state_dir)?;
-    let mut state = load_and_verify_state(state_dir, test_loopback)?;
-
-    let orchestration = OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes())?;
-    let _lock = orchestration.lock_workflow()?;
+    let (orchestration, _lock, mut state) =
+        open_locked_self_state(state_dir, &seal, test_loopback)?;
     ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
 
     // 1. Fail closed if any unsettled OperationStore write original exists.
@@ -473,11 +478,25 @@ pub(crate) fn open_self_owned_client_with_test_loopback(
 
 fn open_self_owned_client_inner(state_dir: &Path, test_loopback: bool) -> Result<Client, String> {
     let seal = machine_seal::load_existing(state_dir)?;
-    let mut state = load_and_verify_state(state_dir, test_loopback)?;
-    let orchestration = OwnerControlStore::open(&state.orchestration_directory, seal.as_bytes())?;
-    let _lock = orchestration.lock_workflow()?;
+    let (orchestration, _lock, mut state) =
+        open_locked_self_state(state_dir, &seal, test_loopback)?;
     ensure_valid_self_session_locked(state_dir, &orchestration, &mut state, &seal, test_loopback)?;
     Client::from_authenticated_config(state.executor_device_config(test_loopback), seal.as_bytes())
+}
+
+fn open_locked_self_state(
+    state_dir: &Path,
+    seal: &machine_seal::MachineSeal,
+    test_loopback: bool,
+) -> Result<(OwnerControlStore, std::fs::File, SelfOwnedState), String> {
+    let orchestration_dir = state_dir.join("orchestration");
+    let orchestration = OwnerControlStore::open(&orchestration_dir, seal.as_bytes())?;
+    let lock = orchestration.lock_workflow()?;
+    let state = load_and_verify_state(state_dir, test_loopback)?;
+    if state.orchestration_directory != orchestration_dir {
+        return Err("action_required: self-owned orchestration directory drift".into());
+    }
+    Ok((orchestration, lock, state))
 }
 
 /// Reads persisted `SelfOwnedState` from `state_dir` without network I/O.
@@ -586,15 +605,15 @@ fn verify_zero_unsettled_write_originals(
         seal.as_bytes(),
     )?;
     let originals = client.state.list_write_originals()?;
+    let mut open_active_prefixes: BTreeSet<(String, String, String)> = BTreeSet::new();
+    let mut settled_active_turns: BTreeSet<(String, String, String)> = BTreeSet::new();
+
     for original in &originals {
         let response = client.lookup_typed(original).map_err(|_| {
             "blocked: unable to confirm OperationStore write original settlement before self-goal"
                 .to_owned()
         })?;
-        match response.outcome {
-            IntentOutcome::Committed { .. }
-            | IntentOutcome::Rejected { .. }
-            | IntentOutcome::Expired => (),
+        match &response.outcome {
             IntentOutcome::Received { .. }
             | IntentOutcome::Pending
             | IntentOutcome::Unknown
@@ -604,7 +623,58 @@ fn verify_zero_unsettled_write_originals(
                         .into(),
                 );
             }
+            IntentOutcome::Committed { .. }
+            | IntentOutcome::Rejected { .. }
+            | IntentOutcome::Expired => (),
         }
+        match &original.signed_payload {
+            WorldServicePayloadV1::Scheduler(signed) => match &signed.request.operation {
+                SchedulerOperationV1::TaskProviderPrefix { context } => {
+                    if matches!(response.outcome, IntentOutcome::Committed { .. })
+                        && context.fence == state.active_fence
+                    {
+                        open_active_prefixes.insert((
+                            context.agent_session_id.clone(),
+                            context.agent_turn_id.clone(),
+                            context.decision_request_id.clone(),
+                        ));
+                    }
+                }
+                SchedulerOperationV1::TaskProviderFailure { context, .. } => {
+                    if matches!(response.outcome, IntentOutcome::Committed { .. })
+                        && context.fence == state.active_fence
+                    {
+                        settled_active_turns.insert((
+                            context.agent_session_id.clone(),
+                            context.agent_turn_id.clone(),
+                            context.decision_request_id.clone(),
+                        ));
+                    }
+                }
+                _ => (),
+            },
+            WorldServicePayloadV1::Cognition(signed) => {
+                if matches!(response.outcome, IntentOutcome::Committed { .. })
+                    && signed.request.task_fence.as_ref() == Some(&state.active_fence)
+                {
+                    settled_active_turns.insert((
+                        signed.request.request.agent_session_id.clone(),
+                        signed.request.request.agent_turn_id.clone(),
+                        signed.request.request.decision_request_id.clone(),
+                    ));
+                }
+            }
+            _ => (),
+        }
+    }
+    if open_active_prefixes
+        .iter()
+        .any(|key| !settled_active_turns.contains(key))
+    {
+        return Err(
+            "blocked: open committed TaskProviderPrefix (ContextReady) has no settled Action/Outcome; settle or retire before self-goal"
+                .into(),
+        );
     }
     Ok(())
 }

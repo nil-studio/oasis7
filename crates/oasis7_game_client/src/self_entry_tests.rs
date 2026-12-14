@@ -43,7 +43,7 @@ use std::{
     thread,
 };
 
-struct TempRoot(PathBuf);
+pub(super) struct TempRoot(pub(super) PathBuf);
 impl Drop for TempRoot {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -68,7 +68,12 @@ fn service_key_pair() -> (String, String) {
     (private_hex, public_hex)
 }
 
-fn discovery_json(world_id: &str, genesis: &str, service_pk: &str, epoch: &str) -> Value {
+pub(super) fn discovery_json(
+    world_id: &str,
+    genesis: &str,
+    service_pk: &str,
+    epoch: &str,
+) -> Value {
     json!({
         "api_version": 2,
         "ok": true,
@@ -94,7 +99,7 @@ fn discovery_json(world_id: &str, genesis: &str, service_pk: &str, epoch: &str) 
     })
 }
 
-fn read_http(stream: &mut TcpStream) -> (String, String) {
+pub(super) fn read_http(stream: &mut TcpStream) -> (String, String) {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -136,7 +141,7 @@ fn read_http(stream: &mut TcpStream) -> (String, String) {
     }
 }
 
-fn write_http(stream: &mut TcpStream, status: u16, value: &Value, cookie: Option<&str>) {
+pub(super) fn write_http(stream: &mut TcpStream, status: u16, value: &Value, cookie: Option<&str>) {
     let bytes = serde_json::to_vec(value).unwrap();
     let cookie_header = match cookie {
         Some(c) => format!("Set-Cookie: {c}; Secure; HttpOnly; Path=/\r\n"),
@@ -152,7 +157,7 @@ fn write_http(stream: &mut TcpStream, status: u16, value: &Value, cookie: Option
     stream.write_all(&bytes).unwrap();
 }
 
-fn write_world_response<T: Serialize>(stream: &mut TcpStream, signed: &T) {
+pub(super) fn write_world_response<T: Serialize>(stream: &mut TcpStream, signed: &T) {
     write_http(
         stream,
         200,
@@ -161,20 +166,24 @@ fn write_world_response<T: Serialize>(stream: &mut TcpStream, signed: &T) {
     );
 }
 
-struct SeededSelfDir {
-    root: TempRoot,
-    seal: machine_seal::MachineSeal,
-    state: SelfOwnedState,
-    service_private_hex: String,
-    identity_pk: String,
-    owner_pk: String,
-    executor_pk: String,
-    executor_seed: [u8; 32],
-    control_v1: GameTaskControlV1,
-    receipt: GameParticipantReceiptV1,
+pub(super) struct SeededSelfDir {
+    pub(super) root: TempRoot,
+    pub(super) seal: machine_seal::MachineSeal,
+    pub(super) state: SelfOwnedState,
+    pub(super) service_private_hex: String,
+    pub(super) identity_pk: String,
+    pub(super) owner_pk: String,
+    pub(super) executor_pk: String,
+    pub(super) executor_seed: [u8; 32],
+    pub(super) control_v1: GameTaskControlV1,
+    pub(super) receipt: GameParticipantReceiptV1,
 }
 
-fn seed_self_owned_dir(tag: &str, endpoint: &str, with_login_cookie: bool) -> SeededSelfDir {
+pub(super) fn seed_self_owned_dir(
+    tag: &str,
+    endpoint: &str,
+    with_login_cookie: bool,
+) -> SeededSelfDir {
     let root = temp_state_dir(tag);
     let seal = machine_seal::load_or_create(&root.0).unwrap();
     let (service_private_hex, service_pk) = service_key_pair();
@@ -392,7 +401,7 @@ fn seed_self_owned_dir(tag: &str, endpoint: &str, with_login_cookie: bool) -> Se
     }
 }
 
-fn commit_ref(height: u64) -> CommitRef {
+pub(super) fn commit_ref(height: u64) -> CommitRef {
     CommitRef {
         world: WorldIdentity {
             world_id: "world".into(),
@@ -963,7 +972,7 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
     assert_eq!(state_mode, 0o600);
 }
 
-fn write_login_capabilities(stream: &mut TcpStream) {
+pub(super) fn write_login_capabilities(stream: &mut TcpStream) {
     write_http(
         stream,
         200,
@@ -985,7 +994,7 @@ fn write_login_capabilities(stream: &mut TcpStream) {
     );
 }
 
-fn write_login_options(stream: &mut TcpStream, id_pk: &str, nonce: [u8; 32]) -> String {
+pub(super) fn write_login_options(stream: &mut TcpStream, id_pk: &str, nonce: [u8; 32]) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

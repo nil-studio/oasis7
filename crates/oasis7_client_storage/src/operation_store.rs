@@ -137,7 +137,12 @@ impl OperationStore {
             let Some(name) = os_name.to_str() else {
                 return Err("client operation recovery required".into());
             };
-            if name == ".key-verifier-v1" {
+            if name == ".key-verifier-v1"
+                || name.starts_with("task-slot-lock-")
+                || name.starts_with("task-slot-index-")
+                || name.starts_with("model-budget-")
+                || name.starts_with("outbox-")
+            {
                 continue;
             }
             if !name.starts_with("client-") {
@@ -395,6 +400,46 @@ mod tests {
             store
                 .read_client_state(ClientStateKind::Prepare, "stable")
                 .is_err()
+        );
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_write_originals_skips_legitimate_sibling_files_and_rejects_unexpected_files() {
+        let mut nonce = [0u8; 16];
+        getrandom::fill(&mut nonce).unwrap();
+        let directory = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("oasis7-opstore-siblings-{}", hex::encode(nonce)));
+        let store = OperationStore::open(&directory, [62; 32]).unwrap();
+        for sibling in [
+            "task-slot-lock-0001",
+            "task-slot-index-0001",
+            "model-budget-0001",
+            "outbox-0001",
+        ] {
+            crate::private_storage::publish_immutable(&store.directory, sibling, b"sibling-data")
+                .unwrap();
+        }
+        assert!(
+            store.list_write_originals().unwrap().is_empty(),
+            "legitimate sibling OperationStore files must be tolerated"
+        );
+        crate::private_storage::publish_immutable(
+            &store.directory,
+            "unexpected-stray-file",
+            b"bad",
+        )
+        .unwrap();
+        assert!(
+            store
+                .list_write_originals()
+                .unwrap_err()
+                .contains("unexpected file in operation store"),
+            "unexpected files must still fail closed"
         );
         drop(store);
         std::fs::remove_dir_all(directory).unwrap();
