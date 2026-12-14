@@ -75,6 +75,17 @@ impl ReceiveUsage for UsageReceiver<'_> {
             };
             failure(request, code, "invalid or interrupted usage body")
         })?;
+        // #9410: zero remaining Store fuel can describe a successful
+        // but saturated measurement. It is not sufficient evidence of
+        // exact logical usage for the new rule-plan settlement path.
+        // Preserve the legacy worker path; refuse before any publication.
+        if usage.fuel_used == usage.fuel_limit {
+            return Err(failure(
+                request,
+                ModuleCallErrorCode::SandboxUnavailable,
+                "saturated fuel usage evidence",
+            ));
+        }
         self.sink.consume_output(&output)?;
         self.usage = Some(usage);
         Ok(())
@@ -83,6 +94,8 @@ impl ReceiveUsage for UsageReceiver<'_> {
 
 impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
     /// Explicit opt-in. No fixture-path or in-process fallback.
+    /// A saturated successful Store measurement is a host evidence failure,
+    /// not a VM trap, and is rejected before the sink is called.
     pub fn call_to_typed_with_usage_v1(
         &mut self,
         request: &ModuleCallRequest,

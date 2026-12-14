@@ -198,50 +198,44 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     assert_eq!(higher_sink.calls, 1);
     assert_eq!(higher_sink.bytes, first.bytes);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
-    // A high-headroom measurement is not a proven minimum executable
-    // budget. Wasmtime's Store accounting can saturate at a lower limit
-    // while this finite guest still returns. Keep that observation distinct
-    // from an actual VM fuel failure; never extrapolate the larger receipt.
-    let mut boundary = req.clone();
-    boundary.trace_id = "usage-process-boundary".into();
-    boundary.limits.max_gas = actual.fuel_used;
-    let mut exact = Sink::default();
-    let exact_usage = worker
-        .call_to_typed_with_usage_v1(&boundary, &mut exact, &mut || false, &mut |_, _| true)
-        .unwrap();
-    assert_eq!(exact_usage.fuel_used, actual.fuel_used);
-    assert_eq!(exact_usage.fuel_limit, boundary.limits.max_gas);
-    assert_eq!(exact_usage.output_bytes, actual.output_bytes);
-    assert_eq!(exact.calls, 1);
-    assert_eq!(exact.bytes, first.bytes);
-    assert_eq!(pool.used.load(Ordering::Acquire), reserved);
-
-    // Probe the adjacent budget separately from a guaranteed VM failure.
-    // CI 49238468195 observed limit=7, used=7 on this probe after an
-    // 8-unit high-headroom measurement. Do not require a false trap or
-    // treat a saturated receipt as proof of an invariant instruction cost.
+    // #9410: do not admit saturated Store measurements as exact usage.
+    // CI 49238468195 observed successful execution at both 8 and 7 fuel
+    // after an 8-unit high-headroom measurement of this finite guest.
     assert!(actual.fuel_used > 1);
-    boundary.limits.max_gas -= 1;
-    boundary.trace_id = "usage-process-boundary-short".into();
-    let mut short = Sink::default();
-    match worker.call_to_typed_with_usage_v1(&boundary, &mut short, &mut || false, &mut |_, _| true)
-    {
-        Ok(usage) => {
-            assert_eq!(usage.fuel_limit, boundary.limits.max_gas);
-            assert_eq!(usage.fuel_used, usage.fuel_limit);
-            assert_eq!(usage.output_bytes, actual.output_bytes);
-            assert_eq!(short.calls, 1);
-            assert_eq!(short.bytes, first.bytes);
+    for gas in [actual.fuel_used, actual.fuel_used - 1] {
+        let mut boundary = req.clone();
+        boundary.trace_id = format!("usage-process-boundary-{gas}");
+        boundary.limits.max_gas = gas;
+        let mut output = Sink::default();
+        let result =
+            worker.call_to_typed_with_usage_v1(&boundary, &mut output, &mut || false, &mut |_, _| true);
+        match result {
+            Err(WorkerExecutionErrorV1::Host(error)) => {
+                assert_eq!(error.code, ModuleCallErrorCode::SandboxUnavailable);
+                assert_eq!(error.detail, "saturated fuel usage evidence");
+                assert_eq!(error.module_id, boundary.module_id);
+                assert_eq!(error.trace_id, boundary.trace_id);
+            }
+            Err(WorkerExecutionErrorV1::Vm(error)) => {
+                assert!(gas < actual.fuel_used);
+                assert_eq!(error.code, ModuleCallErrorCode::OutOfFuel);
+                assert_eq!(error.module_id, boundary.module_id);
+                assert_eq!(error.trace_id, boundary.trace_id);
+            }
+            Ok(usage) => panic!("unexpected admitted boundary usage: {usage:?}"),
         }
-        Err(WorkerExecutionErrorV1::Vm(error)) => {
-            assert_eq!(error.code, ModuleCallErrorCode::OutOfFuel);
-            assert_eq!(error.module_id, boundary.module_id);
-            assert_eq!(error.trace_id, boundary.trace_id);
-            assert_eq!(short.calls, 0);
-            assert!(short.bytes.is_empty());
-        }
-        Err(other) => panic!("unexpected host failure: {other:?}"),
+        assert_eq!(output.calls, 0);
+        assert!(output.bytes.is_empty());
+        assert_eq!(pool.used.load(Ordering::Acquire), reserved);
     }
+
+    // The ordinary path does not consume the new metering evidence.
+    let mut boundary = req.clone();
+    boundary.limits.max_gas = actual.fuel_used;
+    let mut ordinary = Sink::default();
+    worker.call_to_typed_v1(&boundary, &mut ordinary).unwrap();
+    assert_eq!(ordinary.calls, 1);
+    assert_eq!(ordinary.bytes, first.bytes);
     assert_eq!(pool.used.load(Ordering::Acquire), reserved);
 
     let mut legacy = Sink::default();
