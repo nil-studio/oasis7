@@ -760,26 +760,14 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
             let (mut stream, _) = listener.accept().unwrap();
             let (path, body) = read_http(&mut stream);
             if path.ends_with("/entry/discovery") {
-                write_http(
-                    &mut stream,
-                    200,
-                    &discovery_json("world", "genesis", &service_pk, "1"),
-                    None,
-                );
+                let disc = discovery_json("world", "genesis", &service_pk, "1");
+                write_http(&mut stream, 200, &disc, None);
             } else if path.ends_with("/session") {
-                write_http(
-                    &mut stream,
-                    200,
-                    &json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}}),
-                    None,
-                );
+                let sess = json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}});
+                write_http(&mut stream, 200, &sess, None);
             } else if path.ends_with("/capabilities") {
-                write_http(
-                    &mut stream,
-                    200,
-                    &json!({"api_version":2,"ok":true,"csrf_token":"c".repeat(64)}),
-                    None,
-                );
+                let caps = json!({"api_version":2,"ok":true,"csrf_token":"c".repeat(64)});
+                write_http(&mut stream, 200, &caps, None);
             } else if path.ends_with("/participant/authorize") {
                 let admission = GameParticipantAdmissionV1 {
                     api_rev: 1,
@@ -983,6 +971,77 @@ fn self_goal_prepares_publishes_verifies_and_atomically_updates_active_fence() {
     assert_eq!(state_mode, 0o600);
 }
 
+fn write_login_capabilities(stream: &mut TcpStream) {
+    write_http(
+        stream,
+        200,
+        &json!({
+            "api_version": 2,
+            "ok": true,
+            "native_key": {
+                "identity_service_id": "identity",
+                "environment_id": "test",
+                "algorithm": "Ed25519",
+                "available": true
+            },
+            "csrf_token": "a".repeat(64)
+        }),
+        Some(&format!(
+            "__Host-oasis7_pre={}",
+            URL_SAFE_NO_PAD.encode([8u8; 32])
+        )),
+    );
+}
+
+fn write_login_options(stream: &mut TcpStream, id_pk: &str, nonce: [u8; 32]) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let key_bytes: [u8; 32] = hex::decode(id_pk).unwrap().try_into().unwrap();
+    let op = cold_entry::random_operation().unwrap();
+    let signed = NativeIdentityChallengeV1 {
+        identity_service_id: "identity",
+        environment_id: "test",
+        audience: "https://identity.example",
+        purpose: NativeIdentityPurposeV1::Login,
+        account_context: "",
+        operation_id: &op,
+        public_key: &key_bytes,
+        nonce: &nonce,
+        issued_at: now,
+        expires_at: now + 120_000,
+    }
+    .signing_bytes()
+    .unwrap();
+    write_http(
+        stream,
+        200,
+        &json!({
+            "api_version": 2,
+            "ok": true,
+            "operation_id": op,
+            "ceremony_id": op,
+            "expires_at": now + 120_000,
+            "options": {
+                "identity_service_id": "identity",
+                "environment_id": "test",
+                "audience": "https://identity.example",
+                "purpose": "login",
+                "account_context": "",
+                "operation_id": op,
+                "public_key": id_pk,
+                "nonce": URL_SAFE_NO_PAD.encode(nonce),
+                "issued_at": now,
+                "expires_at": now + 120_000,
+                "signed_bytes": URL_SAFE_NO_PAD.encode(signed)
+            }
+        }),
+        None,
+    );
+    op
+}
+
 #[test]
 fn open_self_owned_client_auto_relogins_same_account_and_rejects_cross_account_or_world_drift() {
     // Case A: missing session cookie -> automatic same-account re-login succeeds and updates state.
@@ -1007,73 +1066,9 @@ fn open_self_owned_client_auto_relogins_same_account_and_rejects_cross_account_o
                         None,
                     );
                 } else if path.ends_with("/capabilities") {
-                    write_http(
-                        &mut stream,
-                        200,
-                        &json!({
-                            "api_version": 2,
-                            "ok": true,
-                            "native_key": {
-                                "identity_service_id": "identity",
-                                "environment_id": "test",
-                                "algorithm": "Ed25519",
-                                "available": true
-                            },
-                            "csrf_token": "a".repeat(64)
-                        }),
-                        Some(&format!(
-                            "__Host-oasis7_pre={}",
-                            URL_SAFE_NO_PAD.encode([8u8; 32])
-                        )),
-                    );
+                    write_login_capabilities(&mut stream);
                 } else if path.ends_with("/native-key/options") {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_millis() as u64;
-                    let key_bytes: [u8; 32] = hex::decode(&id_pk).unwrap().try_into().unwrap();
-                    let nonce = [5u8; 32];
-                    let op = cold_entry::random_operation().unwrap();
-                    active_op = op.clone();
-                    let signed = NativeIdentityChallengeV1 {
-                        identity_service_id: "identity",
-                        environment_id: "test",
-                        audience: "https://identity.example",
-                        purpose: NativeIdentityPurposeV1::Login,
-                        account_context: "",
-                        operation_id: &op,
-                        public_key: &key_bytes,
-                        nonce: &nonce,
-                        issued_at: now,
-                        expires_at: now + 120_000,
-                    }
-                    .signing_bytes()
-                    .unwrap();
-                    write_http(
-                        &mut stream,
-                        200,
-                        &json!({
-                            "api_version": 2,
-                            "ok": true,
-                            "operation_id": op,
-                            "ceremony_id": op,
-                            "expires_at": now + 120_000,
-                            "options": {
-                                "identity_service_id": "identity",
-                                "environment_id": "test",
-                                "audience": "https://identity.example",
-                                "purpose": "login",
-                                "account_context": "",
-                                "operation_id": op,
-                                "public_key": id_pk,
-                                "nonce": URL_SAFE_NO_PAD.encode(nonce),
-                                "issued_at": now,
-                                "expires_at": now + 120_000,
-                                "signed_bytes": URL_SAFE_NO_PAD.encode(signed)
-                            }
-                        }),
-                        None,
-                    );
+                    active_op = write_login_options(&mut stream, &id_pk, [5u8; 32]);
                 } else if path.ends_with("/native-key/complete") {
                     let parsed: Value = serde_json::from_str(&body).unwrap();
                     assert_eq!(parsed["operation_id"].as_str(), Some(active_op.as_str()));
@@ -1135,72 +1130,9 @@ fn open_self_owned_client_auto_relogins_same_account_and_rejects_cross_account_o
                         None,
                     );
                 } else if path.ends_with("/capabilities") {
-                    write_http(
-                        &mut stream,
-                        200,
-                        &json!({
-                            "api_version": 2,
-                            "ok": true,
-                            "native_key": {
-                                "identity_service_id": "identity",
-                                "environment_id": "test",
-                                "algorithm": "Ed25519",
-                                "available": true
-                            },
-                            "csrf_token": "a".repeat(64)
-                        }),
-                        Some(&format!(
-                            "__Host-oasis7_pre={}",
-                            URL_SAFE_NO_PAD.encode([8u8; 32])
-                        )),
-                    );
+                    write_login_capabilities(&mut stream);
                 } else if path.ends_with("/native-key/options") {
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_millis() as u64;
-                    let key_bytes: [u8; 32] = hex::decode(&id_pk).unwrap().try_into().unwrap();
-                    let nonce = [6u8; 32];
-                    let op = cold_entry::random_operation().unwrap();
-                    let signed = NativeIdentityChallengeV1 {
-                        identity_service_id: "identity",
-                        environment_id: "test",
-                        audience: "https://identity.example",
-                        purpose: NativeIdentityPurposeV1::Login,
-                        account_context: "",
-                        operation_id: &op,
-                        public_key: &key_bytes,
-                        nonce: &nonce,
-                        issued_at: now,
-                        expires_at: now + 120_000,
-                    }
-                    .signing_bytes()
-                    .unwrap();
-                    write_http(
-                        &mut stream,
-                        200,
-                        &json!({
-                            "api_version": 2,
-                            "ok": true,
-                            "operation_id": op,
-                            "ceremony_id": op,
-                            "expires_at": now + 120_000,
-                            "options": {
-                                "identity_service_id": "identity",
-                                "environment_id": "test",
-                                "audience": "https://identity.example",
-                                "purpose": "login",
-                                "account_context": "",
-                                "operation_id": op,
-                                "public_key": id_pk,
-                                "nonce": URL_SAFE_NO_PAD.encode(nonce),
-                                "issued_at": now,
-                                "expires_at": now + 120_000,
-                                "signed_bytes": URL_SAFE_NO_PAD.encode(signed)
-                            }
-                        }),
-                        None,
-                    );
+                    let _ = write_login_options(&mut stream, &id_pk, [6u8; 32]);
                 } else if path.ends_with("/native-key/complete") {
                     write_http(
                         &mut stream,
