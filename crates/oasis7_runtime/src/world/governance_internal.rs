@@ -287,13 +287,11 @@ impl World {
             });
         }
         let mut normalized_public_keys = BTreeSet::new();
+        let key_label =
+            format!("controller signer policy public key controller_account_id={account_id}");
         for public_key_hex in policy.allowed_public_keys {
             let public_key_hex = public_key_hex.trim().to_string();
-            decode_hex_array::<32>(
-                public_key_hex.as_str(),
-                format!("controller signer policy public key controller_account_id={account_id}")
-                    .as_str(),
-            )?;
+            decode_hex_array::<32>(public_key_hex.as_str(), key_label.as_str())?;
             normalized_public_keys.insert(public_key_hex);
         }
         if normalized_public_keys.len() < usize::from(policy.threshold) {

@@ -33,9 +33,9 @@ pub(super) fn hot(world: &World, id: ActionId, action: &Action) -> DomainEvent {
     .expect("restricted claim action")
     .0
 }
-pub(in crate::world) fn evaluate_restricted(
-    read: RestrictedRead<'_>,
-    registry: Option<&Registry>,
+pub(in crate::world) fn evaluate_restricted<'a>(
+    read: RestrictedRead<'a>,
+    registry: Option<&'a Registry>,
     epoch: u64,
     id: ActionId,
     action: &Action,
