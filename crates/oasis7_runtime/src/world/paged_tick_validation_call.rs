@@ -196,9 +196,19 @@ where
                 return Ok(None);
             }
             Validation::Rejected(row) => {
+                // Hot uses generic text for a retained refusal. A retry of
+                // this Tick's own result must reproduce its original VM detail.
+                let fresh = self.contribute(|ctx| {
+                    self.products
+                        .already_delivered((due.job_id, index as u32), ctx)
+                })?;
                 return Ok(Some(self.rejection_detail(
                     &row.stack.kind,
-                    None,
+                    if fresh {
+                        row.failure_detail.as_deref()
+                    } else {
+                        None
+                    },
                     maximum,
                 )?));
             }
@@ -243,9 +253,7 @@ where
         })?;
         self.publish_recipe_validation(recorded, worker, maximum)?;
         self.publish_recipe_validation(result, worker, maximum)?;
-        if blocker.is_none() {
-            self.mark_output_delivered(due.job_id, index)?;
-        }
+        self.mark_output_delivered(due.job_id, index)?;
         Ok(blocker)
     }
 
