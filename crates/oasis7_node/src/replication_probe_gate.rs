@@ -118,7 +118,9 @@ impl PosNodeEngine {
             probe_height,
         ) {
             Ok(GapSyncHeightOutcome::Synced {
-                message, mut payload, ..
+                message,
+                mut payload,
+                ..
             }) => {
                 self.last_replication_successor_probe_height = None;
                 self.last_replication_successor_probe_at_ms = None;
