@@ -7,8 +7,8 @@ use zeroize::Zeroizing;
 
 pub struct OperationStore {
     #[cfg(any(unix, windows))]
-    directory: crate::private_storage::Directory,
-    key: Zeroizing<[u8; 32]>,
+    pub(crate) directory: crate::private_storage::Directory,
+    pub(crate) key: Zeroizing<[u8; 32]>,
 }
 impl OperationStore {
     pub fn open(root: &Path, key: [u8; 32]) -> Result<Self, String> {
