@@ -22,10 +22,11 @@ struct Credit {
     available: Mutex<Balance>,
 }
 #[cfg(target_os = "linux")]
+#[cfg_attr(not(any(test, debug_assertions)), repr(transparent))]
 struct Balance {
     free: OrdinaryReservation,
     // Keep production control size and startup limits unchanged.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, debug_assertions))]
     low: usize,
 }
 impl Account {
@@ -83,7 +84,7 @@ impl Account {
             parent: parent.clone(),
             available: Mutex::new(Balance {
                 free: available,
-                #[cfg(any(test, feature = "test-support"))]
+                #[cfg(any(test, debug_assertions))]
                 low: amount,
             }),
         };
@@ -103,7 +104,7 @@ impl Account {
     /// Direct parents have no fixed prepaid balance.
     // dark: #8602
     #[cfg(target_os = "linux")]
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, debug_assertions))]
     pub fn prepaid_remaining(&self) -> Option<(usize, usize)> {
         let Source::Prepaid(source) = &self.source else {
             return None;
@@ -164,7 +165,7 @@ impl Account {
                         requested: layout.size(),
                         available: bytes,
                     })?;
-                #[cfg(any(test, feature = "test-support"))]
+                #[cfg(any(test, debug_assertions))]
                 {
                     available.low = available.low.min(available.free.bytes());
                 }

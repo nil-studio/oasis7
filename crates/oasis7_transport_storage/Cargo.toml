@@ -4,9 +4,6 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
-[features]
-test-support = []
-
 [dependencies]
 oasis7_proto = { path = "../oasis7_proto" }
 
