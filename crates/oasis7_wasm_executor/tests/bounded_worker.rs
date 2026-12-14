@@ -666,6 +666,31 @@ mod baseline {
         }
     }
 
+    // Hash an already-open fixture without changing its cursor. For a sealed
+    // FD this is the exact executable supplied to the worker; for FixturePath
+    // it identifies the observed source file, not an immutable execution proof.
+    fn fixture_sha256(file: &File) -> String {
+        use sha2::{Digest, Sha256};
+        use std::os::unix::fs::FileExt;
+        let mut digest = Sha256::new();
+        let mut buffer = [0_u8; 64 << 10];
+        let mut offset = 0_u64;
+        let length = file.metadata().unwrap().len();
+        while offset < length {
+            let count = file.read_at(&mut buffer, offset).unwrap();
+            assert!(count > 0, "fixture executable truncated");
+            digest.update(&buffer[..count]);
+            offset = offset.checked_add(count as u64).unwrap();
+        }
+        assert_eq!(offset, length);
+        assert_eq!(file.metadata().unwrap().len(), length);
+        digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
     fn measure(input_bytes: usize, repeat: usize, sealed: bool) {
         let source = File::open(executable()).unwrap();
         let executable_fee = if sealed {
@@ -686,6 +711,7 @@ mod baseline {
         let setup_started = Instant::now();
         let sealed_file = sealed.then(|| sealed_fixture(&source));
         let sealed_setup_ns = setup_started.elapsed().as_nanos();
+        let executable_digest = fixture_sha256(sealed_file.as_ref().unwrap_or(&source));
         let mut worker = BoundedWorkerSandboxV1 {
             executable: match &sealed_file {
                 Some(file) => WorkerExecutableV1::SealedFd(file),
@@ -732,8 +758,14 @@ mod baseline {
         let samples: Vec<_> = (0..repeat).map(|_| call_once()).collect();
         // Preserve the original sequence for independent aggregation.
         eprintln!(
-            "bounded_worker_baseline_v1 sealed_fixture={} sealed_setup_ns={} handshake_ns={:?} encode_probe_ns={} input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
+            "bounded_worker_baseline_v1 sealed_fixture={} executable_sha256={} executable_identity={} wasm_hash={} os={} arch={} debug_assertions={} sealed_setup_ns={} handshake_ns={:?} encode_probe_ns={} input_bytes={} request_bytes={} artifact_bytes={} output_bytes=1 first_ns={} samples_ns={:?}",
             sealed,
+            executable_digest,
+            if sealed { "sealed_fd" } else { "observed_source" },
+            request.wasm_hash,
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            cfg!(debug_assertions),
             sealed_setup_ns,
             handshake_ns,
             encode_probe_ns,
@@ -889,26 +921,7 @@ mod baseline {
         request.input = vec![0; 4096];
         worker.verify_native_protocol_v1(&request).unwrap();
         let iterations = if cfg!(debug_assertions) { 2 } else { 16 };
-        use sha2::{Digest, Sha256};
-        // Hash the very same sealed file supplied to the typed Worker.
-        // Positioned reads neither reopen a mutable path nor alter its offset.
-        use std::os::unix::fs::FileExt;
-        let mut digest = Sha256::new();
-        let mut buffer = [0_u8; 64 << 10];
-        let mut offset = 0_u64;
-        let sealed_len = sealed.metadata().unwrap().len();
-        while offset < sealed_len {
-            let count = sealed.read_at(&mut buffer, offset).unwrap();
-            assert!(count > 0, "sealed executable truncated");
-            digest.update(&buffer[..count]);
-            offset = offset.checked_add(count as u64).unwrap();
-        }
-        assert_eq!(offset, sealed_len);
-        let executable_digest: String = digest
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let executable_digest = fixture_sha256(&sealed);
         eprintln!(
             "bounded_worker_observation_environment_v1 os={} arch={} debug_assertions={} executable_sha256={} wasm_hash={} input_bytes={} fixture=true",
             std::env::consts::OS,
