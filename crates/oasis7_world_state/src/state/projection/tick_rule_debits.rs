@@ -41,7 +41,8 @@ impl TickRuleDebits<'_> {
     }
 
     pub(in super::super) fn rules_empty(&self) -> bool {
-        self.members.is_empty()
+        self.recovery.claims.is_empty()
+            && self.members.is_empty()
             && self.enabled.is_empty()
             && self.contracts.is_empty()
             && self.cases.is_empty()
