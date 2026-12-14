@@ -224,12 +224,8 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
     boundary.limits.max_gas -= 1;
     boundary.trace_id = "usage-process-boundary-short".into();
     let mut short = Sink::default();
-    match worker.call_to_typed_with_usage_v1(
-        &boundary,
-        &mut short,
-        &mut || false,
-        &mut |_, _| true,
-    ) {
+    match worker.call_to_typed_with_usage_v1(&boundary, &mut short, &mut || false, &mut |_, _| true)
+    {
         Ok(usage) => {
             assert_eq!(usage.fuel_limit, boundary.limits.max_gas);
             assert_eq!(usage.fuel_used, usage.fuel_limit);
