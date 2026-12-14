@@ -16,6 +16,18 @@ pub(super) struct Transition<'a> {
     pub command: usize,
 }
 
+// Order visitors return ControlPageError directly, unlike the enclosing
+// rule reducer. Preserve cancellation and budget failures at that boundary.
+pub(super) fn order_bytes(
+    order: &crate::world_rules::AgentIndustrialOrderV1,
+    meter: &mut Meter<'_>,
+) -> std::result::Result<usize, ControlPageError> {
+    measure(order, meter.work).map_err(|error| match error {
+        crate::util::JsonHashWorkErrorV1::Work(e) => e,
+        _ => ControlPageError::Invalid("industrial order serialization"),
+    })
+}
+
 pub(super) fn size<T: Serialize>(v: &T, meter: &mut Meter<'_>) -> Result<usize> {
     let n = measure(v, meter.work)?;
     Ok(checked_sum(&[size_of::<T>(), product(n, 16)?])?)
@@ -135,7 +147,7 @@ impl Transition<'_> {
             .for_each_order(self.read.rules, meter, |id, o, m| {
                 m.charge(1, actor.len().saturating_add(o.target_agent_id.len()))?;
                 if o.target_agent_id == actor {
-                    let n = measure(o, m.work)?;
+                    let n = order_bytes(o, m)?;
                     let bytes = checked_sum(&[
                         tree::<String, crate::world_rules::AgentIndustrialOrderV1>(1)?,
                         product(n, 8)?,

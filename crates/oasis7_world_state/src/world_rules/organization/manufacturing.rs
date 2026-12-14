@@ -70,7 +70,7 @@ impl Transition<'_> {
         let rules = state.world_rules.as_mut().ok_or_else(missing)?;
         self.read
             .for_each_order(self.read.rules, meter, |id, o, m| {
-                let n = crate::util::measure_json_with_work_v1(o, m.work)?;
+                let n = super::execution::order_bytes(o, m)?;
                 let bytes = checked_sum(&[
                     tree::<String, Order>(1)?,
                     id.len(),
