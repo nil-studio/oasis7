@@ -110,108 +110,104 @@ where
                 {
                     return Err(unsupported("native actor/factory FIFO front"));
                 }
-                if (base.state.world_rules.is_some() || frame.organization.input_position() != 0)
-                    && !matches!(
-                        &front.original.action,
-                        Action::ScheduleEssentialRecipe { .. }
-                            | Action::WorldRule { .. }
-                            | Action::TransferResource { .. }
-                    )
-                {
-                    return Err(unsupported("native actor/factory module/rule profile"));
-                }
-                if !matches!(
-                    &front.original.action,
+                // Keep this exhaustive: the ordinary governance gate above must
+                // terminate its six controlled originals before reducer lookup.
+                match &front.original.action {
                     Action::BuildFactoryWithModule { .. }
-                        | Action::ValidateProductWithModule { .. }
-                        | Action::ScheduleRecipeWithModule { .. }
-                        | Action::BuildFactory { .. }
-                        | Action::ScheduleRecipe { .. }
-                        | Action::WorldServiceIntent { .. }
-                        | Action::ScheduleEssentialRecipe { .. }
-                        | Action::WorldRule { .. }
-                        | Action::MaintainFactory { .. }
-                        | Action::PauseFactoryProduction { .. }
-                        | Action::RecycleFactory { .. }
-                        | Action::FormAlliance { .. }
-                        | Action::JoinAlliance { .. }
-                        | Action::LeaveAlliance { .. }
-                        | Action::DissolveAlliance { .. }
-                        | Action::DeclareWar { .. }
-                        | Action::GrantMetaProgress { .. }
-                        | Action::RegisterAgent { .. }
-                        | Action::CollectData { .. }
-                        | Action::CollectDataAuthenticated { .. }
-                        | Action::UpdateGameplayPolicy { .. }
-                        | Action::ResolveCrisis { .. }
-                        | Action::OpenGovernanceProposal { .. }
-                        | Action::CastGovernanceVote { .. }
-                        | Action::ValidateProduct { .. }
-                        | Action::DeployModuleArtifact { .. }
-                        | Action::CompileModuleArtifactFromSource { .. }
-                        | Action::ModuleReleaseApply { .. }
-                        | Action::ModuleReleaseApplyWithFinality { .. }
-                        | Action::InstallModuleFromArtifact { .. }
-                        | Action::InstallModuleFromArtifactWithFinality { .. }
-                        | Action::InstallModuleToTargetFromArtifact { .. }
-                        | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
-                        | Action::UpgradeModuleFromArtifact { .. }
-                        | Action::UpgradeModuleFromArtifactWithFinality { .. }
-                        | Action::RollbackModuleInstance { .. }
-                        | Action::RollbackModuleInstanceWithFinality { .. }
-                        | Action::ModuleReleaseSubmit { .. }
-                        | Action::ModuleReleaseSubmitAttestation { .. }
-                        | Action::ModuleReleaseApproveRole { .. }
-                        | Action::ModuleReleaseBindRoles { .. }
-                        | Action::ModuleReleaseShadow { .. }
-                        | Action::ModuleReleaseReject { .. }
-                        | Action::ListModuleArtifactForSale { .. }
-                        | Action::RedeemPower { .. }
-                        | Action::RedeemPowerSigned { .. }
-                        | Action::ApplyNodePointsSettlementSigned { .. }
-                        | Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
-                        | Action::IssueRestrictedStarterClaimGrant { .. }
-                        | Action::RevokeRestrictedStarterClaimGrant { .. }
-                        | Action::UpdateRestrictedStarterClaimAdminRegistry { .. }
-                        | Action::UpdateMainTokenPolicy { .. }
-                        | Action::DistributeMainTokenTreasury { .. }
-                        | Action::InitializeMainTokenGenesis { .. }
-                        | Action::ClaimMainTokenVesting { .. }
-                        | Action::TransferMainToken { .. }
-                        | Action::ApplyMainTokenEpochIssuance { .. }
-                        | Action::SettleMainTokenFee { .. }
-                        | Action::BuyModuleArtifact { .. }
-                        | Action::DelistModuleArtifact { .. }
-                        | Action::DestroyModuleArtifact { .. }
-                        | Action::PlaceModuleArtifactBid { .. }
-                        | Action::CancelModuleArtifactBid { .. }
-                        | Action::RegisterLogisticsRoute { .. }
-                        | Action::GovernMaterialProfile { .. }
-                        | Action::GovernProductProfile { .. }
-                        | Action::GovernRecipeProfile { .. }
-                        | Action::GovernFactoryProfile { .. }
-                        | Action::SetLogisticsRouteAvailability { .. }
-                        | Action::TransferMaterial { .. }
-                        | Action::TransferResource { .. }
-                        | Action::EmitResourceTransfer { .. }
-                        | Action::GrantDataAccess { .. }
-                        | Action::RevokeDataAccess { .. }
-                        | Action::OpenEconomicContract { .. }
-                        | Action::AcceptEconomicContract { .. }
-                        | Action::SettleEconomicContract { .. }
-                        | Action::MoveAgent { .. }
-                        | Action::QueryObservation { .. }
-                        | Action::EmitObservation { .. }
-                        | Action::BodyAction { .. }
-                        | Action::EmitBodyAttributes { .. }
-                        | Action::ExpandBodyInterface { .. }
-                        | Action::ClaimStarterOc { .. }
-                        | Action::ClaimAgent { .. }
-                        | Action::ReleaseAgentClaim { .. }
-                ) {
-                    return Err(unsupported("native actor/factory FIFO front"));
+                    | Action::ValidateProductWithModule { .. }
+                    | Action::ScheduleRecipeWithModule { .. }
+                    | Action::BuildFactory { .. }
+                    | Action::ScheduleRecipe { .. }
+                    | Action::WorldServiceIntent { .. }
+                    | Action::ScheduleEssentialRecipe { .. }
+                    | Action::WorldRule { .. }
+                    | Action::MaintainFactory { .. }
+                    | Action::PauseFactoryProduction { .. }
+                    | Action::RecycleFactory { .. }
+                    | Action::FormAlliance { .. }
+                    | Action::JoinAlliance { .. }
+                    | Action::LeaveAlliance { .. }
+                    | Action::DissolveAlliance { .. }
+                    | Action::DeclareWar { .. }
+                    | Action::GrantMetaProgress { .. }
+                    | Action::RegisterAgent { .. }
+                    | Action::CollectData { .. }
+                    | Action::CollectDataAuthenticated { .. }
+                    | Action::UpdateGameplayPolicy { .. }
+                    | Action::ResolveCrisis { .. }
+                    | Action::OpenGovernanceProposal { .. }
+                    | Action::CastGovernanceVote { .. }
+                    | Action::ValidateProduct { .. }
+                    | Action::DeployModuleArtifact { .. }
+                    | Action::CompileModuleArtifactFromSource { .. }
+                    | Action::ModuleReleaseApply { .. }
+                    | Action::ModuleReleaseApplyWithFinality { .. }
+                    | Action::InstallModuleFromArtifact { .. }
+                    | Action::InstallModuleFromArtifactWithFinality { .. }
+                    | Action::InstallModuleToTargetFromArtifact { .. }
+                    | Action::InstallModuleToTargetFromArtifactWithFinality { .. }
+                    | Action::UpgradeModuleFromArtifact { .. }
+                    | Action::UpgradeModuleFromArtifactWithFinality { .. }
+                    | Action::RollbackModuleInstance { .. }
+                    | Action::RollbackModuleInstanceWithFinality { .. }
+                    | Action::ModuleReleaseSubmit { .. }
+                    | Action::ModuleReleaseSubmitAttestation { .. }
+                    | Action::ModuleReleaseApproveRole { .. }
+                    | Action::ModuleReleaseBindRoles { .. }
+                    | Action::ModuleReleaseShadow { .. }
+                    | Action::ModuleReleaseReject { .. }
+                    | Action::ListModuleArtifactForSale { .. }
+                    | Action::RedeemPower { .. }
+                    | Action::RedeemPowerSigned { .. }
+                    | Action::ApplyNodePointsSettlementSigned { .. }
+                    | Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+                    | Action::IssueRestrictedStarterClaimGrant { .. }
+                    | Action::RevokeRestrictedStarterClaimGrant { .. }
+                    | Action::UpdateRestrictedStarterClaimAdminRegistry { .. }
+                    | Action::UpdateMainTokenPolicy { .. }
+                    | Action::DistributeMainTokenTreasury { .. }
+                    | Action::InitializeMainTokenGenesis { .. }
+                    | Action::ClaimMainTokenVesting { .. }
+                    | Action::TransferMainToken { .. }
+                    | Action::ApplyMainTokenEpochIssuance { .. }
+                    | Action::SettleMainTokenFee { .. }
+                    | Action::BuyModuleArtifact { .. }
+                    | Action::DelistModuleArtifact { .. }
+                    | Action::DestroyModuleArtifact { .. }
+                    | Action::PlaceModuleArtifactBid { .. }
+                    | Action::CancelModuleArtifactBid { .. }
+                    | Action::RegisterLogisticsRoute { .. }
+                    | Action::GovernMaterialProfile { .. }
+                    | Action::GovernProductProfile { .. }
+                    | Action::GovernRecipeProfile { .. }
+                    | Action::GovernFactoryProfile { .. }
+                    | Action::SetLogisticsRouteAvailability { .. }
+                    | Action::TransferMaterial { .. }
+                    | Action::TransferResource { .. }
+                    | Action::EmitResourceTransfer { .. }
+                    | Action::GrantDataAccess { .. }
+                    | Action::RevokeDataAccess { .. }
+                    | Action::OpenEconomicContract { .. }
+                    | Action::AcceptEconomicContract { .. }
+                    | Action::SettleEconomicContract { .. }
+                    | Action::MoveAgent { .. }
+                    | Action::QueryObservation { .. }
+                    | Action::EmitObservation { .. }
+                    | Action::BodyAction { .. }
+                    | Action::EmitBodyAttributes { .. }
+                    | Action::ExpandBodyInterface { .. }
+                    | Action::ClaimStarterOc { .. }
+                    | Action::ClaimAgent { .. }
+                    | Action::ReleaseAgentClaim { .. } => Ok(()),
+                    Action::SubmitGovernanceValidatorAdmission { .. }
+                    | Action::ApproveGovernanceValidatorAdmission { .. }
+                    | Action::ActivateGovernanceValidatorAdmission { .. }
+                    | Action::RevokeGovernanceValidatorAdmission { .. }
+                    | Action::RotateGovernanceValidatorFinalityKeyV1 { .. }
+                    | Action::RotateGovernanceBootstrapFinalityKeyV1 { .. } => {
+                        Err(invalid("governance original bypassed ordinary gate"))
+                    }
                 }
-                Ok(())
             })?;
             // Depreciation has already routed its event prefix through
             // this Stage. Resolve active targets at each actual phase

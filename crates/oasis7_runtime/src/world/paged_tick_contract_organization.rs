@@ -8,22 +8,28 @@ pub(super) enum ContractOrganizationSource<'a> {
     Current(&'a OrganizationRows<'a>, &'a AllianceRows<'a>),
 }
 
-pub(super) struct PriorObservations<'a> {
-    slots: Vec<Option<&'a OwnedOrganizationAtomicSettlementDelta>>,
-    stage_count: usize,
-    fee: MemoryReservation,
+pub(in super::super) struct PriorObservations<'a> {
+    slots: Vec<Option<(usize, &'a OwnedOrganizationAtomicSettlementDelta)>>,
+    pub(in super::super) stage_count: usize,
+    pub(in super::super) fee: MemoryReservation,
 }
 
 impl<'a> PriorObservations<'a> {
+    pub(in super::super) fn positioned(
+        &self,
+    ) -> impl Iterator<Item = (usize, &'a OwnedOrganizationAtomicSettlementDelta)> + '_ {
+        self.slots.iter().flatten().copied()
+    }
+    #[cfg(test)]
     pub(super) fn ordered(
         &self,
     ) -> impl Iterator<Item = &'a OwnedOrganizationAtomicSettlementDelta> + '_ {
-        self.slots.iter().flatten().copied()
+        self.positioned().map(|(_, v)| v)
     }
 }
 
 impl ContractRows<'_> {
-    pub(super) fn prior_observations<'r, C: FnMut() -> bool>(
+    pub(in super::super) fn prior_observations<'r, C: FnMut() -> bool>(
         &'r self,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
@@ -31,7 +37,9 @@ impl ContractRows<'_> {
         self.qualify(ctx)?;
         let count = self.observation_count;
         let bytes = count
-            .checked_mul(size_of::<Option<&OwnedOrganizationAtomicSettlementDelta>>())
+            .checked_mul(size_of::<
+                Option<(usize, &OwnedOrganizationAtomicSettlementDelta)>,
+            >())
             .filter(|&bytes| bytes <= maximum)
             .ok_or_else(invalid)?;
         ctx.charge_work(count as u64, bytes as u64)?;
@@ -58,7 +66,11 @@ impl ContractRows<'_> {
                     .observation_ordinal
                     .and_then(|ordinal| slots.get_mut(ordinal))
                     .ok_or_else(invalid)?;
-                if !evidence.uses_budget(ctx.memory_budget()) || slot.replace(evidence).is_some() {
+                if !evidence.uses_budget(ctx.memory_budget())
+                    || slot
+                        .replace((terminal.organization_position, evidence))
+                        .is_some()
+                {
                     return Err(invalid());
                 }
                 found = found.checked_add(1).ok_or_else(invalid)?;
@@ -104,16 +116,13 @@ impl<C: FnMut() -> bool> ContractSource<'_, '_, '_, '_, C> {
                 let remaining = maximum.checked_sub(prior.fee.bytes()).ok_or_else(invalid)?;
                 let rows = alliances.settlement_rows(base, remaining, self.ctx)?;
                 let bytes = rows.as_ref().map_or(0, |rows| rows.bytes());
-                let mut view = organization.contract_views(
+                let view = organization.contract_views(
                     base,
                     self.actors,
-                    prior.stage_count,
+                    &prior,
                     remaining.checked_sub(bytes).ok_or_else(invalid)?,
                     self.ctx,
                 )?;
-                for observation in prior.ordered() {
-                    view.append_contract_observations(observation.change().stages(), self.ctx)?;
-                }
                 (
                     self.ctx.prepare_atomic_settlement_observation(
                         view.contract_read(base).with_settlement_alliances(
@@ -148,16 +157,13 @@ impl ContractRows<'_> {
         ) -> Result<T>,
     ) -> Result<T> {
         let prior = self.prior_observations(maximum, ctx)?;
-        let mut view = organization.contract_views(
+        let view = organization.contract_views(
             self.base,
             actors,
-            prior.stage_count,
+            &prior,
             maximum.checked_sub(prior.fee.bytes()).ok_or_else(invalid)?,
             ctx,
         )?;
-        for observation in prior.ordered() {
-            view.append_contract_observations(observation.change().stages(), ctx)?;
-        }
         check(view.contract_read(self.base), ctx)
     }
 }

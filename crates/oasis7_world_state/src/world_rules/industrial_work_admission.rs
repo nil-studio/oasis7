@@ -50,7 +50,7 @@ pub fn industrial_root_manifest(
         .factories
         .get(factory_id)
         .ok_or_else(|| invalid("industrial_factory_missing"))?;
-    root_manifest(world, actor, key, command, state, factory)
+    root_manifest(world, actor, key, command, state, factory, None)
 }
 fn root_manifest(
     world: &str,
@@ -59,6 +59,7 @@ fn root_manifest(
     command: &IndustrialWorkCommandV1,
     state: &WorldState,
     factory: &impl serde::Serialize,
+    industry: Option<&crate::state::TickIndustryEdits>,
 ) -> Result<String, WorldError> {
     let IndustrialWorkCommandV1::AcceptRoot {
         recipe_id,
@@ -70,9 +71,10 @@ fn root_manifest(
     else {
         return Err(invalid("industrial_root_command_required"));
     };
-    let profile = state
-        .recipe_profiles
-        .get(recipe_id)
+    let profile = industry
+        .and_then(|i| i.recipes.get(recipe_id))
+        .map(|r| &*r.0)
+        .or_else(|| state.recipe_profiles.get(recipe_id))
         .ok_or_else(|| invalid("industrial_recipe_profile_missing"))?;
     let plan = crate::builtin_recipe_plan(recipe_id, *batches)
         .ok_or_else(|| invalid("industrial_recipe_unsupported"))?;
@@ -84,7 +86,7 @@ fn root_manifest(
         factory,
         profile,
         &plan,
-        industrial_effective_consume(state, &plan)?,
+        current_consume(state, &plan, industry)?,
         input_baselines,
         authority,
     ))
@@ -151,6 +153,13 @@ pub fn industrial_effective_consume(
     state: &WorldState,
     plan: &oasis7_wasm_abi::RecipeExecutionPlan,
 ) -> Result<Vec<crate::MaterialStack>, WorldError> {
+    current_consume(state, plan, None)
+}
+fn current_consume(
+    state: &WorldState,
+    plan: &oasis7_wasm_abi::RecipeExecutionPlan,
+    industry: Option<&crate::state::TickIndustryEdits>,
+) -> Result<Vec<crate::MaterialStack>, WorldError> {
     let mut quantities = BTreeMap::<String, i64>::new();
     for stack in &plan.consume {
         if stack.amount <= 0 {
@@ -165,7 +174,11 @@ pub fn industrial_effective_consume(
         if output.amount <= 0 {
             return Err(invalid("industrial_plan_quantity_invalid"));
         }
-        if let Some(profile) = state.product_profiles.get(&output.kind) {
+        if let Some(profile) = industry
+            .and_then(|i| i.products.get(&output.kind))
+            .map(|r| &*r.0)
+            .or_else(|| state.product_profiles.get(&output.kind))
+        {
             for sink in &profile.maintenance_sink {
                 if sink.amount < 0 {
                     return Err(invalid("industrial_maintenance_invalid"));
@@ -208,6 +221,8 @@ fn material_profile(profile: &oasis7_wasm_abi::SubstitutionProfileRefV1) -> Resu
 }
 #[derive(Default)]
 pub(super) struct IndustrialPrefix<'a> {
+    pub stage: Option<crate::IndustryStage>,
+    pub industry: Option<&'a crate::state::TickIndustryEdits>,
     pub site: Option<&'a crate::FactorySiteAuthorityV1>,
     pub factory: Option<crate::state::TickFactoryFields<'a>>,
     pub request_digest: Option<&'a std::cell::Cell<bool>>,
@@ -431,12 +446,17 @@ impl PreparedWorldRule {
                 {
                     return Err(invalid("industrial_factory_unavailable"));
                 }
-                let profile = state
-                    .recipe_profiles
-                    .get(recipe_id)
+                let industry = prefix.as_ref().and_then(|p| p.industry);
+                let profile = industry
+                    .and_then(|i| i.recipes.get(recipe_id))
+                    .map(|r| &*r.0)
+                    .or_else(|| state.recipe_profiles.get(recipe_id))
                     .ok_or_else(|| invalid("industrial_recipe_profile_missing"))?;
                 if !crate::world::recipe_stage_gate_allowed(
-                    state.industry_progress.stage,
+                    prefix
+                        .as_ref()
+                        .and_then(|p| p.stage)
+                        .unwrap_or(state.industry_progress.stage),
                     &profile.stage_gate,
                 ) || !crate::world::recipe_preferred_tags_compatible(
                     &profile.preferred_factory_tags,
@@ -488,11 +508,11 @@ impl PreparedWorldRule {
                     material_profile(impact)?;
                 }
                 verify(
-                    &root_manifest(world, actor, key, command, state, &wire)?,
+                    &root_manifest(world, actor, key, command, state, &wire, industry)?,
                     authority.consensus_height,
                     certificate,
                 )?;
-                let effective_consume = industrial_effective_consume(state, &plan)?;
+                let effective_consume = current_consume(state, &plan, industry)?;
                 if prefix
                     .as_ref()
                     .map_or(self.rules.industrial_work.roots.len(), |p| p.root_count)

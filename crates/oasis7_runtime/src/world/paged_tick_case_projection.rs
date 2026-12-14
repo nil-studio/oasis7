@@ -330,21 +330,95 @@ pub(super) fn recover<'a>(
         }
     }
     let edits = &mut rows.recovery;
+    if let Some(stop) = &delta.stop {
+        extend(fee, tree::<u64, u64>(2)?, maximum, ctx)?;
+        let id = stop.failure.action_id;
+        ctx.charge_work(128, 1024)?;
+        edits.orders.insert(id, stop.order);
+        edits.next_order = Some(stop.next);
+        edits.failures.insert(id, &stop.failure);
+    }
+    if let Some(o) = &delta.order {
+        extend(fee, tree::<&str, &String>(2)?, maximum, ctx)?;
+        pay_lookup(edits.manufacturing.len(), &o.key, ctx)?;
+        edits.manufacturing.insert(&o.key, &o.row);
+        if let Some(d) = &o.delivery {
+            pay_lookup(edits.locations.len(), &d.claim.target_agent_id, ctx)?;
+            edits
+                .locations
+                .insert(&d.claim.target_agent_id, &d.location);
+        }
+    }
     if let Some(g) = &delta.starter {
-        extend(
-            fee,
-            tree::<&str, &String>(1)?
-                .checked_mul(3)
-                .ok_or_else(invalid)?,
-            maximum,
-            ctx,
-        )?;
+        extend(fee, tree::<&str, &String>(3)?, maximum, ctx)?;
         pay_lookup(edits.claims.len(), &g.owner, ctx)?;
         edits.claims.insert(&g.owner, &g.claim);
         pay_lookup(edits.locations.len(), &g.location.0, ctx)?;
         edits.locations.insert(&g.location.0, &g.location.1);
         pay_lookup(edits.sites.len(), &g.site.0, ctx)?;
         edits.sites.insert(&g.site.0, &g.site.1);
+    }
+    if let Some(r) = delta.execution.as_deref() {
+        extend(fee, tree::<&str, &str>(r.decisions.len())?, maximum, ctx)?;
+        for (key, v) in &r.decisions {
+            pay_lookup(edits.decisions.len(), key, ctx)?;
+            edits.decisions.insert(key, v);
+        }
+        extend(fee, tree::<&str, &str>(r.settlements.len())?, maximum, ctx)?;
+        for (key, v) in &r.settlements {
+            pay_lookup(edits.settlements.len(), key, ctx)?;
+            edits.settlements.insert(key, v);
+        }
+        extend(
+            fee,
+            tree::<&str, &str>(r.terminal_used.len())?,
+            maximum,
+            ctx,
+        )?;
+        for (key, v) in &r.terminal_used {
+            pay_lookup(edits.terminal_used.len(), key, ctx)?;
+            edits.terminal_used.insert(key, v);
+        }
+        extend(
+            fee,
+            tree::<&str, &str>(r.retained_residuals.len())?,
+            maximum,
+            ctx,
+        )?;
+        for (key, v) in &r.retained_residuals {
+            pay_lookup(edits.residuals.len(), key, ctx)?;
+            edits.residuals.insert(key, v);
+        }
+        extend(
+            fee,
+            tree::<&str, &str>(r.conversion_domains.len())?,
+            maximum,
+            ctx,
+        )?;
+        for key in &r.conversion_domains {
+            pay_lookup(edits.domains.len(), key, ctx)?;
+            edits.domains.insert(key);
+        }
+    }
+    if let Some(r) = delta.work.as_deref() {
+        extend(fee, tree::<&str, &str>(r.receipts.len())?, maximum, ctx)?;
+        for (key, v) in &r.receipts {
+            pay_lookup(edits.receipts.len(), key, ctx)?;
+            edits.receipts.insert(key, v);
+        }
+        extend(fee, tree::<&str, &str>(r.dispositions.len())?, maximum, ctx)?;
+        for (key, v) in &r.dispositions {
+            pay_lookup(edits.dispositions.len(), key, ctx)?;
+            edits.dispositions.insert(key, v);
+        }
+        extend(fee, tree::<&str, &str>(r.sink_keys.len())?, maximum, ctx)?;
+        for key in &r.sink_keys {
+            pay_lookup(edits.sinks.len(), key, ctx)?;
+            edits.sinks.insert(key);
+        }
+        extend(fee, tree::<&str, &str>(r.bindings.len())?, maximum, ctx)?;
+        ctx.charge_work(r.bindings.len() as u64, 0)?;
+        edits.bindings.extend(&r.bindings);
     }
     if let Some((id, substitute)) = &delta.substitute {
         extend(fee, tree::<&str, &String>(1)?, maximum, ctx)?;
@@ -354,9 +428,10 @@ pub(super) fn recover<'a>(
     if let Some(work) = delta.work.as_deref() {
         extend(
             fee,
-            tree::<&str, &String>(1)?
-                .checked_mul(3)
-                .ok_or_else(invalid)?,
+            tree::<&str, &String>(add(
+                add(work.lots.len(), work.roots.len())?,
+                work.imported_lot_authorities.len(),
+            )?)?,
             maximum,
             ctx,
         )?;
@@ -424,7 +499,105 @@ pub(super) fn pay_recovery(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
     let edits = &rows.recovery;
-    if !edits.claims.is_empty() {
+    if !edits.decisions.is_empty() {
+        for key in base
+            .substitution
+            .decisions
+            .keys()
+            .map(String::as_str)
+            .chain(edits.decisions.keys().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.settlements.is_empty() {
+        for key in base
+            .substitution
+            .settlements
+            .keys()
+            .map(String::as_str)
+            .chain(edits.settlements.keys().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.terminal_used.is_empty() {
+        for key in base
+            .substitution
+            .terminal_used
+            .keys()
+            .map(String::as_str)
+            .chain(edits.terminal_used.keys().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.residuals.is_empty() {
+        for key in base
+            .substitution
+            .retained_residuals
+            .keys()
+            .map(String::as_str)
+            .chain(edits.residuals.keys().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.domains.is_empty() {
+        for key in base
+            .substitution
+            .conversion_domains
+            .iter()
+            .map(String::as_str)
+            .chain(edits.domains.iter().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.receipts.is_empty() {
+        for key in base
+            .industrial_work
+            .receipts
+            .keys()
+            .map(String::as_str)
+            .chain(edits.receipts.keys().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.dispositions.is_empty() {
+        for key in base
+            .industrial_work
+            .dispositions
+            .keys()
+            .map(String::as_str)
+            .chain(edits.dispositions.keys().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.sinks.is_empty() {
+        for key in base
+            .industrial_work
+            .sink_keys
+            .iter()
+            .map(String::as_str)
+            .chain(edits.sinks.iter().copied())
+        {
+            ctx.charge_work(32, 32 * key.len() as u64)?;
+        }
+    }
+    if !edits.manufacturing.is_empty() {
+        for key in base
+            .agent_orders
+            .keys()
+            .map(String::as_str)
+            .chain(edits.manufacturing.keys().copied())
+        {
+            ctx.charge_work(16, 16 * key.len() as u64)?;
+        }
+    }
+    if !edits.claims.is_empty() || !edits.locations.is_empty() {
         for id in base
             .ordinary_starter
             .claims
@@ -438,8 +611,7 @@ pub(super) fn pay_recovery(
         }
     }
     if !edits.substitutes.is_empty() {
-        for id in base
-            .substitution
+        for id in (&base.substitution)
             .authorities
             .keys()
             .map(String::as_str)

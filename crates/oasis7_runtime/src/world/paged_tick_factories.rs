@@ -148,7 +148,9 @@ impl<'a> FactoryRows<'a> {
 
             // Match the native reducer's outer-key lookup first. Durability
             // overlays cannot create a Factory or repair a mismatched ID.
-            let factory = if let Some(row) = self.built.factory(factory_id, ctx)? {
+            let factory = if let Some(row) = self.recipes.terminal_factory(factory_id, ctx)? {
+                row
+            } else if let Some(row) = self.built.factory(factory_id, ctx)? {
                 row
             } else {
                 pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
@@ -181,6 +183,9 @@ impl<'a> FactoryRows<'a> {
         id: &'r str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<TickFactoryFields<'r>>, PagedActionError> {
+        if self.service_retired(id, ctx)? {
+            return Ok(None);
+        }
         let Some(read) = self.read(id, ctx)? else {
             return Ok(None);
         };
