@@ -106,6 +106,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "SubmitIntentRequest",
         "BudgetContractV1",
         "RuntimeBindingV1",
+        "ProviderObservation",
+        "ProviderExecutionMode",
+        "ActionCatalogEntry",
         "AgentChatRequest",
         "CognitionCausalProposalV1",
         "CognitionContextDigestsV1",
@@ -220,6 +223,15 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "RuntimeCognitionResponseArtifactV1" => {
                 Some("crates/oasis7_agent_api/src/world_cognition.rs")
             }
+            "ActionCatalogEntry"
+            | "ProviderExecutionMode"
+            | "ProviderInteractionTarget"
+            | "ProviderMissionContext"
+            | "ProviderNavigationNode"
+            | "ProviderNearbyEntity"
+            | "ProviderObservation"
+            | "ProviderRecentEvent"
+            | "ProviderSelfState" => Some("crates/oasis7_agent_api/src/provider.rs"),
             "BudgetContractV1" | "Digest32" | "RuntimeBindingV1" => {
                 Some("crates/oasis7_agent_api/src/cognition.rs")
             }
@@ -267,7 +279,13 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ..Attrs::default()
                 },
             )
-        } else if ["ContinuationStatusV1", "TaskContextAuthorityModeV1"].contains(&name.as_str()) {
+        } else if [
+            "ContinuationStatusV1",
+            "TaskContextAuthorityModeV1",
+            "ProviderExecutionMode",
+        ]
+        .contains(&name.as_str())
+        {
             let Decl::Enum(variants) = decl else {
                 return Err("continuation status shape changed".into());
             };
@@ -359,6 +377,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "AgentChatRequest" => id != "agent_id" && id != "message",
                 "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
                 "RuntimeBindingV1" => id == "finality_block_hash",
+                "ProviderMissionContext" => id == "blocked_reason",
+                "ProviderNearbyEntity" => id == "interaction_hint",
                 "SafeAlternativeOperationV1" => id == "predecessor_request_id",
                 "TaskContextIdentityV1" => {
                     id == "authority_mode" || id == "native_authorization_root"
@@ -368,6 +388,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let default_only = field_id.is_some_and(|id| match name.as_str() {
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
+                "ProviderObservation" => id == "nearby_entities" || id == "recent_events",
+                "ProviderSelfState" => id == "status_flags",
                 "CognitionLeaseQuoteV1" => id == "payer_id" || id == "valid_until_tick",
                 "CognitionContinuationProposalV1" => matches!(
                     id.to_string().as_str(),
@@ -413,7 +435,25 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ]
                     .contains(&id.to_string().as_str())
             });
-            let expected_field = if let Some(id) = quote_default {
+            let empty_predicate = field_id.and_then(|id| match name.as_str() {
+                "ProviderSelfState" if id == "resource_summary" => Some("BTreeMap::is_empty"),
+                "ProviderObservation"
+                    if id == "local_navigation_graph"
+                        || id == "hazard_summary"
+                        || id == "interaction_targets" =>
+                {
+                    Some("Vec::is_empty")
+                }
+                _ => None,
+            });
+            let expected_field = if let Some(predicate) = empty_predicate {
+                Attrs {
+                    default: Some(None),
+                    predicate: Some(predicate.into()),
+                    skip: true,
+                    ..Attrs::default()
+                }
+            } else if let Some(id) = quote_default {
                 Attrs {
                     default: Some(Some(format!("default_{id}"))),
                     ..Attrs::default()
