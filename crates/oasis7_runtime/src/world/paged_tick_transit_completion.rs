@@ -669,4 +669,39 @@ mod tests {
         assert!(owner.state().world.journal.events.is_empty());
         assert_eq!(owner.state().world.state.pending_material_transits.len(), 4);
     }
+
+    #[test]
+    fn invalid_tariff_balance_keeps_hot_stock_diagnostic() {
+        for value in [i64::MAX, -100] {
+            let mut source = world();
+            source
+                .state
+                .agents
+                .get_mut("passive")
+                .unwrap()
+                .state
+                .resources
+                .amounts
+                .insert(ResourceKind::Electricity, value);
+            let mut hot = source.clone();
+            with_frame(
+                source,
+                || false,
+                |frame, _| {
+                    hot.state.time = frame.clock.time();
+                    let err = hot.process_due_material_transits().unwrap_err();
+                    let Err(PagedActionError::Effects(actual)) =
+                        frame.contribute_due_material_transits(MAX)
+                    else {
+                        panic!("expected paid stock diagnostic")
+                    };
+                    assert_eq!(
+                        format!("{:?}", actual.world_error().unwrap()),
+                        format!("{err:?}")
+                    );
+                    assert!(frame.prefix_state_root(MAX).is_err());
+                },
+            );
+        }
+    }
 }

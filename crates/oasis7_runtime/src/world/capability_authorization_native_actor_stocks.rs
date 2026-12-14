@@ -947,8 +947,23 @@ impl TrustedCommandStage<'_> {
         let current = self.agent_resource_updates.get(paid.id);
         let stock = current.map_or(paid.stock, |r| &r.resources);
         let before = current.map_or(paid.amount, |r| r.resources.get(ResourceKind::Electricity));
-        let after = checked_resource_add_v1(ResourceKind::Electricity, before, amount)
-            .map_err(|_| PagedActionError::Invalid("transit credit overflow"))?;
+        let after = match checked_resource_add_v1(ResourceKind::Electricity, before, amount) {
+            Ok(after) => after,
+            Err(error) => {
+                let (reason, fee) = crate::world::paid_diagnostic::prepare(
+                    format_args!("logistics tariff credit failed: {error:?}"),
+                    size_of::<crate::WorldError>(),
+                    maximum,
+                    "transit credit",
+                    ctx,
+                )?;
+                return Err(crate::world::effect_event_stage::StageError::PaidWorld {
+                    error: crate::WorldError::ResourceBalanceInvalid { reason },
+                    _fee: fee,
+                }
+                .into());
+            }
+        };
         let data = if current.is_none() {
             paid.other_edit
         } else {
