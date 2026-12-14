@@ -37,7 +37,7 @@ Trace refs: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586、O7-REQ-f1388c2b-6f64-4
 | 根 [AGENTS](../../AGENTS.md) 与 [workflow](workflow/source-of-truth.md) | AGENTS 是最短入口；workflow 拥有通用开发、授权与交付规则 | 根入口保留必要约束及链接，不展开全部领域要求 |
 | 领域 PRD/design/manual | 当修改其行为或消费其接口时读取；分别拥有要求、技术合同和操作方法 | 找到当前 authority 与适用条款后继续跟随直接消费者；历史状态不能替代当前设计 |
 | 模块 README、现有模块指南 | 按任务路径先找职责、Start here、上下游与非显然约束 | 沿已有入口补短导航；不为每个 crate 机械新增 AGENTS |
-| [.agents/roles](../../.agents/roles/) 与 .codex/agents | 角色卡提供专业关注点；工具配置只指向同一角色/主责入口 | 当前 Viewer Codex 配置已引用角色卡，修导航时无需复制规则到 TOML。不同客户端只假定其已明确支持的加载行为 |
+| [.agents/roles](../../.agents/roles/) 与 [.codex/config.toml](../../.codex/config.toml) | 角色卡提供专业关注点；repo-local 客户端配置仅保留最小执行默认项，不再维护逐角色 TOML subagent 包装 | 修导航时只维护角色卡与主责文档；不同客户端只假定其已明确支持的加载行为，不默认派生嵌套角色 subagent |
 | [.agents/skills](../../.agents/skills/README.md) | 需要相应操作方法时加载；规则来源仍是主责文档 | 方法不能新增审批、固定角色或覆盖用户授权；本地可选工具资料缺失不成为通用前置 |
 | 路径规则与实际检查器 | 根据仓库已登记的路径、依赖、输入和风险选择检查 | 不假定任意规则目录自动加载；需在入口显式链接。实际命令和 required 选择归 [测试手册](../../testing-manual.md)及 CI 主责 |
 | Git、PR、CI 与按需 Issue | 核对本次版本、执行及评审事实 | 不把过程日志、成功标签或个人记忆复制为长期产品/工程真值 |
@@ -56,7 +56,7 @@ Trace refs: O7-REQ-b189f0a2-0425-4985-9a5d-86179428b586、O7-REQ-f1388c2b-6f64-4
 
 #### Viewer 试点与有限走读
 
-首轮使用现有 [viewer_engineer 角色卡](../../.agents/roles/viewer_engineer.md)作为短导航，连接 Viewer landing、前端结构标准、真实代码入口、消费方与测试手册；[Codex 配置](../../.codex/agents/viewer_engineer.toml)继续引用同一角色卡。角色卡只保留便于起步的索引与命令条件，接口、状态、生成产物和视觉验收仍回到领域文档。
+首轮使用现有 [viewer_engineer 角色卡](../../.agents/roles/viewer_engineer.md)作为短导航，连接 Viewer landing、前端结构标准、真实代码入口、消费方与测试手册（不再在 repo-local 客户端配置中复制第二份角色 subagent 包装）。角色卡只保留便于起步的索引与命令条件，接口、状态、生成产物和视觉验收仍回到领域文档。
 
 | 代表任务 | 应读来源与选择 | 走读要核对的结果 |
 | --- | --- | --- |

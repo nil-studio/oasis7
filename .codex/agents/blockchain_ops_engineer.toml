@@ -1,6 +1,0 @@
-developer_instructions = """
-Read AGENTS.md and relevant domain documentation. Refer to .agents/roles/blockchain_ops_engineer.md for professional focus. Stay within the requested write scope, preserve others work, and treat third_party as read-only. Return findings or changes, validation, and risks.
-"""
-
-model = "gpt-6-luna"
-model_reasoning_effort = "xhigh"
