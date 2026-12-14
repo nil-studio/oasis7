@@ -30,15 +30,41 @@ fn send(mut client: ClientConnection, mut socket: TcpStream, request: &[u8]) -> 
 
 #[test]
 fn mixed_alpn_shares_ticket_history_and_rejects_ninth_before_tls() {
-    mixed_upload(false);
+    mixed_upload(UploadCase::Small);
 }
 
 #[test]
 fn admitted_h2_two_chunk_upload_returns_credit_and_reconciles_over_h1() {
-    mixed_upload(true);
+    mixed_upload(UploadCase::TwoChunks);
 }
 
-fn mixed_upload(two_chunks: bool) {
+#[test]
+fn h2_disconnect_after_verified_first_chunk_removes_staging_and_refunds_admission() {
+    mixed_upload(UploadCase::Disconnect);
+}
+
+enum UploadCase {
+    Small,
+    TwoChunks,
+    Disconnect,
+}
+
+fn staged_uploads(f: &Storage) -> Vec<u64> {
+    std::fs::read_dir(&f.path)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("orthogonal-upload-")
+        })
+        .map(|entry| entry.metadata().unwrap().len())
+        .collect()
+}
+
+fn mixed_upload(case: UploadCase) {
+    let two_chunks = !matches!(case, UploadCase::Small);
     let f = Storage::with_extra(
         Fixture::new(),
         HTTP_ADMISSION_BYTES + PaidHeaderSyntax::startup_bytes(),
@@ -144,7 +170,22 @@ fn mixed_upload(two_chunks: bool) {
         wire.extend_from_slice(&[0, hi, lo, 1, 4, 0, 0, 0, 1]);
         wire.extend_from_slice(&block);
         let (client, socket, task) = held.remove(0);
-        let reply = send_upload(client, socket, wire, &body);
+        if matches!(case, UploadCase::Disconnect) {
+            assert!(staged_uploads(&f).is_empty());
+            // Withhold the last byte of the second chunk and END_STREAM.
+            let reply = send_upload(client, socket, wire, &body[..body.len() - 1], Some(&f));
+            assert!(reply.is_empty());
+            assert!(matches!(task.join().unwrap(), Err(400 | 503)));
+            assert!(staged_uploads(&f).is_empty());
+            assert!(!f.store.has(&hex::encode(req.cid)).unwrap());
+            assert_eq!(http.active_headers(), held.len());
+            for (client, socket, task) in held {
+                drop((client, socket));
+                assert!(task.join().unwrap().is_err());
+            }
+            return;
+        }
+        let reply = send_upload(client, socket, wire, &body, None);
         task.join().unwrap().unwrap();
         let expected = ExpectedStorageReply::new(
             f.provider.identity().clone(),
@@ -244,11 +285,12 @@ fn send_upload(
     mut socket: TcpStream,
     mut wire: Vec<u8>,
     body: &[u8],
+    disconnect: Option<&Storage>,
 ) -> Vec<u8> {
     let mut parts = body.chunks(16 * 1024).peekable();
     let mut prefix = 24;
     while let Some(part) = parts.next() {
-        let end = parts.peek().is_none();
+        let end = parts.peek().is_none() && disconnect.is_none();
         let [hi, lo] = (part.len() as u16).to_be_bytes();
         wire.extend_from_slice(&[0, hi, lo, 0, u8::from(end), 0, 0, 0, 1]);
         wire.extend_from_slice(part);
@@ -277,7 +319,24 @@ fn send_upload(
         assert_eq!(&reply[prefix + 13..], &stream);
         prefix = 0;
     }
-    panic!("missing upload body")
+    // Both WINDOW_UPDATE frames have arrived for the final partial DATA.
+    // Confirm the first proof passed and its bytes reached disk before EOF.
+    let storage = disconnect.expect("missing upload body");
+    assert_eq!(staged_uploads(storage), [262144]);
+    socket.shutdown(std::net::Shutdown::Write).unwrap();
+    // Keep the read half open. After both credits, report any application
+    // bytes the server sends before TLS close_notify or transport EOF.
+    let mut trailing = Vec::new();
+    while client.read_tls(&mut socket).unwrap() != 0 {
+        let state = client.process_new_packets().unwrap();
+        let start = trailing.len();
+        trailing.resize(start + state.plaintext_bytes_to_read(), 0);
+        client.reader().read_exact(&mut trailing[start..]).unwrap();
+        if state.peer_has_closed() {
+            break;
+        }
+    }
+    trailing
 }
 
 #[path = "orthogonal_blob_chromium_tests.rs"]
