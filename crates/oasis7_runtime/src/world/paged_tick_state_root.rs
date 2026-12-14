@@ -323,6 +323,18 @@ where
                     maximum_projection,
                     ctx,
                 )?;
+                if !rule_debits.enabled.is_empty()
+                    && let Some(rows) = &contracts
+                {
+                    for settlement in rows.fields().organization_settlements {
+                        pay_lookup(
+                            rule_debits.enabled.len(),
+                            settlement.organization_id,
+                            2,
+                            ctx,
+                        )?;
+                    }
+                }
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
                 let gameplay_proposals =
