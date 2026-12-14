@@ -1075,8 +1075,17 @@ where
         output.serialize_field("main_token_supply", &state.main_token_supply)?;
         output.serialize_field("main_token_balances", &state.main_token_balances)?;
     }
+    let restricted = tick_claim_tokens.and_then(|t| t.restricted);
     if let Some(overlay) = main_token_restricted_claim_overlay {
         overlay.serialize_grants(state, &mut output)?;
+    } else if let Some(rows) = restricted {
+        output.serialize_field(
+            "restricted_starter_claim_grants",
+            &tick_material_replay::PatchedRows {
+                base: &state.restricted_starter_claim_grants,
+                changes: &rows.grants,
+            },
+        )?;
     } else {
         output.serialize_field(
             "restricted_starter_claim_grants",
@@ -1141,6 +1150,14 @@ where
     }
     if let Some(overlay) = main_token_restricted_claim_overlay {
         overlay.serialize_topups(state, &mut output)?;
+    } else if let Some(rows) = restricted {
+        output.serialize_field(
+            "restricted_starter_claim_liveops_pool_top_up_records",
+            &tick_material_replay::PatchedRows {
+                base: &state.restricted_starter_claim_liveops_pool_top_up_records,
+                changes: &rows.topups,
+            },
+        )?;
     } else {
         output.serialize_field(
             "restricted_starter_claim_liveops_pool_top_up_records",
@@ -1176,6 +1193,6 @@ where
             &state.system_order_pool_budgets,
         )?;
     }
-    governance::serialize_fields(&mut output, state, governance_registry_overlay)?;
+    governance::serialize_fields(&mut output, state, restricted, governance_registry_overlay)?;
     output.end()
 }

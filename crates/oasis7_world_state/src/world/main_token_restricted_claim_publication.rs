@@ -23,8 +23,62 @@ pub struct PreparedMainTokenRestrictedClaimEvent {
     world_materials: BTreeMap<String, i64>,
 }
 
+/// Single-action sources. A paid Tick supplies the latest account, grant,
+/// treasury, and claim-bond decision at the actual FIFO position.
+pub struct RestrictedRead<'a> {
+    pub supply: &'a MainTokenSupplyState,
+    pub account: &'a dyn Fn(&str) -> Option<&'a MainTokenAccountBalance>,
+    pub treasury: &'a dyn Fn(&str) -> Option<u64>,
+    pub grant: &'a dyn Fn(&str) -> Option<&'a RestrictedStarterClaimGrantState>,
+    pub topup: &'a dyn Fn(&str) -> bool,
+    pub can_insert: &'a dyn Fn(&str) -> bool,
+}
+pub struct RestrictedDelta {
+    pub money: super::main_token_monetary_publication::MonetaryDelta,
+    pub grants: BTreeMap<String, RestrictedStarterClaimGrantState>,
+    pub topups: BTreeMap<String, RestrictedStarterClaimLiveopsPoolTopUpRecord>,
+}
+impl RestrictedRead<'_> {
+    pub fn decide(&self, event: &DomainEvent) -> Result<RestrictedDelta, WorldError> {
+        let out = PreparedMainTokenRestrictedClaimEvent::evaluate(self, event, None)?;
+        Ok(RestrictedDelta {
+            money: super::main_token_monetary_publication::MonetaryDelta {
+                accounts: out.balances,
+                supply: out.supply,
+                treasury: out.treasury,
+                edits: Default::default(),
+            },
+            grants: out.grants,
+            topups: out.topups,
+        })
+    }
+    fn selected_treasury(&self, keys: &[&str]) -> BTreeMap<String, u64> {
+        keys.iter()
+            .filter_map(|key| (self.treasury)(key).map(|v| ((*key).to_owned(), v)))
+            .collect()
+    }
+}
 impl PreparedMainTokenRestrictedClaimEvent {
     pub fn prepare(state: &WorldState, event: &DomainEvent) -> Result<Self, WorldError> {
+        let read = RestrictedRead {
+            supply: &state.main_token_supply,
+            account: &|key| state.main_token_balances.get(key),
+            treasury: &|key| state.main_token_treasury_balances.get(key).copied(),
+            grant: &|key| state.restricted_starter_claim_grants.get(key),
+            topup: &|key| {
+                state
+                    .restricted_starter_claim_liveops_pool_top_up_records
+                    .contains_key(key)
+            },
+            can_insert: &|key| helpers::can_insert(state, key),
+        };
+        Self::evaluate(&read, event, Some(state))
+    }
+    fn evaluate(
+        read: &RestrictedRead<'_>,
+        event: &DomainEvent,
+        hot: Option<&WorldState>,
+    ) -> Result<Self, WorldError> {
         let mut out = Self {
             event: event.clone(),
             treasury: BTreeMap::new(),
@@ -32,12 +86,16 @@ impl PreparedMainTokenRestrictedClaimEvent {
             supply: None,
             grants: BTreeMap::new(),
             topups: BTreeMap::new(),
-            world_materials: state
-                .material_ledgers
-                .get(&MaterialLedgerId::world())
-                .filter(|ledger| !ledger.is_empty())
-                .unwrap_or(&state.materials)
-                .clone(),
+            world_materials: hot
+                .map(|state| {
+                    state
+                        .material_ledgers
+                        .get(&MaterialLedgerId::world())
+                        .filter(|ledger| !ledger.is_empty())
+                        .unwrap_or(&state.materials)
+                        .clone()
+                })
+                .unwrap_or_default(),
         };
         match event {
             DomainEvent::RestrictedStarterClaimLiveopsPoolToppedUp {
@@ -48,7 +106,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 amount,
                 topped_up_at_epoch,
             } => out.prepare_topup(
-                state,
+                read,
                 controller_account_id,
                 top_up_id,
                 source_treasury_bucket_id,
@@ -66,7 +124,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 issued_at_epoch,
                 expires_at_epoch,
             } => out.prepare_issue(
-                state,
+                read,
                 issuer_id,
                 beneficiary_account_id,
                 source_treasury_bucket_id,
@@ -88,7 +146,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 expired_at_epoch,
                 configured_expires_at_epoch,
             } => out.prepare_terminal(
-                state,
+                read,
                 beneficiary_account_id,
                 issuer_id,
                 issuance_reason,
@@ -114,7 +172,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 configured_expires_at_epoch,
                 revoke_reason,
             } => out.prepare_terminal(
-                state,
+                read,
                 beneficiary_account_id,
                 issuer_id,
                 issuance_reason,
@@ -139,7 +197,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
     #[allow(clippy::too_many_arguments)]
     fn prepare_topup(
         &mut self,
-        state: &WorldState,
+        read: &RestrictedRead<'_>,
         controller: &str,
         top_up_id: &str,
         source: &str,
@@ -159,10 +217,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 "restricted claim liveops pool top_up_id cannot be empty",
             ));
         }
-        if state
-            .restricted_starter_claim_liveops_pool_top_up_records
-            .contains_key(top_up_id)
-        {
+        if (read.topup)(top_up_id) {
             return Err(invalid(format!(
                 "restricted claim liveops pool top_up_id already exists: {top_up_id}"
             )));
@@ -184,7 +239,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 "restricted claim liveops pool top-up amount must be > 0",
             ));
         }
-        let mut treasury = state.main_token_treasury_balances.clone();
+        let mut treasury = read.selected_treasury(&[source, target]);
         helpers::debit(&mut treasury, source, amount)?;
         helpers::credit(&mut treasury, target, amount)?;
         self.treasury.insert(source.to_string(), treasury[source]);
@@ -206,7 +261,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
     #[allow(clippy::too_many_arguments)]
     fn prepare_issue(
         &mut self,
-        state: &WorldState,
+        read: &RestrictedRead<'_>,
         issuer: &str,
         beneficiary: &str,
         source: &str,
@@ -248,14 +303,12 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 "restricted grant expires_at_epoch must be > issued_at_epoch: expires={expires} issued={issued}"
             )));
         }
-        if !helpers::can_insert(state, beneficiary) {
+        if !(read.can_insert)(beneficiary) {
             return Err(invalid(format!(
                 "restricted grant already active or pending settlement: beneficiary={beneficiary}"
             )));
         }
-        if state
-            .main_token_balances
-            .get(beneficiary)
+        if (read.account)(beneficiary)
             .map(|v| v.restricted_starter_claim_balance)
             .unwrap_or(0)
             > 0
@@ -264,20 +317,19 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 "restricted grant beneficiary already has restricted balance: beneficiary={beneficiary}"
             )));
         }
-        let mut treasury = state.main_token_treasury_balances.clone();
+        let mut treasury = read.selected_treasury(&[source]);
         helpers::debit(&mut treasury, source, amount)?;
         self.treasury.insert(source.to_string(), treasury[source]);
-        let mut account = state
-            .main_token_balances
-            .get(beneficiary)
-            .cloned()
-            .unwrap_or_else(|| MainTokenAccountBalance {
-                account_id: beneficiary.to_string(),
-                ..Default::default()
-            });
+        let mut account =
+            (read.account)(beneficiary)
+                .cloned()
+                .unwrap_or_else(|| MainTokenAccountBalance {
+                    account_id: beneficiary.to_string(),
+                    ..Default::default()
+                });
         account.restricted_starter_claim_balance = account.restricted_starter_claim_balance.checked_add(amount).ok_or_else(|| invalid(format!("restricted grant credit overflow: beneficiary={beneficiary} current={} amount={amount}", account.restricted_starter_claim_balance)))?;
         self.balances.insert(beneficiary.to_string(), account);
-        let mut supply = state.main_token_supply.clone();
+        let mut supply = read.supply.clone();
         supply.circulating_supply =
             supply
                 .circulating_supply
@@ -317,7 +369,7 @@ impl PreparedMainTokenRestrictedClaimEvent {
     #[allow(clippy::too_many_arguments)]
     fn prepare_terminal(
         &mut self,
-        state: &WorldState,
+        read: &RestrictedRead<'_>,
         beneficiary: &str,
         issuer: &str,
         reason: &str,
@@ -330,20 +382,16 @@ impl PreparedMainTokenRestrictedClaimEvent {
         configured_expiry: u64,
         revoke_reason: Option<&String>,
     ) -> Result<(), WorldError> {
-        let mut grant = state
-            .restricted_starter_claim_grants
-            .get(beneficiary)
-            .cloned()
-            .ok_or_else(|| {
-                invalid(format!(
-                    "restricted grant not found for {}: beneficiary={beneficiary}",
-                    if revoke_reason.is_some() {
-                        "revoke"
-                    } else {
-                        "expiration"
-                    }
-                ))
-            })?;
+        let mut grant = (read.grant)(beneficiary).cloned().ok_or_else(|| {
+            invalid(format!(
+                "restricted grant not found for {}: beneficiary={beneficiary}",
+                if revoke_reason.is_some() {
+                    "revoke"
+                } else {
+                    "expiration"
+                }
+            ))
+        })?;
         let operation = if revoke_reason.is_some() {
             "revoke"
         } else {
@@ -376,21 +424,24 @@ impl PreparedMainTokenRestrictedClaimEvent {
                 "restricted grant expired before configured epoch: beneficiary={beneficiary} configured={configured_expiry} actual={terminal_epoch}"
             )));
         }
-        let mut balances = state.main_token_balances.clone();
+        let mut balances = (read.account)(beneficiary)
+            .map(|row| (beneficiary.to_owned(), row.clone()))
+            .into_iter()
+            .collect();
         helpers::debit_restricted(&mut balances, beneficiary, amount)?;
         if let Some(account) = balances.get(beneficiary).cloned() {
             self.balances.insert(beneficiary.to_string(), account);
         }
-        let mut treasury = state.main_token_treasury_balances.clone();
+        let mut treasury = read.selected_treasury(&[source]);
         helpers::credit(&mut treasury, source, amount)?;
         self.treasury.insert(source.to_string(), treasury[source]);
-        if state.main_token_supply.circulating_supply < amount {
+        if read.supply.circulating_supply < amount {
             return Err(invalid(format!(
                 "restricted grant {operation} circulating insufficient: circulating={} amount={amount}",
-                state.main_token_supply.circulating_supply
+                read.supply.circulating_supply
             )));
         }
-        let mut supply = state.main_token_supply.clone();
+        let mut supply = read.supply.clone();
         supply.circulating_supply -= amount;
         self.supply = Some(supply);
         grant.status = if revoke_reason.is_some() {

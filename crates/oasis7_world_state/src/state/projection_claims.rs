@@ -13,9 +13,24 @@ pub struct TickClaimFields<'a> {
     pub last_epoch: u64,
 }
 
+#[derive(Debug, Default)]
+pub struct TickRestrictedRows {
+    pub registry: Option<
+        oasis7_proto::memory_budget::ReservedValue<crate::GovernanceMainTokenControllerRegistry>,
+    >,
+    pub grants: BTreeMap<String, super::TickPaidRow<crate::RestrictedStarterClaimGrantState>>,
+    pub topups:
+        BTreeMap<String, super::TickPaidRow<crate::RestrictedStarterClaimLiveopsPoolTopUpRecord>>,
+}
+impl TickRestrictedRows {
+    pub fn is_empty(&self) -> bool {
+        self.registry.is_none() && self.grants.is_empty() && self.topups.is_empty()
+    }
+}
 /// Ordered sparse writes made by the native Tick's Claim token owner.
 #[derive(Debug)]
 pub struct TickClaimTokenFields<'a> {
+    pub restricted: Option<&'a TickRestrictedRows>,
     pub monetary: Option<&'a crate::world::main_token_monetary_publication::MonetaryEdits>,
     pub starter_claims: &'a [Edit<'a, StarterOcClaimState>],
     pub accounts: &'a [Edit<'a, MainTokenAccountBalance>],
@@ -266,6 +281,7 @@ mod tests {
         let treasury = [("new-bucket", Some(&1u64)), ("zeroed", Some(&0u64))];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                restricted: None,
                 monetary: None,
                 starter_claims: &starter_claims,
                 accounts: &accounts,
@@ -282,6 +298,7 @@ mod tests {
         let deletion = [("old-key", None)];
         let projection =
             WorldStateProjection::borrowed(&base).with_tick_claim_tokens(TickClaimTokenFields {
+                restricted: None,
                 monetary: None,
                 starter_claims: &deletion,
                 accounts: &[],

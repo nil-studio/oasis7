@@ -60,6 +60,9 @@ impl<'view, C: FnMut() -> bool> PaidDue<'view, '_, '_, '_, C> {
             return Ok(None);
         }
         let owner = claim.claim_owner_id.as_str();
+        if let Some(grant) = self.tokens.accepted_grant(owner, self.ctx)? {
+            return Ok(Some(grant));
+        }
         let grants = self.terminal_grants.expect("terminal producer is enabled");
         for &(key, grant) in grants.iter().rev() {
             self.ctx

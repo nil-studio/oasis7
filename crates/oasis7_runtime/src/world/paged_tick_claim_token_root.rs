@@ -5,6 +5,7 @@ use crate::world::claim_acquisition_admission::LIVEOPS;
 use oasis7_world_state::state::TickClaimTokenFields;
 
 pub(in super::super) struct ProjectedClaimTokens<'a> {
+    restricted: Option<&'a TickRestrictedRows>,
     monetary: Option<&'a MonetaryEdits>,
     starter_claims: Vec<Edit<'a, StarterOcClaimState>>,
     accounts: Vec<Edit<'a, MainTokenAccountBalance>>,
@@ -16,6 +17,7 @@ pub(in super::super) struct ProjectedClaimTokens<'a> {
 impl ProjectedClaimTokens<'_> {
     pub(in super::super) fn fields(&self) -> TickClaimTokenFields<'_> {
         TickClaimTokenFields {
+            restricted: self.restricted,
             monetary: self.monetary,
             starter_claims: &self.starter_claims,
             accounts: &self.accounts,
@@ -48,6 +50,7 @@ impl StarterRows<'_> {
             && treasury_count == 0
             && self.supply.is_none()
             && self.monetary_fee.is_none()
+            && self.restricted.is_empty()
         {
             return Ok(None);
         }
@@ -129,7 +132,24 @@ impl StarterRows<'_> {
         } else {
             None
         };
+        let restricted = if self.restricted.is_empty() {
+            None
+        } else {
+            use super::super::state_root::pay_string_map;
+            pay_string_map(
+                &base.restricted_starter_claim_grants,
+                &self.restricted.grants,
+                ctx,
+            )?;
+            pay_string_map(
+                &base.restricted_starter_claim_liveops_pool_top_up_records,
+                &self.restricted.topups,
+                ctx,
+            )?;
+            Some(&self.restricted)
+        };
         Ok(Some(ProjectedClaimTokens {
+            restricted,
             monetary,
             starter_claims,
             accounts,

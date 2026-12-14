@@ -223,6 +223,12 @@ where
             | Action::CancelModuleArtifactBid { .. } => {
                 self.publish_market(front, settled, maximum)?
             }
+            Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+            | Action::IssueRestrictedStarterClaimGrant { .. }
+            | Action::RevokeRestrictedStarterClaimGrant { .. }
+            | Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
+                self.publish_restricted(front, settled, maximum)?
+            }
             Action::UpdateMainTokenPolicy { .. }
             | Action::DistributeMainTokenTreasury { .. }
             | Action::InitializeMainTokenGenesis { .. }

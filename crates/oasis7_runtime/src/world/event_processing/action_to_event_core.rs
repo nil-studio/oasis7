@@ -21,35 +21,6 @@ pub(in crate::world) fn registration_plan(exists: bool) -> RegistrationPlan {
 }
 
 impl World {
-    fn ensure_restricted_starter_claim_admin(&self, issuer_account_id: &str) -> Result<(), String> {
-        let registry = self
-            .governance_main_token_controller_registry()
-            .ok_or_else(|| "restricted grant admin registry is not configured".to_string())?;
-        if registry
-            .restricted_starter_claim_admin_account_ids
-            .is_empty()
-        {
-            return Err("restricted grant admin registry is empty".to_string());
-        }
-        if !registry
-            .restricted_starter_claim_admin_account_ids
-            .contains(issuer_account_id)
-        {
-            return Err(format!(
-                "restricted grant issuer is not allowlisted admin: issuer_account_id={issuer_account_id}"
-            ));
-        }
-        if !registry
-            .controller_signer_policies
-            .contains_key(issuer_account_id)
-        {
-            return Err(format!(
-                "restricted grant admin signer policy is not configured: issuer_account_id={issuer_account_id}"
-            ));
-        }
-        Ok(())
-    }
-
     pub(super) fn action_to_event_core(
         &self,
         action_id: ActionId,
@@ -447,45 +418,10 @@ impl World {
             | Action::UpdateMainTokenPolicy { .. } => Ok(WorldEventBody::Domain(
                 super::main_token::hot_monetary(self, action_id, action),
             )),
-            Action::TopUpRestrictedStarterClaimLiveopsPool {
-                controller_account_id,
-                top_up_id,
-                amount,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_top_up_restricted_starter_claim_liveops_pool_action(
-                    action_id,
-                    controller_account_id.as_str(),
-                    top_up_id.as_str(),
-                    *amount,
-                ),
-            )),
-            Action::IssueRestrictedStarterClaimGrant {
-                issuer_account_id,
-                beneficiary_account_id,
-                amount,
-                issuance_reason,
-                expires_at_epoch,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_issue_restricted_starter_claim_grant_action(
-                    action_id,
-                    issuer_account_id.as_str(),
-                    beneficiary_account_id.as_str(),
-                    *amount,
-                    issuance_reason.as_str(),
-                    *expires_at_epoch,
-                ),
-            )),
-            Action::RevokeRestrictedStarterClaimGrant {
-                issuer_account_id,
-                beneficiary_account_id,
-                revoke_reason,
-            } => Ok(WorldEventBody::Domain(
-                self.evaluate_revoke_restricted_starter_claim_grant_action(
-                    action_id,
-                    issuer_account_id.as_str(),
-                    beneficiary_account_id.as_str(),
-                    revoke_reason.as_str(),
-                ),
+            Action::TopUpRestrictedStarterClaimLiveopsPool { .. }
+            | Action::IssueRestrictedStarterClaimGrant { .. }
+            | Action::RevokeRestrictedStarterClaimGrant { .. } => Ok(WorldEventBody::Domain(
+                action_to_event_core_main_token::hot(self, action_id, action),
             )),
             Action::TransferMaterial { .. } => {
                 let request = TransferRequest::from_action(action_id, action)
@@ -634,3 +570,5 @@ impl World {
         }
     }
 }
+
+pub(in crate::world) use action_to_event_core_main_token::evaluate_restricted;

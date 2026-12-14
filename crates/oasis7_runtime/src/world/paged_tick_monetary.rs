@@ -238,7 +238,7 @@ impl StarterRows<'_> {
         Ok((event, delta.map(|delta| (delta, fee))))
     }
 
-    fn install_money<C: FnMut() -> bool>(
+    pub(super) fn install_money<C: FnMut() -> bool>(
         &mut self,
         delta: MonetaryDelta,
         maximum: usize,
@@ -268,6 +268,10 @@ impl StarterRows<'_> {
         }
         for (key, value) in delta.treasury {
             ctx.charge_work(2, key.len() as u64)?;
+            if key == crate::world::claim_acquisition_admission::LIVEOPS {
+                self.liveops_treasury = Some(value);
+                continue;
+            }
             if key == ECOSYSTEM {
                 self.ecosystem_treasury = Some(value);
                 continue;

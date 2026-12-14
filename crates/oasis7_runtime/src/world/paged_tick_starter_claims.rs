@@ -40,6 +40,10 @@ mod terminal_treasury;
 // dark: #8600
 #[path = "paged_tick_monetary.rs"]
 mod monetary;
+// dark: #8600
+#[path = "paged_tick_restricted.rs"]
+mod restricted;
+use oasis7_world_state::state::TickRestrictedRows;
 use oasis7_world_state::world::main_token_monetary_publication::MonetaryEdits;
 #[path = "paged_tick_claim_token_root.rs"]
 mod root;
@@ -74,6 +78,9 @@ pub(super) struct StarterRows<'a> {
     liveops_treasury: Option<u64>,
     other_treasury: OtherTreasuries,
     monetary: MonetaryEdits,
+    restricted: TickRestrictedRows,
+    grant_nodes: Option<MemoryReservation>,
+    topup_nodes: Option<MemoryReservation>,
     monetary_fee: Option<MemoryReservation>,
     memory: MemoryBudget,
 }
@@ -84,6 +91,9 @@ impl<'a> StarterRows<'a> {
             base,
             rows: BTreeMap::new(),
             monetary: Default::default(),
+            restricted: Default::default(),
+            grant_nodes: None,
+            topup_nodes: None,
             monetary_fee: None,
             nodes: None,
             accounts: BTreeMap::new(),
