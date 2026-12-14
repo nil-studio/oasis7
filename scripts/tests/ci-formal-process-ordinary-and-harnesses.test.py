@@ -629,32 +629,34 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             (root / 'ext_dep/src').mkdir(parents=True)
             (root / 'ext_dep/Cargo.toml').write_text(
                 '[package]\nname="ext_dep"\nversion="0.1.0"\nedition="2021"\n'
-                '[features]\nowner_req=[]\ndev_hook=[]\ncli_feat=[]\n')
+                '[features]\nowner_req=[]\ndev_hook=[]\ncli_feat=[]\nheavy_default=[]\n')
             (root / 'ext_dep/src/lib.rs').write_text('pub fn e() {}\n')
-            (root / 'dev_helper/src').mkdir(parents=True)
+            (root / 'dev_helper/src/bin').mkdir(parents=True)
             (root / 'dev_helper/Cargo.toml').write_text(
                 '[package]\nname="dev_helper"\nversion="0.1.0"\nedition="2021"\n'
-                '[features]\nhelper_hook=["ext_dep/dev_hook"]\n'
+                '[features]\ndefault=["ext_dep/heavy_default"]\nhelper_hook=["ext_dep/dev_hook"]\n'
                 '[dependencies]\next_dep={path="../ext_dep"}\n')
             (root / 'dev_helper/src/lib.rs').write_text('pub fn h() { ext_dep::e(); }\n')
+            (root / 'dev_helper/src/bin/helper_unused_bin.rs').write_text('fn main() { dev_helper::h(); }\n')
             (root / 'cli_only/src/bin').mkdir(parents=True)
             (root / 'cli_only/Cargo.toml').write_text(
                 '[package]\nname="cli_only"\nversion="0.1.0"\nedition="2021"\n'
-                '[dependencies]\next_dep={path="../ext_dep", features=["cli_feat"]}\n')
+                '[dependencies]\next_dep={path="../ext_dep", features=["cli_feat"]}\n'
+                '[dev-dependencies]\ndev_helper={path="../dev_helper", default-features=false, features=["helper_hook"]}\n')
             (root / 'cli_only/src/bin/cli_tool.rs').write_text('fn main() { ext_dep::e(); }\n')
             for pkg in (owner, other):
                 src = root / pkg / 'src'
                 src.mkdir(parents=True)
                 extra_toml = (
                     '[dependencies]\next_dep={path="../ext_dep"}\n'
-                    '[dev-dependencies]\ndev_helper={path="../dev_helper", features=["helper_hook"]}\n'
+                    '[dev-dependencies]\ndev_helper={path="../dev_helper", default-features=false, features=["helper_hook"]}\n'
                     if pkg == owner else
                     '[dependencies]\next_dep={path="../ext_dep"}\n'
                 )
                 feat_rhs = '["ext_dep/owner_req"]' if pkg == owner else '[]'
                 (src.parent / 'Cargo.toml').write_text(
                     f'[package]\nname="{pkg}"\nversion="0.1.0"\nedition="2021"\n'
-                    f'[features]\ntest_tier_required={feat_rhs}\n' + extra_toml)
+                    f'[features]\ndefault=[]\ntest_tier_required={feat_rhs}\n' + extra_toml)
                 (src / 'lib.rs').write_text('pub fn f() { ext_dep::e(); }\n')
             (root / owner / 'src/bin').mkdir()
             (root / owner / 'src/bin' / (binary + '.rs')).write_text(f'fn main() {{ {owner}::f(); }}\n')
@@ -662,34 +664,54 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
             subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
             full_with_cli = ['build', '-p', owner, '-p', other, '-p', 'cli_only',
                              '--tests', '--bin', binary, '--features', ','.join(features)]
+            cli_standalone = ['test', '-p', 'cli_only', '--tests', '--no-run']
             with patch.object(artifacts, 'ROOT', root):
                 unified_warm = artifacts.ordinary_non_libtest_prewarm_args(full_with_cli)
+                cli_warm = artifacts.ordinary_non_libtest_prewarm_args(cli_standalone)
+                for rejected in (
+                    ['test', '-p', owner, '--tests', '--test', 'integ'],
+                    ['test', '-p', owner, '--tests', '--bench', 'b'],
+                    ['test', '-p', owner, '--tests', '--all-features'],
+                    ['test', '-p', f'{owner}@0.1.0', '--tests'],
+                    ['test', '-p', 'unmapped_pkg', '--tests'],
+                    ['test', '-p', owner, '--tests', '--unknown-flag'],
+                ):
+                    self.assertIsNone(artifacts.ordinary_non_libtest_prewarm_args(rejected), rejected)
             self.assertIsNotNone(unified_warm)
             self.assertNotIn('--tests', unified_warm)
             self.assertIn(owner, unified_warm)
             self.assertIn('dev_helper', unified_warm)
             self.assertIn('cli_tool', unified_warm)
-            warm_proc = subprocess.run(
-                ['cargo', *unified_warm, '--locked', '--offline', '--message-format=json'],
-                cwd=root, check=True, text=True, capture_output=True)
-            warm_units = [
-                (m['target']['name'], m['profile']['test'])
-                for line in warm_proc.stdout.splitlines()
-                if (m := json.loads(line)).get('reason') == 'compiler-artifact'
-            ]
-            self.assertTrue(all(is_test is False for _, is_test in warm_units), warm_units)
-            self.assertNotIn(('unused_extra', False), warm_units)
-            full_proc = subprocess.run(
-                ['cargo', *full_with_cli, '--locked', '--offline', '--message-format=json'],
-                cwd=root, check=True, text=True, capture_output=True)
-            non_test_after = [
-                (m['target']['name'], m['fresh'])
-                for line in full_proc.stdout.splitlines()
-                if (m := json.loads(line)).get('reason') == 'compiler-artifact'
-                and m['profile']['test'] is False
-            ]
-            self.assertTrue(non_test_after)
-            self.assertTrue(all(fresh is True for _, fresh in non_test_after), non_test_after)
+            self.assertIn('--no-default-features', unified_warm)
+            self.assertIsNotNone(cli_warm)
+            self.assertIn('--lib', cli_warm)
+            self.assertIn('cli_tool', cli_warm)
+            self.assertIn('--no-default-features', cli_warm)
+            for warm_cmd, test_cmd in ((cli_warm, cli_standalone), (unified_warm, full_with_cli)):
+                warm_proc = subprocess.run(
+                    ['cargo', *warm_cmd, '--locked', '--offline', '--message-format=json'],
+                    cwd=root, check=True, text=True, capture_output=True)
+                warm_msgs = [
+                    m for line in warm_proc.stdout.splitlines()
+                    if (m := json.loads(line)).get('reason') == 'compiler-artifact'
+                ]
+                warm_units = [(m['target']['name'], m['profile']['test']) for m in warm_msgs]
+                self.assertTrue(all(is_test is False for _, is_test in warm_units), warm_units)
+                self.assertNotIn(('unused_extra', False), warm_units)
+                self.assertNotIn(('helper_unused_bin', False), warm_units)
+                ext_features = next(m['features'] for m in warm_msgs if m['target']['name'] == 'ext_dep')
+                self.assertNotIn('heavy_default', ext_features)
+                full_proc = subprocess.run(
+                    ['cargo', *test_cmd, '--locked', '--offline', '--message-format=json'],
+                    cwd=root, check=True, text=True, capture_output=True)
+                non_test_after = [
+                    (m['target']['name'], m['fresh'])
+                    for line in full_proc.stdout.splitlines()
+                    if (m := json.loads(line)).get('reason') == 'compiler-artifact'
+                    and m['profile']['test'] is False
+                ]
+                self.assertTrue(non_test_after)
+                self.assertTrue(all(fresh is True for _, fresh in non_test_after), non_test_after)
 
     def test_chain_runtime_and_failed_trusted_prewarm(self):
         args = ['build', '-p', 'oasis7_chain_runtime', '--tests']

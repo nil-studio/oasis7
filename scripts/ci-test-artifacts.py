@@ -2792,12 +2792,14 @@ def _ordinary_workspace_prewarm_layout():
                     return
                 for alias, spec in table.items():
                     if isinstance(spec, dict):
-                        base = (ws_deps.get(alias)
-                                if spec.get('workspace') is True and isinstance(ws_deps.get(alias), dict)
-                                else {})
+                        is_ws = spec.get('workspace') is True and isinstance(ws_deps.get(alias), dict)
+                        base = ws_deps[alias] if is_ws else {}
                         dep_name = spec.get('package', base.get('package', alias))
-                        base_df = bool(base.get('default-features', True))
-                        uses_df = bool(spec['default-features']) if 'default-features' in spec else base_df
+                        if is_ws:
+                            base_df = bool(base.get('default-features', True))
+                            uses_df = True if base_df else bool(spec.get('default-features', False))
+                        else:
+                            uses_df = bool(spec.get('default-features', True))
                         feats = tuple(sorted(set(base.get('features', ())) | set(spec.get('features', ()))))
                         out.append((alias, dep_name, bool(spec.get('optional', False)), uses_df, feats))
                     else:
@@ -2814,9 +2816,21 @@ def _ordinary_workspace_prewarm_layout():
                     collect_deps(target_tbl.get('dependencies'), norm_deps)
                     collect_deps(target_tbl.get('build-dependencies'), norm_deps)
                     collect_deps(target_tbl.get('dev-dependencies'), dev_deps)
-            features_tbl = manifest.get('features')
+            raw_features = manifest.get('features')
+            features_map = (
+                {k: [x for x in v if isinstance(x, str)]
+                 for k, v in raw_features.items()
+                 if isinstance(k, str) and isinstance(v, list)}
+                if isinstance(raw_features, dict) else {}
+            )
+            explicit_dep_refs = {
+                item for items in features_map.values() for item in items if item.startswith('dep:')
+            }
+            for alias, _, is_opt, _, _ in norm_deps:
+                if is_opt and f'dep:{alias}' not in explicit_dep_refs and alias not in features_map:
+                    features_map[alias] = [f'dep:{alias}']
             layout[pkg] = {
-                'features': features_tbl if isinstance(features_tbl, dict) else {},
+                'features': features_map,
                 'has_lib': has_lib,
                 'bins': bins,
                 'norm_deps': norm_deps,
@@ -2825,118 +2839,208 @@ def _ordinary_workspace_prewarm_layout():
     return layout
 
 
-def _enabled_package_features(pkg, info, requested_features, no_default):
-    avail = info['features']
-    enabled = set()
-    if not no_default and 'default' in avail:
-        enabled.add('default')
-    for feature in requested_features:
-        if '/' in feature:
-            owner, name = feature.split('/', 1)
-            if owner == pkg and name in avail:
-                enabled.add(name)
-        elif feature in avail:
-            enabled.add(feature)
-    pending = list(enabled)
-    while pending:
-        current = pending.pop()
-        for item in avail.get(current, ()):
-            if not isinstance(item, str):
-                continue
-            bare = item.removeprefix('dep:')
-            if bare in avail and bare not in enabled:
-                enabled.add(bare)
-                pending.append(bare)
-    return enabled
+def _resolve_ordinary_norm_features(roots, req_features, no_default, layout):
+    active = {}
+
+    def activate(pkg, seeds, enable_default):
+        avail = layout[pkg]['features']
+        current = active.get(pkg)
+        changed = False
+        if current is None:
+            current = set()
+            active[pkg] = current
+            changed = True
+        candidates = set(seeds)
+        if enable_default and 'default' in avail:
+            candidates.add('default')
+        for feat in req_features:
+            if '/' in feat:
+                owner, name = feat.split('/', 1)
+                if owner == pkg and name in avail:
+                    candidates.add(name)
+        pending = [name for name in candidates if name in avail and name not in current]
+        for name in pending:
+            current.add(name)
+            changed = True
+        while pending:
+            item_feat = pending.pop()
+            for token in avail.get(item_feat, ()):
+                if not token.startswith('dep:') and '/' not in token:
+                    if token in avail and token not in current:
+                        current.add(token)
+                        pending.append(token)
+                        changed = True
+                elif '/' in token and not token.startswith('dep:'):
+                    lhs = token.split('/', 1)[0]
+                    if not lhs.endswith('?') and lhs in avail and lhs not in current:
+                        current.add(lhs)
+                        pending.append(lhs)
+                        changed = True
+        return changed
+
+    for root_pkg in roots:
+        unqual = [feat for feat in req_features if '/' not in feat and feat in layout[root_pkg]['features']]
+        activate(root_pkg, unqual, not no_default)
+    progressed = True
+    while progressed:
+        progressed = False
+        for pkg, enabled in list(active.items()):
+            avail = layout[pkg]['features']
+            opt_enabled = set()
+            subfeats = {}
+            for feat in enabled:
+                for token in avail.get(feat, ()):
+                    if token.startswith('dep:'):
+                        opt_enabled.add(token.removeprefix('dep:'))
+                    elif '/' in token:
+                        lhs, rhs = token.split('/', 1)
+                        weak = lhs.endswith('?')
+                        alias = lhs[:-1] if weak else lhs
+                        if not weak:
+                            opt_enabled.add(alias)
+                        subfeats.setdefault(alias, set()).add(rhs)
+            for alias, dep_name, is_opt, uses_df, feats in layout[pkg]['norm_deps']:
+                if is_opt and alias not in opt_enabled:
+                    continue
+                if dep_name not in layout:
+                    continue
+                if activate(dep_name, set(feats) | subfeats.get(alias, set()), uses_df):
+                    progressed = True
+    return active
 
 
 def ordinary_non_libtest_prewarm_args(args, *, layout=None):
     """Convert an ordinary --tests graph into an exact unified non-libtest cargo build."""
-    if not args or '--tests' not in args or '--all-targets' in args:
+    if not args or args[0] not in ('build', 'test') or '--tests' not in args:
         return None
-    if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
-        return None
-    no_default = '--no-default-features' in args
+    no_default = False
     roots, explicit_bins, req_features, other_flags = [], [], [], []
     idx = 1
     while idx < len(args):
         token = args[idx]
-        if token in ('-p', '--package') and idx + 1 < len(args):
-            roots.append(args[idx + 1])
+        if token in ('-p', '--package'):
+            if idx + 1 >= len(args):
+                return None
+            pkg_val = args[idx + 1]
+            if not pkg_val or '@' in pkg_val or ':' in pkg_val:
+                return None
+            if pkg_val not in roots:
+                roots.append(pkg_val)
             idx += 2
-        elif token == '--bin' and idx + 1 < len(args):
+        elif token.startswith('--package='):
+            pkg_val = token.split('=', 1)[1]
+            if not pkg_val or '@' in pkg_val or ':' in pkg_val:
+                return None
+            if pkg_val not in roots:
+                roots.append(pkg_val)
+            idx += 1
+        elif token == '--bin':
+            if idx + 1 >= len(args) or not args[idx + 1]:
+                return None
             if args[idx + 1] not in explicit_bins:
                 explicit_bins.append(args[idx + 1])
             idx += 2
-        elif token == '--features' and idx + 1 < len(args):
-            for feat in args[idx + 1].split(','):
+        elif token.startswith('--bin='):
+            bin_val = token.split('=', 1)[1]
+            if not bin_val:
+                return None
+            if bin_val not in explicit_bins:
+                explicit_bins.append(bin_val)
+            idx += 1
+        elif token in ('--features', '-F'):
+            if idx + 1 >= len(args):
+                return None
+            for feat in re.split(r'[,\s]+', args[idx + 1].strip()):
                 if feat and feat not in req_features:
                     req_features.append(feat)
             idx += 2
+        elif token.startswith('--features='):
+            for feat in re.split(r'[,\s]+', token.split('=', 1)[1].strip()):
+                if feat and feat not in req_features:
+                    req_features.append(feat)
+            idx += 1
+        elif token == '--no-default-features':
+            no_default = True
+            idx += 1
         elif token in ('--tests', '--no-run', '--lib'):
             idx += 1
-        else:
+        elif token in ('--locked', '--offline', '--frozen', '--release'):
+            if token not in other_flags:
+                other_flags.append(token)
+            idx += 1
+        elif token in ('--profile', '--target'):
+            if idx + 1 >= len(args) or not args[idx + 1]:
+                return None
+            other_flags.extend((token, args[idx + 1]))
+            idx += 2
+        elif token.startswith(('--profile=', '--target=')):
+            if not token.split('=', 1)[1]:
+                return None
             other_flags.append(token)
             idx += 1
+        else:
+            return None
     if not roots:
         return None
     if layout is None:
         layout = _ordinary_workspace_prewarm_layout()
-    active_norm = set(roots)
-    queue = [(r, _enabled_package_features(r, layout[r], req_features, no_default))
-             for r in roots if r in layout]
-    while queue:
-        pkg, enabled = queue.pop()
-        avail = layout[pkg]['features']
-        activated_opt = {
-            item.split('/', 1)[0].removeprefix('dep:').rstrip('?')
-            for feat in enabled for item in avail.get(feat, ()) if isinstance(item, str)
-        } | enabled
-        for alias, dep_name, is_opt, _, _ in layout[pkg]['norm_deps']:
-            if dep_name not in layout or (is_opt and alias not in activated_opt):
-                continue
-            if dep_name not in active_norm:
-                active_norm.add(dep_name)
-                queue.append((dep_name, _enabled_package_features(dep_name, layout[dep_name], (), False)))
-    extra_pkgs, extra_feats, need_lib = [], [], False
+    if any(root_pkg not in layout for root_pkg in roots):
+        return None
+    active_norm = _resolve_ordinary_norm_features(roots, req_features, no_default, layout)
+    need_lib = False
     selected_bins = list(explicit_bins)
     for root_pkg in roots:
-        info = layout.get(root_pkg)
-        if info is None:
-            need_lib = True
-            continue
-        enabled = _enabled_package_features(root_pkg, info, req_features, no_default)
+        info = layout[root_pkg]
+        enabled = active_norm[root_pkg]
         if info['has_lib']:
             need_lib = True
-        else:
+        elif not any(bin_name in selected_bins for bin_name, _ in info['bins']):
             for bin_name, required_f in info['bins']:
                 if set(required_f) <= enabled:
-                    if bin_name not in selected_bins:
-                        selected_bins.append(bin_name)
+                    selected_bins.append(bin_name)
                     break
-        for _, dep_name, _, uses_df, feats in info['dev_deps']:
+    extra_pkgs, extra_feats = [], []
+    extra_default = {}
+    for root_pkg in roots:
+        for _, dep_name, _, uses_df, feats in layout[root_pkg]['dev_deps']:
             dep_info = layout.get(dep_name)
             if dep_info is None:
                 continue
-            if (dep_name not in active_norm and dep_info['has_lib'] and not dep_info['bins']
-                    and dep_name not in roots and dep_name not in extra_pkgs):
-                extra_pkgs.append(dep_name)
+            in_graph = dep_name in active_norm or dep_name in roots
+            if not in_graph:
+                if (dep_info['has_lib']
+                        and not any(bin_name in selected_bins for bin_name, _ in dep_info['bins'])):
+                    if dep_name not in extra_pkgs:
+                        extra_pkgs.append(dep_name)
+                    extra_default[dep_name] = extra_default.get(dep_name, False) or uses_df
+                    in_graph = True
+            if not in_graph:
+                continue
             if uses_df and 'default' in dep_info['features']:
                 qualified_df = f'{dep_name}/default'
-                if qualified_df not in req_features and qualified_df not in extra_feats:
+                if qualified_df not in extra_feats:
                     extra_feats.append(qualified_df)
             for feat in feats:
                 if feat in dep_info['features']:
                     qualified = f'{dep_name}/{feat}'
-                    if qualified not in req_features and qualified not in extra_feats:
+                    if qualified not in extra_feats:
                         extra_feats.append(qualified)
+    if extra_pkgs:
+        need_lib = True
+    if not need_lib and not selected_bins:
+        return None
+    emit_no_default = no_default or any(not extra_default.get(pkg, False) for pkg in extra_pkgs)
     effective_features = []
-    qualify_unqualified = bool(extra_pkgs) and all(r in layout for r in roots)
+    if emit_no_default and not no_default:
+        for root_pkg in roots:
+            if 'default' in layout[root_pkg]['features']:
+                effective_features.append(f'{root_pkg}/default')
+    qualify_unqualified = bool(extra_pkgs)
     for feat in req_features:
         if qualify_unqualified and '/' not in feat:
-            for r in roots:
-                if feat in layout[r]['features']:
-                    qf = f'{r}/{feat}'
+            for root_pkg in roots:
+                if feat in layout[root_pkg]['features']:
+                    qf = f'{root_pkg}/{feat}'
                     if qf not in effective_features:
                         effective_features.append(qf)
         elif feat not in effective_features:
@@ -2951,6 +3055,8 @@ def ordinary_non_libtest_prewarm_args(args, *, layout=None):
         out.append('--lib')
     for bin_name in selected_bins:
         out.extend(('--bin', bin_name))
+    if emit_no_default:
+        out.append('--no-default-features')
     if effective_features:
         out.extend(('--features', ','.join(effective_features)))
     out.extend(other_flags)
@@ -2978,7 +3084,7 @@ def warm_ordinary_dependencies(plan=None):
     if not warm_steps:
         # A successful empty run would reserve the immutable dependency key.
         raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
-    if native_worker_host() and _WORKER_SPEC['package'] in layout:
+    if native_worker_host() and _WORKER_SPEC.get('package') in layout:
         worker_name, worker_args, _ = worker_build_variant()
         warm_steps.append((worker_name, worker_args))
     env = build_environment('ordinary')
