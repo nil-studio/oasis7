@@ -66,7 +66,7 @@ fn sigkill_after_native_paid_commit_returns_exact_original_without_second_debit(
         return;
     }
     #[cfg(target_os = "linux")]
-    for mode in ["tls-commit", "tls-window"] {
+    for mode in ["tls-commit", "tls-window", "group-tls"] {
         exercise_crash_window(mode);
     }
     for mode in [
@@ -111,7 +111,7 @@ fn exercise_crash_window(mode: &str) {
     if matches!(mode, "tls-commit" | "tls-window") {
         return tls_crash::exercise(&dir.0, child, mode == "tls-window");
     }
-    let mut first = child(mode);
+    let mut first = child(if mode == "group-tls" { "group" } else { mode });
     let original_pid = first.0.id();
     let deadline = Instant::now() + Duration::from_secs(40);
     while !dir.0.join("durable").exists() {
@@ -139,6 +139,14 @@ fn exercise_crash_window(mode: &str) {
     assert_eq!(first.0.wait().unwrap().signal(), Some(9));
     assert!(!dir.0.join("ack").exists());
 
+    #[cfg(target_os = "linux")]
+    if mode == "group-tls" {
+        let mut restarted = child("recover-group-tls");
+        assert_ne!(restarted.0.id(), original_pid);
+        tls_crash::retry_group(&dir.0, &mut restarted.0, &wire, &expected);
+        assert_eq!(wal_bytes(&wal), durable_wal);
+        return;
+    }
     if mode == "group-sync" {
         group_tail::exercise_damage(&wal, &durable_wal, || child("reject-group-tail"));
         assert!(!dir.0.join("ack").exists());
@@ -211,7 +219,7 @@ fn paid_authority_reopens_revoked_session_and_preserves_old_receipts_after_rekey
 fn run_child(dir: &Path, mode: &str) {
     let grouped = matches!(
         mode,
-        "group" | "group-sync" | "recover-group" | "reject-group-tail"
+        "group" | "group-sync" | "recover-group" | "reject-group-tail" | "recover-group-tls"
     );
     let authority = matches!(mode, "authority" | "recover-authority");
     let commit = matches!(
@@ -948,12 +956,15 @@ fn run_child(dir: &Path, mode: &str) {
         );
         let digest = ctx.root_digest(&host.roots).unwrap();
         #[cfg(target_os = "linux")]
-        if matches!(mode, "tls-recover" | "tls-window-recover") {
+        if matches!(
+            mode,
+            "tls-recover" | "tls-window-recover" | "recover-group-tls"
+        ) {
             tls_crash::serve(
                 dir,
                 &mut host,
                 false,
-                with_expired,
+                with_expired || grouped,
                 &mut anchor_work,
                 limits,
                 &mut ctx,

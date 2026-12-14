@@ -70,6 +70,7 @@ pub(in crate::world) enum MaterialTransferEventKind {
     Availability,
     Registration,
     Profile,
+    Review,
     Market,
 }
 
@@ -108,6 +109,7 @@ enum Domain {
     RouteAvailability(u64),
     RouteRegistration(u64),
     ProfileGovernance(u64),
+    Review(u64),
     Market(u64),
     RecipeStart(u64),
     Production(u64),
@@ -140,6 +142,7 @@ impl Domain {
             | Self::MaterialTransferResult(action_id)
             | Self::RouteAvailability(action_id)
             | Self::RouteRegistration(action_id)
+            | Self::Review(action_id)
             | Self::Market(action_id)
             | Self::ProfileGovernance(action_id)
             | Self::MaterialTransferReroute(action_id)
@@ -348,10 +351,21 @@ impl Domain {
                     ..
                 })
             ),
+            Self::Review(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ModuleReleaseRequested { .. }
+                        | crate::DomainEvent::ModuleReleaseRolesBound { .. }
+                        | crate::DomainEvent::ModuleReleaseAttested { .. }
+                        | crate::DomainEvent::ModuleReleaseRoleApproved { .. }
+                        | crate::DomainEvent::ModuleReleaseRejected { .. }
+                )
+            ),
             Self::Market(_) => matches!(
                 body,
                 WorldEventBody::Domain(
-                    crate::DomainEvent::ModuleArtifactListed { .. }
+                    crate::DomainEvent::ModuleArtifactDeployed { .. }
+                        | crate::DomainEvent::ModuleArtifactListed { .. }
                         | crate::DomainEvent::ModuleArtifactBidPlaced { .. }
                         | crate::DomainEvent::ModuleArtifactDelisted { .. }
                         | crate::DomainEvent::ModuleArtifactDestroyed { .. }
@@ -981,6 +995,7 @@ impl TrustedCommandStage<'_> {
         let domain = match kind {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
             MaterialTransferEventKind::Registration => Domain::RouteRegistration(action_id),
+            MaterialTransferEventKind::Review => Domain::Review(action_id),
             MaterialTransferEventKind::Market => Domain::Market(action_id),
             MaterialTransferEventKind::Profile => Domain::ProfileGovernance(action_id),
             MaterialTransferEventKind::Availability => Domain::RouteAvailability(action_id),
@@ -1055,53 +1070,6 @@ impl TrustedCommandStage<'_> {
             stocks.install(self);
         }
         Ok(id)
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_factory_built<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        event: NativeFactoryBuiltEvent,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event.into_owned(),
-            Domain::FactoryBuilt,
-            |_, _| Ok(()),
-            |_, _| Ok(()),
-        )
-    }
-
-    // dark: #8600
-    pub(in crate::world) fn append_indexed_factory_depreciation<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        event: NativeFactoryDepreciationEvent,
-        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
-    ) -> Result<(), PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event.into_owned(),
-            Domain::FactoryDepreciation,
-            |_, _| Ok(()),
-            |_, body| match body {
-                WorldEventBody::Domain(body) => apply(body),
-                _ => Err(PagedActionError::Invalid(
-                    "factory depreciation domain body",
-                )),
-            },
-        )?;
-        Ok(())
     }
 
     fn append_owned_module_event<R, W, C>(
@@ -1195,5 +1163,7 @@ impl TrustedCommandStage<'_> {
 mod tests;
 
 // dark: #8600
+#[path = "capability_authorization_factory_append.rs"]
+mod factory_append;
 #[path = "capability_authorization_token_event.rs"]
 mod token_event;

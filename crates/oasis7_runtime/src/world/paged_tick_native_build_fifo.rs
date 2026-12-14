@@ -125,6 +125,13 @@ where
                         | Action::OpenGovernanceProposal { .. }
                         | Action::CastGovernanceVote { .. }
                         | Action::ValidateProduct { .. }
+                        | Action::DeployModuleArtifact { .. }
+                        | Action::CompileModuleArtifactFromSource { .. }
+                        | Action::ModuleReleaseSubmit { .. }
+                        | Action::ModuleReleaseSubmitAttestation { .. }
+                        | Action::ModuleReleaseApproveRole { .. }
+                        | Action::ModuleReleaseBindRoles { .. }
+                        | Action::ModuleReleaseReject { .. }
                         | Action::ListModuleArtifactForSale { .. }
                         | Action::RedeemPower { .. }
                         | Action::RedeemPowerSigned { .. }

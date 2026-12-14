@@ -215,6 +215,15 @@ where
             Action::GrantDataAccess { .. } | Action::RevokeDataAccess { .. } => {
                 self.publish_data_permission(front, settled, maximum)?
             }
+            Action::DeployModuleArtifact { .. }
+            | Action::CompileModuleArtifactFromSource { .. } => {
+                self.publish_artifact(front, settled, maximum)?
+            }
+            Action::ModuleReleaseSubmit { .. }
+            | Action::ModuleReleaseSubmitAttestation { .. }
+            | Action::ModuleReleaseApproveRole { .. }
+            | Action::ModuleReleaseBindRoles { .. }
+            | Action::ModuleReleaseReject { .. } => self.publish_review(front, settled, maximum)?,
             Action::ListModuleArtifactForSale { .. }
             | Action::BuyModuleArtifact { .. }
             | Action::DelistModuleArtifact { .. }

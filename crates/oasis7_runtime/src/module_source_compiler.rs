@@ -19,6 +19,9 @@ impl RuntimeSourceCompiler {
     pub(crate) fn new(compiler: Arc<dyn ModuleSourceCompiler>) -> Self {
         Self(compiler)
     }
+    pub(crate) fn metered(&self) -> &dyn ModuleSourceCompiler {
+        self.0.as_ref()
+    }
     pub(crate) fn compile(
         &self,
         module_id: &str,
@@ -42,6 +45,19 @@ fn map_compile_result(
 
 struct UnavailableCompiler;
 impl ModuleSourceCompiler for UnavailableCompiler {
+    fn compile_to(
+        &self,
+        _: &str,
+        _: &ModuleSourcePackage,
+        _: usize,
+        _: &mut dyn std::io::Write,
+        _: &mut dyn FnMut(u64, u64) -> Result<(), ModuleSourceCompileError>,
+    ) -> Result<(), ModuleSourceCompileError> {
+        Err(ModuleSourceCompileError::ModuleChangeInvalid {
+            reason: "source compilation requires a host compiler capability".into(),
+        })
+    }
+
     fn compile(
         &self,
         _: &str,
