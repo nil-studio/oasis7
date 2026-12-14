@@ -417,87 +417,97 @@ mod tests {
 
     #[test]
     fn generated_profile_is_checked_with_the_whole_action_seed_generation() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let (model, _) = super::super::closed_model(root).unwrap();
-        let output = render(root, &model).unwrap();
-        assert!(output.contains("ACTION_ENVELOPE_COLLECT_STR_ALLOWED: bool = true"));
-        assert!(output.contains("ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES"));
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let (model, _) = super::super::closed_model(root).unwrap();
+            let output = render(root, &model).unwrap();
+            assert!(output.contains("ACTION_ENVELOPE_COLLECT_STR_ALLOWED: bool = true"));
+            assert!(output.contains("ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES"));
+        });
     }
 
     #[test]
     fn event_profile_closes_the_real_event_and_keeps_its_error_bound_separate() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let (model, _) = super::super::closed_model(root).unwrap();
-        let event = render_source(root, &model, "WorldEvent", "WORLD_EVENT").unwrap();
-        assert!(event.contains("WORLD_EVENT_COLLECT_STR_ALLOWED: bool = true"));
-        assert!(event.contains("WORLD_EVENT_SERDE_CUSTOM_ERROR_MAX_BYTES"));
-        assert!(!event.contains("ACTION_ENVELOPE_JSON_PROFILE_FINGERPRINT"));
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let (model, _) = super::super::closed_model(root).unwrap();
+            let event = render_source(root, &model, "WorldEvent", "WORLD_EVENT").unwrap();
+            assert!(event.contains("WORLD_EVENT_COLLECT_STR_ALLOWED: bool = true"));
+            assert!(event.contains("WORLD_EVENT_SERDE_CUSTOM_ERROR_MAX_BYTES"));
+            assert!(!event.contains("ACTION_ENVELOPE_JSON_PROFILE_FINGERPRINT"));
+        });
     }
 
     #[test]
     fn event_profile_rejects_a_new_unreviewed_map_key_shape() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let (mut model, _) = super::super::closed_model(root).unwrap();
-        let (_, Decl::Struct(event)) = model.types.get_mut("WorldEvent").unwrap() else {
-            panic!("event struct");
-        };
-        let syn::Fields::Named(fields) = &mut event.fields else {
-            panic!("named fields");
-        };
-        fields
-            .named
-            .push(syn::parse_quote!(pub future: std::collections::BTreeMap<u64, String>));
-        assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            let (mut model, _) = super::super::closed_model(root).unwrap();
+            let (_, Decl::Struct(event)) = model.types.get_mut("WorldEvent").unwrap() else {
+                panic!("event struct");
+            };
+            let syn::Fields::Named(fields) = &mut event.fields else {
+                panic!("named fields");
+            };
+            fields
+                .named
+                .push(syn::parse_quote!(pub future: std::collections::BTreeMap<u64, String>));
+            assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
+        });
     }
 
     #[test]
     fn event_profile_rejects_a_resource_key_gaining_payload_or_custom_serialization() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        for mode in 0..2 {
-            let (mut model, _) = super::super::closed_model(root).unwrap();
-            let (_, Decl::Enum(key)) = model.types.get_mut("ResourceKind").unwrap() else {
-                panic!("resource enum");
-            };
-            if mode == 0 {
-                key.variants.push(syn::parse_quote!(Future(String)));
-            } else {
-                key.variants[0]
-                    .attrs
-                    .push(syn::parse_quote!(#[serde(skip)]));
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            for mode in 0..2 {
+                let (mut model, _) = super::super::closed_model(root).unwrap();
+                let (_, Decl::Enum(key)) = model.types.get_mut("ResourceKind").unwrap() else {
+                    panic!("resource enum");
+                };
+                if mode == 0 {
+                    key.variants.push(syn::parse_quote!(Future(String)));
+                } else {
+                    key.variants[0]
+                        .attrs
+                        .push(syn::parse_quote!(#[serde(skip)]));
+                }
+                assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
             }
-            assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
-        }
+        });
     }
 
     #[test]
     fn ledger_collect_str_profile_rejects_display_and_serializer_changes() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        for name in ["MaterialLedgerId.Serialize", "MaterialLedgerId.Display"] {
-            let (mut model, _) = super::super::closed_model(root).unwrap();
-            model.semantics.get_mut(name).unwrap().push_str(" changed");
-            assert!(render(root, &model).is_err());
-            assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
-        }
+        crate::run_on_cached_test_worker(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap();
+            for name in ["MaterialLedgerId.Serialize", "MaterialLedgerId.Display"] {
+                let (mut model, _) = super::super::closed_model(root).unwrap();
+                model.semantics.get_mut(name).unwrap().push_str(" changed");
+                assert!(render(root, &model).is_err());
+                assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
+            }
+        });
     }
 
     #[test]
