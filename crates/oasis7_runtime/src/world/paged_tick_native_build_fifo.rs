@@ -223,6 +223,12 @@ where
             frame
                 .run_settled_post_action(&front, published, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Rule)?;
+            // PostAction can append events. Route the latest journal event once,
+            // including subscriptions activated by this front.
+            let tail = frame.qualified_journal_tail()?;
+            frame
+                .run_private_post_event(tail, None, prefix(), worker, maximum)
+                .map_err(NativeBuildFifoFailure::Event)?;
             frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
         }
         Ok(NativeFifoDrained { frame })

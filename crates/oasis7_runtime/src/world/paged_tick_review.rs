@@ -79,6 +79,10 @@ where
         let current = self.governance.manifest(ctx)?;
         let (registry, storage, paid) =
             self.validation_registry(module, row.activate, None, graph, maximum, ctx)?;
+        let key = oasis7_wasm_abi::ModuleRegistry::record_key(&module.module_id, &module.version);
+        if !registry.records.contains_key(&key) {
+            self.pay_manifest_requirements(module, ctx)?;
+        }
         for p in &changes.product_profiles {
             pay_lookup(state.product_profiles.len(), &p.product_id, ctx)?;
             pay_lookup(edits.products.len(), &p.product_id, ctx)?;
@@ -175,6 +179,20 @@ where
         }
         Ok(true)
     }
+    pub(super) fn pay_manifest_requirements(
+        &self,
+        module: &oasis7_wasm_abi::ModuleManifest,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        for cap in &module.required_caps {
+            pay_lookup(self.base.capability_grants_v2.len(), cap, ctx)?;
+            pay_lookup(self.base.capabilities.len(), cap, ctx)?;
+            if self.base.capability_grants_v2.contains_key(cap) {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
     pub(super) fn validation_registry(
         &self,
         module: &oasis7_wasm_abi::ModuleManifest,
@@ -186,13 +204,6 @@ where
     ) -> Result<(oasis7_wasm_abi::ModuleRegistry, bool, MemoryReservation)> {
         use super::super::module_read_view::paid_module_record_key;
         let state = &self.base.state;
-        for cap in &module.required_caps {
-            pay_lookup(self.base.capability_grants_v2.len(), cap, ctx)?;
-            pay_lookup(self.base.capabilities.len(), cap, ctx)?;
-            if self.base.capability_grants_v2.contains_key(cap) {
-                return Err(invalid());
-            }
-        }
         let storage = if activate
             && module.module_id == crate::M1_STORAGE_POWER_MODULE_ID
             && module.version == crate::M1_STORAGE_POWER_MODULE_VERSION

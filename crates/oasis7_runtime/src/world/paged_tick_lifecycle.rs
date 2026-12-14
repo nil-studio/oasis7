@@ -382,11 +382,6 @@ where
                 .ok_or_else(invalid)?;
             (&record.manifest, row.active)
         };
-        if activate && !module.subscriptions.is_empty() {
-            return Err(PagedActionError::Unsupported(
-                "lifecycle active subscription routing",
-            ));
-        }
         let (registry, storage, scratch) = self.validation_registry(
             module,
             activate || (instance.is_some() && !rollback),
@@ -490,6 +485,9 @@ where
             let (next, era) = self.governance.proposal_allocator(ctx)?;
             proposal_id = World::preview_next_proposal_id(next, era).0;
             let artifact = view.has_module_artifact(&wasm_hash, ctx)?;
+            if !changes.register.is_empty() || !changes.upgrade.is_empty() {
+                self.pay_manifest_requirements(module, ctx)?;
+            }
             let shadow = self
                 .base
                 .validate_registry_change(&changes, &registry, Some(storage), |m| {
