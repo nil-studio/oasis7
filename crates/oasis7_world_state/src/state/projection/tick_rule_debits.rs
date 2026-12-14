@@ -30,6 +30,7 @@ impl TickRuleDebits<'_> {
             || (!self.receipts.is_empty()
                 && (!changes.roots.is_empty()
                     || !changes.lots.is_empty()
+                    || !changes.manufacturing.is_empty()
                     || !changes.substitutes.is_empty()
                     || !changes.minimum.is_empty()
                     || changes.emergency.is_some()))
