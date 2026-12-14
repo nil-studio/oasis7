@@ -133,3 +133,31 @@ fn market_cancellation_delist_buy_and_retirement_use_current_rows() {
         )));
     });
 }
+
+#[test]
+fn retained_nonpositive_listing_aborts_direct_purchase_and_bid_match() {
+    for action in [buy(), bid("buyer", 5)] {
+        let mut source = fixture_market();
+        source.state.module_artifact_listings.insert(
+            HASH.into(),
+            oasis7_world_state::state::ModuleArtifactListingState {
+                order_id: 1,
+                seller_agent_id: "seller".into(),
+                price_kind: ResourceKind::Data,
+                price_amount: 0,
+                listed_at: 0,
+            },
+        );
+        source.state.next_module_market_order_id = 2;
+        source.submit_action(action);
+        let mut hot = source.clone();
+        assert!(
+            matches!(hot.step_with_modules(&mut NoModule),Err(crate::WorldError::ResourceBalanceInvalid{reason}) if reason=="module artifact sale price must be > 0, got 0")
+        );
+        with_phase(source, no_stop, |phase, worker| {
+            let control = phase.frame.control;
+            assert!(phase.drain_native_fifo(worker, MAX).is_err());
+            assert_aborted(control);
+        });
+    }
+}

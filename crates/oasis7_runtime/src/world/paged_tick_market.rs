@@ -32,6 +32,40 @@ fn sale<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<OwnedTickDomainEvent> {
+    // A retained listing may predate current admission checks. Hot treats
+    // an invalid sale as a replay failure, aborting the entire Tick.
+    ctx.charge_work(2, buyer.len() as u64)?;
+    if listing.price_amount <= 0 || buyer == listing.seller_agent_id {
+        let diagnostic = |message: fmt::Arguments<'_>,
+                          ctx: &mut ControlPageContext<'_, C>|
+         -> Result<OwnedTickDomainEvent> {
+            let (reason, fee) = paid_diagnostic::prepare(
+                message,
+                size_of::<WorldError>(),
+                maximum,
+                "market sale replay",
+                ctx,
+            )?;
+            Err(StageError::PaidWorld {
+                error: WorldError::ResourceBalanceInvalid { reason },
+                _fee: fee,
+            }
+            .into())
+        };
+        if buyer == listing.seller_agent_id {
+            return diagnostic(
+                format_args!("module artifact buyer and seller cannot be the same: {buyer}"),
+                ctx,
+            );
+        }
+        return diagnostic(
+            format_args!(
+                "module artifact sale price must be > 0, got {}",
+                listing.price_amount
+            ),
+            ctx,
+        );
+    }
     Ok(ctx.construct_tick_domain_event_body(
         DomainEventParts::ModuleArtifactSaleCompleted {
             buyer_agent_id: buyer,
