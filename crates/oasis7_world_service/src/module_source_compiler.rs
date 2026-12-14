@@ -46,6 +46,7 @@ impl ModuleSourceCompiler for HostModuleSourceCompiler {
             &mut Run {
                 progress,
                 limit: Some(maximum.min(64 * 1024)),
+                keep_workspace: false,
             },
         )
         .map_err(|e| bounded_error(e, maximum))
@@ -106,6 +107,7 @@ pub(crate) fn compile_module_artifact_from_source(
         &mut Run {
             progress: &mut |_, _| Ok(()),
             limit: None,
+            keep_workspace: false,
         },
     )?;
     Ok(bytes)
@@ -131,6 +133,7 @@ const CHUNK: usize = 8192;
 struct Run<'a> {
     progress: &'a mut Progress<'a>,
     limit: Option<usize>,
+    keep_workspace: bool,
 }
 struct Diagnostic {
     message: String,
@@ -317,7 +320,9 @@ fn compile_into(
         (run.progress)(1, 0)
     })();
 
-    let _ = fs::remove_dir_all(&workspace_dir);
+    if !run.keep_workspace {
+        let _ = fs::remove_dir_all(&workspace_dir);
+    }
     result
 }
 
@@ -356,6 +361,64 @@ fn compile_via_custom_command(
     )))
 }
 
+// Give each invocation a private daemon identity. Split creation from start:
+// an interrupted create can never launch a workload after the caller leaves.
+fn builder_lease() -> String {
+    use std::hash::{BuildHasher, RandomState};
+    format!(
+        "oasis7-{:016x}-{:016x}",
+        RandomState::new().hash_one(std::process::id()),
+        RandomState::new().hash_one(std::time::SystemTime::now())
+    )
+}
+fn metered_builder(script: &Path, id: &str) -> Command {
+    let mut command = Command::new("bash");
+    // Only the foreground run is scoped. The canonical builder still selects
+    // the image, validates its digest and constructs the complete run argv.
+    command.arg("-c").arg(r#"
+set -euo pipefail
+readonly lease="$1"
+readonly builder="$2"
+shift 2
+docker() {
+ if [[ "$1" != run ]]; then command docker "$@"; return; fi
+ shift
+ local cid
+ cid="$(command docker create --init --name "$lease" --label "oasis7.compile=$lease" "$@")" || return $?
+ command docker start --attach "$cid"
+}
+source "$builder" "$@"
+"#).arg("metered-builder").arg(id).arg(script);
+    command
+}
+fn cleanup_builder(id: &str, tmp: &Path) -> bool {
+    // Query only this invocation's label. Removal can race --rm, so confirm
+    // absence independently. Never wait without a deadline on daemon failure.
+    let mut cleanup = Command::new("bash");
+    cleanup.arg("-c").arg(r#"
+set -eu
+owned() { docker container ls --all --quiet --no-trunc --filter "label=oasis7.compile=$1" --filter "name=^/$1$"; }
+cid="$(owned "$1")"
+if [[ -n "$cid" ]]; then
+ [[ "$cid" =~ ^[0-9a-f]{64}$ ]] || exit 1
+ docker container rm --force "$cid" >/dev/null || true
+fi
+cid="$(owned "$1")"
+[[ -z "$cid" ]]
+"#).arg("cleanup-builder").arg(id);
+    apply_compiler_environment(&mut cleanup, tmp);
+    run_command_with_timeout(
+        &mut cleanup,
+        Duration::from_secs(5),
+        format_args!("builder cleanup"),
+        &mut Run {
+            limit: Some(0),
+            progress: &mut |_, _| Ok(()),
+            keep_workspace: false,
+        },
+    )
+    .is_ok_and(|status| status.success())
+}
 fn compile_via_default_script(
     module_id: &str,
     workspace_dir: &Path,
@@ -367,7 +430,11 @@ fn compile_via_default_script(
     let script_path = repo_root().join("scripts").join("build-wasm-module.sh");
     let manifest_abs = workspace_dir.join(manifest_path);
 
-    let mut command = Command::new(script_path.as_path());
+    let lease = run.limit.map(|_| builder_lease());
+    let mut command = match &lease {
+        Some(id) => metered_builder(&script_path, id),
+        None => Command::new(script_path.as_path()),
+    };
     command
         .current_dir(workspace_dir)
         .arg("--module-id")
@@ -380,15 +447,21 @@ fn compile_via_default_script(
         .arg(MODULE_SOURCE_BUILD_PROFILE);
     apply_compiler_environment(&mut command, sandbox_tmp_dir);
 
-    if run.limit.is_some() {
-        command.env("OASIS7_WASM_METERED_COMPILE", "1");
-    }
-    let status = run_command_with_timeout(
+    let result = run_command_with_timeout(
         &mut command,
         compile_timeout(),
         format_args!("script={}", script_path.display()),
         run,
-    )?;
+    );
+    if let Some(id) = lease
+        && !matches!(&result,Ok(status) if status.success())
+        && !cleanup_builder(&id, sandbox_tmp_dir)
+    {
+        // A disconnected daemon cannot prove the bind mount is no longer in use.
+        run.keep_workspace = true;
+        return Err(unavailable());
+    }
+    let status = result?;
 
     if status.success() {
         return Ok(());

@@ -36,6 +36,14 @@ esac
             std::thread::current().name().unwrap(),
             "--nocapture",
         ])
+        .env(
+            "PATH",
+            std::env::join_paths(
+                std::iter::once(root.clone())
+                    .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+            )
+            .unwrap(),
+        )
         .env(CHILD, &root)
         .env("TMPDIR", &root)
         .env(module_source_env_key("COMPILER"), script)
@@ -116,6 +124,7 @@ fn exercise(root: &Path) {
     }));
     std::thread::sleep(Duration::from_millis(1100));
     assert!(!root.join("leaked").exists());
+    daemon_lifecycle(root);
     fs::write(root.join("done"), []).unwrap();
 }
 #[test]
@@ -139,4 +148,65 @@ fn diagnostics_cannot_exceed_reserved_capacity() {
         bounded_error(WorldError::Io(String::with_capacity(65537)), usize::MAX),
         unavailable()
     );
+}
+
+// A deterministic CLI fixture models the daemon surviving client termination.
+fn daemon_lifecycle(root: &Path) {
+    let cli = root.join("docker");
+    fs::write(
+        &cli,
+        r#"#!/bin/sh
+set -eu
+root=$(dirname "$0")
+case "$1" in
+ create)
+    test "$3" = --name
+    test "$6" = "oasis7.compile=$4"
+    echo "$4" > "$root/owner"
+    printf '%064d\n' 1 ;;
+ start)
+    test "$2" = --attach
+    touch "$root/live"
+    exec sleep 30 ;;
+ container)
+    case "$2" in
+      ls)
+        test "$7" = "label=oasis7.compile=$(cat "$root/owner")"
+        if test -e "$root/live"; then printf '%064d\n' 1; fi ;;
+      rm)
+        test "$3" = --force
+        test "$4" = "$(printf '%064d' 1)"
+        rm "$root/live" ;;
+    esac ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = root.join("build.sh");
+    fs::write(&script, "docker run --rm image\n").unwrap();
+    let id = builder_lease();
+    let mut command = metered_builder(&script, &id);
+    let live = root.join("live");
+    let status = run_command_with_timeout(
+        &mut command,
+        Duration::from_secs(5),
+        format_args!("fixture"),
+        &mut Run {
+            progress: &mut |_, _| {
+                if live.exists() {
+                    Err(unavailable())
+                } else {
+                    Ok(())
+                }
+            },
+            limit: Some(1000),
+            keep_workspace: false,
+        },
+    );
+    assert_eq!(status, Err(unavailable()));
+    assert!(live.exists());
+    assert!(cleanup_builder(&id, root));
+    assert!(!live.exists());
+    assert!(cleanup_builder(&id, root));
 }

@@ -587,14 +587,8 @@ run_docker_wrapper() {
   local builder_image_digest_value
   builder_image_digest_value="$(builder_image_digest "$SELECTED_BUILDER_IMAGE_ID")"
 
-  # The metered runtime cancels the foreground process group. Forward TERM
-  # through an init process so the builder is not an uninterruptible PID 1.
-  local -a lifecycle=()
-  if [[ "${OASIS7_WASM_METERED_COMPILE:-}" == 1 ]]; then
-    lifecycle+=(--init --sig-proxy=true)
-  fi
   docker run \
-    --rm "${lifecycle[@]}" \
+    --rm \
     --platform "$CANONICAL_DOCKER_PLATFORM" \
     --user "$(id -u):$(id -g)" \
     --workdir "$CONTAINER_WORKSPACE_DIR" \
