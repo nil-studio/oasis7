@@ -131,6 +131,7 @@ where
                         | Action::ModuleReleaseSubmitAttestation { .. }
                         | Action::ModuleReleaseApproveRole { .. }
                         | Action::ModuleReleaseBindRoles { .. }
+                        | Action::ModuleReleaseShadow { .. }
                         | Action::ModuleReleaseReject { .. }
                         | Action::ListModuleArtifactForSale { .. }
                         | Action::RedeemPower { .. }

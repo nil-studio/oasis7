@@ -147,3 +147,91 @@ fn repeated_binding_keeps_one_live_row_charge() {
     };
     assert_eq!(charge(1), charge(8));
 }
+
+fn shadow(request_id: u64) -> Action {
+    Action::ModuleReleaseShadow {
+        operator_agent_id: "seller".into(),
+        request_id,
+    }
+}
+
+#[test]
+fn deployed_artifact_is_visible_to_shadow_and_role_approval_before_install() {
+    let mut world = fixture_market();
+    world.release_security_policy.allow_identity_hash_signature = true;
+    let wasm_bytes = b"\0asm\x01\0\0\0".to_vec();
+    let wasm_hash = crate::util::sha256_hex(&wasm_bytes);
+    world.submit_action(Action::DeployModuleArtifact {
+        publisher_agent_id: "seller".into(),
+        wasm_hash: wasm_hash.clone(),
+        wasm_bytes,
+    });
+    let mut submit = release();
+    let Action::ModuleReleaseSubmit {
+        manifest, activate, ..
+    } = &mut submit
+    else {
+        unreachable!()
+    };
+    manifest.wasm_hash = wasm_hash;
+    manifest.exports = vec![manifest.kind.entrypoint().into()];
+    manifest.artifact_identity = Some(crate::ModuleArtifactIdentity {
+        source_hash: "source".into(),
+        build_manifest_hash: "build".into(),
+        signer_node_id: "test".into(),
+        signature_scheme: "identity_hash_v1".into(),
+        artifact_signature: format!("idhash:{}", crate::util::sha256_hex(b"review:source:build")),
+    });
+    *activate = true;
+    world.submit_action(submit);
+    world.submit_action(shadow(1));
+    let repeated = world.submit_action(shadow(1));
+    world.submit_action(Action::ModuleReleaseBindRoles {
+        operator_agent_id: "seller".into(),
+        target_agent_id: "buyer".into(),
+        roles: vec!["security".into()],
+    });
+    let last = world.submit_action(Action::ModuleReleaseApproveRole {
+        approver_agent_id: "buyer".into(),
+        request_id: 1,
+        role: "security".into(),
+    });
+    compare(world, last, |prefix, events| {
+        let request = &prefix.state.module_release_requests[&1];
+        let hash = request.shadow_manifest_hash.as_ref().unwrap();
+        assert_eq!(hash.len(), 64);
+        assert_eq!(
+            Some(hash),
+            prefix.state.module_release_manifest_mappings[&1]
+                .shadow_manifest_hash
+                .as_ref()
+        );
+        assert_eq!(request.role_approvals["security"], "buyer");
+        assert!(!prefix.module_registry.active.contains_key("review"));
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==repeated)));
+    });
+}
+
+#[test]
+fn shadow_refuses_missing_request_then_invalid_manifest_without_promoting_it() {
+    let mut world = source();
+    world.submit_action(shadow(1));
+    world.submit_action(release());
+    let last = world.submit_action(shadow(1));
+    compare(world, last, |prefix, events| {
+        assert_eq!(
+            prefix.state.module_release_requests[&1].status,
+            Status::Requested
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    &e.body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                ))
+                .count(),
+            2
+        );
+    });
+}

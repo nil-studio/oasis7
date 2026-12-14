@@ -28,7 +28,11 @@ fn participants(action: &Action) -> Result<(&str, Option<&str>, Option<u64>)> {
         Action::ModuleReleaseSubmit {
             requester_agent_id, ..
         } => (requester_agent_id, None, None),
-        Action::ModuleReleaseSubmitAttestation {
+        Action::ModuleReleaseShadow {
+            operator_agent_id,
+            request_id,
+        }
+        | Action::ModuleReleaseSubmitAttestation {
             operator_agent_id,
             request_id,
             ..
@@ -57,6 +61,109 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    // The latest artifact set, world manifest and all three profile maps
+    // can differ from the parent even in a subscription-free batch.
+    fn review_shadow(
+        &self,
+        row: &ModuleReleaseRequestState,
+        artifact: bool,
+        graph: usize,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(std::result::Result<String, String>, MemoryReservation)> {
+        use super::super::module_read_view::paid_module_record_key;
+        let state = &self.base.state;
+        let edits = &self.transit.industry;
+        let module = &row.manifest;
+        let changes = &row.profile_changes;
+        let current = self.governance.manifest(ctx)?;
+        // Never substitute a parent registry for a pending governed change,
+        // or use the legacy unmetered V2 authority-chain traversal.
+        if !self.modules.unchanged_validation_registry() {
+            return Err(invalid());
+        }
+        for cap in &module.required_caps {
+            pay_lookup(self.base.capability_grants_v2.len(), cap, ctx)?;
+            pay_lookup(self.base.capabilities.len(), cap, ctx)?;
+            if self.base.capability_grants_v2.contains_key(cap) {
+                return Err(invalid());
+            }
+        }
+        if row.activate
+            && module.module_id == crate::M1_STORAGE_POWER_MODULE_ID
+            && module.version == crate::M1_STORAGE_POWER_MODULE_VERSION
+            && !state.module_states.is_empty()
+        {
+            return Err(invalid());
+        }
+        let view = self.modules.view();
+        let mut source = ctx.tick_shadow_source_bytes(current)?;
+        if let Some(identity) = module.artifact_identity.as_ref() {
+            let signer = &identity.signer_node_id;
+            pay_lookup(state.node_identity_bindings.len(), signer, ctx)?;
+            if let Some(key) = state.node_identity_bindings.get(signer) {
+                source = add(source, key.len())?;
+            }
+        }
+        let mut visit = |id: &str, version: &str| -> Result<()> {
+            let key = paid_module_record_key(id, version, maximum, ctx)?;
+            source = add(source, key.len())?;
+            if let Some(record) = view.record(key.as_str(), ctx)? {
+                source = add(source, ctx.tick_shadow_module_bytes(&record.manifest)?)?;
+            }
+            Ok(())
+        };
+        visit(&module.module_id, &module.version)?;
+        // Hot checks conflicts against every active gameplay slot, including
+        // unchanged modules. Charge each record before its modes are copied.
+        for (id, version) in &self.base.module_registry.active {
+            visit(id, version)?;
+        }
+        let active = self.base.module_registry.active.len();
+        let nodes = tree::<String, String>(add(active, 1)?)?;
+        let scratch = add(
+            32768,
+            add(mul(4, nodes)?, add(mul(32, source)?, mul(96, graph)?)?)?,
+        )?;
+        if scratch > maximum {
+            return Err(invalid());
+        }
+        ctx.charge_work(4096, mul(32, scratch)? as u64)?;
+        let paid = ctx
+            .memory_budget()
+            .reserve(scratch, MemoryClass::Ordinary)?;
+        for p in &changes.product_profiles {
+            pay_lookup(state.product_profiles.len(), &p.product_id, ctx)?;
+            pay_lookup(edits.products.len(), &p.product_id, ctx)?;
+        }
+        for p in &changes.recipe_profiles {
+            pay_lookup(state.recipe_profiles.len(), &p.recipe_id, ctx)?;
+            pay_lookup(edits.recipes.len(), &p.recipe_id, ctx)?;
+        }
+        for p in &changes.factory_profiles {
+            pay_lookup(state.factory_profiles.len(), &p.factory_id, ctx)?;
+            pay_lookup(edits.factories.len(), &p.factory_id, ctx)?;
+        }
+        let result = crate::World::validate_release_profiles_at(
+            changes,
+            |k| edits.products.contains_key(k) || state.product_profiles.contains_key(k),
+            |k| edits.recipes.contains_key(k) || state.recipe_profiles.contains_key(k),
+            |k| edits.factories.contains_key(k) || state.factory_profiles.contains_key(k),
+        )
+        .map_err(|reason| format!("module release shadow rejected: {reason}"))
+        .and_then(|()| {
+            self.base.evaluate_shadow_at(
+                module,
+                row.activate,
+                changes,
+                current,
+                artifact,
+                self.clock.time(),
+            )
+        });
+        Ok((result, paid))
+    }
+
     fn decide_review(
         &self,
         id: u64,
@@ -162,7 +269,12 @@ where
         let mut freeze = None;
         let mut scope = String::new();
         let mut extra = None;
-        if let Action::ModuleReleaseSubmit { manifest, .. } = action {
+        let manifest = match action {
+            Action::ModuleReleaseSubmit { manifest, .. } => Some(manifest),
+            Action::ModuleReleaseShadow { .. } => request.map(|row| &row.manifest),
+            _ => None,
+        };
+        if let Some(manifest) = manifest {
             let view = self.modules.view();
             artifact = view.has_module_artifact(&manifest.wasm_hash, ctx)?;
             owner = view.artifact_owner(&manifest.wasm_hash, ctx)?;
@@ -204,7 +316,20 @@ where
                 .next_request_id
                 .unwrap_or(state.next_module_release_request_id),
         };
-        let event = read.decide(id, action).ok_or_else(invalid)?;
+        let mut shadow_fee = None;
+        let event = if let Action::ModuleReleaseShadow {
+            operator_agent_id,
+            request_id,
+        } = action
+        {
+            read.shadow(id, operator_agent_id, *request_id, |row| {
+                let (result, paid) = self.review_shadow(row, artifact, graph, maximum, ctx)?;
+                shadow_fee = Some(paid);
+                Ok::<_, PagedActionError>(result)
+            })?
+        } else {
+            read.decide(id, action).ok_or_else(invalid)?
+        };
         Ok((
             ctx.clone_tick_domain_event_graph(&event, maximum)?,
             fee,
@@ -247,6 +372,7 @@ where
             DomainEvent::ModuleReleaseRequested { request_id, .. }
             | DomainEvent::ModuleReleaseRoleApproved { request_id, .. }
             | DomainEvent::ModuleReleaseAttested { request_id, .. }
+            | DomainEvent::ModuleReleaseShadowed { request_id, .. }
             | DomainEvent::ModuleReleaseRejected { request_id, .. } => self
                 .modules
                 .review_request_bytes

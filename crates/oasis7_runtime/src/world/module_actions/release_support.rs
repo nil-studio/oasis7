@@ -37,13 +37,26 @@ impl World {
             Action::ModuleReleaseShadow {
                 operator_agent_id,
                 request_id,
-            } => self
-                .handle_module_release_shadow_action(
-                    action_id,
-                    operator_agent_id.as_str(),
-                    *request_id,
-                )
-                .map(Some),
+            } => {
+                let event = read.shadow(action_id, operator_agent_id, *request_id, |request| {
+                    Ok::<_, WorldError>(
+                        self.validate_module_release_profile_changes(&request.profile_changes)
+                            .map_err(|reason| format!("module release shadow rejected: {reason}"))
+                            .and_then(|()| {
+                                self.evaluate_module_release_shadow_hash(
+                                    &request.manifest,
+                                    request.activate,
+                                    &request.profile_changes,
+                                )
+                            }),
+                    )
+                })?;
+                self.append_event(
+                    WorldEventBody::Domain(event),
+                    Some(CausedBy::Action(action_id)),
+                )?;
+                Ok(Some(true))
+            }
             Action::ModuleReleaseApply {
                 operator_agent_id,
                 request_id,
@@ -393,6 +406,19 @@ impl World {
         &self,
         changes: &ModuleProfileChanges,
     ) -> Result<(), String> {
+        Self::validate_release_profiles_at(
+            changes,
+            |key| self.state.product_profiles.contains_key(key),
+            |key| self.state.recipe_profiles.contains_key(key),
+            |key| self.state.factory_profiles.contains_key(key),
+        )
+    }
+    pub(in crate::world) fn validate_release_profiles_at(
+        changes: &ModuleProfileChanges,
+        product: impl Fn(&str) -> bool,
+        recipe: impl Fn(&str) -> bool,
+        factory: impl Fn(&str) -> bool,
+    ) -> Result<(), String> {
         if changes.is_empty() {
             return Ok(());
         }
@@ -443,11 +469,7 @@ impl World {
                     profile.product_id
                 ));
             }
-            if self
-                .state
-                .product_profiles
-                .contains_key(profile.product_id.as_str())
-            {
+            if product(profile.product_id.as_str()) {
                 return Err(format!(
                     "product profile_id already exists in state {} (module release overwrite is forbidden)",
                     profile.product_id
@@ -467,11 +489,7 @@ impl World {
             if !recipe_ids.insert(profile.recipe_id.clone()) {
                 return Err(format!("duplicate recipe profile_id {}", profile.recipe_id));
             }
-            if self
-                .state
-                .recipe_profiles
-                .contains_key(profile.recipe_id.as_str())
-            {
+            if recipe(profile.recipe_id.as_str()) {
                 return Err(format!(
                     "recipe profile_id already exists in state {} (module release overwrite is forbidden)",
                     profile.recipe_id
@@ -503,11 +521,7 @@ impl World {
                     profile.factory_id
                 ));
             }
-            if self
-                .state
-                .factory_profiles
-                .contains_key(profile.factory_id.as_str())
-            {
+            if factory(profile.factory_id.as_str()) {
                 return Err(format!(
                     "factory profile_id already exists in state {} (module release overwrite is forbidden)",
                     profile.factory_id

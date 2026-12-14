@@ -223,6 +223,7 @@ where
             | Action::ModuleReleaseSubmitAttestation { .. }
             | Action::ModuleReleaseApproveRole { .. }
             | Action::ModuleReleaseBindRoles { .. }
+            | Action::ModuleReleaseShadow { .. }
             | Action::ModuleReleaseReject { .. } => self.publish_review(front, settled, maximum)?,
             Action::ListModuleArtifactForSale { .. }
             | Action::BuyModuleArtifact { .. }

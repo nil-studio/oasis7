@@ -540,6 +540,9 @@ impl<'a> ModuleRows<'a> {
             .is_some_and(|row| row.value.is_some())
     }
 
+    pub(super) fn unchanged_validation_registry(&self) -> bool {
+        self.records.is_empty() && self.active.is_empty() && self.freezes.is_empty()
+    }
     pub(super) fn view(&self) -> ModuleReadView<'_> {
         ModuleReadView::latest(self)
     }

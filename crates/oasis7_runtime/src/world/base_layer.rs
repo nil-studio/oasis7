@@ -188,6 +188,19 @@ impl World {
     }
 
     fn validate_module_manifest(&self, module: &ModuleManifest) -> Result<(), WorldError> {
+        self.validate_module_manifest_at(
+            module,
+            self.module_artifacts.contains(&module.wasm_hash),
+            self.state.time,
+        )
+    }
+
+    pub(super) fn validate_module_manifest_at(
+        &self,
+        module: &ModuleManifest,
+        artifact: bool,
+        now: crate::WorldTime,
+    ) -> Result<(), WorldError> {
         if module.module_id.trim().is_empty() {
             return Err(WorldError::ModuleChangeInvalid {
                 reason: "module_id is empty".to_string(),
@@ -208,7 +221,7 @@ impl World {
                 reason: format!("module interface_version missing for {}", module.module_id),
             });
         }
-        if !self.module_artifacts.contains(&module.wasm_hash) {
+        if !artifact {
             return Err(WorldError::ModuleChangeInvalid {
                 reason: format!("module artifact missing {}", module.wasm_hash),
             });
@@ -246,10 +259,11 @@ impl World {
         self.validate_module_limits(&module.module_id, &module.limits)?;
 
         for cap in &module.required_caps {
-            self.validate_module_required_capability(cap)
-                .map_err(|error| WorldError::ModuleChangeInvalid {
+            self.validate_module_cap_at(cap, now).map_err(|error| {
+                WorldError::ModuleChangeInvalid {
                     reason: format!("module cap admission failed {cap}: {error:?}"),
-                })?;
+                }
+            })?;
         }
 
         Ok(())

@@ -323,6 +323,22 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 }
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Qualify the concrete sources read during a module release dry run.
+    pub fn tick_shadow_source_bytes(&mut self, world: &crate::manifest::Manifest) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            clone_children(ctx, world, 0)
+        })
+    }
+    pub fn tick_shadow_module_bytes(
+        &mut self,
+        module: &oasis7_wasm_abi::ModuleManifest,
+    ) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            clone_children(ctx, module, 0)
+        })
+    }
     /// Prepay the selected release request and its evidence. No unrelated
     /// request, agent, artifact bytes or world material ledger is copied.
     pub fn tick_review_bytes(

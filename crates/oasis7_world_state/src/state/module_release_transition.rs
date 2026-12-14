@@ -832,6 +832,7 @@ impl TickReview {
             | DomainEvent::ModuleReleaseAttested { .. }
             | DomainEvent::ModuleReleaseRolesBound { .. }
             | DomainEvent::ModuleReleaseRoleApproved { .. }
+            | DomainEvent::ModuleReleaseShadowed { .. }
             | DomainEvent::ModuleReleaseRejected { .. } => {
                 self.0.replay(state, event, now, Some(agents))
             }
