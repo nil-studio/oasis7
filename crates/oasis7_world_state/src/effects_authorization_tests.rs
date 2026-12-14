@@ -331,7 +331,7 @@ fn borrowed_revocation_preserves_original_serde_optional_fields_without_outcome_
             let mut expected = actual.clone();
             expected.world_service_results.clear();
             assert_eq!(
-                encode_canonical_cbor(&WithoutResults(&actual, None)).unwrap(),
+                encode_canonical_cbor(&WithoutResults(&actual, None, None)).unwrap(),
                 encode_canonical_cbor(&expected).unwrap()
             );
             assert_eq!(actual.world_service_results.is_empty(), !outcomes);

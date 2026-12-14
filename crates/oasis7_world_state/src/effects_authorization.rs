@@ -392,10 +392,17 @@ where
             output,
         )?;
     }
+    let safe = mixed
+        .filter(|m| !m.safe_alternatives.is_empty())
+        .map(|m| mixed::SelectedMap {
+            base: &revocation.safe_alternatives,
+            update: None,
+            updates: Some(m.safe_alternatives),
+        });
     field(
         order.prefix.ctx,
         "revocation",
-        &WithoutResults(revocation, sessions),
+        &WithoutResults(revocation, sessions, safe.as_ref()),
         output,
     )?;
     field(
@@ -522,6 +529,7 @@ fn map_header<C: FnMut() -> bool>(
 struct WithoutResults<'a>(
     &'a crate::capability_authorization::CapabilityRevocationState,
     Option<&'a SessionRegistryCommitment<'a>>,
+    Option<&'a mixed::SelectedMap<'a, serde_json::Value>>,
 );
 impl Serialize for WithoutResults<'_> {
     fn serialize<S: serde::Serializer>(
@@ -533,6 +541,7 @@ impl Serialize for WithoutResults<'_> {
             projection: Projection::Revocation {
                 results: !self.0.world_service_results.is_empty(),
                 sessions: self.1,
+                safe: self.2,
                 retained_sessions: !self.0.session_delegations.is_empty(),
             },
         })
@@ -542,6 +551,7 @@ impl Serialize for WithoutResults<'_> {
 enum Projection<'a> {
     Revocation {
         results: bool,
+        safe: Option<&'a mixed::SelectedMap<'a, serde_json::Value>>,
         sessions: Option<&'a SessionRegistryCommitment<'a>>,
         retained_sessions: bool,
     },
@@ -572,6 +582,19 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<'_, S> {
         value: &T,
     ) -> std::result::Result<(), Self::Error> {
         match self.projection {
+            Projection::Revocation {
+                safe: Some(rows), ..
+            } if key == "safe_alternatives" => {
+                if self.seen & 4 != 0 {
+                    return Err(S::Error::custom("duplicate SafeAlternative commitment"));
+                }
+                self.seen |= 4;
+                self.remaining = self
+                    .remaining
+                    .checked_sub(1)
+                    .ok_or_else(|| S::Error::custom("SafeAlternative field count"))?;
+                return self.inner.serialize_field(key, rows);
+            }
             Projection::Revocation { results, .. } if key == "world_service_results" => {
                 if !results || self.seen & 1 != 0 {
                     return Err(S::Error::custom("result projection shape"));
@@ -646,6 +669,7 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<'_, S> {
                 results,
                 sessions,
                 retained_sessions,
+                safe,
             } => {
                 // Serde implementations may omit a skipped struct field without
                 // a callback. Canonical map ordering remains the codec's job.
@@ -655,7 +679,9 @@ impl<S: SerializeStruct> SerializeStruct for StripStruct<'_, S> {
                 {
                     self.session_field(sessions)?;
                 }
-                u8::from(results) | if sessions.is_some() { 2 } else { 0 }
+                u8::from(results)
+                    | (u8::from(sessions.is_some()) << 1)
+                    | (u8::from(safe.is_some()) << 2)
             }
             Projection::Receipt(_) => 3,
         };
@@ -701,6 +727,7 @@ impl<'a, S: serde::Serializer> serde::Serializer for StripSerializer<'a, S> {
                 results,
                 sessions,
                 retained_sessions,
+                ..
             } => (
                 usize::from(results),
                 usize::from(sessions.is_some() && !retained_sessions),

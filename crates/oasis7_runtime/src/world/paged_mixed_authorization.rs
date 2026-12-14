@@ -12,6 +12,7 @@ pub(super) struct MixedAuthorizationInput {
 }
 #[derive(Default)]
 struct Fields {
+    safe_alternatives: Option<PreparedMap<Value>>,
     grants: Option<PreparedMap<Value>>,
     nonces: Option<PreparedMap<CapabilityAuthorizationNonceRecord>>,
     budgets: Option<PreparedMap<CapabilityBudgetAccount>>,
@@ -118,6 +119,7 @@ impl ReadyMixedAuthorization {
             updates.audits.len(),
         )?;
         let FinalAuthorizationUpdates {
+            safe_alternatives,
             grants,
             nonces,
             budgets,
@@ -133,6 +135,13 @@ impl ReadyMixedAuthorization {
             pending_closures: closures,
             batch: None,
         };
+        out.fields.safe_alternatives = prepare_map(
+            &world.capability_revocation_state.safe_alternatives,
+            safe_alternatives,
+            || Value::Null,
+            &previous.safe_alternatives,
+            ctx,
+        )?;
         out.fields.grants = prepare_map(
             &world.capability_grants_v2,
             grants,
@@ -214,6 +223,7 @@ impl ReadyMixedAuthorization {
         receipts: &mut ReceiptAllocations,
     ) {
         let Fields {
+            safe_alternatives,
             grants,
             nonces,
             budgets,
@@ -222,6 +232,12 @@ impl ReadyMixedAuthorization {
             closures,
             root,
         } = self.fields;
+        if let Some(map) = safe_alternatives {
+            map.install(
+                &mut world.capability_revocation_state.safe_alternatives,
+                &mut previous.safe_alternatives,
+            );
+        }
         if let Some(map) = grants {
             map.install(&mut world.capability_grants_v2, &mut previous.grants);
         }

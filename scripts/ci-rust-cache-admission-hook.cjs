@@ -161,6 +161,16 @@ function checkWithPython(file, environment) {
       BigInt(report.archive_bytes) !== fs.lstatSync(file, {bigint: true}).size) {
     fail('completed archive was not admitted');
   }
+  if (environment.OASIS7_DEPENDENCY_CACHE_FAMILY === 'full-regression') {
+    // The pinned save action calls process.exit(). Only synchronous work can run here.
+    process.once('exit', () => {
+      const confirm = childProcess.spawnSync(python,
+        [path.join(__dirname, 'ci-rust-cache-admission.py'), 'confirm-full'],
+        {env: childEnvironment, timeout: 60000, encoding: 'utf8'});
+      fs.writeSync(1, confirm.status === 0 ? confirm.stdout :
+        '::warning::Full dependency cache saved_confirmed=false (inventory unavailable or missing)\n');
+    });
+  }
 }
 
 function installGuard(options = {}) {

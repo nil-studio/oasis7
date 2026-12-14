@@ -201,7 +201,7 @@ impl World {
             work.finish(result)
         })
     }
-    fn verify_authority_proof_with_admission<C: FnMut() -> bool>(
+    pub(in crate::world) fn verify_authority_proof_with_admission<C: FnMut() -> bool>(
         &self,
         record: &CapabilityAuthorityRecord,
         proof: &CapabilityAuthorityFinalityProof,

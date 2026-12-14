@@ -14,6 +14,14 @@ use oasis7_world_state::control_page_cbor::{
     CapabilityAuthorizationEventParts, ControlPageContext, OwnedTickEvent, WorldEventBodyParts,
 };
 
+use super::super::super::{Admitted, Update};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
+use serde_json::Value;
+struct PreparedTerminal {
+    event: OwnedTickEvent,
+    update: Update<Value>,
+}
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 const TERMINAL: &str = "SafeAlternative terminal preparation";
 
@@ -23,13 +31,51 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // dark: #8600 installs the prepared authorization alongside its sparse record.
-    pub(in super::super) fn prepare_safe_terminal(
+    pub(super) fn latest_safe_terminal(&self, key: &str) -> Result<Option<&Value>> {
+        self.contribute(|ctx| {
+            let rows = &self.commands.updates.safe_alternatives;
+            super::pay_lookup(rows.len(), key, ctx)?;
+            Ok(rows.get(key).map(|v| &v.value))
+        })
+    }
+
+    pub(in super::super) fn publish_safe_terminal(
+        &mut self,
+        front: &FrontData,
+        result: &PublishedActionResult,
+        maximum: usize,
+    ) -> Result<()> {
+        let Some(PreparedTerminal { event, update }) = self.prepare_safe_terminal(
+            front,
+            PublishedActionResult {
+                id: result.id,
+                index: result.index,
+            },
+            maximum,
+        )?
+        else {
+            return Ok(());
+        };
+        let control = self.control;
+        let updates = &mut self.commands.updates;
+        control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| ctx.contribute(|ctx| updates.replace_safe(update, ctx)))
+        })?;
+        self.commands.refresh_root(self.base, control, maximum)?;
+        self.commands
+            .stage
+            .as_mut()
+            .ok_or(PagedActionError::Invalid(TERMINAL))?
+            .append_safe_terminal(control, event)?;
+        Ok(())
+    }
+
+    fn prepare_safe_terminal(
         &self,
         front: &FrontData,
         result: PublishedActionResult,
         maximum: usize,
-    ) -> Result<Option<OwnedTickEvent>> {
+    ) -> Result<Option<PreparedTerminal>> {
         let action_id = front.original.id;
         let source = self.base.capability_revocation_state();
         let record = self.contribute(|ctx| {
@@ -51,6 +97,7 @@ where
         let Some((key, record)) = record else {
             return Ok(None);
         };
+        let record = self.latest_safe_terminal(key)?.unwrap_or(record);
         let stage = self
             .commands
             .stage
@@ -71,10 +118,51 @@ where
                 Err(reason) => return terminal_error(reason, maximum, work.ctx),
             };
             let previous = work.field(record, "outcome")?;
-            if !compatible_outcome(previous, action_id, result.id, rejection, maximum, work.ctx)? {
+            let (outcome, mut render) =
+                render_outcome(action_id, result.id, rejection, maximum, work.ctx)?;
+            if !previous.is_null()
+                && !crate::world::paid_json_image::same_json(previous, &outcome, 0, work.ctx)?
+            {
                 return terminal_error("identity_conflict", maximum, work.ctx);
             }
-            Ok(Some(work.ctx.construct_tick_event_parts(
+            // Match the Hot substitutions in the one addressed record, keeping
+            // its signed binding and the complete prior request history.
+            let bytes = crate::world::effect_event_stage::EffectEventStage::json_clone_allocation(
+                record, 0, work.ctx,
+            )?
+            .checked_add(size_of::<Value>() + 64)
+            .ok_or(PagedActionError::Invalid(TERMINAL))?;
+            if bytes
+                .checked_add(render.bytes())
+                .is_none_or(|n| n > maximum)
+            {
+                return Err(PagedActionError::Invalid(TERMINAL));
+            }
+            work.ctx
+                .charge_work(bytes as u64, (bytes as u64).saturating_mul(8))?;
+            let mut fee = work
+                .ctx
+                .memory_budget()
+                .reserve(bytes, MemoryClass::Ordinary)?;
+            fee.merge(&mut render).map_err(PagedActionError::Invalid)?;
+            let mut next = record.clone();
+            let invalid = || PagedActionError::Invalid(TERMINAL);
+            *next.get_mut("outcome").ok_or_else(invalid)? = outcome;
+            *next.get_mut("state").ok_or_else(invalid)? = Value::from(if rejection.is_some() {
+                "rejected"
+            } else {
+                "applied"
+            });
+            *next
+                .get_mut("authorization")
+                .and_then(|a| a.get_mut("state"))
+                .ok_or_else(invalid)? = Value::from(if rejection.is_some() {
+                "revoked"
+            } else {
+                "consumed"
+            });
+            let update = Update::new(key, Admitted::new(next, fee), work.ctx)?;
+            let event = work.ctx.construct_tick_event_parts(
                 meta,
                 WorldEventBodyParts::CapabilityAuthorization(
                     CapabilityAuthorizationEventParts::SafeAlternativeOutcomeRecorded {
@@ -84,12 +172,14 @@ where
                     },
                 ),
                 maximum,
-            )?))
+            )?;
+            Ok(Some(PreparedTerminal { event, update }))
         })
     }
 }
 
 // Match the native projected record exactly, including the complete rejection.
+#[cfg(test)]
 fn compatible_outcome<C: FnMut() -> bool>(
     previous: &serde_json::Value,
     action_id: u64,
@@ -98,10 +188,17 @@ fn compatible_outcome<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<bool> {
-    use crate::world::paid_json_image::{admit_json_render, same_json};
-    if previous.is_null() {
-        return Ok(true);
-    }
+    let (expected, _fee) = render_outcome(action_id, event_id, reason, maximum, ctx)?;
+    crate::world::paid_json_image::same_json(previous, &expected, 0, ctx)
+}
+fn render_outcome<C: FnMut() -> bool>(
+    action_id: u64,
+    event_id: u64,
+    reason: Option<&crate::RejectReason>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(Value, MemoryReservation)> {
+    use crate::world::paid_json_image::admit_json_render;
     #[derive(serde::Serialize)]
     struct Outcome<'a> {
         status: &'static str,
@@ -119,10 +216,10 @@ fn compatible_outcome<C: FnMut() -> bool>(
         event_id,
         reason,
     };
-    let _fee = admit_json_render(&outcome, maximum, ctx)?;
+    let fee = admit_json_render(&outcome, maximum, ctx)?;
     let expected =
         serde_json::to_value(outcome).map_err(|_| PagedActionError::Invalid(TERMINAL))?;
-    same_json(previous, &expected, 0, ctx)
+    Ok((expected, fee))
 }
 
 fn terminal_error<T, C: FnMut() -> bool>(
@@ -265,7 +362,7 @@ mod tests {
                         .prepare_safe_terminal(&front, published, MAXIMUM)
                         .unwrap()
                         .unwrap();
-                    assert_eq!(Some(paid.value()), hot.journal.events.last());
+                    assert_eq!(Some(paid.event.value()), hot.journal.events.last());
                     assert!(
                         frame
                             .prepare_safe_terminal(&front, invalid_slot, MAXIMUM)
