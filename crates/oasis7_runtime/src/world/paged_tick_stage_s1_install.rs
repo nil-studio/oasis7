@@ -2,7 +2,9 @@
 //! decision and all moves. No session-only or journal-only publication escapes.
 use super::*;
 use crate::stage_s1::{
-    anchored_writer::{ConfirmedIntentAppend, PreparedAppendError},
+    anchored_writer::{
+        AnchorRecoveryWork, ConfirmedIntentAppend, PreparedAppendError, WalFence, WalScope,
+    },
     command_wal::PreparedWalFrame,
 };
 use crate::{CapabilityAuthorizationEvent, DomainEvent, WorldEventBody};
@@ -13,6 +15,7 @@ use std::io;
 pub(in super::super::super::super::super) enum BatchFailure {
     Prepare(PagedActionError),
     Append(PreparedAppendError),
+    History(io::Error),
 }
 impl From<PagedActionError> for BatchFailure {
     fn from(e: PagedActionError) -> Self {
@@ -45,6 +48,21 @@ fn covered(body: &WorldEventBody) -> bool {
 struct Cache {
     authorization: String,
     fee: MemoryReservation,
+}
+
+fn check_scope<R, C: FnMut() -> bool>(
+    owner: &PagedActionWorld<R>,
+    append: &QualifiedIntentAppend<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let manifest = &owner.state().world.chain_resource_manifest;
+    let genesis = manifest.genesis_ref.as_deref().ok_or_else(invalid)?;
+    ctx.charge_work(4, 2 * (manifest.world_id.len() + genesis.len()) as u64)?;
+    let scope = WalScope::new(&manifest.world_id, genesis).map_err(BatchFailure::History)?;
+    if append.tip().dedup_binding().scope != scope {
+        return Err(invalid().into());
+    }
+    Ok(())
 }
 
 impl BatchCut<'_> {
@@ -115,6 +133,7 @@ impl BatchCut<'_> {
             -> std::result::Result<(ConfirmedIntentAppend, T), PreparedAppendError>,
     ) -> Result<T> {
         let (identity, limits) = original;
+        check_scope(owner, &append, ctx)?;
         if !matches!(self.batch.source,BatchSource::Live{parent,..} if parent == *append.tip()) {
             return Err(invalid().into());
         }
@@ -151,6 +170,8 @@ impl BatchCut<'_> {
         })
     }
 
+    // Recovery only installs a re-executed frame after a complete physical
+    // scan. A syntactically valid in-memory original is never sufficient.
     // dark: #8600
     pub(in super::super::super::super::super) fn install_factory_replay<R, C: FnMut() -> bool>(
         self,
@@ -159,11 +180,54 @@ impl BatchCut<'_> {
         seal: Seal<'_>,
         limits: Limits,
         ctx: &mut ControlPageContext<'_, C>,
+        physical: (
+            QualifiedIntentAppend<'_>,
+            WalFence<'_>,
+            &mut AnchorRecoveryWork,
+        ),
     ) -> Result<()> {
-        if !matches!(self.batch.source, BatchSource::Replay(_)) {
+        let (reader, fence, work) = physical;
+        if !matches!(self.batch.source, BatchSource::Replay(_))
+            || reader.tip().tick() < identity.tick
+        {
             return Err(invalid().into());
         }
-        self.transfer(owner, identity, seal, limits, ctx, |_, _| Ok(()))
+        check_scope(owner, &reader, ctx)?;
+        self.transfer(owner, identity, seal, limits, ctx, |ready, ctx| {
+            let memory = ctx.memory_budget().clone();
+            let mut selected = false;
+            reader
+                .scan_committed_linked(&memory, work, fence, |frame, parent_ledger| {
+                    let expected = Identity {
+                        tick: frame.tick,
+                        leader_epoch: frame.epoch,
+                        parent_ledger,
+                    };
+                    if frame.tick == identity.tick {
+                        ctx.charge_work(1, frame.payload.len() as u64)
+                            .map_err(io::Error::other)?;
+                        if selected
+                            || frame.epoch != identity.leader_epoch
+                            || parent_ledger != identity.parent_ledger
+                            || frame.payload.as_slice() != ready.image.payload()
+                        {
+                            return Err(io::Error::other("unmatched Stage S1 recovery frame"));
+                        }
+                        selected = true;
+                        Ok(ready.image.ledger())
+                    } else {
+                        let row = ctx
+                            .decode_stage_s1_original_record(&frame.payload, expected, limits)
+                            .map_err(io::Error::other)?;
+                        Ok(row.metadata().ledger)
+                    }
+                })
+                .map_err(BatchFailure::History)?;
+            if !selected {
+                return Err(invalid().into());
+            }
+            Ok(())
+        })
     }
 
     fn transfer<'ctx, R, C: FnMut() -> bool, T>(
@@ -179,6 +243,7 @@ impl BatchCut<'_> {
         ) -> Result<T>,
     ) -> Result<T> {
         let cache = ctx.contribute(|ctx| self.admit_output(owner, ctx))?;
+        let claim_epoch = self.claim_epoch;
         let ready = self.prepare_journal(owner, identity, seal.0, seal.1, limits, ctx)?;
         // Last cancellation point. Never poll cancellation after confirmation.
         ctx.contribute(|ctx| ctx.charge_work(1, 0))?;
@@ -219,6 +284,7 @@ impl BatchCut<'_> {
             journal.install(world, &mut state.event_allocations);
         }
         world.state.time = after.simulation_tick;
+        world.state.agent_claim_last_processed_epoch = claim_epoch;
         world.capability_authorization_root = cache.authorization;
         state.batch_authorization = Some(cache.fee);
         world.next_action_id = allocator.next_id;

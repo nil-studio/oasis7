@@ -491,16 +491,23 @@ mod intent_session_recheck {
         accepted_parent_original: Option<&[u8]>,
         run: impl FnOnce(&QualifiedIntentAppend<'_>),
     ) {
-        with_append(world, accepted_parent_original, |append, _| {
-            run(&append);
-            0
-        })
+        with_append(
+            world,
+            accepted_parent_original.map(|bytes| (bytes, *blake3::hash(bytes).as_bytes())),
+            |writer, lock| {
+                let append = writer
+                    .qualify_intent_append(WalFence::Local(lock), |_, _| Ok(()))
+                    .unwrap();
+                run(&append);
+                0
+            },
+        )
     }
 
     pub(super) fn with_append(
         world: &World,
-        accepted_parent_original: Option<&[u8]>,
-        run: impl FnOnce(QualifiedIntentAppend<'_>, &LocalFlockSequencer) -> u64,
+        accepted_parent_original: Option<(&[u8], [u8; 32])>,
+        run: impl FnOnce(&mut AnchoredWriter, &LocalFlockSequencer) -> u64,
     ) {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let directory = std::env::temp_dir().join(format!(
@@ -517,7 +524,7 @@ mod intent_session_recheck {
             AnchoredWriter::create_genesis(&directory.join("wal"), scope, [2; 32], fence())
                 .unwrap();
         let tick = u64::from(accepted_parent_original.is_some());
-        if let Some(original) = accepted_parent_original {
+        if let Some((original, ledger)) = accepted_parent_original {
             // This physical fixture supplies the real writer's tick, not
             // semantic provenance for the separately prepared native owner.
             writer
@@ -527,18 +534,13 @@ mod intent_session_recheck {
                         tick: 1,
                         payload: original.to_vec(),
                     },
-                    *blake3::hash(original).as_bytes(),
+                    ledger,
                     fence(),
                 )
                 .unwrap();
         }
-        let added = {
-            let append = writer
-                .qualify_intent_append(fence(), |_, _| Ok(()))
-                .unwrap();
-            assert_eq!(append.tip().tick(), tick);
-            run(append, &lock)
-        };
+        assert_eq!(writer.last_tick(), tick);
+        let added = run(&mut writer, &lock);
         assert_eq!(writer.last_tick(), tick + added);
         drop(writer);
         drop(lock);

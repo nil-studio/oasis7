@@ -66,6 +66,7 @@ where
 }
 
 pub(in super::super::super::super) struct BatchCut<'wire> {
+    claim_epoch: u64,
     effects: EffectOwnerMetadata,
     allocator: ActionOwnerMetadata,
     threat: Option<PaidThreatHeatmap>,
@@ -144,6 +145,7 @@ where
                         return Err(invalid());
                     }
                     Ok(BatchCut {
+                        claim_epoch: frame.claims.last_epoch(ctx)?,
                         effects: self.effects,
                         allocator: self.allocator,
                         threat: frame.threat,

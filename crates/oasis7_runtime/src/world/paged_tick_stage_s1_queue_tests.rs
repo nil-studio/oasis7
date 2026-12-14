@@ -84,6 +84,14 @@ fn exercise(scenario: Scenario) {
     } else {
         funded_smelter()
     };
+    if pair {
+        world
+            .set_governance_execution_policy(crate::GovernanceExecutionPolicy {
+                epoch_length_ticks: 1,
+                ..Default::default()
+            })
+            .unwrap();
+    }
     if matches!(scenario, Scenario::ActiveModule) {
         world
             .module_registry
@@ -180,7 +188,67 @@ fn exercise(scenario: Scenario) {
     let scope =
         VerifiedAssetScope::create_new(LocalCasStore::new(&directory), &memory, original.world_id)
             .unwrap();
-    with_append(&world, Some(&register), |writer, lock| {
+    // Preserve a canonical physical registration record for the linked scan.
+    let event = world.journal.events.last().unwrap();
+    let mut receipt_hash = [0; 32];
+    hex::decode_to_slice(
+        ctx.canonical_sha256(event).unwrap().as_str(),
+        &mut receipt_hash,
+    )
+    .unwrap();
+    let root_bytes = before.canonical_bytes().unwrap();
+    let prior = ctx
+        .encode_stage_s1_original_record(
+            &StageS1OriginalWrite {
+                identity: StageS1OriginalExpectation {
+                    tick: 1,
+                    leader_epoch: 1,
+                    parent_ledger: [2; 32],
+                },
+                deterministic_time_ms: world.state.time.saturating_mul(1000),
+                parent_roots: &root_bytes,
+                next_roots: &root_bytes,
+                state_root: &world.current_state_root_hash().unwrap(),
+                authorization_root: &world.capability_authorization_root,
+                receipts_root: &hex::encode(receipt_hash),
+                operations: &[StageS1OriginalOperation {
+                    kind: StageS1OriginalKind::Register,
+                    original: register.to_vec(),
+                    actor: original.actor_id,
+                    epoch: original.session_epoch,
+                    sequence: 0,
+                    receipt: StageS1OriginalReceipt::Register(
+                        oasis7_client_api::orthogonal_response::AuthorityOperation {
+                            actor_pubkey: original.actor_id,
+                            session_epoch: original.session_epoch,
+                            commit_tick: 1.into(),
+                            receipt_hash,
+                            repeated: false,
+                        },
+                    ),
+                    digest: *blake3::hash(&register).as_bytes(),
+                    ordinal: 0,
+                    event_start: 0,
+                    event_end: 1,
+                    spend: 0,
+                }],
+                events: std::slice::from_ref(event),
+                tail: 1..1,
+                consumed: &BlobRefList::default(),
+            },
+            StageS1OriginalLimits {
+                payload_bytes: LIMIT,
+                metadata_bytes: LIMIT,
+                event_bytes: LIMIT,
+            },
+        )
+        .unwrap();
+    let history = Some((prior.payload(), prior.ledger()));
+    with_append(&world, history, |wal, lock| {
+        use crate::stage_s1::anchored_writer::WalFence;
+        let writer = wal
+            .qualify_intent_append(WalFence::Local(lock), |_, _| Ok(()))
+            .unwrap();
         let mut io = quota();
         let cancel = std::rc::Rc::new(std::cell::Cell::new(false));
         let signal = cancel.clone();
@@ -409,7 +477,7 @@ fn exercise(scenario: Scenario) {
         let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
         let after = &sealed.transition().record.after;
         if matches!(scenario, Scenario::Commit | Scenario::Reject) {
-            use crate::stage_s1::anchored_writer::{PreparedAppendError, WalFence};
+            use crate::stage_s1::anchored_writer::PreparedAppendError;
             let mut called = false;
             let result = cut.commit_factory_batch(
                 &mut owner,
@@ -439,7 +507,12 @@ fn exercise(scenario: Scenario) {
                 assert_eq!(owner.state().world.snapshot(), world.snapshot());
                 return 0;
             }
-            assert_ne!(result.unwrap(), identity.parent_ledger);
+            let ledger = result.unwrap();
+            assert_ne!(ledger, identity.parent_ledger);
+            assert_eq!(
+                owner.state().world.state.agent_claim_last_processed_epoch,
+                tick
+            );
             assert_eq!(owner.roots(), after);
             assert_eq!(owner.state().world.snapshot(), expected.world().snapshot());
             assert_eq!(owner.state().world.journal, expected.world().journal);
@@ -447,7 +520,106 @@ fn exercise(scenario: Scenario) {
                 owner.state().world.capability_authorization_root,
                 expected.world().capability_authorization_root
             );
-            return 1;
+            // Publish the same immutable pages that back the sealed cut, then
+            // advance the Host watermark from the real per-original receipts.
+            use oasis7_formal_protocol::incremental_value::ValueNodeWriter;
+            use oasis7_proto::memory_budget::MemoryClass;
+            for node in &sealed.transition().new_nodes {
+                sink.put_node(
+                    *blake3::hash(&node.bytes).as_bytes(),
+                    memory
+                        .reserve(node.bytes.len(), MemoryClass::Ordinary)
+                        .unwrap()
+                        .retain(node.bytes.clone()),
+                )
+                .unwrap();
+            }
+            for op in expected.operations() {
+                let StageS1OriginalReceipt::Intent(r) = &op.receipt else {
+                    panic!("intent")
+                };
+                table
+                    .publish(DedupSlot64 {
+                        last_seq: r.client_seq.get(),
+                        session_epoch: r.session_epoch,
+                        outcome_code: r.outcome_code,
+                        last_active_window: 0,
+                        actor_key_digest: crate::stage_s1::host_contract::actor_key_digest(
+                            original.world_id,
+                            r.actor_pubkey,
+                        ),
+                        receipt_hash: r.receipt_hash,
+                    })
+                    .unwrap();
+            }
+            // A second, entirely expired commit advances only the physical tip.
+            let prior = owner.state().world.snapshot();
+            let second = wal
+                .qualify_intent_append(WalFence::Local(lock), |_, _| Ok(()))
+                .unwrap();
+            assert_eq!((second.tip().tick(), second.tip().ledger()), (2, ledger));
+            let wire4 = wire(4, 1);
+            let mut tx = ExecutionTransaction::begin(
+                parent(after.clone()),
+                [8; 32],
+                &pages,
+                &memory,
+                limits(),
+            )
+            .unwrap();
+            let control =
+                IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20)
+                    .unwrap();
+            let next = TickFrame::execute_stage_s1_fifo(
+                &owner,
+                &control,
+                QueueInput {
+                    watermarks: super::super::ParentStreams {
+                        world: original.world_id,
+                        tick: 2,
+                        ledger,
+                        table: &table,
+                    },
+                    writer: &second,
+                    authority: &[],
+                    wires: &[wire4.as_slice()],
+                    assets: &scope,
+                },
+                &mut worker,
+                8 << 20,
+            )
+            .unwrap_or_else(|_| panic!("expired follow-up"));
+            let cut = next.detach_original().unwrap();
+            drop(control);
+            let guard = tx.guard();
+            let fence = parent(after.clone()).fence().unwrap();
+            let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
+            let next_identity = StageS1OriginalExpectation {
+                tick: 3,
+                parent_ledger: ledger,
+                ..identity
+            };
+            cut.commit_factory_batch(
+                &mut owner,
+                (next_identity, bounds),
+                (sealed.binding(), &sealed.transition().record.after),
+                &mut ctx,
+                second,
+                |append, frame, digest, ctx| {
+                    let confirmation = append.commit_prepared_confirmed(
+                        frame,
+                        digest,
+                        WalFence::Local(lock),
+                        |v, b| ctx.charge_work(v, b).map_err(std::io::Error::other),
+                    )?;
+                    Ok((confirmation, ()))
+                },
+            )
+            .unwrap();
+            assert_eq!(owner.state().world.snapshot(), prior);
+            assert_eq!(owner.roots().height, 3);
+            assert_eq!(owner.roots().simulation_tick, tick);
+            return 2;
         }
         let journal = cut
             .prepare_journal(
@@ -564,14 +736,63 @@ fn exercise(scenario: Scenario) {
             let sealed = replay_tx.seal_with_binding(&guard, &fence, tick).unwrap();
             assert_eq!(&sealed.transition().record.after, after);
             if case == Replay::Original
-                && matches!(scenario, Scenario::Pair | Scenario::ExpiredOnly)
+                && matches!(
+                    scenario,
+                    Scenario::Pair | Scenario::ExpiredOnly | Scenario::Mixed
+                )
             {
+                use crate::stage_s1::{
+                    anchored_writer::AnchorRecoveryWork, command_wal::PreparedWalFrame,
+                };
+                let mut work = AnchorRecoveryWork {
+                    metadata_ops: 100_000,
+                    frames: 16,
+                    bytes: 32 << 20,
+                };
+                if matches!(scenario, Scenario::Mixed) {
+                    assert!(
+                        cut.install_factory_replay(
+                            &mut owner,
+                            identity,
+                            (sealed.binding(), after),
+                            bounds,
+                            &mut replay_ctx,
+                            (writer, WalFence::Local(lock), &mut work)
+                        )
+                        .is_err()
+                    );
+                    assert_eq!(owner.state().world.snapshot(), world.snapshot());
+                    return 0;
+                }
+                let image = cut
+                    .sealed_image(identity, sealed.binding(), after, bounds, &mut replay_ctx)
+                    .unwrap();
+                let frame = PreparedWalFrame::prepare_with_work(
+                    2,
+                    identity.leader_epoch,
+                    image.payload(),
+                    &memory,
+                    |_, _| Ok(()),
+                )
+                .unwrap();
+                writer
+                    .commit_prepared_confirmed(
+                        frame,
+                        image.ledger(),
+                        WalFence::Local(lock),
+                        |_, _| Ok(()),
+                    )
+                    .unwrap();
+                let reader = wal
+                    .qualify_intent_append(WalFence::Local(lock), |_, _| Ok(()))
+                    .unwrap();
                 cut.install_factory_replay(
                     &mut owner,
                     identity,
                     (sealed.binding(), after),
                     bounds,
                     &mut replay_ctx,
+                    (reader, WalFence::Local(lock), &mut work),
                 )
                 .unwrap();
                 assert_eq!(owner.roots(), after);
@@ -581,7 +802,7 @@ fn exercise(scenario: Scenario) {
                     owner.state().world.capability_authorization_root,
                     expected.world().capability_authorization_root
                 );
-                return 0;
+                return 1;
             }
             let image =
                 cut.sealed_image(identity, sealed.binding(), after, bounds, &mut replay_ctx);
