@@ -153,3 +153,66 @@ impl ClaimRows<'_> {
 #[cfg(test)]
 #[path = "paged_tick_claim_roster_tests.rs"]
 pub(in super::super) mod tests;
+use oasis7_world_state::control_page_cbor::{OwnedTickDomainEvent, OwnedTickEvent};
+pub(in crate::world) struct EpochEvent(OwnedTickEvent);
+impl EpochEvent {
+    pub(in crate::world) fn into_owned(self) -> OwnedTickEvent {
+        self.0
+    }
+}
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    pub(in super::super) fn append_epoch_body(
+        &mut self,
+        body: OwnedTickDomainEvent,
+        maximum: usize,
+    ) -> Result<()> {
+        let meta = self
+            .commands
+            .stage
+            .as_ref()
+            .ok_or(PagedActionError::Invalid(CAPACITY))?
+            .module_event_metadata();
+        let event = self.contribute(|ctx| Ok(ctx.wrap_tick_domain_event(meta, body, maximum)?))?;
+        let control = self.control;
+        let agents = &mut self.agents;
+        self.commands
+            .stage
+            .as_mut()
+            .ok_or(PagedActionError::Invalid(CAPACITY))?
+            .append_system_tail(
+                control,
+                super::super::SystemTailEvent::Epoch(EpochEvent(event)),
+                |body| {
+                    control.with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                    })
+                },
+            )?;
+        Ok(())
+    }
+    pub(in super::super) fn publish_claim_epochs(&mut self, maximum: usize) -> Result<()> {
+        let current = self.claim_due_epoch();
+        let Some(roster) =
+            self.contribute(|ctx| self.claims.prepare_epoch_roster(current, maximum, ctx))?
+        else {
+            return Ok(());
+        };
+        for target in &roster.targets {
+            if let Some(events) =
+                self.contribute_claim_due(target, &[], maximum, |_, _| Ok(true))?
+            {
+                self.append_epoch_body(events.first, maximum)?;
+                if let Some(body) = events.followup {
+                    self.append_epoch_body(body, maximum)?;
+                }
+            }
+        }
+        self.claims.last_epoch = Some(current);
+        Ok(())
+    }
+}

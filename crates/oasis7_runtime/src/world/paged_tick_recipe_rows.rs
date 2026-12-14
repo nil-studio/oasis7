@@ -179,6 +179,7 @@ impl<T> PreparedStringRows<T> {
 
 #[derive(Default)]
 pub(super) struct RecipeRows {
+    pub(super) settlements: super::recipe_settlement::Settlements,
     terminated: BTreeMap<ActionId, ()>,
     terminal_nodes: Option<MemoryReservation>,
     terminal_factories: StringRows<crate::FactoryState>,
@@ -638,7 +639,17 @@ impl RecipeRows {
     }
 }
 
+pub(super) struct TerminalInput<'a> {
+    pub id: ActionId,
+    pub factory_id: &'a str,
+    pub requester: &'a str,
+    pub factory: Option<&'a crate::FactoryState>,
+    pub activity: Option<&'a AgentActivityV1>,
+    pub bytes: usize,
+    pub terminal: bool,
+}
 pub(super) struct TerminalWrites {
+    terminal: bool,
     id: ActionId,
     growth: MapGrowth,
     factories: PreparedStringRows<crate::FactoryState>,
@@ -669,7 +680,27 @@ impl RecipeRows {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<TerminalWrites> {
         let f = &stop.failure;
-        let id = f.action_id;
+        self.finish(
+            TerminalInput {
+                id: f.action_id,
+                factory_id: &f.factory_id,
+                requester: &f.requester_agent_id,
+                factory: stop.factory.as_ref(),
+                activity: Some(&stop.activity),
+                bytes: stop.bytes,
+                terminal: true,
+            },
+            maximum,
+            ctx,
+        )
+    }
+    pub(super) fn finish<C: FnMut() -> bool>(
+        &self,
+        stop: TerminalInput<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<TerminalWrites> {
+        let id = stop.id;
         let payment = |ctx: &mut ControlPageContext<'_, C>| -> Result<MemoryReservation> {
             if stop.bytes > maximum {
                 return Err(invalid());
@@ -684,13 +715,13 @@ impl RecipeRows {
             MapGrowth::prepare::<ActionId, (), _>(count, self.terminal_nodes.as_ref(), ctx)?;
         pay_id_lookup(count, ctx)?;
         pay_id_lookup(self.pending.len(), ctx)?;
-        pay_lookup(self.productions.values.len(), &f.factory_id, ctx)?;
+        pay_lookup(self.productions.values.len(), stop.factory_id, ctx)?;
         let factory_id = ctx
             .memory_budget()
-            .reserve(f.factory_id.len(), MemoryClass::Ordinary)?
-            .retain(f.factory_id.clone());
+            .reserve(stop.factory_id.len(), MemoryClass::Ordinary)?
+            .retain(stop.factory_id.to_owned());
         let factories = self.terminal_factories.prepare(
-            || stop.factory.iter().map(|v| (f.factory_id.as_str(), v)),
+            || stop.factory.into_iter().map(|v| (stop.factory_id, v)),
             |v, ctx| {
                 let fee = payment(ctx)?;
                 Ok(Admitted::new(v.clone(), fee))
@@ -699,15 +730,16 @@ impl RecipeRows {
             ctx,
         )?;
         let activities = self.activities.prepare(
-            || std::iter::once((f.requester_agent_id.as_str(), ())),
-            |(), ctx| {
+            || stop.activity.into_iter().map(|a| (stop.requester, a)),
+            |a, ctx| {
                 let fee = payment(ctx)?;
-                Ok(Admitted::new(stop.activity.clone(), fee))
+                Ok(Admitted::new(a.clone(), fee))
             },
             maximum,
             ctx,
         )?;
         Ok(TerminalWrites {
+            terminal: stop.terminal,
             id,
             growth,
             factories,
@@ -720,8 +752,10 @@ impl TerminalWrites {
     pub(super) fn apply(self, rows: &mut super::factories::FactoryRows<'_>) {
         let target = &mut rows.recipes;
         self.growth.apply(&mut target.terminal_nodes);
-        target.terminated.insert(self.id, ());
-        target.pending.remove(&self.id);
+        if self.terminal {
+            target.terminated.insert(self.id, ());
+            target.pending.remove(&self.id);
+        }
         target.productions.values.remove(self.factory_id.as_str());
         rows.service.clear_before_terminal(self.factory_id.as_str());
         self.factories.apply(&mut target.terminal_factories);

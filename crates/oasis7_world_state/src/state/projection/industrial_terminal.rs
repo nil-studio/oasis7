@@ -17,7 +17,7 @@ struct Pending<'a>(
 impl Serialize for Pending<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let base = &self.0.pending_recipe_jobs;
-        let remove = &self.2.failures;
+        let remove = &self.2.orders;
         let edits = self.1;
         let count = base.keys().filter(|k| !remove.contains_key(*k)).count()
             + edits
@@ -43,7 +43,7 @@ struct Finished<'a>(&'a WorldState, &'a TickSupplyChanges<'a>);
 impl Serialize for Finished<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let base = &self.0.settled_recipe_job_ids;
-        let added = &self.1.failures;
+        let added = &self.1.orders;
         let n = base.len() + added.keys().filter(|k| !base.contains(*k)).count();
         let mut seq = s.serialize_seq(Some(n))?;
         visit_sorted(base.iter().map(|id| (id, ())), added.iter(), |id, _, _| {
@@ -58,7 +58,7 @@ pub(super) fn jobs<S: SerializeStruct>(
     pending: Option<&TickPendingRecipeJobs<'_>>,
     out: &mut S,
 ) -> Result<(), S::Error> {
-    if let Some(rows) = edits.filter(|r| !r.failures.is_empty()) {
+    if let Some(rows) = edits.filter(|r| !r.orders.is_empty()) {
         out.serialize_field("pending_recipe_jobs", &Pending(state, pending, rows))?;
         out.serialize_field("settled_recipe_job_ids", &Finished(state, rows))
     } else {

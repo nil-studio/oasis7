@@ -28,7 +28,7 @@ use oasis7_world_state::control_page_cbor::{
 use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_tick_claim_roster.rs"]
-mod roster;
+pub(super) mod roster;
 // dark: #8600
 #[path = "paged_tick_claim_root.rs"]
 pub(super) mod root;

@@ -14,6 +14,37 @@ use super::{
 };
 use oasis7_agent_api::world_action::ResourceKind;
 
+pub(super) fn expires(contract: &crate::EconomicContractState, now: u64) -> bool {
+    matches!(
+        contract.status,
+        EconomicContractStatus::Open | EconomicContractStatus::Accepted
+    ) && contract.fulfillment_kind == EconomicContractFulfillmentKind::AtomicExchange
+        && contract.expires_at <= now
+}
+pub(super) fn expiry_event(contract: &crate::EconomicContractState) -> DomainEvent {
+    let contract_id = contract.contract_id.clone();
+    let creator_agent_id = contract.creator_agent_id.clone();
+    let counterparty_agent_id = contract.counterparty_agent_id.clone();
+    let status = contract.status;
+    let reputation_stake = contract.reputation_stake.max(1);
+    let (creator_reputation_delta, counterparty_reputation_delta) = match status {
+        EconomicContractStatus::Open => (-reputation_stake, 0),
+        EconomicContractStatus::Accepted => (
+            -reputation_stake,
+            -reputation_stake
+                .saturating_div(CONTRACT_EXPIRY_COUNTERPARTY_PENALTY_DIVISOR)
+                .max(1),
+        ),
+        EconomicContractStatus::Settled | EconomicContractStatus::Expired => (0, 0),
+    };
+    DomainEvent::EconomicContractExpired {
+        contract_id,
+        creator_agent_id,
+        counterparty_agent_id,
+        creator_reputation_delta,
+        counterparty_reputation_delta,
+    }
+}
 const CRISIS_AUTO_INTERVAL_TICKS: u64 = 8;
 const CRISIS_DEFAULT_DURATION_TICKS: u64 = 6;
 const CRISIS_TIMEOUT_PENALTY_PER_SEVERITY: i64 = 10;
@@ -296,59 +327,14 @@ impl World {
     }
 
     fn prepare_economic_contract_expiry_events_at(&self, now: u64) -> Vec<DomainEvent> {
-        let mut due_contracts = self
+        let mut due = self
             .state
             .economic_contracts
             .values()
-            .filter(|contract| {
-                matches!(
-                    contract.status,
-                    EconomicContractStatus::Open | EconomicContractStatus::Accepted
-                ) && contract.fulfillment_kind == EconomicContractFulfillmentKind::AtomicExchange
-                    && contract.expires_at <= now
-            })
-            .map(|contract| {
-                (
-                    contract.contract_id.clone(),
-                    contract.creator_agent_id.clone(),
-                    contract.counterparty_agent_id.clone(),
-                    contract.status,
-                    contract.reputation_stake.max(1),
-                )
-            })
+            .filter(|c| expires(c, now))
             .collect::<Vec<_>>();
-        due_contracts.sort_by(|left, right| left.0.cmp(&right.0));
-
-        due_contracts
-            .into_iter()
-            .map(
-                |(
-                    contract_id,
-                    creator_agent_id,
-                    counterparty_agent_id,
-                    status,
-                    reputation_stake,
-                )| {
-                    let (creator_reputation_delta, counterparty_reputation_delta) = match status {
-                        EconomicContractStatus::Open => (-reputation_stake, 0),
-                        EconomicContractStatus::Accepted => (
-                            -reputation_stake,
-                            -reputation_stake
-                                .saturating_div(CONTRACT_EXPIRY_COUNTERPARTY_PENALTY_DIVISOR)
-                                .max(1),
-                        ),
-                        EconomicContractStatus::Settled | EconomicContractStatus::Expired => (0, 0),
-                    };
-                    DomainEvent::EconomicContractExpired {
-                        contract_id,
-                        creator_agent_id,
-                        counterparty_agent_id,
-                        creator_reputation_delta,
-                        counterparty_reputation_delta,
-                    }
-                },
-            )
-            .collect()
+        due.sort_by(|a, b| a.contract_id.cmp(&b.contract_id));
+        due.into_iter().map(expiry_event).collect()
     }
 
     #[cfg(test)]

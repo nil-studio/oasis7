@@ -109,7 +109,7 @@ where
 {
     let industrial = tick_rule_debits
         .map(|d| &d.recovery)
-        .filter(|r| !r.failures.is_empty());
+        .filter(|r| !r.orders.is_empty());
     let tick_pending_recipe_jobs = tick_recipes.and_then(|rows| rows.pending);
     let validation = ValidationFields {
         state,
@@ -301,6 +301,7 @@ where
         - usize::from(validation.omit_attempts())
         - usize::from(
             state.recipe_completion_receipts.is_empty()
+                && industrial.is_none_or(|rows| rows.completed.is_empty())
                 && industry_overlay.is_none_or(|v| !v.has_completion_receipt()),
         )
         - usize::from(
@@ -698,7 +699,15 @@ where
     if let Some(overlay) = industry_overlay {
         overlay.serialize_terminal_receipts(state, &mut output)?;
     } else {
-        if !state.recipe_completion_receipts.is_empty() {
+        if let Some(rows) = industrial.filter(|rows| !rows.completed.is_empty()) {
+            output.serialize_field(
+                "recipe_completion_receipts",
+                &tick_material_replay::PatchedRows {
+                    base: &state.recipe_completion_receipts,
+                    changes: &rows.completed,
+                },
+            )?;
+        } else if !state.recipe_completion_receipts.is_empty() {
             output.serialize_field(
                 "recipe_completion_receipts",
                 &state.recipe_completion_receipts,
@@ -725,8 +734,13 @@ where
             .and_then(|builds| builds.stage)
             .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
         let completions = tick_material_replay.map_or(0, |r| r.industry.settlements.len() as u64);
-        if stage.is_some() || tick_recipe_fields.is_some() || completions != 0 {
+        if stage.is_some()
+            || tick_recipe_fields.is_some()
+            || completions != 0
+            || industrial.is_some()
+        {
             tick_factory_builds::serialize_progress(
+                industrial,
                 &state.industry_progress,
                 completions,
                 stage,

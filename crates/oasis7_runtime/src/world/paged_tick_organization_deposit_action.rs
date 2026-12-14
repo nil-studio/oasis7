@@ -102,7 +102,10 @@ impl DepositActionRead<'_> {
                 },
                 limits.event_bytes,
             )?;
-            if terminal {
+            if terminal
+                && !(envelope.id == 0
+                    && matches!(command, WorldRuleCommandV1::EmergencySupply { .. }|WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::FinalizeAvailabilityUnknown{..}}))
+            {
                 return match ctx.verify_terminal_rule_replay(self.organization, body.value()) {
                     Ok(()) => Ok(DepositActionPlan { body, delta: None }),
                     Err(OrganizationAvailabilityError::Rejected(error)) => {
@@ -274,7 +277,7 @@ impl DepositActionRead<'_> {
 }
 
 pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
-    matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
+    matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}|oasis7_agent_api::world_action::OrganizationContinuityCommandV1::FinalizeAvailabilityUnknown{..}})
 }
 pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
     // No wildcard: every new wire command must explicitly choose its paid path.

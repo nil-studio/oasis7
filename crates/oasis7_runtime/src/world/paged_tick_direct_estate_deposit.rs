@@ -6,6 +6,8 @@ use super::super::{
     organization_deposit_action::{DepositActionLimits, DepositActionPlan, DepositActionRead},
 };
 use super::*;
+#[path = "paged_tick_system_rules.rs"]
+mod system_rules;
 use crate::Action;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
@@ -135,22 +137,6 @@ impl<'a> OrganizationRows<'a> {
                 {
                     return Ok(Some(&g.location.1));
                 }
-            }
-        }
-        Ok(None)
-    }
-    pub(in super::super) fn latest_supply(
-        &self,
-        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
-    ) -> Result<Option<&oasis7_world_state::world_rules::EmergencySupplyStateV1>> {
-        self.qualify(ctx)?;
-        for entry in self.entries.iter().rev() {
-            ctx.charge_work(1, 0)?;
-            if let Entry::Effect(effect, _) = entry
-                && let OrganizationEffect::Recovery(row) = &effect.delta
-                && let Some(s) = row.emergency.as_deref()
-            {
-                return Ok(Some(s));
             }
         }
         Ok(None)
@@ -364,6 +350,20 @@ where
                     .prepare_build_actor(actor, electricity, *at, ctx)
             })
             .transpose()?;
+        let actor = match (&update, actor, electricity) {
+            (Update::Recovery(row), None, Some(amount)) if activity.is_none() => {
+                Some(self.agents.prepare_actor_stock(
+                    &row.change().receipt.1.actor_id,
+                    Some((
+                        oasis7_agent_api::world_action::ResourceKind::Electricity,
+                        amount,
+                    )),
+                    None,
+                    ctx,
+                )?)
+            }
+            (_, actor, _) => actor,
+        };
         let balance = match &update {
             Update::Recovery(row) => row
                 .change()
@@ -617,6 +617,7 @@ where
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn plan_current_rule(
         &self,
         envelope: &crate::ActionEnvelope,
@@ -624,6 +625,7 @@ where
         maximum: usize,
         state_digest: Option<&str>,
         request_digest: &std::cell::Cell<bool>,
+        delivery_probe: Option<&std::cell::Cell<bool>>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<DepositActionPlan<Update>>> {
         let now = self.clock.time();
@@ -697,6 +699,7 @@ where
                     | WorldRuleCommandV1::EmergencySupply {
                         command:
                             oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize { .. }
+                                | oasis7_agent_api::world_action::EmergencySupplyCommandV1::Close { .. }
                     }
             ) {
             self.current_supply_power(actor_id, ctx)?
@@ -868,6 +871,16 @@ where
         } else {
             None
         };
+        let observation = if matches!(
+            command,
+            R::EmergencySupply {
+                command: oasis7_agent_api::world_action::EmergencySupplyCommandV1::Observe { .. }
+            }
+        ) {
+            Some(self.observation_power(&views.recovery, maximum, ctx)?)
+        } else {
+            None
+        };
         let plan = DepositActionRead {
             world: self.organization.base,
             organization: read,
@@ -885,6 +898,8 @@ where
                     read,
                     oasis7_world_state::world_rules::SupplyInputs {
                         order: files,
+                        delivery_probe,
+                        observation: observation.as_deref(),
                         stage: self.factories.industry_stage(),
                         industry: &self.transit.industry,
                         paths: &paths,
@@ -943,6 +958,7 @@ where
                     maximum,
                     state_digest.as_deref().map(String::as_str),
                     &request_digest,
+                    None,
                     ctx,
                 )
             })?;
@@ -969,6 +985,11 @@ where
             })?;
         }
         let DepositActionPlan { body, delta } = plan;
+        if front.original.id == 0
+            && !matches!(body.value(), crate::DomainEvent::WorldRuleCommitted { .. })
+        {
+            return Ok(None);
+        }
         let manufactured = match &delta {
             Some(Update::Recovery(r)) => r
                 .change()

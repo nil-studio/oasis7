@@ -177,3 +177,34 @@ fn newly_issued_grant_funds_slot_one_and_locked_bond_prevents_reissue() {
         ));
     });
 }
+
+#[test]
+fn grant_expiry_flows_into_the_claim_epoch_and_consensus() {
+    let mut world = ready();
+    for action in [admin(true), topup(), issue(400)] {
+        world.submit_action(action);
+    }
+    world.step_with_modules(&mut NoModule).unwrap();
+    assert_eq!(
+        world.state.restricted_starter_claim_grants["owner"].issued_amount,
+        400
+    );
+    world.state.time = world.governance_execution_policy.epoch_length_ticks.max(1) * 10 - 1;
+    super::tails::compare(world, |hot, events| {
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    e.body,
+                    WorldEventBody::Domain(DomainEvent::RestrictedStarterClaimGrantExpired { .. })
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            hot.state.main_token_balances["owner"].restricted_starter_claim_balance,
+            0
+        );
+        assert_eq!(hot.state.agent_claim_last_processed_epoch, 10);
+    });
+}

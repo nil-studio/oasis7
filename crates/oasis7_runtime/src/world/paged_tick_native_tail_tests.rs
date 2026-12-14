@@ -1,0 +1,226 @@
+use super::super::super::super::{
+    economic_contracts::tests as contracts, recipe::tests::recipe_fifo_source,
+};
+use super::*;
+
+pub(super) fn compare(source: World, check: impl FnOnce(&World, &[crate::WorldEvent])) {
+    let begin = source.journal.events.len();
+    let mut hot = source.clone();
+    hot.step_with_modules(&mut NoModule).unwrap();
+    let expected = &hot.journal.events[begin..];
+    check(&hot, expected);
+    let root = hot.current_state_root_hash().unwrap();
+    with_phase(source, no_stop, |phase, worker| {
+        let fifo = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("fifo"));
+        let economy = fifo
+            .settle_economy(worker, MAX, |_| Ok(()))
+            .unwrap_or_else(|_| panic!("economy"));
+        let mut count = economy.economy + economy.transits;
+        let rules = economy
+            .settle_world_rules(worker, MAX)
+            .unwrap_or_else(|_| panic!("system WorldRule"));
+        count += rules.emitted;
+        let gameplay = rules
+            .settle_builtin_gameplay(worker, MAX)
+            .unwrap_or_else(|_| panic!("gameplay"));
+        count += gameplay.emitted;
+        let org = gameplay
+            .settle_organization(worker, MAX)
+            .unwrap_or_else(|e| match e {
+                super::super::epochs::TailError::Organization(error) => {
+                    panic!("organization {error:?}")
+                }
+                super::super::epochs::TailError::Route(_) => panic!("organization post event"),
+            });
+        count += org.closes + org.continuity;
+        assert!(count <= expected.len());
+        let mut done = org
+            .settle_epochs(worker, MAX)
+            .unwrap_or_else(|_| panic!("epochs"));
+        assert_eq!(&*done.consensus, hot.tick_consensus_records.last().unwrap());
+        let frame = &mut done.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), expected.len());
+        for (index, event) in expected.iter().enumerate() {
+            let actual = stage
+                .clone_private_tick_event(frame.control, index, MAX)
+                .unwrap();
+            assert_eq!(actual.value(), event);
+        }
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+    });
+}
+#[test]
+fn paid_deadline_preserves_latest_counterparty_and_debits_reputation_once() {
+    for accepted in [false, true] {
+        let kind = ResourceKind::Electricity;
+        let mut world = contracts::world(kind);
+        world.submit_action(contracts::open(kind));
+        world.step_with_modules(&mut NoModule).unwrap();
+        assert_eq!(world.state.economic_contracts.len(), 1);
+        world.state.time = 14;
+        if accepted {
+            world.submit_action(contracts::accept());
+        }
+        compare(world, |w, events| {
+            let receipts = events
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e.body,
+                        WorldEventBody::Domain(DomainEvent::EconomicContractExpired { .. })
+                    )
+                })
+                .count();
+            assert_eq!(receipts, 1);
+            assert!(
+                w.state
+                    .economic_contracts
+                    .values()
+                    .all(|row| row.status == crate::EconomicContractStatus::Expired)
+            );
+        });
+    }
+}
+
+#[test]
+fn due_recipe_settles_once_and_keeps_history_across_ticks() {
+    let (mut world, _, _, [_, start, _]) = recipe_fifo_source();
+    let id = world.submit_action(start);
+    world.step_with_modules(&mut NoModule).unwrap();
+    world.state.time = world.state.pending_recipe_jobs[&id].ready_at - 1;
+    compare(world.clone(), |hot, _| {
+        assert!(hot.state.settled_recipe_job_ids.contains(&id));
+        assert!(!hot.state.pending_recipe_jobs.contains_key(&id));
+        assert!(hot.state.recipe_completion_receipts.contains_key(&id));
+    });
+    world.step_with_modules(&mut NoModule).unwrap();
+    let history = world.state.industry_settlement_orders.clone();
+    compare(world, |hot, _| {
+        assert_eq!(hot.state.industry_settlement_orders, history)
+    });
+}
+
+#[test]
+fn system_order_progress_uses_same_tick_reservation() {
+    use crate::world_rules::tests::industrial_fixture::industrial_fixture;
+    use oasis7_agent_api::world_action::WorldRuleCommandV1 as Cmd;
+    let mut source = World::new_with_state(industrial_fixture());
+    source.chain_resource_manifest.world_id = "assembly".into();
+    source.chain_resource_manifest.chain_id = "native".into();
+    source.chain_resource_manifest.genesis_ref = Some("genesis".into());
+    source.state.time = 9;
+    let binding = source.world_rule_binding().unwrap();
+    let quote = source
+        .state
+        .agent_manufacturing_quote_with_binding("owner", "assembly", 10, Some(&binding))
+        .unwrap();
+    source.submit_action(Action::WorldRule {
+        actor_id: "owner".into(),
+        request_id: "reserve".into(),
+        command: Cmd::ConfirmAgentOrder {
+            factory_id: "assembly".into(),
+            quoted_at: 10,
+            quote_digest: quote.quote_digest,
+        },
+    });
+    compare(source, |_, events| {
+        assert!(events.iter().any(|e| matches!(
+            &e.body,
+            WorldEventBody::Domain(DomainEvent::WorldRuleCommitted {
+                action_id: 0,
+                command: Cmd::AdvanceAgentOrder { .. },
+                ..
+            })
+        )))
+    });
+}
+#[test]
+fn short_settlement_capacity_never_exposes_a_later_phase() {
+    let (mut world, _, _, [_, start, _]) = recipe_fifo_source();
+    let id = world.submit_action(start);
+    world.step_with_modules(&mut NoModule).unwrap();
+    world.state.time = world.state.pending_recipe_jobs[&id].ready_at - 1;
+    with_phase(world, no_stop, |phase, worker| {
+        let fifo = phase
+            .drain_native_fifo(worker, MAX)
+            .unwrap_or_else(|_| panic!("fifo"));
+        assert!(fifo.settle_economy(worker, 1, |_| Ok(())).is_err());
+    });
+}
+
+#[test]
+fn due_material_arrival_normalizes_legacy_balances_before_consensus() {
+    use super::super::super::super::material_transit::tests::{fixture, transfer};
+    let mut world = fixture();
+    let id = world.submit_action(transfer(
+        MaterialLedgerId::site("target"),
+        100,
+        Some("a-route"),
+        false,
+    ));
+    world.step_with_modules(&mut NoModule).unwrap();
+    world
+        .state
+        .material_ledgers
+        .remove(&MaterialLedgerId::World);
+    world.state.materials.insert("legacy".into(), 37);
+    world.state.time = world.state.pending_material_transits[&id].ready_at - 1;
+    compare(world, |hot, _| {
+        assert_eq!(
+            hot.state.material_ledgers[&MaterialLedgerId::World]["legacy"],
+            37
+        );
+        assert!(hot.state.logistics_settlement_receipts.contains_key(&id));
+        assert!(!hot.state.pending_material_transits.contains_key(&id));
+        assert_eq!(
+            hot.state.material_ledgers[&MaterialLedgerId::World],
+            hot.state.materials
+        );
+    });
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn observation_hashes_the_current_private_prefix_and_escrow_closes_passively() {
+    let (mut world, authorize) = crate::world_rules::emergency_authorize_fixture();
+    world.state.time = 899;
+    let supply = &world.state.world_rules.as_ref().unwrap().emergency_supply;
+    let count = supply.observations.len();
+    let power = world
+        .agent_resource_balance("owner", ResourceKind::Electricity)
+        .unwrap();
+    world.submit_action(authorize);
+    compare(world.clone(), |hot, _| {
+        let supply = &hot.state.world_rules.as_ref().unwrap().emergency_supply;
+        assert_eq!(supply.observations.len(), count + 1);
+        assert_eq!(
+            hot.agent_resource_balance("owner", ResourceKind::Electricity)
+                .unwrap(),
+            power - 9
+        );
+    });
+    world.step_with_modules(&mut NoModule).unwrap();
+    let active = world.state.agents["owner"].last_active;
+    world.state.time = 1499;
+    compare(world, |hot, _| {
+        assert!(
+            hot.state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .emergency_supply
+                .authorizations
+                .values()
+                .all(|a| !a.active)
+        );
+        assert_eq!(hot.state.agents["owner"].last_active, active);
+        assert_eq!(
+            hot.agent_resource_balance("owner", ResourceKind::Electricity)
+                .unwrap(),
+            power
+        );
+    });
+}

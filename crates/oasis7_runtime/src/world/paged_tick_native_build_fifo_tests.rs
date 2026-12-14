@@ -1139,3 +1139,6 @@ mod restricted_fifo;
 mod review_fifo;
 #[path = "paged_tick_native_reward_fifo_tests.rs"]
 mod reward_fifo;
+
+#[path = "paged_tick_native_tail_tests.rs"]
+mod tails;

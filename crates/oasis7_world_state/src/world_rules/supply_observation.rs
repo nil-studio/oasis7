@@ -39,6 +39,29 @@ impl PreparedWorldRule {
         region: &str,
         now: u64,
     ) -> Result<String, WorldError> {
+        self.observe_supply_with(
+            state,
+            region,
+            now,
+            &[],
+            &state.gameplay_policy.blocked_agents,
+            |source| super::minimum_service::source_owner_is_current(state, source),
+            None,
+            || crate::util::hash_json(state),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::world_rules) fn observe_supply_with(
+        &mut self,
+        state: &WorldState,
+        region: &str,
+        now: u64,
+        prior: &[&SupplyRecovery],
+        blocked: &[String],
+        mut current: impl FnMut(&MinimumServiceContractV1) -> bool,
+        power: Option<&BTreeMap<&str, i64>>,
+        root: impl FnOnce() -> Result<String, WorldError>,
+    ) -> Result<String, WorldError> {
         if !matches!(
             &self.event,
             DomainEvent::WorldRuleCommitted {
@@ -91,19 +114,23 @@ impl PreparedWorldRule {
                 .minimum_services
                 .get(&s.obligation_id)
                 .ok_or_else(|| invalid("need_source_unverifiable"))?;
-            if !super::minimum_service::source_owner_is_current(state, source)
-                || !validate_location(state, &s.beneficiary_id, &s.location_id, now)
-                || state.agent_location_authorities[&s.beneficiary_id].effective_at
-                    > s.registered_at
+            let location = latest_location(state, prior, &s.beneficiary_id);
+            if !current(source)
+                || !validate_location_with(state, &s.beneficiary_id, &s.location_id, now, location)
+                || location.is_none_or(|l| l.effective_at > s.registered_at)
                 || state.location_anchors[&s.location_id].effective_at > s.registered_at
-                || state
-                    .gameplay_policy
-                    .blocked_agents
-                    .contains(&s.beneficiary_id)
+                || blocked.contains(&s.beneficiary_id)
             {
                 return Err(invalid("need_source_unverifiable"));
             }
             balances.entry(s.beneficiary_id.clone()).or_insert_with(|| {
+                if let Some(power) = power {
+                    return power
+                        .get(s.beneficiary_id.as_str())
+                        .copied()
+                        .unwrap_or_default()
+                        .max(0);
+                }
                 state
                     .agents
                     .get(&s.beneficiary_id)
@@ -132,7 +159,7 @@ impl PreparedWorldRule {
                 intervals.insert(super::policy::need_key(&s.obligation_id, start), coverage);
             }
         }
-        let root = crate::util::hash_json(state)?;
+        let root = root()?;
         self.rules.emergency_supply.observations.insert(
             key.clone(),
             Observation {
@@ -208,6 +235,24 @@ impl EmergencySupplyStateV1 {
         e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
         now: u64,
     ) -> Result<(), WorldError> {
+        self.validate_sources_at(
+            state,
+            prior,
+            &state.gameplay_policy.blocked_agents,
+            current,
+            e,
+            now,
+        )
+    }
+    pub fn validate_sources_at(
+        &self,
+        state: &WorldState,
+        prior: &[&SupplyRecovery],
+        blocked: &[String],
+        current: &mut impl FnMut(&MinimumServiceContractV1) -> bool,
+        e: &oasis7_agent_api::world_action::EmergencyEvidenceV1,
+        now: u64,
+    ) -> Result<(), WorldError> {
         for id in &e
             .observations
             .last()
@@ -230,10 +275,7 @@ impl EmergencySupplyStateV1 {
                     now,
                     latest_location(state, prior, &service.beneficiary_id),
                 )
-                || state
-                    .gameplay_policy
-                    .blocked_agents
-                    .contains(&service.beneficiary_id)
+                || blocked.contains(&service.beneficiary_id)
             {
                 return Err(invalid("need_source_unverifiable"));
             }

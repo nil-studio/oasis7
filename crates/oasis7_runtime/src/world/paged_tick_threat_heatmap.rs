@@ -230,3 +230,39 @@ fn visit_latest<T, C: FnMut() -> bool>(
 #[cfg(test)]
 #[path = "paged_tick_threat_heatmap_tests.rs"]
 mod tests;
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    pub(super) fn refresh_paid_threat(&mut self, maximum: usize) -> Result<()> {
+        let heatmap = self.contribute(|ctx| {
+            let state = &self.base.state;
+            let mut heatmap = PaidThreatHeatmap {
+                rows: BTreeMap::new(),
+                tree: None,
+                keys: ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?,
+            };
+            self.war_declarations.visit(state, ctx, |key, war, ctx| {
+                if !self.wars.is_settled(key, ctx)? {
+                    for risk in war_risks(war) {
+                        heatmap.add(risk, maximum, ctx)?;
+                    }
+                }
+                Ok(false)
+            })?;
+            let edits = self.crises.project(state, maximum, ctx)?;
+            let rows = edits.as_deref().map_or(&[][..], Vec::as_slice);
+            visit_latest(&state.crises, rows, ctx, |crisis, ctx| {
+                for risk in crisis_risks(crisis) {
+                    heatmap.add(risk, maximum, ctx)?;
+                }
+                Ok(())
+            })?;
+            Ok(heatmap)
+        })?;
+        self.threat = Some(heatmap);
+        Ok(())
+    }
+}

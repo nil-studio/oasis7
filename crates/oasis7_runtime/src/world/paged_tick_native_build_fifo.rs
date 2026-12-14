@@ -300,6 +300,250 @@ where
     }
 }
 
+/// Economy and transit PostEvent handlers have finished. World-rule and
+/// social lifecycle handlers must run before this private Tick can be sealed.
+pub(in super::super) struct NativeEconomyDrained<
+    'frame,
+    'io,
+    'parent,
+    'ctx,
+    R: MerkleNodeReader,
+    W,
+    C,
+> {
+    frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+    economy: usize,
+    transits: usize,
+}
+
+impl<'frame, 'io, 'parent, 'ctx, R, W, C> NativeFifoDrained<'frame, 'io, 'parent, 'ctx, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    // dark: #8600
+    pub(in super::super) fn settle_economy(
+        mut self,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+        checkpoint: impl FnMut(
+            &TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+        ) -> Result<(), PagedActionError>,
+    ) -> FifoResult<NativeEconomyDrained<'frame, 'io, 'parent, 'ctx, R, W, C>> {
+        let control = self.frame.control;
+        let result = self
+            .frame
+            .run_due_economy(worker, maximum, checkpoint)
+            .and_then(|economy| {
+                self.frame
+                    .run_due_material_transits(worker, maximum)
+                    .map(|transits| (economy, transits))
+            });
+        match result {
+            Ok((economy, transits)) => Ok(NativeEconomyDrained {
+                frame: self.frame,
+                economy,
+                transits,
+            }),
+            Err(error) => {
+                let failed = || ControlPageError::Invalid("native economy tail aborted");
+                control.with_io(|tx, _, _, ctx| {
+                    let _ = tx.contribute::<(), _>(|_| Err(failed()));
+                    let _ = ctx.contribute::<(), _>(|_| Err(failed()));
+                });
+                Err(NativeBuildFifoFailure::Event(error))
+            }
+        }
+    }
+}
+
+pub(in super::super) struct NativeRulesDrained<
+    'frame,
+    'io,
+    'parent,
+    'ctx,
+    R: MerkleNodeReader,
+    W,
+    C,
+> {
+    frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+    emitted: usize,
+}
+impl<'frame, 'io, 'parent, 'ctx, R, W, C> NativeEconomyDrained<'frame, 'io, 'parent, 'ctx, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    // dark: #8600
+    pub(in super::super) fn settle_world_rules(
+        mut self,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+    ) -> FifoResult<NativeRulesDrained<'frame, 'io, 'parent, 'ctx, R, W, C>> {
+        match self.frame.run_world_rule_lifecycle(worker, maximum) {
+            Ok(emitted) => Ok(NativeRulesDrained {
+                frame: self.frame,
+                emitted,
+            }),
+            Err(error) => {
+                self.frame.control.with_io(|tx, _, _, ctx| {
+                    let failed = || ControlPageError::Invalid("system WorldRule lifecycle aborted");
+                    let _ = tx.contribute::<(), _>(|_| Err(failed()));
+                    let _ = ctx.contribute::<(), _>(|_| Err(failed()));
+                });
+                Err(NativeBuildFifoFailure::Event(error))
+            }
+        }
+    }
+}
+
+pub(in super::super) struct NativeGameplayDrained<
+    'frame,
+    'io,
+    'parent,
+    'ctx,
+    R: MerkleNodeReader,
+    W,
+    C,
+> {
+    frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+    emitted: usize,
+}
+impl<'frame, 'io, 'parent, 'ctx, R, W, C> NativeRulesDrained<'frame, 'io, 'parent, 'ctx, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    // dark: #8600
+    pub(in super::super) fn settle_builtin_gameplay(
+        mut self,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+    ) -> FifoResult<NativeGameplayDrained<'frame, 'io, 'parent, 'ctx, R, W, C>> {
+        match self.frame.run_builtin_gameplay(worker, maximum) {
+            Ok(emitted) => Ok(NativeGameplayDrained {
+                frame: self.frame,
+                emitted,
+            }),
+            Err(error) => {
+                self.frame.control.with_io(|tx, _, _, ctx| {
+                    let failed = || ControlPageError::Invalid("builtin gameplay aborted");
+                    let _ = tx.contribute::<(), _>(|_| Err(failed()));
+                    let _ = ctx.contribute::<(), _>(|_| Err(failed()));
+                });
+                Err(NativeBuildFifoFailure::Event(error))
+            }
+        }
+    }
+}
+
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    fn run_builtin_gameplay(
+        &mut self,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+    ) -> Result<usize, EventRouteFailure> {
+        use super::super::module_selection::{
+            ModuleSelectionSources, collect_paid_module_invocations,
+        };
+        use oasis7_wasm_abi::ModuleSubscriptionStage;
+        self.ensure_tick_journal_stage()?;
+        let start = self.contribute(|ctx| {
+            self.commands
+                .stage
+                .as_ref()
+                .expect("admitted journal")
+                .ensure_no_due_ticks(self.clock.time(), ctx)?;
+            let selected = collect_paid_module_invocations(
+                ModuleSelectionSources {
+                    modules: self.modules.view(),
+                },
+                maximum,
+                ctx,
+            )
+            .map_err(|_| PagedActionError::Invalid("gameplay module inventory"))?;
+            for row in selected.invocations() {
+                ctx.charge_work(1, 0)?;
+                if row.manifest.role != crate::ModuleRole::Gameplay {
+                    continue;
+                }
+                for sub in &row.manifest.subscriptions {
+                    ctx.charge_work(1, 0)?;
+                    if sub.resolved_stage() == ModuleSubscriptionStage::Tick {
+                        return Err(PagedActionError::Invalid(
+                            "gameplay requires Tick module routing",
+                        ));
+                    }
+                }
+            }
+            Ok(self
+                .commands
+                .stage
+                .as_ref()
+                .expect("admitted journal")
+                .private_event_count())
+        })?;
+        self.publish_expiries(maximum)?;
+        self.publish_gameplay_finalizations(maximum)?;
+        self.publish_crisis_tail(maximum)?;
+        self.publish_due_wars(maximum)?;
+        self.route_system_tail(start, worker, maximum)
+    }
+    pub(in super::super) fn route_system_tail(
+        &mut self,
+        start: usize,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+    ) -> Result<usize, EventRouteFailure> {
+        let end = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted journal")
+            .private_event_count();
+        self.route_system_events(start..end, worker, maximum)?;
+        Ok(end - start)
+    }
+    pub(in super::super) fn route_system_events(
+        &mut self,
+        indices: impl Iterator<Item = usize>,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+    ) -> Result<(), EventRouteFailure> {
+        let base = self.base;
+        let state = &base.state.module_states;
+        use oasis7_world_state::control_page_cbor::ControlPageContext;
+        let read = |key: &str, ctx: &mut ControlPageContext<'_, C>| {
+            pay_lookup(state.len(), key, ctx)?;
+            Ok(state.get(key).map(Vec::as_slice))
+        };
+        for index in indices {
+            self.run_private_post_event(
+                index,
+                None,
+                TickRulePrefix {
+                    treasury: &base.state.resources,
+                    read_reducer_state: &read,
+                },
+                worker,
+                maximum,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[path = "paged_tick_native_epochs.rs"]
+mod epochs;
+
 #[cfg(test)]
 #[path = "paged_tick_native_build_fifo_tests.rs"]
 mod tests;

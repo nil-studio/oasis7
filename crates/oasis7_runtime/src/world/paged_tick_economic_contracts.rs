@@ -1172,3 +1172,6 @@ fn prepare_atomic_writes<C: FnMut() -> bool>(
 #[cfg(test)]
 #[path = "paged_tick_economic_contract_tests.rs"]
 pub(super) mod tests;
+
+#[path = "paged_tick_contract_expiry.rs"]
+pub(super) mod expiry;
