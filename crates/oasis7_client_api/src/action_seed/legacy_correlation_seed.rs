@@ -654,23 +654,6 @@ decode_generic_struct!(crate::world_service::SubmitIntentRequest, T {
     signed_payload: ("signed_payload", T, required),
 });
 
-// Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: WakeConditionV1
-decode_struct!(oasis7_agent_api::legacy_scheduler::WakeConditionV1, roundtrip_wake_condition_v1 {
-    schema_version: ("schema_version", String, required),
-    kind: ("kind", String, required),
-    logical_tick: ("logical_tick", Option<u64>, default),
-    event_digest: ("event_digest", Option<String>, default),
-    receipt_id: ("receipt_id", Option<String>, default),
-    subject: (
-        "subject",
-        Option<oasis7_agent_api::legacy_scheduler::PreconditionSubjectV1>,
-        default
-    ),
-    path_or_rule: ("path_or_rule", Option<String>, default),
-    operator: ("operator", Option<String>, default),
-    expected_value_bytes: ("expected_value_bytes", Option<Vec<u8>>, default),
-});
-
 // Source: crates/oasis7_agent_api/src/game/executor.rs :: TaskContextAuthorityModeV1
 decode_enum!(oasis7_agent_api::game::TaskContextAuthorityModeV1, roundtrip_task_context_authority_mode_v1, external, "", "", {
     "native_executor_v1" => NativeExecutorV1,
@@ -699,6 +682,23 @@ decode_struct!(
         valid_until_tick: ("valid_until_tick", oasis7_agent_api::game::DecimalU64, required),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/legacy_scheduler.rs :: WakeConditionV1
+decode_struct!(oasis7_agent_api::legacy_scheduler::WakeConditionV1, roundtrip_wake_condition_v1 {
+    schema_version: ("schema_version", String, required),
+    kind: ("kind", String, required),
+    logical_tick: ("logical_tick", Option<u64>, default),
+    event_digest: ("event_digest", Option<String>, default),
+    receipt_id: ("receipt_id", Option<String>, default),
+    subject: (
+        "subject",
+        Option<oasis7_agent_api::legacy_scheduler::PreconditionSubjectV1>,
+        default
+    ),
+    path_or_rule: ("path_or_rule", Option<String>, default),
+    operator: ("operator", Option<String>, default),
+    expected_value_bytes: ("expected_value_bytes", Option<Vec<u8>>, default),
+});
 
 // Source: crates/oasis7_client_api/src/world_service.rs :: WorldIdentity
 decode_struct!(
