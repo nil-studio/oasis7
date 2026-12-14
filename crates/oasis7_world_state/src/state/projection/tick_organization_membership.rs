@@ -1,10 +1,15 @@
 //! Borrow complete effective interval histories and sparse controller binding edits.
 use super::tick_material_replay::visit_sorted;
+#[path = "tick_rule_debits.rs"]
+mod debits;
+use crate::world_rules::OrganizationDepositDelta;
 use crate::world_rules::{
     OrganizationActivityReceiptV1, OrganizationContinuityStateV1, OrganizationControllerBindingV1,
     OrganizationMembershipHistoryV1, OrganizationRegistrationV1, WorldRulesContinuityProjection,
     WorldRulesStateV1,
 };
+use debits::Additions;
+pub use debits::TickRuleDebits;
 use serde::{
     Serialize, Serializer,
     ser::{SerializeMap, SerializeStruct},
@@ -50,12 +55,12 @@ impl<'a> TickOrganizationSettlement<'a> {
 
 pub(super) fn project_tick_rules<'a>(
     base: &'a WorldRulesStateV1,
-    power: Option<&'a BTreeMap<String, i64>>,
+    debits: Option<&'a TickRuleDebits<'a>>,
     membership: Option<&'a TickOrganizationMembership<'a>>,
     settlements: &'a [TickOrganizationSettlement<'a>],
 ) -> impl Serialize + 'a {
     Rules {
-        power,
+        debits,
         base,
         edits: membership.map_or(&[][..], |membership| membership.edits),
         settlements,
@@ -82,6 +87,7 @@ impl<'a> TickOrganizationMembership<'a> {
         base: &'state WorldRulesStateV1,
     ) -> impl Serialize + 'state + use<'state> {
         Rules {
+            debits: None,
             base,
             edits: self.edits,
             settlements: &[],
@@ -90,7 +96,7 @@ impl<'a> TickOrganizationMembership<'a> {
 }
 
 struct Rules<'a> {
-    power: Option<&'a BTreeMap<String, i64>>,
+    debits: Option<&'a TickRuleDebits<'a>>,
     base: &'a WorldRulesStateV1,
     edits: &'a [TickOrganizationMembershipRow<'a>],
     settlements: &'a [TickOrganizationSettlement<'a>],
@@ -133,17 +139,28 @@ impl Serialize for Rules<'_> {
         let rules = WorldRulesContinuityProjection {
             base: self.base,
             organization_continuity: &Continuity {
+                debits: self.debits,
                 base,
                 edits: self.edits,
                 settlements: self.settlements,
             },
         };
-        if let Some(edits) = self.power {
-            rules.serialize_with_supply(
+        if let Some(edits) = self.debits {
+            rules.serialize_fields(
                 serializer,
                 &power::Supply {
                     base: &self.base.emergency_supply,
-                    edits,
+                    edits: edits.power,
+                },
+                &Additions {
+                    base: &self.base.requests,
+                    rows: Some(&edits.receipts),
+                    select: |row| row,
+                },
+                &Additions {
+                    base: &self.base.organization_estate,
+                    rows: Some(&edits.deposits),
+                    select: |row| &row.deposit,
                 },
             )
         } else {
@@ -159,12 +176,14 @@ struct ContinuityFields<'a> {
     availability: &'a BTreeMap<String, Vec<crate::world_rules::OrganizationAvailabilityIntervalV1>>,
     activity_receipts: ActivityReceipts<'a>,
     membership_history: Histories<'a>,
-    assets: &'a BTreeMap<String, crate::world_rules::OrganizationManifestAssetV1>,
+    assets:
+        Additions<'a, crate::world_rules::OrganizationManifestAssetV1, OrganizationDepositDelta>,
     cases: &'a BTreeMap<String, crate::world_rules::OrganizationContinuityCaseV1>,
     consumed_effects: &'a BTreeMap<String, String>,
 }
 
 struct Continuity<'a> {
+    debits: Option<&'a TickRuleDebits<'a>>,
     base: &'a OrganizationContinuityStateV1,
     edits: &'a [TickOrganizationMembershipRow<'a>],
     settlements: &'a [TickOrganizationSettlement<'a>],
@@ -183,6 +202,7 @@ impl Serialize for Continuity<'_> {
         } = self.base;
         ContinuityFields {
             registrations: Registrations {
+                debits: self.debits,
                 base: registrations,
                 edits: self.edits,
                 settlements: self.settlements,
@@ -196,7 +216,11 @@ impl Serialize for Continuity<'_> {
                 base: membership_history,
                 edits: self.edits,
             },
-            assets,
+            assets: Additions {
+                base: assets,
+                rows: self.debits.map(|r| &r.deposits),
+                select: |row| &row.asset,
+            },
             cases,
             consumed_effects,
         }
@@ -267,6 +291,7 @@ impl Serialize for ActivityReceiptRows<'_> {
 }
 
 struct Registrations<'a> {
+    debits: Option<&'a TickRuleDebits<'a>>,
     base: &'a BTreeMap<String, OrganizationRegistrationV1>,
     edits: &'a [TickOrganizationMembershipRow<'a>],
     settlements: &'a [TickOrganizationSettlement<'a>],
@@ -292,10 +317,12 @@ impl Serialize for Registrations<'_> {
                 let pause = pauses
                     .next_if(|settlement| settlement.organization_id == key)
                     .and_then(|settlement| settlement.paused_reason);
-                if edits.is_some() || pause.is_some() {
+                let deposit = self.debits.and_then(|r| r.manifests.get(key).copied());
+                if edits.is_some() || pause.is_some() || deposit.is_some() {
                     output.serialize_entry(
                         key,
                         &Registration {
+                            deposit,
                             row,
                             edits: edits.unwrap_or_default(),
                             pause,
@@ -311,6 +338,7 @@ impl Serialize for Registrations<'_> {
 }
 
 struct Registration<'a> {
+    deposit: Option<&'a OrganizationDepositDelta>,
     row: &'a OrganizationRegistrationV1,
     edits: &'a [TickMembershipMember<'a>],
     pause: Option<&'a str>,
@@ -346,6 +374,11 @@ impl Serialize for Registration<'_> {
             activity_last_closed_event_id,
             activity_last_closed_event_hash,
         } = self.row;
+        let (manifest_root, manifest_asset_refs) = self
+            .deposit
+            .map_or((manifest_root, manifest_asset_refs), |row| {
+                (&row.manifest_root, &row.manifest_asset_refs)
+            });
         let mut output = serializer.serialize_struct("OrganizationRegistrationV1", 26)?;
         macro_rules! fields {
             ($($field:ident),+ $(,)?) => { $(output.serialize_field(stringify!($field), $field)?;)+ };

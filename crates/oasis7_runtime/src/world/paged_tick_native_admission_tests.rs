@@ -115,3 +115,25 @@ fn emergency_recipe_debits_only_restricted_interval_once() {
         assert!(events.iter().any(|event|matches!(&event.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
     });
 }
+#[test]
+fn estate_receipts_and_latest_manifest_survive_retry_and_short_balance() {
+    use super::super::super::super::organization_deposit_action::tests::{envelope, setup};
+    let mut source = setup(crate::WorldState::default(), "owner", 7);
+    for (request, amount) in [("first", 3), ("second", 4), ("first", 3)] {
+        source.submit_action(envelope("owner", request, 0, amount).action);
+    }
+    let last = source.submit_action(envelope("owner", "short", 0, 1).action);
+    industry_fifo::compare(source, last, |prefix, events| {
+        assert_eq!(
+            prefix
+                .state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .organization_estate
+                .len(),
+            2
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}

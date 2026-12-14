@@ -246,7 +246,13 @@ impl EmergencySupplyStateV1 {
         now: u64,
         quantity: i64,
     ) -> Result<Self, WorldError> {
-        self.check_consumption_source(state, actor, obligation, now)?;
+        let owner = state
+            .resolved_agent_owner_view_with(
+                actor,
+                &mut |_, _| Ok::<_, std::convert::Infallible>(()),
+            )
+            .expect("infallible hot owner");
+        self.check_consumption_source(state, actor, obligation, now, owner)?;
         self.prepare_consumption(actor, obligation, recipe, now, quantity)
     }
     pub fn check_consumption_source(
@@ -255,6 +261,7 @@ impl EmergencySupplyStateV1 {
         actor: &str,
         obligation: &str,
         now: u64,
+        owner: Option<crate::world::ResolvedAgentOwnerView<'_>>,
     ) -> Result<(), WorldError> {
         let source = self
             .minimum_services
@@ -270,7 +277,12 @@ impl EmergencySupplyStateV1 {
                 .registered_at
                 .checked_add(600)
                 .is_none_or(|at| at > now)
-            || !super::minimum_service::source_owner_is_current(state, source)
+            || owner.is_none_or(|owner| {
+                owner.player_id != source.registration.controller_id
+                    || !owner.source_id_matches(&source.owner_source_id)
+                    || source.owner_source_id != source.registration.source_ref
+                    || owner.primary_agent_id != source.operator_agent_id
+            })
             || state
                 .gameplay_policy
                 .blocked_agents

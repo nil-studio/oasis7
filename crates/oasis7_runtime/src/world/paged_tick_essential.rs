@@ -118,17 +118,13 @@ pub(super) fn prepare<C: FnMut() -> bool>(
     };
     charge_service(service, ctx)?;
     charge_service(&source.registration, ctx)?;
-    let owner = state
-        .resolved_agent_owner_view_with(&source.registration.beneficiary_id, &mut |n, bytes| {
-            ctx.charge_work(n, bytes)
-        })?;
+    let owner =
+        state.resolved_agent_owner_view_with(actor, &mut |n, bytes| ctx.charge_work(n, bytes))?;
     if let Some(owner) = owner {
         let bytes = owner.player_id.len()
             + owner.source_id.formatted_len().ok_or_else(invalid)?
             + owner.primary_agent_id.len();
         ctx.charge_work(6, 6 * bytes as u64)?;
-        let mut extra = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-        scratch.merge(&mut extra).map_err(|_| invalid())?;
     }
     for blocked in &state.gameplay_policy.blocked_agents {
         ctx.charge_work(2, (actor.len() + blocked.len()) as u64)?;
@@ -140,7 +136,10 @@ pub(super) fn prepare<C: FnMut() -> bool>(
         .memory_budget()
         .reserve(actor.len() + id.len() + 128, MemoryClass::Ordinary)?;
     scratch.merge(&mut strings).map_err(|_| invalid())?;
-    if let Err(error) = supply.check_consumption_source(state, actor, id, now) {
+    pay_lookup(supply.minimum_services.len(), id, ctx)?;
+    pay_lookup(supply.services.len(), id, ctx)?;
+    pay_lookup(supply.services.len(), id, ctx)?;
+    if let Err(error) = supply.check_consumption_source(state, actor, id, now, owner) {
         reject!(error);
     }
     let lookup = need_key(id, now / 60 * 60);

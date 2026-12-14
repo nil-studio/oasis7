@@ -111,6 +111,7 @@ enum Domain {
     ProfileGovernance(u64),
     Review(u64),
     Market(u64),
+    EstateDeposit(u64),
     RecipeStart(u64),
     Production(u64),
     ClaimAcquisition(u64),
@@ -147,6 +148,7 @@ impl Domain {
             | Self::ProfileGovernance(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
+            | Self::EstateDeposit(action_id)
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
             | Self::Restricted(action_id)
@@ -261,6 +263,9 @@ impl Domain {
                     | crate::DomainEvent::FactoryProductionResumed { job_id: action_id, .. }
                 ) if *action_id == id
             ),
+            Self::EstateDeposit(id) => {
+                matches!(body,WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted{action_id,command:oasis7_agent_api::world_action::WorldRuleCommandV1::DepositOrganizationEstate{..},..}|crate::DomainEvent::ActionRejected{action_id,..}) if *action_id==id)
+            }
             Self::RecipeStart(id) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })

@@ -209,6 +209,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) meta_progress: &'a super::gameplay_meta::MetaProgressRows<'base>,
     pub(super) alliances: &'a super::alliance_rows::AllianceRows<'base>,
     pub(super) alliance_history: &'a super::gameplay_alliance::MembershipHistory<'base>,
+    pub(super) organization: &'a super::organization::OrganizationRows<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
     pub(super) pending_builds: &'a super::build_factory::PendingBuildRows<'base>,
     pub(super) modules: &'a ModuleRows<'base>,
@@ -247,6 +248,7 @@ where
         meta_progress,
         alliances,
         alliance_history,
+        organization,
         factories,
         pending_builds,
         modules,
@@ -316,7 +318,11 @@ where
                 let crises = crises.project(&world.state, maximum_projection, ctx)?;
                 let gameplay_votes =
                     gameplay_votes.project(&world.state, maximum_projection, ctx)?;
-                let restricted_power = &factories.recipes.power.values;
+                let rule_debits = organization.project_debits(
+                    &factories.recipes.power.values,
+                    maximum_projection,
+                    ctx,
+                )?;
                 let pending_recipes = factories.recipes.project_pending(&world.state, ctx)?;
                 let recipe_fields = factories.recipes.project_fields(&world.state, ctx)?;
                 let gameplay_proposals =
@@ -495,7 +501,7 @@ where
                 let validation = World::admit_state_rotation_validation(&world.state, ctx, 2, 1)
                     .map_err(stage_error)?;
                 let mut projection = WorldStateProjection::borrowed(validation.state())
-                    .with_tick_restricted_power(restricted_power)
+                    .with_tick_rule_debits(&rule_debits)
                     .with_command_overlay(CommandStateOverlay {
                         module_states: fields.module_states,
                         resources: treasury,
@@ -620,7 +626,6 @@ where
         &mut self,
         maximum: usize,
     ) -> Result<ReservedValue<String>, PagedActionError> {
-        self.contribute(|ctx| self.organization.require_canonical_prefix(ctx))?;
         self.ensure_tick_journal_stage()?;
         let stage = self
             .commands
@@ -649,6 +654,7 @@ where
                 meta_progress: &self.meta_progress,
                 alliances: &self.alliances,
                 alliance_history: &self.alliance_history,
+                organization: &self.organization,
                 factories: &self.factories,
                 pending_builds: &self.pending_builds,
                 modules: &self.modules,

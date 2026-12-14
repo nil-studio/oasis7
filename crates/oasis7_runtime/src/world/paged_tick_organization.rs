@@ -229,18 +229,55 @@ impl<'a> OrganizationRows<'a> {
         self.entries.len()
     }
 
-    pub(super) fn require_canonical_prefix(
-        &self,
+    pub(super) fn project_debits<'r>(
+        &'r self,
+        power: &'r std::collections::BTreeMap<String, i64>,
+        maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
-    ) -> Result<()> {
+    ) -> Result<ReservedValue<oasis7_world_state::state::TickRuleDebits<'r>>> {
+        use oasis7_proto::memory_budget::requested_btree_bytes;
+        use oasis7_world_state::state::TickRuleDebits;
         self.qualify(ctx)?;
-        ctx.charge_work(1, 0)?;
-        if !self.entries.is_empty() {
-            return Err(PagedActionError::Invalid(
-                "unprojected Tick organization candidate",
-            ));
+        let count = self.entries.len();
+        let nodes = requested_btree_bytes::<&str, &OrganizationDepositDelta>(count)
+            .and_then(|n| n.checked_mul(3))
+            .ok_or_else(invalid)?;
+        if nodes > maximum {
+            return Err(invalid());
         }
-        Ok(())
+        ctx.charge_work(count as u64 + 1, nodes as u64)?;
+        let fee = ctx.memory_budget().reserve(nodes, MemoryClass::Ordinary)?;
+        let mut rows = TickRuleDebits {
+            power,
+            receipts: Default::default(),
+            deposits: Default::default(),
+            manifests: Default::default(),
+        };
+        for entry in &self.entries {
+            let Entry::Effect(effect, _) = entry else {
+                return Err(invalid());
+            };
+            let OrganizationEffect::Deposit(delta) = &effect.delta else {
+                return Err(PagedActionError::Invalid(
+                    "unprojected Tick organization candidate",
+                ));
+            };
+            let (key, receipt) = &delta.receipt;
+            let org = delta.deposit.organization_id.as_str();
+            for id in [key.as_str(), org, delta.asset_key.as_str()] {
+                pay_lookup(count, id, ctx)?;
+            }
+            if rows.receipts.insert(key.as_str(), receipt).is_some()
+                || rows
+                    .deposits
+                    .insert(delta.asset_key.as_str(), delta.as_ref())
+                    .is_some()
+            {
+                return Err(invalid());
+            }
+            rows.manifests.insert(org, delta.as_ref());
+        }
+        Ok(fee.retain(rows))
     }
 
     pub(super) fn contract_views<'r>(

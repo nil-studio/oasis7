@@ -73,14 +73,21 @@ pub struct WorldRulesContinuityProjection<'a, T: ?Sized = OrganizationContinuity
 
 impl<T: Serialize + ?Sized> Serialize for WorldRulesContinuityProjection<'_, T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.serialize_with_supply(serializer, &self.base.emergency_supply)
+        self.serialize_fields(
+            serializer,
+            &self.base.emergency_supply,
+            &self.base.requests,
+            &self.base.organization_estate,
+        )
     }
 }
 impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
-    pub(crate) fn serialize_with_supply<S: serde::Serializer>(
+    pub(crate) fn serialize_fields<S: serde::Serializer>(
         &self,
         serializer: S,
         supply: &impl Serialize,
+        requests: &impl Serialize,
+        estate: &impl Serialize,
     ) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
@@ -88,10 +95,10 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
                 + usize::from(!substitution_is_empty(&self.base.substitution))
                 + usize::from(!ordinary_starter_is_empty(&self.base.ordinary_starter)),
         )?;
-        output.serialize_field("requests", &self.base.requests)?;
+        output.serialize_field("requests", requests)?;
         output.serialize_field("governance_effects", &self.base.governance_effects)?;
         output.serialize_field("organization_cases", &self.base.organization_cases)?;
-        output.serialize_field("organization_estate", &self.base.organization_estate)?;
+        output.serialize_field("organization_estate", estate)?;
         output.serialize_field("supply_authorizations", &self.base.supply_authorizations)?;
         output.serialize_field("supply_batches", &self.base.supply_batches)?;
         output.serialize_field("supply_lineages", &self.base.supply_lineages)?;

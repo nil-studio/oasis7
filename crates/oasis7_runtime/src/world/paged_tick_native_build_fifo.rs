@@ -106,7 +106,7 @@ where
                 if base.state.world_rules.is_some()
                     && !matches!(
                         &front.original.action,
-                        Action::ScheduleEssentialRecipe { .. }
+                        Action::ScheduleEssentialRecipe { .. } | Action::WorldRule{command:oasis7_agent_api::world_action::WorldRuleCommandV1::DepositOrganizationEstate{..},..}
                     )
                 {
                     return Err(unsupported("native actor/factory module/rule profile"));
@@ -116,7 +116,7 @@ where
                     Action::WorldServiceIntent { .. }
                         | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
-                        | Action::ScheduleEssentialRecipe { .. }
+                        | Action::ScheduleEssentialRecipe { .. } | Action::WorldRule{command:oasis7_agent_api::world_action::WorldRuleCommandV1::DepositOrganizationEstate{..},..}
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }

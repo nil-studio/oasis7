@@ -172,6 +172,43 @@ where
                     )
                 });
             }
+            Action::WorldRule {
+                command:
+                    oasis7_agent_api::world_action::WorldRuleCommandV1::DepositOrganizationEstate {
+                        ..
+                    },
+                ..
+            } => {
+                if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+                    self.publish_action_outcome(front, accepted, maximum)?;
+                }
+                let body = self
+                    .contribute_direct_estate_deposit(
+                        front,
+                        settled.final_action.as_ref(),
+                        &[],
+                        maximum,
+                        |_, _| Ok(true),
+                    )?
+                    .ok_or(PagedActionError::Invalid("missing estate deposit body"))?;
+                self.ensure_tick_journal_stage()?;
+                let stage = self.commands.stage.as_mut().expect("estate deposit stage");
+                let index = stage.private_event_count();
+                let cause = crate::CausedBy::Action(front.original.id);
+                let meta = oasis7_world_state::control_page_cbor::TickEventMeta {
+                    caused_by: Some(&cause),
+                    ..stage.module_event_metadata()
+                };
+                let event = self.control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| {
+                        ctx.wrap_tick_domain_event(meta, body, maximum)
+                            .map_err(PagedActionError::from)
+                    })
+                })?;
+                let id =
+                    stage.append_indexed_estate_deposit(self.control, front.original.id, event)?;
+                Some((PublishedActionResult { id, index }, settled.into_origin()))
+            }
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
                     return self.contribute(|_| {
