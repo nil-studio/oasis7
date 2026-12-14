@@ -73,31 +73,89 @@ pub struct WorldRulesContinuityProjection<'a, T: ?Sized = OrganizationContinuity
 
 impl<T: Serialize + ?Sized> Serialize for WorldRulesContinuityProjection<'_, T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.serialize_fields(
+            serializer,
+            &self.base.emergency_supply,
+            &self.base.requests,
+            &self.base.organization_estate,
+            &self.base.governance_effects,
+            None,
+        )
+    }
+}
+impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
+    pub(crate) fn serialize_fields<S: serde::Serializer>(
+        &self,
+        serializer: S,
+        supply: &impl Serialize,
+        requests: &impl Serialize,
+        estate: &impl Serialize,
+        governance: &impl Serialize,
+        recovery: Option<&TickSupplyChanges<'_>>,
+    ) -> Result<S::Ok, S::Error> {
+        let work = &self.base.industrial_work;
+        let has_starter = !ordinary_starter_is_empty(&self.base.ordinary_starter)
+            || recovery.is_some_and(|r| !r.claims.is_empty());
+        let has_substitution = !substitution_is_empty(&self.base.substitution)
+            || recovery.is_some_and(|r| !r.substitutes.is_empty());
+        let has_work = !industrial_work_is_empty(work)
+            || recovery.is_some_and(|r| {
+                !r.lots.is_empty() || !r.authorities.is_empty() || !r.roots.is_empty()
+            });
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
-            11 + usize::from(!industrial_work_is_empty(&self.base.industrial_work))
-                + usize::from(!substitution_is_empty(&self.base.substitution))
-                + usize::from(!ordinary_starter_is_empty(&self.base.ordinary_starter)),
+            11 + usize::from(has_work) + usize::from(has_substitution) + usize::from(has_starter),
         )?;
-        output.serialize_field("requests", &self.base.requests)?;
-        output.serialize_field("governance_effects", &self.base.governance_effects)?;
+        output.serialize_field("requests", requests)?;
+        output.serialize_field("governance_effects", governance)?;
         output.serialize_field("organization_cases", &self.base.organization_cases)?;
-        output.serialize_field("organization_estate", &self.base.organization_estate)?;
-        output.serialize_field("supply_authorizations", &self.base.supply_authorizations)?;
-        output.serialize_field("supply_batches", &self.base.supply_batches)?;
-        output.serialize_field("supply_lineages", &self.base.supply_lineages)?;
-        output.serialize_field("supply_shipments", &self.base.supply_shipments)?;
+        output.serialize_field("organization_estate", estate)?;
+        output.serialize_field(
+            "supply_authorizations",
+            &Replaced(
+                &self.base.supply_authorizations,
+                recovery.map(|r| &r.authorizations),
+            ),
+        )?;
+        output.serialize_field(
+            "supply_batches",
+            &Replaced(&self.base.supply_batches, recovery.map(|r| &r.batches)),
+        )?;
+        output.serialize_field(
+            "supply_lineages",
+            &Replaced(&self.base.supply_lineages, recovery.map(|r| &r.lineages)),
+        )?;
+        output.serialize_field(
+            "supply_shipments",
+            &Replaced(&self.base.supply_shipments, recovery.map(|r| &r.shipments)),
+        )?;
         output.serialize_field("organization_continuity", self.organization_continuity)?;
-        output.serialize_field("emergency_supply", &self.base.emergency_supply)?;
+        output.serialize_field("emergency_supply", supply)?;
         output.serialize_field("agent_orders", &self.base.agent_orders)?;
-        if !industrial_work_is_empty(&self.base.industrial_work) {
-            output.serialize_field("industrial_work", &self.base.industrial_work)?;
+        if has_work {
+            output.serialize_field("industrial_work", &WorkProjection(work, recovery))?;
         }
-        if !substitution_is_empty(&self.base.substitution) {
-            output.serialize_field("substitution", &self.base.substitution)?;
+        if has_substitution {
+            output.serialize_field(
+                "substitution",
+                &SubstitutionProjection(&self.base.substitution, recovery),
+            )?;
         }
-        if !ordinary_starter_is_empty(&self.base.ordinary_starter) {
-            output.serialize_field("ordinary_starter", &self.base.ordinary_starter)?;
+        if has_starter {
+            #[derive(Serialize)]
+            #[serde(rename = "OrdinaryStarterStateV1")]
+            struct Starter<O, C> {
+                offers: O,
+                claims: C,
+            }
+            let base = &self.base.ordinary_starter;
+            output.serialize_field(
+                "ordinary_starter",
+                &Starter {
+                    offers: &base.offers,
+                    claims: crate::state::RuleOverlay(&base.claims, recovery.map(|r| &r.claims)),
+                },
+            )?;
         }
         output.end()
     }
@@ -172,17 +230,7 @@ impl PreparedWorldRule {
         if serde_json::to_vec(command)?.len() > 65_536 {
             return Err(invalid("world_rule_command_too_large"));
         }
-        if matches!(
-            command,
-            WorldRuleCommandV1::OpenOrganizationProtection { .. }
-                | WorldRuleCommandV1::BeginOrganizationDissolution { .. }
-                | WorldRuleCommandV1::AdvanceOrganization { .. }
-                | WorldRuleCommandV1::GrantOrganizationScope { .. }
-                | WorldRuleCommandV1::RevokeOrganizationScope { .. }
-                | WorldRuleCommandV1::RequestOrganizationRecovery { .. }
-                | WorldRuleCommandV1::ResolveOrganizationRecovery { .. }
-                | WorldRuleCommandV1::DisposeOrganizationEstate { .. }
-        ) {
+        if retired_organization_command(command) {
             return Err(invalid("organization_continuity_upgrade_required"));
         }
         if command
@@ -384,6 +432,25 @@ impl PreparedWorldRule {
         }
         Ok(())
     }
+}
+pub fn retired_organization_command(command: &WorldRuleCommandV1) -> bool {
+    matches!(
+        command,
+        WorldRuleCommandV1::OpenOrganizationProtection { .. }
+            | WorldRuleCommandV1::BeginOrganizationDissolution { .. }
+            | WorldRuleCommandV1::AdvanceOrganization { .. }
+            | WorldRuleCommandV1::GrantOrganizationScope { .. }
+            | WorldRuleCommandV1::RevokeOrganizationScope { .. }
+            | WorldRuleCommandV1::RequestOrganizationRecovery { .. }
+            | WorldRuleCommandV1::ResolveOrganizationRecovery { .. }
+            | WorldRuleCommandV1::DisposeOrganizationEstate { .. }
+    )
+}
+/// These originals can only replay a stored effect or terminate at admission.
+pub fn terminal_world_rule(command: &WorldRuleCommandV1) -> bool {
+    retired_organization_command(command)
+        || command.is_runtime_observation()
+        || supply::terminal_supply(command)
 }
 pub fn invalid(reason: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid {
@@ -697,4 +764,47 @@ pub fn validate_manufactured_world_scope(
         return Err(invalid("manufactured_actor_world_binding_mismatch"));
     }
     Ok(())
+}
+
+struct WorkProjection<'a>(&'a IndustrialWorkStateV1, Option<&'a TickSupplyChanges<'a>>);
+impl Serialize for WorkProjection<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use crate::state::RuleOverlay;
+        let Some(changes) = self.1 else {
+            return self.0.serialize(serializer);
+        };
+        let mut output = serializer.serialize_struct("IndustrialWorkStateV1", 7)?;
+        output.serialize_field("roots", &RuleOverlay(&self.0.roots, Some(&changes.roots)))?;
+        output.serialize_field("lots", &RuleOverlay(&self.0.lots, Some(&changes.lots)))?;
+        output.serialize_field(
+            "imported_lot_authorities",
+            &RuleOverlay(&self.0.imported_lot_authorities, Some(&changes.authorities)),
+        )?;
+        output.serialize_field("receipts", &self.0.receipts)?;
+        output.serialize_field("sink_keys", &self.0.sink_keys)?;
+        output.serialize_field("bindings", &self.0.bindings)?;
+        output.serialize_field("dispositions", &self.0.dispositions)?;
+        output.end()
+    }
+}
+
+struct SubstitutionProjection<'a>(&'a SubstitutionStateV1, Option<&'a TickSupplyChanges<'a>>);
+impl Serialize for SubstitutionProjection<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use crate::state::RuleOverlay;
+        let Some(changes) = self.1 else {
+            return self.0.serialize(serializer);
+        };
+        let mut output = serializer.serialize_struct("SubstitutionStateV1", 6)?;
+        output.serialize_field(
+            "authorities",
+            &RuleOverlay(&self.0.authorities, Some(&changes.substitutes)),
+        )?;
+        output.serialize_field("decisions", &self.0.decisions)?;
+        output.serialize_field("settlements", &self.0.settlements)?;
+        output.serialize_field("conversion_domains", &self.0.conversion_domains)?;
+        output.serialize_field("terminal_used", &self.0.terminal_used)?;
+        output.serialize_field("retained_residuals", &self.0.retained_residuals)?;
+        output.end()
+    }
 }

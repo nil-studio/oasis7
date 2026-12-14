@@ -28,7 +28,7 @@ impl From<PagedActionError> for NativeBuildFifoFailure {
 /// still own the transition to Ready.
 pub(in super::super) struct NativeFifoDrained<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C>
 {
-    frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+    pub(in super::super) frame: TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
 }
 
 type FifoResult<T> = Result<T, NativeBuildFifoFailure>;
@@ -46,7 +46,7 @@ where
         maximum: usize,
     ) -> FifoResult<NativeFifoDrained<'frame, 'io, 'parent, 'ctx, R, W, C>> {
         let control = self.frame.control;
-        let result = self.publish_native_fifo(worker, maximum);
+        let result = self.publish_native_fifo(worker, maximum, |_, _, _| Ok(()));
         if result.is_err() {
             // The actual paid error still escapes, never a partially consumed phase.
             let failed = || ControlPageError::Invalid("ordinary native actor/factory FIFO aborted");
@@ -62,6 +62,11 @@ where
         self,
         worker: &mut RawCommandWorker<'_>,
         maximum: usize,
+        mut after: impl FnMut(
+            &mut TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>,
+            u64,
+            &super::super::PublishedActionResult,
+        ) -> Result<(), PagedActionError>,
     ) -> FifoResult<NativeFifoDrained<'frame, 'io, 'parent, 'ctx, R, W, C>> {
         let TickBeforeFifo {
             mut frame,
@@ -71,7 +76,6 @@ where
         let base = frame.base;
         let unsupported = PagedActionError::Unsupported;
         let invalid = PagedActionError::Invalid;
-        let safe_alt = &base.capability_revocation_state.safe_alternatives;
         frame.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
@@ -79,37 +83,8 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
-                    if !with_modules || base.state.world_rules.is_some() {
+                    if !with_modules {
                         return Err(unsupported("native actor/factory module/rule profile"));
-                    }
-                    // Only modules active at entry could have subscribed to the prologue.
-                    // Later activations are routed from the staged module view.
-                    let registry = &base.module_registry;
-                    ctx.charge_work(registry.active.len() as u64, 0)?;
-                    let instances = &base.state.module_instances;
-                    ctx.charge_work(instances.len() as u64, 0)?;
-                    let active_instances = instances
-                        .values()
-                        .filter(|row| row.active)
-                        .map(|row| (&row.module_id, &row.module_version));
-                    for (id, version) in registry.active.iter().chain(active_instances) {
-                        let key = super::super::module_read_view::paid_module_record_key(
-                            id, version, maximum, ctx,
-                        )?;
-                        pay_lookup(registry.records.len(), key.as_str(), ctx)?;
-                        if registry
-                            .records
-                            .get(key.as_str())
-                            .is_none_or(|r| !r.manifest.subscriptions.is_empty())
-                        {
-                            return Err(unsupported("native actor/factory module/rule profile"));
-                        }
-                    }
-                    // SafeAlternative binds an actual action ID independently of
-                    // its family. Do not authorize any row until the paid guard
-                    // and terminal checks are wired; no caller-supplied flag.
-                    if !safe_alt.is_empty() {
-                        return Err(unsupported("native actor/factory SafeAlternative"));
                     }
                     Ok::<(), PagedActionError>(())
                 })
@@ -118,8 +93,33 @@ where
         // Every front reads the candidate produced by the preceding one.
         // An unsupported later original aborts the entire private transaction.
         while let Some(front) = frame.next_governance_front(maximum, maximum)? {
+            if let Some(reason) = frame.prepare_retained_safe_guard(
+                &front,
+                &base.state.gameplay_policy.forbidden_location_ids,
+                maximum,
+            )? {
+                let result = frame.publish_safe_refusal(&front, &reason, maximum)?;
+                frame.publish_safe_terminal(&front, &result, maximum)?;
+                after(&mut frame, front.original.id, &result)?;
+                continue;
+            }
             frame.contribute(|ctx| {
                 ctx.charge_work(2, 0)?;
+                if let Action::WorldRule { command, .. } = &front.original.action
+                    && !super::super::organization_deposit_action::supported(command)
+                {
+                    return Err(unsupported("native actor/factory FIFO front"));
+                }
+                if (base.state.world_rules.is_some() || frame.organization.input_position() != 0)
+                    && !matches!(
+                        &front.original.action,
+                        Action::ScheduleEssentialRecipe { .. }
+                            | Action::WorldRule { .. }
+                            | Action::TransferResource { .. }
+                    )
+                {
+                    return Err(unsupported("native actor/factory module/rule profile"));
+                }
                 if !matches!(
                     &front.original.action,
                     Action::BuildFactoryWithModule { .. }
@@ -127,6 +127,9 @@ where
                         | Action::ScheduleRecipeWithModule { .. }
                         | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
+                        | Action::WorldServiceIntent { .. }
+                        | Action::ScheduleEssentialRecipe { .. }
+                        | Action::WorldRule { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
                         | Action::RecycleFactory { .. }
@@ -210,6 +213,9 @@ where
                 }
                 Ok(())
             })?;
+            // Depreciation has already routed its event prefix through
+            // this Stage. Resolve active targets at each actual phase
+            // so preceding reducer changes and rule rewrites are visible.
             let state = &base.state.module_states;
             let read_reducer = |key: &str, ctx: &mut super::ControlPageContext<'_, C>| {
                 pay_lookup(state.len(), key, ctx)?;
@@ -254,6 +260,7 @@ where
                             .run_private_post_event(index, None, prefix(), worker, maximum)
                             .map_err(NativeBuildFifoFailure::Event)?;
                     }
+                    after(&mut frame, front.original.id, &result)?;
                     frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
                     continue;
                 }
@@ -276,6 +283,11 @@ where
                     .run_settled_pre_post_events(&front, &mut published, prefix(), worker, maximum)
                     .map_err(NativeBuildFifoFailure::Event)?;
             }
+            frame.publish_safe_terminal(&front, published.result(), maximum)?;
+            let result = super::super::PublishedActionResult {
+                id: published.result().id,
+                index: published.result().index,
+            };
             frame
                 .run_settled_post_action(&front, published, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Rule)?;
@@ -285,6 +297,7 @@ where
             frame
                 .run_private_post_event(tail, None, prefix(), worker, maximum)
                 .map_err(NativeBuildFifoFailure::Event)?;
+            after(&mut frame, front.original.id, &result)?;
             frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
         }
         Ok(NativeFifoDrained { frame })
@@ -294,3 +307,6 @@ where
 #[cfg(test)]
 #[path = "paged_tick_native_build_fifo_tests.rs"]
 mod tests;
+
+#[path = "paged_tick_stage_s1_queue.rs"]
+pub(in super::super) mod queue;

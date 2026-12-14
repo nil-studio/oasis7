@@ -5,10 +5,8 @@ use crate::world::paged_actions::tests::no_stop;
 use crate::world::paged_actions::tests::{
     Pages, bootstrap_with_roots, limits, pages, parent, quota, work,
 };
-use crate::world::safe_alternative::tests::{execute, fixture, proposal, signed};
 use crate::{CausedBy, DomainEvent, World, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId, ResourceKind};
-use oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Alt;
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionTransaction, RootSetV1},
     incremental_value::ValueTreeError,
@@ -145,6 +143,8 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
+#[path = "paged_tick_native_admission_tests.rs"]
+mod admission;
 #[path = "paged_tick_native_claim_fifo_tests.rs"]
 mod claim_fifo;
 
@@ -907,58 +907,40 @@ fn assert_aborted<C: FnMut() -> bool>(
 }
 
 #[test]
-fn native_build_fifo_rejects_an_earlier_unsupported_original() {
-    let (mut world, build) = funded_build();
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
-    });
-    world.submit_action(build);
-    assert_unsupported(world, "native actor/factory FIFO front");
+fn unsupported_original_aborts_before_or_after_a_paid_build() {
+    for late in [false, true] {
+        let (mut world, build) = funded_build();
+        let order = Action::WorldRule {
+            actor_id: BUILDER.into(),
+            request_id: "future".into(),
+            command: oasis7_agent_api::world_action::WorldRuleCommandV1::DeliverAgentOrder {
+                order_id: "pending".into(),
+            },
+        };
+        let mut actions = [build, order];
+        if !late {
+            actions.reverse();
+        }
+        for action in actions {
+            world.submit_action(action);
+        }
+        assert_unsupported(world, "native actor/factory FIFO front");
+    }
 }
 
-#[test]
-fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
-    let (mut world, build) = funded_build();
-    world.submit_action(build);
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
-    });
-    assert_unsupported(world, "native actor/factory FIFO front");
-}
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+#[path = "paged_tick_native_active_rule_tests.rs"]
+mod active_rule;
+
+#[path = "paged_tick_native_safe_fifo_tests.rs"]
+mod safe_fifo;
 
 #[test]
-fn native_build_fifo_rejects_real_safe_alternative_binding() {
-    let (mut world, private) = fixture();
-    let record = world
-        .apply_authenticated_safe_alternative(&proposal(&private, "guard-native-build"))
-        .unwrap();
-    let candidate = &record["candidates"][0];
-    let confirmation = signed(
-        &private,
-        Alt::Confirm {
-            request_id: record["request_id"].as_str().unwrap().into(),
-            generation: 1,
-            candidate_id: candidate["candidate_id"].as_str().unwrap().into(),
-            candidate_digest: candidate["candidate_digest"].as_str().unwrap().into(),
-            confirmation_id: "native-build-confirm".into(),
-            valid_until_tick: 15,
-        },
-    );
-    let record = world
-        .apply_authenticated_safe_alternative(&confirmation)
-        .unwrap();
-    let accepted = world
-        .apply_authenticated_safe_alternative(&execute(&private, &record))
-        .unwrap();
-    let actual = world.pending_actions.front().unwrap();
-    let protected_id = accepted["authorization"]["action_id"].as_u64();
-    assert_eq!(protected_id, Some(actual.id));
-    assert!(world.safe_alternative_action_guard(actual).is_ok());
-    assert_unsupported(world, "native actor/factory SafeAlternative");
-}
-
-#[test]
-fn native_build_fifo_rejects_a_matching_active_rule() {
+fn matching_active_rule_without_its_artifact_aborts_before_factory_publication() {
     let (mut world, build) = funded_build();
     let manifest = ModuleManifest {
         module_id: "build-rule".into(),
@@ -966,7 +948,7 @@ fn native_build_fifo_rejects_a_matching_active_rule() {
         version: "v1".into(),
         kind: ModuleKind::Reducer,
         role: ModuleRole::Rule,
-        wasm_hash: "rule-no-worker".into(),
+        wasm_hash: "a".repeat(64),
         interface_version: "wasm-1".into(),
         exports: vec!["run".into()],
         subscriptions: vec![ModuleSubscription {
@@ -994,7 +976,14 @@ fn native_build_fifo_rejects_a_matching_active_rule() {
         },
     );
     world.submit_action(build);
-    assert_unsupported(world, "native actor/factory module/rule profile");
+    with_phase(world, no_stop, |phase, worker| {
+        let control = phase.frame.control;
+        assert!(matches!(
+            phase.drain_native_fifo(worker, MAX),
+            Err(NativeBuildFifoFailure::Rule(_))
+        ));
+        assert_aborted(control);
+    });
 }
 
 fn assert_unsupported(world: World, expected: &'static str) {

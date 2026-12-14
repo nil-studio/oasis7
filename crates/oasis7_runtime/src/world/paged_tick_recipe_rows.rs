@@ -179,6 +179,7 @@ impl<T> PreparedStringRows<T> {
 
 #[derive(Default)]
 pub(super) struct RecipeRows {
+    pub(super) power: super::recipe::essential::PowerRows,
     pending: BTreeMap<ActionId, ReservedValue<RecipeJobState>>,
     pending_nodes: Option<MemoryReservation>,
     productions: StringRows<RecipeProduction>,
@@ -374,6 +375,7 @@ impl RecipeRows {
     pub(super) fn prepare<C: FnMut() -> bool>(
         &self,
         plan: &RecipeStartPlan<'_, MemoryReservation>,
+        binding: Option<&str>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedRecipeRows> {
@@ -385,7 +387,7 @@ impl RecipeRows {
             self.pending_nodes.as_ref(),
             ctx,
         )?;
-        let pending = ctx.construct_tick_recipe_start_job(plan, maximum)?;
+        let pending = ctx.construct_bound_recipe_start_job(plan, binding, maximum)?;
         let productions = self.productions.prepare(
             || std::iter::once((event.factory_id, ())),
             |(), ctx| {

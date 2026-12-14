@@ -135,7 +135,7 @@ pub(crate) mod industrial_fixture;
 #[cfg(feature = "test_tier_full")]
 mod industrial_tests;
 #[cfg(feature = "test_tier_full")]
-mod organization_continuity_tests;
+pub(crate) mod organization_continuity_tests;
 mod organization_tests;
 mod supply_tests;
 
@@ -147,3 +147,10 @@ pub fn emergency_authorize_fixture() -> (World, Action) {
 pub fn essential_recipe_fixture() -> (World, Action) {
     supply_tests::essential_recipe_fixture()
 }
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+pub fn freeze_fixture() -> World {
+    supply_tests::freeze_fixture()
+}
+
+pub(crate) use supply_tests::starter_minimum;

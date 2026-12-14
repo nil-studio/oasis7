@@ -159,12 +159,86 @@ class Workspace(unittest.TestCase):
         self.assertEqual(cache.production_decision(client, request), 'produce')
         client.list_active_runs.return_value = [dict(id=12, path=cache.WORKFLOW, head_sha='b' * 40,
                                                       head_branch='main', event='push')]
-        with patch.dict(os.environ, GITHUB_EVENT_NAME='push'):
-            self.assertEqual(cache.production_decision(client, request), 'deferred')
-        with patch.dict(os.environ, GITHUB_EVENT_NAME='schedule'):
-            client.request.side_effect = [dict(total_count=0, jobs=[]), dict(total_count=101, jobs=[]),
-                dict(total_count=101, jobs=[dict(name='build / oasis7-test-build-trusted', status='in_progress')])]
+        with patch.dict(os.environ, GITHUB_EVENT_NAME='push'), patch.object(cache.time, 'sleep') as sleep_mock:
+            # 1) Targeted main-fast push: select running -> select finishes & trusted writer skipped -> produce!
+            client.request.side_effect = [
+                dict(total_count=1, jobs=[dict(name='select', status='in_progress')]),
+                dict(status='in_progress'),
+                dict(total_count=3, jobs=[
+                    dict(name='select', status='completed', conclusion='success'),
+                    dict(name='oasis7-test-build-candidate / oasis7-test-build-candidate', status='in_progress'),
+                    dict(name='oasis7-test-build-trusted', status='completed', conclusion='skipped'),
+                ]),
+            ]
             self.assertEqual(cache.production_decision(client, request), 'produce')
+            self.assertEqual(sleep_mock.call_count, 1)
+            # 2) Scheduled rust-full.yml periodic-admission pending -> skipped -> produce!
+            sleep_mock.reset_mock()
+            client.request.side_effect = [
+                dict(total_count=1, jobs=[dict(name='periodic-admission', status='in_progress')]),
+                dict(status='in_progress'),
+                dict(total_count=2, jobs=[
+                    dict(name='periodic-admission', status='completed', conclusion='success'),
+                    dict(name='select', status='completed', conclusion='skipped'),
+                ]),
+            ]
+            self.assertEqual(cache.production_decision(client, request), 'produce')
+            self.assertEqual(sleep_mock.call_count, 1)
+            # 3) Full-scope push that gets cancelled while select was pending -> produce!
+            sleep_mock.reset_mock()
+            client.request.side_effect = [
+                dict(total_count=1, jobs=[dict(name='main-fast-admission', status='in_progress')]),
+                dict(status='completed', conclusion='cancelled'),
+            ]
+            self.assertEqual(cache.production_decision(client, request), 'produce')
+            # 4) Active trusted writer, bootstrap maintenance, or post-build retry handoff gap -> deferred!
+            sleep_mock.reset_mock()
+            for active_jobs in (
+                [dict(name='select', status='completed', conclusion='success'),
+                 dict(name='oasis7-test-build-trusted / oasis7-test-build-trusted', status='in_progress')],
+                [dict(name='cache-bootstrap-maintenance', status='in_progress')],
+                [dict(name='oasis7-test-build-trusted', status='completed', conclusion='success'),
+                 dict(name='formal-debug-build-trusted', status='in_progress')],
+                [dict(name='oasis7-test-build-trusted', status='completed', conclusion='success'),
+                 dict(name='cache-maintenance', status='in_progress')],
+                [dict(name='oasis7-test-build-trusted', status='completed', conclusion='success'),
+                 dict(name='cache-maintenance', status='completed', conclusion='success')],
+                [dict(name='oasis7-test-build-trusted', status='completed', conclusion='success'),
+                 dict(name='ordinary-cache-retry', status='queued')],
+            ):
+                client.request.side_effect = [dict(total_count=len(active_jobs), jobs=active_jobs)]
+                self.assertEqual(cache.production_decision(client, request), 'deferred', active_jobs)
+            sleep_mock.assert_not_called()
+            # 5) Trusted writer succeeded and retry completed/skipped without saving -> produce (or present if saved)!
+            client.request.side_effect = [
+                dict(total_count=3, jobs=[
+                    dict(name='oasis7-test-build-trusted', status='completed', conclusion='success'),
+                    dict(name='cache-maintenance', status='completed', conclusion='skipped'),
+                    dict(name='ordinary-cache-retry', status='completed', conclusion='skipped'),
+                ]),
+            ]
+            self.assertEqual(cache.production_decision(client, request), 'produce')
+            # 6) Selection remains unsettled past bounded API deadline / request cap -> fail-safe deferred!
+            client.deadline = cache.time.monotonic() + 5
+            client.request.side_effect = [
+                dict(total_count=1, jobs=[dict(name='select', status='in_progress')]),
+            ]
+            self.assertEqual(cache.production_decision(client, request), 'deferred')
+            del client.deadline
+            client.request.side_effect = cache.maintenance.MaintenanceError('cache API request/time budget exhausted')
+            self.assertEqual(cache.production_decision(client, request), 'deferred')
+            client.request.side_effect = cache.maintenance.MaintenanceError('HTTP 403 Forbidden')
+            with self.assertRaisesRegex(cache.maintenance.MaintenanceError, '403'):
+                cache.production_decision(client, request)
+        with patch.dict(os.environ, GITHUB_EVENT_NAME='schedule'):
+            client.request.side_effect = [
+                dict(total_count=0, jobs=[]),
+                dict(total_count=1, jobs=[dict(name='cache-bootstrap-maintenance', status='in_progress')]),
+                dict(total_count=101, jobs=[]),
+                dict(total_count=101, jobs=[dict(name='build / oasis7-test-build-trusted', status='in_progress')]),
+            ]
+            self.assertEqual(cache.production_decision(client, request), 'produce')
+            self.assertEqual(cache.production_decision(client, request), 'deferred')
             self.assertEqual(cache.production_decision(client, request), 'deferred')
         ref = 'nil-studio/oasis7/.github/workflows/ordinary-cache.yml@refs/heads/main'
         with patch.dict(os.environ, environment(GITHUB_WORKFLOW_REF=ref), clear=True):

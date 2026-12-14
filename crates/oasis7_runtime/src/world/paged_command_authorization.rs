@@ -67,6 +67,7 @@ pub(in crate::world) struct PreparedCommandAuthorization {
 }
 #[derive(Default)]
 pub(in crate::world) struct CommandAllocations {
+    safe_alternatives: MapAllocations,
     grants: MapAllocations,
     nonces: MapAllocations,
     budgets: MapAllocations,

@@ -32,7 +32,7 @@ pub(in crate::world) struct ShadowInput<'a> {
     pub registry: &'a oasis7_wasm_abi::ModuleRegistry,
     pub current: &'a crate::Manifest,
     pub artifact: bool,
-    pub now: crate::WorldTime,
+    pub check_cap: &'a mut dyn FnMut(&str) -> Result<(), WorldError>,
     pub storage: Option<bool>,
     pub admission: &'a dyn Fn(&oasis7_wasm_abi::ModuleManifest) -> Result<(), WorldError>,
 }

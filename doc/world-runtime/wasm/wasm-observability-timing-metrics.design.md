@@ -88,7 +88,7 @@ WasmObservationWindowV1 是 target diagnostic projection：`{schema_version:"Was
 
 以上 p50/p95 是本地、未版本化 monitor summary 的派生值，沿用 `window.executor.p50_call_ms` / `p95_call_ms`、`window.router.p50_match_ms` / `p95_match_ms` 路径及 `{bucket_label,upper_bound_ms,lower_bound_ms,samples}` 对象形状。status snapshot 的 producer 字段及 JSON 数字格式保持现状；本地 monitor 修复不会激活 `WasmObservationWindowV1`、加入 status schema/version 字段或改变 endpoint 表示。`WasmObservationWindowV1` 仍是后续 consumer 显式协商的 target diagnostic projection。
 
-当前源码复核于 `f97f2253cdcb163bf984e3c90d59d792fe1c9b19`（2026-10-15），仅静态核读。当前已有 code locations 为 build suite timing、executor/router shared snapshots、status_payload.wasm 和 monitor/module_observe。它们仅 located implementation anchors：`tools/wasm_build_suite/src/lib.rs`、`crates/oasis7_wasm_executor/src/lib.rs`、`crates/oasis7_wasm_router/src/lib.rs`、`crates/oasis7_chain_runtime/src/host/status_payload.rs`、`scripts/oasis7-node-wasm-metrics-monitor.test.sh`、`tools/wasm_module_observe`；本次未执行。
+当前源码复核于 `f97f2253cdcb163bf984e3c90d59d792fe1c9b19`（2026-10-15），仅静态核读。当前已有 code locations 为 build suite timing、executor/router shared snapshots、status_payload.wasm 和 monitor/module_observe。它们仅 located implementation anchors：`tools/wasm_build_suite/src/lib.rs`、`crates/oasis7_wasm_executor/src/lib.rs`、`crates/oasis7_wasm_router/src/lib.rs`、`crates/oasis7_chain_runtime/src/host/status_payload.rs`、`scripts/tests/oasis7-node-wasm-metrics-monitor.test.py`、`tools/wasm_module_observe`；本次未执行。
 
 module observe contract/perf 不等于 functional/release/DC5 proof。观测 restart/reset、zero traffic、degraded lock、top11 clipping、dry_run missing timing、repeat0 rejection、changed locator equal bytes 必须各有 fixture。新字段 consumer 显式版本协商；rollback 原 reader 不能静默误解新版本，也不得影响执行状态。
 

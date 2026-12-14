@@ -26,9 +26,9 @@ pub(super) struct DepositActionLimits {
     pub(super) delta_bytes: usize,
 }
 
-pub(super) struct DepositActionPlan {
+pub(super) struct DepositActionPlan<T = OwnedOrganizationDepositDelta> {
     pub(super) body: OwnedTickDomainEvent,
-    pub(super) delta: Option<OwnedOrganizationDepositDelta>,
+    pub(super) delta: Option<T>,
 }
 
 pub(super) type RecordedDepositPlan =
@@ -51,6 +51,7 @@ impl DepositActionRead<'_> {
     /// action before current-actor authority is evaluated. The Tick caller
     /// has already run common action, safe-alternative and delegation gates.
     // dark: #8600
+    #[cfg(test)]
     pub(super) fn prepare_action<C: FnMut() -> bool>(
         self,
         envelope: &ActionEnvelope,
@@ -58,13 +59,37 @@ impl DepositActionRead<'_> {
         limits: DepositActionLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<DepositActionPlan> {
+        self.prepare_with(envelope, now, limits, ctx, |event, max, ctx| {
+            ctx.prepare_organization_deposit(self.organization, event, now, max)
+        })
+    }
+    pub(super) fn prepare_with<C: FnMut() -> bool, T>(
+        self,
+        envelope: &ActionEnvelope,
+        now: u64,
+        limits: DepositActionLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+        prepare: impl FnOnce(
+            &DomainEvent,
+            usize,
+            &mut ControlPageContext<'_, C>,
+        ) -> std::result::Result<Option<T>, OrganizationAvailabilityError>,
+    ) -> Result<DepositActionPlan<T>> {
         ctx.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, 0)?;
-            let Action::WorldRule { actor_id, request_id, command } = &envelope.action else {
+            let Action::WorldRule {
+                actor_id,
+                request_id,
+                command,
+            } = &envelope.action
+            else {
                 return Err(PagedActionError::Invalid(LABEL));
             };
-            require_deposit(command)?;
+            let terminal = oasis7_world_state::world_rules::terminal_world_rule(command);
+            if !supported(command) {
+                return Err(PagedActionError::Invalid(LABEL));
+            }
             let (binding, _binding_fee) = paid_binding(self.world, ctx)?;
             let body = ctx.construct_tick_domain_event_body(
                 DomainEventParts::WorldRuleCommitted {
@@ -77,12 +102,16 @@ impl DepositActionRead<'_> {
                 },
                 limits.event_bytes,
             )?;
-            let delta = match ctx.prepare_organization_deposit(
-                self.organization,
-                body.value(),
-                now,
-                limits.delta_bytes,
-            ) {
+            if terminal {
+                return match ctx.verify_terminal_rule_replay(self.organization, body.value()) {
+                    Ok(()) => Ok(DepositActionPlan { body, delta: None }),
+                    Err(OrganizationAvailabilityError::Rejected(error)) => {
+                        reject_action(envelope.id, &error, limits.event_bytes, ctx)
+                    }
+                    Err(OrganizationAvailabilityError::Control(error)) => Err(error.into()),
+                };
+            }
+            let delta = match prepare(body.value(), limits.delta_bytes, ctx) {
                 Ok(delta) => delta,
                 Err(OrganizationAvailabilityError::Rejected(error)) => {
                     drop(body);
@@ -125,7 +154,8 @@ impl DepositActionRead<'_> {
                 command,
                 world_binding,
                 ..
-            } = event else {
+            } = event
+            else {
                 return Err(PagedActionError::Invalid(LABEL));
             };
             require_deposit(command)?;
@@ -138,13 +168,21 @@ impl DepositActionRead<'_> {
             }
             ctx.charge_work(
                 1,
-                (binding.as_ref().map_or(0, String::len)
-                    .saturating_add(world_binding.as_ref().map_or(0, String::len))) as u64,
+                (binding
+                    .as_ref()
+                    .map_or(0, String::len)
+                    .saturating_add(world_binding.as_ref().map_or(0, String::len)))
+                    as u64,
             )?;
             if &binding != world_binding {
                 return Ok(Err(paid_rule_error(BINDING_MISMATCH, ctx)?));
             }
-            match ctx.prepare_organization_deposit(self.organization, event, now, maximum_delta_bytes) {
+            match ctx.prepare_organization_deposit(
+                self.organization,
+                event,
+                now,
+                maximum_delta_bytes,
+            ) {
                 Ok(delta) => Ok(Ok(delta)),
                 Err(OrganizationAvailabilityError::Rejected(error)) => Ok(Err(error)),
                 Err(OrganizationAvailabilityError::Control(error)) => Err(error.into()),
@@ -162,7 +200,10 @@ impl DepositActionRead<'_> {
     ) -> Result<bool> {
         // The request key is a 5-byte prefix and 64 hexadecimal bytes.
         let _key_fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
-        ctx.charge_work(3, actor.len().saturating_add(request.len()).saturating_add(69) as u64)?;
+        ctx.charge_work(
+            3,
+            actor.len().saturating_add(request.len()).saturating_add(69) as u64,
+        )?;
         let key = request_key(actor, request);
         let existing = if let Some((candidate, receipt)) = accepted {
             ctx.charge_work(1, key.len().saturating_add(candidate.len()) as u64)?;
@@ -176,8 +217,13 @@ impl DepositActionRead<'_> {
         } else {
             None
         };
-        let Some(existing) = existing else { return Ok(false) };
-        ctx.charge_work(1, actor.len().saturating_add(existing.actor_id.len()) as u64)?;
+        let Some(existing) = existing else {
+            return Ok(false);
+        };
+        ctx.charge_work(
+            1,
+            actor.len().saturating_add(existing.actor_id.len()) as u64,
+        )?;
         if actor != existing.actor_id {
             return Ok(false);
         }
@@ -206,11 +252,17 @@ impl DepositActionRead<'_> {
                 return Ok(false);
             }
         }
-        let (Some(owner), Some(delivered_binding)) = (files.owner, files.delivered_identity_binding)
+        let (Some(owner), Some(delivered_binding)) =
+            (files.owner, files.delivered_identity_binding)
         else {
             return Ok(false);
         };
-        meter.work(1, delivered_binding.map_or(0, str::len).saturating_add(binding.map_or(0, str::len)) as u64)?;
+        meter.work(
+            1,
+            delivered_binding
+                .map_or(0, str::len)
+                .saturating_add(binding.map_or(0, str::len)) as u64,
+        )?;
         if binding != delivered_binding {
             return Ok(false);
         }
@@ -221,8 +273,37 @@ impl DepositActionRead<'_> {
     }
 }
 
+pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
+    matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
+}
+pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
+    if let WorldRuleCommandV1::RecipeSubstitution { command } = command {
+        return matches!(
+            command.as_ref(),
+            oasis7_agent_api::world_action::RecipeSubstitutionCommandV1::PublishAuthority { .. }
+        );
+    }
+    if let WorldRuleCommandV1::IndustrialWork { command } = command {
+        return oasis7_world_state::world_rules::escrow_command(command);
+    }
+    matches!(
+        command,
+        WorldRuleCommandV1::OrganizationContinuity { .. }
+            | WorldRuleCommandV1::OrdinaryStarter { .. }
+            | WorldRuleCommandV1::EmergencySupply { .. }
+            | WorldRuleCommandV1::MinimumService { .. }
+            | WorldRuleCommandV1::SettleSupply { .. }
+            | WorldRuleCommandV1::CloseSupply { .. }
+    ) || matches!(
+        command,
+        WorldRuleCommandV1::DepositOrganizationEstate { .. }
+    ) || oasis7_world_state::world_rules::terminal_world_rule(command)
+}
 fn require_deposit(command: &WorldRuleCommandV1) -> Result<()> {
-    if matches!(command, WorldRuleCommandV1::DepositOrganizationEstate { .. }) {
+    if matches!(
+        command,
+        WorldRuleCommandV1::DepositOrganizationEstate { .. }
+    ) {
         Ok(())
     } else {
         Err(PagedActionError::Invalid(LABEL))
@@ -239,7 +320,7 @@ impl<C: FnMut() -> bool> IndustrialIdentityWorkMeter for CurrentActorWork<'_, '_
     }
 }
 
-fn paid_binding<C: FnMut() -> bool>(
+pub(super) fn paid_binding<C: FnMut() -> bool>(
     world: &World,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<(Option<String>, Option<MemoryReservation>)> {
@@ -248,7 +329,9 @@ fn paid_binding<C: FnMut() -> bool>(
         return Ok((None, None));
     };
     let fee = ctx.memory_budget().reserve(64, MemoryClass::Ordinary)?;
-    let digest = match hash_json_with_work_v1(&preimage, &mut |visits, bytes| ctx.charge_work(visits, bytes)) {
+    let digest = match hash_json_with_work_v1(&preimage, &mut |visits, bytes| {
+        ctx.charge_work(visits, bytes)
+    }) {
         Ok(digest) => Some(digest),
         Err(JsonHashWorkErrorV1::Codec(_)) => None,
         Err(error) => return Err(hash_error(error)),
@@ -256,14 +339,16 @@ fn paid_binding<C: FnMut() -> bool>(
     Ok((digest, Some(fee)))
 }
 
-fn hash_error(error: JsonHashWorkErrorV1<oasis7_world_state::control_page_cbor::ControlPageError>) -> PagedActionError {
+fn hash_error(
+    error: JsonHashWorkErrorV1<oasis7_world_state::control_page_cbor::ControlPageError>,
+) -> PagedActionError {
     match error {
         JsonHashWorkErrorV1::Work(error) => error.into(),
         JsonHashWorkErrorV1::Codec(_) => PagedActionError::Invalid(LABEL),
     }
 }
 
-fn paid_rule_error<C: FnMut() -> bool>(
+pub(super) fn paid_rule_error<C: FnMut() -> bool>(
     reason: &'static str,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<WorldError>> {
@@ -275,19 +360,14 @@ fn paid_rule_error<C: FnMut() -> bool>(
     Ok(fee.retain(rule_denied(reason)))
 }
 
-fn reject_action<C: FnMut() -> bool>(
+pub(super) fn reject_action<T, C: FnMut() -> bool>(
     action_id: u64,
     error: &WorldError,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<DepositActionPlan> {
-    let (text, _text_fee) = paid_diagnostic::prepare(
-        format_args!("{error:?}"),
-        0,
-        maximum,
-        LABEL,
-        ctx,
-    )?;
+) -> Result<DepositActionPlan<T>> {
+    let (text, _text_fee) =
+        paid_diagnostic::prepare(format_args!("{error:?}"), 0, maximum, LABEL, ctx)?;
     let event = ctx.construct_tick_domain_event_body(
         DomainEventParts::ActionRejected {
             action_id,
@@ -297,7 +377,10 @@ fn reject_action<C: FnMut() -> bool>(
         },
         maximum,
     )?;
-    Ok(DepositActionPlan { body: event, delta: None })
+    Ok(DepositActionPlan {
+        body: event,
+        delta: None,
+    })
 }
 
 #[cfg(test)]

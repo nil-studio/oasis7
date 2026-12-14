@@ -481,6 +481,36 @@ fn scheduler_task_context_preserves_legacy_and_native_original_wire() {
     roundtrip(context);
 }
 
+#[test]
+fn provider_observation_original_wire_covers_populated_collections() {
+    use oasis7_agent_api::{
+        ProviderInteractionTarget, ProviderNavigationNode, ProviderNearbyEntity,
+        ProviderObservation, ProviderRecentEvent,
+    };
+    let mut observation = <ProviderObservation as Fixture>::fixture();
+    roundtrip(observation.clone());
+    observation
+        .self_state
+        .resource_summary
+        .insert("energy".into(), i64::MIN);
+    observation.self_state.status_flags.push("ready".into());
+    observation.mission_context.blocked_reason = Some("blocked".into());
+    let mut nearby = <ProviderNearbyEntity as Fixture>::fixture();
+    nearby.interaction_hint = Some("inspect".into());
+    observation.nearby_entities.push(nearby);
+    observation
+        .recent_events
+        .push(<ProviderRecentEvent as Fixture>::fixture());
+    observation
+        .local_navigation_graph
+        .push(<ProviderNavigationNode as Fixture>::fixture());
+    observation.hazard_summary.push("hazard".into());
+    observation
+        .interaction_targets
+        .push(<ProviderInteractionTarget as Fixture>::fixture());
+    roundtrip(observation);
+}
+
 fn allowance() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 100_000_000,

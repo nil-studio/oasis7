@@ -75,16 +75,17 @@ def matches_original_h2_lock_ignore(repo_root: Path) -> bool:
         return False
 
 
-def _load_gate_module():
-    script = SCRIPTS_DIR / "check-governance-hygiene.py"
-    spec = importlib.util.spec_from_file_location("check_governance_hygiene", script)
+def _load_script_module(module_name: str, script_name: str):
+    script = SCRIPTS_DIR / script_name
+    spec = importlib.util.spec_from_file_location(module_name, script)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-gov_hygiene = _load_gate_module()
+gov_hygiene = _load_script_module("check_governance_hygiene", "check-governance-hygiene.py")
+codex_validator = _load_script_module("validate_codex_agent_config", "validate-codex-agent-config.py")
 
 
 class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
@@ -120,11 +121,10 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
             subprocess.run(["git", "commit", "-q", "-m", "main-pm-prune"], cwd=root, check=True)
             advanced_main_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 
-            # 1. Clean feature branch off `fork_sha` (behind `advanced_main_sha`) + allowed `.codex` config edit
+            # 1. Clean feature branch off `fork_sha` (behind `advanced_main_sha`) + allowed `.codex/config.toml` edit
             subprocess.run(["git", "checkout", "-q", "-b", "feature", fork_sha], cwd=root, check=True)
-            (root / ".codex/agents").mkdir(parents=True)
-            (root / ".codex/config.toml").write_text("[agents]\n", encoding="utf-8")
-            (root / ".codex/agents/qa_engineer.toml").write_text('model = "gpt-5"\n', encoding="utf-8")
+            (root / ".codex").mkdir(parents=True)
+            (root / ".codex/config.toml").write_text('sandbox_mode = "danger-full-access"\n', encoding="utf-8")
             (root / ".pm/README.md").write_text("# Historical PM\n", encoding="utf-8")
             (root / "crates/demo/src/lib.rs").write_text("pub fn ok() -> usize { 1 }\n", encoding="utf-8")
             subprocess.run(["git", "add", "."], cwd=root, check=True)
@@ -141,7 +141,7 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
                 )
 
             # 2. Commit introducing `git mv` rename into `.pm/tasks/evidence/`, non-ASCII `调试.log`,
-            #    `.codex` cache, `session.meta`, and renamed doc with newly added broken path -> exit 1
+            #    `.codex` cache + retired `.codex/agents/*.toml`, `session.meta`, and renamed doc with newly added broken path -> exit 1
             (root / ".pm/tasks/evidence").mkdir(parents=True)
             subprocess.run(["git", "mv", "notes.txt", ".pm/tasks/evidence/renamed.yaml"], cwd=root, check=True)
             subprocess.run(["git", "mv", "doc/guide.md", "doc/guide-renamed.md"], cwd=root, check=True)
@@ -152,6 +152,8 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
             )
             (root / ".codex/sessions").mkdir(parents=True)
             (root / ".codex/sessions/cache.json").write_text("{}\n", encoding="utf-8")
+            (root / ".codex/agents").mkdir(parents=True)
+            (root / ".codex/agents/qa_engineer.toml").write_text('model = "gpt-5"\n', encoding="utf-8")
             (root / "session.meta").write_text("meta\n", encoding="utf-8")
             (root / "调试.log").write_text("unicode log\n", encoding="utf-8")
             subprocess.run(["git", "add", "-f", "."], cwd=root, check=True)
@@ -163,6 +165,7 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
             self.assertIn(("doc/guide-renamed.md", "DOC_MISSING_REPO_PATH"), rules)
             self.assertIn((".pm/tasks/evidence/renamed.yaml", "REPO_RUNTIME_SCRATCH_FILE"), rules)
             self.assertIn((".codex/sessions/cache.json", "REPO_RUNTIME_SCRATCH_FILE"), rules)
+            self.assertIn((".codex/agents/qa_engineer.toml", "REPO_RUNTIME_SCRATCH_FILE"), rules)
             self.assertIn(("session.meta", "REPO_RUNTIME_SCRATCH_FILE"), rules)
             self.assertIn(("调试.log", "REPO_RUNTIME_SCRATCH_FILE"), rules)
             with patch.dict(os.environ, {"OASIS7_LOCAL_CHECK": "0"}, clear=False):
@@ -242,7 +245,6 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
             self.assertEqual(res.returncode, 2)
             self.assertIn("must be supplied together", res.stderr)
 
-
     def test_gitignore_matches_runtime_scratch_classification_without_ignoring_tracked_files(self) -> None:
         repo_root = SCRIPTS_DIR.parent
         # Verify representative scratch vs allowed paths agree between .gitignore and classify_runtime_scratch_path.
@@ -250,7 +252,7 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
             (".codex/sessions/cache.json", True),
             (".codex/auth.json", True),
             (".codex/config.toml", False),
-            (".codex/agents/qa_engineer.toml", False),
+            (".codex/agents/qa_engineer.toml", True),
             (".pm/tasks/run-1.json", True),
             (".pm/README.md", False),
             (".pm/.gitignore", False),
@@ -293,6 +295,33 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
         if h2_lock in unexpected and matches_original_h2_lock_ignore(repo_root):
             unexpected.remove(h2_lock)
         self.assertEqual(unexpected, [], f"unexpected tracked files matched by .gitignore: {unexpected}")
+
+    def test_validate_codex_agent_config_enforces_sandbox_mode_and_rejects_retired_subagents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            codex_dir = root / ".codex"
+            codex_dir.mkdir()
+            cfg = codex_dir / "config.toml"
+            cfg.write_text('sandbox_mode = "danger-full-access"\n', encoding="utf-8")
+            self.assertEqual(codex_validator.validate(root), 0)
+
+            for bad_toml in (
+                "",
+                'sandbox_mode = ""\n',
+                'sandbox_mode = "danger-full-access"\n[agents.qa]\ndescription = "qa"\n',
+                'sandbox_mode = "danger-full-access"\n[memories]\ngenerate_memories = true\n',
+                'sandbox_mode = "danger-full-access"\n[features]\nmulti_agent_v2 = true\n',
+                'sandbox_mode = "danger-full-access"\n[features]\nmemories = true\n',
+            ):
+                with self.subTest(bad_toml=bad_toml):
+                    cfg.write_text(bad_toml, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        codex_validator.validate(root)
+
+            cfg.write_text('sandbox_mode = "danger-full-access"\n', encoding="utf-8")
+            (codex_dir / "agents").mkdir()
+            with self.assertRaises(ValueError):
+                codex_validator.validate(root)
 
     def test_original_h2_lock_ignore_requires_exact_rule_and_index_provenance(self):
         lock = f"{H2_DIRECTORY}/Cargo.lock"

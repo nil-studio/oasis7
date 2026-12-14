@@ -10,7 +10,7 @@ impl Serialize for WorldState {
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, serializer,
+            None, None, None, None, None, None, serializer,
         )
     }
 }
@@ -122,7 +122,7 @@ impl Serialize for WorldStateProjection<'_> {
                 "conflicting tick contract field projections",
             ));
         }
-        if self.tick_organization_membership.is_some()
+        if (self.tick_organization_membership.is_some() || self.tick_rule_debits.is_some())
             && (self.world_rule_overlay.is_some()
                 || self.industry_overlay.is_some()
                 || self.alliance_war_overlay.is_some()
@@ -291,6 +291,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_alliances.as_ref(),
             self.tick_claim_fields.as_ref(),
             self.tick_claim_tokens.as_ref(),
+            self.tick_rule_debits,
             self.tick_organization_membership,
             self.tick_votes,
             self.tick_crises,

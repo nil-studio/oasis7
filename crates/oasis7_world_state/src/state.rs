@@ -71,6 +71,7 @@ pub mod module_release_transition;
 mod module_visual;
 pub use module_visual::MAX_MODULE_VISUAL_ENTITIES;
 mod projection;
+pub(crate) use projection::RuleOverlay;
 mod starter_industrial;
 #[path = "state_defaults.rs"]
 mod state_defaults;
@@ -100,13 +101,14 @@ pub use logistics_path_authority::{
 };
 pub use projection::TickVoteRow;
 pub use projection::{
-    BodyOverlay, TickAllianceRows, TickClaimFields, TickClaimTokenFields, TickContractFields,
-    TickFactoryBuildFields, TickGameplayFinalization, TickGameplayProposals, TickIndustryEdits,
-    TickIndustryRow, TickMarket, TickMarketBook, TickMaterialCellEdit, TickMaterialLedgerEdits,
-    TickMaterialReplayFields, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
-    TickModuleStateFields, TickOrganizationMembership, TickOrganizationMembershipRow,
-    TickOrganizationSettlement, TickPaidRow, TickPendingRecipeJobs, TickRecipeFields,
-    TickRestrictedRows, TickWarFields, WorldStateProjection,
+    BodyOverlay, TickActivityContracts, TickAllianceRows, TickClaimFields, TickClaimTokenFields,
+    TickContractFields, TickFactoryBuildFields, TickGameplayFinalization, TickGameplayProposals,
+    TickIndustryEdits, TickIndustryRow, TickMarket, TickMarketBook, TickMaterialCellEdit,
+    TickMaterialLedgerEdits, TickMaterialReplayFields, TickMembershipBinding,
+    TickMembershipInterval, TickMembershipMember, TickModuleStateFields,
+    TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
+    TickPaidRow, TickPendingRecipeJobs, TickRecipeFields, TickRestrictedRows, TickRuleDebits,
+    TickWarFields, WorldStateProjection,
 };
 pub use tick_projection::{
     TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,

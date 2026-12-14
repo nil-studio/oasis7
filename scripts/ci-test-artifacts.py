@@ -2723,10 +2723,14 @@ def ordinary_memory_log(variant, env, policy):
         emit('after', elapsed_seconds=round(time.monotonic() - started, 3), **result)
 
 
-def run_trusted_prewarm(variant, args, env):
-    # Respect a serial caller, including relative or unknown Cargo job settings.
-    requested = env.get('CARGO_BUILD_JOBS', '2')
-    jobs = '2' if requested.isdecimal() and int(requested) >= 2 else '1'
+def run_trusted_prewarm(variant, args, env, *, max_jobs=2):
+    # Respect a serial or bounded caller, including relative or unknown Cargo job settings.
+    bound = max_jobs if type(max_jobs) is int and max_jobs >= 1 else 1
+    if 'CARGO_BUILD_JOBS' in env:
+        requested = env['CARGO_BUILD_JOBS']
+        jobs = str(min(bound, int(requested))) if requested.isdecimal() and int(requested) >= 1 else '1'
+    else:
+        jobs = str(bound)
     child_env = {**env, 'CARGO_BUILD_JOBS': jobs}
     command = ['cargo', *args, '--locked']
     print('+ ' + ' '.join(command), flush=True)
@@ -2736,19 +2740,470 @@ def run_trusted_prewarm(variant, args, env):
         process.check_returncode()
 
 
-def warm_ordinary_dependencies(plan):
-    """Build only the non-heavy required roots in the independent cache job."""
+def _ordinary_workspace_prewarm_layout():
+    ws_toml = ROOT / 'Cargo.toml'
+    if not ws_toml.is_file():
+        return {}
+    try:
+        parsed_root = tomllib.loads(ws_toml.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    ws = parsed_root.get('workspace')
+    if not isinstance(ws, dict):
+        return {}
+    ws_deps = ws.get('dependencies') if isinstance(ws.get('dependencies'), dict) else {}
+    excluded = {d.resolve() for pat in ws.get('exclude', ()) for d in ROOT.glob(pat)}
+    layout = {}
+    for member in ws.get('members', ()):
+        for directory in ROOT.glob(member):
+            manifest_path = directory / 'Cargo.toml'
+            if directory.resolve() in excluded or not manifest_path.is_file():
+                continue
+            try:
+                manifest = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            package = manifest.get('package', {})
+            pkg = package.get('name')
+            if not isinstance(pkg, str) or not pkg:
+                continue
+            has_lib = ('lib' in manifest) or (
+                package.get('autolib', True) is not False and (directory / 'src/lib.rs').is_file()
+            )
+            bins, testable_bins = [], []
+            known_bin_names, known_bin_paths = set(), set()
+            if isinstance(manifest.get('bin'), list):
+                for entry in manifest['bin']:
+                    if isinstance(entry, dict) and isinstance(entry.get('name'), str):
+                        known_bin_names.add(entry['name'])
+                        if isinstance(entry.get('path'), str):
+                            known_bin_paths.add((directory / entry['path']).resolve())
+                        req_f = entry.get('required-features', [])
+                        if isinstance(req_f, list) and all(isinstance(x, str) for x in req_f):
+                            bins.append((entry['name'], tuple(req_f)))
+                            if entry.get('test', True) is not False:
+                                testable_bins.append((entry['name'], tuple(req_f)))
+            if package.get('autobins', True) is not False:
+                main_rs = directory / 'src/main.rs'
+                if (main_rs.is_file() and pkg not in known_bin_names
+                        and main_rs.resolve() not in known_bin_paths):
+                    bins.append((pkg, ()))
+                    testable_bins.append((pkg, ()))
+                bin_dir = directory / 'src/bin'
+                if bin_dir.is_dir():
+                    for path in sorted(bin_dir.glob('*.rs')):
+                        if path.stem not in known_bin_names and path.resolve() not in known_bin_paths:
+                            bins.append((path.stem, ()))
+                            testable_bins.append((path.stem, ()))
+                    for path in sorted(bin_dir.glob('*/main.rs')):
+                        if path.parent.name not in known_bin_names and path.resolve() not in known_bin_paths:
+                            bins.append((path.parent.name, ()))
+                            testable_bins.append((path.parent.name, ()))
+            tests, all_test_names = [], set()
+            known_test_paths = set()
+            if isinstance(manifest.get('test'), list):
+                for entry in manifest['test']:
+                    if isinstance(entry, dict) and isinstance(entry.get('name'), str):
+                        all_test_names.add(entry['name'])
+                        if isinstance(entry.get('path'), str):
+                            known_test_paths.add((directory / entry['path']).resolve())
+                        if entry.get('test', True) is False:
+                            continue
+                        req_f = entry.get('required-features', [])
+                        if isinstance(req_f, list) and all(isinstance(x, str) for x in req_f):
+                            tests.append((entry['name'], tuple(req_f)))
+            if package.get('autotests', True) is not False:
+                test_dir = directory / 'tests'
+                if test_dir.is_dir():
+                    for path in sorted(test_dir.glob('*.rs')):
+                        if path.stem not in all_test_names and path.resolve() not in known_test_paths:
+                            all_test_names.add(path.stem)
+                            tests.append((path.stem, ()))
+                    for path in sorted(test_dir.glob('*/main.rs')):
+                        if path.parent.name not in all_test_names and path.resolve() not in known_test_paths:
+                            all_test_names.add(path.parent.name)
+                            tests.append((path.parent.name, ()))
+            norm_deps, dev_deps = [], []
+
+            def collect_deps(table, out):
+                if not isinstance(table, dict):
+                    return
+                for alias, spec in table.items():
+                    if isinstance(spec, dict):
+                        is_ws = spec.get('workspace') is True and isinstance(ws_deps.get(alias), dict)
+                        base = ws_deps[alias] if is_ws else {}
+                        dep_name = spec.get('package', base.get('package', alias))
+                        if is_ws:
+                            base_df = bool(base.get('default-features', True))
+                            uses_df = True if base_df else bool(spec.get('default-features', False))
+                        else:
+                            uses_df = bool(spec.get('default-features', True))
+                        feats = tuple(sorted(set(base.get('features', ())) | set(spec.get('features', ()))))
+                        out.append((alias, dep_name, bool(spec.get('optional', False)), uses_df, feats))
+                    else:
+                        out.append((alias, alias, False, True, ()))
+
+            collect_deps(manifest.get('dependencies'), norm_deps)
+            collect_deps(manifest.get('build-dependencies'), norm_deps)
+            collect_deps(manifest.get('dev-dependencies'), dev_deps)
+            for target_expr, target_tbl in (manifest.get('target') or {}).items():
+                compact = target_expr.replace(' ', '')
+                if 'wasm32' in compact and 'not(target_arch="wasm32")' not in compact:
+                    continue
+                if isinstance(target_tbl, dict):
+                    collect_deps(target_tbl.get('dependencies'), norm_deps)
+                    collect_deps(target_tbl.get('build-dependencies'), norm_deps)
+                    collect_deps(target_tbl.get('dev-dependencies'), dev_deps)
+            raw_features = manifest.get('features')
+            features_map = (
+                {k: [x for x in v if isinstance(x, str)]
+                 for k, v in raw_features.items()
+                 if isinstance(k, str) and isinstance(v, list)}
+                if isinstance(raw_features, dict) else {}
+            )
+            explicit_dep_refs = {
+                item for items in features_map.values() for item in items if item.startswith('dep:')
+            }
+            for alias, _, is_opt, _, _ in norm_deps:
+                if is_opt and f'dep:{alias}' not in explicit_dep_refs and alias not in features_map:
+                    features_map[alias] = [f'dep:{alias}']
+            layout[pkg] = {
+                'features': features_map,
+                'has_lib': has_lib,
+                'bins': bins,
+                'all_bin_names': known_bin_names | {name for name, _ in bins},
+                'testable_bins': testable_bins,
+                'tests': tests,
+                'all_test_names': all_test_names,
+                'norm_deps': norm_deps,
+                'dev_deps': dev_deps,
+            }
+    return layout
+
+
+def _resolve_ordinary_norm_features(roots, req_features, no_default, layout):
+    active = {}
+
+    def activate(pkg, seeds, enable_default):
+        avail = layout[pkg]['features']
+        current = active.get(pkg)
+        changed = False
+        if current is None:
+            current = set()
+            active[pkg] = current
+            changed = True
+        candidates = set(seeds)
+        if enable_default and 'default' in avail:
+            candidates.add('default')
+        for feat in req_features:
+            if '/' in feat:
+                owner, name = feat.split('/', 1)
+                if owner == pkg and name in avail:
+                    candidates.add(name)
+        pending = [name for name in candidates if name in avail and name not in current]
+        for name in pending:
+            current.add(name)
+            changed = True
+        while pending:
+            item_feat = pending.pop()
+            for token in avail.get(item_feat, ()):
+                if not token.startswith('dep:') and '/' not in token:
+                    if token in avail and token not in current:
+                        current.add(token)
+                        pending.append(token)
+                        changed = True
+                elif '/' in token and not token.startswith('dep:'):
+                    lhs = token.split('/', 1)[0]
+                    if not lhs.endswith('?') and lhs in avail and lhs not in current:
+                        current.add(lhs)
+                        pending.append(lhs)
+                        changed = True
+        return changed
+
+    for root_pkg in roots:
+        unqual = [feat for feat in req_features if '/' not in feat and feat in layout[root_pkg]['features']]
+        activate(root_pkg, unqual, not no_default)
+    progressed = True
+    while progressed:
+        progressed = False
+        for pkg, enabled in list(active.items()):
+            avail = layout[pkg]['features']
+            opt_enabled = set()
+            subfeats = {}
+            for feat in enabled:
+                for token in avail.get(feat, ()):
+                    if token.startswith('dep:'):
+                        opt_enabled.add(token.removeprefix('dep:'))
+                    elif '/' in token:
+                        lhs, rhs = token.split('/', 1)
+                        weak = lhs.endswith('?')
+                        alias = lhs[:-1] if weak else lhs
+                        if not weak:
+                            opt_enabled.add(alias)
+                        subfeats.setdefault(alias, set()).add(rhs)
+            for alias, dep_name, is_opt, uses_df, feats in layout[pkg]['norm_deps']:
+                if is_opt and alias not in opt_enabled:
+                    continue
+                if dep_name not in layout:
+                    continue
+                if activate(dep_name, set(feats) | subfeats.get(alias, set()), uses_df):
+                    progressed = True
+    return active
+
+
+def _parse_ordinary_tests_invocation(args):
+    if not args or args[0] not in ('build', 'test') or '--tests' not in args:
+        return None
+    no_default = False
+    roots, explicit_bins, req_features, other_flags = [], [], [], []
+    idx = 1
+    while idx < len(args):
+        token = args[idx]
+        if token in ('-p', '--package'):
+            if idx + 1 >= len(args):
+                return None
+            pkg_val = args[idx + 1]
+            if not pkg_val or '@' in pkg_val or ':' in pkg_val:
+                return None
+            if pkg_val not in roots:
+                roots.append(pkg_val)
+            idx += 2
+        elif token.startswith('--package='):
+            pkg_val = token.split('=', 1)[1]
+            if not pkg_val or '@' in pkg_val or ':' in pkg_val:
+                return None
+            if pkg_val not in roots:
+                roots.append(pkg_val)
+            idx += 1
+        elif token == '--bin':
+            if idx + 1 >= len(args) or not args[idx + 1]:
+                return None
+            if args[idx + 1] not in explicit_bins:
+                explicit_bins.append(args[idx + 1])
+            idx += 2
+        elif token.startswith('--bin='):
+            bin_val = token.split('=', 1)[1]
+            if not bin_val:
+                return None
+            if bin_val not in explicit_bins:
+                explicit_bins.append(bin_val)
+            idx += 1
+        elif token in ('--features', '-F'):
+            if idx + 1 >= len(args):
+                return None
+            for feat in re.split(r'[,\s]+', args[idx + 1].strip()):
+                if feat and feat not in req_features:
+                    req_features.append(feat)
+            idx += 2
+        elif token.startswith('--features='):
+            for feat in re.split(r'[,\s]+', token.split('=', 1)[1].strip()):
+                if feat and feat not in req_features:
+                    req_features.append(feat)
+            idx += 1
+        elif token == '--no-default-features':
+            no_default = True
+            idx += 1
+        elif token in ('--tests', '--no-run', '--lib'):
+            idx += 1
+        elif token in ('--locked', '--offline', '--frozen', '--release'):
+            if token not in other_flags:
+                other_flags.append(token)
+            idx += 1
+        elif token in ('--profile', '--target'):
+            if idx + 1 >= len(args) or not args[idx + 1]:
+                return None
+            other_flags.extend((token, args[idx + 1]))
+            idx += 2
+        elif token.startswith(('--profile=', '--target=')):
+            if not token.split('=', 1)[1]:
+                return None
+            other_flags.append(token)
+            idx += 1
+        else:
+            return None
+    if not roots:
+        return None
+    return roots, explicit_bins, req_features, no_default, other_flags
+
+
+def ordinary_non_libtest_prewarm_args(args, *, layout=None):
+    """Convert an ordinary --tests graph into an exact unified non-libtest cargo build."""
+    parsed = _parse_ordinary_tests_invocation(args)
+    if parsed is None:
+        return None
+    roots, explicit_bins, req_features, no_default, other_flags = parsed
+    if layout is None:
+        layout = _ordinary_workspace_prewarm_layout()
+    if any(root_pkg not in layout for root_pkg in roots):
+        return None
+    active_norm = _resolve_ordinary_norm_features(roots, req_features, no_default, layout)
+    need_lib = False
+    selected_bins = list(explicit_bins)
+    for root_pkg in roots:
+        info = layout[root_pkg]
+        enabled = active_norm[root_pkg]
+        if info['has_lib']:
+            need_lib = True
+        elif not any(bin_name in selected_bins for bin_name, _ in info['bins']):
+            for bin_name, required_f in info['bins']:
+                if set(required_f) <= enabled:
+                    selected_bins.append(bin_name)
+                    break
+    extra_pkgs, extra_feats = [], []
+    extra_default = {}
+    for root_pkg in roots:
+        for _, dep_name, _, uses_df, feats in layout[root_pkg]['dev_deps']:
+            dep_info = layout.get(dep_name)
+            if dep_info is None:
+                continue
+            in_graph = dep_name in active_norm or dep_name in roots
+            if not in_graph:
+                if (dep_info['has_lib']
+                        and not any(bin_name in selected_bins for bin_name, _ in dep_info['bins'])):
+                    if dep_name not in extra_pkgs:
+                        extra_pkgs.append(dep_name)
+                    extra_default[dep_name] = extra_default.get(dep_name, False) or uses_df
+                    in_graph = True
+            if not in_graph:
+                continue
+            if uses_df and 'default' in dep_info['features']:
+                qualified_df = f'{dep_name}/default'
+                if qualified_df not in extra_feats:
+                    extra_feats.append(qualified_df)
+            for feat in feats:
+                if feat in dep_info['features']:
+                    qualified = f'{dep_name}/{feat}'
+                    if qualified not in extra_feats:
+                        extra_feats.append(qualified)
+    if extra_pkgs:
+        need_lib = True
+    if not need_lib and not selected_bins:
+        return None
+    emit_no_default = no_default or any(not extra_default.get(pkg, False) for pkg in extra_pkgs)
+    effective_features = []
+    if emit_no_default and not no_default:
+        for root_pkg in roots:
+            if 'default' in layout[root_pkg]['features']:
+                effective_features.append(f'{root_pkg}/default')
+    qualify_unqualified = bool(extra_pkgs)
+    for feat in req_features:
+        if qualify_unqualified and '/' not in feat:
+            for root_pkg in roots:
+                if feat in layout[root_pkg]['features']:
+                    qf = f'{root_pkg}/{feat}'
+                    if qf not in effective_features:
+                        effective_features.append(qf)
+        elif feat not in effective_features:
+            effective_features.append(feat)
+    for feat in extra_feats:
+        if feat not in effective_features:
+            effective_features.append(feat)
+    out = ['build']
+    for pkg in [*roots, *extra_pkgs]:
+        out.extend(('-p', pkg))
+    if need_lib:
+        out.append('--lib')
+    for bin_name in selected_bins:
+        out.extend(('--bin', bin_name))
+    if emit_no_default:
+        out.append('--no-default-features')
+    if effective_features:
+        out.extend(('--features', ','.join(effective_features)))
+    out.extend(other_flags)
+    return out
+
+
+def ordinary_non_runtime_target_libtest_prewarm_args(args, *, layout=None):
+    """Prewarm non-Runtime --bin / --test harnesses in parallel while keeping all -p roots unified."""
+    limited = set(_DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', ()))
+    if not limited:
+        return None
+    parsed = _parse_ordinary_tests_invocation(args)
+    if parsed is None:
+        return None
+    roots, _, req_features, no_default, other_flags = parsed
+    heavy_roots = [pkg for pkg in roots if pkg in limited]
+    non_heavy_roots = [pkg for pkg in roots if pkg not in limited]
+    if not heavy_roots or not non_heavy_roots:
+        return None
+    if layout is None:
+        layout = _ordinary_workspace_prewarm_layout()
+    if any(root_pkg not in layout for root_pkg in roots):
+        return None
+    active_norm = _resolve_ordinary_norm_features(roots, req_features, no_default, layout)
+    forbidden_bins = {
+        name for pkg in heavy_roots for name in layout[pkg].get('all_bin_names', ())
+    }
+    forbidden_tests = {
+        name for pkg in heavy_roots for name in layout[pkg].get('all_test_names', ())
+    }
+    per_pkg_targets = []
+    for pkg in non_heavy_roots:
+        info = layout[pkg]
+        enabled = active_norm[pkg]
+        enabled_bins = [
+            bin_name for bin_name, required_f in info.get('testable_bins', ())
+            if set(required_f) <= enabled
+        ]
+        enabled_tests = [
+            test_name for test_name, required_f in info.get('tests', ())
+            if set(required_f) <= enabled
+        ]
+        forbidden_bins.update(set(info.get('all_bin_names', ())) - set(enabled_bins))
+        forbidden_tests.update(set(info.get('all_test_names', ())) - set(enabled_tests))
+        per_pkg_targets.append((enabled_bins, enabled_tests))
+    target_bins, target_tests = [], []
+    for enabled_bins, enabled_tests in per_pkg_targets:
+        for bin_name in enabled_bins:
+            if bin_name not in forbidden_bins and bin_name not in target_bins:
+                target_bins.append(bin_name)
+        for test_name in enabled_tests:
+            if test_name not in forbidden_tests and test_name not in target_tests:
+                target_tests.append(test_name)
+    if not target_bins and not target_tests:
+        return None
+    out = ['test', '--no-run']
+    for pkg in roots:
+        out.extend(('-p', pkg))
+    for bin_name in target_bins:
+        out.extend(('--bin', bin_name))
+    for test_name in target_tests:
+        out.extend(('--test', test_name))
+    if no_default:
+        out.append('--no-default-features')
+    if req_features:
+        out.extend(('--features', ','.join(req_features)))
+    out.extend(other_flags)
+    return out
+
+
+def warm_ordinary_dependencies(plan=None):
+    """Build non-libtest unified dependency graphs for all ordinary variants."""
     validate_plan_identity(plan)
-    variants = isolate_ordinary_builds(build_variants('ordinary', plan),
-                                       load_ordinary_artifact_isolated_packages())
+    layout = _ordinary_workspace_prewarm_layout()
+    variants = list(isolate_ordinary_builds(build_variants('ordinary', plan),
+                                            load_ordinary_artifact_isolated_packages()))
+    if production_binary_contract(plan) is None:
+        variants = batch_ordinary_viewer_build(variants)
+    warm_steps = []
     for name, args, _ in variants:
-        if name == 'required':
-            warm = trusted_non_runtime_prewarm_args(args)
+        if name == 'required' or name.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX):
+            warm = ordinary_non_libtest_prewarm_args(args, layout=layout)
             if warm:
-                run_trusted_prewarm(name, warm, build_environment('ordinary'))
-                return
-    # A successful empty run would reserve the immutable dependency key.
-    raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
+                warm_steps.append((name, warm))
+        elif name in ('viewer', 'default-production-viewer') and args[:1] == ['build']:
+            warm_steps.append((name, list(args)))
+        elif name in ('snapshot-tests', 'viewer-snapshot-tests') and args[:1] == ['test'] and '--lib' in args:
+            warm_steps.append((name, ['build', *(tok for tok in args[1:] if tok != '--no-run')]))
+    if not warm_steps:
+        # A successful empty run would reserve the immutable dependency key.
+        raise ValueError('ordinary dependency warmup requires a non-empty prewarm graph')
+    if native_worker_host() and _WORKER_SPEC.get('package') in layout:
+        worker_name, worker_args, _ = worker_build_variant()
+        warm_steps.append((worker_name, worker_args))
+    env = build_environment('ordinary')
+    for name, warm_args in warm_steps:
+        run_trusted_prewarm(name, warm_args, env, max_jobs=4)
 
 
 def trusted_non_runtime_prewarm_args(args):
@@ -2791,6 +3246,7 @@ def trusted_non_runtime_prewarm_args(args):
         kept.append(token)
         idx += 1
     return kept if remaining else None
+
 
 
 def ordinary_runtime_compiler_environment(env, resources):
@@ -3515,10 +3971,15 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             base_variant_env = variant_env
             if limit_runtime_jobs:
                 variant_env, policy = ordinary_runtime_compiler_environment(variant_env, resources)
-                prewarm_args = (trusted_non_runtime_prewarm_args(args)
-                                if policy == 'serial_trusted_cache_writer' else None)
-                if prewarm_args is not None:
-                    run_trusted_prewarm(variant, prewarm_args, base_variant_env)
+                if policy in ('serial_trusted_cache_writer', 'serial_candidate_runtime_libtest'):
+                    prewarm_layout = _ordinary_workspace_prewarm_layout()
+                    prewarm_args = ordinary_non_libtest_prewarm_args(args, layout=prewarm_layout)
+                    if prewarm_args is not None:
+                        run_trusted_prewarm(variant, prewarm_args, base_variant_env, max_jobs=4)
+                    target_prewarm_args = ordinary_non_runtime_target_libtest_prewarm_args(
+                        args, layout=prewarm_layout)
+                    if target_prewarm_args is not None:
+                        run_trusted_prewarm(variant, target_prewarm_args, base_variant_env, max_jobs=3)
             else:
                 policy = 'cargo_default'
             if scope == 'ordinary':
@@ -5695,14 +6156,54 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
                 _cache_walk(destination)
                 overlapping_unit_roots.append(name)
         stale_unhashed_roots = _stale_unhashed_library_fingerprints(target, files, unit_roots)
+        replaced_roots = tuple(Path(name) for name in (*overlapping_unit_roots, *stale_unhashed_roots))
+        max_existing_target_mtime_ns = 0
+        if target.exists():
+            existing_target_files, _ = _cache_walk(target)
+            max_existing_target_mtime_ns = max(
+                (
+                    info.st_mtime_ns
+                    for rel, info in existing_target_files.items()
+                    if rel not in files and not any(Path(rel).is_relative_to(root_rel) for root_rel in replaced_roots)
+                ),
+                default=0,
+            )
+            if max_existing_target_mtime_ns >= time.time_ns():
+                raise ValueError('existing Cargo target contains future timestamp')
+        min_ws_output_mtime_ns = min(item['mtime_ns'] for item in (*files.values(), *directories.values()))
+        if max_existing_target_mtime_ns >= min_ws_output_mtime_ns:
+            max_unchanged_input_mtime_ns = max(
+                (
+                    meta['mtime_ns']
+                    for name in current
+                    if name not in refresh
+                    and (meta := inputs.get(name)) is not None
+                    and all(current[name][key] == meta[key] for key in ('bytes', 'mode', 'sha256'))
+                ),
+                default=0,
+            )
+            unique_ws_mtimes = sorted({item['mtime_ns'] for item in (*files.values(), *directories.values())})
+            base_ns = max(max_existing_target_mtime_ns, max_unchanged_input_mtime_ns) + 1_000
+            remap = {old_ns: base_ns + idx * 1_000 for idx, old_ns in enumerate(unique_ws_mtimes)}
+            max_rebased_ns = base_ns + len(unique_ws_mtimes) * 1_000
+            restore_files = {name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in files.items()}
+            restore_directories = {
+                name: {**meta, 'mtime_ns': remap[meta['mtime_ns']]} for name, meta in directories.items()
+            }
+            rebased_outputs = len(restore_files)
+        else:
+            restore_files, restore_directories, max_rebased_ns, rebased_outputs = files, directories, 0, 0
         written = True
         for name in [*overlapping_unit_roots, *stale_unhashed_roots]:
             shutil.rmtree(_cache_path(target, name))
-        _cache_copy(cache / 'target', target, files, directories, consume_source=consume_source)
+        _cache_copy(cache / 'target', target, restore_files, restore_directories, consume_source=consume_source)
         changed = matched = refreshed = 0
         # Validation rejects future metadata; this stamp is strictly newer than
         # every restored Cargo freshness reference, including build-script runs.
         stamp = time.time_ns()
+        while stamp <= max_rebased_ns:
+            time.sleep(0.001)
+            stamp = time.time_ns()
         for name in current:
             metadata = inputs.get(name)
             same = metadata is not None and all(
@@ -5723,6 +6224,7 @@ def cache_restore(root, cache, maximum=8 * 1024 ** 3, *, consume_source=False, u
         report.update(restored=True, changed_inputs=changed, matched_inputs=matched,
                       refreshed_inputs=refreshed, replaced_outputs=replaced_outputs,
                       replaced_unit_directories=len(overlapping_unit_roots) + len(stale_unhashed_roots),
+                      rebased_outputs=rebased_outputs,
                       raw_bytes=sum(item['bytes'] for item in files.values()))
     except (OSError, ValueError, KeyError, TypeError) as error:
         if written:

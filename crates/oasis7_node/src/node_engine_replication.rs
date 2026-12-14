@@ -389,20 +389,23 @@ impl PosNodeEngine {
                 continue;
             }
             let mut executed_commit = None;
+            let mut executed_checkpoint = None;
             if let Some(payload) = payload_view.as_ref()
                 && payload.height == committed_successor
             {
-                let full_payload = parse_replication_commit_payload(message.payload.as_slice())
+                let mut full_payload = parse_replication_commit_payload(message.payload.as_slice())
                     .ok_or_else(|| NodeError::Replication {
                         reason: format!(
                             "replication message payload decode failed at height {}",
                             payload.height
                         ),
                     })?;
+                let height = full_payload.height;
                 let executed = with_execution_hook(&mut execution_hook, |hook| {
-                    self.execute_synced_replication_commit(world_id, &full_payload, hook)
+                    self.execute_synced_replication_commit(world_id, &mut full_payload, hook)
                 })?;
-                executed_commit = Some((full_payload.height, executed.0, executed.1));
+                executed_checkpoint = full_payload.execution_checkpoint;
+                executed_commit = Some((height, executed.0, executed.1));
             }
             let mut persisted_commit = false;
             match replication_runtime.apply_remote_message(node_id, world_id, &message) {
@@ -412,10 +415,16 @@ impl PosNodeEngine {
                         world_id,
                         message.record.content_hash.as_str(),
                     );
-                    if let Some(full_payload) =
+                    // Successful execution already decoded this original. Keep
+                    // only its checkpoint descriptor instead of decoding the
+                    // entire action batch a second time after persistence.
+                    let checkpoint = if executed_commit.is_some() {
+                        executed_checkpoint
+                    } else {
                         parse_replication_commit_payload(message.payload.as_slice())
-                        && let Some(descriptor) = full_payload.execution_checkpoint.as_ref()
-                    {
+                            .and_then(|payload| payload.execution_checkpoint)
+                    };
+                    if let Some(descriptor) = checkpoint.as_ref() {
                         Self::publish_execution_checkpoint_descriptor_providers(
                             endpoint,
                             world_id,
@@ -506,7 +515,7 @@ impl PosNodeEngine {
             } => (message, payload),
             GapSyncHeightOutcome::NotFound { .. } => return Ok(false),
         };
-        let (message, payload) = checkpoint;
+        let (message, mut payload) = checkpoint;
         if payload.execution_block_hash.is_none() || payload.execution_state_root.is_none() {
             return Ok(false);
         }
@@ -655,7 +664,7 @@ impl PosNodeEngine {
                 return Ok(false);
             }
             Some(with_execution_hook(execution_hook, |hook| {
-                self.execute_synced_replication_commit(world_id, &payload, hook)
+                self.execute_synced_replication_commit(world_id, &mut payload, hook)
             })?)
         }) else {
             return Ok(false);
@@ -953,9 +962,9 @@ impl PosNodeEngine {
                     }
                 }
             }
-            if let Some((message, payload)) = synced_commit {
+            if let Some((message, mut payload)) = synced_commit {
                 let execution_result = with_execution_hook(&mut execution_hook, |hook| {
-                    self.execute_synced_replication_commit(world_id, &payload, hook)
+                    self.execute_synced_replication_commit(world_id, &mut payload, hook)
                 });
                 let (block_hash, committed_at_ms) = match execution_result {
                     Ok(result) => result,

@@ -9,6 +9,52 @@ use std::{
 };
 use syn::{Fields, Type};
 
+// Only this reviewed original transparent String newtype is admitted.
+// Other transparent declarations continue through the ordinary rejecting parser.
+pub(super) fn verify_digest32(path: &Path, decl: &Decl) -> Result<(), String> {
+    let Decl::Struct(st) = decl else {
+        return Err("Digest32 must remain a struct".into());
+    };
+    let Fields::Unnamed(fields) = &st.fields else {
+        return Err("Digest32 must remain a tuple struct".into());
+    };
+    if path != Path::new("crates/oasis7_agent_api/src/cognition.rs")
+        || st.ident != "Digest32"
+        || !matches!(st.vis, syn::Visibility::Public(_))
+        || !st.generics.params.is_empty()
+        || st.generics.where_clause.is_some()
+        || fields.unnamed.len() != 1
+        || !Model::derived(decl, "Serialize")
+        || !Model::derived(decl, "Deserialize")
+    {
+        return Err("unreviewed Digest32 declaration".into());
+    }
+    let field = &fields.unnamed[0];
+    if !matches!(field.vis, syn::Visibility::Public(_))
+        || !field.attrs.is_empty()
+        || field.ty.to_token_stream().to_string() != "String"
+    {
+        return Err("unreviewed Digest32 field".into());
+    }
+    let mut transparent = 0;
+    let mut ordinary = Vec::new();
+    for attr in &st.attrs {
+        if attr.path().is_ident("serde")
+            && attr
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|ident| ident == "transparent")
+        {
+            transparent += 1;
+        } else {
+            ordinary.push(attr.clone());
+        }
+    }
+    if transparent != 1 || site_attrs(&ordinary, Site::Struct)? != Attrs::default() {
+        return Err("unreviewed Digest32 Serde representation".into());
+    }
+    Ok(())
+}
+
 impl Model {
     pub(super) fn generate_grant_json(&self) -> Result<String, String> {
         let closure = self.closure_from(&["CapabilityGrantV2"])?;
@@ -50,6 +96,25 @@ impl Model {
             let (p, d) = &self.types[&n];
             self.graph.verify_export(p, &n, &self.name(&n)?)?;
             self.graph.verify_derives(p, d.attributes())?;
+            if n == "Digest32" {
+                verify_digest32(p, d)?;
+                if struct_macro != "decode_struct" || self.manual_drop.contains(&n) {
+                    return Err("unreviewed Digest32 seed profile".into());
+                }
+                let fields = d.fields();
+                let [field] = fields.as_slice() else {
+                    return Err("Digest32 field changed".into());
+                };
+                if self.ty_at(p, &field.ty)? != "String" {
+                    return Err("Digest32 String binding changed".into());
+                }
+                s += &format!(
+                    "// Source: {} :: {n}\ndecode_transparent_string!({}, roundtrip_digest32);\n\n",
+                    p.display(),
+                    self.name(&n)?
+                );
+                continue;
+            }
             let a = site_attrs(
                 d.attributes(),
                 match d {
@@ -269,11 +334,17 @@ pub(super) fn save_generated(path: &Path, source: &str, check: bool) -> Result<(
                 .position(|(actual, expected)| actual != expected)
                 .unwrap_or_else(|| actual.lines().count().min(output.lines().count()));
             return Err(format!(
-                "generated Action decoder is stale: {} at line {}\nactual: {:?}\nexpected: {:?}",
+                "generated Action decoder is stale: {} at line {}\nactual: {:?}\nexpected: {:?}\nexpected following lines:\n{}",
                 path.display(),
                 first + 1,
                 actual.split_inclusive('\n').nth(first),
                 output.split_inclusive('\n').nth(first),
+                output
+                    .lines()
+                    .skip(first)
+                    .take(80)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             ));
         }
     } else {

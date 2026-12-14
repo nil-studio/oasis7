@@ -95,6 +95,7 @@ pub(super) fn serialize_world_state<S>(
     tick_alliances: Option<&TickAllianceRows<'_>>,
     tick_claim_fields: Option<&TickClaimFields<'_>>,
     tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
+    tick_rule_debits: Option<&TickRuleDebits<'_>>,
     tick_organization_membership: Option<&TickOrganizationMembership<'_>>,
     tick_votes: Option<&[TickVoteRow<'_>]>,
     tick_crises: Option<&[CrisisEdit<'_>]>,
@@ -248,6 +249,7 @@ where
         )
         + usize::from(
             state.world_rules.is_some()
+                || tick_rule_debits.is_some()
                 || world_rule_overlay.is_some()
                 || industry_overlay
                     .and_then(|o| o.world_rules_projection())
@@ -321,19 +323,24 @@ where
         tick_contract_fields.map_or(&[][..], |rows| rows.organization_settlements);
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
-    } else if tick_organization_membership.is_some() || !tick_settlements.is_empty() {
-        let rules = state.world_rules.as_ref().ok_or_else(|| {
-            let reason = if tick_organization_membership.is_some() {
-                "missing Tick organization membership rules"
-            } else {
-                "missing Tick organization settlement rules"
-            };
-            serde::ser::Error::custom(reason)
-        })?;
+    } else if tick_rule_debits.is_some()
+        || tick_organization_membership.is_some()
+        || !tick_settlements.is_empty()
+    {
+        let empty;
+        let rules = match state.world_rules.as_ref() {
+            Some(rules) => rules,
+            None if tick_rule_debits.is_some_and(TickRuleDebits::initializes_rules) => {
+                empty = Default::default();
+                &empty
+            }
+            None => return Err(serde::ser::Error::custom("missing Tick organization rules")),
+        };
         output.serialize_field(
             "world_rules",
             &super::tick_organization_membership::project_tick_rules(
                 rules,
+                tick_rule_debits,
                 tick_organization_membership,
                 tick_settlements,
             ),
@@ -509,7 +516,7 @@ where
             "completed_logistics_route_ids",
             &state.completed_logistics_route_ids,
         )?;
-        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, &mut output)?;
+        tick_recipe::serialize_paths(tick_recipe_fields.as_ref(), state, None, &mut output)?;
         output.serialize_field(
             "settled_logistics_transit_ids",
             &state.settled_logistics_transit_ids,
@@ -611,6 +618,8 @@ where
     }
     if let Some(overlay) = industry_history_overlay {
         overlay.serialize_authorities(state, &mut output)?;
+    } else if let Some(rows) = tick_rule_debits.filter(|d| !d.recovery.claims.is_empty()) {
+        rows.recovery.serialize_starter_sites(state, &mut output)?;
     } else {
         output.serialize_field(
             "agent_location_authorities",
@@ -733,9 +742,11 @@ where
         let stage = tick_factory_builds
             .and_then(|builds| builds.stage)
             .or_else(|| tick_gameplay_policy.and_then(|fields| fields.stage));
-        if stage.is_some() || tick_recipe_fields.is_some() {
+        let completions = tick_material_replay.map_or(0, |r| r.industry.settlements.len() as u64);
+        if stage.is_some() || tick_recipe_fields.is_some() || completions != 0 {
             tick_factory_builds::serialize_progress(
                 &state.industry_progress,
+                completions,
                 stage,
                 tick_recipe_fields.as_ref(),
                 &mut output,

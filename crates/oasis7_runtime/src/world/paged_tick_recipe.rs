@@ -44,10 +44,15 @@ impl RecipeStartRejection<'_> {
     }
 }
 
+#[path = "paged_tick_essential.rs"]
+pub(super) mod essential;
 #[path = "paged_tick_recipe_native.rs"]
 mod native;
 
 struct Replay<'rows, 'base, 'work, 'ctx, C> {
+    preview: Option<(&'rows str, i64)>,
+    location: Option<&'rows oasis7_world_state::state::AgentLocationAuthorityV1>,
+    supply: Option<&'rows oasis7_world_state::world_rules::EmergencySupplyStateV1>,
     policy: &'rows crate::GameplayPolicyState,
     factories: &'rows FactoryRows<'base>,
     agents: &'rows AgentRows<'base>,
@@ -154,6 +159,7 @@ impl<'rows, C: FnMut() -> bool> RecipeStartSource<'rows> for Replay<'rows, '_, '
 }
 
 struct RecipeWrites {
+    debit: Option<essential::Debit>,
     material: PreparedBuildMaterials,
     actor: PreparedIndustryActor,
     rows: PreparedRecipeRows,
@@ -166,6 +172,9 @@ impl RecipeWrites {
         agents: &mut AgentRows<'_>,
         materials: &mut MaterialRows<'_>,
     ) {
+        if let Some(debit) = self.debit {
+            debit.apply(&mut factories.recipes.power);
+        }
         self.material.apply(materials);
         self.actor.activity.apply(agents);
         self.rows.apply(&mut factories.recipes);
@@ -178,12 +187,20 @@ fn prepare_replay<C: FnMut() -> bool>(
     maximum: usize,
     mut view: Replay<'_, '_, '_, '_, C>,
     guard: PreparedGuard,
+    debit: Option<essential::Debit>,
 ) -> Result<Option<RecipeWrites>> {
     let Some(started) = RecipeStart::from_event(event) else {
         return Ok(None);
     };
     view.factories.qualify(view.ctx)?;
-    let plan = match plan_recipe_start(started, now, &mut view) {
+    let planned = if debit.is_some() {
+        oasis7_world_state::state::industry_transition::recipe_start::plan_restricted_recipe_inputs(
+            started, now, &mut view,
+        )
+    } else {
+        plan_recipe_start(started, now, &mut view)
+    };
+    let plan = match planned {
         Ok(plan) => plan,
         Err(RecipeStartError::Source(error)) => return Err(error),
         Err(RecipeStartError::Capacity) => return Err(invalid()),
@@ -214,15 +231,21 @@ fn prepare_replay<C: FnMut() -> bool>(
         guard,
         IndustryPower {
             payer: plan.payer,
-            after: Some(plan.electricity),
+            after: debit.is_none().then_some(plan.electricity),
             now: plan.started_at,
             event,
         },
         maximum,
         view.ctx,
     )?;
-    let rows = view.factories.recipes.prepare(&plan, maximum, view.ctx)?;
+    let rows = view.factories.recipes.prepare(
+        &plan,
+        debit.as_ref().map(|v| v.binding.as_str()),
+        maximum,
+        view.ctx,
+    )?;
     Ok(Some(RecipeWrites {
+        debit,
         material,
         actor,
         rows,
@@ -273,15 +296,18 @@ where
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
                     ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
-                    let Some(request) =
-                        crate::world::recipe_schedule_admission::RecipeRequest::from_action(
-                            &envelope.action,
-                        )
-                    else {
-                        return Ok(None);
-                    };
                     self.factories.qualify(ctx)?;
                     let mut read = Replay {
+                        location: match &envelope.action {
+                            crate::Action::ScheduleEssentialRecipe {
+                                requester_agent_id, ..
+                            } => self
+                                .organization
+                                .starter_location(requester_agent_id, ctx)?,
+                            _ => None,
+                        },
+                        supply: self.organization.latest_supply(ctx)?,
+                        preview: None,
                         policy: self.latest_gameplay_policy(ctx)?,
                         factories: &self.factories,
                         agents: &self.agents,
@@ -291,8 +317,24 @@ where
                         maximum,
                         ctx,
                     };
-                    let event = native::event(envelope, request, now, maximum, &mut read)?;
-                    let writes = prepare_replay(event.value(), now, maximum, read, tx.guard())?;
+                    let (event, debit) = if let Some(request) =
+                        crate::world::recipe_schedule_admission::RecipeRequest::from_action(
+                            &envelope.action,
+                        ) {
+                        (
+                            native::event(envelope, request, now, maximum, &mut read)?,
+                            None,
+                        )
+                    } else if matches!(
+                        envelope.action,
+                        crate::Action::ScheduleEssentialRecipe { .. }
+                    ) {
+                        essential::prepare(envelope, now, maximum, &mut read)?
+                    } else {
+                        return Ok(None);
+                    };
+                    let writes =
+                        prepare_replay(event.value(), now, maximum, read, tx.guard(), debit)?;
                     Ok(admit(&event, ctx)?.then_some((event, writes)))
                 })
             })
@@ -352,13 +394,10 @@ where
             let id = self.publish_action_outcome(front, outcome, maximum)?;
             return Ok(Some((PublishedActionResult { id, index }, origin)));
         };
-        let Some(stock) = writes.actor.stock.take() else {
-            return self.contribute(|_| {
-                Err(PagedActionError::Invalid(
-                    "ordinary Recipe start requires its stock predecessor",
-                ))
-            });
-        };
+        let stock = writes.actor.stock.take();
+        if stock.is_some() == writes.debit.is_some() {
+            return self.contribute(|_| Err(invalid()));
+        }
         let control = self.control;
         let agents = &mut self.agents;
         let stage = self

@@ -74,7 +74,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 当前目标激活、当前完整 fence 下原 Context 与动作恢复所依赖的真实历史 snapshot/journal/head proof，由 canonical 世界状态派生专用 CAS pin scope；普通提交、catchup、checkpoint install 和全量维护保留这些依赖，目标替换或完整任务 fence 退休后释放对应材料，Context 消费或过期本身不触发释放。派生 cache 不构成任务权威，丢失后的重建受前述 hot／已知 scope 发现边界约束，损坏时阻止 GC。已经被旧版本清理且不可恢复的历史依赖返回 `recovery_required`，不能用当前 CommitRef 冒充历史激活证明。
 
-`CognitionIntentV1.task_fence` 将行动绑定当前任务、目标版本和 executor epoch；实际裁决沿用既有能力、预算、MVCC 和 turn 生命周期。一 Agent 同时只有一个活动 turn。新目标、替换或 Stop 退役旧 pending context 并释放匹配 Reserved lease；首次 Bind 也退役旧 Hosted Provider pending work。已管理 Agent 的旧 unfenced cognition/旧 Provider prefix 不得恢复执行。精确已提交请求可找回原回执；它仍需真实当前读授权，不因此授予新行动。过期 Context 的外部 CLI 必须先查询原 prefix/action/outcome：仅在 prefix 已提交、无竞争写原件、当前任务 Active 且完整 fence 一致、当前已验签 tick 严格超过原 `valid_until_tick` 时，用原公共 prefix 身份与当前签名 base 提交固定公共 `context_expired` outcome。等待该原 outcome committed 后才创建新 Context；不得假设新的 Context 自动清理旧活动 turn，不得解密过期正文或沿用过期 grant。已有 action/outcome、未知、pending 或 Stop 按原件恢复/停止规则处理，不生成竞争写。
+`CognitionIntentV1.task_fence` 将行动绑定当前任务、目标版本和 executor epoch；实际裁决沿用既有能力、预算、MVCC 和 turn 生命周期。一 Agent 同时只有一个活动 turn。新目标、替换或 Stop 退役旧 pending context 并释放匹配 Reserved lease；首次 Bind 也退役旧 Hosted Provider pending work。已管理 Agent 的旧 unfenced cognition/旧 Provider prefix 不得恢复执行。精确已提交请求可找回原回执；它仍需真实当前读授权，不因此授予新行动。当前基线实现中，完整任务目标读取仍耦合 `context-prepare → TaskProviderPrefix → context-read`，且过期空 Context 需由外部 CLI 按“先查询原 prefix/action/outcome，确认 prefix 已提交、无竞争写原件、当前任务 Active 且完整 fence 一致、当前已验签 tick 严格超过原 `valid_until_tick`，再提交固定公共 `context_expired` outcome 并等待 committed”显式收口（不得解密过期正文或沿用过期 grant，已有 action/outcome、未知、pending 或 Stop 按原件恢复/停止规则处理，不生成竞争写）。后续同版收敛目标（尚未合入代码，见 [#api-context](#api-context) 与 [共享客户端恢复边界](agent-game-client-boundary.design.md#des-agc-004)）将“受权执行器免写锁只读读取完整目标/观察”与“延迟申请 16-tick 写 Context”解耦，并把跨进程空过期 Context 的有界 `context_expired` 收口统一收归 `oasis7_game_client` 生命周期编排，不再要求外部模型或 Skill 手工编排上述多步锁回收。
 
 普通 `oasis7_game_client` 使用 operator 提供的严格设备配置、mode-0600 原始签名文件与独立加密 operation cache。它在网络发送前保存原 prepare nonce/签名与公共 prefix/action/outcome，请求结果未知时只 lookup 或重投原请求；改变同一 Context 的 action 不覆盖原签名。正式游戏 Skill 为 [oasis7-play](../../../skills/oasis7-play/SKILL.md)，CLI 提供 `native.move_agent` 三个 i64 厘米坐标、原生转运、内置建厂/排产及固定 provider outcomes。完整 catalog 的任意 action CLI、配对/token、问答/审批/报告、完整协作 TaskSnapshot、Hosted 旧执行器目标接入，以及 Codex/OpenClaw 两 Runtime 完整自主首局仍在后续范围。Game HTTP bootstrap 仍 `writes_available=false`；原生私有路径不冒充 `/v1/game` 写路由。
 
@@ -290,9 +290,9 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；O7-REQ-d30925fe-d798-4
 
 owner gateway 仅接受明确的 task、goal、delegation、executor bind/stop/revoke 和独立 starter claim。普通 executor 只可读取合法资源、准备上下文、提交当前完整 task fence 的认知/scheduler 原生请求。历史 lookup 使用当前 session/delegation/完整 fence 作为外层读授权，仍按原正文与原 correlation 查询；换钥后的当前 delegate 可携带严格验签的旧 executor 原件对账，不能借旧 fence 新写入。停止或撤销后，显式 owner `LookupExecutor` 以当前 canonical owner 与完整 task fence 只读查询原结果，允许 task 为 Suspended，不要求重新启用 executor；原 signer 必须匹配历史 executor binding/generation，且稳定 owner/资源身份一致。不共享或自动解密旧 executor 私有 outbox，也不开放旧 Context。owner key 不能作为 delegate；同 Runtime 可复用同一稳定账号登录身份；账号级撤销按其全局范围生效，委托撤销仍按资源裁决。不同资源的 executor 密钥、任务状态、目标、预算和私有上下文不共用。
 
-启用由部署配置分别控制 `OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED`、`OASIS7_HOSTED_OWNER_CONTROL_ENABLED`、`OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED`，均默认关闭。可信 world 配置 `OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST` 含 endpoint/service_public_key/world；issuer 私钥只由 `OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY` 的受控服务环境提供，不进入客户端或模型。启用入口仍需有效的 canonical policy 和既有部署授权；代码存在不代表已开放。discovery 返回实际阶段开关、policy 和 Runtime profiles；没有验收 profile 时保持 `complete_cold_entry=false`。
+启用由部署配置分别控制 `OASIS7_HOSTED_PARTICIPANT_ENTRY_ENABLED`、`OASIS7_HOSTED_OWNER_CONTROL_ENABLED`、`OASIS7_HOSTED_EXECUTOR_CONTROL_ENABLED`（开发/未配置环境默认关闭以防误暴露，开放普通玩家注册的世界部署则与 `OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED=1` 对等开启，使外部 Agent 与人类玩家共享同一套服务端自动化准入策略、速率/配额与紧急暂停开关，而不附加逐账号人工审批）。可信 world 配置 `OASIS7_HOSTED_PARTICIPANT_ENTRY_TRUST` 含 endpoint/service_public_key/world；issuer 私钥只由 `OASIS7_HOSTED_PARTICIPANT_ISSUER_PRIVATE_KEY` 的受控服务环境提供，不进入客户端或模型。启用入口仍需有效的 canonical policy 和既有部署授权；代码存在不代表已开放。discovery 返回实际阶段开关、信任绑定参数、policy 和 Runtime profiles；没有验收 profile 时保持 `complete_cold_entry=false`。
 
-[客户端控制参考](../../../skills/oasis7-play/references/identity-entry.md)说明显式阶段命令和模型只见 socket 的本地 broker。固定 profile/hash 只限定可信构建材料与工具边界，不证明实际 Runtime 沙箱或费用硬上限。Game HTTP 只读 bootstrap 的 `writes_available=false` 继续有效，不能因新入口存在而宣称该旧路由支持公开写入。OpenClaw/Codex 的实际冷入场、首局成果与重启恢复必须分别验收。
+[客户端控制参考](../../../skills/oasis7-play/references/identity-entry.md)说明显式阶段命令、自有主体零干预入场与人类委托模式下模型只见 socket 的本地 broker 隔离边界。固定 profile/hash 只限定可信构建材料与工具边界，不证明实际 Runtime 沙箱或费用硬上限。Game HTTP 只读 bootstrap 的 `writes_available=false` 继续有效，不能因新入口存在而宣称该旧路由支持公开写入。OpenClaw/Codex 的实际零干预冷入场、首局成果与重启恢复必须分别验收。
 
 <a id="api-auth"></a>
 ### 5.1 连接、配对和最小授权
@@ -326,18 +326,18 @@ Verify with generated test identities in an isolated World: a real owner-signed 
 <a id="api-autonomous-entry"></a>
 ### 5.1.1 目标补充：合法机器主体的冷入场 bootstrap
 
-Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018) / [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018)。本节定义完整冷入场组合；分阶段 SDK 已有实现，可信客户端编排与部署运营入口按本节补齐。代码、公开配置与真实 Runtime 验收分别判定，不改变私有 loopback、`import_only` 或 prepared-world 的权限边界。
+Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#req-ext-018) / [AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018)。本节定义完整冷入场组合（含开放注册世界内外部 Agent 零额外人工干预的自有主体自主入场，以及人类本机受控委托冷入场）；分阶段 SDK 已有基础实现，零人工干预自有主体编排与部署运营对等开放按本节补齐。代码、公开配置与真实 Runtime 验收分别判定，不改变私有 loopback、`import_only` 或 prepared-world 的权限边界。
 
 **身份与 authority。** 稳定参与主体（账号及其有效凭据）不是世界内 Agent，也不是 executor 实例；三者不是新增经济角色。身份 authority 负责账号/凭据挑战与撤销，admission authority 负责世界准入/配额，现有注册/绑定 authority 负责 canonical 主体到 Agent 关系，世界 Runtime 继续拥有 owner、delegation、task、goal、fence 和 receipt。Game API/SDK 只编排并验证各阶段回执，不建立一份可覆盖它们的 bootstrap 权限账本。
 
 | 阶段 | 目标接口/结果语义 | 生效与失败边界 |
 | --- | --- | --- |
-| 可信发现 | 由受信发行入口发现 API major/schema、身份服务与世界信任绑定、可用注册方式、准入规则、费用/必要确认及入口能力 | 公共 discovery 不需要已有 Agent；不能由未受信响应更换信任根、签任意 challenge 或泄露凭据。capability 未启用则明确 unavailable，不尝试私有路径。 |
-| 注册/登录 | 复用身份服务的 register/login challenge、finish、原 operation 查询；机器 profile 扩展[原生凭据合同](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#native)，使用受保护密钥与 purpose 限定的 PoP | 挑战绑定身份服务、环境/audience、用途、账号上下文（适用时）、公钥、原 operation、nonce 与有效期，原子消费。原生 register 使用已实现的独立机器注册挑战，不把 import_only login/bind 当注册。站点反滥用、注册开关/配额、凭据和必要用户核验均保留。 |
-| 世界准入 | 认证后的主体请求目标世界准入，返回有期限和范围的 admission 引用或明确拒绝/待确认 | 账号登录成功不占用或证明世界资格；world/chain/genesis、branch/身份版本与准入依据分别验证。费用未获许可、不满足准入或容量时不能创建可控半成品。 |
+| 可信发现 | 由受信 HTTPS 发行入口发现 API major/schema、身份服务与世界信任绑定（`service_id`、`environment_id`、`instance_epoch`、`world`、`world_service_public_key`）、可用注册方式、准入规则及入口能力 | 公共 discovery 不需要已有 Agent；自有零干预模式在首次初始化空本地目录时按受信 HTTPS discovery 不可变钉死（TOFU pin，亦支持显式 pin 覆盖），后续运行若发现世界/服务公钥静默变化立即 fail-closed，不接受未受信重定向或泄露凭据；capability 未启用则明确 unavailable。 |
+| 注册/登录 | 复用身份服务的 register/login challenge、finish、原 operation 查询；机器 profile 扩展[原生凭据合同](../../p2p/blockchain/hosted-public-join-key-based-onboarding.design.md#native)，使用本地受保护密钥与 purpose 限定的 PoP | 挑战绑定身份服务、环境/audience、用途、账号上下文（适用时）、公钥、原 operation、nonce 与有效期，原子消费。原生 register 使用独立机器注册挑战，不把 import_only login/bind 当注册。开放注册世界遵循服务端自动化反滥用、注册开关与持久配额，不强加额外逐账号人工确认停点。 |
+| 世界准入 | 认证后的主体请求目标世界准入，返回有期限和范围的 admission 引用或明确拒绝 | 账号登录成功不占用或证明世界资格；world/chain/genesis、branch/身份版本与准入依据分别验证。不满足自动化准入策略、配额或容量时直接返回权威拒绝原因，不创建可控半成品。 |
 | 自身 Agent | 沿[逐账号注册/绑定](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-entry-001)查询/恢复原绑定，合法新主体才执行正常首次注册/绑定 | 同主体/世界并发唯一性、原注册 operation 与 canonical 归属在现有可恢复提交边界确认；不重建世界，不使用全局 starter ID，也不将初始绑定替换为额外经济 ClaimAgent。 |
 | owner 与 starter | 回读当前 identity generation、owner 来源和必要 starter eligibility/receipt；资源帮助与经济 claim 仍走各自主责 | 绑定或 hosted session ACK 不是 canonical owner。当前 owner 依赖的 journaled identity/claim 及 starter 来源必须成立；[窄 eligibility 读权](../../game/gameplay/gameplay-agent-claim-economy-contract.design.md#des-claim-chat-005)不授予私有 goal/grant 权。未知事实保持 unavailable/blocked，正余额不跳过独立 owner 前提。 |
-| task / goal / executor | 有权主体创建或恢复同一 task、发布自身目标，以独立 owner 控制凭据登记真实 delegation 并绑定独立 executor；逐项回读 committed receipt | 自动创建 task 是 UX 编排，不是无 task 执行。owner key 不直接作为 delegate；executor 默认无 goal:write/approval:decide。目标、委托、绑定尚未权威生效前不可执行。 |
+| task / goal / executor | 有权主体创建或恢复同一 task、发布（并在自有主体后续游玩中按需更新）自身目标，以独立 owner 控制凭据登记真实 delegation 并绑定独立 executor；逐项回读 committed receipt | 自动创建 task 是 UX 编排，不是无 task 执行。即便在自有主体零干预模式下，本地仍保持 `Identity / Owner / Executor` 三把不同用途密钥分离：owner key 不直接充当 delegate，日常回合行动走 executor 凭据，自身目标演进显式经自有本地 owner 控制存储提交；人类委托资源则严格禁止 executor 触碰人类 owner 存储。 |
 | 游玩与恢复 | 使用既有 context/catalog/action/operation/receipt 和恢复合同 | 首项世界成果由玩法回执确认；未知结果按原 operation 回查，不能靠重新入场、换身份或预置任务规避。 |
 
 **owner 观察与 provider 执行前置分离。** 沿用本节 EXT-018 的阶段权限：新 participant 的 ordinary owner 观察不得要求已存在 provider presenter/session 或 executor。该主体没有任何持久 provider invocation context 时，仅缺省 `agent_context`；canonical owner/chat、可读 task、native delegation、feedback 及各自独立 cognition 观察仍按原 audience 规则生成。严格 provider/context 执行读取仍要求有效 context。已有 provider 记录但 audience/history 不适用，或被选记录的 catalog、session、binding 校验失败时继续拒绝，不把错误当作“未配置”，不安装虚构 provider 授权，也不因 owner 观察成功授予执行权。
@@ -351,7 +351,7 @@ Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；承接 [REQ-EXT-018](.
 native authority 从同一 committed World 的完整 task/goal/executor fence、当前 signer delegation、capability root 与该 Agent 的真实 native delegation 预算读模型生成，不创建 provider presenter、module grant 或空 module catalog。上下文最大租期仍是 checked(base tick + 16)；独立 signer delegation 没有虚构的 provider 到期。业务 grant 的 scope、revision、有效期及剩余预算由既有 native action admission 在每次 canonical commit 重验。稳定授权摘要绑定 grant 定义与 owner control 定义，不纳入 spent/receipt；动态预算由签名 read commit 固定，合法动作自身扣账不阻止原 outcome 恢复。native 的 `TaskContextIdentityV1.native_authorization_root` 必须与 snapshot 的稳定 root 相等，并进入 executor 签名的 capture/read/action 关联及私有 commitment；prepare 请求显式签 mode，服务端从同一 World 固定 root 并签署 prepared 回包。Runtime 在 prefix/action 和服务读取投递前重算当前 root，owner control 或预算授权定义/revision 改变即使剩余额度充足也拒绝旧 context；spent/receipt 不改变稳定 root、不延长原租期，动作仍逐次核对 live budget。Stop/revoke、fence/授权定义变化仍拒绝旧 context。显式 native 准备同时复用既有 cognition 的 World finality/reorg authority 一致性检查；无 provider 的合法 pending 世界仍可准备，已有全局 authority 与 Runtime binding 矛盾时提前拒绝，不根据 provider 是否存在选路或放松动作校验。native 模式不能执行 module command，provider 分支继续全部原严格能力校验。 历史 `TaskProviderPrefix` / `provider_invocation_commitment` 仅保留 opaque 生命周期关联的兼容名称；native 使用它们不创建 provider invocation 或 module 权限。
 
 
-**接口和状态最小合同。** discovery 公开实际支持的 entry capabilities 与对应版本化 schema，而不是“注册成功即能玩”的布尔值。bootstrap 编排保存非秘密的阶段、稳定主体引用（认证后）、world binding、Agent/identity generation、原阶段 operation ID/payload digest、权威 receipt 引用及下一步。每项明确 `not_started / pending / confirmed / action_required / blocked / unknown` 的含义；`confirmed` 仅对其所属 authority 成立，不代签后续阶段。错误须区分必要人类确认、准入拒绝/限流、资格缺失、版本不兼容、权限失效与结果未知。注册前 lookup 以原 ceremony/PoP 授权，不允许按可枚举账号或 operation ID 公共查私有状态；不会仅靠已过期 challenge 重新登录或签发会话。
+**接口和状态最小合同。** discovery 公开实际支持的 entry capabilities 与对应版本化 schema，而不是“注册成功即能玩”的布尔值。bootstrap 编排保存非秘密的阶段、稳定主体引用（认证后）、world binding、Agent/identity generation、原阶段 operation ID/payload digest、权威 receipt 引用及下一步。每项明确 `not_started / pending / confirmed / action_required / blocked / unknown` 的含义；`confirmed` 仅对其所属 authority 成立，不代签后续阶段。开放世界自有主体零干预入场正常全链路连续推进至 `confirmed`（不插入人工确认停点）；`action_required` 仅用于登录 cookie 丢失后的显式同主体 `fresh-login` 对账、受控人类委托流程或需外部主体授权的受限世界。错误须区分准入拒绝/限流、资格缺失、版本不兼容、权限失效、必要外部授权与结果未知。注册前 lookup 以原 ceremony/PoP 授权，不允许按可枚举账号或 operation ID 公共查私有状态；不会仅靠已过期 challenge 重新登录或签发会话。
 
 首次发送任何可能提交的阶段请求前，受保护的客户端/owner 控制面 outbox 必须持久保存可恢复的原 canonical 请求正文、原签名证明、nonce、operation ID、payload digest 与底层 correlation；适用于注册、准入、角色绑定、必要 starter、task、goal、delegation 及 executor 绑定。非秘密进度摘要只保存阶段与引用，完整 outbox 原件、签名证明和认证材料不进入模型上下文；目标正文不进入公开元数据或公共审计，但经当前 audience/fence 验证的有效目标仍按 context 合同交付受权 executor；长期私钥不存入该 outbox。按既有客户端安全存储规则保护原件，只有被授权的恢复用途可读。重启后查询或重放原请求，不重签改变内容/nonce，不借一次性证明重新签发会话；原件遗失时仅用受支持的重新认证和权威回查恢复，不能确认原结果则安全阻塞，不重新注册或创建替代角色。
 
@@ -366,17 +366,17 @@ native authority 从同一 committed World 的完整 task/goal/executor fence、
 <a id="api-context"></a>
 ### 5.2 一次可执行的决策上下文
 
-1. 执行器完成现有 World Service 委托的签名注册及回读后，读取任务 snapshot，取得当前 executor fence、完整激活目标正文及其 revision/digest 和授权；正文必须通过[协作快照合同](../../world-runtime/runtime/player-runtime-collaboration.design.md#6-接口与数据合同)验证，缺失/不一致阻止 context 创建，陈旧版本先重新同步。
-2. `POST .../agents/{agent}/contexts` 申请上下文，host-side Harness 分配已有 session/turn/request identity，记录同一已提交 WorldBinding、目标/授权版本及有效期，返回不可猜测 `context_id`。
-3. 能力目录从 Runtime capability registry 和当前主体授权投影。每项包含稳定 action_ref、参数 schema、是否有副作用、前置与不可用原因；过滤目录不能取代提交时再校验。
+1. **免写锁受权任务观察（不占用活动写 turn）**：执行器完成现有 World Service 委托的签名注册及回读后，可通过签名只读请求读取任务 snapshot，取得当前 executor fence、完整激活目标正文及其 revision/digest、同切点受权观察、能力与读取切点（`CommitRef` / `logical_tick`）；正文必须通过[协作快照合同](../../world-runtime/runtime/player-runtime-collaboration.design.md#6-接口与数据合同)验证。只读读取不提交 `TaskProviderPrefix`、不分配或占用该 Agent 唯一的活动 cognition turn，允许外部 Runtime 在不持有短写租期的状态下完成多轮推理与只读查询。
+2. **尽可能晚地申请写 Context（Late Acquisition）与基线核验**：进入实际报价或副作用动作提交前，客户端携带稳定 `client_operation_id` 与模型决策所依据的观察切点/预期 fence 申请写上下文（目标 HTTP `POST .../agents/{agent}/contexts` 或原生私有 prepare + `TaskProviderPrefix`），记录同一已提交 WorldBinding、目标/授权版本及最多 16-tick 有效期（保持既有 TTL/tick/deadline 不放宽），返回不可猜测 `context_id`。若观察基线到写准备切点之间发生目标版本、executor fence、授权定义/余量或影响该业务意图的关键前置漂移，返回结构化 **`replan_required`**，由执行方重读最新状态并重新决策，客户端不得擅自篡改业务参数。
+3. 能力目录从 Runtime capability registry、`oasis7_agent_api::world_quote` 权威内置工厂/配方定义及当前主体授权投影。每项包含稳定 action_ref、参数 schema、是否有副作用、前置与不可用原因，区分工具支持、世界规则与当前对象授权；过滤目录不能取代提交时再校验。
 4. 客户端可查询更多合法信息；副作用提案携带 context_id 和稳定 client_operation_id。服务端回读上下文，填充而非相信客户端提供的 authority/capability/MVCC 字段，转换为既有 AgentDecisionEnvelope。
-5. 一个 Agent 至多一个活动 cognition turn；不同 Agent 可并行。新 context 不得在旧未知提交未核对时自动开启第二个副作用请求。只读 query 和结果查询不因等待模型而阻塞。
+5. 一个 Agent 至多一个活动 cognition turn；不同 Agent 可并行。新写 context 不得在旧未知提交未核对时自动开启第二个副作用请求。跨进程已提交 `prefix` 但无任何已创建或 `unknown/pending` `action` 原件且严格超过 `valid_until_tick` 的空过期 turn，由共享客户端按 [DES-AGC-004](agent-game-client-boundary.design.md#des-agc-004) 有界自动收口（确认 `context_expired` committed 后再申请新写 context），不要求外部模型 Prompt 手工编排锁清理；存在未决写原件仍严格阻断。只读 query、有界只读 `wait` 和原结果查询不因等待模型而阻塞。
 
 context 创建也必须携带 client_operation_id；超时重试返回原 context 或明确已过期，不能隐式再分配第二个 turn。除认证配对/兑换使用专用一次性 nonce 外，所有变更类 POST/PUT 都适用稳定操作身份和同键异内容拒绝。
 
-只读查询后需要等待、提问或放弃轮次时，执行器用 outcomes 显式收口；成功 action 结果、有效 outcomes 或明确失效才释放活动 turn。wait 的唤醒提案仍经既有 Runtime continuation 校验，不能由 worker 私自推进世界；无回应的轮次到期按 Runtime 规则失效并保留原操作查询。
+已开启写 Context 后若需要显式放弃轮次，执行器用 outcomes 收口；成功 action 结果、已提交 outcomes 或明确失效才释放活动 turn。有界 `wait` 的唤醒与只读推进轮询遵循客户端有界退避合同，需要持久化唤醒提案时仍经既有 Runtime continuation 校验，不能由 worker 私自推进世界；无回应的轮次到期按 Runtime 规则失效并保留原操作查询。
 
-上下文过期、分支变化、授权撤销、目标版本不符时返回可区分的 `context_stale / authority_changed / goal_changed / recovery_required`。新 Context 不能仅改写旧提案上的版本号；必须使执行器重读并重新作出决策。
+上下文过期、分支变化、授权撤销、目标版本不符或观察基线漂移时，必须严格区分 **协议原件待恢复（`recovery_required` / `pending`）**、**权威业务拒绝（`rejected`）** 与 **观察漂移重新规划（`replan_required` / `context_stale` / `authority_changed` / `goal_changed`）**。新 Context 不能仅改写旧提案上的版本号；必须使执行器重读并重新作出决策。
 
 <a id="api-actions"></a>
 ### 5.3 提交、超时与唯一世界效果
@@ -433,7 +433,7 @@ Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458。承接 [AC-EXT-013](..
 | POST `/tokens/refresh`；POST `/tokens/revoke` | 轮换 refresh proof / token handle | 撤销可读回，旧 refresh 重放整族失效；不返回原始 secret |
 | GET `W/agents`；GET `W/agents/{A}/observation` | 授权过滤的实体/观察及 WorldBinding | ReadPort；不允许 query 参数扩大 audience |
 | GET `W/agents/{A}/capabilities`；POST `W/agents/{A}/queries` | 条件化能力目录 / schema-validated query | 只读；查询不产生 world effect |
-| POST `W/agents/{A}/contexts` | client_operation_id、task_id、executor fence、expected goal revision | Harness 生成 ContextHandle；消费单 Agent 活动 turn 约束 |
+| POST `W/agents/{A}/contexts` | client_operation_id、task_id、executor fence、expected goal revision、预期观察切点/基线 | Harness 生成 ContextHandle 并消费单 Agent 活动 turn 约束；若观察基线已漂移则不开启写 turn 并以结构化 `replan_required`（`ErrorV1` / 客户端写前预检）拒绝 |
 | POST `W/agents/{A}/contexts/{C}/outcomes` | client_operation_id、kind=wait/blocked/abandoned、reason、wake_proposal? | 无动作轮次收口；校验当前 context 后关闭或走既有 Runtime continuation admission，不伪造世界效果 |
 | POST `W/agents/{A}/actions`；GET `W/operations/{id}` | context_id、client_operation_id、action_ref、arguments；OperationView | AdmissionPort；待决、结果待恢复确认、拒绝、失败和结算分开 |
 | GET `W/operations/by-client-id` | actor-scoped client_operation_id + operation_kind + agent_id | 不确定响应时找回原操作；不能读取他人操作 |
@@ -480,12 +480,13 @@ ErrorV1 = {code, message, request_trace_id, operation_id?, retryable,
 <a id="api-operation-recovery"></a>
 ### 6.3 操作状态、回查和恢复协议
 
-| OperationView 状态 | 可依赖事实 | 后续行为 |
+| OperationView / 写前准备状态 | 可依赖事实 | 后续行为 |
 | --- | --- | --- |
 | pending | 权威登记/受理已确认，仍沿正常处理路径等待结果 | retry_advice=wait；按原 operation 查询，不新建重复行动 |
 | recovery_required | 已有操作关联，但因恢复/回读缺口无法证明其执行结果；不是终态失败 | retry_advice=lookup_original，recovery 必填；保留原身份和最后已验证 binding，暂停相关新副作用并对账 |
 | committed | 原请求的持久 receipt 与有效 finality binding 已核对 | retry_advice=none；回放同一结果，不再执行 |
 | rejected / failed | 权威 disposition 已确认拒绝或终态失败，不是由超时推断 | retry_advice=none；展示真实原因及已产生的费用/预留等结果，不自动换键重做 |
+| replan_required（写前基线漂移） | 基础 revision 1 在延迟获取写 Context / 报价准备阶段确认观察切点、goal/grant 或关键前置已漂移，尚未开启写 turn 或提交业务副作用 | refresh=task_snapshot/context，retry_advice=none；重读最新受权状态后交由执行方重新决策，SDK 不自动改写参数（已提交 SR2 intent 的同名 canonical 终态见下表） |
 
 `GET operations/{id}` 和 `by-client-id` 在当前读取获权且操作记录可读时，以 `200 OperationViewV1` 返回 recovery_required；不得伪装成 404、failed 或无区别的 pending。`world_binding` 在该状态是最后已验证的关联，不宣称当前最终性。若连操作记录也无法受信回读，返回 503/明确 error 并保留客户端原键，而非制造终态；401/403 仍先执行且不得泄露操作存在性。传输 ErrorV1 的 retryable 仅是对应请求的恢复建议，绝不授权重建世界意图。
 
@@ -498,7 +499,7 @@ ErrorV1 = {code, message, request_trace_id, operation_id?, retryable,
 
 Trace refs: O7-REQ-4fcbad4f-f576-4bcf-b4fc-b027967b0405, O7-REQ-78948fd8-29dc-4e9b-8a38-321ed37b7ad6。承接 AC-DWE-002/003，读取 Runtime 的 [原件与持久接收](../../world-runtime/module/module-lifecycle.md#sr2-pending-admission-recovery)、[原子 lineage](../../world-runtime/module/module-lifecycle.md#sr2-lineage-publication) 和唯一 `PendingIntentV1 / IntentDecisionV1` 字段 authority。这里新增的是**尚未实施的 SR2 结果适配**；上文当前 bootstrap、native task、cognition、Gameplay、Chat、Prompt 及控制操作继续各自的原 wire、五态 registry、proof 和恢复合同，不因同名状态自动转换为 SR2。
 
-§6.2 的 `intent` 及新增 `expired / replan_required / terminated_without_effect` 只属于这个目标扩展。实际采用必须在 `/info`、同版本 schema 和客户端协商中明确声明 `sr2_intent_results` 能力；未实现不得发布。未协商的客户端查询此类结果时，在当前读取鉴权后明确返回能力/协议不支持并保留原查询身份，不能把新态降成旧 `failed/pending/committed`；旧客户端遇未知状态仍阻断。本文不修改现行 API revision、生成 schema 或共享 Rust enum，也不声称当前线上响应已经含有这些字段。
+§6.2 的 `intent` 关联投影、新增 `expired / terminated_without_effect` 状态及 SR2 已提交 intent 的 canonical `IntentDecisionV1.disposition=replan_required` 映射只属于这个目标扩展（基础 revision 1 在写前延迟获取 Context 或报价准备阶段因观察基线漂移返回的无副作用 `replan_required` 属于基础合同，不依赖 `sr2_intent_results` 协商）。实际采用 SR2 结果适配必须在 `/info`、同版本 schema 和客户端协商中明确声明 `sr2_intent_results` 能力；未实现不得发布。未协商的客户端查询此类 SR2 结果时，在当前读取鉴权后明确返回能力/协议不支持并保留原查询身份，不能把新态降成旧 `failed/pending/committed`；旧客户端遇未知状态仍阻断。本文不修改现行 API revision、生成 schema 或共享 Rust enum，也不声称当前线上响应已经含有这些字段。
 
 | 受信原来源及必要条件 | SR2 的目标 `OperationView.status` 与关联 | 可执行下一步与不成立的结论 |
 | --- | --- | --- |
@@ -605,7 +606,7 @@ HTTP 普通请求客户端 deadline 初值 10 秒；事件 long-poll 服务端�
 
 旧 Bridge 允许直接删除，不强制双写或永久兼容层；删除前列清仍在使用的 builtin、mock、运维与独立消费者并各自处置。撤回新入口是禁止新提交、继续查询既有 operation，不是把旧 bridge 静默接管当前 task；新旧存储不能无检查相互降级。schema 不兼容时旧服务拒绝打开新快照，恢复需采用明确的备份/转换方案，世界已提交历史不回滚。
 
-本次在尚未发布的 revision 1 草案中补齐 recovery_required；OpenAPI、共享 DTO、Worker 和 Viewer 消费者必须同时识别，旧草案消费者不能把新状态降格为 pending/failed。
+本次在尚未发布的 revision 1 草案中补齐 `recovery_required` 与 `replan_required`；OpenAPI、共享 DTO、Worker 和 Viewer 消费者必须同时识别，旧草案消费者不能把新状态降格为 `pending`/`failed`。由于外部 native task 客户端、服务端与正式 Skill 尚未对外公开发布，收敛期间无需维护新旧草案跨版本兼容矩阵或长期双轨过渡层，直接保证同版构建的客户端、Broker、Harness 与 Skill 发布包一致即可；但既有世界权威状态、`OperationStore` 原件恢复语义及仍有独立消费者的旧 Provider Bridge 边界不得借此削弱。
 
 ## 11. 验证设计与可追溯性
 
@@ -623,7 +624,7 @@ HTTP 普通请求客户端 deadline 初值 10 秒；事件 long-poll 服务端�
 | Trace refs: O7-REQ-8120dffe-17cc-458a-9c70-8121217e6f7b；[AC-EXT-012](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-012) | [api-wire](#api-wire) | 普通客户端不依赖旧 Bridge 完成完整协议闭环 | [api-wire](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-wire)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
 | Trace refs: O7-REQ-7d6cef7f-9419-49ed-b445-663382383458；[AC-EXT-013](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-013) | [api-auth](#api-auth) | 鉴权、越权、限流与授权撤销在服务端生效 | [api-safety](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-safety)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
 | Trace refs: O7-REQ-68ffc843-8679-4ad9-8cef-10a239a29c73；[AC-EXT-014](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-014) | [api-cutover](#api-cutover) | 关闭旧 Provider Bridge 后新主路径仍可运行 | [api-cutover](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cutover)；按该场景的候选、环境、故障注入和判据执行 | 对应 source HEAD 的 CI 输出或脱敏实测记录，保留世界回执关联 | 不单独证明真实模型、客户端或公开发行就绪 |
-| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) | [api-autonomous-entry](#api-autonomous-entry) | 身份/准入/角色/owner/task/executor 各阶段独立确认，未知结果无重复效果 | [api-cold-entry](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cold-entry)；普通客户端与真实 Runtime 分层执行 | 原阶段 operation/receipt、初始预置清单和实际确认停点 | 文档合同与 prepared-world 不证明公开上线或冷入场通过 |
+| Trace refs: O7-REQ-126d54f5-6d4a-4406-8d75-915c04d5d196；[AC-EXT-018](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-018) | [api-autonomous-entry](#api-autonomous-entry) | 身份/准入/角色/owner/task/executor 各阶段独立确认，未知结果无重复效果 | [api-cold-entry](../../testing/manual/external-agent-runtime-contract-validation.manual.md#api-cold-entry)；普通客户端与真实 Runtime 分层执行 | 原阶段 operation/receipt、初始预置清单、零人工干预核验（`setup_assisted=false`）及异常恢复停点 | 文档合同与 prepared-world 不证明公开上线或冷入场通过 |
 | Trace refs: O7-REQ-2f463269-c3c0-4da1-95f8-90011c35799a；[AC-COLLAB-004](../../product/agents-world-simulation/player-runtime-collaboration.prd.md#ac-collab-004) | [api-question-delivery](#api-question-delivery) | 双向写入角色、先接收再回答/处理、原键回查和具体错误可实施 | [collab-question-delivery](../../testing/manual/external-agent-runtime-contract-validation.manual.md#collab-question-delivery) 的合同/错误/故障窗口用例 | 请求分支、原私有结果、线程版本和拒绝无额外效果 | 不代签已上线端点、真实客户端或世界最终性 |
 | Trace refs: O7-REQ-a27895ed-2ca4-45cc-901a-466befd02cf7；[AC-EXT-005](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-005) | [api-result-feedback](#api-result-feedback) | 原 disposition/feedback/原归属与玩家及下一认知输入分离，缺口不造成功 | [adapter-result-feedback](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-result-feedback)；RF01–RF08：受权原件、序列、完整性及晚到/缺失；真实 Runtime 另验 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 不证明实际 Runtime 接收或模型理解 |
 | Trace refs: O7-REQ-cb69c2a7-f13a-42ea-a929-214fa7ff9d43；[AC-EXT-009](../../product/agents-world-simulation/external-agent-runtime-play.prd.md#ac-ext-009) | [api-result-feedback](#api-result-feedback) | 停止新执行后按当前独立读权核原结果，读取有界且不泄露历史 | [adapter-budget](../../testing/manual/external-agent-runtime-contract-validation.manual.md#adapter-budget)；BG04–BG06：预算/执行失权、读权分支、控制限流和原件恢复 | 同候选原身份/来源/状态/操作与失败记录；本次静态审读不写运行通过 | 不授予失权 executor 或缺原件 owner 隐式读取能力 |

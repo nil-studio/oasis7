@@ -9,7 +9,7 @@
   - 当前追踪：GitHub Issue / GitHub Project
   - 本文件仅保留历史 AHA 发布 provenance，不是现行 operator runbook。
 - 代码主线：
-  - `crates/oasis7_runtime/src/reward_asset.rs`
+  - `crates/oasis7_world_state/src/reward_asset.rs`
   - `crates/oasis7_runtime/src/world/resources.rs`
   - `crates/oasis7_runtime/src/tests/reward_asset.rs`
   - `crates/oasis7_chain_runtime/src/bin/oasis7_viewer_live.rs`
@@ -38,11 +38,11 @@
 
 ## 回归验证
 - 资产闭环与签名/审计：
-  - `env -u RUSTC_WRAPPER cargo test -p oasis7 reward_asset_ -- --nocapture`
+  - `env -u RUSTC_WRAPPER cargo test -p oasis7_runtime reward_asset_ -- --nocapture`
 - reward runtime 参数与报表单测：
   - `env -u RUSTC_WRAPPER cargo test -p oasis7_viewer_runtime --bin oasis7_viewer_live -- --nocapture`
 - 编译检查：
-  - `env -u RUSTC_WRAPPER cargo check -p oasis7`
+  - `env -u RUSTC_WRAPPER cargo check -p oasis7_runtime`
 
 ## 已知事项
 - `mintsig:v1` 仍为可重算摘要语义，不等同于真实私钥签名；后续可平滑升级到硬签名方案（如 `mintsig:v2`）。

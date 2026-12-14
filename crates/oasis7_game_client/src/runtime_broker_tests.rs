@@ -591,3 +591,33 @@ fn broker_oversized_binary_and_aliases_fail_before_hashing() {
             .contains("path or size invalid")
     );
 }
+
+#[test]
+fn broker_call_continues_to_reject_self_entry_self_goal_and_self_dir() {
+    for args in [
+        vec!["self-entry".into()],
+        vec![
+            "self-entry".into(),
+            "--endpoint".into(),
+            "https://entry.example".into(),
+            "--self-dir".into(),
+            "/tmp/self".into(),
+        ],
+        vec!["self-goal".into()],
+        vec![
+            "self-goal".into(),
+            "--self-dir".into(),
+            "/tmp/self".into(),
+            "--goal".into(),
+            "mine iron".into(),
+        ],
+        vec!["--self-dir".into(), "/tmp/self".into(), "describe".into()],
+        vec!["describe".into(), "--self-dir".into(), "/tmp/self".into()],
+        vec!["task".into(), "--self-dir".into(), "/tmp/self".into()],
+    ] {
+        assert!(
+            allowed(&args).is_err(),
+            "runtime_broker must reject self-owned command/flag: {args:?}"
+        );
+    }
+}

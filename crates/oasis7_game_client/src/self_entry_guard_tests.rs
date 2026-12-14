@@ -1,0 +1,279 @@
+use super::tests::{
+    commit_ref, discovery_json, read_http, seed_self_owned_dir, write_http,
+    write_login_capabilities, write_login_options, write_world_response,
+};
+use super::*;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use oasis7_agent_api::{
+    game::{GoalContentV1, TaskContextIdentityV1},
+    world_cognition::RuntimeCognitionBaseBindingV1,
+};
+use oasis7_client_api::{
+    world_service::{
+        self as ws, IntentOutcome, IntentResponse, LOOKUP_PATH, WorldIdentity,
+        entry_executor::{EntryExecutorControlRequestV1, EntryExecutorOperationV1},
+    },
+    world_service_correlation::derive_correlation,
+    world_service_wire::{
+        SchedulerIntentV1, SchedulerOperationV1, TaskSchedulerIntentV1, WorldServicePayloadV1,
+    },
+};
+use oasis7_client_storage::operation_store::{ClientStateKind, ClientStateV1};
+use serde_json::json;
+use std::{net::TcpListener, sync::mpsc, thread};
+
+#[test]
+fn self_goal_blocks_when_committed_prefix_context_ready_has_no_settled_action_or_outcome() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seeded = seed_self_owned_dir("goal-open-prefix", &endpoint, true);
+
+    let client = Client::from_authenticated_config(
+        seeded.state.executor_device_config(true),
+        seeded.seal.as_bytes(),
+    )
+    .unwrap();
+    let prefix_req: TaskSchedulerIntentV1 = SchedulerIntentV1 {
+        task_prefix_binding_revision: 0,
+        agent_id: seeded.state.active_fence.agent_id.clone(),
+        request_id: "open-prefix-1".into(),
+        delegation_generation: 1,
+        captured_base_binding: RuntimeCognitionBaseBindingV1 {
+            world_id: "world".into(),
+            branch_id: "main".into(),
+            finality_epoch: 1,
+            finality_block_hash: None,
+            finality_status: "provisional".into(),
+            base_tick: 1,
+            base_world_hash: format!("blake3:{}", "a".repeat(64)),
+            reorg_epoch: 0,
+            runtime_manifest_hash: format!("blake3:{}", "b".repeat(64)),
+        },
+        operation: SchedulerOperationV1::TaskProviderPrefix {
+            context: TaskContextIdentityV1 {
+                authority_mode: None,
+                native_authorization_root: None,
+                schema_revision: 1,
+                fence: seeded.state.active_fence.clone(),
+                agent_session_id: "session-open".into(),
+                agent_turn_id: "turn-open".into(),
+                decision_request_id: "decision-open".into(),
+                retry_seq: 1,
+                transport_attempt: 1,
+                request_commitment: format!("blake3:{}", "1".repeat(64)),
+                context_commitment: format!("blake3:{}", "2".repeat(64)),
+                provider_invocation_commitment: format!("blake3:{}", "3".repeat(64)),
+                valid_until_tick: DecimalU64(17),
+            },
+        },
+    };
+    let signed_prefix = WorldServicePayloadV1::Scheduler(
+        ws::sign_read_request("scheduler", prefix_req, &hex::encode(seeded.executor_seed)).unwrap(),
+    );
+    let correlation = derive_correlation(seeded.state.pin.world.clone(), &signed_prefix).unwrap();
+    let submit = ws::SubmitIntentRequest {
+        contract_version: 1,
+        correlation,
+        signed_payload: signed_prefix,
+        deadline_unix_ms: None,
+    };
+    client
+        .state
+        .put_client_state(
+            ClientStateKind::Prefix,
+            "open-ctx-op",
+            &ClientStateV1::PublicIntent(Box::new(submit)),
+        )
+        .unwrap();
+    drop(client);
+
+    let service_pk = seeded.state.pin.world_service_public_key.clone();
+    let service_priv = seeded.service_private_hex.clone();
+
+    let server = thread::spawn(move || {
+        for _ in 0..5 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (path, body) = read_http(&mut stream);
+            if path.ends_with("/entry/discovery") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &discovery_json("world", "genesis", &service_pk, "1"),
+                    None,
+                );
+            } else if path.ends_with("/session") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}}),
+                    None,
+                );
+            } else if path.ends_with("/capabilities") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"csrf_token":"c".repeat(64)}),
+                    None,
+                );
+            } else if path.ends_with("/entry-executor/control") {
+                let outer: EntryExecutorControlRequestV1 = serde_json::from_str(&body).unwrap();
+                let EntryExecutorOperationV1::Lookup(lookup) = outer.operation else {
+                    panic!("expected lookup for TaskProviderPrefix");
+                };
+                let intent_resp: IntentResponse<Value> = IntentResponse {
+                    terminal_recovery_authority: None,
+                    formal_profile: None,
+                    execution_evidence_scope: None,
+                    contract_version: 1,
+                    correlation: derive_correlation(
+                        WorldIdentity {
+                            world_id: "world".into(),
+                            genesis_digest: "genesis".into(),
+                        },
+                        &lookup.original,
+                    )
+                    .unwrap(),
+                    outcome: IntentOutcome::Committed {
+                        commit: Box::new(commit_ref(12)),
+                        receipt: json!({"status": "context_ready"}),
+                    },
+                };
+                let signed = ws::sign_service_response(
+                    LOOKUP_PATH,
+                    ws::request_digest(LOOKUP_PATH, &lookup).unwrap(),
+                    intent_resp,
+                    &service_priv,
+                )
+                .unwrap();
+                write_world_response(&mut stream, &signed);
+            } else {
+                panic!("unexpected path while open prefix must block: {path}");
+            }
+        }
+    });
+
+    let err = self_goal_with_test_loopback(
+        &seeded.root.0,
+        GoalContentV1 {
+            goal_text: "Goal update must block while ContextReady turn is open".into(),
+            soft_constraints: vec![],
+        },
+        true,
+    )
+    .unwrap_err();
+    server.join().unwrap();
+    assert!(
+        err.contains("open committed TaskProviderPrefix (ContextReady)"),
+        "unexpected error: {err}"
+    );
+
+    let root_dir = private_storage::open_root(&seeded.root.0).unwrap();
+    let persisted: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE).unwrap();
+    assert_eq!(persisted.active_fence, seeded.state.active_fence);
+}
+
+#[test]
+fn locked_open_self_owned_client_reloads_latest_fence_after_workflow_lock_release() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seeded = seed_self_owned_dir("locked-reload", &endpoint, false);
+    let old_login_op = seeded.state.active_login_operation_id.clone();
+    let service_pk = seeded.state.pin.world_service_public_key.clone();
+    let id_pk = seeded.identity_pk.clone();
+
+    let server = thread::spawn(move || {
+        let mut active_op = String::new();
+        for _ in 0..5 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (path, body) = read_http(&mut stream);
+            if path.ends_with("/entry/discovery") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &discovery_json("world", "genesis", &service_pk, "1"),
+                    None,
+                );
+            } else if path.ends_with("/capabilities") {
+                write_login_capabilities(&mut stream);
+            } else if path.ends_with("/native-key/options") {
+                active_op = write_login_options(&mut stream, &id_pk, [7u8; 32]);
+            } else if path.ends_with("/native-key/complete") {
+                let parsed: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(parsed["operation_id"].as_str(), Some(active_op.as_str()));
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({
+                        "api_version": 2,
+                        "ok": true,
+                        "phase": "authenticated",
+                        "account": {"account_id": "acc-self-1"}
+                    }),
+                    Some(&format!(
+                        "__Host-oasis7_sid={}",
+                        URL_SAFE_NO_PAD.encode([12u8; 32])
+                    )),
+                );
+            } else if path.ends_with("/session") {
+                write_http(
+                    &mut stream,
+                    200,
+                    &json!({"api_version":2,"ok":true,"account":{"account_id":"acc-self-1"}}),
+                    None,
+                );
+            } else {
+                panic!("unexpected path: {path}");
+            }
+        }
+    });
+
+    // Simulate a concurrent self_goal holding the orchestration workflow lock
+    // while advancing active_fence on disk.
+    let orch = OwnerControlStore::open(
+        &seeded.state.orchestration_directory,
+        seeded.seal.as_bytes(),
+    )
+    .unwrap();
+    let lock = orch.lock_workflow().unwrap();
+
+    let state_dir_worker = seeded.root.0.clone();
+    let (started_tx, started_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        started_tx.send(()).unwrap();
+        open_self_owned_client_with_test_loopback(&state_dir_worker, true)
+    });
+    started_rx.recv().unwrap();
+    // Give the worker a brief moment to block on lock_workflow() before we
+    // advance SELF_STATE_FILE on disk.
+    thread::sleep(Duration::from_millis(50));
+
+    let mut advanced_state = seeded.state.clone();
+    advanced_state.active_fence.task_revision = DecimalU64(4);
+    advanced_state.active_fence.latest_goal_revision = DecimalU64(2);
+    advanced_state.active_fence.active_goal_revision = DecimalU64(2);
+    advanced_state
+        .active_fence
+        .active_goal_reference
+        .as_mut()
+        .unwrap()
+        .goal_revision = DecimalU64(2);
+    let root_dir = private_storage::open_root(&seeded.root.0).unwrap();
+    atomic_replace_private_json(&root_dir, SELF_STATE_FILE, &advanced_state).unwrap();
+
+    // Release the lock; the worker must now observe the advanced fence and
+    // preserve it when writing its refreshed active_login_operation_id.
+    drop(lock);
+
+    let client = worker.join().unwrap().unwrap();
+    server.join().unwrap();
+    assert_eq!(client.public_key, seeded.executor_pk);
+
+    let persisted: SelfOwnedState = read_private_json(&root_dir, SELF_STATE_FILE).unwrap();
+    assert_ne!(persisted.active_login_operation_id, old_login_op);
+    assert_eq!(
+        persisted.active_fence.active_goal_revision,
+        DecimalU64(2),
+        "auto-relogin must not roll back concurrent self_goal active_fence update"
+    );
+    assert_eq!(persisted.active_fence.task_revision, DecimalU64(4));
+}

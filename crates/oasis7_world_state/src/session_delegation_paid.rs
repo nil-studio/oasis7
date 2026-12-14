@@ -62,7 +62,18 @@ pub struct PaidSessionAuthorityStep<'registry> {
     _registry_loan: PhantomData<&'registry SessionDelegationRegistry>,
 }
 
+/// One ordered business debit after the authority originals. Runtime binds
+/// each amount to the corresponding native event before lending this slice.
+#[derive(Clone, Copy, Debug)]
+pub struct SessionQuotaSpend {
+    pub actor: [u8; 32],
+    pub epoch: u32,
+    pub before: u64,
+    pub amount: u64,
+}
+
 pub struct SessionAuthorityPrefix<'registry, 'prefix> {
+    pub spends: &'prefix [SessionQuotaSpend],
     pub registry: &'registry SessionDelegationRegistry,
     pub earlier: &'prefix [&'prefix ReservedValue<PaidSessionAuthorityStep<'registry>>],
     pub world: [u8; 16],
@@ -147,7 +158,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     ) -> Result<ReservedValue<PaidSessionAuthorityStep<'registry>>, SessionAuthorityError> {
         match self.run(|ctx| {
             ctx.qualify_owned_control_allocations()?;
-            if prefix.earlier.len() >= 128 {
+            if prefix.earlier.len() >= 128 || !prefix.spends.is_empty() {
                 return Err(ControlPageError::Invalid(
                     "ordered session authority prefix size or tick",
                 ));
@@ -201,7 +212,10 @@ fn qualify_prefix(
     prefix: &SessionAuthorityPrefix<'_, '_>,
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<[u8; 32], ControlPageError> {
-    if prefix.host_tick == 0 || prefix.earlier.len() > 128 {
+    if prefix.host_tick == 0
+        || prefix.earlier.len() > 128
+        || prefix.spends.len() > 128 - prefix.earlier.len()
+    {
         return Err(ControlPageError::Invalid(
             "ordered session authority prefix size or tick",
         ));
@@ -440,6 +454,37 @@ fn effective<'a>(
                 fields.last_result = record.result_epoch;
             }
         }
+    }
+    // Validate the exact running balance, including retained-only actors.
+    // The same fold feeds the legacy commitment, sparse reads and native install.
+    for spend in prefix.spends {
+        ctx.charge_work(1, size_of::<SessionQuotaSpend>() as u64)?;
+        if spend.actor != actor {
+            continue;
+        }
+        let denied = || ControlPageError::Invalid("Stage S1 session quota or epoch");
+        let row = old.as_mut().ok_or_else(denied)?;
+        if !row.active
+            || row.epoch != spend.epoch
+            || row.quota_spent != spend.before
+            || row.registered_at > prefix.host_tick
+        {
+            return Err(denied());
+        }
+        let after = spend.before.checked_add(spend.amount).ok_or_else(denied)?;
+        ctx.charge_work(12, 8 * row.certificate.len() as u64 + 96)?;
+        let cert = SessionDelegationCert::decode_borrowed(row.certificate).map_err(|_| denied())?;
+        if cert.certificate().actor_id != actor || cert.certificate().world_id != prefix.world {
+            return Err(denied());
+        }
+        cert.verify(
+            prefix.host_tick,
+            spend.epoch,
+            oasis7_proto::orthogonal_intent::SCOPE_GAMEPLAY,
+            after,
+        )
+        .map_err(|_| denied())?;
+        row.quota_spent = after;
     }
     Ok((base, old))
 }

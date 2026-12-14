@@ -1,26 +1,21 @@
 ---
 name: oasis7
-description: Public raw Markdown for the oasis7 Local Provider real-play workflow. Use it to configure a generic Provider bridge, choose a source or release-bundle launcher path, and run scoped parity smoke.
+description: Legacy Local Provider callback bridge workflow (`provider_loopback_http` / `oasis7_provider_local_bridge`) for local launcher stack previews and scoped `P0-001` parity smoke. For agent-initiated external gameplay, use `skills/oasis7-play/SKILL.md` instead.
 ---
 
-# Oasis7
+# Oasis7 (Legacy Local Provider Callback Bridge)
 
 ## Overview
 
-`oasis7` is the public, repo-backed workflow for Local Provider gameplay. This
-copy is self-contained and does not require the deleted private skill wrapper.
-Choose one entry path before installing components or probing services. Gateway and workspace prerequisites depend on the selected Provider CLI.
+`oasis7` documents the legacy callback-oriented Local Provider workflow (`provider_loopback_http`), where the local runtime polls `oasis7_provider_local_bridge` for candidate decisions. It is retained for local launcher stack previews, internal bridge diagnostics, and scoped `P0-001` parity smoke—**not** as the primary product interface for external Agent Runtimes that actively observe the world and submit authorized task actions.
 
-These are operating instructions, not evidence that a fresh machine, a release
-bundle, or a real provider has passed acceptance. Match commands to the source
-revision or installed bundle being tested and record the actual result.
+For agent-initiated external gameplay (reading task goals and observations, dynamically discovering capabilities, submitting authorized actions, and reconciling canonical receipts), use the official gameplay Skill at `skills/oasis7-play/SKILL.md` together with `crates/oasis7_game_client/README.md` (see `doc/product/agents-world-simulation/external-agent-runtime-play.prd.md#external-runtime-canonical-interface`).
+
+This copy is self-contained and does not require the deleted private skill wrapper. Choose one entry path before installing components or probing services. Gateway and workspace prerequisites depend on the selected Provider CLI. These are operating instructions, not evidence that a fresh machine, a release bundle, or a real provider has passed acceptance. Match commands to the source revision or installed bundle being tested and record the actual result.
 
 ## When To Use
 
-Use this skill to configure real Local Provider gameplay, start or diagnose
-`oasis7_provider_local_bridge`, launch `oasis7_game_launcher`, or run `P0-001`
-parity smoke. Do not use it for unrelated provider work, changes to read-only
-`third_party/` code, or Viewer-only styling.
+Use this skill **only** when you explicitly need to configure legacy Local Provider callback gameplay, start or diagnose `oasis7_provider_local_bridge`, launch `oasis7_game_launcher` with `--agent-provider-lane local` / `provider_loopback_http`, or run `P0-001` parity smoke. Do **not** use it as the onboarding path for agent-initiated external task play (`skills/oasis7-play/SKILL.md`), unrelated provider work, changes to read-only `third_party/` code, or Viewer-only styling.
 
 ## Execution Lanes
 
