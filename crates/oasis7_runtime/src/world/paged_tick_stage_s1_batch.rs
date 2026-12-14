@@ -65,7 +65,7 @@ pub(in super::super) struct Original<'a> {
 #[derive(Clone, Copy)]
 pub(in super::super) enum BatchSource<'a> {
     Live {
-        parent: &'a QualifiedIntentTip,
+        parent: QualifiedIntentTip,
         assets: &'a VerifiedAssetScope,
     },
     Replay(&'a oasis7_world_state::control_page_cbor::StageS1OriginalRecord),
@@ -141,7 +141,7 @@ where
                 table: &empty,
             },
             BatchSource::Live {
-                parent: writer.tip(),
+                parent: *writer.tip(),
                 assets,
             },
             authority,

@@ -491,6 +491,17 @@ mod intent_session_recheck {
         accepted_parent_original: Option<&[u8]>,
         run: impl FnOnce(&QualifiedIntentAppend<'_>),
     ) {
+        with_append(world, accepted_parent_original, |append, _| {
+            run(&append);
+            0
+        })
+    }
+
+    pub(super) fn with_append(
+        world: &World,
+        accepted_parent_original: Option<&[u8]>,
+        run: impl FnOnce(QualifiedIntentAppend<'_>, &LocalFlockSequencer) -> u64,
+    ) {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let directory = std::env::temp_dir().join(format!(
             "o7-s1-intent-session-recheck-{}-{}",
@@ -521,14 +532,14 @@ mod intent_session_recheck {
                 )
                 .unwrap();
         }
-        {
+        let added = {
             let append = writer
                 .qualify_intent_append(fence(), |_, _| Ok(()))
                 .unwrap();
             assert_eq!(append.tip().tick(), tick);
-            run(&append);
-        }
-        assert_eq!(writer.last_tick(), tick);
+            run(append, &lock)
+        };
+        assert_eq!(writer.last_tick(), tick + added);
         drop(writer);
         drop(lock);
         std::fs::remove_dir_all(directory).unwrap();
@@ -848,7 +859,7 @@ mod intent_session_recheck {
                         if matches!(case, "live" | "expired") {
                             let batch = result.unwrap();
                             assert!(
-                                matches!(batch.source,super::BatchSource::Live{parent,..} if std::ptr::eq(parent,writer.tip()))
+                                matches!(batch.source,super::BatchSource::Live{parent,..} if parent == *writer.tip())
                             );
                             assert_eq!(batch.ordered.len(), 2);
                             for (index, row) in batch.ordered.iter().enumerate() {

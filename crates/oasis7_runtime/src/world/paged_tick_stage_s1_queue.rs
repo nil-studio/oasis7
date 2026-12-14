@@ -42,7 +42,7 @@ pub(in super::super::super) enum QueueFailure {
 
 pub(in super::super::super) struct QueueInput<'a, 'wire, 'lock> {
     pub(in super::super::super) watermarks: ParentStreams<'a>,
-    pub(in super::super::super) writer: &'wire QualifiedIntentAppend<'lock>,
+    pub(in super::super::super) writer: &'a QualifiedIntentAppend<'lock>,
     pub(in super::super::super) authority: &'a [SessionAuthorityOriginal<'a>],
     pub(in super::super::super) wires: &'a [&'wire [u8]],
     pub(in super::super::super) assets: &'wire VerifiedAssetScope,
@@ -100,7 +100,7 @@ where
             (
                 input.watermarks,
                 BatchSource::Live {
-                    parent: input.writer.tip(),
+                    parent: *input.writer.tip(),
                     assets: input.assets,
                 },
             ),

@@ -2,7 +2,7 @@ use super::super::super::factory_depreciation::native_build_fifo::{
     NativeBuildFifoFailure,
     queue::{QueueFailure, QueueInput},
 };
-use super::intent_session_recheck::with_writer;
+use super::intent_session_recheck::with_append;
 use super::*;
 use crate::world::{
     capability_authorization_command_stage::{IndexedCommandControl, RawCommandWorker},
@@ -27,6 +27,8 @@ enum Scenario {
     Short,
     Cancel,
     Pair,
+    Commit,
+    Reject,
     WrongPool,
     WrongLedger,
     WrongWorld,
@@ -46,6 +48,8 @@ fn signed_private_fifo_assigns_only_fresh_ids_and_binds_actual_event_ranges() {
     exercise(Scenario::Mixed);
     exercise(Scenario::Continuing);
     exercise(Scenario::Pair);
+    exercise(Scenario::Commit);
+    exercise(Scenario::Reject);
     exercise(Scenario::ExpiredOnly);
 }
 
@@ -71,7 +75,10 @@ fn private_queue_never_evicts_or_returns_partial_results() {
 }
 
 fn exercise(scenario: Scenario) {
-    let pair = matches!(scenario, Scenario::Pair);
+    let pair = matches!(
+        scenario,
+        Scenario::Pair | Scenario::Commit | Scenario::Reject
+    );
     let (mut world, original) = if pair {
         crate::world::stage_s1_paid_gameplay::tests::funded_pair()
     } else {
@@ -173,7 +180,7 @@ fn exercise(scenario: Scenario) {
     let scope =
         VerifiedAssetScope::create_new(LocalCasStore::new(&directory), &memory, original.world_id)
             .unwrap();
-    with_writer(&world, Some(&register), |writer| {
+    with_append(&world, Some(&register), |writer, lock| {
         let mut io = quota();
         let cancel = std::rc::Rc::new(std::cell::Cell::new(false));
         let signal = cancel.clone();
@@ -240,7 +247,7 @@ fn exercise(scenario: Scenario) {
             &control,
             QueueInput {
                 watermarks: parent_streams,
-                writer,
+                writer: &writer,
                 authority: &[],
                 wires: &wires,
                 assets: &scope,
@@ -254,7 +261,12 @@ fn exercise(scenario: Scenario) {
         );
         if !matches!(
             scenario,
-            Scenario::Mixed | Scenario::Continuing | Scenario::Pair | Scenario::ExpiredOnly
+            Scenario::Mixed
+                | Scenario::Continuing
+                | Scenario::Pair
+                | Scenario::Commit
+                | Scenario::Reject
+                | Scenario::ExpiredOnly
         ) {
             assert!(result.is_err(), "{scenario:?}");
             match scenario {
@@ -300,7 +312,7 @@ fn exercise(scenario: Scenario) {
                     Err(ExecutionError::Aborted)
                 ));
             });
-            return;
+            return 0;
         }
         let mut done = result.unwrap_or_else(|_| panic!("mixed Stage S1 queue"));
         control.with_io(|tx, source, _, ctx| {
@@ -396,6 +408,47 @@ fn exercise(scenario: Scenario) {
         let guard = tx.guard();
         let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
         let after = &sealed.transition().record.after;
+        if matches!(scenario, Scenario::Commit | Scenario::Reject) {
+            use crate::stage_s1::anchored_writer::{PreparedAppendError, WalFence};
+            let mut called = false;
+            let result = cut.commit_factory_batch(
+                &mut owner,
+                (identity, bounds),
+                (sealed.binding(), after),
+                &mut ctx,
+                writer,
+                |append, frame, ledger, ctx| {
+                    called = true;
+                    if matches!(scenario, Scenario::Reject) {
+                        return Err(PreparedAppendError::Rejected(std::io::Error::other(
+                            "injected pre-append failure",
+                        )));
+                    }
+                    let confirmed = append.commit_prepared_confirmed(
+                        frame,
+                        ledger,
+                        WalFence::Local(lock),
+                        |v, b| ctx.charge_work(v, b).map_err(std::io::Error::other),
+                    )?;
+                    Ok((confirmed, ledger))
+                },
+            );
+            assert!(called, "rejected before durability: {result:?}");
+            if matches!(scenario, Scenario::Reject) {
+                assert!(result.is_err());
+                assert_eq!(owner.state().world.snapshot(), world.snapshot());
+                return 0;
+            }
+            assert_ne!(result.unwrap(), identity.parent_ledger);
+            assert_eq!(owner.roots(), after);
+            assert_eq!(owner.state().world.snapshot(), expected.world().snapshot());
+            assert_eq!(owner.state().world.journal, expected.world().journal);
+            assert_eq!(
+                owner.state().world.capability_authorization_root,
+                expected.world().capability_authorization_root
+            );
+            return 1;
+        }
         let journal = cut
             .prepare_journal(
                 &mut owner,
@@ -510,6 +563,26 @@ fn exercise(scenario: Scenario) {
             let guard = replay_tx.guard();
             let sealed = replay_tx.seal_with_binding(&guard, &fence, tick).unwrap();
             assert_eq!(&sealed.transition().record.after, after);
+            if case == Replay::Original
+                && matches!(scenario, Scenario::Pair | Scenario::ExpiredOnly)
+            {
+                cut.install_factory_replay(
+                    &mut owner,
+                    identity,
+                    (sealed.binding(), after),
+                    bounds,
+                    &mut replay_ctx,
+                )
+                .unwrap();
+                assert_eq!(owner.roots(), after);
+                assert_eq!(owner.state().world.snapshot(), expected.world().snapshot());
+                assert_eq!(owner.state().world.journal, expected.world().journal);
+                assert_eq!(
+                    owner.state().world.capability_authorization_root,
+                    expected.world().capability_authorization_root
+                );
+                return 0;
+            }
             let image =
                 cut.sealed_image(identity, sealed.binding(), after, bounds, &mut replay_ctx);
             if case == Replay::Successor {
@@ -519,11 +592,17 @@ fn exercise(scenario: Scenario) {
                 assert_eq!(image.unwrap().ledger(), digest);
             }
         }
+        0
     });
-    assert_eq!(owner.roots(), &before);
-    assert_eq!(owner.state().world.state, world.state);
-    assert_eq!(owner.state().world.journal, world.journal);
-    assert_eq!(owner.state().world.next_action_id, world.next_action_id);
+    if !matches!(
+        scenario,
+        Scenario::Commit | Scenario::Pair | Scenario::ExpiredOnly
+    ) {
+        assert_eq!(owner.roots(), &before);
+        assert_eq!(owner.state().world.state, world.state);
+        assert_eq!(owner.state().world.journal, world.journal);
+        assert_eq!(owner.state().world.next_action_id, world.next_action_id);
+    }
     drop(scope);
     std::fs::remove_dir_all(directory).unwrap();
 }
