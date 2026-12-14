@@ -184,7 +184,10 @@ where
         originals: &[SessionAuthorityOriginal<'_>],
         maximum: usize,
     ) -> Result<(), StageS1AuthorityFailure> {
-        if commit_tick == 0 || originals.len() > MAX_ORIGINALS || self.stage_s1_authority.is_some()
+        if commit_tick == 0
+            || originals.len() > MAX_ORIGINALS
+            || self.stage_s1_authority.is_some()
+            || self.stage_s1_batch.is_some()
         {
             return self
                 .contribute(|_| Err(PagedActionError::Invalid("Stage S1 authority prefix order")))
@@ -252,8 +255,11 @@ where
         self.contribute(|ctx| {
             let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
             let (steps, _fee) = step_refs(steps, ctx)?;
+            self.require_complete_business()?;
+            let spends = self.business_spends(commit_tick, ctx)?;
             let Some(registry) = ctx.prepare_stage_s1_session_install(
                 SessionAuthorityPrefix {
+                    spends,
                     registry: &self.base.capability_revocation_state.session_delegations,
                     earlier: &steps,
                     world: wire,
@@ -289,6 +295,7 @@ where
                     let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
                     let (steps, _fee) = step_refs(steps, ctx)?;
                     let sessions = SessionAuthorityPrefix {
+                        spends: self.business_spends(commit_tick, ctx)?,
                         registry: &self.base.capability_revocation_state.session_delegations,
                         earlier: &steps,
                         world: wire,
@@ -357,25 +364,8 @@ where
             if wire != tip.world() || root_world_id != world_id {
                 return Err(PagedActionError::Invalid("Stage S1 intent writer world"));
             }
-            let Some(latest) = latest else {
-                return Err(denied(ctx, "unregistered session")?);
-            };
-            ctx.charge_work(12, 8 * latest.certificate_bytes.len() as u64 + 96)?;
-            let authority =
-                match session_authority_view(latest, wire, intent.actor_pubkey, commit_tick) {
-                    Ok(view) => view,
-                    Err(reason) => return Err(denied(ctx, reason)?),
-                };
-            match verify_current_intent(wire, intent, authority, ctx) {
-                Ok(_) => Ok(()),
-                Err(SignedIntentWireError::Invalid) => {
-                    Err(PagedActionError::Invalid("signed intent wire binding"))
-                }
-                Err(SignedIntentWireError::Unauthorized) => {
-                    Err(denied(ctx, "current session signature/authority")?)
-                }
-                Err(SignedIntentWireError::Control(error)) => Err(error.into()),
-            }
+            let authority = current_view(latest, wire, intent.actor_pubkey, commit_tick, ctx)?;
+            authenticated_refs(wire, intent, authority, ctx).map(|_| ())
         })
     }
 
@@ -392,8 +382,10 @@ where
         self.contribute(|ctx| {
             let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
             let (steps, _fee) = step_refs(steps, ctx)?;
+            let spends = self.business_spends(commit_tick, ctx)?;
             let latest = ctx.read_stage_s1_session_authority(
                 SessionAuthorityPrefix {
+                    spends,
                     registry: &self.base.capability_revocation_state.session_delegations,
                     earlier: &steps,
                     world: wire,
@@ -455,6 +447,7 @@ fn prepare<'frame>(
         let (register, epoch, sequence) = authority_identity(base, original, ctx)?;
         let (prior, _fee) = step_refs(&steps, ctx)?;
         let prefix = SessionAuthorityPrefix {
+            spends: &[],
             registry: &base.capability_revocation_state.session_delegations,
             earlier: &prior,
             world: wire_id,
@@ -775,6 +768,46 @@ impl<C: FnMut() -> bool> IndustrialIdentityMeter for SessionIdentityMeter<'_, '_
 
 #[path = "paged_tick_stage_s1_authority_recovery.rs"]
 mod original_recovery;
+
+#[path = "paged_tick_stage_s1_batch.rs"]
+mod batch;
+pub(super) use batch::BusinessLedger;
+
+type CurrentView = crate::stage_s1::host_contract::SessionAuthorityView;
+
+fn current_view(
+    latest: Option<SessionAuthorityView<'_>>,
+    wire: [u8; 16],
+    actor: [u8; 32],
+    tick: u64,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<CurrentView, PagedActionError> {
+    let Some(latest) = latest else {
+        return Err(denied(ctx, "unregistered session")?);
+    };
+    ctx.charge_work(12, 8 * latest.certificate_bytes.len() as u64 + 96)?;
+    match session_authority_view(latest, wire, actor, tick) {
+        Ok(view) => Ok(view),
+        Err(reason) => Err(denied(ctx, reason)?),
+    }
+}
+fn authenticated_refs(
+    wire: [u8; 16],
+    intent: &VerifiedIntent<'_>,
+    view: CurrentView,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<oasis7_proto::orthogonal_intent::BlobRefList, PagedActionError> {
+    match verify_current_intent(wire, intent, view, ctx) {
+        Ok(refs) => Ok(refs),
+        Err(SignedIntentWireError::Invalid) => {
+            Err(PagedActionError::Invalid("signed intent wire binding"))
+        }
+        Err(SignedIntentWireError::Unauthorized) => {
+            Err(denied(ctx, "current session signature/authority")?)
+        }
+        Err(SignedIntentWireError::Control(e)) => Err(e.into()),
+    }
+}
 
 #[cfg(test)]
 #[path = "paged_tick_stage_s1_authority_tests.rs"]
