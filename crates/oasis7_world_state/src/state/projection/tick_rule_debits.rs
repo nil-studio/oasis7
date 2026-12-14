@@ -5,6 +5,7 @@ use crate::world_rules::{OrganizationDepositDelta, WorldRuleReceiptV1};
 /// each sorted index until the canonical state writer has finished.
 #[derive(Debug)]
 pub struct TickRuleDebits<'a> {
+    pub recovery: crate::world_rules::TickSupplyChanges<'a>,
     pub enabled: BTreeMap<&'a str, &'a OrganizationRegistrationV1>,
     pub members: BTreeMap<&'a str, BTreeMap<&'a str, &'a (u64, Option<u64>, String)>>,
     pub contracts: BTreeMap<&'a str, TickActivityContracts<'a>>,

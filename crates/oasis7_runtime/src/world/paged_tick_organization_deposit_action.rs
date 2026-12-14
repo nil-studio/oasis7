@@ -277,12 +277,15 @@ pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
     matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
 }
 pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
-    matches!(command, WorldRuleCommandV1::OrganizationContinuity { .. })
-        || matches!(
-            command,
-            WorldRuleCommandV1::DepositOrganizationEstate { .. }
-        )
-        || oasis7_world_state::world_rules::terminal_world_rule(command)
+    matches!(
+        command,
+        WorldRuleCommandV1::OrganizationContinuity { .. }
+            | WorldRuleCommandV1::SettleSupply { .. }
+            | WorldRuleCommandV1::CloseSupply { .. }
+    ) || matches!(
+        command,
+        WorldRuleCommandV1::DepositOrganizationEstate { .. }
+    ) || oasis7_world_state::world_rules::terminal_world_rule(command)
 }
 fn require_deposit(command: &WorldRuleCommandV1) -> Result<()> {
     if matches!(

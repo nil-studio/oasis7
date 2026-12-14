@@ -429,3 +429,117 @@ fn material_supply_preserves_policy_and_missing_dependency_order() {
         }
     });
 }
+
+#[test]
+fn retained_supply_recovers_escrow_and_reconciles_the_latest_lineage_once() {
+    use super::super::super::super::organization_deposit_action::tests::setup;
+    use oasis7_agent_api::world_action::WorldRuleCommandV1 as Command;
+    use oasis7_world_state::{
+        LogisticsSettlementReceiptV1,
+        gameplay_state::CrisisState,
+        world_rules::{
+            SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, SupplyShipmentV1, lineage,
+        },
+    };
+    for close_first in [true, false] {
+        let mut world = setup(crate::WorldState::default(), "owner", 7);
+        let state = &mut world.state;
+        state.settled_logistics_transit_ids.insert(87);
+        state.logistics_settlement_receipts.insert(
+            87,
+            LogisticsSettlementReceiptV1 {
+                job_id: 87,
+                ..Default::default()
+            },
+        );
+        let rules = state.world_rules.as_mut().unwrap();
+        let auth = SupplyAuthorizationV1 {
+            id: "inner".into(),
+            provider_id: "owner".into(),
+            crisis_id: "storm".into(),
+            crisis_evidence: CrisisState::spawned("storm", "supply", 2, 80, 1),
+            material: "ore".into(),
+            beneficiaries: ["receiver".into()].into(),
+            policy_version: 1,
+            starts_at: 1,
+            expires_at: 70,
+            review_proposal: "vote".into(),
+            remaining_escrow: 9,
+            requests: Default::default(),
+            revision: 1,
+            active: true,
+        };
+        let key = lineage(&auth, "receiver");
+        rules.supply_authorizations.insert("outer".into(), auth);
+        rules.supply_batches.insert(
+            "batch".into(),
+            SupplyBatchV1 {
+                id: "frozen".into(),
+                authorization_id: "inner".into(),
+                frozen_at: 11,
+                authorization_revision: 1,
+                frozen_escrow: 9,
+                frozen_lineages: Default::default(),
+                demands: Default::default(),
+                allocation: [("receiver".into(), 3)].into(),
+                allocated: true,
+            },
+        );
+        rules.supply_lineages.insert(
+            key.clone(),
+            SupplyLineageV1 {
+                target: 15,
+                fulfilled: 2,
+                reserved: 8,
+            },
+        );
+        rules.supply_shipments.insert(
+            87,
+            SupplyShipmentV1 {
+                authorization_id: "outer".into(),
+                batch_id: "batch".into(),
+                beneficiary_id: "receiver".into(),
+                lineage_id: key.clone(),
+                input_amount: 5,
+                delivered_amount: 4,
+                settled: false,
+            },
+        );
+        let close = Command::CloseSupply {
+            authorization_id: "outer".into(),
+        };
+        let settle = Command::SettleSupply { job_id: 87 };
+        let (a, b) = if close_first {
+            (close, settle)
+        } else {
+            (settle, close)
+        };
+        let mut submit = |request: &str, command| {
+            world.submit_action(Action::WorldRule {
+                actor_id: "owner".into(),
+                request_id: request.into(),
+                command,
+            })
+        };
+        submit("a", a.clone());
+        submit("b", b.clone());
+        submit("a", a.clone());
+        submit("again", a);
+        let last = submit("repeat", b);
+        industry_fifo::compare(world, last, |prefix, _| {
+            let state = &prefix.state;
+            let rules = state.world_rules.as_ref().unwrap();
+            assert_eq!(
+                state.material_ledgers[&MaterialLedgerId::agent("owner")]["ore"],
+                16
+            );
+            assert!(!rules.supply_authorizations["outer"].active);
+            assert_eq!(rules.supply_authorizations["outer"].remaining_escrow, 0);
+            assert_eq!(rules.supply_batches["batch"].allocation["receiver"], 0);
+            assert!(rules.supply_shipments[&87].settled);
+            assert_eq!(rules.supply_lineages[&key].reserved, 0);
+            assert_eq!(rules.supply_lineages[&key].fulfilled, 6);
+            assert_eq!(rules.requests.len(), 2);
+        });
+    }
+}

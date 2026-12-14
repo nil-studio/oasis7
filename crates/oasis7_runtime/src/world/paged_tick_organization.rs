@@ -102,7 +102,9 @@ impl<'a> OrganizationInputLoan<'a> {
     }
 }
 
+use oasis7_world_state::world_rules::SupplyRecovery;
 enum OrganizationEffect {
+    Recovery(Box<SupplyRecovery>),
     Registration(OrganizationRegistrationDelta),
     Availability(OrganizationAvailabilityDelta),
     Close(OrganizationActivityCloseDelta),
@@ -262,6 +264,7 @@ impl<'a> OrganizationRows<'a> {
         let empty = oasis7_world_state::world_rules::WorldRulesStateV1::default();
         let base = self.base.state.world_rules.as_ref().unwrap_or(&empty);
         let mut rows = TickRuleDebits {
+            recovery: Default::default(),
             enabled: Default::default(),
             members: Default::default(),
             contracts: Default::default(),
@@ -279,6 +282,10 @@ impl<'a> OrganizationRows<'a> {
             let Entry::Effect(effect, _) = entry else {
                 return Err(invalid());
             };
+            if let OrganizationEffect::Recovery(delta) = &effect.delta {
+                case_projection::recover(&mut rows, delta, &mut fee, maximum, ctx)?;
+                continue;
+            }
             if let OrganizationEffect::Registration(delta) = &effect.delta {
                 case_projection::registration(&mut rows, delta, &mut fee, maximum, ctx)?;
                 continue;
@@ -330,6 +337,7 @@ impl<'a> OrganizationRows<'a> {
         // Source prescan and canonical hash each merge ordered maps. A
         // comparison consumes a retained or staged key in either pass.
         if !rows.is_empty() {
+            case_projection::pay_recovery(&rows, base, ctx)?;
             case_projection::pay_histories(&rows, base, ctx)?;
             let continuity = &base.organization_continuity;
             for key in base
@@ -443,6 +451,7 @@ impl<'a> OrganizationRows<'a> {
             }
         }
         let charged = [
+            bytes::<&SupplyRecovery>(self.entries.len())?,
             bytes::<&OrganizationAvailabilityDelta>(counts[0])?,
             bytes::<OrganizationActivityStage<'_>>(counts[1])?,
             bytes::<(&str, &GovernanceProposalState)>(counts[2])?,
@@ -458,6 +467,7 @@ impl<'a> OrganizationRows<'a> {
         )?;
         let fee = reserve(charged, maximum, ctx)?;
         let mut views = OrganizationViews {
+            recovery: Vec::with_capacity(self.entries.len()),
             availability: Vec::with_capacity(counts[0]),
             activity: Vec::with_capacity(counts[1]),
             governance: Vec::with_capacity(counts[2]),
@@ -470,6 +480,7 @@ impl<'a> OrganizationRows<'a> {
             views.governance.capacity(),
             views.receipts.capacity(),
         ] != counts
+            || views.recovery.capacity() != self.entries.len()
         {
             return Err(invalid());
         }
@@ -498,6 +509,13 @@ impl<'a> OrganizationRows<'a> {
                     }
                     views.receipts.extend(effect.delta.receipt());
                     match &effect.delta {
+                        OrganizationEffect::Recovery(row) => {
+                            views.recovery.push(row);
+                            views.activity.push(OrganizationActivityStage::RuleReceipt {
+                                key: &row.receipt.0,
+                                row: &row.receipt.1,
+                            });
+                        }
                         OrganizationEffect::Registration(row) => views
                             .activity
                             .push(OrganizationActivityStage::Registration(row)),
@@ -892,6 +910,7 @@ fn count_evidence(evidence: &OrganizationEvidence<'_>, counts: &mut [usize; 4]) 
 }
 
 pub(super) struct OrganizationViews<'a> {
+    recovery: Vec<&'a SupplyRecovery>,
     availability: Vec<&'a OrganizationAvailabilityDelta>,
     activity: Vec<OrganizationActivityStage<'a>>,
     governance: Vec<(&'a str, &'a GovernanceProposalState)>,
@@ -965,6 +984,7 @@ impl OrganizationEffect {
         let row = match self {
             Self::Availability(delta) => delta.activity.as_ref(),
             Self::Registration(delta) => delta.activity.as_ref(),
+            Self::Recovery(delta) => delta.activity.as_ref(),
             Self::Case(delta) => delta.activity.as_ref(),
             Self::Close(_) | Self::Deposit(_) => None,
         };

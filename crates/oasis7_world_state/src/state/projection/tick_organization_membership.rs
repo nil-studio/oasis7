@@ -155,6 +155,7 @@ impl Serialize for Rules<'_> {
                 &Overlay(&self.base.requests, Some(&edits.receipts)),
                 &Overlay(&self.base.organization_estate, Some(&edits.deposits)),
                 &Overlay(&self.base.governance_effects, Some(&edits.governance)),
+                Some(&edits.recovery),
             )
         } else {
             rules.serialize(serializer)

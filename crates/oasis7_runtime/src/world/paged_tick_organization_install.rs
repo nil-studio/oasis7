@@ -12,6 +12,7 @@ impl OrganizationEffect {
                 .receipt
                 .as_ref()
                 .map(|(key, receipt)| (key.as_str(), receipt)),
+            Self::Recovery(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Registration(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Case(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Close(_) => None,
@@ -50,6 +51,31 @@ impl OrganizationEffect {
                     }
                 }
                 (row.receipt, None, row.activity)
+            }
+            Self::Recovery(row) => {
+                let row = *row;
+                if let Some((key, auth)) = row.auth {
+                    *rules
+                        .supply_authorizations
+                        .get_mut(&key)
+                        .expect("prepared authorization") = auth;
+                }
+                if let Some((id, shipment)) = row.shipment {
+                    *rules
+                        .supply_shipments
+                        .get_mut(&id)
+                        .expect("prepared shipment") = shipment;
+                }
+                for (key, batch) in row.batches {
+                    *rules.supply_batches.get_mut(&key).expect("prepared batch") = batch;
+                }
+                for (key, line) in row.lines {
+                    *rules
+                        .supply_lineages
+                        .get_mut(&key)
+                        .expect("prepared lineage") = line;
+                }
+                (Some(row.receipt), None, row.activity)
             }
             Self::Registration(row) => {
                 match row.change {
@@ -427,6 +453,7 @@ impl OrganizationEffect {
                 .ok_or_else(invalid)
         };
         match self {
+            Self::Recovery(_) => {}
             Self::Deposit(_) => {
                 use oasis7_world_state::world_rules::OrganizationEstateDepositV1;
                 backing.tree::<String, OrganizationEstateDepositV1>(

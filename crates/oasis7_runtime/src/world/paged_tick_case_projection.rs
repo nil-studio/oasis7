@@ -308,3 +308,85 @@ pub(super) fn pay_histories(
     }
     Ok(())
 }
+
+pub(super) fn recover<'a>(
+    rows: &mut TickRuleDebits<'a>,
+    delta: &'a SupplyRecovery,
+    fee: &mut MemoryReservation,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<()> {
+    let (key, receipt) = &delta.receipt;
+    pay_lookup(rows.receipts.len(), key, ctx)?;
+    if rows.receipts.insert(key, receipt).is_some() {
+        return Err(invalid());
+    }
+    let edits = &mut rows.recovery;
+    let count = add(add(delta.batches.len(), delta.lines.len())?, 2)?;
+    extend(
+        fee,
+        tree::<&String, &String>(1)?
+            .checked_mul(count)
+            .ok_or_else(invalid)?,
+        maximum,
+        ctx,
+    )?;
+    if let Some((key, value)) = &delta.auth {
+        pay_lookup(edits.authorizations.len(), key, ctx)?;
+        edits.authorizations.insert(key, value);
+    }
+    if let Some((id, value)) = &delta.shipment {
+        pay_lookup(edits.shipments.len(), "shipment", ctx)?;
+        edits.shipments.insert(id, value);
+    }
+    for (key, value) in &delta.batches {
+        pay_lookup(edits.batches.len(), key, ctx)?;
+        edits.batches.insert(key, value);
+    }
+    for (key, value) in &delta.lines {
+        pay_lookup(edits.lineages.len(), key, ctx)?;
+        edits.lineages.insert(key, value);
+    }
+    Ok(())
+}
+pub(super) fn pay_recovery(
+    rows: &TickRuleDebits<'_>,
+    base: &Rules,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> Result<()> {
+    let edits = &rows.recovery;
+    for key in base
+        .supply_batches
+        .keys()
+        .take(if edits.batches.is_empty() {
+            0
+        } else {
+            usize::MAX
+        })
+        .chain(
+            base.supply_authorizations
+                .keys()
+                .take(if edits.authorizations.is_empty() {
+                    0
+                } else {
+                    usize::MAX
+                }),
+        )
+        .chain(
+            base.supply_lineages
+                .keys()
+                .take(if edits.lineages.is_empty() {
+                    0
+                } else {
+                    usize::MAX
+                }),
+        )
+    {
+        ctx.charge_work(8, 8 * key.len() as u64)?;
+    }
+    if !edits.shipments.is_empty() {
+        let count = base.supply_shipments.len() as u64;
+        ctx.charge_work(count.saturating_mul(8), count.saturating_mul(64))?;
+    }
+    Ok(())
+}

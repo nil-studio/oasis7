@@ -887,7 +887,12 @@ pub(super) fn prepare_rule_commit(
                 | Command::AdvancePhase { .. }
         }
     );
-    if !(system && (observation || case_lifecycle)) {
+    if !(system && (observation || case_lifecycle)
+        || matches!(
+            event.command,
+            WorldRuleCommandV1::CloseSupply { .. } | WorldRuleCommandV1::SettleSupply { .. }
+        ))
+    {
         let blocked = &state.gameplay_policy.blocked_agents;
         meter.charge(
             blocked.len(),

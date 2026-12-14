@@ -79,6 +79,7 @@ impl<T: Serialize + ?Sized> Serialize for WorldRulesContinuityProjection<'_, T> 
             &self.base.requests,
             &self.base.organization_estate,
             &self.base.governance_effects,
+            None,
         )
     }
 }
@@ -90,6 +91,7 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         requests: &impl Serialize,
         estate: &impl Serialize,
         governance: &impl Serialize,
+        recovery: Option<&TickSupplyChanges<'_>>,
     ) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
@@ -101,10 +103,25 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         output.serialize_field("governance_effects", governance)?;
         output.serialize_field("organization_cases", &self.base.organization_cases)?;
         output.serialize_field("organization_estate", estate)?;
-        output.serialize_field("supply_authorizations", &self.base.supply_authorizations)?;
-        output.serialize_field("supply_batches", &self.base.supply_batches)?;
-        output.serialize_field("supply_lineages", &self.base.supply_lineages)?;
-        output.serialize_field("supply_shipments", &self.base.supply_shipments)?;
+        output.serialize_field(
+            "supply_authorizations",
+            &Replaced(
+                &self.base.supply_authorizations,
+                recovery.map(|r| &r.authorizations),
+            ),
+        )?;
+        output.serialize_field(
+            "supply_batches",
+            &Replaced(&self.base.supply_batches, recovery.map(|r| &r.batches)),
+        )?;
+        output.serialize_field(
+            "supply_lineages",
+            &Replaced(&self.base.supply_lineages, recovery.map(|r| &r.lineages)),
+        )?;
+        output.serialize_field(
+            "supply_shipments",
+            &Replaced(&self.base.supply_shipments, recovery.map(|r| &r.shipments)),
+        )?;
         output.serialize_field("organization_continuity", self.organization_continuity)?;
         output.serialize_field("emergency_supply", supply)?;
         output.serialize_field("agent_orders", &self.base.agent_orders)?;

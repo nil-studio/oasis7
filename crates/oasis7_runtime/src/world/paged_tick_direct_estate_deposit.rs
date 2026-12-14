@@ -31,6 +31,7 @@ impl<'a> SharedMaterialEntry<'a> {
 // require a second reservation before the acceptance check.
 #[allow(clippy::large_enum_variant)]
 enum Update {
+    Recovery(oasis7_world_state::world_rules::OwnedSupplyRecovery),
     Registration(oasis7_world_state::world_rules::OwnedOrganizationRegistrationDelta),
     Case(oasis7_world_state::world_rules::OwnedOrganizationCaseDelta),
     Deposit(OwnedOrganizationDepositDelta),
@@ -108,6 +109,7 @@ where
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<DepositState<'frame>> {
         let activity = match &update {
+            Update::Recovery(row) => &row.change().activity,
             Update::Registration(row) => &row.change().activity,
             Update::Case(row) => &row.change().activity,
             Update::Availability(row) => &row.change().activity,
@@ -118,6 +120,11 @@ where
             .map(|(actor, at)| self.agents.prepare_build_actor(actor, None, *at, ctx))
             .transpose()?;
         let balance = match &update {
+            Update::Recovery(row) => row
+                .change()
+                .credit
+                .as_ref()
+                .map(|(ledger, kind, value)| (ledger, kind, *value)),
             Update::Case(row) => match &row.change().change {
                 oasis7_world_state::world_rules::OrganizationCaseChange::Custody(change) => {
                     let credit = &change.credit;
@@ -139,6 +146,13 @@ where
             .transpose()?;
         let mut fee = reserve(0, maximum, ctx)?;
         let organization = match update {
+            Update::Recovery(row) => self.organization.prepare_shared_material_entry(
+                OrganizationEffect::Recovery(Box::new(row.transfer_into(&mut fee)?)),
+                fee,
+                true,
+                maximum,
+                ctx,
+            )?,
             Update::Deposit(row) => self.organization.prepare_deposit_entry(row, maximum, ctx)?,
             Update::Case(row) => self.organization.prepare_shared_material_entry(
                 OrganizationEffect::Case(row.transfer_into(&mut fee)?),
@@ -246,6 +260,13 @@ where
                     ctx,
                     |event, maximum, ctx| {
                         if matches!(
+                            command,
+                            WorldRuleCommandV1::SettleSupply { .. }
+                                | WorldRuleCommandV1::CloseSupply { .. }
+                        ) {
+                            ctx.prepare_supply_recovery(read, &views.recovery, event, now, maximum)
+                                .map(|v| v.map(Update::Recovery))
+                        } else if matches!(
                             command,
                             WorldRuleCommandV1::OrganizationContinuity {
                                 command: Command::Enable { .. }
