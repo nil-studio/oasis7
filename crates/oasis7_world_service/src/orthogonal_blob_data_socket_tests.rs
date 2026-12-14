@@ -324,7 +324,19 @@ fn send_upload(
     let storage = disconnect.expect("missing upload body");
     assert_eq!(staged_uploads(storage), [262144]);
     socket.shutdown(std::net::Shutdown::Write).unwrap();
-    Vec::new()
+    // Keep the read half open. After both credits, report any application
+    // bytes the server sends before TLS close_notify or transport EOF.
+    let mut trailing = Vec::new();
+    while client.read_tls(&mut socket).unwrap() != 0 {
+        let state = client.process_new_packets().unwrap();
+        let start = trailing.len();
+        trailing.resize(start + state.plaintext_bytes_to_read(), 0);
+        client.reader().read_exact(&mut trailing[start..]).unwrap();
+        if state.peer_has_closed() {
+            break;
+        }
+    }
+    trailing
 }
 
 #[path = "orthogonal_blob_chromium_tests.rs"]
