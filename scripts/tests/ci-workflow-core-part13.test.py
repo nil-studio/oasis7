@@ -571,8 +571,15 @@ class WorkflowCorePart13(unittest.TestCase):
             self.assertNotIn('dependency-cache-tools', job)
             cache = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                          if 'uses: Swatinem/rust-cache@' in step)
-            self.assertIn('save-if: false', cache)
-            self.assertNotIn('GH_TOKEN:', cache)
+            if name == 'candidate-full-regression':
+                self.assertIn('save-if: false', cache)
+                self.assertNotIn('GH_TOKEN:', cache)
+            else:
+                self.assertIn("GH_TOKEN: ${{ matrix.shard == 'core' && github.token || '' }}", cache)
+                self.assertIn("job.status == 'success' && matrix.shard == 'core'", cache)
+                self.assertIn("needs.select.outputs.source_sha == github.sha", cache)
+                self.assertIn("OASIS7_DEPENDENCY_CACHE_FAMILY: full-regression", cache)
+                self.assertIn("NODE_OPTIONS: ${{ steps.full-cache-tools.outputs.node_options }}", cache)
             full = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                         if entrypoint in step)
             self.assertNotIn('if:', full)

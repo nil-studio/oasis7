@@ -4338,6 +4338,10 @@ jobs:
       needs.full-regression-builtins.result == 'success' && github.workflow_sha == github.sha &&
       needs.select.outputs.trusted_source == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [core, support, wasmtime]
     timeout-minutes: 210
     container:
       image: @@OASIS7_CI:IMAGE:ci_rust_full_regression@@
@@ -4354,6 +4358,7 @@ jobs:
         - /home/runner/work/_temp:/home/runner/work/_temp
         - /home/runner/work/_temp:/home/runner/.cargo
     env:
+      OASIS7_FULL_SHARD: ${{ matrix.shard }}
       XDG_CACHE_HOME: /home/runner/.cache
       CARGO_HOME: /home/runner/.cargo
       npm_config_cache: /home/runner/.npm
@@ -4459,12 +4464,28 @@ jobs:
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
         with:
           tool: cargo-deny@0.19.9
+      - name: Install Full dependency admission
+        id: full-cache-tools
+        if: matrix.shard == 'core'
+        run: /usr/bin/python3 scripts/ci-rust-cache-admission.py install-release
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        id: full-dependencies
+        env:
+          NODE_OPTIONS: ${{ steps.full-cache-tools.outputs.node_options }}
+          OASIS7_DEPENDENCY_CACHE_PYTHON: ${{ steps.full-cache-tools.outputs.python }}
+          OASIS7_DEPENDENCY_CACHE_FAMILY: full-regression
+          OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
+          GH_TOKEN: ${{ matrix.shard == 'core' && github.token || '' }}
         with:
+          cache-provider: github
           shared-key: ci-rust-full-regression-@@OASIS7_CI:IMAGE_DIGEST_HEX:ci_rust_full_regression@@-native-v1
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
-          save-if: false
+          save-if: >-
+            ${{ job.status == 'success' && matrix.shard == 'core' &&
+            steps.full-cache-tools.outputs.guard_ready == 'true' &&
+            github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&
+            needs.select.outputs.trusted_source == 'true' && needs.select.outputs.source_sha == github.sha }}
           cache-on-failure: false
       - name: Resolve wasm-bindgen tool cache metadata
         id: bindgen-meta
@@ -4592,6 +4613,7 @@ jobs:
             --producer-attempt "$NEED_ATTEMPT" --artifact-id "$NEED_ARTIFACT_ID" --sha256 "$NEED_DIGEST"
       - name: Run full test tier
         env:
+          FULL_CACHE_HIT: ${{ steps.full-dependencies.outputs.cache-hit }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           OASIS7_TRUSTED_FULL_PROVIDER_ARTIFACT_ID: ${{ needs.full-regression-provider.outputs.artifact-id }}
           OASIS7_TRUSTED_FULL_PROVIDER_ATTEMPT: ${{ needs.full-regression-provider.outputs.attempt }}
@@ -4606,7 +4628,7 @@ jobs:
           venv=$(mktemp -d "$RUNNER_TEMP/full-doc-venv.XXXXXX")
           python3 -m venv "$venv"
           "$venv/bin/python" -m pip install --disable-pip-version-check --requirement scripts/doc-governance-requirements.txt
-          PATH="$venv/bin:$PATH" CI_VERBOSE=1 ./scripts/ci-tests.sh full-extended
+          PATH="$venv/bin:$PATH" CI_VERBOSE=1 python3 scripts/ci-full-metrics.py ./scripts/ci-tests.sh full-extended
 
       - name: Run Rust governance report
         if: always()
@@ -4622,7 +4644,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rust-governance-report
+          name: rust-governance-report-${{ matrix.shard }}-${{ github.run_attempt }}
           path: output/rust-governance
           if-no-files-found: error
 
