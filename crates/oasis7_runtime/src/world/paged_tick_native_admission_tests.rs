@@ -730,3 +730,78 @@ fn emergency_freeze_allocate_partial_delivery_and_overdraw_share_the_successor()
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
     });
 }
+
+#[test]
+fn certified_lot_escrow_and_release_share_one_material_cell_and_authority() {
+    use crate::world_rules::industrial_work_admission::tests::{certificate, facts, fixture};
+    use oasis7_agent_api::world_action::{
+        IndustrialWorkCommandV1 as Op, MaterialLedgerId, WorldRuleCommandV1 as Rule,
+    };
+    use oasis7_world_state::world_rules::{
+        industrial_work::industrial_ref, industrial_work_admission::industrial_import_manifest,
+        request_key,
+    };
+    let (state, key) = fixture();
+    let mut facts = facts(&state);
+    let mut source = World::new_with_state(state);
+    source.chain_resource_manifest.world_id = "lot-world".into();
+    source.chain_resource_manifest.chain_id = "lot-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("genesis".into());
+    let world = source.world_rule_binding().unwrap();
+    facts.world_binding = world.clone();
+    facts.provenance_ref = industrial_ref(
+        &world,
+        "material",
+        "qualification/v1",
+        "source-lot",
+        1,
+        &"qualified",
+    )
+    .unwrap();
+    let request = request_key("owner", "lot");
+    let manifest = industrial_import_manifest(&world, "owner", &request, &facts).unwrap();
+    let lot_id = format!(
+        "lot:{}",
+        crate::util::hash_json(&(&request, &facts)).unwrap()
+    );
+    let lot_ref = industrial_ref(
+        &world,
+        "industrial",
+        "industrial-lot/v1",
+        &lot_id,
+        1,
+        &facts,
+    )
+    .unwrap();
+    let import = Op::ImportQualifiedLot {
+        facts: Box::new(facts),
+        certificate: certificate(manifest, &key),
+    };
+    let mut submit = |request: &str, command| {
+        source.submit_action(Action::WorldRule {
+            actor_id: "owner".into(),
+            request_id: request.into(),
+            command: Rule::IndustrialWork {
+                command: Box::new(command),
+            },
+        })
+    };
+    let bad = submit("wrong-key", import.clone());
+    submit("lot", import.clone());
+    submit("lot", import);
+    let release = Op::ReleaseLot { lot_ref };
+    submit("release", release.clone());
+    let last = submit("empty", release);
+    industry_fifo::compare(source, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.industrial_work.lots[&lot_id].remaining, 0);
+        assert_eq!(rules.requests.len(), 2);
+        assert_eq!(
+            prefix.state.material_ledgers[&MaterialLedgerId::agent("owner")]["iron_ore"],
+            20
+        );
+        for rejected in [bad, last] {
+            assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==rejected)));
+        }
+    });
+}

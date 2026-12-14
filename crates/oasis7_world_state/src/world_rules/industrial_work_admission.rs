@@ -8,8 +8,12 @@ use std::collections::BTreeMap;
 const MAX_INDUSTRIAL_RECORDS: usize = 4096;
 
 pub fn industrial_owner_binding(state: &WorldState, actor: &str) -> Result<String, WorldError> {
-    let owner = state
-        .resolved_agent_owner(actor)
+    owner_binding_digest(state.resolved_agent_owner(actor))
+}
+pub(super) fn owner_binding_digest(
+    owner: Option<crate::world::industrial_control::ResolvedAgentOwnerV1>,
+) -> Result<String, WorldError> {
+    let owner = owner
         .filter(|o| {
             !o.player_id.is_empty()
                 && !o.source_id.is_empty()
@@ -169,6 +173,13 @@ fn material_profile(profile: &oasis7_wasm_abi::SubstitutionProfileRefV1) -> Resu
     }
     Ok(())
 }
+pub(super) struct IndustrialRequest<'a> {
+    pub actor: &'a str,
+    pub key: &'a str,
+    pub now: WorldTime,
+    pub world: &'a str,
+    pub binding: String,
+}
 impl PreparedWorldRule {
     pub fn industrial_work_command(
         &mut self,
@@ -183,6 +194,35 @@ impl PreparedWorldRule {
             .filter(|v| !v.is_empty())
             .ok_or_else(|| invalid("industrial_world_binding_missing"))?;
         let binding = industrial_owner_binding(state, actor)?;
+        self.apply_industrial_request(
+            state,
+            IndustrialRequest {
+                actor,
+                key,
+                world,
+                now,
+                binding,
+            },
+            command,
+            |hash, height, certificate| {
+                verify_world_rule_authority(state, hash, height, certificate)
+            },
+        )
+    }
+    pub(super) fn apply_industrial_request(
+        &mut self,
+        state: &WorldState,
+        request: IndustrialRequest<'_>,
+        command: &IndustrialWorkCommandV1,
+        verify: impl FnOnce(&str, u64, &GovernanceFinalityCertificate) -> Result<(), WorldError>,
+    ) -> Result<String, WorldError> {
+        let IndustrialRequest {
+            actor,
+            key,
+            world,
+            now,
+            binding,
+        } = request;
         match command {
             IndustrialWorkCommandV1::ImportQualifiedLot { facts, certificate } => {
                 if facts.world_binding != world
@@ -206,8 +246,7 @@ impl PreparedWorldRule {
                 ] {
                     metadata(item)?;
                 }
-                verify_world_rule_authority(
-                    state,
+                verify(
                     &industrial_import_manifest(world, actor, key, facts)?,
                     facts.consensus_height,
                     certificate,
@@ -339,8 +378,7 @@ impl PreparedWorldRule {
                 ] {
                     material_profile(impact)?;
                 }
-                verify_world_rule_authority(
-                    state,
+                verify(
                     &industrial_root_manifest(world, actor, key, command, state)?,
                     authority.consensus_height,
                     certificate,

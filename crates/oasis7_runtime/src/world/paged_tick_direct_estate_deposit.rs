@@ -149,7 +149,7 @@ where
         let material = balance
             .map(|(ledger, kind, value)| {
                 self.materials
-                    .prepare_raw_agent_material_write(ledger, kind, value, maximum, ctx)
+                    .prepare_raw_rule_material_write(ledger, kind, value, maximum, ctx)
             })
             .transpose()?;
         let mut fee = reserve(0, maximum, ctx)?;
@@ -273,7 +273,7 @@ let (body, delta) = {
                     |event, maximum, ctx| {
                         if matches!(
                             command,
-                            WorldRuleCommandV1::EmergencySupply{..} | WorldRuleCommandV1::MinimumService { .. }
+                            WorldRuleCommandV1::IndustrialWork{..} | WorldRuleCommandV1::EmergencySupply{..} | WorldRuleCommandV1::MinimumService { .. }
                                 | WorldRuleCommandV1::SettleSupply { .. }
                                 | WorldRuleCommandV1::CloseSupply { .. }
                         ) {

@@ -330,6 +330,9 @@ pub(super) fn recover<'a>(
         }
     }
     let edits = &mut rows.recovery;
+    if let Some(work) = delta.work.as_deref() {
+        edits.work = Some(work);
+    }
     if let Some(s) = delta.emergency.as_deref() {
         edits.emergency = Some(s);
     }

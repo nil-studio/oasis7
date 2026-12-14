@@ -54,6 +54,9 @@ impl OrganizationEffect {
             }
             Self::Recovery(row) => {
                 let row = *row;
+                if let Some(work) = row.work {
+                    rules.industrial_work = *work;
+                }
                 if let Some(s) = row.emergency {
                     rules.emergency_supply = *s;
                 }

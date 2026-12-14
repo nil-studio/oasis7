@@ -87,6 +87,17 @@ impl MaterialRows<'_> {
         if !matches!(id, MaterialLedgerId::Agent(_)) {
             return Err(invalid());
         }
+        self.prepare_raw_rule_material_write(id, kind, amount, maximum, ctx)
+    }
+    pub(in super::super) fn prepare_raw_rule_material_write<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        kind: &str,
+        amount: i64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildMaterials> {
+        self.qualify(ctx)?;
         let row = self.sparse.prepare_ledger(
             id,
             || std::iter::once((kind, TickMaterialCellEdit::Set(amount))),

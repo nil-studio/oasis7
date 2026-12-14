@@ -14,10 +14,10 @@ pub(super) struct Transition<'a> {
     pub command: usize,
 }
 
-fn product(x: usize, y: usize) -> std::result::Result<usize, ControlPageError> {
+pub(super) fn product(x: usize, y: usize) -> std::result::Result<usize, ControlPageError> {
     x.checked_mul(y).ok_or_else(allocation_limit)
 }
-fn table<K, V>(rows: &BTreeMap<K, V>) -> std::result::Result<usize, ControlPageError> {
+pub(super) fn table<K, V>(rows: &BTreeMap<K, V>) -> std::result::Result<usize, ControlPageError> {
     tree::<K, V>(rows.len())
 }
 fn observation(row: &Observation) -> std::result::Result<usize, ControlPageError> {
@@ -173,21 +173,13 @@ impl Transition<'_> {
                 .remaining = *value;
         }
         pay_source_checks(state, actor, self.operation, &supply, meter)?;
-        let mut next = PreparedWorldRule {
-            event: self.event.clone(),
-            rules: WorldRulesStateV1 {
+        let mut next = draft(
+            self.event,
+            WorldRulesStateV1 {
                 emergency_supply: supply,
                 ..Default::default()
             },
-            ledgers: Default::default(),
-            agents: Default::default(),
-            locations: Default::default(),
-            sites: Default::default(),
-            token_accounts: Default::default(),
-            removed_alliance: None,
-            industry: None,
-            claim: None,
-        };
+        );
         let mut electricity = if matches!(self.operation, Operation::Authorize { .. }) {
             Some(
                 self.latest

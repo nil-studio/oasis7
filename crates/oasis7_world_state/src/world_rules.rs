@@ -93,9 +93,12 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         governance: &impl Serialize,
         recovery: Option<&TickSupplyChanges<'_>>,
     ) -> Result<S::Ok, S::Error> {
+        let work = recovery
+            .and_then(|r| r.work)
+            .unwrap_or(&self.base.industrial_work);
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
-            11 + usize::from(!industrial_work_is_empty(&self.base.industrial_work))
+            11 + usize::from(!industrial_work_is_empty(work))
                 + usize::from(!substitution_is_empty(&self.base.substitution))
                 + usize::from(!ordinary_starter_is_empty(&self.base.ordinary_starter)),
         )?;
@@ -125,8 +128,8 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         output.serialize_field("organization_continuity", self.organization_continuity)?;
         output.serialize_field("emergency_supply", supply)?;
         output.serialize_field("agent_orders", &self.base.agent_orders)?;
-        if !industrial_work_is_empty(&self.base.industrial_work) {
-            output.serialize_field("industrial_work", &self.base.industrial_work)?;
+        if !industrial_work_is_empty(work) {
+            output.serialize_field("industrial_work", work)?;
         }
         if !substitution_is_empty(&self.base.substitution) {
             output.serialize_field("substitution", &self.base.substitution)?;

@@ -25,7 +25,10 @@ pub struct MinimumRegistration {
 }
 #[path = "emergency.rs"]
 mod emergency;
+#[path = "industrial_escrow.rs"]
+mod escrow;
 use crate::world_rules::EmergencySupplyStateV1 as Emergency;
+use oasis7_agent_api::world_action::IndustrialWorkStateV1 as WorkState;
 pub struct SupplyInputs<'a> {
     pub prior: &'a [&'a SupplyRecovery],
     pub electricity: Option<i64>,
@@ -34,6 +37,7 @@ pub struct SupplyInputs<'a> {
 #[derive(Debug)]
 pub struct SupplyRecovery {
     pub emergency: Option<Box<Emergency>>,
+    pub work: Option<Box<WorkState>>,
     pub electricity: Option<i64>,
     pub governance_effect: Option<(String, String)>,
     pub minimum: Option<MinimumRegistration>,
@@ -324,6 +328,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             meter.charge(bytes, bytes)?;
             let mut change = SupplyRecovery {
                 emergency: None,
+                work: None,
                 electricity: None,
                 governance_effect: None,
                 receipt: (
@@ -349,6 +354,17 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 prior: latest.prior,
             };
             let result = match input.command {
+                WorldRuleCommandV1::IndustrialWork { command: op } if escrow_command(op) => {
+                    escrow::Transition {
+                        read,
+                        prior: latest.prior,
+                        event,
+                        input,
+                        op,
+                        command,
+                    }
+                    .apply(&mut change, &mut meter, &mut fund)
+                }
                 WorldRuleCommandV1::EmergencySupply { command: operation }
                     if !input.command.is_runtime_observation() =>
                 {
@@ -392,6 +408,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
     pub emergency: Option<&'a Emergency>,
+    pub work: Option<&'a WorkState>,
     pub world: Option<&'a String>,
     pub minimum: BTreeMap<&'a str, &'a Contract>,
     pub regions: BTreeMap<&'a str, &'a String>,
@@ -637,5 +654,25 @@ impl Source<'_> {
             },
         });
         Ok(())
+    }
+}
+
+pub fn escrow_command(op: &oasis7_agent_api::world_action::IndustrialWorkCommandV1) -> bool {
+    use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as C;
+    matches!(op, C::ImportQualifiedLot { .. } | C::ReleaseLot { .. })
+}
+
+fn draft(event: &DomainEvent, rules: WorldRulesStateV1) -> PreparedWorldRule {
+    PreparedWorldRule {
+        event: event.clone(),
+        rules,
+        ledgers: Default::default(),
+        agents: Default::default(),
+        locations: Default::default(),
+        sites: Default::default(),
+        token_accounts: Default::default(),
+        removed_alliance: None,
+        industry: None,
+        claim: None,
     }
 }
