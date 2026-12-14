@@ -82,7 +82,8 @@ fn ensure_current_task(
     }
     Ok(())
 }
-pub(super) fn execute(
+// dark: #9439
+pub(crate) fn execute(
     store: &OwnerControlStore,
     immutable: &ImmutablePlan,
     password: &[u8],
