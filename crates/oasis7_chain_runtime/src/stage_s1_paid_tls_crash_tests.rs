@@ -223,14 +223,7 @@ pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop, window: b
         .unwrap()
     };
     let originals = signed_window(intent, window);
-    let posts: Vec<_> = originals.iter().map(|wire| {
-        let mut post = format!(
-            "POST /v1/intents HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Session-Certificate: {certificate}\r\n\r\n",
-            wire.len()
-        ).into_bytes();
-        post.extend_from_slice(wire);
-        post
-    }).collect();
+    let posts = posts(&originals, &certificate);
     let last = posts.len() - 1;
     let height = last as u64 + 2;
     let mut receipts = Vec::new();
@@ -284,6 +277,96 @@ pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop, window: b
     assert_ne!(restarted.0.id(), first.0.id());
     let replacement = Client::ready(&mut restarted.0, &dir.join("replacement"));
     assert_eq!(client.world, replacement.world);
+    verify_recovery(
+        &replacement,
+        &cert,
+        &originals,
+        &posts,
+        &receipts,
+        height,
+        Some(&withheld),
+    );
+    finish(&mut restarted.0);
+    assert_eq!(wal_bytes(&wal), durable);
+    eprintln!(
+        "TLS pre-ACK SIGKILL at height {height}: empty response, full resume and two retry passes verified"
+    );
+}
+
+fn finish(child: &mut Child) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(child.wait().unwrap().success());
+}
+fn posts(originals: &[Vec<u8>], certificate: &str) -> Vec<Vec<u8>> {
+    originals.iter().map(|wire| {
+        let mut post = format!(
+            "POST /v1/intents HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nX-Oasis7-Session-Certificate: {certificate}\r\n\r\n",
+            wire.len()
+        ).into_bytes();
+        post.extend_from_slice(wire);
+        post
+    }).collect()
+}
+
+// Each receipt came from the same physical commit. Sequence two expired
+// with an unavailable blob; historical retry must not acquire that object.
+pub(super) fn retry_group(dir: &Path, child: &mut Child, wire: &[u8], expected: &[u8]) {
+    let replacement = Client::ready(child, &dir.join("replacement"));
+    let (cert, _) = group_tail::sign_original(
+        world_wire_id(
+            &replacement.world.world_id,
+            &replacement.world.genesis_digest,
+        ),
+        true,
+    );
+    let originals: [Vec<u8>; 3] = serde_cbor::from_slice(wire).unwrap();
+    let receipts: [IntentReceipt; 3] = serde_cbor::from_slice(expected).unwrap();
+    for (i, receipt) in receipts.iter().enumerate() {
+        assert_eq!(receipt.commit_tick.get(), COMMIT);
+        assert_eq!(receipt.client_seq.get(), i as u64 + 1);
+        assert_eq!(receipt.outcome_code, u16::from(i == 1));
+        assert_eq!(
+            receipt.original_intent_digest,
+            *blake3::hash(&originals[i]).as_bytes()
+        );
+    }
+    let posts = posts(&originals, &hex::encode(cert.encode()));
+    verify_recovery(
+        &replacement,
+        &cert,
+        &originals,
+        &posts,
+        &receipts,
+        COMMIT,
+        None,
+    );
+    finish(child);
+}
+
+fn verify_recovery(
+    replacement: &Client,
+    cert: &SessionDelegationCert,
+    originals: &[Vec<u8>],
+    posts: &[Vec<u8>],
+    receipts: &[IntentReceipt],
+    height: u64,
+    withheld: Option<&[u8]>,
+) {
+    let last = originals.len() - 1;
+    let certificate = hex::encode(cert.encode());
+    let expected = |kind, original: &[u8]| {
+        ExpectedResponse::new(
+            kind,
+            replacement.world.clone(),
+            hex::encode(SigningKey::from_bytes(&[68; 32]).verifying_key().to_bytes()),
+            original,
+        )
+        .unwrap()
+    };
     let query = ResumeRequest {
         world_wire_id: cert.world_id,
         actor_pubkey: cert.actor_id,
@@ -329,19 +412,11 @@ pub(super) fn exercise(dir: &Path, spawn: impl Fn(&str) -> KillOnDrop, window: b
             assert_eq!(ack.payload().current_tick.get(), height);
             let prior = proof.proves(index as u64 + 1, &originals[index]).unwrap();
             assert_eq!(ack.payload().result, ControlResult::Intent(prior.clone()));
-            if index == last {
-                assert_eq!(body, withheld);
+            if index == last
+                && let Some(bytes) = withheld
+            {
+                assert_eq!(body, bytes);
             }
         }
     }
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while restarted.0.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(5));
-    }
-    assert!(restarted.0.wait().unwrap().success());
-    assert_eq!(wal_bytes(&wal), durable);
-    eprintln!(
-        "TLS pre-ACK SIGKILL at height {height}: empty response, full resume and two retry passes verified"
-    );
 }
