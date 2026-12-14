@@ -719,9 +719,17 @@ impl TrustedCommandStage<'_> {
         for (source, slot) in stocks.into_iter().zip(&mut updates) {
             if let Some(source) = source {
                 let mut resources = source.stock.clone();
-                resources
-                    .set(source.kind, source.amount)
-                    .map_err(|_| PagedActionError::Invalid("native Actor resource amount"))?;
+                // A checked grant can partially offset legacy negative electricity.
+                // Only PowerRead::redeem and its verified predecessor permit that.
+                if matches!(&event, NativeStockEvent::Power { .. }) && source.amount < 0 {
+                    resources
+                        .amounts
+                        .insert(ResourceKind::Electricity, source.amount);
+                } else {
+                    resources
+                        .set(source.kind, source.amount)
+                        .map_err(|_| PagedActionError::Invalid("native Actor resource amount"))?;
+                }
                 if let Some((kind, amount)) = source.other_edit {
                     resources.set(kind, amount).map_err(|_| {
                         PagedActionError::Invalid("native Actor other resource amount")

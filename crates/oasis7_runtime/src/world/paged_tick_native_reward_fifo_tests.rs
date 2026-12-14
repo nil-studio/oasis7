@@ -285,3 +285,28 @@ fn transfers_before_and_after_redemption_share_electricity_and_preserve_data() {
         );
     });
 }
+#[test]
+fn redeem_offsets_retained_negative_electricity_and_removes_exact_zero() {
+    use crate::{AgentCell, agent_state::AgentState};
+    for initial in [-5, -2] {
+        let (mut w, _) = setup();
+        let mut target = AgentCell::new(AgentState::new("target", GeoPos::new(0, 0, 0)), 0);
+        target
+            .state
+            .resources
+            .amounts
+            .insert(ResourceKind::Electricity, initial);
+        w.state.agents.insert("target".into(), target);
+        w.mint_node_power_credits("node-a", 4).unwrap();
+        let last = w.submit_action(redeem(1));
+        compare(w, last, |prefix, _| {
+            let stock = &prefix.state.agents["target"].state.resources;
+            assert_eq!(stock.get(ResourceKind::Electricity), initial + 2);
+            assert_eq!(
+                stock.amounts.contains_key(&ResourceKind::Electricity),
+                initial != -2
+            );
+            assert_eq!(prefix.node_power_credit_balance("node-a"), 0);
+        });
+    }
+}
