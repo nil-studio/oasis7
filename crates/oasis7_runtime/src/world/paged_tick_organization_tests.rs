@@ -962,8 +962,16 @@ fn selected_registered_membership_preserves_the_hot_interval_and_controller_bind
     );
 }
 
-pub(in super::super) fn enable_fixture() -> (World, DomainEvent) {
+pub(in super::super) fn enable_fixture(form: bool) -> (World, DomainEvent) {
     let mut world = setup();
+    if form {
+        // Authorize the charter for the exact roster formed by the preceding action.
+        let mut charter = charter();
+        charter.residual_share_bps =
+            BTreeMap::from([(ACTOR.into(), 5000), ("member".into(), 5000)]);
+        world.state.alliances.get_mut(ORG).unwrap().charter =
+            serde_json::to_string(&charter).unwrap();
+    }
     let enabled = enable(&world);
     world
         .state

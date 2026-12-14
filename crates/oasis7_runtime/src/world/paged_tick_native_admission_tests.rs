@@ -285,7 +285,8 @@ fn case_disposition_spends_custody_once_and_advances_latest_revision() {
 #[test]
 fn enables_organization_and_preserves_original_membership_on_retry() {
     for form in [false, true] {
-        let (mut world, event) = super::super::super::super::organization::tests::enable_fixture();
+        let (mut world, event) =
+            super::super::super::super::organization::tests::enable_fixture(form);
         if form {
             use crate::{agent_cell::AgentCell, gameplay_state::StarterOcClaimState};
             use oasis7_world_state::agent_state::AgentState;

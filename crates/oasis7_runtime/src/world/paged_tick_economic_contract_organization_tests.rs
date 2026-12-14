@@ -196,12 +196,10 @@ fn selected_contract_settlement_consumes_an_actual_paid_activity_registration() 
                     Ok(())
                 })
                 .unwrap();
-            assert!(matches!(
-                frame.prefix_state_root(8 << 20),
-                Err(PagedActionError::Invalid(
-                    "unprojected Tick organization candidate"
-                ))
-            ));
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
         },
     );
 }
