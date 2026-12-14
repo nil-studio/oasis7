@@ -6,7 +6,7 @@ use crate::{ResourceDelta, RuleDecision, RuleVerdict};
 use oasis7_wasm_abi::ModuleEmit;
 use oasis7_wasm_executor::{WasmExecutor, WasmExecutorConfig};
 
-fn subscribe(world: &mut World, decision: Option<RuleDecision>) {
+fn subscribe(world: &mut World, decision: Option<RuleDecision>, movement: bool) {
     let (id, role, kind, subscription) = if decision.is_some() {
         (
             "cross-rule",
@@ -14,9 +14,19 @@ fn subscribe(world: &mut World, decision: Option<RuleDecision>) {
             "rule.decision",
             ModuleSubscription {
                 event_kinds: vec![],
-                action_kinds: vec!["action.register_agent".into()],
+                action_kinds: vec![if movement {
+                    "action.move_agent".into()
+                } else {
+                    "action.register_agent".into()
+                }],
                 stage: Some(ModuleSubscriptionStage::PreAction),
-                filters: None,
+                filters: if movement {
+                    decision
+                        .as_ref()
+                        .map(|d| serde_json::json!({"action":[{"path":"/id","eq":d.action_id}]}))
+                } else {
+                    None
+                },
             },
         )
     } else {
@@ -96,9 +106,6 @@ fn subscribe(world: &mut World, decision: Option<RuleDecision>) {
 
 #[test]
 fn actual_pre_action_prices_and_dispatches_the_selected_family() {
-    let (file, len) = binary();
-    let budget = MemoryBudget::new(len + 4096, 0).unwrap();
-    let installed = install(file, len, &budget);
     for (funds, deny) in [(5, false), (2, false), (5, true)] {
         let (mut source, build) = funded_build();
         source.set_policy(crate::PolicySet::allow_all());
@@ -122,9 +129,10 @@ fn actual_pre_action_prices_and_dispatches_the_selected_family() {
                 cost,
                 notes: vec!["cross family".into()],
             }),
+            false,
         );
         if deny {
-            subscribe(&mut source, None);
+            subscribe(&mut source, None, false);
         }
         let mut hot = source.clone();
         let start = hot.journal.events.len();
@@ -174,46 +182,108 @@ fn actual_pre_action_prices_and_dispatches_the_selected_family() {
                 .iter()
                 .any(|e| matches!(e.body, WorldEventBody::RuleDecisionRecorded(_)))
         );
-        let mut prefix = source.clone();
-        prefix.state.time = events[0].time;
-        for e in events {
-            prefix
-                .append_event(e.body.clone(), e.caused_by.clone())
-                .unwrap();
-        }
-        assert_eq!(
-            prefix.resource_balance(ResourceKind::Data),
-            if built { funds - 3 } else { funds }
-        );
-        let root = prefix.current_state_root_hash().unwrap();
-        fixture::with_budget(source, no_stop, 640 << 20, |phase, worker| {
-            let mut raw = RawCommandWorker {
-                executable: WorkerExecutableV1::SealedFd(&installed.file),
-                limits: WorkerLimitsV1 {
-                    address_space_bytes: 512 << 20,
-                    max_request_bytes: MAX as u64,
-                    max_output_bytes: MAX as u64,
-                    wall_time_ms: 10000,
-                },
-                cancelled: worker.cancelled,
-                maximum_owned: MAX,
-            };
-            let mut drained = phase
-                .drain_native_fifo(&mut raw, MAX)
-                .unwrap_or_else(|_| panic!("cross-family rule failed, deny={deny} funds={funds}"));
-            let frame = &mut drained.frame;
-            let stage = frame.commands.stage.as_ref().unwrap();
-            assert_eq!(stage.private_event_count(), events.len());
-            for (index, event) in events.iter().enumerate() {
-                assert_eq!(
-                    stage
-                        .clone_private_tick_event(frame.control, index, MAX)
-                        .unwrap()
-                        .value(),
-                    event
-                );
-            }
-            assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
-        });
+        let balance = hot.resource_balance(ResourceKind::Data);
+        assert_eq!(balance, if built { funds - 3 } else { funds });
+        compare(source, events, Some(balance));
     }
+}
+
+fn compare(source: World, events: &[crate::WorldEvent], balance: Option<i64>) {
+    let (file, len) = binary();
+    let budget = MemoryBudget::new(len + 4096, 0).unwrap();
+    let installed = install(file, len, &budget);
+    let mut prefix = source.clone();
+    prefix.state.time = events[0].time;
+    for e in events {
+        prefix
+            .append_event(e.body.clone(), e.caused_by.clone())
+            .unwrap();
+    }
+    // Rule fees install directly, without a replayable domain event.
+    if let Some(value) = balance {
+        prefix.set_resource_balance(ResourceKind::Data, value);
+    }
+    let root = prefix.current_state_root_hash().unwrap();
+    fixture::with_budget(source, no_stop, 640 << 20, |phase, worker| {
+        let mut raw = RawCommandWorker {
+            executable: WorkerExecutableV1::SealedFd(&installed.file),
+            limits: WorkerLimitsV1 {
+                address_space_bytes: 512 << 20,
+                max_request_bytes: MAX as u64,
+                max_output_bytes: MAX as u64,
+                wall_time_ms: 10000,
+            },
+            cancelled: worker.cancelled,
+            maximum_owned: MAX,
+        };
+        let mut drained = phase
+            .drain_native_fifo(&mut raw, MAX)
+            .unwrap_or_else(|_| panic!("cross-family rule failed"));
+        let frame = &mut drained.frame;
+        let stage = frame.commands.stage.as_ref().unwrap();
+        assert_eq!(stage.private_event_count(), events.len());
+        for (index, event) in events.iter().enumerate() {
+            assert_eq!(
+                stage
+                    .clone_private_tick_event(frame.control, index, MAX)
+                    .unwrap()
+                    .value(),
+                event
+            );
+        }
+        assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
+    });
+}
+
+#[test]
+fn two_moves_then_a_body_rewrite_preserve_both_latest_fields_for_the_next_move() {
+    let (mut source, _) = funded_build();
+    source.set_policy(crate::PolicySet::allow_all());
+    let actor = source.state.agents.get_mut(BUILDER).unwrap();
+    actor.state.body_view = oasis7_agent_api::world_action::BodyKernelView {
+        mass_kg: 100,
+        radius_cm: 20,
+        thrust_limit: 100,
+        cross_section_cm2: 50,
+    };
+    let mut view = actor.state.body_view.clone();
+    view.mass_kg += 1;
+    let [_, _, rewrite, last] = [3, 5, 7, 9].map(|x| {
+        source.submit_action(Action::MoveAgent {
+            agent_id: BUILDER.into(),
+            to: GeoPos::new(x, 0, 0),
+        })
+    });
+    subscribe(
+        &mut source,
+        Some(RuleDecision {
+            action_id: rewrite,
+            verdict: RuleVerdict::Modify,
+            override_action: Some(Action::EmitBodyAttributes {
+                agent_id: BUILDER.into(),
+                view: view.clone(),
+                reason: "body after movement".into(),
+            }),
+            cost: ResourceDelta::default(),
+            notes: vec![],
+        }),
+        true,
+    );
+    let mut hot = source.clone();
+    let start = hot.journal.events.len();
+    let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+    hot.step_with_modules(&mut oracle).unwrap();
+    let events = &hot.journal.events[start..];
+    let end = events
+        .iter()
+        .rposition(|e| e.caused_by == Some(CausedBy::Action(last)))
+        .unwrap()
+        + 1;
+    let events = &events[..end];
+    assert!(events.iter().any(|e| e.caused_by==Some(CausedBy::Action(rewrite))&&matches!(&e.body,WorldEventBody::Domain(DomainEvent::BodyAttributesUpdated{view:actual,..}) if *actual==view)),"{events:?}");
+    assert!(
+        matches!(&events[end-1].body,WorldEventBody::Domain(DomainEvent::AgentMoved{from,to,..}) if *from==GeoPos::new(5,0,0)&&*to==GeoPos::new(9,0,0))
+    );
+    assert_eq!(hot.state.agents[BUILDER].state.body_view, view);
+    compare(source, events, None);
 }
