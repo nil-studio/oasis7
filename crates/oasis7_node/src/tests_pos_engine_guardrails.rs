@@ -654,7 +654,7 @@ fn synced_non_sequencer_commit_does_not_create_binding_without_local_execution()
     let mut hook = GapWaitingExecutionHook;
 
     engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect("apply synced replication commit");
 
     assert_eq!(engine.last_execution_height, 0);
@@ -689,7 +689,7 @@ fn synced_replication_commit_executes_with_payload_node_id() {
     };
 
     engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect("apply synced replication commit");
 
     let contexts = contexts.lock().expect("recorded contexts");
@@ -827,7 +827,7 @@ fn synced_replication_commit_rolls_back_execution_on_peer_hash_mismatch() {
     };
 
     let err = engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect_err("peer execution mismatch should fail");
 
     assert!(
@@ -885,7 +885,7 @@ fn synced_replication_commit_rolls_back_execution_when_peer_hashes_missing_after
     };
 
     let err = engine
-        .apply_synced_replication_commit(&config.world_id, &payload, Some(&mut hook))
+        .apply_synced_replication_commit(&config.world_id, payload, Some(&mut hook))
         .expect_err("missing peer execution hashes after replay should fail");
 
     assert!(
