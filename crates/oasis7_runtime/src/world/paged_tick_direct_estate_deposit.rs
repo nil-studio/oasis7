@@ -261,7 +261,8 @@ where
                     |event, maximum, ctx| {
                         if matches!(
                             command,
-                            WorldRuleCommandV1::SettleSupply { .. }
+                            WorldRuleCommandV1::MinimumService { .. }
+                                | WorldRuleCommandV1::SettleSupply { .. }
                                 | WorldRuleCommandV1::CloseSupply { .. }
                         ) {
                             ctx.prepare_supply_recovery(read, &views.recovery, event, now, maximum)

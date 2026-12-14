@@ -54,6 +54,12 @@ impl OrganizationEffect {
             }
             Self::Recovery(row) => {
                 let row = *row;
+                if let Some(m) = row.minimum {
+                    let supply = &mut rules.emergency_supply;
+                    supply.world_id = Some(m.world);
+                    supply.minimum_services.insert(m.id, m.contract);
+                    supply.region_lineages.insert(m.region, m.lineage);
+                }
                 if let Some((key, auth)) = row.auth {
                     *rules
                         .supply_authorizations
@@ -453,7 +459,19 @@ impl OrganizationEffect {
                 .ok_or_else(invalid)
         };
         match self {
-            Self::Recovery(_) => {}
+            Self::Recovery(row) => {
+                if row.minimum.is_some() {
+                    backing
+                        .tree::<String, oasis7_world_state::world_rules::MinimumServiceContractV1>(
+                            plus(rules.map_or(0, |r| r.emergency_supply.minimum_services.len()))?,
+                            1,
+                        )?;
+                    backing.tree::<String, String>(
+                        plus(rules.map_or(0, |r| r.emergency_supply.region_lineages.len()))?,
+                        1,
+                    )?;
+                }
+            }
             Self::Deposit(_) => {
                 use oasis7_world_state::world_rules::OrganizationEstateDepositV1;
                 backing.tree::<String, OrganizationEstateDepositV1>(

@@ -151,6 +151,7 @@ impl Serialize for Rules<'_> {
                 &power::Supply {
                     base: &self.base.emergency_supply,
                     edits: edits.power,
+                    registration: &edits.recovery,
                 },
                 &Overlay(&self.base.requests, Some(&edits.receipts)),
                 &Overlay(&self.base.organization_estate, Some(&edits.deposits)),

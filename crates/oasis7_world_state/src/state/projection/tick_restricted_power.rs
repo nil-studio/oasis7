@@ -3,6 +3,7 @@ use super::*;
 use crate::world_rules::{EmergencyRestrictedPowerV1, EmergencySupplyStateV1};
 
 pub(super) struct Supply<'a> {
+    pub(super) registration: &'a crate::world_rules::TickSupplyChanges<'a>,
     pub(super) base: &'a EmergencySupplyStateV1,
     pub(super) edits: &'a BTreeMap<String, i64>,
 }
@@ -27,10 +28,16 @@ impl Serialize for Supply<'_> {
         macro_rules! fields {
             ($($name:ident),*) => {$(output.serialize_field(stringify!($name), $name)?;)*};
         }
+        output.serialize_field("world_id", &self.registration.world.or(world_id.as_ref()))?;
+        output.serialize_field(
+            "minimum_services",
+            &Overlay(minimum_services, Some(&self.registration.minimum)),
+        )?;
+        output.serialize_field(
+            "region_lineages",
+            &Overlay(region_lineages, Some(&self.registration.regions)),
+        )?;
         fields!(
-            world_id,
-            minimum_services,
-            region_lineages,
             observations,
             observation_interval_coverage,
             overflowed_windows,

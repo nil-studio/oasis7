@@ -332,6 +332,21 @@ pub(super) fn recover<'a>(
         maximum,
         ctx,
     )?;
+    if let Some(row) = &delta.minimum {
+        extend(
+            fee,
+            tree::<&str, &String>(1)?
+                .checked_mul(2)
+                .ok_or_else(invalid)?,
+            maximum,
+            ctx,
+        )?;
+        edits.world = Some(&row.world);
+        pay_lookup(edits.minimum.len(), &row.id, ctx)?;
+        edits.minimum.insert(&row.id, &row.contract);
+        pay_lookup(edits.regions.len(), &row.region, ctx)?;
+        edits.regions.insert(&row.region, &row.lineage);
+    }
     if let Some((key, value)) = &delta.auth {
         pay_lookup(edits.authorizations.len(), key, ctx)?;
         edits.authorizations.insert(key, value);
@@ -356,6 +371,19 @@ pub(super) fn pay_recovery(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
     let edits = &rows.recovery;
+    if edits.world.is_some() {
+        let supply = &base.emergency_supply;
+        for id in supply
+            .minimum_services
+            .keys()
+            .chain(supply.region_lineages.keys())
+            .map(String::as_str)
+            .chain(edits.minimum.keys().copied())
+            .chain(edits.regions.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
     for key in base
         .supply_batches
         .keys()

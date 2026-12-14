@@ -1,4 +1,4 @@
-//! Finish retained legacy transfers. Only addressed rows are funded and copied.
+//! Supply transitions for retained transfers and certified minimum services.
 //! The unactivated material contract cannot open additional obligations.
 use super::*;
 use crate::DomainEvent;
@@ -14,8 +14,18 @@ use registration::Funding;
 use std::mem::size_of;
 type Result<T> = availability_work::Result<T>;
 
+use crate::world_rules::MinimumServiceContractV1 as Contract;
+#[derive(Debug)]
+pub struct MinimumRegistration {
+    pub world: String,
+    pub region: String,
+    pub lineage: String,
+    pub id: String,
+    pub contract: Contract,
+}
 #[derive(Debug)]
 pub struct SupplyRecovery {
+    pub minimum: Option<MinimumRegistration>,
     pub receipt: (String, WorldRuleReceiptV1),
     pub activity: Option<(String, u64)>,
     pub credit: Option<(MaterialLedgerId, String, i64)>,
@@ -313,6 +323,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     },
                 ),
                 activity: (input.action_id != 0).then(|| (input.actor.to_owned(), now)),
+                minimum: None,
                 credit: None,
                 auth: None,
                 shipment: None,
@@ -324,6 +335,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 prior,
             };
             let result = match input.command {
+                WorldRuleCommandV1::MinimumService { .. } => {
+                    source.register(read, input, &mut change, &mut meter, &mut fund, command)
+                }
                 WorldRuleCommandV1::SettleSupply { job_id } => {
                     source.settle(read.world, *job_id, &mut change, &mut meter, &mut fund)
                 }
@@ -350,6 +364,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
+    pub world: Option<&'a String>,
+    pub minimum: BTreeMap<&'a str, &'a Contract>,
+    pub regions: BTreeMap<&'a str, &'a String>,
     pub authorizations: BTreeMap<&'a String, &'a Auth>,
     pub batches: BTreeMap<&'a String, &'a Batch>,
     pub lineages: BTreeMap<&'a String, &'a Line>,
@@ -380,5 +397,206 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for Replaced<'_, K, V> {
             return Err(serde::ser::Error::custom("unbound supply recovery"));
         }
         map.end()
+    }
+}
+
+use oasis7_agent_api::world_action::{MinimumServiceCommandV1, minimum_service_authority_manifest};
+
+impl Source<'_> {
+    fn register(
+        &self,
+        read: OrganizationAvailabilityRead<'_>,
+        input: RuleCommitInput<'_>,
+        change: &mut SupplyRecovery,
+        meter: &mut Meter<'_>,
+        fund: &mut Funding,
+        command_bytes: usize,
+    ) -> Result<()> {
+        let WorldRuleCommandV1::MinimumService {
+            command:
+                MinimumServiceCommandV1::Register {
+                    registration: r,
+                    region_budget_lineage: line,
+                    certificate,
+                },
+        } = input.command
+        else {
+            return Err(allocation_limit().into());
+        };
+        let binding = input.world_binding.unwrap_or("");
+        let now = change.receipt.1.committed_at;
+        let agent = &r.beneficiary_id;
+        meter.charge(1, binding.len())?;
+        if read
+            .scope_for_actor(agent, meter)?
+            .is_some_and(|scope| scope != Some(binding))
+        {
+            return Err(invalid("manufactured_actor_world_binding_mismatch").into());
+        }
+        let unavailable = || invalid("need_source_unverifiable");
+        let owner = read
+            .owner(read.rules, agent, meter)?
+            .ok_or_else(unavailable)?;
+        let state = read.world;
+        let base = self.rules.map(|rules| &rules.emergency_supply);
+        let prior = || self.prior.iter().filter_map(|d| d.minimum.as_ref());
+        let retained = base.map_or(0, |s| s.minimum_services.len());
+        meter.scan(retained)?;
+        meter.scan(self.prior.len())?;
+        let entries = checked_sum(&[retained, self.prior.len()])?;
+        let bytes = checked_sum(&[
+            command_bytes,
+            owner.primary_agent_id.len(),
+            binding.len(),
+            input.actor.len(),
+            512,
+        ])?;
+        meter.charge(bytes, bytes.saturating_mul(6))?;
+        if (input.actor != agent && input.actor != owner.primary_agent_id)
+            || r.controller_id != owner.player_id
+            || !owner.source_id_matches(&r.source_ref)
+            || r.registered_at != now
+            || r.electricity_per_interval <= 0
+            || r.electricity_per_interval > 1_000_000_000
+            || r.recipe_ids.is_empty()
+            || r.recipe_ids.len() > 128
+            || r.source_ref.len() > 256
+            || [
+                &r.obligation_id,
+                &r.region_id,
+                &r.location_id,
+                &r.controller_id,
+                agent,
+                line,
+            ]
+            .iter()
+            .any(|v| v.is_empty() || v.len() > 128)
+        {
+            return Err(unavailable().into());
+        }
+        meter.lookup(retained, r.obligation_id.len())?;
+        if base.is_some_and(|s| s.minimum_services.contains_key(&r.obligation_id)) {
+            return Err(unavailable().into());
+        }
+        meter.scan(self.prior.len())?;
+        if prior().any(|entry| entry.id == r.obligation_id) {
+            return Err(unavailable().into());
+        }
+        let mut scope = false;
+        let mut overlap = false;
+        for existing in base
+            .into_iter()
+            .flat_map(|s| s.minimum_services.values())
+            .chain(prior().map(|s| &s.contract))
+        {
+            meter.charge(6, 6 * 128)?;
+            let old = &existing.registration;
+            scope |= old.location_id == r.location_id && old.region_id != r.region_id;
+            if old.beneficiary_id == *agent {
+                for recipe in &r.recipe_ids {
+                    meter.lookup(old.recipe_ids.len(), recipe.len())?;
+                    overlap |= old.recipe_ids.contains(recipe);
+                }
+            }
+        }
+        if scope {
+            return Err(invalid("scope_mismatch").into());
+        }
+        if overlap {
+            return Err(unavailable().into());
+        }
+        meter.lookup(state.agent_location_authorities.len(), agent.len())?;
+        meter.lookup(state.location_anchors.len(), r.location_id.len())?;
+        let location = state
+            .agent_location_authorities
+            .get(agent)
+            .ok_or_else(unavailable)?;
+        let anchor = state
+            .location_anchors
+            .get(&r.location_id)
+            .ok_or_else(unavailable)?;
+        if !location.active
+            || !anchor.active
+            || location.location_id != r.location_id
+            || location.effective_at > now
+            || anchor.effective_at > now
+        {
+            return Err(unavailable().into());
+        }
+        meter.scan(self.prior.len())?;
+        let world = prior()
+            .next_back()
+            .map(|m| &m.world)
+            .or_else(|| base.and_then(|s| s.world_id.as_ref()));
+        if binding.is_empty() || world.is_some_and(|id| id != binding) {
+            return Err(invalid("scope_mismatch").into());
+        }
+        let payload = crate::util::measure_json_with_work_v1(r, meter.work)?;
+        let _scratch = meter.reserve(
+            checked_sum(&[payload, bytes])?
+                .checked_mul(4)
+                .ok_or_else(allocation_limit)?,
+        )?;
+        meter.charge(payload, payload.saturating_mul(4))?;
+        let hash = minimum_service_authority_manifest(input.actor, r, line, binding, now)
+            .map_err(|_| invalid("invalid_evidence"))?;
+        if u64::from_str_radix(&hash[..16], 16).ok() != Some(certificate.proposal_id) {
+            return Err(invalid("invalid_evidence").into());
+        }
+        crate::world_rules::authority::verify_world_rule_authority_paid(
+            state.governance_finality_signer_registry.as_ref(),
+            &state.node_identity_bindings,
+            &hash,
+            now,
+            certificate,
+            meter,
+        )?;
+        meter.lookup(
+            base.map_or(0, |s| s.region_lineages.len()),
+            r.region_id.len(),
+        )?;
+        meter.scan(self.prior.len())?;
+        if base
+            .and_then(|s| s.region_lineages.get(&r.region_id))
+            .is_some_and(|v| v != line)
+            || prior().any(|s| s.region == r.region_id && s.lineage != *line)
+        {
+            return Err(invalid("scope_mismatch").into());
+        }
+        meter.lookup(entries, r.obligation_id.len())?;
+        meter.lookup(
+            checked_sum(&[
+                base.map_or(0, |s| s.region_lineages.len()),
+                self.prior.len(),
+            ])?,
+            r.region_id.len(),
+        )?;
+        fund.add(
+            meter,
+            checked_sum(&[
+                bytes,
+                r.obligation_id.len(),
+                r.obligation_id.len(),
+                r.source_ref.len(),
+                r.region_id.len(),
+                line.len(),
+            ])?,
+        )?;
+        change.receipt.1.result_id = r.obligation_id.clone();
+        change.minimum = Some(MinimumRegistration {
+            world: binding.into(),
+            region: r.region_id.clone(),
+            lineage: line.clone(),
+            id: r.obligation_id.clone(),
+            contract: Contract {
+                registration: r.clone(),
+                owner_source_id: r.source_ref.clone(),
+                operator_agent_id: owner.primary_agent_id.into(),
+                region_budget_lineage: line.clone(),
+                registered_at: now,
+                certificate: certificate.clone(),
+            },
+        });
+        Ok(())
     }
 }

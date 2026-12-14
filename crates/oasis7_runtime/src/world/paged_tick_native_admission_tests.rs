@@ -567,3 +567,59 @@ fn activity_source_uses_the_accepted_contract_and_preserves_watermarks_on_retry(
         assert_eq!(rules.requests.len(), 1);
     });
 }
+
+#[test]
+fn certified_minimum_services_share_a_region_and_reject_duplicate_obligations() {
+    use oasis7_agent_api::world_action::{MinimumServiceCommandV1, WorldRuleCommandV1};
+    let (mut world, _) = crate::world_rules::essential_recipe_fixture();
+    let retained = world.state.world_rules.replace(Default::default()).unwrap();
+    world.state.time = 9;
+    let action = |agent: &str, key: &str| {
+        let row = &retained.emergency_supply.minimum_services[&format!("minimum-{agent}")];
+        Action::WorldRule {
+            actor_id: agent.into(),
+            request_id: key.into(),
+            command: WorldRuleCommandV1::MinimumService {
+                command: MinimumServiceCommandV1::Register {
+                    registration: row.registration.clone(),
+                    region_budget_lineage: row.region_budget_lineage.clone(),
+                    certificate: row.certificate.clone(),
+                },
+            },
+        }
+    };
+    let mut bad = action("owner", "bad");
+    if let Action::WorldRule {
+        command:
+            WorldRuleCommandV1::MinimumService {
+                command: MinimumServiceCommandV1::Register { certificate, .. },
+            },
+        ..
+    } = &mut bad
+    {
+        certificate.signatures.clear();
+    }
+    world.submit_action(bad);
+    world.submit_action(action("owner", "one"));
+    world.submit_action(action("owner", "one"));
+    world.submit_action(action("primary", "two"));
+    let last = world.submit_action(action("owner", "duplicate"));
+    industry_fifo::compare(world, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.requests.len(), 2, "{events:?}");
+        let supply = &rules.emergency_supply;
+        assert_eq!(supply.minimum_services.len(), 2);
+        assert_eq!(supply.region_lineages.len(), 1);
+        assert_eq!(supply.world_id, retained.emergency_supply.world_id);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    &e.body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                ))
+                .count(),
+            2
+        );
+    });
+}
