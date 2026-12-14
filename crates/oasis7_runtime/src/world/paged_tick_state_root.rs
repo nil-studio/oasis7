@@ -653,6 +653,30 @@ where
                 if let Some(membership) = &organization_membership {
                     projection = projection.with_tick_organization_membership(membership);
                 }
+                #[cfg(test)]
+                EXPECTED_PREFIX.with(|expected| {
+                    if let Some(expected) = expected.take() {
+                        let actual = serde_json::to_vec(&projection).unwrap();
+                        if actual != expected {
+                            let at = actual
+                                .iter()
+                                .zip(&expected)
+                                .take_while(|(a, b)| a == b)
+                                .count();
+                            let context = |bytes: &[u8]| {
+                                String::from_utf8_lossy(
+                                    &bytes[at.saturating_sub(96)..bytes.len().min(at + 96)],
+                                )
+                                .into_owned()
+                            };
+                            panic!(
+                                "prefix mismatch at {at}: actual {:?} expected {:?}",
+                                context(&actual),
+                                context(&expected)
+                            );
+                        }
+                    }
+                });
                 let result = match digest {
                     Digest::State => {
                         super::super::super::fields::hash_projection_value(&projection, ctx)
@@ -741,3 +765,8 @@ where
 #[cfg(test)]
 #[path = "paged_tick_state_root_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+std::thread_local! {
+    pub(super) static EXPECTED_PREFIX: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
+}

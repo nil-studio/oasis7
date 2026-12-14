@@ -194,6 +194,7 @@ impl<'a> FactoryRows<'a> {
             .map(|production| self.recipes.project_production(id, production, ctx))
             .transpose()?;
         Ok(Some(TickFactoryFields {
+            terminal: None,
             id,
             factory: read.factory,
             durability_ppm: read.durability_ppm,
@@ -372,9 +373,18 @@ impl FactoryRows<'_> {
                     .recipe_production()
                     .map(|production| self.recipes.project_production(id, production, ctx))
                     .transpose()?;
+                // Keep the retained identity witness. A terminal job changes production only.
+                let terminal = self.recipes.terminal_factory(id, ctx)?;
+                let factory = if terminal.is_some() && !newly_built {
+                    pay_lookup(self.base.state.factories.len(), id, ctx)?;
+                    self.base.state.factories.get(id).ok_or_else(invalid)?
+                } else {
+                    read.factory
+                };
                 rows.push(TickFactoryFields {
                     id,
-                    factory: read.factory,
+                    factory,
+                    terminal: terminal.map(|row| &row.production),
                     durability_ppm: read.durability_ppm,
                     paused: read.paused,
                     followup: read.followup,

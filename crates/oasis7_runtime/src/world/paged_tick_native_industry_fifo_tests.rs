@@ -47,6 +47,9 @@ pub(super) fn compare(
                 .unwrap();
             assert_eq!(actual.value(), event);
         }
+        super::super::super::state_root::EXPECTED_PREFIX.with(|v| {
+            v.replace(Some(serde_json::to_vec(&prefix.state).unwrap()));
+        });
         assert_eq!(&*frame.prefix_state_root(MAX).unwrap(), &root);
     });
 }
