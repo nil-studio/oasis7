@@ -617,7 +617,7 @@ impl RecipeRows {
             ctx,
         )?;
         let quotes = self.quotes.prepare(
-            || std::iter::empty::<(&str, MaterialMarketQuote)>(),
+            std::iter::empty::<(&str, MaterialMarketQuote)>,
             |q, ctx| {
                 Ok(Admitted::new(
                     q,

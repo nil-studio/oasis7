@@ -611,7 +611,8 @@ pub(super) fn pay_recovery(
         }
     }
     if !edits.substitutes.is_empty() {
-        for id in (&base.substitution)
+        for id in base
+            .substitution
             .authorities
             .keys()
             .map(String::as_str)
