@@ -110,8 +110,14 @@ fn same_namespace<C: FnMut() -> bool>(
     Ok(!compare_epoch || left.instance_epoch == right.instance_epoch)
 }
 
+struct OwnerClaims<'a, 'b> {
+    claims: &'a super::super::claims::ClaimRows<'b>,
+    starters: &'a super::super::starter_claims::StarterRows<'b>,
+}
+
 fn participant_owner<'a, C: FnMut() -> bool>(
     world: &'a World,
+    rows: OwnerClaims<'_, '_>,
     member: &'a oasis7_agent_api::game::GameParticipantReceiptV1,
     meter: &mut SafeIdentityWork<'_, '_, C>,
 ) -> Result<Option<OwnerParts<'a>>> {
@@ -153,14 +159,19 @@ fn participant_owner<'a, C: FnMut() -> bool>(
     {
         return Ok(None);
     }
-    meter.lookup(world.state.agent_claims.len(), actor)?;
-    if let Some(claim) = world.state.agent_claims.get(actor)
+    if let Some(claim) = rows.claims.latest(actor, meter.ctx)?
         && (!meter.text_eq(&claim.claim_owner_id, actor)? || claim.control_source.is_some())
     {
         return Ok(None);
     }
-    meter.lookup(world.state.starter_oc_claims.len(), actor)?;
-    if let Some(starter) = world.state.starter_oc_claims.get(actor) {
+    let starter = match rows.starters.accepted_raw(actor, meter.ctx)? {
+        Some((_, row)) => Some(row),
+        None => {
+            meter.lookup(world.state.starter_oc_claims.len(), actor)?;
+            world.state.starter_oc_claims.get(actor)
+        }
+    };
+    if let Some(starter) = starter {
         if !meter.text_eq(&starter.agent_id, actor)?
             || !meter.text_eq(&starter.player_id, &member.owner_binding)?
         {
@@ -185,13 +196,14 @@ fn participant_owner<'a, C: FnMut() -> bool>(
 
 fn retained_owner<'a, C: FnMut() -> bool>(
     world: &'a World,
+    rows: OwnerClaims<'_, '_>,
     actor: &str,
     meter: &mut SafeIdentityWork<'_, '_, C>,
 ) -> Result<Option<OwnerParts<'a>>> {
     let revocation = world.capability_revocation_state();
     for member in revocation.participants.bindings.values() {
         if meter.text_eq(&member.agent_id, actor)? {
-            return participant_owner(world, member, meter);
+            return participant_owner(world, rows, member, meter);
         }
     }
     let Some(owner) = world
@@ -241,7 +253,15 @@ where
     ) -> Result<Option<ReservedValue<ResolvedAgentOwnerV1>>> {
         self.contribute(|ctx| {
             let world = self.base;
-            let Some(owner) = retained_owner(world, actor, &mut SafeIdentityWork { world, ctx })?
+            let Some(owner) = retained_owner(
+                world,
+                OwnerClaims {
+                    claims: &self.claims,
+                    starters: &self.starter_claims,
+                },
+                actor,
+                &mut SafeIdentityWork { world, ctx },
+            )?
             else {
                 return Ok(None);
             };
