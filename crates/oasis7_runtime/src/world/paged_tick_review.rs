@@ -63,10 +63,11 @@ where
 {
     // The latest artifact set, world manifest and all three profile maps
     // can differ from the parent even in a subscription-free batch.
-    fn review_shadow(
+    pub(super) fn review_shadow(
         &self,
         row: &ModuleReleaseRequestState,
         artifact: bool,
+        applying: bool,
         graph: usize,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
@@ -90,14 +91,18 @@ where
             pay_lookup(state.factory_profiles.len(), &p.factory_id, ctx)?;
             pay_lookup(edits.factories.len(), &p.factory_id, ctx)?;
         }
+        let verb = if applying { "apply" } else { "shadow" };
         let result = crate::World::validate_release_profiles_at(
             changes,
             |k| edits.products.contains_key(k) || state.product_profiles.contains_key(k),
             |k| edits.recipes.contains_key(k) || state.recipe_profiles.contains_key(k),
             |k| edits.factories.contains_key(k) || state.factory_profiles.contains_key(k),
         )
-        .map_err(|reason| format!("module release shadow rejected: {reason}"))
+        .map_err(|reason| format!("module release {verb} rejected: {reason}"))
         .and_then(|()| {
+            if applying && row.shadow_manifest_hash.is_none(){
+                return Err(format!("module release apply rejected: profile-bearing request {} has no reviewed commitment; resubmit and shadow again",row.request_id));
+            }
             self.base.evaluate_shadow_at(
                 module,
                 row.activate,
@@ -142,9 +147,15 @@ where
         if activate
             && module.module_id == crate::M1_STORAGE_POWER_MODULE_ID
             && module.version == crate::M1_STORAGE_POWER_MODULE_VERSION
-            && !state.module_states.is_empty()
+            && (!state.module_states.is_empty()
+                || self
+                    .commands
+                    .stage
+                    .as_ref()
+                    .ok_or_else(invalid)?
+                    .has_pending_reducer_state())
         {
-            return Err(invalid());
+            return Err(PagedActionError::Unsupported("M1 activation history"));
         }
         let view = self.modules.view();
         let current = self.governance.manifest(ctx)?;
@@ -396,7 +407,8 @@ where
         } = action
         {
             read.shadow(id, operator_agent_id, *request_id, |row| {
-                let (result, paid) = self.review_shadow(row, artifact, graph, maximum, ctx)?;
+                let (result, paid) =
+                    self.review_shadow(row, artifact, false, graph, maximum, ctx)?;
                 shadow_fee = Some(paid);
                 Ok::<_, PagedActionError>(result)
             })?
@@ -419,13 +431,26 @@ where
         let selected = self.admitted_rule_action(front, &settled)?;
         self.ensure_tick_journal_stage()?;
         let id = front.original.id;
-        let (event, mut fee, retained) =
+        let (event, fee, retained) =
             self.contribute(|ctx| self.decide_review(id, &selected.action, maximum, ctx))?;
         if matches!(event.value(), DomainEvent::ActionRejected { .. }) {
             let result = self.publish_industry_denial(front, event, maximum)?;
             return Ok(Some((result, settled.into_origin())));
         }
         let (actor, target, _) = participants(&selected.action)?;
+        let result = self.append_review(id, (actor, target), event, fee, retained, maximum)?;
+        Ok(Some((result, settled.into_origin())))
+    }
+    pub(super) fn append_review(
+        &mut self,
+        id: u64,
+        participants: (&str, Option<&str>),
+        event: OwnedTickDomainEvent,
+        mut fee: MemoryReservation,
+        retained: usize,
+        maximum: usize,
+    ) -> Result<PublishedActionResult> {
+        let (actor, target) = participants;
         let now = self.clock.time();
         let activity = self.contribute(|ctx| {
             self.agents.prepare_activity_batch(
@@ -445,6 +470,7 @@ where
             DomainEvent::ModuleReleaseRequested { request_id, .. }
             | DomainEvent::ModuleReleaseRoleApproved { request_id, .. }
             | DomainEvent::ModuleReleaseAttested { request_id, .. }
+            | DomainEvent::ModuleReleaseApplied { request_id, .. }
             | DomainEvent::ModuleReleaseShadowed { request_id, .. }
             | DomainEvent::ModuleReleaseRejected { request_id, .. } => self
                 .modules
@@ -499,9 +525,6 @@ where
         )?;
         normalization.apply();
         activity.apply(agents);
-        Ok(Some((
-            PublishedActionResult { id, index },
-            settled.into_origin(),
-        )))
+        Ok(PublishedActionResult { id, index })
     }
 }

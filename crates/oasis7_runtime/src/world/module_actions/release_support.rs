@@ -207,106 +207,13 @@ impl World {
         }
         let epoch_id = self.current_governance_epoch();
         let snapshot = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
-        let snapshot_signers: BTreeSet<&str> = snapshot
-            .signer_node_ids
-            .iter()
-            .map(String::as_str)
-            .collect();
-        let aggregated_signers: BTreeSet<String> = request
-            .attestations
-            .values()
-            .filter_map(|attestation| {
-                let signer_node_id = attestation.signer_node_id.trim();
-                if snapshot_signers.contains(signer_node_id) {
-                    Some(signer_node_id.to_string())
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let eligible_attestations: Vec<_> = request
-            .attestations
-            .values()
-            .filter(|attestation| snapshot_signers.contains(attestation.signer_node_id.trim()))
-            .collect();
-        let min_unique_signers = snapshot.effective_min_unique_signers();
-        let aggregated_stake_bps = governance_finality_signed_stake_bps(
-            snapshot.signer_node_ids.as_slice(),
-            &snapshot.validator_stakes,
-            &aggregated_signers,
-        );
-        if aggregated_signers.len() < min_unique_signers as usize
-            || aggregated_stake_bps < snapshot.threshold_bps
+        if let Err(reason) = Self::check_release_evidence(request_id, &request, epoch_id, &snapshot)
         {
             self.append_event(
                 WorldEventBody::Domain(DomainEvent::ActionRejected {
                     action_id,
                     reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release apply rejected: attestation threshold not met epoch_id={} min_unique_signers={} threshold_bps={} aggregated_signers={} aggregated_stake_bps={} request_id={}",
-                            epoch_id,
-                            min_unique_signers,
-                            snapshot.threshold_bps,
-                            aggregated_signers.len(),
-                            aggregated_stake_bps,
-                            request_id
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        let receipt_evidence_keys: BTreeSet<_> = eligible_attestations
-            .iter()
-            .map(|attestation| {
-                (
-                    attestation.wasm_hash.clone(),
-                    attestation.source_hash.clone(),
-                    attestation.build_manifest_hash.clone(),
-                    attestation.builder_image_digest.clone(),
-                    attestation.container_platform.clone(),
-                    attestation.canonicalizer_version.clone(),
-                )
-            })
-            .collect();
-        if receipt_evidence_keys.len() > 1 {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release apply rejected: attestation receipt evidence mismatch request_id={} unique_receipt_variants={}",
-                            request_id,
-                            receipt_evidence_keys.len()
-                        )],
-                    },
-                }),
-                Some(CausedBy::Action(action_id)),
-            )?;
-            return Ok(true);
-        }
-        if let (Some(identity), Some(attestation)) = (
-            request.manifest.artifact_identity.as_ref(),
-            eligible_attestations.first(),
-        ) && (attestation.source_hash != identity.source_hash
-            || attestation.build_manifest_hash != identity.build_manifest_hash
-            || attestation.wasm_hash != request.manifest.wasm_hash)
-        {
-            self.append_event(
-                WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::RuleDenied {
-                        notes: vec![format!(
-                            "module release apply rejected: attestation receipt identity mismatch request_id={} expected_wasm_hash={} actual_wasm_hash={} expected_source_hash={} actual_source_hash={} expected_build_manifest_hash={} actual_build_manifest_hash={}",
-                            request_id,
-                            request.manifest.wasm_hash,
-                            attestation.wasm_hash,
-                            identity.source_hash,
-                            attestation.source_hash,
-                            identity.build_manifest_hash,
-                            attestation.build_manifest_hash
-                        )],
+                        notes: vec![reason],
                     },
                 }),
                 Some(CausedBy::Action(action_id)),
@@ -529,6 +436,93 @@ impl World {
             }
         }
 
+        Ok(())
+    }
+    pub(in crate::world) fn check_release_evidence(
+        request_id: u64,
+        request: &oasis7_world_state::state::ModuleReleaseRequestState,
+        epoch_id: u64,
+        snapshot: &crate::GovernanceFinalityEpochSnapshot,
+    ) -> Result<(), String> {
+        let snapshot_signers: BTreeSet<&str> = snapshot
+            .signer_node_ids
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let aggregated_signers: BTreeSet<String> = request
+            .attestations
+            .values()
+            .filter_map(|attestation| {
+                let signer_node_id = attestation.signer_node_id.trim();
+                if snapshot_signers.contains(signer_node_id) {
+                    Some(signer_node_id.to_string())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let eligible_attestations: Vec<_> = request
+            .attestations
+            .values()
+            .filter(|attestation| snapshot_signers.contains(attestation.signer_node_id.trim()))
+            .collect();
+        let min_unique_signers = snapshot.effective_min_unique_signers();
+        let aggregated_stake_bps = governance_finality_signed_stake_bps(
+            snapshot.signer_node_ids.as_slice(),
+            &snapshot.validator_stakes,
+            &aggregated_signers,
+        );
+        if aggregated_signers.len() < min_unique_signers as usize
+            || aggregated_stake_bps < snapshot.threshold_bps
+        {
+            return Err(format!(
+                "module release apply rejected: attestation threshold not met epoch_id={} min_unique_signers={} threshold_bps={} aggregated_signers={} aggregated_stake_bps={} request_id={}",
+                epoch_id,
+                min_unique_signers,
+                snapshot.threshold_bps,
+                aggregated_signers.len(),
+                aggregated_stake_bps,
+                request_id
+            ));
+        }
+        let receipt_evidence_keys: BTreeSet<_> = eligible_attestations
+            .iter()
+            .map(|attestation| {
+                (
+                    attestation.wasm_hash.clone(),
+                    attestation.source_hash.clone(),
+                    attestation.build_manifest_hash.clone(),
+                    attestation.builder_image_digest.clone(),
+                    attestation.container_platform.clone(),
+                    attestation.canonicalizer_version.clone(),
+                )
+            })
+            .collect();
+        if receipt_evidence_keys.len() > 1 {
+            return Err(format!(
+                "module release apply rejected: attestation receipt evidence mismatch request_id={} unique_receipt_variants={}",
+                request_id,
+                receipt_evidence_keys.len()
+            ));
+        }
+        if let (Some(identity), Some(attestation)) = (
+            request.manifest.artifact_identity.as_ref(),
+            eligible_attestations.first(),
+        ) && (attestation.source_hash != identity.source_hash
+            || attestation.build_manifest_hash != identity.build_manifest_hash
+            || attestation.wasm_hash != request.manifest.wasm_hash)
+        {
+            return Err(format!(
+                "module release apply rejected: attestation receipt identity mismatch request_id={} expected_wasm_hash={} actual_wasm_hash={} expected_source_hash={} actual_source_hash={} expected_build_manifest_hash={} actual_build_manifest_hash={}",
+                request_id,
+                request.manifest.wasm_hash,
+                attestation.wasm_hash,
+                identity.source_hash,
+                attestation.source_hash,
+                identity.build_manifest_hash,
+                attestation.build_manifest_hash
+            ));
+        }
         Ok(())
     }
 }

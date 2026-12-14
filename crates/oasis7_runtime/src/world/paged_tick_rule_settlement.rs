@@ -219,7 +219,9 @@ where
             | Action::CompileModuleArtifactFromSource { .. } => {
                 self.publish_artifact(front, settled, maximum)?
             }
-            Action::InstallModuleFromArtifact { .. }
+            Action::ModuleReleaseApply { .. }
+            | Action::ModuleReleaseApplyWithFinality { .. }
+            | Action::InstallModuleFromArtifact { .. }
             | Action::InstallModuleFromArtifactWithFinality { .. }
             | Action::InstallModuleToTargetFromArtifact { .. }
             | Action::InstallModuleToTargetFromArtifactWithFinality { .. }

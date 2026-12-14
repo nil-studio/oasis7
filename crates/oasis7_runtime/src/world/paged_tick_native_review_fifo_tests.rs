@@ -447,3 +447,97 @@ fn finality_denial_keeps_queued_and_shadow_denial_keeps_proposed() {
         );
     });
 }
+
+#[test]
+fn applying_reviewed_release_publishes_profiles_and_manifest_mapping_once() {
+    for matching in [false, true] {
+        let (mut world, request_id) =
+            crate::world::module_release_publication_transaction_regressions::ready_request(
+                matching,
+            );
+        let action = Action::ModuleReleaseApply {
+            operator_agent_id: "operator".into(),
+            request_id,
+        };
+        world.submit_action(action.clone());
+        let last = world.submit_action(action);
+        compare(world, last, |prefix, events| {
+            assert_eq!(
+                prefix.state.module_release_requests[&request_id].status,
+                Status::Applied
+            );
+            assert_eq!(
+                prefix.state.module_release_manifest_mappings[&request_id].status,
+                Status::Applied
+            );
+            assert!(
+                prefix
+                    .state
+                    .factory_profiles
+                    .contains_key("release-factory")
+            );
+            assert_eq!(prefix.state.module_instances.len(), 1);
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|e| matches!(
+                        e.body,
+                        WorldEventBody::Domain(DomainEvent::ModuleReleaseApplied { .. })
+                    ))
+                    .count(),
+                1
+            );
+            assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+        });
+    }
+}
+
+#[test]
+fn activating_registered_code_does_not_revalidate_an_expired_requirement() {
+    let (mut world, mut old) = lifecycle::fixture(0);
+    old.required_caps.push("no-longer-registered".into());
+    world.module_registry.records.insert(
+        ModuleRegistry::record_key(&old.module_id, &old.version),
+        ModuleRecord {
+            manifest: old.clone(),
+            registered_at: 0,
+            registered_by: "payer".into(),
+            audit_event_id: None,
+        },
+    );
+    let last = world.submit_action(lifecycle::install(old));
+    compare(world, last, |prefix, _| {
+        assert_eq!(prefix.module_registry.active["m.governed-atomic"], "1.0.0")
+    });
+}
+
+#[test]
+fn upgrade_without_activation_still_checks_m1_reducer_history() {
+    let (mut world, mut next) = lifecycle::fixture(1);
+    let module_id = crate::M1_STORAGE_POWER_MODULE_ID;
+    let id = "m.governed-atomic#1";
+    let row = world.state.module_instances.get_mut(id).unwrap();
+    row.module_id = module_id.into();
+    let mut record = world
+        .module_registry
+        .records
+        .remove(&ModuleRegistry::record_key("m.governed-atomic", "1.0.0"))
+        .unwrap();
+    record.manifest.module_id = module_id.into();
+    world
+        .module_registry
+        .records
+        .insert(ModuleRegistry::record_key(module_id, "1.0.0"), record);
+    world.module_registry.active.clear();
+    world.state.module_states.insert(module_id.into(), vec![1]);
+    next.module_id = module_id.into();
+    next.version = crate::M1_STORAGE_POWER_MODULE_VERSION.into();
+    world.submit_action(Action::UpgradeModuleFromArtifact {
+        upgrader_agent_id: "payer".into(),
+        instance_id: id.into(),
+        from_module_version: "1.0.0".into(),
+        manifest: next,
+        activate: false,
+    });
+    assert_unsupported(world, "M1 activation history");
+}

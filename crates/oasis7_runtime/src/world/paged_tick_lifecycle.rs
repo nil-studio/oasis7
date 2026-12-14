@@ -13,8 +13,11 @@ use oasis7_world_state::control_page_cbor::{ModuleEventParts, WorldEventBodyPart
 use oasis7_world_state::manifest::{Manifest, ManifestUpdate};
 use oasis7_world_state::state::{ModuleAdmissionFreeze, ModuleReleaseRequestStatus};
 
+#[path = "paged_tick_release_apply.rs"]
+mod apply;
 #[path = "paged_tick_lifecycle_governance.rs"]
 mod governance;
+use apply::Ready;
 
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("native governed module operation")
@@ -31,7 +34,27 @@ struct Request<'a> {
     operation: &'static str,
 }
 impl<'a> Request<'a> {
-    fn read(action: &'a Action) -> Result<Self> {
+    fn read(action: &'a Action, release: Option<&'a Ready>) -> Result<Self> {
+        if let Some(ready) = release {
+            let row = &ready.row;
+            let certificate = match action {
+                Action::ModuleReleaseApplyWithFinality {
+                    finality_certificate,
+                    ..
+                } => Some(finality_certificate),
+                _ => None,
+            };
+            return Ok(Self {
+                actor: &row.requester_agent_id,
+                manifest: Some(&row.manifest),
+                instance: None,
+                version: "",
+                activate: row.activate,
+                target: Some(&row.install_target),
+                certificate,
+                operation: "install",
+            });
+        }
         use Action::*;
         let certificate = match action {
             InstallModuleFromArtifactWithFinality {
@@ -216,15 +239,16 @@ where
         &self,
         id: u64,
         action: &Action,
+        release: Option<&Ready>,
         stocks: &BTreeMap<String, CommandAgentResourceUpdate>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Decision> {
-        let request = Request::read(action)?;
+        let request = Request::read(action, release)?;
         let actor = request.actor;
         let op = request.operation;
         let view = self.modules.view();
-        let mut graph = ctx.tick_review_bytes(action, None, None)?;
+        let mut graph = ctx.tick_review_bytes(action, release.map(|r| &r.row), None)?;
         let instance = match request.instance {
             Some(key) => view.instance(key, ctx)?,
             None => None,
@@ -365,7 +389,7 @@ where
         }
         let (registry, scratch) = self.validation_registry(
             module,
-            activate,
+            activate || (instance.is_some() && !rollback),
             instance.map(|r| r.module_version.as_str()),
             graph,
             maximum,
@@ -440,7 +464,10 @@ where
         let mut proposal_id = 0;
         let mut manifest_hash = base_hash.clone();
         let mut proposal = None;
-        if !changes.is_empty() || instance.is_some() {
+        if !changes.is_empty()
+            || instance.is_some()
+            || release.is_some_and(|r| !r.row.profile_changes.is_empty())
+        {
             let mut manifest = current.clone();
             manifest.version = manifest.version.saturating_add(1);
             let Some(content) = manifest.content.as_object_mut() else {
@@ -450,6 +477,16 @@ where
                 "module_changes".into(),
                 serde_json::to_value(&changes).map_err(|_| invalid())?,
             );
+            if let Some(ready) = release
+                && let Err(reason) = World::add_module_release_profile_commitment(
+                    &mut manifest,
+                    module,
+                    activate,
+                    &ready.row.profile_changes,
+                )
+            {
+                reject!("module release profile commitment rejected: {reason}");
+            }
             let (next, era) = self.governance.proposal_allocator(ctx)?;
             proposal_id = World::preview_next_proposal_id(next, era).0;
             let artifact = view.has_module_artifact(&wasm_hash, ctx)?;
@@ -463,7 +500,7 @@ where
                     }
                 })
                 .and_then(|()| {
-                    if rollback {
+                    if changes.register.is_empty() && changes.upgrade.is_empty() {
                         Ok(())
                     } else {
                         self.base

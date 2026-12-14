@@ -4,7 +4,7 @@ use super::*;
 use crate::GovernanceFinalityEpochSnapshot as Snapshot;
 use crate::world::governance::FinalityAdmission;
 
-struct Queued<'a> {
+pub(super) struct Queued<'a> {
     id: u64,
     hash: &'a str,
     not_before: u64,
@@ -109,7 +109,7 @@ impl Queued<'_> {
         })
     }
 
-    fn fallback<C: FnMut() -> bool>(
+    pub(super) fn fallback<C: FnMut() -> bool>(
         world: &World,
         epoch: u64,
         work: &mut FinalityAdmission<'_, '_, C>,
@@ -341,6 +341,15 @@ where
         self.ensure_tick_journal_stage()?;
         let selected = self.admitted_rule_action(front, &settled)?;
         let action_id = front.original.id;
+        let release = match self
+            .contribute(|ctx| self.prepare_release(action_id, &selected.action, maximum, ctx))?
+        {
+            Ok(value) => value,
+            Err(event) => {
+                let result = self.publish_industry_denial(front, event, maximum)?;
+                return Ok(Some((result, settled.into_origin())));
+            }
+        };
         let stocks = self
             .commands
             .stage
@@ -349,7 +358,14 @@ where
             .indexed_state_root_fields(self.control)?
             .agent_resources;
         let decision = self.contribute(|ctx| {
-            self.plan_lifecycle(action_id, &selected.action, stocks, maximum, ctx)
+            self.plan_lifecycle(
+                action_id,
+                &selected.action,
+                release.as_ref(),
+                stocks,
+                maximum,
+                ctx,
+            )
         })?;
         let event = match decision {
             Err(reason) => reason,
@@ -361,7 +377,7 @@ where
                 if let Some(plan) = proposal
                     && let Some(reason) = self.govern_lifecycle(
                         action_id,
-                        Request::read(&selected.action)?,
+                        Request::read(&selected.action, release.as_ref())?,
                         plan,
                         maximum,
                     )?
@@ -374,6 +390,7 @@ where
                         .as_ref()
                         .ok_or_else(invalid)?
                         .private_event_count();
+                    let tail = release.map(|ready| ready.complete(event.value()));
                     let base = self.base;
                     let id = self.publish_module_instance_body(
                         event,
@@ -382,10 +399,12 @@ where
                         maximum,
                     )?;
                     self.prepare_tick_consensus(maximum)?;
-                    return Ok(Some((
-                        PublishedActionResult { id, index },
-                        settled.into_origin(),
-                    )));
+                    let result = if let Some(tail) = tail {
+                        self.complete_release(action_id, tail, maximum)?
+                    } else {
+                        PublishedActionResult { id, index }
+                    };
+                    return Ok(Some((result, settled.into_origin())));
                 }
             }
         };

@@ -40,7 +40,7 @@ impl World {
         }
     }
 
-    pub(super) fn module_release_roles_satisfied(
+    pub(in crate::world) fn module_release_roles_satisfied(
         required_roles: &[String],
         role_approvals: &std::collections::BTreeMap<String, String>,
     ) -> bool {
@@ -78,7 +78,7 @@ impl World {
             .map_err(|err| format!("module release profile commitment failed: {err:?}"))
     }
 
-    pub(super) fn add_module_release_profile_commitment(
+    pub(in crate::world) fn add_module_release_profile_commitment(
         manifest: &mut super::super::super::manifest::Manifest,
         reviewed_module: &oasis7_wasm_abi::ModuleManifest,
         activate: bool,

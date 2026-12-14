@@ -398,6 +398,9 @@ impl<'a> TrustedCommandStage<'a> {
         Ok(account.remaining_units)
     }
 
+    pub(in crate::world) fn has_pending_reducer_state(&self) -> bool {
+        !self.module_states.is_empty()
+    }
     pub(super) fn module_state(&self, module_id: &str) -> Vec<u8> {
         self.module_states
             .get(module_id)
