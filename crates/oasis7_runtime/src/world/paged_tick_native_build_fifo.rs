@@ -86,7 +86,13 @@ where
                     // Later activations are routed from the staged module view.
                     let registry = &base.module_registry;
                     ctx.charge_work(registry.active.len() as u64, 0)?;
-                    for (id, version) in &registry.active {
+                    let instances = &base.state.module_instances;
+                    ctx.charge_work(instances.len() as u64, 0)?;
+                    let active_instances = instances
+                        .values()
+                        .filter(|row| row.active)
+                        .map(|row| (&row.module_id, &row.module_version));
+                    for (id, version) in registry.active.iter().chain(active_instances) {
                         let key = super::super::module_read_view::paid_module_record_key(
                             id, version, maximum, ctx,
                         )?;
