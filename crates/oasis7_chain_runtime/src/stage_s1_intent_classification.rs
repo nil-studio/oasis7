@@ -28,6 +28,9 @@ mod recovery;
 mod paid_gameplay_host;
 #[path = "stage_s1_paid_gameplay_root.rs"]
 mod paid_gameplay_root;
+// dark: #8601
+#[path = "stage_s1_factory_runtime.rs"]
+mod factory_runtime;
 
 pub(crate) enum IntentPath {
     /// Only this outcome lends the actual signed blob references to CAS.

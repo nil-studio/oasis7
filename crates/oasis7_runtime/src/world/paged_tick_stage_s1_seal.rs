@@ -18,6 +18,9 @@ use std::sync::Arc;
 
 #[path = "paged_tick_stage_s1_install.rs"]
 mod install;
+// dark: #8601
+#[path = "paged_tick_stage_s1_host.rs"]
+mod host;
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where

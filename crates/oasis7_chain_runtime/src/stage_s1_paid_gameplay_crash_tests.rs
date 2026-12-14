@@ -1189,3 +1189,6 @@ mod group_tail;
 #[cfg(target_os = "linux")]
 #[path = "stage_s1_paid_tls_crash_tests.rs"]
 mod tls_crash;
+
+#[path = "stage_s1_factory_runtime_crash_tests.rs"]
+mod indexed;
