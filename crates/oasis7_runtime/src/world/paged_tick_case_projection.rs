@@ -330,6 +330,11 @@ pub(super) fn recover<'a>(
         }
     }
     let edits = &mut rows.recovery;
+    if let Some((id, substitute)) = &delta.substitute {
+        extend(fee, tree::<&str, &String>(1)?, maximum, ctx)?;
+        pay_lookup(edits.substitutes.len(), id, ctx)?;
+        edits.substitutes.insert(id, substitute);
+    }
     if let Some(work) = delta.work.as_deref() {
         extend(
             fee,
@@ -403,6 +408,17 @@ pub(super) fn pay_recovery(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
 ) -> Result<()> {
     let edits = &rows.recovery;
+    if !edits.substitutes.is_empty() {
+        for id in base
+            .substitution
+            .authorities
+            .keys()
+            .map(String::as_str)
+            .chain(edits.substitutes.keys().copied())
+        {
+            ctx.charge_work(16, 16 * id.len() as u64)?;
+        }
+    }
     if !edits.lots.is_empty() || !edits.authorities.is_empty() || !edits.roots.is_empty() {
         let work = &base.industrial_work;
         for id in work

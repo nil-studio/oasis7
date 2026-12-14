@@ -188,6 +188,7 @@ fn material_profile(profile: &oasis7_wasm_abi::SubstitutionProfileRefV1) -> Resu
 #[derive(Default)]
 pub(super) struct IndustrialPrefix<'a> {
     pub factory: Option<crate::state::TickFactoryFields<'a>>,
+    pub request_digest: Option<&'a std::cell::Cell<bool>>,
     pub digest: Option<&'a str>,
     pub lot_count: usize,
     pub root_count: usize,
@@ -428,7 +429,14 @@ impl PreparedWorldRule {
                     || authority.quoted_at != now
                     || authority.expires_at < now
                     || match &prefix {
-                        Some(p) => p.digest != Some(authority.state_digest.as_str()),
+                        Some(p) => {
+                            if p.digest.is_none()
+                                && let Some(request) = p.request_digest
+                            {
+                                request.set(true);
+                            }
+                            p.digest != Some(authority.state_digest.as_str())
+                        }
                         None => authority.state_digest != crate::util::hash_json(state)?,
                     }
                     || authority.profile_digest != crate::util::hash_json(profile)?

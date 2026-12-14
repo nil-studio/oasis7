@@ -821,8 +821,10 @@ fn certified_root_reads_the_paid_world_digest_before_each_distinct_request() {
     source.chain_resource_manifest.chain_id = "root-chain".into();
     source.chain_resource_manifest.genesis_ref = Some("genesis".into());
     let world = source.world_rule_binding().unwrap();
-    let mut initial = source.state.clone();
-    initial.time += 1;
+    let mut prologue = source.clone();
+    prologue.state.time += 1;
+    prologue.process_factory_depreciation().unwrap();
+    let initial = prologue.state;
     let Op::AcceptRoot { authority, .. } = &mut op else {
         unreachable!()
     };
@@ -856,6 +858,96 @@ fn certified_root_reads_the_paid_world_digest_before_each_distinct_request() {
         let rules = prefix.state.world_rules.as_ref().unwrap();
         assert_eq!(rules.industrial_work.roots.len(), 1);
         assert_eq!(rules.requests.len(), 1);
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}
+
+#[test]
+fn substitution_publication_binds_one_signed_authority_without_spending_its_costs() {
+    use crate::world_rules::industrial_work_admission::tests::{certificate, root_fixture};
+    use oasis7_agent_api::world_action::{
+        IndustrialWorkCommandV1, RecipeSubstitutionCommandV1 as Op,
+        SubstitutionExecutionAuthorityV1, SubstitutionSelectionV1, SubstitutionValuationV1,
+        WorldRuleCommandV1 as Rule,
+    };
+    use oasis7_world_state::world_rules::industrial_work::industrial_ref;
+    let (state, key, op) = root_fixture();
+    let mut source = World::new_with_state(state);
+    source.chain_resource_manifest.world_id = "sub-world".into();
+    source.chain_resource_manifest.chain_id = "sub-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("genesis".into());
+    let world = source.world_rule_binding().unwrap();
+    let IndustrialWorkCommandV1::AcceptRoot { authority, .. } = op else {
+        unreachable!()
+    };
+    let reference = |id: &str| {
+        industrial_ref(&world, "industrial", "recipe-substitution/v1", id, 1, &id).unwrap()
+    };
+    let profile = authority.baseline_impacts.outputs.clone();
+    let mut row = SubstitutionExecutionAuthorityV1 {
+        authority_ref: reference("approved"),
+        owner_id: "owner".into(),
+        owner_binding_digest: authority.owner_binding_digest,
+        factory_digest: crate::util::hash_json(&source.state.factories["smelter"]).unwrap(),
+        root_ref: reference("root"),
+        slot_id: "iron_ore".into(),
+        expected_binding_revision: 1,
+        profile_digest: authority.profile_digest,
+        selection: SubstitutionSelectionV1::SameMaterialSource {
+            source_lot: reference("lot"),
+            source_material: profile.clone(),
+        },
+        target_recipe: "recipe.smelter.iron_ingot".into(),
+        baseline_impacts: authority.baseline_impacts.clone(),
+        candidate_impacts: authority.baseline_impacts,
+        output_material: "iron_ore".into(),
+        output_unit: "mass".into(),
+        output_spec: "qualified".into(),
+        output_quality: "qualified".into(),
+        output_custody: "owner".into(),
+        owner_ledger_path_policy: profile,
+        input_state: "unused".into(),
+        costs: [("iron_ore".into(), 2)].into(),
+        power_cost: 4,
+        duration_ticks: 1,
+        terminal_capacity: 100,
+        valid_until: 100,
+        valuation: SubstitutionValuationV1 {
+            unit: "material".into(),
+            held: 2,
+            consumed: 0,
+            expected_output: 1,
+        },
+        risks: vec!["recheck site".into()],
+        next_recheck: 10,
+    };
+    let materials = source.state.material_ledgers.clone();
+    let mut publish = |id: &str, row: &SubstitutionExecutionAuthorityV1| {
+        let digest =
+            crate::util::hash_json(&("recipe-substitution-authority/v1", &world, row)).unwrap();
+        let command = Op::PublishAuthority {
+            authority: Box::new(row.clone()),
+            consensus_height: 1,
+            finality_certificate: certificate(digest, &key),
+        };
+        source.submit_action(Action::WorldRule {
+            actor_id: "owner".into(),
+            request_id: id.into(),
+            command: Rule::RecipeSubstitution {
+                command: Box::new(command),
+            },
+        })
+    };
+    publish("first", &row);
+    publish("first", &row);
+    publish("same", &row);
+    row.power_cost += 1;
+    let last = publish("conflict", &row);
+    industry_fifo::compare(source, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.substitution.authorities["approved"].power_cost, 4);
+        assert_eq!(rules.requests.len(), 2);
+        assert_eq!(prefix.state.material_ledgers, materials);
         assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
     });
 }

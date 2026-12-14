@@ -54,6 +54,9 @@ impl OrganizationEffect {
             }
             Self::Recovery(row) => {
                 let row = *row;
+                if let Some((id, authority)) = row.substitute {
+                    rules.substitution.authorities.insert(id, *authority);
+                }
                 if let Some(work) = row.work {
                     let work = *work;
                     rules.industrial_work.roots.extend(work.roots);
@@ -476,6 +479,9 @@ impl OrganizationEffect {
                     gov_count,
                     usize::from(row.governance_effect.is_some()),
                 )?;
+                if row.substitute.is_some() {
+                    backing.tree::<String,oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1>(plus(rules.map_or(0,|r|r.substitution.authorities.len()))?,1)?;
+                }
                 if let Some(work) = &row.work {
                     use oasis7_agent_api::world_action::{
                         IndustrialLotAuthorityV1, IndustrialLotV1, RootOperationV1,

@@ -94,6 +94,8 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         recovery: Option<&TickSupplyChanges<'_>>,
     ) -> Result<S::Ok, S::Error> {
         let work = &self.base.industrial_work;
+        let has_substitution = !substitution_is_empty(&self.base.substitution)
+            || recovery.is_some_and(|r| !r.substitutes.is_empty());
         let has_work = !industrial_work_is_empty(work)
             || recovery.is_some_and(|r| {
                 !r.lots.is_empty() || !r.authorities.is_empty() || !r.roots.is_empty()
@@ -101,7 +103,7 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         let mut output = serializer.serialize_struct(
             "WorldRulesStateV1",
             11 + usize::from(has_work)
-                + usize::from(!substitution_is_empty(&self.base.substitution))
+                + usize::from(has_substitution)
                 + usize::from(!ordinary_starter_is_empty(&self.base.ordinary_starter)),
         )?;
         output.serialize_field("requests", requests)?;
@@ -133,8 +135,11 @@ impl<T: Serialize + ?Sized> WorldRulesContinuityProjection<'_, T> {
         if has_work {
             output.serialize_field("industrial_work", &WorkProjection(work, recovery))?;
         }
-        if !substitution_is_empty(&self.base.substitution) {
-            output.serialize_field("substitution", &self.base.substitution)?;
+        if has_substitution {
+            output.serialize_field(
+                "substitution",
+                &SubstitutionProjection(&self.base.substitution, recovery),
+            )?;
         }
         if !ordinary_starter_is_empty(&self.base.ordinary_starter) {
             output.serialize_field("ordinary_starter", &self.base.ordinary_starter)?;
@@ -766,6 +771,27 @@ impl Serialize for WorkProjection<'_> {
         output.serialize_field("sink_keys", &self.0.sink_keys)?;
         output.serialize_field("bindings", &self.0.bindings)?;
         output.serialize_field("dispositions", &self.0.dispositions)?;
+        output.end()
+    }
+}
+
+struct SubstitutionProjection<'a>(&'a SubstitutionStateV1, Option<&'a TickSupplyChanges<'a>>);
+impl Serialize for SubstitutionProjection<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use crate::state::RuleOverlay;
+        let Some(changes) = self.1 else {
+            return self.0.serialize(serializer);
+        };
+        let mut output = serializer.serialize_struct("SubstitutionStateV1", 6)?;
+        output.serialize_field(
+            "authorities",
+            &RuleOverlay(&self.0.authorities, Some(&changes.substitutes)),
+        )?;
+        output.serialize_field("decisions", &self.0.decisions)?;
+        output.serialize_field("settlements", &self.0.settlements)?;
+        output.serialize_field("conversion_domains", &self.0.conversion_domains)?;
+        output.serialize_field("terminal_used", &self.0.terminal_used)?;
+        output.serialize_field("retained_residuals", &self.0.retained_residuals)?;
         output.end()
     }
 }

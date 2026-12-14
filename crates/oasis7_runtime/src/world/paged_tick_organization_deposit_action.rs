@@ -277,6 +277,12 @@ pub(super) fn availability(command: &WorldRuleCommandV1) -> bool {
     matches!(command,WorldRuleCommandV1::OrganizationContinuity{command:oasis7_agent_api::world_action::OrganizationContinuityCommandV1::RecordAvailability{..}})
 }
 pub(super) fn supported(command: &WorldRuleCommandV1) -> bool {
+    if let WorldRuleCommandV1::RecipeSubstitution { command } = command {
+        return matches!(
+            command.as_ref(),
+            oasis7_agent_api::world_action::RecipeSubstitutionCommandV1::PublishAuthority { .. }
+        );
+    }
     if let WorldRuleCommandV1::IndustrialWork { command } = command {
         return oasis7_world_state::world_rules::escrow_command(command);
     }

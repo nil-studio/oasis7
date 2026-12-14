@@ -37,6 +37,56 @@ enum Update {
     Deposit(OwnedOrganizationDepositDelta),
     Availability(oasis7_world_state::world_rules::OwnedOrganizationAvailabilityDelta),
 }
+fn prepare_delta(
+    read: OrganizationAvailabilityRead<'_>,
+    supply: oasis7_world_state::world_rules::SupplyInputs<'_>,
+    event: &crate::DomainEvent,
+    now: u64,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+) -> std::result::Result<
+    Option<Update>,
+    oasis7_world_state::world_rules::OrganizationAvailabilityError,
+> {
+    let crate::DomainEvent::WorldRuleCommitted { command, .. } = event else {
+        return Err(
+            oasis7_world_state::world_rules::OrganizationAvailabilityError::Control(
+                oasis7_world_state::control_page_cbor::ControlPageError::Invalid(
+                    "world rule commit",
+                ),
+            ),
+        );
+    };
+    if matches!(
+        command,
+        WorldRuleCommandV1::RecipeSubstitution { .. }
+            | WorldRuleCommandV1::IndustrialWork { .. }
+            | WorldRuleCommandV1::EmergencySupply { .. }
+            | WorldRuleCommandV1::MinimumService { .. }
+            | WorldRuleCommandV1::SettleSupply { .. }
+            | WorldRuleCommandV1::CloseSupply { .. }
+    ) {
+        ctx.prepare_supply_recovery(read, supply, event, now, maximum)
+            .map(|v| v.map(Update::Recovery))
+    } else if matches!(
+        command,
+        WorldRuleCommandV1::OrganizationContinuity {
+            command: Command::Enable { .. } | Command::RegisterActivityContract { .. }
+        }
+    ) {
+        ctx.prepare_organization_registration(read, event, now, maximum)
+            .map(|v| v.map(Update::Registration))
+    } else if super::super::organization_deposit_action::availability(command) {
+        ctx.prepare_organization_availability(read, event, now, maximum)
+            .map(|v| v.map(Update::Availability))
+    } else if matches!(command, WorldRuleCommandV1::OrganizationContinuity { .. }) {
+        ctx.prepare_organization_case(read, event, now, maximum)
+            .map(|v| v.map(Update::Case))
+    } else {
+        ctx.prepare_organization_deposit(read, event, now, maximum)
+            .map(|v| v.map(Update::Deposit))
+    }
+}
 struct DepositState<'a> {
     absorbed_power: bool,
     organization: SharedMaterialEntry<'a>,
@@ -192,21 +242,17 @@ where
         })
     }
 
-    /// Prepare the typed domain event and all of its fields before the
-    /// caller's normal event/audit admission. The final cancellation check
-    /// happens before any source can observe an accepted effect.
-    // dark: #8600
-    pub(in super::super) fn contribute_direct_estate_deposit(
-        &mut self,
-        front: &FrontData,
-        rewritten: Option<&OwnedTickEnvelope>,
+    fn plan_current_rule(
+        &self,
+        envelope: &crate::ActionEnvelope,
         loans: &[OrganizationInputLoan<'_>],
         maximum: usize,
-        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
-    ) -> Result<Option<OwnedTickDomainEvent>> {
+        state_digest: Option<&str>,
+        request_digest: &std::cell::Cell<bool>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<DepositActionPlan<Update>>> {
         let now = self.clock.time();
-        let selected = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
-        let root_factory = match &selected.action {
+        let root_factory = match &envelope.action {
             Action::WorldRule {
                 command: WorldRuleCommandV1::IndustrialWork { command },
                 ..
@@ -219,125 +265,165 @@ where
             },
             _ => None,
         };
-        let state_digest = root_factory
-            .map(|_| self.prefix_state_digest(maximum))
-            .transpose()?;
-        let planned = self.contribute(|ctx| {
-            ctx.qualify_owned_control_allocations()?;
-            ctx.charge_work(1, 0)?;
-            if !front.original.uses_budget(ctx.memory_budget())
-                || rewritten.is_some_and(|envelope| {
-                    !envelope.uses_budget(ctx.memory_budget())
-                        || envelope.envelope().id != front.original.id
-                })
-            {
+        let Action::WorldRule {
+            command, actor_id, ..
+        } = &envelope.action
+        else {
+            return Ok(None);
+        };
+
+        if !super::super::organization_deposit_action::supported(command) {
+            return Ok(None);
+        }
+        let electricity = if matches!(
+            command,
+            WorldRuleCommandV1::EmergencySupply {
+                command: oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize { .. }
+            }
+        ) {
+            self.agents.latest_actor_stock(
+                actor_id,
+                oasis7_agent_api::world_action::ResourceKind::Electricity,
+                ctx,
+            )?
+        } else {
+            None
+        };
+        let factory = if let Some(id) = root_factory {
+            self.factories.industrial_factory(id, ctx)?
+        } else {
+            None
+        };
+
+        let edits = self.materials.organization_material_edits(ctx)?;
+        let base = &self.organization.base.state;
+        let alliances = self.alliances.settlement_rows(base, maximum, ctx)?;
+        let remaining = maximum
+            .checked_sub(alliances.as_ref().map_or(0, |rows| rows.bytes()))
+            .ok_or_else(invalid)?;
+        let contract = if let WorldRuleCommandV1::OrganizationContinuity {
+            command: Command::RegisterActivityContract { contract_id, .. },
+        } = command
+        {
+            self.contracts.registration_stage(contract_id, ctx)?
+        } else {
+            None
+        };
+        let mut views = self.organization.views_with_tail(
+            Some(&self.agents),
+            loans,
+            usize::from(contract.is_some()),
+            remaining,
+            ctx,
+        )?;
+        views.append_contract_observations(contract.into_iter(), ctx)?;
+        let read = OrganizationAvailabilityRead::from_world(base)
+            .with_settlement_alliances(alliances.as_ref().map_or(&[], |r| r.settlement_edits()))
+            .with_staged(&views.availability)
+            .with_staged_activity(&views.activity)
+            .with_staged_governance(&views.governance)
+            .with_latest_material_edits(edits);
+        let plan = DepositActionRead {
+            world: self.organization.base,
+            organization: read,
+        }
+        .prepare_with(
+            envelope,
+            now,
+            DepositActionLimits {
+                event_bytes: maximum,
+                delta_bytes: maximum,
+            },
+            ctx,
+            |event, maximum, ctx| {
+                prepare_delta(
+                    read,
+                    oasis7_world_state::world_rules::SupplyInputs {
+                        request_digest,
+                        state_digest,
+                        factory,
+                        prior: &views.recovery,
+                        electricity,
+                        restricted: &self.factories.recipes.power.values,
+                    },
+                    event,
+                    now,
+                    maximum,
+                    ctx,
+                )
+            },
+        )?;
+        Ok(Some(plan))
+    }
+    /// Prepare the typed domain event and all of its fields before the
+    /// caller's normal event/audit admission. The final cancellation check
+    /// happens before any source can observe an accepted effect.
+    // dark: #8600
+    pub(in super::super) fn contribute_direct_estate_deposit(
+        &mut self,
+        front: &FrontData,
+        rewritten: Option<&OwnedTickEnvelope>,
+        loans: &[OrganizationInputLoan<'_>],
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        // A retry or an earlier business guard must never walk the whole world.
+        // The pure first pass can request a digest before admitting any body.
+        let mut state_digest: Option<oasis7_proto::memory_budget::ReservedValue<String>> = None;
+        let mut admit = Some(admit);
+        let planned = loop {
+            let request_digest = std::cell::Cell::new(false);
+            let planned =
+                self.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    ctx.charge_work(1, 0)?;
+                    if !front.original.uses_budget(ctx.memory_budget())
+                        || rewritten.is_some_and(|envelope| {
+                            !envelope.uses_budget(ctx.memory_budget())
+                                || envelope.envelope().id != front.original.id
+                        })
+                    {
+                        return Err(invalid());
+                    }
+                    let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
+                    let Some(DepositActionPlan { body, delta }) = self.plan_current_rule(
+                        envelope,
+                        loans,
+                        maximum,
+                        state_digest.as_deref().map(String::as_str),
+                        &request_digest,
+                        ctx,
+                    )?
+                    else {
+                        return Ok(None);
+                    };
+                    if request_digest.get() {
+                        return Ok(None);
+                    }
+                    let mailbox: Option<PreparedAgentMailbox> =
+                        if let Some(actor) = body.value().agent_id() {
+                            Some(
+                                self.agents
+                                    .prepare_mailbox_data(actor, body.value(), maximum, ctx)?
+                                    .ok_or_else(invalid)?,
+                            )
+                        } else {
+                            None
+                        };
+                    let state = delta
+                        .map(|update| self.prepare_rule_update(update, maximum, ctx))
+                        .transpose()?;
+                    Ok(admit.take().ok_or_else(invalid)?(&body, ctx)?
+                        .then_some((body, mailbox, state)))
+                })?;
+            if !request_digest.get() {
+                break planned;
+            }
+            if state_digest.is_some() {
                 return Err(invalid());
             }
-            let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
-            let Action::WorldRule { command, actor_id,.. } = &envelope.action else {
-                return Ok(None);
-            };
-
-            if !super::super::organization_deposit_action::supported(command) {
-                return Ok(None);
-            }
-            let electricity=if matches!(command,WorldRuleCommandV1::EmergencySupply{command:oasis7_agent_api::world_action::EmergencySupplyCommandV1::Authorize{..}}){
-    self.agents.latest_actor_stock(actor_id,oasis7_agent_api::world_action::ResourceKind::Electricity,ctx)?
-}else{None};
-let factory=if let Some(id)=root_factory{self.factories.industrial_factory(id,ctx)?}else{None};
- let (body, delta) = {
-                let edits = self.materials.organization_material_edits(ctx)?;
-                let base = &self.organization.base.state;
-                let alliances = self.alliances.settlement_rows(base, maximum, ctx)?;
-                let remaining = maximum
-                    .checked_sub(alliances.as_ref().map_or(0, |rows| rows.bytes()))
-                    .ok_or_else(invalid)?;
-                let contract = if let WorldRuleCommandV1::OrganizationContinuity {
-                    command: Command::RegisterActivityContract { contract_id, .. },
-                } = command
-                {
-                    self.contracts.registration_stage(contract_id, ctx)?
-                } else {
-                    None
-                };
-                let mut views = self.organization.views_with_tail(
-                    Some(&self.agents),
-                    loans,
-                    usize::from(contract.is_some()),
-                    remaining,
-                    ctx,
-                )?;
-                views.append_contract_observations(contract.into_iter(), ctx)?;
-                let read = OrganizationAvailabilityRead::from_world(base)
-                    .with_settlement_alliances(
-                        alliances.as_ref().map_or(&[], |r| r.settlement_edits()),
-                    )
-                    .with_staged(&views.availability)
-                    .with_staged_activity(&views.activity)
-                    .with_staged_governance(&views.governance)
-                    .with_latest_material_edits(edits);
-                let DepositActionPlan { body, delta } = DepositActionRead {
-                    world: self.organization.base,
-                    organization: read,
-                }
-                .prepare_with(
-                    envelope,
-                    now,
-                    DepositActionLimits {
-                        event_bytes: maximum,
-                        delta_bytes: maximum,
-                    },
-                    ctx,
-                    |event, maximum, ctx| {
-                        if matches!(
-                            command,
-                            WorldRuleCommandV1::IndustrialWork{..} | WorldRuleCommandV1::EmergencySupply{..} | WorldRuleCommandV1::MinimumService { .. }
-                                | WorldRuleCommandV1::SettleSupply { .. }
-                                | WorldRuleCommandV1::CloseSupply { .. }
-                        ) {
-                            ctx.prepare_supply_recovery(read, oasis7_world_state::world_rules::SupplyInputs{state_digest:state_digest.as_deref().map(String::as_str),factory,prior:&views.recovery,electricity,restricted:&self.factories.recipes.power.values}, event, now, maximum)
-                                .map(|v| v.map(Update::Recovery))
-                        } else if matches!(
-                            command,
-                            WorldRuleCommandV1::OrganizationContinuity {
-                                command: Command::Enable { .. }
-                                    | Command::RegisterActivityContract { .. }
-                            }
-                        ) {
-                            ctx.prepare_organization_registration(read, event, now, maximum)
-                                .map(|v| v.map(Update::Registration))
-                        } else if super::super::organization_deposit_action::availability(command) {
-                            ctx.prepare_organization_availability(read, event, now, maximum)
-                                .map(|v| v.map(Update::Availability))
-                        } else if matches!(
-                            command,
-                            WorldRuleCommandV1::OrganizationContinuity { .. }
-                        ) {
-                            ctx.prepare_organization_case(read, event, now, maximum)
-                                .map(|v| v.map(Update::Case))
-                        } else {
-                            ctx.prepare_organization_deposit(read, event, now, maximum)
-                                .map(|v| v.map(Update::Deposit))
-                        }
-                    },
-                )?;
-                (body, delta)
-            };
-            let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id()
-            {
-                Some(
-                    self.agents
-                        .prepare_mailbox_data(actor, body.value(), maximum, ctx)?
-                        .ok_or_else(invalid)?,
-                )
-            } else {
-                None
-            };
-            let state = delta
-                .map(|update| self.prepare_rule_update(update, maximum, ctx))
-                .transpose()?;
-            Ok(admit(&body, ctx)?.then_some((body, mailbox, state)))
-        })?;
+            state_digest = Some(self.prefix_state_digest(maximum)?);
+        };
         let Some((body, mailbox, state)) = planned else {
             return Ok(None);
         };

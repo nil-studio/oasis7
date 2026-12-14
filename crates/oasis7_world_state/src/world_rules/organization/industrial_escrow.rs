@@ -10,6 +10,7 @@ use oasis7_agent_api::world_action::IndustrialWorkCommandV1 as Op;
 mod prefix;
 pub(super) struct Transition<'a> {
     pub factory: Option<crate::state::TickFactoryFields<'a>>,
+    pub request_digest: &'a std::cell::Cell<bool>,
     pub state_digest: Option<&'a str>,
     pub read: OrganizationAvailabilityRead<'a>,
     pub prior: &'a [&'a SupplyRecovery],

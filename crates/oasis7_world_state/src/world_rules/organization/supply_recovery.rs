@@ -27,9 +27,13 @@ pub struct MinimumRegistration {
 mod emergency;
 #[path = "industrial_escrow.rs"]
 mod escrow;
+#[path = "substitution_authority.rs"]
+mod publication;
 use crate::world_rules::EmergencySupplyStateV1 as Emergency;
 use oasis7_agent_api::world_action::IndustrialWorkStateV1 as WorkState;
+use oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1 as Substitute;
 pub struct SupplyInputs<'a> {
+    pub request_digest: &'a std::cell::Cell<bool>,
     pub state_digest: Option<&'a str>,
     pub factory: Option<crate::state::TickFactoryFields<'a>>,
     pub prior: &'a [&'a SupplyRecovery],
@@ -40,6 +44,7 @@ pub struct SupplyInputs<'a> {
 pub struct SupplyRecovery {
     pub emergency: Option<Box<Emergency>>,
     pub work: Option<Box<WorkState>>,
+    pub substitute: Option<(String, Box<Substitute>)>,
     pub electricity: Option<i64>,
     pub governance_effect: Option<(String, String)>,
     pub minimum: Option<MinimumRegistration>,
@@ -331,6 +336,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             let mut change = SupplyRecovery {
                 emergency: None,
                 work: None,
+                substitute: None,
                 electricity: None,
                 governance_effect: None,
                 receipt: (
@@ -356,8 +362,12 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 prior: latest.prior,
             };
             let result = match input.command {
+                WorldRuleCommandV1::RecipeSubstitution { .. } => {
+                    source.publish(read, input, &mut change, &mut meter, &mut fund)
+                }
                 WorldRuleCommandV1::IndustrialWork { command: op } if escrow_command(op) => {
                     escrow::Transition {
+                        request_digest: latest.request_digest,
                         state_digest: latest.state_digest,
                         factory: latest.factory,
                         read,
@@ -411,6 +421,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
+    pub substitutes: BTreeMap<&'a str, &'a Substitute>,
     pub emergency: Option<&'a Emergency>,
     pub lots: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialLotV1>,
     pub authorities:

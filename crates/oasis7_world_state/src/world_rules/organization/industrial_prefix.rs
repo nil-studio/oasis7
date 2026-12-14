@@ -168,6 +168,7 @@ impl<'a> Source<'a> {
                     }
                 }
                 prefix.digest = t.state_digest;
+                prefix.request_digest = Some(t.request_digest);
             }
             _ => return Err(ControlPageError::Invalid("industrial escrow command").into()),
         }
