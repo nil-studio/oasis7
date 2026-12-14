@@ -714,3 +714,6 @@ pub mod native_blob_upload;
 pub mod native_tools;
 
 pub mod bounded_wait;
+
+#[cfg(all(test, any(unix, windows)))]
+mod skill_contract_tests;
