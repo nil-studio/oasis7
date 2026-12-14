@@ -15,16 +15,20 @@ use std::{
 };
 use zeroize::Zeroizing;
 #[path = "cold_entry_run.rs"]
-mod execution;
+// dark: #9439
+pub(crate) mod execution;
 #[cfg(test)]
 pub(crate) use execution::participant_result;
 #[path = "cold_entry_login.rs"]
-mod login;
+// dark: #9439
+pub(crate) mod login;
 #[cfg(test)]
 #[path = "cold_entry_tests.rs"]
 mod tests;
-const SCOPE: &str = "trusted-cold-entry/v1";
-const PLAN: &str = "immutable-plan";
+// dark: #9439
+pub(crate) const SCOPE: &str = "trusted-cold-entry/v1";
+// dark: #9439
+pub(crate) const PLAN: &str = "immutable-plan";
 const STAGES: [&str; 10] = [
     "registration",
     "login",
@@ -41,31 +45,34 @@ pub(crate) const HELP: &str = "oasis7_game_client cold-entry init --plan <privat
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ColdEntryPlan {
-    owner_approved: bool,
-    entry: ParticipantClientConfig,
-    orchestration_directory: PathBuf,
-    executor_vault_directory: PathBuf,
-    executor_state_directory: PathBuf,
-    executor_config_directory: PathBuf,
-    display_name: String,
-    starter: Starter,
-    executor_id: String,
-    delegation_generation: DecimalU64,
-    delegation_nonce: DecimalU64,
-    goal: GoalContentV1,
+// dark: #9439
+pub(crate) struct ColdEntryPlan {
+    pub(crate) owner_approved: bool,
+    pub(crate) entry: ParticipantClientConfig,
+    pub(crate) orchestration_directory: PathBuf,
+    pub(crate) executor_vault_directory: PathBuf,
+    pub(crate) executor_state_directory: PathBuf,
+    pub(crate) executor_config_directory: PathBuf,
+    pub(crate) display_name: String,
+    pub(crate) starter: Starter,
+    pub(crate) executor_id: String,
+    pub(crate) delegation_generation: DecimalU64,
+    pub(crate) delegation_nonce: DecimalU64,
+    pub(crate) goal: GoalContentV1,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Starter {
+// dark: #9439
+pub(crate) enum Starter {
     Claim,
     Skip,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ImmutablePlan {
-    plan: ColdEntryPlan,
-    operations: Vec<String>,
+// dark: #9439
+pub(crate) struct ImmutablePlan {
+    pub(crate) plan: ColdEntryPlan,
+    pub(crate) operations: Vec<String>,
 }
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct Keys {
@@ -159,12 +166,14 @@ fn private_json<T: serde::de::DeserializeOwned>(path: &Path, bound: usize) -> Re
     oasis7_agent_api::game::parse_request(&bytes)
         .map_err(|_| "invalid bounded private input".into())
 }
-fn random_operation() -> Result<String, String> {
+// dark: #9439
+pub(crate) fn random_operation() -> Result<String, String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| "cold entry randomness unavailable")?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
-fn initialize(plan: ColdEntryPlan, password: &[u8]) -> Result<Value, String> {
+// dark: #9439
+pub(crate) fn initialize(plan: ColdEntryPlan, password: &[u8]) -> Result<Value, String> {
     // Discovery is deliberately before creating even the orchestration namespace.
     preflight(&plan)?;
     initialize_vaults(plan, password)
@@ -224,11 +233,35 @@ fn initialize_vaults(plan: ColdEntryPlan, password: &[u8]) -> Result<Value, Stri
         json!({"stage":"initialized","state":"confirmed","next_action":"explicit_cold_entry_run","network_effects":"discovery_only"}),
     )
 }
-fn open(directory: &Path, password: &[u8]) -> Result<(OwnerControlStore, ImmutablePlan), String> {
+// dark: #9439
+pub(crate) fn open(
+    directory: &Path,
+    password: &[u8],
+) -> Result<(OwnerControlStore, ImmutablePlan), String> {
+    open_inner(directory, password, false)
+}
+#[cfg(test)]
+pub(crate) fn open_with_test_loopback(
+    directory: &Path,
+    password: &[u8],
+    test_loopback: bool,
+) -> Result<(OwnerControlStore, ImmutablePlan), String> {
+    open_inner(directory, password, test_loopback)
+}
+fn open_inner(
+    directory: &Path,
+    password: &[u8],
+    #[cfg_attr(not(test), allow(unused_variables))] test_loopback: bool,
+) -> Result<(OwnerControlStore, ImmutablePlan), String> {
     let store = OwnerControlStore::open(directory, password)?;
-    let immutable = store
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut immutable = store
         .read_original::<ImmutablePlan>(SCOPE, PLAN, "plan")?
         .ok_or("action_required: original immutable cold entry plan missing")?;
+    #[cfg(test)]
+    {
+        immutable.plan.entry.identity.test_loopback = test_loopback;
+    }
     immutable.plan.validate()?;
     if immutable.plan.orchestration_directory != directory
         || immutable.operations.len() != STAGES.len()

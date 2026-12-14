@@ -81,6 +81,14 @@ impl Client {
             .map_err(|_| "invalid executor configuration")?;
         Self::from_authenticated_config(config, private_unlock)
     }
+    /// Opens an authenticated self-owned executor client from a `0700` state
+    /// directory using its `0600` machine seal (zero `stdin` password) and
+    /// same-account automatic re-login on missing/expired session cookie.
+    // dark: #9439
+    #[cfg(unix)]
+    pub fn open_self_owned(state_dir: &Path) -> Result<Self, String> {
+        crate::self_entry::open_self_owned_client(state_dir)
+    }
     #[cfg(unix)]
     pub fn from_authenticated_config(
         config: ExecutorDeviceConfig,
