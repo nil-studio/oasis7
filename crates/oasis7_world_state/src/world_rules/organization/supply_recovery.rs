@@ -479,8 +479,11 @@ impl Source<'_> {
             return Err(unavailable().into());
         }
         meter.scan(self.prior.len())?;
-        if prior().any(|entry| entry.id == r.obligation_id) {
-            return Err(unavailable().into());
+        for entry in prior() {
+            meter.charge(1, checked_sum(&[entry.id.len(), r.obligation_id.len()])?)?;
+            if entry.id == r.obligation_id {
+                return Err(unavailable().into());
+            }
         }
         let mut scope = false;
         let mut overlap = false;
@@ -555,13 +558,21 @@ impl Source<'_> {
             base.map_or(0, |s| s.region_lineages.len()),
             r.region_id.len(),
         )?;
+        if let Some(value) = base.and_then(|s| s.region_lineages.get(&r.region_id)) {
+            meter.charge(1, checked_sum(&[value.len(), line.len()])?)?;
+            if value != line {
+                return Err(invalid("scope_mismatch").into());
+            }
+        }
         meter.scan(self.prior.len())?;
-        if base
-            .and_then(|s| s.region_lineages.get(&r.region_id))
-            .is_some_and(|v| v != line)
-            || prior().any(|s| s.region == r.region_id && s.lineage != *line)
-        {
-            return Err(invalid("scope_mismatch").into());
+        for entry in prior() {
+            meter.charge(1, checked_sum(&[entry.region.len(), r.region_id.len()])?)?;
+            if entry.region == r.region_id {
+                meter.charge(1, checked_sum(&[entry.lineage.len(), line.len()])?)?;
+                if entry.lineage != *line {
+                    return Err(invalid("scope_mismatch").into());
+                }
+            }
         }
         meter.lookup(entries, r.obligation_id.len())?;
         meter.lookup(
