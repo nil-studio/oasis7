@@ -129,14 +129,6 @@ fn funded_build() -> (World, Action) {
 mod fixture;
 use fixture::with_phase;
 
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64"),
-    feature = "wasmtime"
-))]
-#[path = "paged_tick_native_active_rule_tests.rs"]
-mod active_rule;
-
 fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     RawCommandWorker {
         executable: WorkerExecutableV1::FixturePath(Path::new("no-module-native-build-fifo")),
@@ -931,6 +923,14 @@ fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() 
     });
     assert_unsupported(world, "native actor/factory FIFO front");
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+#[path = "paged_tick_native_active_rule_tests.rs"]
+mod active_rule;
 
 #[path = "paged_tick_native_safe_fifo_tests.rs"]
 mod safe_fifo;

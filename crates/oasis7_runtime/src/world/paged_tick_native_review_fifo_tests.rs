@@ -602,9 +602,28 @@ fn only_a_consumed_manifest_grant_requires_the_current_authorization_root() {
             // An unrelated root mismatch must not suppress an ordinary install.
             commands.root.as_mut().unwrap().value.clear();
             let result = phase.drain_native_fifo(worker, MAX);
-            assert_eq!(result.is_err(), required);
             if required {
+                assert!(matches!(
+                    result,
+                    Err(NativeBuildFifoFailure::Control(PagedActionError::Invalid(
+                        "module grant root mismatch"
+                    )))
+                ));
                 assert_aborted(control);
+            } else {
+                let drained =
+                    result.unwrap_or_else(|_| panic!("unrelated grant blocked installation"));
+                let stage = drained.frame.commands.stage.as_ref().unwrap();
+                assert!((0..stage.private_event_count()).any(|i| {
+                    matches!(
+                        &stage
+                            .clone_private_tick_event(control, i, MAX)
+                            .unwrap()
+                            .value()
+                            .body,
+                        WorldEventBody::Domain(DomainEvent::ModuleInstalled { .. })
+                    )
+                }));
             }
         });
     }
