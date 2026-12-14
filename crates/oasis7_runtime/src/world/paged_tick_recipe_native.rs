@@ -1,4 +1,5 @@
 //! Native ScheduleRecipe admission against the same rows used by paid replay.
+use super::super::module_read_view::paid_module_record_key;
 use super::*;
 use crate::world::{
     event_processing::action_to_event_economy::action_to_event_economy_support::governance_tax_bps_for_material_quotes,
@@ -6,7 +7,6 @@ use crate::world::{
     recipe_schedule_admission::{RecipeFactory, RecipeRead},
 };
 use crate::{IndustryStage, RecipeProfileV1};
-use oasis7_wasm_abi::ModuleRegistry;
 
 impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, C> {
     fn actor_exists(&mut self, id: &str) -> Result<bool> {
@@ -31,38 +31,13 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     }
 
     fn validator(&mut self, kind: &str) -> Result<Option<(&'rows str, &'rows str)>> {
-        let world = self.factories.base;
-        let registry = &world.module_registry;
-        // Fund the native selector's builtin lookup and complete fallback
-        // scan before calling its single shared selection rule.
-        pay_lookup(registry.active.len(), kind, self.ctx)?;
-        for module in registry.active.keys() {
-            self.ctx
-                .charge_work(1, module.len().saturating_add(kind.len()) as u64)?;
-        }
-        let Some(module) = world.resolve_product_module_for_stack_ref(kind) else {
+        let Some((module, version)) = self.modules.product_validator(kind, self.ctx)? else {
             return Ok(None);
         };
-        pay_lookup(registry.active.len(), module, self.ctx)?;
-        let version = registry
-            .active
-            .get(module)
-            .expect("native active validator selector");
-        let bytes = module
-            .len()
-            .checked_add(version.len())
-            .and_then(|len| len.checked_add(1))
-            .ok_or_else(invalid)?;
-        self.ctx.charge_work(1, bytes as u64)?;
-        let _fee = self
-            .ctx
-            .memory_budget()
-            .reserve(bytes, MemoryClass::Ordinary)?;
-        let key = ModuleRegistry::record_key(module, version);
-        pay_lookup(registry.records.len(), &key, self.ctx)?;
-        let Some(record) = registry.records.get(&key) else {
+        let key = paid_module_record_key(module, version, self.maximum, self.ctx)?;
+        let Some(record) = self.modules.record(key.as_str(), self.ctx)? else {
             let (reason, fee) = paid_diagnostic::prepare(
-                format_args!("module record missing {key}"),
+                format_args!("module record missing {}", key.as_str()),
                 size_of::<WorldError>(),
                 self.maximum,
                 "tick recipe active validator",

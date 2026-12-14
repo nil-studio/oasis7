@@ -263,3 +263,41 @@ impl PreparedMaterialNormalization<'_, '_> {
 #[cfg(test)]
 #[path = "paged_tick_materials_tests.rs"]
 mod tests;
+
+impl MaterialRows<'_> {
+    /// A bottleneck is measured across raw ledgers, including debt. World
+    /// compatibility only becomes a ledger after normalization.
+    pub(super) fn recipe_stock<C: FnMut() -> bool>(
+        &self,
+        kind: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64> {
+        use build_materials::pay_ledger_lookup;
+        let (world, edits) = self.transit_projection(ctx)?;
+        let mut total = 0i64;
+        let mut include =
+            |id: &MaterialLedgerId, ctx: &mut ControlPageContext<'_, C>| -> Result<()> {
+                total = total
+                    .checked_add(self.raw_balance(id, kind, ctx)?)
+                    .ok_or_else(invalid)?;
+                Ok(())
+            };
+        ctx.charge_work(add(self.base_ledgers.len(), edits.len())? as u64 + 2, 0)?;
+        for id in self.base_ledgers.keys() {
+            include(id, ctx)?;
+        }
+        for id in edits.keys() {
+            pay_ledger_lookup(self.base_ledgers.len(), id, ctx)?;
+            if !self.base_ledgers.contains_key(id) {
+                include(id, ctx)?;
+            }
+        }
+        let id = MaterialLedgerId::World;
+        pay_ledger_lookup(self.base_ledgers.len(), &id, ctx)?;
+        pay_ledger_lookup(edits.len(), &id, ctx)?;
+        if world.is_some() && !self.base_ledgers.contains_key(&id) && !edits.contains_key(&id) {
+            include(&id, ctx)?;
+        }
+        Ok(total)
+    }
+}

@@ -133,8 +133,40 @@ where
         &mut self,
         maximum: usize,
     ) -> Result<usize> {
+        let (electricity, hardware) = self.production_balances()?;
         let now = self.clock.time();
-        let batch = {
+        let batch = self.contribute(|ctx| {
+            self.pending_builds.due(
+                DueBuildInputs {
+                    clock: now,
+                    electricity,
+                    hardware,
+                },
+                maximum,
+                ctx,
+            )
+        })?;
+        for due in batch.iter() {
+            if self
+                .contribute_factory_built(due.outer_id, maximum)?
+                .is_none()
+            {
+                return self.contribute(|_| {
+                    Err(PagedActionError::Invalid(
+                        "paid Factory due row disappeared",
+                    ))
+                });
+            }
+        }
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            Ok(batch.len())
+        })
+    }
+
+    pub(in super::super) fn production_balances(&self) -> Result<(i64, i64)> {
+        let now = self.clock.time();
+        {
             let stage = self
                 .commands
                 .stage
@@ -178,32 +210,8 @@ where
                 let hardware =
                     self.materials
                         .raw_balance(&MaterialLedgerId::World, "hardware_part", ctx)?;
-                self.pending_builds.due(
-                    DueBuildInputs {
-                        clock: now,
-                        electricity,
-                        hardware,
-                    },
-                    maximum,
-                    ctx,
-                )
-            })?
-        };
-        for due in batch.iter() {
-            if self
-                .contribute_factory_built(due.outer_id, maximum)?
-                .is_none()
-            {
-                return self.contribute(|_| {
-                    Err(PagedActionError::Invalid(
-                        "paid Factory due row disappeared",
-                    ))
-                });
-            }
+                Ok((electricity, hardware))
+            })
         }
-        self.contribute(|ctx| {
-            ctx.charge_work(1, 0)?;
-            Ok(batch.len())
-        })
     }
 }

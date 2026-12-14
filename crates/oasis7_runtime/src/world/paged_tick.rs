@@ -124,6 +124,8 @@ mod organization;
 mod proposal_prepare;
 #[path = "paged_tick_recipe.rs"]
 mod recipe;
+#[path = "paged_tick_recipe_due.rs"]
+mod recipe_due;
 #[path = "paged_tick_recipe_rows.rs"]
 mod recipe_rows;
 #[path = "paged_tick_rule_frame.rs"]
