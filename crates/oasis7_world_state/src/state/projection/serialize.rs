@@ -110,6 +110,9 @@ where
     let industrial = tick_rule_debits
         .map(|d| &d.recovery)
         .filter(|r| !r.orders.is_empty());
+    // Settlement rows share the paid index but do not create WorldRules.
+    // Keep the industrial loan even on a parent without a rules registry.
+    let tick_rule_debits = tick_rule_debits.filter(|edits| !edits.rules_empty());
     let tick_pending_recipe_jobs = tick_recipes.and_then(|rows| rows.pending);
     let validation = ValidationFields {
         state,

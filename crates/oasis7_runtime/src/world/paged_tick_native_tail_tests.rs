@@ -36,9 +36,15 @@ pub(super) fn compare(source: World, check: impl FnOnce(&World, &[crate::WorldEv
             });
         count += org.closes + org.continuity;
         assert!(count <= expected.len());
+        super::super::super::super::state_root::EXPECTED_PREFIX.with(|v| {
+            v.replace(Some(serde_json::to_vec(&hot.state).unwrap()));
+        });
         let mut done = org
             .settle_epochs(worker, MAX)
-            .unwrap_or_else(|_| panic!("epochs"));
+            .unwrap_or_else(|e| match e {
+                EventRouteFailure::Fatal(error) => panic!("epoch projection: {error:?}"),
+                _ => panic!("epoch event routing"),
+            });
         assert_eq!(&*done.consensus, hot.tick_consensus_records.last().unwrap());
         let frame = &mut done.frame;
         let stage = frame.commands.stage.as_ref().unwrap();
@@ -88,10 +94,19 @@ fn paid_deadline_preserves_latest_counterparty_and_debits_reputation_once() {
 #[test]
 fn due_recipe_settles_once_and_keeps_history_across_ticks() {
     let (mut world, _, _, [_, start, _]) = recipe_fifo_source();
+    world.state.world_rules = None;
     let id = world.submit_action(start);
     world.step_with_modules(&mut NoModule).unwrap();
     world.state.time = world.state.pending_recipe_jobs[&id].ready_at - 1;
+    assert!(world.state.world_rules.is_none());
+    let mut with_rules = world.clone();
+    with_rules.state.world_rules = Some(Default::default());
+    compare(with_rules, |hot, _| {
+        assert!(hot.state.world_rules.is_some());
+        assert!(hot.state.settled_recipe_job_ids.contains(&id));
+    });
     compare(world.clone(), |hot, _| {
+        assert!(hot.state.world_rules.is_none());
         assert!(hot.state.settled_recipe_job_ids.contains(&id));
         assert!(!hot.state.pending_recipe_jobs.contains_key(&id));
         assert!(hot.state.recipe_completion_receipts.contains_key(&id));
