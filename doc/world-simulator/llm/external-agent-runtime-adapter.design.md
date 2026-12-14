@@ -188,11 +188,11 @@ GameRequest 是一个受限 HTTP 请求适配工具，不是完整游戏 CLI 产
 <a id="adapter-skill"></a>
 ### 6.2 Skill 的单一源与分发
 
-新增目标源为 `skills/oasis7-play/`，包含 `SKILL.md`、`references/game-api.md`、`references/collaboration.md`、`references/errors.md` 及支持范围 manifest；`name/description` 使用两 Runtime 可识别的基础格式。模型首先读取简短说明，再按需读 API/状态，不把完整静态动作目录烤进 Prompt。本文仅规定将来交付位置，不在本 PR 安装或执行 Skill。
+新增目标源为 `skills/oasis7-play/`，包含 `SKILL.md`、按需引用的 `references/*.md`（如 `game-api.md`、`collaboration.md`、`errors.md` 以及隔离的特殊 profile / owner 控制参考）及支持范围 manifest；`name/description` 使用两 Runtime 可识别的基础格式。Skill 组织采用**渐进式披露（Progressive Disclosure）**：模型默认阅读的主 `SKILL.md` 只保留标准受限执行入口（如 `broker-call` / 受权客户端）与意图级核心循环（免写锁目标/观察发现 → 经 `capabilities` 动态读取可用动作与权威内置工厂/配方目录 → 延迟申请写 Context / 报价 / 提交及 `replan_required` 重规划 → 有界退避 `wait` → 权威回执核验与未知原件恢复），禁止在主干硬编码静态配方枚举、暴露手工多步 `context_expired` 锁回收脚本，或将测试专用（`dev-test-accounts`）、浏览器页面专属（`browser-byok`）、受信本地管理员控制（`cold-entry` / `identity-entry`）及低频高阶规则细节堆入默认阅读主干；这些分流参考统一放进 `references/*.md` 按需读取，并保证所有相对 Markdown 链接在发布包（`scripts/package-ecs-skills.py`）内完整闭合。本文仅规定交付合同，不在本设计文档 PR 中修改 `skills/oasis7-play/SKILL.md` 现行可执行参数。
 
-发行资产包含 source commit、Skill 版本、每文件 SHA-256、API major、driver profile 和所需能力；来源应由受信 release/签名发布链验证，不能只拿同一不可信下载站的 checksum 自证。安装明确选择目标 Runtime 的受支持 skill root，不覆盖用户同名内容；拒绝越界路径、符号链接逃逸和自动高权限安装。升级原子替换、会话下一轮重新确认有效 Skill 版本；不兼容 API 则停止，不静默使用旧说明。
+发行资产包含 source commit、Skill 版本、每文件 SHA-256、API major、driver profile 和所需能力；来源应由受信 release/签名发布链验证，不能只拿同一不可信下载站的 checksum 自证。未正式对外发布前的外部 task 客户端、Broker 与 Skill 发布包无需维护历史草案跨版本双轨兼容说明，但同一候选版本内的 `SKILL.md` 所公布命令/参数、Broker 固定资产哈希及 `oasis7_game_client` 共同工具目录必须由契约测试锁死匹配。安装明确选择目标 Runtime 的受支持 skill root，不覆盖用户同名内容；拒绝越界路径、符号链接逃逸和自动高权限安装。升级原子替换、会话下一轮重新确认有效 Skill 版本；不兼容 API 则停止，不静默使用旧说明。
 
-Skill 必须教会：确认目标世界/身份 → 获取当前 task/goal → 动态发现能力 → 保留原 operation ID → 查询结果 → 区分问答/授权 → 处理 stop、版本变化和历史缺口。问答说明须包含完整未完线程、问题/答案先接收后续处理、原键回查、单答案竞态和更正路径，不能只给发送问题的示例。明确说明常驻、后台及付费条件；Skill 不含 token、系统密码、自动充值或停不下来的无限循环脚本。
+Skill 必须教会：确认目标世界/身份 → 免写锁获取当前 task/goal 与观察 → 动态发现能力与授权边界 → 保留原 operation ID 并区分协议待恢复、权威业务拒绝与观察漂移重规划 → 有界等待与查询结果 → 区分问答/授权 → 处理 stop、版本变化和历史缺口。问答说明须包含完整未完线程、问题/答案先接收后续处理、原键回查、单答案竞态和更正路径，不能只给发送问题的示例。明确说明常驻、后台及付费条件；Skill 不含 token、系统密码、自动充值或停不下来的无限循环脚本。
 
 ## 7. 状态、事务与持久化
 

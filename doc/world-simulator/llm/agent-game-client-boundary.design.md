@@ -89,7 +89,7 @@ CLI / 工具适配                     Rust 调用
 
 外部独立客户端也可直接实现公共协议；官方 SDK 是复用选项，不是授权前提。Skill 是说明资产，不是 daemon、安全边界或世界写权。CLI/工具包装只转换输入输出，不能重实现游戏授权/资源规则。
 
-**依赖方向：** Harness/第一方执行器 → 客户端端口与轻量合同；SDK/CLI → 轻量合同、签名/验证和 transport；服务端 → 同一合同 + Runtime。复用现有 `oasis7_agent_api` 与 `oasis7_client_api` 分工，必要公共 wire 类型或纯 codec 向合同层移动，保留唯一声明和兼容再导出，禁止复制 Action/schema。
+**依赖方向：** Harness/第一方执行器 → 客户端端口与轻量合同；SDK/CLI → 轻量合同、签名/验证和 transport；服务端 → 同一合同 + Runtime。复用现有 `oasis7_agent_api` 与 `oasis7_client_api` 分工，必要公共 wire 类型或纯 codec 向合同层移动，保留唯一声明和兼容再导出，禁止复制 Action/schema。内置工厂种类与十一种内置配方的规范定义继续以 `oasis7_agent_api::world_quote`（`factory_catalog` / `recipe_catalog`）为唯一权威源；易变的客户端 Native Task 工具元数据、参数校验与有界只读等待（`wait`）统一置于 `oasis7_game_client`（Cargo CI 拓扑 `L1`，native 目标 `oasis7_agent_harness` 已直接依赖），避免在 Cargo `L0` 的 `oasis7_agent_api` 放入高频迭代工具描述引发全仓重编，也不另建大型动态工具注册框架或第二份配方字符串表。
 
 SDK 和 Harness 的受支持 feature/target 依赖闭包不得反向包含主 `oasis7`、World/kernel 或 Viewer 实现。单独构建 CLI/SDK 不应拉入模型 SDK 或模拟器。组合 binary 可组装两侧，但组合入口不能成为反向依赖漏洞；世界执行核心关闭 Agent 集成后仍能独立构建和推进。crate 名称按实际依赖拆分决定，不按图的层数机械建包。
 
@@ -110,7 +110,7 @@ SDK 和 Harness 的受支持 feature/target 依赖闭包不得反向包含主 `o
 
 控制循环独立于模型调用：读取有效任务/委托与执行方状态，处理目标变化、Stop、撤权、超时和预算；不能等待模型返回才停止新的出站工具。世界侧当前 fence 是最终防线，本地 cancel 只表示请求中断。
 
-决策循环使用：当前 task/完整有效目标 → 同切点受权 Context 与能力 → 模型/策略按需只读查询 → 候选行动/报价 → SDK 保存原请求并提交 → 验证原权威结果 → 在仍有许可时开始新轮。模型会话 ID 与世界请求 ID 分开，不能混作幂等键或新权限。
+决策循环目标主路径为：**免写锁只读观察（读取当前 task/完整激活目标正文、同切点受权观察、能力与读取切点，不提交 `TaskProviderPrefix`、不占用活动写 turn） → 模型/策略多轮推理及按需只读查询 → 在实际报价或行动提交前尽可能晚地申请 16-tick 写 Context（Late Acquisition）并核对观察基线 → SDK 保存原请求并提交 → 验证原权威结果 → 在仍有许可时开始新轮**。模型会话 ID 与世界请求 ID 分开，不能混作幂等键或新权限。
 
 完整目标、软约束和必需工具结果必须进入获授权模型上下文；不能为接旧 Harness 摘要而静默截断为旧长度。原始 `world-agent-state/v1` 不能强转成旧 ProviderObservation；缺少公开投影时先补主责接口或声明 unsupported，不读取 shadow World 的隐藏字段。不同 lane 的观察限界原样保留。
 
@@ -118,7 +118,7 @@ SDK 和 Harness 的受支持 feature/target 依赖闭包不得反向包含主 `o
 
 完整编码的输入预检在持久物理调用预留之前；typed `input_limit` 保留原件并明确阻塞，不自动新 slot、清历史或重置预算。该阻塞不取消已经受理的世界作业，Stop/fence 控制继续独立生效。
 
-当前 native Context 租期消费既有上限及 grant 到期限制，现有 profile 最多 16 ticks；客户端不续租、不改变世界时钟，也不自动用新 base 重签旧请求。长推理返回时先验证可用性；已过期则按 §7 保留原结果和终结/到期条件，再取得新 Context 重新规划。若持续世界推进使合法决策不能完成，应测量并由 Runtime/agent owner 另审活性方案，不松 TTL、tick 或 deadline 掩盖缺陷。
+当前 native 写 Context 租期消费既有上限及 grant 到期限制，最多 16 ticks；客户端不续租、不改变世界时钟、不放宽 TTL/tick/deadline，也不自动用新 base 篡改或重签已生成的业务请求。仅解耦读取本身不足以消除长推理活锁：延迟申请写 Context（或报价/提交前置准备）时，必须对比模型决策所依据的观察切点/完整 fence 与当前最新状态；若观察期至写准备期之间目标版本、executor fence、授权定义/余量或影响该业务意图的关键前置已发生漂移，客户端返回结构化**重新规划结果（`replan_required`）**交由执行方基于最新观察重新决策，严禁 SDK 擅自替换目标对象或改写行动参数。契约与返回分类必须严格区分三类结果：**协议原件恢复（`pending_original` / `recovery_required`，必须先查清原件且禁止新副作用）**、**权威业务拒绝（`rejected`，服务端准入拒绝且保留拒绝证据）** 与 **观察漂移重新规划（`replan_required`，尚未产生业务写提交、因前置状态变化需模型重排）**。若写 Context 已开启但在推理中超过 `valid_until_tick`，按 §7 由共享客户端统一完成有界空过期收口后再重读重排；回归须验证连续多轮推理均跨过 `> 16 ticks` 时仍能持续取得权威世界进展。
 
 World::step 不等待 HTTP 或模型。已提交的生产、转运和确定性 WASM 世界作业留在 World 执行，即使没有 Harness 也按规则推进；只有后续新的候选由执行方发起。若存在确定性内置测试/脚本消费者，明确其测试或系统角色，不把它冒充普通玩家的统一路径。
 
@@ -131,13 +131,15 @@ World::step 不等待 HTTP 或模型。已提交的生产、转运和确定性 W
 
 | 客户端职责 | 输入/约束 | 输出、错误与唯一主责 |
 | --- | --- | --- |
-| 发现/授权观察 | 世界/Agent/主体/实际版本与 scope | 实际授权目录与投影、截断/新鲜度；目录不代替最终 admission |
-| 当前任务与 Context | 当前 owner/executor fence、稳定原 operation、完整目标 | 同切点、有效期、已验证服务关联；prepared 不等于可行动 |
+| 发现/授权观察 | 世界/Agent/主体/实际版本与 scope | 免写锁受权任务目标正文、实际授权目录（含 `world_quote` 权威内置工厂/配方 ID）与投影、截断/新鲜度；区分工具支持、世界规则与当前对象授权，目录不代替最终 admission |
+| 延迟写 Context 与生命周期 | 当前 owner/executor fence、稳定原 operation、预期观察基线 | 同切点、最多 16-tick 有效期、已验证服务关联；观察基线发生影响意图漂移时返回 `replan_required`；跨进程空过期旧 slot 由客户端有界自动收口，存在未决写原件严格阻断 |
 | 查询与报价 | 当前 Context、业务选择、预期 base | 由服务端重用真实准入生成规范计划；报价不预留、不扣费、不保证稍后通过 |
 | 提交行动/终结 | 稳定原请求及当前授权；同 Context/操作种类只保留原内容 | 受理/待决/权威终态的既有语义；同键异内容冲突，不生成替代操作 |
-| 查原结果/读变化 | 原请求身份、当前读取资格、已支持的游标/版本 | 已验证关联和权威结果；断连或无权查询保持未知，不返回旧缓存冒充当前授权 |
+| 有界等待与查原结果 | `1..=16` ticks 等待参数或原请求身份、当前读取资格 | `wait` 复用签名只读读取并受单调用预算、总超时、内部读取次数硬上限、递增退避与 Fence/Stop 控制中断双重约束，世界未推进时诚实返回起始/当前 `logical_tick` 与 `reached: false`；原结果查询断连或无权时保持未知，不返回旧缓存冒充当前授权 |
 
-SDK 统一严格编码、签名、世界/主体/服务绑定验证、有限响应解析、错误分类和有界 transport retry。模型失败重试属于 Harness；游戏操作恢复属于 SDK；资源准入与业务重试条件属于 Runtime。不得三处各建一套结果状态机。
+**共同业务工具语义同源与显式入口子集：** CLI、Broker 白名单与模型 `NativeTaskTool` 在 `oasis7_game_client` 共享共同业务能力（观察、行业、能力、建厂报价/建厂、排产报价/排产/紧急排产、移动、转运、世界规则、有界等待、放弃）的稳定工具 ID、参数类型、校验规则与结果语义；不强求所有入口命令集合机械 1:1 等价——CLI 可显式保留 `describe`、`lookup`、`recover`、`cold-entry`、`world-rule-key` 等诊断与受控管理入口，Broker 与模型工具按各自安全边界显式声明实际暴露子集。契约测试须同时核验共同能力零漂移、`capabilities` 声明与各入口实际可执行分支双向对应及显式差异清单。
+
+SDK 统一严格编码、签名、世界/主体/服务绑定验证、有限响应解析、错误分类和有界 transport retry。模型失败重试属于 Harness；游戏操作与单 Agent 跨进程生命周期恢复属于 SDK；Broker 仅负责受限参数转发与工具请求预算扣减，CLI 仅负责参数解析与格式化输出；资源准入与业务重试条件属于 Runtime。不得在 CLI、Broker、Harness 与服务端分别建立重复的结果或恢复状态机。
 
 权限、fence、能力、任务版本、基准状态和资源均由服务端在适用的提交与实际执行边界重验。内置、普通 CLI 与自行实现的网络客户端即便绕过 SDK，也不能绕过服务器校验。共享错误/行动 registry 有唯一来源；如果迁移 DTO，保留原 wire 和数字/签名编码，不能以“重构”修改历史验证语义。
 
@@ -182,13 +184,11 @@ IndexedDB provider按完整分区保存不可导出的AES-GCM密钥和有界密�
 
 原 action 结果未知时只查原结果或按合同重投完全相同请求，不重新报价、换 action 或捕获新身份来替代该副作用。明确拒绝不必然释放活动 Context；原 outcome 也可能拒绝，按既有终结/租期条件收口后才取新 Context。查询权限被撤销时保持未知，不擅自恢复旧授权。
 
-过期 Context 的外部 CLI 恢复必须显式收口活动 turn，不能假设新建 Context 会自动清理。先查询原 prefix/action/outcome：prefix 必须已权威提交，且本地无竞争 action 或其他 outcome 原件；未知或 pending 先恢复原件。
+过期空 Context 的恢复必须显式收口活动 turn，不能假设新建 Context 会由服务端隐式抹除旧 turn；但该确定性收口编排统一收归共享 `oasis7_game_client`（基于本地 `OperationStore` 单 Agent 最近未结 slot 索引与 `device_client_lifecycle` 既有原语），不再要求外部模型或 Skill 手工串行执行多步锁回收命令。客户端在申请新写 Context 前先对本地未结 slot 执行 `recover_operation` 核对原 `prefix`/`action`/`outcome`：仅当原 `prefix` 已权威 `committed`、本地与远端核实无任何已创建或 `unknown`/`pending` 的 `action` 原件、当前已验签任务仍 Active 且完整 fence 与原 Context 一致、当前已验签 `logical_tick` 严格超过原 `valid_until_tick` 时，由客户端复用 `terminate_context(..., ContextTermination::RetireExpired)` 以缓存公共 `prefix` 身份和当前已验签 Runtime base 首次持久化并提交固定 `context_expired` outcome（不解密过期私有正文，不续租或恢复过期业务授权，重试仅查询或重投完全相同原件，换 reason／base／nonce 均不能覆盖）。
 
-原 Context 严格超过 `valid_until_tick`、当前已验签任务仍 Active 且完整 fence 与原 Context 一致时，CLI 才可用缓存公共 prefix 身份和当前已验签 Runtime base 首次生成 `outcome --reason context_expired`，不解密过期私有正文，不续租或恢复过期业务授权。该 outcome 发送前持久化；后续只查询或重投完全相同原件，换 reason／base／nonce 均不能覆盖。
+只有该终止结果已 `committed` 且当前任务仍授权，客户端才继续捕获新写 Context；若存在任何 `action` 原件（含 `unknown`、`pending`、`committed`、`rejected`）、终止被拒绝、状态未知、fence 变化或 Stop，必须严格 fail-closed 并返回明确原件恢复或停止结果，绝不生成竞争写。CLI、Broker 与 Harness 均消费该单一客户端编排，不得各自复制恢复策略；Runtime 仍最终校验过期、fence 和终止准入。
 
-只有该终止结果已 committed，当前任务仍授权，才捕获新 Context；拒绝、未知或 Stop 不代表可继续。Runtime 仍最终校验过期、fence 和终止准入。
-
-只读恢复保留原身份与权限边界：原结果轮询只查询缓存请求；准备阶段只可重投已持久化的同一签名。传输失败、HTTP 503 和已分类的有界 cooldown 可在调用窗口内恢复，普通 403/409/429、签名或主体验证失败不自动重试。context read 仅在服务端重验当前权限、fence 与 TTL 后确认交付切点变化时返回 `task_context_read_delivery_drift`；factory/recipe quote 仅用 `task_quote_base_drift` / `task_quote_delivery_drift` 区分已知只读基准竞态。SDK 对这些固定路由/状态/代码的有限重读不续期、不换 Context/nonce、不改变业务选择；已有 action/outcome 时优先恢复原件，不再次报价。此机制不能消除响应返回到行动准入之间的世界变化，权威 `stale_base` 拒绝仍按原结果处理，后续新决策由执行方策略负责。
+只读恢复保留原身份与权限边界：原结果轮询只查询缓存请求；准备阶段只可重投已持久化的同一签名。传输失败、HTTP 503 和已分类的有界 cooldown 可在调用窗口内恢复，普通 403/409/429、签名或主体验证失败不自动重试。context read 仅在服务端重验当前权限、fence 与 TTL 后确认交付切点变化时返回 `task_context_read_delivery_drift`；factory/recipe quote 仅用 `task_quote_base_drift` / `task_quote_delivery_drift` 区分已知只读基准竞态。SDK 对这些固定路由/状态/代码的有限重读不续期、不换 Context/nonce、不改变业务选择；已有 action/outcome 时优先恢复原件，不再次报价。此机制不能消除响应返回到行动准入之间的世界变化，权威 `stale_base` 拒绝仍按原结果处理，观察基线漂移按 `replan_required` 交由执行方策略重新规划。
 
 切换先经现有 task executor 控制使旧 epoch 失效，并围栏旧入口；当前授权下最多一个活动 turn。两个 Harness 的进程锁、不同 session ID 或启动顺序不能取代世界侧互斥。目标变化后旧计算可被丢弃，但新世界效果只接收当前许可；已提交原结果按原关联保留。原结果查询与新行动资格分别校验。
 
@@ -201,7 +201,7 @@ canonical 远端 cognition 的 `stale_base` 恢复反馈只在现有签名、任
 
 本节细化 DES-AGC-002 / DES-AGC-004，承接 [REQ-AGENT-PARITY-003](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) 与 [REQ-AGENT-PARITY-002](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-002)。Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；O7-REQ-70188c23-ddbf-49ca-8a70-3fa05c152ba5。
 
-原生适配由 `device_client::Client::recover_operation` 提供只读事实，`terminate_context` 接受显式 abort、预算终结或过期退休意图及调用者的 initial-run fence；CLI 的 `recover --context` 与 Harness SDK 读取同一事实。原件加载复用 `OperationStore` 的既有签名、correlation 和 lane 校验，不另造缓存 schema 或推断业务效果。原生旧缓存没有 durable dispatch 元数据，读取阶段保持 `unknown`。运行全 slot 扫描、预算与 Stop 决策仍在 Harness。
+原生适配由 `device_client::Client::recover_operation` 提供只读事实，`terminate_context` 接受显式 abort、预算终结或过期退休（`ContextTermination::RetireExpired`）意图及调用者 fence；无状态 CLI / Broker 的跨进程单 Agent 未结 slot 有界自动过期收口直接复用这两个接口（不把查询变成隐式写副作用，显式 `recover --context` 仍保持纯只读），Harness SDK 继续保留全 run slots 扫描屏障、持久模型预算与 Stop 决策。原件加载复用 `OperationStore` 的既有签名、correlation 和 lane 校验，不另造第二套权限缓存或推断业务效果。原生旧缓存没有 durable dispatch 元数据，读取阶段保持 `unknown`。
 
 `operation_lifecycle` 与浏览器的窄纯 adapter 消费共同状态/动作向量。browser participant/owner 在现有 schema-1 记录中增加可选 delivery phase，缺失仍是未知；可靠未发原件只能经显式 `continueOriginal` 入口继续。phase 在实际 POST 前的 `beforeSend` 中按相同原件 CAS 持久化；失败、Stop 或 scope 变化不发送。首次准备时的 owner/task scope 在该边界复查。private goal preparation 的既有同 proof 重放保持独立政策，不扩展为 action 重投。
 
@@ -308,7 +308,7 @@ Trace refs: O7-REQ-aad7b341-83b1-4402-8ebc-8540db36ccfb；O7-REQ-a27895ed-2ca4-4
 
 没有与全部保留能力对应的证据，不把新路径设为全量默认。新旧 profile 可以显式共存，但同一 Agent 不允许两个写入者；不能在运行失败后偷偷转旧通道。外部标准 HTTP 首期目标及两个真实 Runtime 的独立验收继续有效，Rust SDK 的成功不把公共 API 降级成 CLI-only 产品。
 
-客户端格式/类型迁移优先保持 wire 不变；如必须改变 schema 或历史变体，先明确读/写版本和部署兼容，再同步所有消费者。保留旧历史解码不等于允许旧身份发新请求。回滚只回到能读当前历史且符合当前授权的已知构建；不能撤销已提交成果、复活旧 epoch 或重发未知行动。不满足兼容时停用执行器并前向修复，不恢复特权路径。
+尚未对外公开发布的外部 native task 客户端、Broker、服务端任务协议与 `skills/oasis7-play/` 无需维护历史草案跨版本双轨兼容矩阵或过渡适配开关，可在同版候选内直接收敛并移除无消费者的旧草案分支（仍有独立消费者的 `oasis7_provider_local_bridge` 按上表窄兼容边界处置）；进入正式发布后，客户端格式/类型迁移优先保持 wire 不变，如必须改变 schema 或历史变体，先明确读/写版本和部署兼容，再同步所有消费者。保留旧历史解码不等于允许旧身份发新请求。回滚只回到能读当前历史且符合当前授权的已知构建；不能撤销已提交成果、复活旧 epoch 或重发未知行动。不满足兼容时停用执行器并前向修复，不恢复特权路径。
 
 ## 11. 验证设计与可追溯性
 

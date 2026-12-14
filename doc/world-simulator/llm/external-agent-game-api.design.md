@@ -74,7 +74,7 @@ Owner 使用 `game_executor_control/v1` 签署 `GameExecutorControlV1`，经原 
 
 当前目标激活、当前完整 fence 下原 Context 与动作恢复所依赖的真实历史 snapshot/journal/head proof，由 canonical 世界状态派生专用 CAS pin scope；普通提交、catchup、checkpoint install 和全量维护保留这些依赖，目标替换或完整任务 fence 退休后释放对应材料，Context 消费或过期本身不触发释放。派生 cache 不构成任务权威，丢失后的重建受前述 hot／已知 scope 发现边界约束，损坏时阻止 GC。已经被旧版本清理且不可恢复的历史依赖返回 `recovery_required`，不能用当前 CommitRef 冒充历史激活证明。
 
-`CognitionIntentV1.task_fence` 将行动绑定当前任务、目标版本和 executor epoch；实际裁决沿用既有能力、预算、MVCC 和 turn 生命周期。一 Agent 同时只有一个活动 turn。新目标、替换或 Stop 退役旧 pending context 并释放匹配 Reserved lease；首次 Bind 也退役旧 Hosted Provider pending work。已管理 Agent 的旧 unfenced cognition/旧 Provider prefix 不得恢复执行。精确已提交请求可找回原回执；它仍需真实当前读授权，不因此授予新行动。过期 Context 的外部 CLI 必须先查询原 prefix/action/outcome：仅在 prefix 已提交、无竞争写原件、当前任务 Active 且完整 fence 一致、当前已验签 tick 严格超过原 `valid_until_tick` 时，用原公共 prefix 身份与当前签名 base 提交固定公共 `context_expired` outcome。等待该原 outcome committed 后才创建新 Context；不得假设新的 Context 自动清理旧活动 turn，不得解密过期正文或沿用过期 grant。已有 action/outcome、未知、pending 或 Stop 按原件恢复/停止规则处理，不生成竞争写。
+`CognitionIntentV1.task_fence` 将行动绑定当前任务、目标版本和 executor epoch；实际裁决沿用既有能力、预算、MVCC 和 turn 生命周期。一 Agent 同时只有一个活动 turn。新目标、替换或 Stop 退役旧 pending context 并释放匹配 Reserved lease；首次 Bind 也退役旧 Hosted Provider pending work。已管理 Agent 的旧 unfenced cognition/旧 Provider prefix 不得恢复执行。精确已提交请求可找回原回执；它仍需真实当前读授权，不因此授予新行动。当前基线实现中，完整任务目标读取仍耦合 `context-prepare → TaskProviderPrefix → context-read`，且过期空 Context 需由外部 CLI 按“先查询原 prefix/action/outcome，确认 prefix 已提交、无竞争写原件、当前任务 Active 且完整 fence 一致、当前已验签 tick 严格超过原 `valid_until_tick`，再提交固定公共 `context_expired` outcome 并等待 committed”显式收口（不得解密过期正文或沿用过期 grant，已有 action/outcome、未知、pending 或 Stop 按原件恢复/停止规则处理，不生成竞争写）。后续同版收敛目标（尚未合入代码，见 [#api-context](#api-context) 与 [共享客户端恢复边界](agent-game-client-boundary.design.md#des-agc-004)）将“受权执行器免写锁只读读取完整目标/观察”与“延迟申请 16-tick 写 Context”解耦，并把跨进程空过期 Context 的有界 `context_expired` 收口统一收归 `oasis7_game_client` 生命周期编排，不再要求外部模型或 Skill 手工编排上述多步锁回收。
 
 普通 `oasis7_game_client` 使用 operator 提供的严格设备配置、mode-0600 原始签名文件与独立加密 operation cache。它在网络发送前保存原 prepare nonce/签名与公共 prefix/action/outcome，请求结果未知时只 lookup 或重投原请求；改变同一 Context 的 action 不覆盖原签名。正式游戏 Skill 为 [oasis7-play](../../../skills/oasis7-play/SKILL.md)，CLI 提供 `native.move_agent` 三个 i64 厘米坐标、原生转运、内置建厂/排产及固定 provider outcomes。完整 catalog 的任意 action CLI、配对/token、问答/审批/报告、完整协作 TaskSnapshot、Hosted 旧执行器目标接入，以及 Codex/OpenClaw 两 Runtime 完整自主首局仍在后续范围。Game HTTP bootstrap 仍 `writes_available=false`；原生私有路径不冒充 `/v1/game` 写路由。
 
@@ -366,17 +366,17 @@ native authority 从同一 committed World 的完整 task/goal/executor fence、
 <a id="api-context"></a>
 ### 5.2 一次可执行的决策上下文
 
-1. 执行器完成现有 World Service 委托的签名注册及回读后，读取任务 snapshot，取得当前 executor fence、完整激活目标正文及其 revision/digest 和授权；正文必须通过[协作快照合同](../../world-runtime/runtime/player-runtime-collaboration.design.md#6-接口与数据合同)验证，缺失/不一致阻止 context 创建，陈旧版本先重新同步。
-2. `POST .../agents/{agent}/contexts` 申请上下文，host-side Harness 分配已有 session/turn/request identity，记录同一已提交 WorldBinding、目标/授权版本及有效期，返回不可猜测 `context_id`。
-3. 能力目录从 Runtime capability registry 和当前主体授权投影。每项包含稳定 action_ref、参数 schema、是否有副作用、前置与不可用原因；过滤目录不能取代提交时再校验。
+1. **免写锁受权任务观察（不占用活动写 turn）**：执行器完成现有 World Service 委托的签名注册及回读后，可通过签名只读请求读取任务 snapshot，取得当前 executor fence、完整激活目标正文及其 revision/digest、同切点受权观察、能力与读取切点（`CommitRef` / `logical_tick`）；正文必须通过[协作快照合同](../../world-runtime/runtime/player-runtime-collaboration.design.md#6-接口与数据合同)验证。只读读取不提交 `TaskProviderPrefix`、不分配或占用该 Agent 唯一的活动 cognition turn，允许外部 Runtime 在不持有短写租期的状态下完成多轮推理与只读查询。
+2. **尽可能晚地申请写 Context（Late Acquisition）与基线核验**：进入实际报价或副作用动作提交前，客户端携带稳定 `client_operation_id` 与模型决策所依据的观察切点/预期 fence 申请写上下文（目标 HTTP `POST .../agents/{agent}/contexts` 或原生私有 prepare + `TaskProviderPrefix`），记录同一已提交 WorldBinding、目标/授权版本及最多 16-tick 有效期（保持既有 TTL/tick/deadline 不放宽），返回不可猜测 `context_id`。若观察基线到写准备切点之间发生目标版本、executor fence、授权定义/余量或影响该业务意图的关键前置漂移，返回结构化 **`replan_required`**，由执行方重读最新状态并重新决策，客户端不得擅自篡改业务参数。
+3. 能力目录从 Runtime capability registry、`oasis7_agent_api::world_quote` 权威内置工厂/配方定义及当前主体授权投影。每项包含稳定 action_ref、参数 schema、是否有副作用、前置与不可用原因，区分工具支持、世界规则与当前对象授权；过滤目录不能取代提交时再校验。
 4. 客户端可查询更多合法信息；副作用提案携带 context_id 和稳定 client_operation_id。服务端回读上下文，填充而非相信客户端提供的 authority/capability/MVCC 字段，转换为既有 AgentDecisionEnvelope。
-5. 一个 Agent 至多一个活动 cognition turn；不同 Agent 可并行。新 context 不得在旧未知提交未核对时自动开启第二个副作用请求。只读 query 和结果查询不因等待模型而阻塞。
+5. 一个 Agent 至多一个活动 cognition turn；不同 Agent 可并行。新写 context 不得在旧未知提交未核对时自动开启第二个副作用请求。跨进程已提交 `prefix` 但无任何已创建或 `unknown/pending` `action` 原件且严格超过 `valid_until_tick` 的空过期 turn，由共享客户端按 [DES-AGC-004](agent-game-client-boundary.design.md#des-agc-004) 有界自动收口（确认 `context_expired` committed 后再申请新写 context），不要求外部模型 Prompt 手工编排锁清理；存在未决写原件仍严格阻断。只读 query、有界只读 `wait` 和原结果查询不因等待模型而阻塞。
 
 context 创建也必须携带 client_operation_id；超时重试返回原 context 或明确已过期，不能隐式再分配第二个 turn。除认证配对/兑换使用专用一次性 nonce 外，所有变更类 POST/PUT 都适用稳定操作身份和同键异内容拒绝。
 
-只读查询后需要等待、提问或放弃轮次时，执行器用 outcomes 显式收口；成功 action 结果、有效 outcomes 或明确失效才释放活动 turn。wait 的唤醒提案仍经既有 Runtime continuation 校验，不能由 worker 私自推进世界；无回应的轮次到期按 Runtime 规则失效并保留原操作查询。
+已开启写 Context 后若需要显式放弃轮次，执行器用 outcomes 收口；成功 action 结果、已提交 outcomes 或明确失效才释放活动 turn。有界 `wait` 的唤醒与只读推进轮询遵循客户端有界退避合同，需要持久化唤醒提案时仍经既有 Runtime continuation 校验，不能由 worker 私自推进世界；无回应的轮次到期按 Runtime 规则失效并保留原操作查询。
 
-上下文过期、分支变化、授权撤销、目标版本不符时返回可区分的 `context_stale / authority_changed / goal_changed / recovery_required`。新 Context 不能仅改写旧提案上的版本号；必须使执行器重读并重新作出决策。
+上下文过期、分支变化、授权撤销、目标版本不符或观察基线漂移时，必须严格区分 **协议原件待恢复（`recovery_required` / `pending`）**、**权威业务拒绝（`rejected`）** 与 **观察漂移重新规划（`replan_required` / `context_stale` / `authority_changed` / `goal_changed`）**。新 Context 不能仅改写旧提案上的版本号；必须使执行器重读并重新作出决策。
 
 <a id="api-actions"></a>
 ### 5.3 提交、超时与唯一世界效果
@@ -605,7 +605,7 @@ HTTP 普通请求客户端 deadline 初值 10 秒；事件 long-poll 服务端�
 
 旧 Bridge 允许直接删除，不强制双写或永久兼容层；删除前列清仍在使用的 builtin、mock、运维与独立消费者并各自处置。撤回新入口是禁止新提交、继续查询既有 operation，不是把旧 bridge 静默接管当前 task；新旧存储不能无检查相互降级。schema 不兼容时旧服务拒绝打开新快照，恢复需采用明确的备份/转换方案，世界已提交历史不回滚。
 
-本次在尚未发布的 revision 1 草案中补齐 recovery_required；OpenAPI、共享 DTO、Worker 和 Viewer 消费者必须同时识别，旧草案消费者不能把新状态降格为 pending/failed。
+本次在尚未发布的 revision 1 草案中补齐 `recovery_required` 与 `replan_required`；OpenAPI、共享 DTO、Worker 和 Viewer 消费者必须同时识别，旧草案消费者不能把新状态降格为 `pending`/`failed`。由于外部 native task 客户端、服务端与正式 Skill 尚未对外公开发布，收敛期间无需维护新旧草案跨版本兼容矩阵或长期双轨过渡层，直接保证同版构建的客户端、Broker、Harness 与 Skill 发布包一致即可；但既有世界权威状态、`OperationStore` 原件恢复语义及仍有独立消费者的旧 Provider Bridge 边界不得借此削弱。
 
 ## 11. 验证设计与可追溯性
 
