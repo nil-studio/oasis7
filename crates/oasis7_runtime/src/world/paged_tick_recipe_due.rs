@@ -105,6 +105,7 @@ where
             if due.capacity() != count {
                 return Err(invalid());
             }
+            let mut binding = None;
             for (&id, job) in base
                 .iter()
                 .chain(rows.pending_jobs().map(|job| (&job.job_id, job)))
@@ -120,6 +121,17 @@ where
                     || new.is_some_and(|row| !std::ptr::eq(row, job))
                 {
                     return Err(invalid());
+                }
+                // Hot filters before priority and module validation. A restored
+                // job with a foreign power grant stays pending without a credit.
+                if let Some(expected) = &job.emergency_power_world_binding {
+                    if binding.is_none() {
+                        binding = Some(super::economic_contracts::world_binding(self.base, ctx)?);
+                    }
+                    ctx.charge_work(1, expected.len() as u64)?;
+                    if binding.as_ref().and_then(Option::as_deref) != Some(expected) {
+                        continue;
+                    }
                 }
                 due.push(DueRecipe {
                     priority: self.recipe_rank(job, electricity, hardware, ctx)?,

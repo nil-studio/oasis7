@@ -39,12 +39,10 @@ pub(super) fn compare(source: World, check: impl FnOnce(&World, &[crate::WorldEv
         super::super::super::super::state_root::EXPECTED_PREFIX.with(|v| {
             v.replace(Some(serde_json::to_vec(&hot.state).unwrap()));
         });
-        let mut done = org
-            .settle_epochs(worker, MAX)
-            .unwrap_or_else(|e| match e {
-                EventRouteFailure::Fatal(error) => panic!("epoch projection: {error:?}"),
-                _ => panic!("epoch event routing"),
-            });
+        let mut done = org.settle_epochs(worker, MAX).unwrap_or_else(|e| match e {
+            EventRouteFailure::Fatal(error) => panic!("epoch projection: {error:?}"),
+            _ => panic!("epoch event routing"),
+        });
         assert_eq!(&*done.consensus, hot.tick_consensus_records.last().unwrap());
         let frame = &mut done.frame;
         let stage = frame.commands.stage.as_ref().unwrap();
@@ -238,4 +236,33 @@ fn observation_hashes_the_current_private_prefix_and_escrow_closes_passively() {
             power
         );
     });
+}
+
+#[test]
+fn emergency_power_is_bound_to_the_completion_world_even_after_restore() {
+    let (mut world, _, _, [_, start, _]) = recipe_fifo_source();
+    world.chain_resource_manifest.world_id = "recipe".into();
+    world.chain_resource_manifest.chain_id = "native".into();
+    world.chain_resource_manifest.genesis_ref = Some("original".into());
+    let id = world.submit_action(start);
+    world.step_with_modules(&mut NoModule).unwrap();
+    let binding = world.world_rule_binding().unwrap();
+    let job = world.state.pending_recipe_jobs.get_mut(&id).unwrap();
+    job.emergency_power_world_binding = Some(binding);
+    world.state.time = job.ready_at - 1;
+    compare(world.clone(), |hot, _| {
+        assert!(hot.state.settled_recipe_job_ids.contains(&id))
+    });
+    for genesis in [None, Some("rebound".to_owned())] {
+        world.chain_resource_manifest.genesis_ref = genesis;
+        compare(world.clone(), |hot, _| {
+            assert_eq!(
+                hot.state.pending_recipe_jobs[&id],
+                world.state.pending_recipe_jobs[&id]
+            );
+            assert!(!hot.state.settled_recipe_job_ids.contains(&id));
+            assert!(!hot.state.recipe_completion_receipts.contains_key(&id));
+            assert_eq!(hot.state.material_ledgers, world.state.material_ledgers);
+        });
+    }
 }
