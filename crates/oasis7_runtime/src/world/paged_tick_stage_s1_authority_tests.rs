@@ -486,7 +486,7 @@ mod intent_session_recheck {
         );
     }
 
-    fn with_writer(
+    pub(super) fn with_writer(
         world: &World,
         accepted_parent_original: Option<&[u8]>,
         run: impl FnOnce(&QualifiedIntentAppend<'_>),
@@ -868,6 +868,13 @@ mod intent_session_recheck {
                                     && op.event_start == 1
                                     && op.event_end == 1));
                                 assert_eq!(ops[1].ordinal, 2);
+                                let joined = frame.stage_s1_batch_operations(&batch).unwrap();
+                                assert_eq!(joined.len(), 3);
+                                assert_eq!(joined[0].ordinal, 0);
+                                assert_eq!((joined[0].event_start, joined[0].event_end), (0, 1));
+                                assert!(matches!(joined[0].kind, StageS1OriginalKind::Register));
+                                assert_eq!(joined[1].original, wires[0]);
+                                assert_eq!(joined[2].original, wires[1]);
                             }
                             drop(batch);
                             assert!(
@@ -1013,3 +1020,7 @@ mod intent_session_recheck {
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
+
+#[cfg(unix)]
+#[path = "paged_tick_stage_s1_queue_tests.rs"]
+mod queue_tests;

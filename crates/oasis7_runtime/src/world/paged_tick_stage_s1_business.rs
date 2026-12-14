@@ -17,6 +17,7 @@ fn invalid() -> PagedActionError {
 pub(in super::super::super) struct BusinessLedger {
     tick: u64,
     count: usize,
+    prefix: usize,
     spends: Vec<SessionQuotaSpend>,
     operations: Vec<StageS1OriginalOperation>,
     // Release backing after the vectors even when the admission loan drops first.
@@ -33,11 +34,14 @@ impl BusinessLedger {
                     + size_of::<StageS1OriginalOperation>()
                     + MAX_INTENT_BYTES)
     }
-    pub(super) fn new(
+    pub(super) fn new<C: FnMut() -> bool>(
         tick: u64,
         count: usize,
         fee: Arc<MemoryReservation>,
+        authority: Option<&PreparedSessionPrefix<'_>>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, PagedActionError> {
+        let prefix = authority.map_or(0, |p| p.operations.len());
         let mut spends = Vec::new();
         let mut operations = Vec::new();
         spends.try_reserve_exact(count).map_err(|_| invalid())?;
@@ -45,7 +49,11 @@ impl BusinessLedger {
         if spends.capacity() != count || operations.capacity() != count {
             return Err(invalid());
         }
+        if let Some(p) = authority {
+            p.append_wal_operations(&mut operations, ctx)?;
+        }
         Ok(Self {
+            prefix,
             tick,
             count,
             fee,
@@ -98,8 +106,22 @@ where
             if !Arc::ptr_eq(&batch.fee, &ledger.fee) || ledger.operations.len() != ledger.count {
                 return Err(invalid());
             }
-            Ok(ledger.operations.as_slice())
+            Ok(&ledger.operations[ledger.prefix..])
         })
+    }
+
+    /// The original-record writer consumes one contiguous authority and
+    /// business ledger. A partial batch cannot lend even its first receipt.
+    pub(in super::super::super) fn stage_s1_batch_operations(
+        &self,
+        batch: &Admitted<'_>,
+    ) -> Result<&[StageS1OriginalOperation], PagedActionError> {
+        self.stage_s1_business_operations(batch)?;
+        Ok(&self
+            .stage_s1_batch
+            .as_ref()
+            .expect("qualified business ledger")
+            .operations)
     }
 
     /// Call at the command boundary after routing all private action events.
@@ -122,17 +144,18 @@ where
             }
             let row = batch
                 .ordered
-                .get(ledger.operations.len())
+                .get(
+                    ledger
+                        .operations
+                        .len()
+                        .checked_sub(ledger.prefix)
+                        .ok_or_else(invalid)?,
+                )
                 .ok_or_else(invalid)?;
-            let start = ledger.operations.last().map_or_else(
-                || {
-                    self.stage_s1_authority
-                        .as_ref()
-                        .and_then(|p| p.operations.last())
-                        .map_or(0, |op| op.event_range.end)
-                },
-                |op| op.event_end,
-            );
+            if row.ordinal as usize != ledger.operations.len() {
+                return Err(invalid());
+            }
+            let start = ledger.operations.last().map_or(0, |op| op.event_end);
             let count = self
                 .commands
                 .stage
