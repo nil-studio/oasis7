@@ -232,6 +232,115 @@ pub(super) fn serialize_claim_projection<S: SerializeStruct>(
     Ok(())
 }
 
+impl TickClaimTokenFields<'_> {
+    pub(super) fn serialize_vesting_and_issuance<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_genesis_buckets",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_genesis_buckets,
+                    changes: &edits.buckets,
+                },
+            )?;
+            output.serialize_field(
+                "main_token_epoch_issuance_records",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_epoch_issuance_records,
+                    changes: &edits.issuance,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_genesis_buckets",
+                &state.main_token_genesis_buckets,
+            )?;
+            output.serialize_field(
+                "main_token_epoch_issuance_records",
+                &state.main_token_epoch_issuance_records,
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn serialize_nonces<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_claim_nonces",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_claim_nonces,
+                    changes: &edits.claims,
+                },
+            )?;
+            output.serialize_field(
+                "main_token_transfer_nonces",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_transfer_nonces,
+                    changes: &edits.transfers,
+                },
+            )?;
+        } else {
+            output.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
+            output.serialize_field(
+                "main_token_transfer_nonces",
+                &state.main_token_transfer_nonces,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl TickClaimTokenFields<'_> {
+    pub(super) fn serialize_policies<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_scheduled_policy_updates",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_scheduled_policy_updates,
+                    changes: &edits.policies,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_scheduled_policy_updates",
+                &state.main_token_scheduled_policy_updates,
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn serialize_distributions<S: SerializeStruct>(
+        tokens: Option<&Self>,
+        state: &WorldState,
+        output: &mut S,
+    ) -> Result<(), S::Error> {
+        if let Some(edits) = tokens.and_then(|t| t.monetary) {
+            output.serialize_field(
+                "main_token_treasury_distribution_records",
+                &super::tick_material_replay::PatchedRows {
+                    base: &state.main_token_treasury_distribution_records,
+                    changes: &edits.distributions,
+                },
+            )?;
+        } else {
+            output.serialize_field(
+                "main_token_treasury_distribution_records",
+                &state.main_token_treasury_distribution_records,
+            )?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -375,114 +484,5 @@ mod tests {
                 last_epoch: 7,
             });
         assert!(serde_cbor::to_vec(&projection).is_err());
-    }
-}
-
-impl TickClaimTokenFields<'_> {
-    pub(super) fn serialize_vesting_and_issuance<S: SerializeStruct>(
-        tokens: Option<&Self>,
-        state: &WorldState,
-        output: &mut S,
-    ) -> Result<(), S::Error> {
-        if let Some(edits) = tokens.and_then(|t| t.monetary) {
-            output.serialize_field(
-                "main_token_genesis_buckets",
-                &super::tick_material_replay::PatchedRows {
-                    base: &state.main_token_genesis_buckets,
-                    changes: &edits.buckets,
-                },
-            )?;
-            output.serialize_field(
-                "main_token_epoch_issuance_records",
-                &super::tick_material_replay::PatchedRows {
-                    base: &state.main_token_epoch_issuance_records,
-                    changes: &edits.issuance,
-                },
-            )?;
-        } else {
-            output.serialize_field(
-                "main_token_genesis_buckets",
-                &state.main_token_genesis_buckets,
-            )?;
-            output.serialize_field(
-                "main_token_epoch_issuance_records",
-                &state.main_token_epoch_issuance_records,
-            )?;
-        }
-        Ok(())
-    }
-    pub(super) fn serialize_nonces<S: SerializeStruct>(
-        tokens: Option<&Self>,
-        state: &WorldState,
-        output: &mut S,
-    ) -> Result<(), S::Error> {
-        if let Some(edits) = tokens.and_then(|t| t.monetary) {
-            output.serialize_field(
-                "main_token_claim_nonces",
-                &super::tick_material_replay::PatchedRows {
-                    base: &state.main_token_claim_nonces,
-                    changes: &edits.claims,
-                },
-            )?;
-            output.serialize_field(
-                "main_token_transfer_nonces",
-                &super::tick_material_replay::PatchedRows {
-                    base: &state.main_token_transfer_nonces,
-                    changes: &edits.transfers,
-                },
-            )?;
-        } else {
-            output.serialize_field("main_token_claim_nonces", &state.main_token_claim_nonces)?;
-            output.serialize_field(
-                "main_token_transfer_nonces",
-                &state.main_token_transfer_nonces,
-            )?;
-        }
-        Ok(())
-    }
-}
-
-impl TickClaimTokenFields<'_> {
-    pub(super) fn serialize_policies<S: SerializeStruct>(
-        tokens: Option<&Self>,
-        state: &WorldState,
-        output: &mut S,
-    ) -> Result<(), S::Error> {
-        if let Some(edits) = tokens.and_then(|t| t.monetary) {
-            output.serialize_field(
-                "main_token_scheduled_policy_updates",
-                &super::tick_material_replay::PatchedRows {
-                    base: &state.main_token_scheduled_policy_updates,
-                    changes: &edits.policies,
-                },
-            )?;
-        } else {
-            output.serialize_field(
-                "main_token_scheduled_policy_updates",
-                &state.main_token_scheduled_policy_updates,
-            )?;
-        }
-        Ok(())
-    }
-    pub(super) fn serialize_distributions<S: SerializeStruct>(
-        tokens: Option<&Self>,
-        state: &WorldState,
-        output: &mut S,
-    ) -> Result<(), S::Error> {
-        if let Some(edits) = tokens.and_then(|t| t.monetary) {
-            output.serialize_field(
-                "main_token_treasury_distribution_records",
-                &super::tick_material_replay::PatchedRows {
-                    base: &state.main_token_treasury_distribution_records,
-                    changes: &edits.distributions,
-                },
-            )?;
-        } else {
-            output.serialize_field(
-                "main_token_treasury_distribution_records",
-                &state.main_token_treasury_distribution_records,
-            )?;
-        }
-        Ok(())
     }
 }
