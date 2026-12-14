@@ -77,6 +77,18 @@ impl OwnedRegisteredAgent {
     }
 }
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    pub fn construct_manufactured_agent(
+        &mut self,
+        id: &str,
+        pos: oasis7_agent_api::world_action::GeoPos,
+        now: crate::types::WorldTime,
+        maximum: usize,
+    ) -> Result<OwnedRegisteredAgent> {
+        let mut cell = self.construct_registered_agent(id, pos, now, maximum)?;
+        self.charge_work(1, 0)?;
+        cell.value.state.resources = Default::default();
+        Ok(cell)
+    }
     /// The caller supplies the already validated registration DATA and actual
     /// allocator clock. This factory does not check registration eligibility.
     pub fn construct_registered_agent(

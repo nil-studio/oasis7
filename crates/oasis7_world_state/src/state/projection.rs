@@ -1,4 +1,5 @@
 mod governance;
+mod industrial_terminal;
 mod tick_alliances;
 mod tick_contracts;
 mod tick_factory_builds;

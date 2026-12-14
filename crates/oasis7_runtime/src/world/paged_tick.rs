@@ -129,6 +129,13 @@ mod recipe;
 mod recipe_due;
 #[path = "paged_tick_recipe_rows.rs"]
 mod recipe_rows;
+#[path = "paged_tick_recipe_settlement.rs"]
+mod recipe_settlement;
+pub(in crate::world) enum SystemTailEvent {
+    Epoch(claims::roster::EpochEvent),
+    Recipe(recipe_settlement::RecipeTerminalEvent),
+    Contract(economic_contracts::expiry::ContractExpiryEvent),
+}
 #[path = "paged_tick_rule_frame.rs"]
 mod rule_frame;
 #[path = "paged_tick_rule_settlement.rs"]

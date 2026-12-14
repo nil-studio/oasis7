@@ -84,9 +84,7 @@ fn native_close_tail_rebinds_second_close_to_first_admitted_original() {
             let expected = native.process_organization_activity_tick_close().unwrap();
             assert_eq!(expected.len(), 2);
             assert_eq!(
-                frame
-                    .contribute_organization_activity_closes(&[], MAX)
-                    .unwrap(),
+                frame.contribute_organization_activity_closes(MAX).unwrap(),
                 2
             );
             let stage = frame.commands.stage.as_ref().unwrap();
@@ -150,9 +148,7 @@ fn native_close_tail_rebinds_second_close_to_first_admitted_original() {
                 assert_eq!(actual.paused_reason, native.activity_evidence_paused_reason);
             }
             assert_eq!(
-                frame
-                    .contribute_organization_activity_closes(&[], MAX)
-                    .unwrap(),
+                frame.contribute_organization_activity_closes(MAX).unwrap(),
                 0
             );
             assert_eq!(frame.organization.entries.len(), 2);
@@ -169,9 +165,7 @@ fn missing_anchor_and_cancelled_closes_do_not_append_or_publish_rows() {
         || false,
         |frame, _| {
             assert_eq!(
-                frame
-                    .contribute_organization_activity_closes(&[], MAX)
-                    .unwrap(),
+                frame.contribute_organization_activity_closes(MAX).unwrap(),
                 0
             );
             assert!(frame.organization.entries.is_empty());
@@ -207,7 +201,7 @@ fn missing_anchor_and_cancelled_closes_do_not_append_or_publish_rows() {
                 .count();
             cancelled.set(true);
             assert!(matches!(
-                frame.contribute_organization_activity_closes(&[], MAX),
+                frame.contribute_organization_activity_closes(MAX),
                 Err(OrganizationActivityCloseFailure::Runtime(_)),
             ));
             assert!(frame.organization.entries.is_empty());

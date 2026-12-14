@@ -107,6 +107,9 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         "BudgetContractV1",
         "RuntimeBindingV1",
         "ProviderObservation",
+        "CapabilityCatalogSnapshot",
+        "CapabilityInvocationContext",
+        "ModuleCommandCatalogEntry",
         "ProviderExecutionMode",
         "ActionCatalogEntry",
         "AgentChatRequest",
@@ -223,7 +226,14 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             | "RuntimeCognitionResponseArtifactV1" => {
                 Some("crates/oasis7_agent_api/src/world_cognition.rs")
             }
+            "CapabilityAudience"
+            | "CapabilityCatalogEntry"
+            | "CapabilityCatalogSnapshot"
+            | "CapabilityPresenter"
+            | "CapabilitySubject" => Some("crates/oasis7_wasm_abi/src/capability_v2.rs"),
+            "ModuleCommandCatalogEntry" => Some("crates/oasis7_wasm_abi/src/lib.rs"),
             "ActionCatalogEntry"
+            | "CapabilityInvocationContext"
             | "ProviderExecutionMode"
             | "ProviderInteractionTarget"
             | "ProviderMissionContext"
@@ -303,6 +313,18 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     ..Attrs::default()
                 },
             )
+        } else if name == "CapabilitySubject" {
+            if !matches!(decl, Decl::Enum(_)) {
+                return Err("capability subject shape changed".into());
+            }
+            (
+                Site::Enum(name),
+                Attrs {
+                    tag: Some("kind".into()),
+                    rename_all: Some("snake_case".into()),
+                    ..Attrs::default()
+                },
+            )
         } else if name == "CognitionWakeDispositionV1" {
             if !matches!(decl, Decl::Enum(_)) {
                 return Err("wake disposition shape changed".into());
@@ -377,6 +399,8 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                 "AgentChatRequest" => id != "agent_id" && id != "message",
                 "CognitionIntentV1" => id == "causal_proposal" || id == "task_fence",
                 "RuntimeBindingV1" => id == "finality_block_hash",
+                "CapabilityAudience" => id == "target_id",
+                "CapabilityPresenter" => id == "session_id" || id == "attestation_ref",
                 "ProviderMissionContext" => id == "blocked_reason",
                 "ProviderNearbyEntity" => id == "interaction_hint",
                 "SafeAlternativeOperationV1" => id == "predecessor_request_id",
@@ -388,6 +412,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
             let default_only = field_id.is_some_and(|id| match name.as_str() {
                 "RuntimeCognitionBaseBindingV1" => id == "finality_block_hash",
                 "PlayerAuthProof" => id == "scheme",
+                "CapabilityCatalogSnapshot" => id == "entries",
                 "ProviderObservation" => id == "nearby_entities" || id == "recent_events",
                 "ProviderSelfState" => id == "status_flags",
                 "CognitionLeaseQuoteV1" => id == "payer_id" || id == "valid_until_tick",
@@ -436,6 +461,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
                     .contains(&id.to_string().as_str())
             });
             let empty_predicate = field_id.and_then(|id| match name.as_str() {
+                "CapabilityCatalogEntry" if id == "eligible_grant_ids" => Some("Vec::is_empty"),
                 "ProviderSelfState" if id == "resource_summary" => Some("BTreeMap::is_empty"),
                 "ProviderObservation"
                     if id == "local_navigation_graph"

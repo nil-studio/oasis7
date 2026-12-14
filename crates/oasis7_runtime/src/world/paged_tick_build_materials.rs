@@ -109,6 +109,26 @@ impl MaterialRows<'_> {
 }
 
 impl MaterialRows<'_> {
+    pub(in super::super) fn prepare_conversion<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        values: &std::collections::BTreeMap<String, i64>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildMaterials> {
+        self.qualify(ctx)?;
+        let row = self.sparse.prepare_ledger(
+            id,
+            || {
+                values
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), TickMaterialCellEdit::Set(*v)))
+            },
+            maximum,
+            ctx,
+        )?;
+        self.sparse.prepare([Some(row), None], false, maximum, ctx)
+    }
     pub(in super::super) fn prepare_starter_materials<C: FnMut() -> bool>(
         &self,
         g: &oasis7_world_state::world_rules::StarterGrant,

@@ -113,7 +113,11 @@ where
             .pending(id, ctx)?
             .or_else(|| state.pending_recipe_jobs.get(&id))
             .ok_or_else(invalid)?;
-        if job.job_id != id || job.ready_at != due.ready_at || job.ready_at > self.clock.time() {
+        if self.factories.recipes.terminated(id, ctx)?
+            || job.job_id != id
+            || job.ready_at != due.ready_at
+            || job.ready_at > self.clock.time()
+        {
             return Err(invalid());
         }
         let stack = job

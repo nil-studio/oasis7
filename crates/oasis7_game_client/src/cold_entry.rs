@@ -15,19 +15,15 @@ use std::{
 };
 use zeroize::Zeroizing;
 #[path = "cold_entry_run.rs"]
-// dark: #9439
 pub(crate) mod execution;
 #[cfg(test)]
 pub(crate) use execution::participant_result;
 #[path = "cold_entry_login.rs"]
-// dark: #9439
 pub(crate) mod login;
 #[cfg(test)]
 #[path = "cold_entry_tests.rs"]
 mod tests;
-// dark: #9439
 pub(crate) const SCOPE: &str = "trusted-cold-entry/v1";
-// dark: #9439
 pub(crate) const PLAN: &str = "immutable-plan";
 const STAGES: [&str; 10] = [
     "registration",
@@ -45,7 +41,6 @@ pub(crate) const HELP: &str = "oasis7_game_client cold-entry init --plan <privat
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-// dark: #9439
 pub(crate) struct ColdEntryPlan {
     pub(crate) owner_approved: bool,
     pub(crate) entry: ParticipantClientConfig,
@@ -62,14 +57,12 @@ pub(crate) struct ColdEntryPlan {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-// dark: #9439
 pub(crate) enum Starter {
     Claim,
     Skip,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-// dark: #9439
 pub(crate) struct ImmutablePlan {
     pub(crate) plan: ColdEntryPlan,
     pub(crate) operations: Vec<String>,
@@ -166,13 +159,11 @@ fn private_json<T: serde::de::DeserializeOwned>(path: &Path, bound: usize) -> Re
     oasis7_agent_api::game::parse_request(&bytes)
         .map_err(|_| "invalid bounded private input".into())
 }
-// dark: #9439
 pub(crate) fn random_operation() -> Result<String, String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| "cold entry randomness unavailable")?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
-// dark: #9439
 pub(crate) fn initialize(plan: ColdEntryPlan, password: &[u8]) -> Result<Value, String> {
     // Discovery is deliberately before creating even the orchestration namespace.
     preflight(&plan)?;
@@ -233,7 +224,6 @@ fn initialize_vaults(plan: ColdEntryPlan, password: &[u8]) -> Result<Value, Stri
         json!({"stage":"initialized","state":"confirmed","next_action":"explicit_cold_entry_run","network_effects":"discovery_only"}),
     )
 }
-// dark: #9439
 pub(crate) fn open(
     directory: &Path,
     password: &[u8],

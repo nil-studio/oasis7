@@ -16,6 +16,7 @@ pub fn normalized_factory_durability_ppm(durability_ppm: i64) -> i64 {
 }
 
 pub struct FactoryDurabilityProjection<'a> {
+    terminal: Option<&'a FactoryProductionState>,
     factory: &'a FactoryState,
     durability_ppm: i64,
     paused: bool,
@@ -29,11 +30,16 @@ impl<'a> FactoryDurabilityProjection<'a> {
             factory,
             durability_ppm,
             paused: false,
+            terminal: None,
             followup: TickProductionFollowup::default(),
             recipe_start: None,
         }
     }
 
+    pub(super) fn with_terminal(mut self, terminal: Option<&'a FactoryProductionState>) -> Self {
+        self.terminal = terminal;
+        self
+    }
     pub(super) fn with_paused_production(mut self, paused: bool) -> Self {
         self.paused = paused;
         self
@@ -172,6 +178,7 @@ impl Serialize for FactoryDurabilityProjection<'_> {
         state.serialize_field("input_ledger", input_ledger)?;
         state.serialize_field("output_ledger", output_ledger)?;
         state.serialize_field("durability_ppm", &self.durability_ppm)?;
+        let production = self.terminal.unwrap_or(production);
         // Both pause and nonterminal block clear the same previous job and
         // stable-line history. Neither replaces current_blocker_action_id.
         let cleared;

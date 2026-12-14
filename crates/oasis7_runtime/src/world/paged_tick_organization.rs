@@ -1,4 +1,5 @@
 //! Paid organization replay within the private ordinary Tick.
+use super::economic_contracts::PriorObservations;
 use super::{
     ControlPageContext, PagedActionError,
     agents::{AgentRows, pay_lookup},
@@ -25,10 +26,11 @@ use std::{mem::size_of, sync::Arc};
 mod authority;
 // dark: #8600
 #[path = "paged_tick_organization_activity_close.rs"]
-mod activity_close;
+pub(super) mod activity_close;
 // dark: #8600
 #[path = "paged_tick_direct_estate_deposit.rs"]
 mod direct_deposit;
+pub(super) use direct_deposit::order_command;
 // dark: #8600
 #[path = "paged_tick_case_projection.rs"]
 mod case_projection;
@@ -235,12 +237,13 @@ impl<'a> OrganizationRows<'a> {
 
     pub(super) fn project_debits<'r>(
         &'r self,
-        power: &'r std::collections::BTreeMap<String, i64>,
+        recipes: &'r super::recipe_rows::RecipeRows,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<ReservedValue<oasis7_world_state::state::TickRuleDebits<'r>>> {
         use oasis7_proto::memory_budget::requested_btree_bytes;
         use oasis7_world_state::state::TickRuleDebits;
+        let power = &recipes.power.values;
         self.qualify(ctx)?;
         let count = self.entries.len();
         let nodes = requested_btree_bytes::<&str, &OrganizationDepositDelta>(count)
@@ -341,9 +344,27 @@ impl<'a> OrganizationRows<'a> {
             }
             rows.manifests.insert(org, delta.as_ref());
         }
+        recipes
+            .settlements
+            .project(&mut rows.recovery, &mut fee, maximum, ctx)?;
         // Source prescan and canonical hash each merge ordered maps. A
         // comparison consumes a retained or staged key in either pass.
         if !rows.is_empty() {
+            if !rows.recovery.orders.is_empty() {
+                let world = &self.base.state;
+                for count in [
+                    world.pending_recipe_jobs.len(),
+                    world.settled_recipe_job_ids.len(),
+                    world.industry_settlement_orders.len(),
+                    world.factory_production_failure_dispositions.len(),
+                    self.entries.len(),
+                ] {
+                    ctx.charge_work(
+                        (count as u64).saturating_mul(256),
+                        (count as u64).saturating_mul(2048),
+                    )?;
+                }
+            }
             case_projection::pay_recovery(&rows, base, ctx)?;
             case_projection::pay_histories(&rows, base, ctx)?;
             let continuity = &base.organization_continuity;
@@ -396,26 +417,6 @@ impl<'a> OrganizationRows<'a> {
         Ok(fee.retain(rows))
     }
 
-    pub(super) fn contract_views<'r>(
-        &'r self,
-        base: &WorldState,
-        actors: &'r AgentRows<'_>,
-        contract_stages: usize,
-        maximum: usize,
-        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
-    ) -> Result<OrganizationViews<'r>> {
-        ctx.charge_work(2, 0)?;
-        if !std::ptr::eq(&self.base.state, base) {
-            return Err(invalid());
-        }
-        if !self.entries.is_empty() && contract_stages != 0 {
-            return Err(PagedActionError::Invalid(
-                "unordered Tick organization observations",
-            ));
-        }
-        self.views_with_tail(Some(actors), &[], contract_stages, maximum, ctx)
-    }
-
     fn views<'r>(
         &'r self,
         actors: Option<&'r AgentRows<'_>>,
@@ -423,36 +424,44 @@ impl<'a> OrganizationRows<'a> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<OrganizationViews<'r>> {
-        self.views_with_tail(actors, loans, 0, maximum, ctx)
+        self.views_with_tail(actors, loans, None, 0, maximum, ctx)
     }
 
     fn views_with_tail<'r>(
         &'r self,
         actors: Option<&'r AgentRows<'_>>,
         loans: &'r [OrganizationInputLoan<'r>],
+        prior: Option<&PriorObservations<'r>>,
         activity_tail: usize,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<OrganizationViews<'r>> {
         self.qualify(ctx)?;
-        let mut counts = [0, activity_tail, 0, 0];
+        let mut counts = [
+            0,
+            activity_tail
+                .checked_add(prior.map_or(0, |p| p.stage_count))
+                .ok_or_else(invalid)?,
+            0,
+            0,
+        ];
         if let Some(actors) = actors {
             actors.visit_organization_actors(ctx, |_, _| {
                 counts[1] = counts[1].checked_add(1).ok_or_else(invalid)?;
                 Ok(())
             })?;
         }
-        let mut prior = 0;
+        let mut previous_position = 0;
         for loan in loans {
             ctx.charge_work(1, 0)?;
-            if loan.position < prior
+            if loan.position < previous_position
                 || loan.position > self.entries.len()
                 || !loan.evidence.uses_budget(ctx.memory_budget())
             {
                 return Err(invalid());
             }
-            prior = loan.position;
-            count_evidence(&loan.evidence, &mut counts)?;
+            previous_position = loan.position;
+            direct_deposit::count_evidence(&loan.evidence, &mut counts)?;
         }
         for entry in &self.entries {
             ctx.charge_work(1, 0)?;
@@ -462,12 +471,16 @@ impl<'a> OrganizationRows<'a> {
                         &effect.delta,
                         OrganizationEffect::Availability(_)
                     ));
+                    if matches!(&effect.delta,OrganizationEffect::Recovery(row) if row.order.is_some())
+                    {
+                        counts[1] = counts[1].checked_add(1).ok_or_else(invalid)?;
+                    }
                     counts[slot] = counts[slot].checked_add(1).ok_or_else(invalid)?;
                     counts[3] = counts[3]
                         .checked_add(usize::from(effect.delta.receipt().is_some()))
                         .ok_or_else(invalid)?;
                 }
-                Entry::Evidence(evidence) => count_evidence(evidence, &mut counts)?,
+                Entry::Evidence(evidence) => direct_deposit::count_evidence(evidence, &mut counts)?,
             }
         }
         let charged = [
@@ -504,9 +517,18 @@ impl<'a> OrganizationRows<'a> {
         {
             return Err(invalid());
         }
+        let mut observations = prior
+            .into_iter()
+            .flat_map(PriorObservations::positioned)
+            .peekable();
         let mut loans = loans.iter().peekable();
         for position in 0..=self.entries.len() {
             ctx.charge_work(1, 0)?;
+            while observations.peek().is_some_and(|(at, _)| *at == position) {
+                let (_, row) = observations.next().ok_or_else(invalid)?;
+                ctx.charge_work(1, 0)?;
+                views.append_contract_observations(row.change().stages(), ctx)?;
+            }
             while loans.peek().is_some_and(|loan| loan.position == position) {
                 ctx.charge_work(1, 0)?;
                 views.push_evidence(
@@ -531,6 +553,14 @@ impl<'a> OrganizationRows<'a> {
                     match &effect.delta {
                         OrganizationEffect::Recovery(row) => {
                             views.recovery.push(row);
+                            if let Some(o) = &row.order {
+                                views
+                                    .activity
+                                    .push(OrganizationActivityStage::IndustrialOrder {
+                                        key: &o.key,
+                                        row: &o.row,
+                                    });
+                            }
                             views.activity.push(OrganizationActivityStage::RuleReceipt {
                                 key: &row.receipt.0,
                                 row: &row.receipt.1,
@@ -560,6 +590,9 @@ impl<'a> OrganizationRows<'a> {
                 });
                 Ok(())
             })?;
+        }
+        if observations.next().is_some() {
+            return Err(invalid());
         }
         Ok(views)
     }
@@ -911,22 +944,6 @@ impl OrganizationInstall {
         }
         Ok(())
     }
-}
-
-fn count_evidence(evidence: &OrganizationEvidence<'_>, counts: &mut [usize; 4]) -> Result<()> {
-    let slot = if matches!(evidence, OrganizationEvidence::Proposal { .. }) {
-        2
-    } else {
-        1
-    };
-    counts[slot] = counts[slot].checked_add(1).ok_or_else(invalid)?;
-    if matches!(
-        evidence,
-        OrganizationEvidence::Activity(OrganizationActivityStage::RuleReceipt { .. })
-    ) {
-        counts[3] = counts[3].checked_add(1).ok_or_else(invalid)?;
-    }
-    Ok(())
 }
 
 pub(super) struct OrganizationViews<'a> {

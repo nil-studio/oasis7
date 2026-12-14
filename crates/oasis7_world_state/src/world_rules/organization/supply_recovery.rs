@@ -27,15 +27,48 @@ pub struct MinimumRegistration {
 mod emergency;
 #[path = "industrial_escrow.rs"]
 mod escrow;
+#[path = "industrial_execution.rs"]
+mod execution;
+#[path = "manufacturing.rs"]
+mod manufacturing;
+pub use manufacturing::{Delivery, OrderChange, OrderFiles};
 #[path = "substitution_authority.rs"]
 mod publication;
 #[path = "starter.rs"]
 mod starter;
 use crate::world_rules::EmergencySupplyStateV1 as Emergency;
-use oasis7_agent_api::world_action::IndustrialWorkStateV1 as WorkState;
 use oasis7_agent_api::world_action::SubstitutionExecutionAuthorityV1 as Substitute;
+use oasis7_agent_api::world_action::{
+    IndustrialWorkStateV1 as WorkState, SubstitutionStateV1 as Substitutions,
+};
 pub use starter::StarterGrant;
+#[derive(Debug)]
+pub struct IndustrialStop {
+    pub failure: crate::state::FactoryProductionFailureDispositionV1,
+    pub order: u64,
+    pub next: u64,
+    pub factory: Option<crate::FactoryState>,
+    pub activity: crate::AgentActivityV1,
+    pub bytes: usize,
+}
+#[derive(Debug)]
+pub struct IndustrialStart {
+    pub job: crate::state::RecipeJobState,
+    pub job_bytes: usize,
+    pub active_jobs: u16,
+    pub at: u64,
+    pub consumed: BTreeMap<String, i64>,
+    pub paths: BTreeMap<String, i64>,
+}
 pub struct SupplyInputs<'a> {
+    pub delivery_probe: Option<&'a std::cell::Cell<bool>>,
+    pub observation: Option<&'a BTreeMap<&'a str, i64>>,
+    pub order: Option<OrderFiles<'a>>,
+    pub stage: crate::IndustryStage,
+    pub industry: &'a crate::state::TickIndustryEdits,
+    pub paths: &'a [(&'a str, i64)],
+    pub other_factories: &'a [crate::state::TickFactoryFields<'a>],
+    pub pending: &'a [&'a crate::state::RecipeJobState],
     pub supplier: Option<i64>,
     pub request_digest: &'a std::cell::Cell<bool>,
     pub state_digest: Option<&'a str>,
@@ -46,8 +79,12 @@ pub struct SupplyInputs<'a> {
 }
 #[derive(Debug)]
 pub struct SupplyRecovery {
+    pub order: Option<Box<OrderChange>>,
+    pub stop: Option<Box<IndustrialStop>>,
+    pub start: Option<Box<IndustrialStart>>,
     pub starter: Option<Box<StarterGrant>>,
     pub emergency: Option<Box<Emergency>>,
+    pub execution: Option<Box<Substitutions>>,
     pub work: Option<Box<WorkState>>,
     pub substitute: Option<(String, Box<Substitute>)>,
     pub electricity: Option<i64>,
@@ -55,6 +92,7 @@ pub struct SupplyRecovery {
     pub minimum: Option<MinimumRegistration>,
     pub receipt: (String, WorldRuleReceiptV1),
     pub activity: Option<(String, u64)>,
+    pub conversion: Option<(MaterialLedgerId, BTreeMap<String, i64>)>,
     pub credit: Option<(MaterialLedgerId, String, i64)>,
     pub auth: Option<(String, Auth)>,
     pub batches: Vec<(String, Batch)>,
@@ -339,8 +377,12 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             fund.add(&mut meter, bytes)?;
             meter.charge(bytes, bytes)?;
             let mut change = SupplyRecovery {
+                order:None,
+                stop:None,
+                start:None,
                 starter: None,
                 emergency: None,
+                execution: None,
                 work: None,
                 substitute: None,
                 electricity: None,
@@ -357,6 +399,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 ),
                 activity: (input.action_id != 0).then(|| (input.actor.to_owned(), now)),
                 minimum: None,
+                conversion:None,
                 credit: None,
                 auth: None,
                 shipment: None,
@@ -368,6 +411,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 prior: latest.prior,
             };
             let result = match input.command {
+                _ if latest.order.is_some()=>execution::Transition{read,latest,input,event,command}.order(&mut change,&mut meter,&mut fund),
                 WorldRuleCommandV1::OrdinaryStarter { .. } => starter::Transition {
                     read,
                     latest,
@@ -376,11 +420,13 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     command,
                 }
                 .apply(&mut change, &mut meter, &mut fund),
+                WorldRuleCommandV1::RecipeSubstitution {command:op} if !matches!(op.as_ref(),oasis7_agent_api::world_action::RecipeSubstitutionCommandV1::PublishAuthority{..})=>execution::Transition{read,latest,input,event,command}.apply(&mut change,&mut meter,&mut fund),
                 WorldRuleCommandV1::RecipeSubstitution { .. } => {
                     source.publish(read, input, &mut change, &mut meter, &mut fund)
                 }
                 WorldRuleCommandV1::IndustrialWork { command: op } if escrow_command(op) => {
                     escrow::Transition {
+                        industry:latest.industry,stage:latest.stage,
                         request_digest: latest.request_digest,
                         state_digest: latest.state_digest,
                         factory: latest.factory,
@@ -393,8 +439,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     }
                     .apply(&mut change, &mut meter, &mut fund)
                 }
+                WorldRuleCommandV1::IndustrialWork{..}=>execution::Transition{read,latest,input,event,command}.apply(&mut change,&mut meter,&mut fund),
                 WorldRuleCommandV1::EmergencySupply { command: operation }
-                    if !input.command.is_runtime_observation() =>
+                    if !input.command.is_runtime_observation() || input.action_id==0 =>
                 {
                     emergency::Transition {
                         read,
@@ -435,9 +482,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[derive(Default, Debug)]
 pub struct TickSupplyChanges<'a> {
+    pub completed: BTreeMap<u64, &'a crate::state::RecipeCompletionReceiptV1>,
+    pub milestone: Option<&'a crate::state::StarterIndustrialMilestoneV1>,
+    pub manufacturing: BTreeMap<&'a str, &'a crate::world_rules::AgentIndustrialOrderV1>,
+    pub failures: BTreeMap<u64, &'a crate::state::FactoryProductionFailureDispositionV1>,
+    pub orders: BTreeMap<u64, u64>,
+    pub next_order: Option<u64>,
     pub claims: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::OrdinaryStarterClaimV1>,
     pub locations: BTreeMap<&'a str, &'a crate::AgentLocationAuthorityV1>,
     pub sites: BTreeMap<&'a str, &'a crate::FactorySiteAuthorityV1>,
+    pub decisions: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::SubstitutionDecisionV1>,
+    pub settlements: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::ConversionSettlementV1>,
+    pub domains: std::collections::BTreeSet<&'a str>,
+    pub terminal_used: BTreeMap<&'a str, &'a u64>,
+    pub residuals:
+        BTreeMap<&'a str, &'a oasis7_agent_api::world_action::SubstitutionResidualBalanceV1>,
+    pub receipts: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialReceiptV1>,
+    pub dispositions: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::DispositionPlanV1>,
+    pub sinks: std::collections::BTreeSet<&'a str>,
+    pub bindings: Vec<&'a oasis7_agent_api::world_action::ParentBindingRevisionV1>,
     pub substitutes: BTreeMap<&'a str, &'a Substitute>,
     pub emergency: Option<&'a Emergency>,
     pub lots: BTreeMap<&'a str, &'a oasis7_agent_api::world_action::IndustrialLotV1>,
