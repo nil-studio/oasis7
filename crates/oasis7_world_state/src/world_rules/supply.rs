@@ -57,9 +57,10 @@ pub fn lineage(auth: &SupplyAuthorizationV1, beneficiary: &str) -> String {
         beneficiary
     )
 }
+const MATERIAL_TRANSIT_AUTHORITY: bool = false;
 fn valid(_state: &WorldState, _auth: &SupplyAuthorizationV1, _now: u64) -> bool {
     // The unactivated draft material contract is not an Electricity authority.
-    false
+    MATERIAL_TRANSIT_AUTHORITY
 }
 
 #[path = "supply_policy.rs"]
@@ -439,3 +440,65 @@ mod observation;
 
 #[path = "supply_read.rs"]
 mod read;
+
+/// Legacy material transfers cannot satisfy the electricity obligation.
+/// Existing shipments and escrow still have independent recovery paths.
+pub(super) fn terminal_supply(command: &WorldRuleCommandV1) -> bool {
+    !MATERIAL_TRANSIT_AUTHORITY
+        && matches!(
+            command,
+            WorldRuleCommandV1::AuthorizeSupply { .. }
+                | WorldRuleCommandV1::RequestSupply { .. }
+                | WorldRuleCommandV1::FreezeSupply { .. }
+                | WorldRuleCommandV1::AllocateSupply { .. }
+                | WorldRuleCommandV1::DispatchSupply { .. }
+        )
+}
+
+pub(super) fn check_terminal_supply(
+    rules: Option<&WorldRulesStateV1>,
+    command: &WorldRuleCommandV1,
+    meter: &mut availability_work::Meter<'_>,
+) -> availability_work::Result<()> {
+    use WorldRuleCommandV1 as C;
+    if !terminal_supply(command) {
+        return Ok(());
+    }
+    let (id, reason) = match command {
+        C::AuthorizeSupply { material, .. } => {
+            meter.charge(1, material.len())?;
+            return Err(invalid(if material == "Electricity" {
+                "unsupported_resource_path"
+            } else {
+                "scope_mismatch"
+            })
+            .into());
+        }
+        C::RequestSupply {
+            authorization_id, ..
+        } => (authorization_id, "authorization_or_collection_closed"),
+        C::FreezeSupply { authorization_id } => {
+            (authorization_id, "batch_not_ready_or_already_frozen")
+        }
+        C::AllocateSupply { batch_id } | C::DispatchSupply { batch_id, .. } => {
+            meter.lookup(rules.map_or(0, |r| r.supply_batches.len()), batch_id.len())?;
+            let batch = rules
+                .and_then(|r| r.supply_batches.get(batch_id))
+                .ok_or_else(|| invalid("batch_missing"))?;
+            (
+                &batch.authorization_id,
+                if matches!(command, C::AllocateSupply { .. }) {
+                    "batch_not_executable"
+                } else {
+                    "allocation_or_dispatch_invalid"
+                },
+            )
+        }
+        _ => return Ok(()),
+    };
+    meter.lookup(rules.map_or(0, |r| r.supply_authorizations.len()), id.len())?;
+    if !rules.is_some_and(|r| r.supply_authorizations.contains_key(id)) {
+        return Err(invalid("authorization_missing").into());
+    }
+    Err(invalid(reason).into())
+}

@@ -41,7 +41,7 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
   - Viewer feedback contract regression
 - 边界：
   - 普通 `pre-commit` 是静默 no-op；这一层仅由操作者显式运行，不是自动提交门禁。
-  - 这一层不包含 `cargo test -p oasis7 --tests --features test_tier_required`。
+  - 这一层不包含 `oasis7_required_packages` 核心拆包测试（即 `./scripts/ci-tests.sh required --group oasis7_required`）。
   - 这一层也不包含 `cargo test -p pixel_world_bridge --lib` 与 `cargo check -p pixel_world_bridge --target wasm32-unknown-unknown`；若改动命中 `pixel_world_bridge` 或真实 bridge Rust/wasm 构建链路，显式执行 S5。
 
 <a id="core-viewer-suite-3"></a>
@@ -78,7 +78,6 @@ env -u RUSTC_WRAPPER cargo fmt --all -- --check
 ```bash
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib --features test_tier_required tests:: -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_simulator --lib --features test_tier_required tests:: -- --nocapture
-env -u RUSTC_WRAPPER cargo test -p oasis7 --lib --features test_tier_required simulator::tests:: -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --features test_tier_required viewer::live::tests:: -- --nocapture
 env -u RUSTC_WRAPPER cargo test -p oasis7_game_client viewer_web_bridge::tests:: -- --nocapture
 ```

@@ -1,0 +1,627 @@
+//! A terminal admission failure must also abandon the paid prefix.
+use super::super::super::super::governance::tests::{proof, required_actions};
+use super::*;
+
+fn compare_abort(action: Action, signed: bool, late: bool) {
+    let (mut world, build) = funded_build();
+    if late {
+        world.submit_action(build.clone());
+    }
+    if signed {
+        world.submit_governance_action(action, proof());
+    } else {
+        world.submit_action(action);
+    }
+    if !late {
+        world.submit_action(build);
+    }
+    let mut hot = world.clone();
+    let expected = hot.step_with_modules(&mut NoModule).unwrap_err();
+    assert_eq!(hot.state, world.state);
+    assert_eq!(hot.journal, world.journal);
+    with_phase(world, no_stop, |phase, worker| {
+        let control = phase.frame.control;
+        match phase.drain_native_fifo(worker, MAX) {
+            Err(NativeBuildFifoFailure::Control(PagedActionError::Effects(error))) => {
+                assert_eq!(
+                    format!("{:?}", error.world_error().unwrap()),
+                    format!("{expected:?}")
+                );
+            }
+            _ => panic!("native FIFO did not preserve {expected:?}"),
+        }
+        assert_aborted(control);
+    });
+}
+#[test]
+fn ordinary_governance_aborts_before_changing_authority_or_installing_prefix() {
+    for action in required_actions() {
+        for signed in [false, true] {
+            compare_abort(action.clone(), signed, true);
+        }
+    }
+}
+#[test]
+fn service_intent_requires_driver_and_preserves_governance_error_priority() {
+    for late in [false, true] {
+        for signed in [false, true] {
+            compare_abort(
+                Action::WorldServiceIntent {
+                    request: serde_json::json!({"request":"opaque"}),
+                },
+                signed,
+                late,
+            );
+        }
+    }
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn emergency_recipe_debits_only_restricted_interval_once() {
+    let (mut world, mut action) = crate::world_rules::essential_recipe_fixture();
+    let Action::ScheduleEssentialRecipe { batches, .. } = &mut action else {
+        unreachable!()
+    };
+    *batches = 2;
+    let key = oasis7_world_state::world_rules::need_key("minimum-primary", 960);
+    let before = world
+        .state
+        .world_rules
+        .as_ref()
+        .unwrap()
+        .emergency_supply
+        .restricted_power[&key]
+        .remaining;
+    let stock = world
+        .agent_resource_balance("primary", ResourceKind::Electricity)
+        .unwrap();
+    world.submit_action(action.clone());
+    let last = world.submit_action(action);
+    industry_fifo::compare(world, last, |prefix, events| {
+        let mut power = Vec::new();
+        for event in events {
+            if let WorldEventBody::Domain(DomainEvent::RecipeStarted {
+                power_required,
+                emergency_power_obligation,
+                ..
+            }) = &event.body
+            {
+                assert_eq!(
+                    emergency_power_obligation.as_deref(),
+                    Some("minimum-primary")
+                );
+                power.push(*power_required);
+            }
+        }
+        assert_eq!(power.len(), 1);
+        assert_eq!(
+            prefix
+                .state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .emergency_supply
+                .restricted_power[&key]
+                .remaining,
+            before - power[0]
+        );
+        assert_eq!(
+            prefix
+                .agent_resource_balance("primary", ResourceKind::Electricity)
+                .unwrap(),
+            stock
+        );
+        assert!(events.iter().any(|event|matches!(&event.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}
+#[test]
+fn estate_receipts_and_latest_manifest_survive_retry_and_short_balance() {
+    use super::super::super::super::organization_deposit_action::tests::{envelope, setup};
+    let mut source = setup(crate::WorldState::default(), "owner", 7);
+    for (request, amount) in [("first", 3), ("second", 4), ("first", 3)] {
+        source.submit_action(envelope("owner", request, 0, amount).action);
+    }
+    let last = source.submit_action(envelope("owner", "short", 0, 1).action);
+    industry_fifo::compare(source, last, |prefix, events| {
+        assert_eq!(
+            prefix
+                .state
+                .world_rules
+                .as_ref()
+                .unwrap()
+                .organization_estate
+                .len(),
+            2
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}
+#[test]
+fn retired_and_system_only_world_rules_keep_receipt_priority() {
+    use super::super::super::super::organization_deposit_action::tests::{envelope, setup};
+    use oasis7_agent_api::world_action::{
+        OrganizationContinuityCommandV1 as Continuity, WorldRuleCommandV1 as Command,
+    };
+    let mut world = setup(crate::WorldState::default(), "owner", 7);
+    let old = Command::OpenOrganizationProtection {
+        organization_id: "estates".into(),
+    };
+    let rule = |id: &str, command| Action::WorldRule {
+        actor_id: "owner".into(),
+        request_id: id.into(),
+        command,
+    };
+    world.submit_action(envelope("owner", "used", 0, 2).action);
+    world.submit_action(rule("used", old.clone()));
+    world.submit_action(rule("retired", old));
+    let last = world.submit_action(rule(
+        "observation",
+        Command::OrganizationContinuity {
+            command: Continuity::FinalizeAvailabilityUnknown {
+                organization_id: "estates".into(),
+                through_world_tick: 38,
+            },
+        },
+    ));
+    industry_fifo::compare(world, last, |_, events| {
+        let errors = events
+            .iter()
+            .filter_map(|e| match &e.body {
+                WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
+                    Some(format!("{reason:?}"))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 3);
+        assert!(errors[0].contains("request_content_conflict"));
+        assert!(errors[1].contains("organization_continuity_upgrade_required"));
+        assert!(errors[2].contains("runtime_observation_is_system_only"));
+    });
+}
+
+#[cfg(feature = "test_tier_full")]
+#[test]
+fn availability_signatures_use_latest_interval_after_estate_write() {
+    use super::super::super::super::organization_deposit_action::tests::{envelope, setup};
+    use crate::world_rules::tests::organization_continuity_tests::{
+        availability_certificate, install_finality_registry,
+    };
+    use oasis7_agent_api::world_action::{
+        OrganizationContinuityCommandV1 as Continuity, WorldRuleCommandV1 as Command,
+    };
+    let mut world = setup(crate::WorldState::default(), "owner", 7);
+    let keys = install_finality_registry(&mut world.state);
+    let binding = world.world_rule_binding().unwrap();
+    let make = |id: &str, from, through| Action::WorldRule {
+        actor_id: "owner".into(),
+        request_id: id.into(),
+        command: Command::OrganizationContinuity {
+            command: Continuity::RecordAvailability {
+                organization_id: "estates".into(),
+                from_world_tick: from,
+                through_world_tick: through,
+                world_writes_available: true,
+                notice_available: true,
+                remedy_available: true,
+                certificate: availability_certificate(
+                    &world.state,
+                    &keys,
+                    "estates",
+                    &binding,
+                    from,
+                    through,
+                    true,
+                    true,
+                    true,
+                ),
+            },
+        },
+    };
+    let first = make("first", 2, 7);
+    let second = make("second", 8, 10);
+    let stale = make("stale", 8, 10);
+    world.submit_action(first.clone());
+    world.submit_action(envelope("owner", "deposit", 0, 2).action);
+    world.submit_action(second);
+    world.submit_action(first);
+    let last = world.submit_action(stale);
+    industry_fifo::compare(world, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.organization_estate.len(), 1);
+        assert_eq!(
+            rules.organization_continuity.registrations["estates"].last_accounted_world_tick,
+            10
+        );
+        assert_eq!(
+            rules.organization_continuity.availability["estates"]
+                .last()
+                .unwrap()
+                .through_world_tick,
+            10
+        );
+        assert!(events.iter().any(|e|matches!(&e.body,WorldEventBody::Domain(DomainEvent::ActionRejected{action_id,..}) if *action_id==last)));
+    });
+}
+#[test]
+fn case_disposition_spends_custody_once_and_advances_latest_revision() {
+    let (mut world, settle, advance) =
+        super::super::super::super::organization::tests::custody_fixture();
+    world.state.time = 4;
+    let action = |event| {
+        let DomainEvent::WorldRuleCommitted {
+            actor_id,
+            request_id,
+            command,
+            ..
+        } = event
+        else {
+            unreachable!()
+        };
+        Action::WorldRule {
+            actor_id,
+            request_id,
+            command,
+        }
+    };
+    world.submit_action(action(settle.clone()));
+    world.submit_action(action(settle));
+    let last = world.submit_action(action(advance));
+    industry_fifo::compare(world, last, |prefix, _| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(
+            rules.organization_continuity.cases["outer-case"].revision,
+            3
+        );
+        assert!(rules.organization_estate["outer-asset"].disposed);
+        assert_eq!(
+            prefix.state.material_ledgers[&MaterialLedgerId::agent("owner")]["ore"],
+            19
+        );
+    });
+}
+
+#[test]
+fn enables_organization_and_preserves_original_membership_on_retry() {
+    for form in [false, true] {
+        let (mut world, event) =
+            super::super::super::super::organization::tests::enable_fixture(form);
+        if form {
+            use crate::{agent_cell::AgentCell, gameplay_state::StarterOcClaimState};
+            use oasis7_world_state::agent_state::AgentState;
+            let source = world.state.alliances.remove("org").unwrap();
+            world.state.agents.insert(
+                "member".into(),
+                AgentCell::new(AgentState::new("member", GeoPos::new(0, 0, 0)), 1),
+            );
+            world.state.starter_oc_claims.insert(
+                "member".into(),
+                StarterOcClaimState {
+                    agent_id: "member".into(),
+                    player_id: "member-player".into(),
+                    claimed_at: 1,
+                    ..Default::default()
+                },
+            );
+            for kind in [ResourceKind::Electricity, ResourceKind::Data] {
+                world
+                    .set_agent_resource_balance("owner", kind, 100)
+                    .unwrap();
+            }
+            world.submit_action(Action::FormAlliance {
+                proposer_agent_id: "owner".into(),
+                alliance_id: "org".into(),
+                members: vec!["member".into()],
+                charter: source.charter,
+            });
+        }
+        let DomainEvent::WorldRuleCommitted {
+            actor_id,
+            request_id,
+            command,
+            ..
+        } = event
+        else {
+            unreachable!()
+        };
+        let action = Action::WorldRule {
+            actor_id,
+            request_id,
+            command,
+        };
+        world.submit_action(action.clone());
+        let last = world.submit_action(action);
+        industry_fifo::compare(world, last, |prefix, _| {
+            let rules = prefix.state.world_rules.as_ref().unwrap();
+            assert!(
+                rules
+                    .organization_continuity
+                    .registrations
+                    .contains_key("org")
+            );
+            assert!(
+                rules.organization_continuity.membership_history["org"]
+                    .values()
+                    .all(|history| history.len() == 1)
+            );
+            assert_eq!(rules.requests.len(), 1);
+            assert_eq!(
+                rules.organization_continuity.membership_history["org"].contains_key("member"),
+                form
+            );
+        });
+    }
+}
+#[test]
+fn material_supply_preserves_policy_and_missing_dependency_order() {
+    use super::super::super::super::organization_deposit_action::tests::setup;
+    use oasis7_agent_api::world_action::WorldRuleCommandV1 as Command;
+    let mut world = setup(crate::WorldState::default(), "owner", 7);
+    let mut submit = |key: &str, command| {
+        world.submit_action(Action::WorldRule {
+            actor_id: "owner".into(),
+            request_id: key.into(),
+            command,
+        })
+    };
+    for material in ["Electricity", "iron"] {
+        submit(
+            material,
+            Command::AuthorizeSupply {
+                proposal_key: "proposal".into(),
+                crisis_id: "crisis".into(),
+                material: material.into(),
+                beneficiaries: Default::default(),
+                budget: 5,
+                expires_at: 42,
+            },
+        );
+    }
+    submit(
+        "request",
+        Command::RequestSupply {
+            authorization_id: "auth".into(),
+            cumulative_demand: 2,
+        },
+    );
+    submit(
+        "freeze",
+        Command::FreezeSupply {
+            authorization_id: "auth".into(),
+        },
+    );
+    submit(
+        "allocate",
+        Command::AllocateSupply {
+            batch_id: "batch".into(),
+        },
+    );
+    let last = submit(
+        "dispatch",
+        Command::DispatchSupply {
+            batch_id: "batch".into(),
+            beneficiary_id: "owner".into(),
+            amount: 1,
+            route_id: "route".into(),
+        },
+    );
+    industry_fifo::compare(world, last, |_, events| {
+        let errors = events
+            .iter()
+            .filter_map(|e| match &e.body {
+                WorldEventBody::Domain(DomainEvent::ActionRejected { reason, .. }) => {
+                    Some(format!("{reason:?}"))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let expected = [
+            "unsupported_resource_path",
+            "scope_mismatch",
+            "authorization_missing",
+            "authorization_missing",
+            "batch_missing",
+            "batch_missing",
+        ];
+        assert_eq!(errors.len(), expected.len());
+        for (reason, code) in errors.iter().zip(expected) {
+            assert!(reason.contains(code), "{reason}");
+        }
+    });
+}
+
+#[test]
+fn retained_supply_recovers_escrow_and_reconciles_the_latest_lineage_once() {
+    use super::super::super::super::organization_deposit_action::tests::setup;
+    use oasis7_agent_api::world_action::WorldRuleCommandV1 as Command;
+    use oasis7_world_state::{
+        LogisticsSettlementReceiptV1,
+        gameplay_state::CrisisState,
+        world_rules::{
+            SupplyAuthorizationV1, SupplyBatchV1, SupplyLineageV1, SupplyShipmentV1, lineage,
+        },
+    };
+    for close_first in [true, false] {
+        let mut world = setup(crate::WorldState::default(), "owner", 7);
+        let state = &mut world.state;
+        state.settled_logistics_transit_ids.insert(87);
+        state.logistics_settlement_receipts.insert(
+            87,
+            LogisticsSettlementReceiptV1 {
+                job_id: 87,
+                ..Default::default()
+            },
+        );
+        let rules = state.world_rules.as_mut().unwrap();
+        let auth = SupplyAuthorizationV1 {
+            id: "inner".into(),
+            provider_id: "owner".into(),
+            crisis_id: "storm".into(),
+            crisis_evidence: CrisisState::spawned("storm", "supply", 2, 80, 1),
+            material: "ore".into(),
+            beneficiaries: ["receiver".into()].into(),
+            policy_version: 1,
+            starts_at: 1,
+            expires_at: 70,
+            review_proposal: "vote".into(),
+            remaining_escrow: 9,
+            requests: Default::default(),
+            revision: 1,
+            active: true,
+        };
+        let key = lineage(&auth, "receiver");
+        rules.supply_authorizations.insert("outer".into(), auth);
+        rules.supply_batches.insert(
+            "batch".into(),
+            SupplyBatchV1 {
+                id: "frozen".into(),
+                authorization_id: "inner".into(),
+                frozen_at: 11,
+                authorization_revision: 1,
+                frozen_escrow: 9,
+                frozen_lineages: Default::default(),
+                demands: Default::default(),
+                allocation: [("receiver".into(), 3)].into(),
+                allocated: true,
+            },
+        );
+        rules.supply_lineages.insert(
+            key.clone(),
+            SupplyLineageV1 {
+                target: 15,
+                fulfilled: 2,
+                reserved: 8,
+            },
+        );
+        rules.supply_shipments.insert(
+            87,
+            SupplyShipmentV1 {
+                authorization_id: "outer".into(),
+                batch_id: "batch".into(),
+                beneficiary_id: "receiver".into(),
+                lineage_id: key.clone(),
+                input_amount: 5,
+                delivered_amount: 4,
+                settled: false,
+            },
+        );
+        let close = Command::CloseSupply {
+            authorization_id: "outer".into(),
+        };
+        let settle = Command::SettleSupply { job_id: 87 };
+        let (a, b) = if close_first {
+            (close, settle)
+        } else {
+            (settle, close)
+        };
+        let mut submit = |request: &str, command| {
+            world.submit_action(Action::WorldRule {
+                actor_id: "owner".into(),
+                request_id: request.into(),
+                command,
+            })
+        };
+        submit("a", a.clone());
+        submit("b", b.clone());
+        submit("a", a.clone());
+        submit("again", a);
+        let last = submit("repeat", b);
+        industry_fifo::compare(world, last, |prefix, _| {
+            let state = &prefix.state;
+            let rules = state.world_rules.as_ref().unwrap();
+            assert_eq!(
+                state.material_ledgers[&MaterialLedgerId::agent("owner")]["ore"],
+                16
+            );
+            assert!(!rules.supply_authorizations["outer"].active);
+            assert_eq!(rules.supply_authorizations["outer"].remaining_escrow, 0);
+            assert_eq!(rules.supply_batches["batch"].allocation["receiver"], 0);
+            assert!(rules.supply_shipments[&87].settled);
+            assert_eq!(rules.supply_lineages[&key].reserved, 0);
+            assert_eq!(rules.supply_lineages[&key].fulfilled, 6);
+            assert_eq!(rules.requests.len(), 2);
+        });
+    }
+}
+
+#[test]
+fn activity_source_uses_the_accepted_contract_and_preserves_watermarks_on_retry() {
+    use super::super::super::super::economic_contracts::tests::{
+        CREATOR, organization_tests::activity_registration,
+    };
+    let (mut source, command) = activity_registration();
+    source.pending_actions.clear();
+    let action = Action::WorldRule {
+        actor_id: CREATOR.into(),
+        request_id: "register-atomic-source".into(),
+        command,
+    };
+    source.submit_action(action.clone());
+    let last = source.submit_action(action);
+    industry_fifo::compare(source, last, |prefix, _| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        let row = &rules.organization_continuity.registrations["seller-alliance"];
+        assert!(row.activity_sources.contains_key("contract.fixture"));
+        assert_eq!(row.activity_observation_started_at_world_tick, Some(1));
+        assert_eq!(row.activity_close_cursor_world_tick, 0);
+        assert_eq!(rules.requests.len(), 1);
+    });
+}
+
+#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[test]
+fn certified_minimum_services_share_a_region_and_reject_duplicate_obligations() {
+    use oasis7_agent_api::world_action::{MinimumServiceCommandV1, WorldRuleCommandV1};
+    let (mut world, _) = crate::world_rules::essential_recipe_fixture();
+    let retained = world.state.world_rules.replace(Default::default()).unwrap();
+    world.state.time = 9;
+    let action = |agent: &str, key: &str| {
+        let row = &retained.emergency_supply.minimum_services[&format!("minimum-{agent}")];
+        Action::WorldRule {
+            actor_id: agent.into(),
+            request_id: key.into(),
+            command: WorldRuleCommandV1::MinimumService {
+                command: MinimumServiceCommandV1::Register {
+                    registration: row.registration.clone(),
+                    region_budget_lineage: row.region_budget_lineage.clone(),
+                    certificate: row.certificate.clone(),
+                },
+            },
+        }
+    };
+    let mut bad = action("owner", "bad");
+    if let Action::WorldRule {
+        command:
+            WorldRuleCommandV1::MinimumService {
+                command: MinimumServiceCommandV1::Register { certificate, .. },
+            },
+        ..
+    } = &mut bad
+    {
+        certificate.signatures.clear();
+    }
+    world.submit_action(bad);
+    world.submit_action(action("owner", "one"));
+    world.submit_action(action("owner", "one"));
+    world.submit_action(action("primary", "two"));
+    let last = world.submit_action(action("owner", "duplicate"));
+    industry_fifo::compare(world, last, |prefix, events| {
+        let rules = prefix.state.world_rules.as_ref().unwrap();
+        assert_eq!(rules.requests.len(), 2, "{events:?}");
+        let supply = &rules.emergency_supply;
+        assert_eq!(supply.minimum_services.len(), 2);
+        assert_eq!(supply.region_lineages.len(), 1);
+        assert_eq!(supply.world_id, retained.emergency_supply.world_id);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(
+                    &e.body,
+                    WorldEventBody::Domain(DomainEvent::ActionRejected { .. })
+                ))
+                .count(),
+            2
+        );
+    });
+}

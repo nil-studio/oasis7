@@ -100,7 +100,7 @@ step_kinds=(
 )
 
 base_commands=(
-  "env -u RUSTC_WRAPPER cargo test -p oasis7 --tests --features test_tier_required"
+  "env -u RUSTC_WRAPPER cargo test -p oasis7_runtime -p oasis7_world_state -p oasis7_world_projection -p oasis7_chain_runtime --lib --features oasis7_runtime/test_tier_required,oasis7_chain_runtime/test_tier_required"
   "env -u RUSTC_WRAPPER cargo test -p oasis7_node"
   "env -u RUSTC_WRAPPER cargo test -p oasis7_net --lib"
   "env -u RUSTC_WRAPPER cargo test -p oasis7_net --features libp2p --lib"

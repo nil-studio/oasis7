@@ -463,7 +463,26 @@ fn prepare_path_authority(
     let Some(path_id) = path_id else {
         return Ok(None);
     };
-    let mut authority = if let Some(existing) = state.completed_logistics_paths.get(&path_id) {
+    settle_material_path(
+        state.completed_logistics_paths.get(&path_id),
+        pending,
+        path_id,
+        settled_amount,
+        None,
+    )
+    .map(Some)
+}
+
+/// Apply a receipt to the current path. Earlier recipe reservations may have
+/// reduced its usable amount without changing the immutable route commitment.
+pub fn settle_material_path(
+    existing: Option<&LogisticsPathAuthorityV1>,
+    pending: &MaterialTransitJobState,
+    path_id: String,
+    settled_amount: i64,
+    remaining: Option<i64>,
+) -> Result<LogisticsPathAuthorityV1, WorldError> {
+    let mut authority = if let Some(existing) = existing {
         if existing.route_ids != pending.route_ids
             || existing.from_ledger != pending.from_ledger
             || existing.to_ledger != pending.to_ledger
@@ -488,6 +507,12 @@ fn prepare_path_authority(
             remaining_recipe_amount: 0,
         }
     };
+    if let Some(amount) = remaining {
+        if amount < 0 || amount > authority.remaining_recipe_amount {
+            return Err(invalid("invalid current path amount"));
+        }
+        authority.remaining_recipe_amount = amount;
+    }
     authority.settled_amount = authority
         .settled_amount
         .checked_add(settled_amount)
@@ -504,7 +529,7 @@ fn prepare_path_authority(
                 "material transit path recipe quantity overflow: path_id={path_id}"
             ))
         })?;
-    Ok(Some(authority))
+    Ok(authority)
 }
 
 pub fn refresh_progress_stage(

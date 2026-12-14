@@ -181,7 +181,7 @@ fn paid_transit_uses_latest_path_capacity_and_accepts_direct_at_full_pending() {
     );
 }
 
-fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
+pub(super) fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     RawCommandWorker {
         executable: WorkerExecutableV1::FixturePath(Path::new("no-transit-rule-module")),
         limits: WorkerLimitsV1 {
@@ -195,7 +195,7 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
-struct NoModuleWorker;
+pub(super) struct NoModuleWorker;
 
 impl ModuleSandbox for NoModuleWorker {
     fn call(
@@ -499,39 +499,7 @@ fn assert_hot_transfer_prefix(dispatch: bool, charge_between_transits: bool) {
 #[test]
 fn dispatched_reroute_matches_first_hot_module_failure_and_aborts_private_prefix() {
     let mut source = fixture();
-    let manifest = ModuleManifest {
-        module_id: "reroute-observer".into(),
-        name: "reroute-observer".into(),
-        version: "1".into(),
-        kind: ModuleKind::Reducer,
-        role: ModuleRole::Rule,
-        wasm_hash: "absent-reroute-observer".into(),
-        interface_version: "wasm-1".into(),
-        exports: vec!["run".into()],
-        subscriptions: vec![ModuleSubscription {
-            event_kinds: vec!["domain.logistics_path_rerouted".into()],
-            action_kinds: vec![],
-            stage: Some(ModuleSubscriptionStage::PostEvent),
-            filters: None,
-        }],
-        required_caps: vec![],
-        abi_contract: Default::default(),
-        artifact_identity: None,
-        limits: ModuleLimits::default(),
-    };
-    source
-        .module_registry
-        .active
-        .insert(manifest.module_id.clone(), manifest.version.clone());
-    source.module_registry.records.insert(
-        ModuleRegistry::record_key(&manifest.module_id, &manifest.version),
-        ModuleRecord {
-            manifest,
-            registered_at: 0,
-            registered_by: "root".into(),
-            audit_event_id: None,
-        },
-    );
+    missing_post_event(&mut source, "domain.logistics_path_rerouted");
     let target = MaterialLedgerId::site("target");
     source.submit_action(transfer(target.clone(), 100, Some("a-route"), false));
     source.submit_action(transfer(target, 100, Some("a-route"), true));
@@ -1175,5 +1143,41 @@ fn assert_metered_route_fallback(rows: &TransitRows<'_>) {
             Ok::<_, ()>(())
         })
         .is_err()
+    );
+}
+
+pub(super) fn missing_post_event(source: &mut World, label: &str) {
+    let manifest = ModuleManifest {
+        module_id: "reroute-observer".into(),
+        name: "reroute-observer".into(),
+        version: "1".into(),
+        kind: ModuleKind::Reducer,
+        role: ModuleRole::Rule,
+        wasm_hash: "absent-reroute-observer".into(),
+        interface_version: "wasm-1".into(),
+        exports: vec!["run".into()],
+        subscriptions: vec![ModuleSubscription {
+            event_kinds: vec![label.into()],
+            action_kinds: vec![],
+            stage: Some(ModuleSubscriptionStage::PostEvent),
+            filters: None,
+        }],
+        required_caps: vec![],
+        abi_contract: Default::default(),
+        artifact_identity: None,
+        limits: ModuleLimits::default(),
+    };
+    source
+        .module_registry
+        .active
+        .insert(manifest.module_id.clone(), manifest.version.clone());
+    source.module_registry.records.insert(
+        ModuleRegistry::record_key(&manifest.module_id, &manifest.version),
+        ModuleRecord {
+            manifest,
+            registered_at: 0,
+            registered_by: "root".into(),
+            audit_event_id: None,
+        },
     );
 }

@@ -143,6 +143,8 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
+#[path = "paged_tick_native_admission_tests.rs"]
+mod admission;
 #[path = "paged_tick_native_claim_fifo_tests.rs"]
 mod claim_fifo;
 
@@ -905,23 +907,25 @@ fn assert_aborted<C: FnMut() -> bool>(
 }
 
 #[test]
-fn native_build_fifo_rejects_an_earlier_unsupported_original() {
-    let (mut world, build) = funded_build();
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
-    });
-    world.submit_action(build);
-    assert_unsupported(world, "native actor/factory FIFO front");
-}
-
-#[test]
-fn native_build_fifo_aborts_an_already_charged_prefix_on_unsupported_original() {
-    let (mut world, build) = funded_build();
-    world.submit_action(build);
-    world.submit_action(Action::WorldServiceIntent {
-        request: serde_json::json!({}),
-    });
-    assert_unsupported(world, "native actor/factory FIFO front");
+fn unsupported_original_aborts_before_or_after_a_paid_build() {
+    for late in [false, true] {
+        let (mut world, build) = funded_build();
+        let order = Action::WorldRule {
+            actor_id: BUILDER.into(),
+            request_id: "future".into(),
+            command: oasis7_agent_api::world_action::WorldRuleCommandV1::DeliverAgentOrder {
+                order_id: "pending".into(),
+            },
+        };
+        let mut actions = [build, order];
+        if !late {
+            actions.reverse();
+        }
+        for action in actions {
+            world.submit_action(action);
+        }
+        assert_unsupported(world, "native actor/factory FIFO front");
+    }
 }
 
 #[cfg(all(

@@ -35,8 +35,9 @@ pub use tick_material_replay::{
 };
 pub use tick_modules::{TickMarket, TickMarketBook, TickModuleStateFields};
 pub use tick_organization_membership::{
-    TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+    TickActivityContracts, TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
     TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
+    TickRuleDebits,
 };
 pub use tick_recipe::TickRecipeFields;
 pub use tick_war::TickWarFields;
@@ -80,6 +81,7 @@ pub struct WorldStateProjection<'a> {
     tick_contract_fields: Option<TickContractFields<'a>>,
     tick_data_permissions: Option<&'a [TickDataPermissionEdit<'a>]>,
     tick_collect_data_nonces: Option<&'a [TickCollectDataNonceEdit<'a>]>,
+    tick_rule_debits: Option<&'a TickRuleDebits<'a>>,
     tick_organization_membership: Option<&'a TickOrganizationMembership<'a>>,
     tick_gameplay_policy: Option<TickGameplayPolicy<'a>>,
     tick_claim_fields: Option<TickClaimFields<'a>>,
@@ -164,6 +166,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_contract_fields: None,
             tick_data_permissions: None,
             tick_collect_data_nonces: None,
+            tick_rule_debits: None,
             tick_organization_membership: None,
             tick_gameplay_policy: None,
             tick_claim_fields: None,
@@ -396,6 +399,10 @@ impl<'a> WorldStateProjection<'a> {
     }
 
     // dark: #8600
+    pub fn with_tick_rule_debits(mut self, edits: &'a TickRuleDebits<'a>) -> Self {
+        self.tick_rule_debits = (!edits.is_empty()).then_some(edits);
+        self
+    }
     pub fn with_tick_organization_membership(
         mut self,
         membership: &'a TickOrganizationMembership<'a>,

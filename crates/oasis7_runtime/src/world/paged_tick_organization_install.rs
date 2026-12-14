@@ -12,6 +12,7 @@ impl OrganizationEffect {
                 .receipt
                 .as_ref()
                 .map(|(key, receipt)| (key.as_str(), receipt)),
+            Self::Recovery(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Registration(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Case(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Close(_) => None,
@@ -50,6 +51,37 @@ impl OrganizationEffect {
                     }
                 }
                 (row.receipt, None, row.activity)
+            }
+            Self::Recovery(row) => {
+                let row = *row;
+                if let Some(m) = row.minimum {
+                    let supply = &mut rules.emergency_supply;
+                    supply.world_id = Some(m.world);
+                    supply.minimum_services.insert(m.id, m.contract);
+                    supply.region_lineages.insert(m.region, m.lineage);
+                }
+                if let Some((key, auth)) = row.auth {
+                    *rules
+                        .supply_authorizations
+                        .get_mut(&key)
+                        .expect("prepared authorization") = auth;
+                }
+                if let Some((id, shipment)) = row.shipment {
+                    *rules
+                        .supply_shipments
+                        .get_mut(&id)
+                        .expect("prepared shipment") = shipment;
+                }
+                for (key, batch) in row.batches {
+                    *rules.supply_batches.get_mut(&key).expect("prepared batch") = batch;
+                }
+                for (key, line) in row.lines {
+                    *rules
+                        .supply_lineages
+                        .get_mut(&key)
+                        .expect("prepared lineage") = line;
+                }
+                (Some(row.receipt), None, row.activity)
             }
             Self::Registration(row) => {
                 match row.change {
@@ -241,7 +273,7 @@ pub(super) struct InstallStrings {
     pub(super) _fee: MemoryReservation,
 }
 
-fn write_case(case: &mut OrganizationContinuityCaseV1, change: OrganizationCaseChange) {
+pub(super) fn write_case(case: &mut OrganizationContinuityCaseV1, change: OrganizationCaseChange) {
     let (revision, stage_receipt) = match change {
         OrganizationCaseChange::Open(_) | OrganizationCaseChange::Custody(_) => {
             unreachable!("separate organization effect")
@@ -427,6 +459,19 @@ impl OrganizationEffect {
                 .ok_or_else(invalid)
         };
         match self {
+            Self::Recovery(row) => {
+                if row.minimum.is_some() {
+                    backing
+                        .tree::<String, oasis7_world_state::world_rules::MinimumServiceContractV1>(
+                            plus(rules.map_or(0, |r| r.emergency_supply.minimum_services.len()))?,
+                            1,
+                        )?;
+                    backing.tree::<String, String>(
+                        plus(rules.map_or(0, |r| r.emergency_supply.region_lineages.len()))?,
+                        1,
+                    )?;
+                }
+            }
             Self::Deposit(_) => {
                 use oasis7_world_state::world_rules::OrganizationEstateDepositV1;
                 backing.tree::<String, OrganizationEstateDepositV1>(

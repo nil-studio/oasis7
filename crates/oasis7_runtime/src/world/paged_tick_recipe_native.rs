@@ -89,8 +89,13 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     }
 
     fn electricity(&mut self, actor: &str) -> Result<i64> {
-        self.agents
-            .industry_electricity(self.stock, actor, self.ctx)
+        let value = self
+            .agents
+            .industry_electricity(self.stock, actor, self.ctx)?;
+        Ok(match self.preview {
+            Some((requester, minimum)) if requester == actor => value.max(minimum),
+            _ => value,
+        })
     }
 
     fn market_loss_bps(&mut self, kind: &str) -> Result<i64> {
@@ -132,7 +137,7 @@ use oasis7_world_state::{
     state::RecipePathError,
 };
 
-fn reject<C: FnMut() -> bool>(
+pub(super) fn reject<C: FnMut() -> bool>(
     id: ActionId,
     note: impl std::fmt::Display,
     maximum: usize,
@@ -398,7 +403,12 @@ pub(super) fn event<'a, C: FnMut() -> bool>(
     let duration_ticks = plan.duration_ticks.max(1);
     Ok(read.ctx.construct_tick_domain_event_body(
         DomainEventParts::RecipeStarted {
-            emergency_power_obligation: None,
+            emergency_power_obligation: match &front.action {
+                crate::Action::ScheduleEssentialRecipe { obligation_id, .. } => {
+                    Some(obligation_id.as_str())
+                }
+                _ => None,
+            },
             committed_recipe_origin: &front.committed_recipe_origin,
             job_id: front.id,
             requester_agent_id: request.actor,
