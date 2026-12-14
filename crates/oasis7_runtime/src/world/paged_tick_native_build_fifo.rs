@@ -79,12 +79,17 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
+                    // Explicit calls may use active unsubscribed modules.
+                    // Subscription-driven effects still require their separate prologue.
+                    ctx.charge_work(base.module_registry.records.len() as u64, 0)?;
                     if !with_modules
-                        || !base.module_registry.active.is_empty()
-                        || !base.module_registry.records.is_empty()
+                        || base
+                            .module_registry
+                            .records
+                            .values()
+                            .any(|r| !r.manifest.subscriptions.is_empty())
                         || !base.state.module_instances.is_empty()
                         || !base.state.installed_module_targets.is_empty()
-                        || !base.state.module_states.is_empty()
                         || base.state.world_rules.is_some()
                     {
                         return Err(unsupported("native actor/factory module/rule profile"));
@@ -106,7 +111,9 @@ where
                 ctx.charge_work(2, 0)?;
                 if !matches!(
                     &front.original.action,
-                    Action::BuildFactory { .. }
+                    Action::ValidateProductWithModule { .. }
+                        | Action::ScheduleRecipeWithModule { .. }
+                        | Action::BuildFactory { .. }
                         | Action::ScheduleRecipe { .. }
                         | Action::MaintainFactory { .. }
                         | Action::PauseFactoryProduction { .. }
@@ -189,9 +196,49 @@ where
                 treasury: &base.state.resources,
                 read_reducer_state: &read_reducer,
             };
+            use crate::world::capability_authorization_command_stage::economy_call::Resolution;
+            let resolved = match frame
+                .resolve_industry_module(&front, prefix(), worker, maximum)
+                .map_err(NativeBuildFifoFailure::Rule)?
+            {
+                None => None,
+                Some(Resolution::Resolved(action)) => Some(action),
+                Some(Resolution::Denied(event)) => {
+                    // Hot routes a failed prologue in the reverse order from
+                    // normal settlement. PostAction may append a new tail.
+                    let production = frame.production_context(&front)?;
+                    let result = frame.publish_industry_denial(&front, event, maximum)?;
+                    frame
+                        .run_front_post_action(
+                            &front,
+                            None,
+                            Some(result.index),
+                            prefix(),
+                            worker,
+                            maximum,
+                        )
+                        .map_err(NativeBuildFifoFailure::Rule)?;
+                    let latest = frame.qualified_journal_tail()?;
+                    frame
+                        .run_private_post_event(latest, None, prefix(), worker, maximum)
+                        .map_err(NativeBuildFifoFailure::Event)?;
+                    if let Some(before) = production
+                        && let Some(followup) =
+                            frame.production_for_result(&front, &result, before, maximum)?
+                    {
+                        let index = frame.publish_production_event(&front, followup, maximum)?;
+                        frame
+                            .run_private_post_event(index, None, prefix(), worker, maximum)
+                            .map_err(NativeBuildFifoFailure::Event)?;
+                    }
+                    frame.contribute(|ctx| Ok(ctx.charge_work(1, 0)?))?;
+                    continue;
+                }
+            };
             let settled = frame
-                .run_and_settle_front_rule(
+                .settle_resolved_front(
                     &front,
+                    resolved,
                     prefix(),
                     worker,
                     &base.state.gameplay_policy.forbidden_location_ids,

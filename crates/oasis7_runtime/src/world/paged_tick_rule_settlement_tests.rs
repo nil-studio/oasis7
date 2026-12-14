@@ -108,7 +108,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     })
     .unwrap();
     let settled = frame
-        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX, None)
         .unwrap();
     assert!(settled.rejection.is_none());
     let movement = settled.movement.as_ref().unwrap();
@@ -134,7 +134,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&fee, MAX, ctx))
         .unwrap();
     let rejected = frame
-        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX, None)
         .unwrap();
     let result = rejected.rejection.unwrap();
     assert!(rejected.movement.is_none());
@@ -162,7 +162,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
         .unwrap();
     let actual = frame
-        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX, None)
         .unwrap();
     let terminal = frame
         .dispatch_settled_action(&front, &mut Some(actual), MAX)
@@ -369,7 +369,7 @@ fn native_rule_denial_cannot_be_reused_as_factory_admission() {
                 .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
                 .unwrap();
             let terminal = frame
-                .settle_front_rule(&front, &outcome, &treasury, &[], MAX)
+                .settle_front_rule(&front, &outcome, &treasury, &[], MAX, None)
                 .unwrap();
             let index = terminal.rejection.as_ref().unwrap().index;
             let stage = frame.commands.stage.as_ref().unwrap();

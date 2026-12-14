@@ -9,6 +9,8 @@ use std::{collections::BTreeMap, mem::size_of};
 #[path = "paged_tick_build_materials.rs"]
 mod build_materials;
 pub(super) use build_materials::PreparedBuildMaterials;
+#[path = "paged_tick_economy_inputs.rs"]
+mod economy_inputs;
 #[path = "paged_tick_transit_materials.rs"]
 mod transit_materials;
 pub(super) use transit_materials::PreparedTransitMaterials;

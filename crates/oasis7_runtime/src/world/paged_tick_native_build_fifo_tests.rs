@@ -1187,6 +1187,9 @@ mod industry_fifo;
 #[path = "paged_tick_native_market_fifo_tests.rs"]
 mod market_fifo;
 
+#[cfg(target_os = "linux")]
+#[path = "paged_tick_native_economy_fifo_tests.rs"]
+mod economy_fifo;
 #[path = "paged_tick_native_monetary_fifo_tests.rs"]
 mod monetary_fifo;
 #[path = "paged_tick_native_restricted_fifo_tests.rs"]
