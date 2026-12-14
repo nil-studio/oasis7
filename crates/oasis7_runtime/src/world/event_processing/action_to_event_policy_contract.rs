@@ -14,9 +14,13 @@ impl World {
         authorization: Option<&oasis7_agent_api::world_action::GovernanceAuthorizationV1>,
     ) -> Result<WorldEventBody, WorldError> {
         match action {
-            Action::UpdateGameplayPolicy { .. }
-            | Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
-                self.action_to_event_policy_admin(action_id, action)
+            Action::UpdateGameplayPolicy { .. } => self.gameplay_policy_event(action_id, action),
+            Action::UpdateRestrictedStarterClaimAdminRegistry { .. } => {
+                Self::restricted_admin_event(
+                    self.governance_main_token_controller_registry(),
+                    action_id,
+                    action,
+                )
             }
             Action::SubmitGovernanceValidatorAdmission { .. }
             | Action::ApproveGovernanceValidatorAdmission { .. }
@@ -37,19 +41,17 @@ impl World {
         }
     }
 
-    fn action_to_event_policy_admin(
-        &self,
+    pub(in crate::world) fn restricted_admin_event(
+        registry: Option<&crate::GovernanceMainTokenControllerRegistry>,
         action_id: ActionId,
         action: &Action,
     ) -> Result<WorldEventBody, WorldError> {
         match action {
-            Action::UpdateGameplayPolicy { .. } => self.gameplay_policy_event(action_id, action),
             Action::UpdateRestrictedStarterClaimAdminRegistry {
                 controller_account_id,
                 next_admin_account_ids,
             } => {
-                let Some(current_registry) = self.governance_main_token_controller_registry()
-                else {
+                let Some(current_registry) = registry else {
                     return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                         action_id,
                         reason: RejectReason::RuleDenied {

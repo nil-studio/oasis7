@@ -130,6 +130,24 @@ impl<'a> ClaimRows<'a> {
         self.accepted_raw(&source.target_agent_id, ctx)
     }
 
+    pub(super) fn locked_restricted<C: FnMut() -> bool>(
+        &self,
+        owner: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        self.qualify(ctx)?;
+        // An overwritten key may be visited twice. Only existence matters and
+        // latest() resolves both replacements and terminal tombstones.
+        for key in self.base.agent_claims.keys().chain(self.rows.keys()) {
+            ctx.charge_work(2, owner.len() as u64)?;
+            if self.latest(key, ctx)?.is_some_and(|row| {
+                row.claim_owner_id == owner && row.claim_bond_locked_restricted_amount != 0
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     pub(super) fn claim_stage_count(&self) -> usize {
         self.rows.len().saturating_add(self.tombstones.len())
     }

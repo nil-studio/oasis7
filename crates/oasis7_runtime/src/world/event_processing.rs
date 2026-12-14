@@ -65,6 +65,7 @@ fn canonical_alliance_id_preserves_key_and_empty_semantics() {
 }
 
 mod action_to_event_core;
+pub(in crate::world) use action_to_event_core::evaluate_restricted;
 pub(super) use action_to_event_core::{RegistrationPlan, registration_plan};
 pub(super) mod action_to_event_economy;
 mod action_to_event_gameplay;

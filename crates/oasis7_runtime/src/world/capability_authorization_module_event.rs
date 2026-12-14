@@ -115,6 +115,7 @@ enum Domain {
     ClaimRelease(u64),
     StarterClaim(u64),
     Monetary(u64),
+    Restricted(u64),
 }
 
 impl Domain {
@@ -144,6 +145,7 @@ impl Domain {
             | Self::FactoryBuild(action_id)
             | Self::Production(action_id)
             | Self::RecipeStart(action_id)
+            | Self::Restricted(action_id)
             | Self::Monetary(action_id)
             | Self::StarterClaim(action_id)
             | Self::ClaimAcquisition(action_id)
@@ -291,6 +293,16 @@ impl Domain {
             Self::ClaimRelease(_) => matches!(
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::AgentClaimReleaseRequested { .. })
+            ),
+            Self::Restricted(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::RestrictedStarterClaimLiveopsPoolToppedUp { .. }
+                        | crate::DomainEvent::RestrictedStarterClaimGrantIssued { .. }
+                        | crate::DomainEvent::RestrictedStarterClaimGrantRevoked { .. }
+                ) | WorldEventBody::Governance(
+                    GovernanceEvent::RestrictedStarterClaimAdminRegistryUpdated { .. }
+                )
             ),
             Self::Monetary(_) => matches!(
                 body,
