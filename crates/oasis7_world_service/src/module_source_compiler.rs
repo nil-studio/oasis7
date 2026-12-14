@@ -38,8 +38,17 @@ impl ModuleSourceCompiler for HostModuleSourceCompiler {
                 return Err(unavailable());
             }
         }
-        compile_into(module_id, package, maximum, output, progress)
-            .map_err(|e| bounded_error(e, maximum))
+        compile_into(
+            module_id,
+            package,
+            maximum,
+            output,
+            &mut Run {
+                progress,
+                limit: Some(maximum.min(64 * 1024)),
+            },
+        )
+        .map_err(|e| bounded_error(e, maximum))
     }
 
     fn compile(
@@ -94,7 +103,10 @@ pub(crate) fn compile_module_artifact_from_source(
         source_package,
         usize::MAX,
         &mut bytes,
-        &mut |_, _| Ok(()),
+        &mut Run {
+            progress: &mut |_, _| Ok(()),
+            limit: None,
+        },
     )?;
     Ok(bytes)
 }
@@ -116,66 +128,126 @@ fn bounded_error(e: WorldError, maximum: usize) -> WorldError {
 type Progress<'a> = dyn FnMut(u64, u64) -> Result<(), WorldError> + 'a;
 const CHUNK: usize = 8192;
 
+struct Run<'a> {
+    progress: &'a mut Progress<'a>,
+    limit: Option<usize>,
+}
+struct Diagnostic {
+    message: String,
+    limit: usize,
+}
+impl std::fmt::Write for Diagnostic {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        if s.len() > self.limit - self.message.len() {
+            return Err(std::fmt::Error);
+        }
+        self.message.push_str(s);
+        Ok(())
+    }
+}
+impl Run<'_> {
+    fn text(&self, args: std::fmt::Arguments<'_>) -> Option<String> {
+        let mut out = Diagnostic {
+            message: String::with_capacity(self.limit.unwrap_or(0)),
+            limit: self.limit.unwrap_or(usize::MAX),
+        };
+        std::fmt::write(&mut out, args).ok().map(|_| out.message)
+    }
+    fn invalid(&self, args: std::fmt::Arguments<'_>) -> WorldError {
+        self.text(args)
+            .map_or_else(unavailable, |reason| WorldError::ModuleChangeInvalid {
+                reason,
+            })
+    }
+    fn io(&self, e: std::io::Error) -> WorldError {
+        self.text(format_args!("{e}"))
+            .map_or_else(unavailable, WorldError::Io)
+    }
+}
+#[cfg(unix)]
+fn stop_builder(child: &mut std::process::Child) {
+    // The direct child remains unreaped, pinning the private group ID. Give
+    // foreground clients (including docker run --rm) time to forward TERM.
+    if let Ok(group) = i32::try_from(child.id())
+        && group > 1
+    {
+        // SAFETY: this child was started with process_group(0) below.
+        unsafe {
+            libc::killpg(group, libc::SIGTERM);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        // SAFETY: still the same group, before wait() releases the leader.
+        unsafe {
+            libc::killpg(group, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+#[cfg(not(unix))]
+fn stop_builder(child: &mut std::process::Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
 fn compile_into(
     module_id: &str,
     source_package: &ModuleSourcePackage,
     maximum: usize,
     output: &mut dyn Write,
-    progress: &mut Progress<'_>,
+    run: &mut Run<'_>,
 ) -> Result<(), WorldError> {
-    progress(1, source_package.manifest_path.len() as u64)?;
+    (run.progress)(1, source_package.manifest_path.len() as u64)?;
     if module_id.trim().is_empty() {
-        return Err(WorldError::ModuleChangeInvalid {
-            reason: "compile module source rejected: module_id is empty".to_string(),
-        });
+        return Err(run.invalid(format_args!(
+            "compile module source rejected: module_id is empty"
+        )));
     }
     if source_package.manifest_path.trim().is_empty() {
-        return Err(WorldError::ModuleChangeInvalid {
-            reason: "compile module source rejected: manifest_path is empty".to_string(),
-        });
+        return Err(run.invalid(format_args!(
+            "compile module source rejected: manifest_path is empty"
+        )));
     }
     if source_package.files.is_empty() {
-        return Err(WorldError::ModuleChangeInvalid {
-            reason: "compile module source rejected: source files are empty".to_string(),
-        });
+        return Err(run.invalid(format_args!(
+            "compile module source rejected: source files are empty"
+        )));
     }
 
-    validate_source_package_limits(source_package, progress)?;
+    validate_source_package_limits(source_package, run)?;
 
     let workspace_dir = temp_source_workspace(module_id);
-    fs::create_dir_all(&workspace_dir).map_err(WorldError::from)?;
+    fs::create_dir_all(&workspace_dir).map_err(|e| run.io(e))?;
     let sandbox_tmp_dir = workspace_dir.join("tmp");
     let result = (|| {
-        progress(1, 0)?;
-        fs::create_dir_all(&sandbox_tmp_dir).map_err(WorldError::from)?;
-        let manifest_rel = validate_relative_source_path(source_package.manifest_path.as_str())?;
+        (run.progress)(1, 0)?;
+        fs::create_dir_all(&sandbox_tmp_dir).map_err(|e| run.io(e))?;
+        let manifest_rel =
+            validate_relative_source_path(source_package.manifest_path.as_str(), run)?;
 
         for (file_path, file_bytes) in &source_package.files {
-            progress(1, file_path.len() as u64)?;
-            let rel_path = validate_relative_source_path(file_path.as_str())?;
+            (run.progress)(1, file_path.len() as u64)?;
+            let rel_path = validate_relative_source_path(file_path.as_str(), run)?;
             let full_path = workspace_dir.join(rel_path);
             if let Some(parent) = full_path.parent() {
-                fs::create_dir_all(parent).map_err(WorldError::from)?;
+                fs::create_dir_all(parent).map_err(|e| run.io(e))?;
             }
-            let mut file = fs::File::create(full_path)?;
+            let mut file = fs::File::create(full_path).map_err(|e| run.io(e))?;
             for chunk in file_bytes.chunks(CHUNK) {
-                progress(1, chunk.len() as u64)?;
-                file.write_all(chunk)?;
+                (run.progress)(1, chunk.len() as u64)?;
+                file.write_all(chunk).map_err(|e| run.io(e))?;
             }
         }
 
         let manifest_abs = workspace_dir.join(manifest_rel.as_path());
         if !manifest_abs.exists() {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!(
-                    "compile module source rejected: manifest path missing {}",
-                    source_package.manifest_path
-                ),
-            });
+            return Err(run.invalid(format_args!(
+                "compile module source rejected: manifest path missing {}",
+                source_package.manifest_path
+            )));
         }
 
         let out_dir = workspace_dir.join("out");
-        fs::create_dir_all(&out_dir).map_err(WorldError::from)?;
+        fs::create_dir_all(&out_dir).map_err(|e| run.io(e))?;
         let out_path = out_dir.join(format!("{module_id}.wasm"));
 
         if let Some(compiler_path) = module_source_env_non_empty("COMPILER") {
@@ -186,7 +258,7 @@ fn compile_into(
                 source_package.manifest_path.as_str(),
                 out_path.as_path(),
                 sandbox_tmp_dir.as_path(),
-                progress,
+                run,
             )?;
         } else {
             compile_via_default_script(
@@ -195,39 +267,54 @@ fn compile_into(
                 source_package.manifest_path.as_str(),
                 out_dir.as_path(),
                 sandbox_tmp_dir.as_path(),
-                progress,
+                run,
             )?;
         }
 
-        progress(1, 0)?;
-        let missing = |error: std::io::Error| WorldError::ModuleChangeInvalid {
-            reason: format!(
+        (run.progress)(1, 0)?;
+        let missing = |run: &Run<'_>, error: std::io::Error| {
+            run.invalid(format_args!(
                 "compile module source rejected: output missing path={} err={error}",
                 out_path.display()
-            ),
+            ))
         };
-        let mut file = fs::File::open(&out_path).map_err(missing)?;
-        let meta = file.metadata().map_err(missing)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        }
+        if !fs::symlink_metadata(&out_path)
+            .map_err(|e| missing(run, e))?
+            .is_file()
+        {
+            return Err(unavailable());
+        }
+        let mut file = options.open(&out_path).map_err(|e| missing(run, e))?;
+        let meta = file.metadata().map_err(|e| missing(run, e))?;
         if !meta.is_file() || meta.len() > maximum as u64 {
             return Err(unavailable());
         }
         let mut buffer = [0u8; CHUNK];
         let mut remaining = maximum;
         loop {
-            progress(1, 0)?;
+            (run.progress)(1, 0)?;
             let limit = remaining.saturating_add(1).min(CHUNK);
-            let count = file.read(&mut buffer[..limit]).map_err(missing)?;
+            let count = file
+                .read(&mut buffer[..limit])
+                .map_err(|e| missing(run, e))?;
             if count == 0 {
                 break;
             }
             remaining = remaining.checked_sub(count).ok_or_else(unavailable)?;
-            progress(1, count as u64)?;
+            (run.progress)(1, count as u64)?;
             output
                 .write_all(&buffer[..count])
                 .map_err(|_| unavailable())?;
         }
         output.flush().map_err(|_| unavailable())?;
-        progress(1, 0)
+        (run.progress)(1, 0)
     })();
 
     let _ = fs::remove_dir_all(&workspace_dir);
@@ -241,7 +328,7 @@ fn compile_via_custom_command(
     manifest_path: &str,
     out_path: &Path,
     sandbox_tmp_dir: &Path,
-    progress: &mut Progress<'_>,
+    run: &mut Run<'_>,
 ) -> Result<(), WorldError> {
     let mut command = Command::new(compiler_path);
     command
@@ -255,20 +342,18 @@ fn compile_via_custom_command(
     let status = run_command_with_timeout(
         &mut command,
         compile_timeout(),
-        format!("compiler={}", compiler_path.display()).as_str(),
-        progress,
+        format_args!("compiler={}", compiler_path.display()),
+        run,
     )?;
 
     if status.success() {
         return Ok(());
     }
 
-    Err(WorldError::ModuleChangeInvalid {
-        reason: format!(
-            "compile module source rejected: compiler exited non-zero compiler={} status={status}",
-            compiler_path.display()
-        ),
-    })
+    Err(run.invalid(format_args!(
+        "compile module source rejected: compiler exited non-zero compiler={} status={status}",
+        compiler_path.display()
+    )))
 }
 
 fn compile_via_default_script(
@@ -277,7 +362,7 @@ fn compile_via_default_script(
     manifest_path: &str,
     out_dir: &Path,
     sandbox_tmp_dir: &Path,
-    progress: &mut Progress<'_>,
+    run: &mut Run<'_>,
 ) -> Result<(), WorldError> {
     let script_path = repo_root().join("scripts").join("build-wasm-module.sh");
     let manifest_abs = workspace_dir.join(manifest_path);
@@ -295,50 +380,47 @@ fn compile_via_default_script(
         .arg(MODULE_SOURCE_BUILD_PROFILE);
     apply_compiler_environment(&mut command, sandbox_tmp_dir);
 
+    if run.limit.is_some() {
+        command.env("OASIS7_WASM_METERED_COMPILE", "1");
+    }
     let status = run_command_with_timeout(
         &mut command,
         compile_timeout(),
-        format!("script={}", script_path.display()).as_str(),
-        progress,
+        format_args!("script={}", script_path.display()),
+        run,
     )?;
 
     if status.success() {
         return Ok(());
     }
 
-    Err(WorldError::ModuleChangeInvalid {
-        reason: format!(
-            "compile module source rejected: default builder exited non-zero script={} status={status}",
-            script_path.display()
-        ),
-    })
+    Err(run.invalid(format_args!(
+        "compile module source rejected: default builder exited non-zero script={} status={status}",
+        script_path.display()
+    )))
 }
 
-fn validate_relative_source_path(raw: &str) -> Result<PathBuf, WorldError> {
+fn validate_relative_source_path(raw: &str, run: &Run<'_>) -> Result<PathBuf, WorldError> {
     let path = Path::new(raw);
     if path.as_os_str().is_empty() {
-        return Err(WorldError::ModuleChangeInvalid {
-            reason: "compile module source rejected: source path is empty".to_string(),
-        });
+        return Err(run.invalid(format_args!(
+            "compile module source rejected: source path is empty"
+        )));
     }
     if path.is_absolute() {
-        return Err(WorldError::ModuleChangeInvalid {
-            reason: format!(
-                "compile module source rejected: absolute source path is not allowed {}",
-                raw
-            ),
-        });
+        return Err(run.invalid(format_args!(
+            "compile module source rejected: absolute source path is not allowed {}",
+            raw
+        )));
     }
     for component in path.components() {
         match component {
             Component::Normal(_) => {}
             _ => {
-                return Err(WorldError::ModuleChangeInvalid {
-                    reason: format!(
-                        "compile module source rejected: invalid source path {}",
-                        raw
-                    ),
-                });
+                return Err(run.invalid(format_args!(
+                    "compile module source rejected: invalid source path {}",
+                    raw
+                )));
             }
         }
     }
@@ -347,7 +429,7 @@ fn validate_relative_source_path(raw: &str) -> Result<PathBuf, WorldError> {
 
 fn validate_source_package_limits(
     source_package: &ModuleSourcePackage,
-    progress: &mut Progress<'_>,
+    run: &mut Run<'_>,
 ) -> Result<(), WorldError> {
     let max_files = module_source_env_limit_usize("MAX_FILES", DEFAULT_MODULE_SOURCE_MAX_FILES);
     let max_file_bytes =
@@ -356,33 +438,27 @@ fn validate_source_package_limits(
         module_source_env_limit_usize("MAX_TOTAL_BYTES", DEFAULT_MODULE_SOURCE_MAX_TOTAL_BYTES);
 
     if source_package.files.len() > max_files {
-        return Err(WorldError::ModuleChangeInvalid {
-            reason: format!(
+        return Err(run.invalid(format_args!(
                 "compile module source rejected: source file count exceeds limit count={} limit={max_files}",
                 source_package.files.len()
-            ),
-        });
+            )));
     }
 
     let mut total_bytes = 0usize;
     for (path, file_bytes) in &source_package.files {
-        progress(1, path.len() as u64)?;
+        (run.progress)(1, path.len() as u64)?;
         if file_bytes.len() > max_file_bytes {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!(
+            return Err(run.invalid(format_args!(
                     "compile module source rejected: source file exceeds size limit path={} bytes={} limit={max_file_bytes}",
                     path,
                     file_bytes.len()
-                ),
-            });
+                )));
         }
         total_bytes = total_bytes.saturating_add(file_bytes.len());
         if total_bytes > max_total_bytes {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!(
+            return Err(run.invalid(format_args!(
                     "compile module source rejected: source package exceeds total size limit bytes={total_bytes} limit={max_total_bytes}",
-                ),
-            });
+                )));
         }
     }
 
@@ -392,49 +468,45 @@ fn validate_source_package_limits(
 fn run_command_with_timeout(
     command: &mut Command,
     timeout: Duration,
-    command_label: &str,
-    progress: &mut Progress<'_>,
+    command_label: std::fmt::Arguments<'_>,
+    run: &mut Run<'_>,
 ) -> Result<ExitStatus, WorldError> {
-    progress(1, 0)?;
-    let mut child = command
-        .spawn()
-        .map_err(|error| WorldError::ModuleChangeInvalid {
-            reason: format!(
-                "compile module source rejected: execute compiler failed {} err={error}",
-                command_label
-            ),
-        })?;
+    (run.progress)(1, 0)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|error| {
+        run.invalid(format_args!(
+            "compile module source rejected: execute compiler failed {} err={error}",
+            command_label
+        ))
+    })?;
 
     let started = Instant::now();
     loop {
-        if let Err(e) = progress(1, 0) {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Err(e) = (run.progress)(1, 0) {
+            stop_builder(&mut child);
             return Err(e);
         }
         if let Some(status) = child.try_wait().map_err(|error| {
-            let _ = child.kill();
-            let _ = child.wait();
-            WorldError::ModuleChangeInvalid {
-                reason: format!(
-                    "compile module source rejected: wait compiler failed {} err={error}",
-                    command_label
-                ),
-            }
+            stop_builder(&mut child);
+            run.invalid(format_args!(
+                "compile module source rejected: wait compiler failed {} err={error}",
+                command_label
+            ))
         })? {
             return Ok(status);
         }
 
         if started.elapsed() >= timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!(
-                    "compile module source rejected: compiler timed out {} timeout_ms={}",
-                    command_label,
-                    timeout.as_millis(),
-                ),
-            });
+            stop_builder(&mut child);
+            return Err(run.invalid(format_args!(
+                "compile module source rejected: compiler timed out {} timeout_ms={}",
+                command_label,
+                timeout.as_millis(),
+            )));
         }
 
         std::thread::sleep(Duration::from_millis(10));

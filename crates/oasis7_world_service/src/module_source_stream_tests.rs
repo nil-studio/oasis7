@@ -18,7 +18,12 @@ fn host_process_streams_bounded_output_and_cancels_waits() {
         r#"#!/bin/sh
 set -eu
 case "$1" in
- wait) echo "$2" > "$(dirname "$0")/running"; exec sleep 30 ;;
+ wait) root=$(dirname "$0")
+       (sleep 1; touch "$root/leaked") &
+       echo "$2" > "$root/running"
+       wait ;;
+ pipe) mkfifo "$4" ;;
+ link) ln -s "$2/$3" "$4" ;;
  *) cat "$3" > "$4" ;;
 esac
 "#,
@@ -83,6 +88,13 @@ fn exercise(root: &Path) {
         .unwrap_err();
     assert!(matches!(error, WorldError::Unavailable(_)));
     assert!(failed.is_empty());
+    for name in ["pipe", "link"] {
+        assert_eq!(
+            compiler.compile_to(name, &package, bytes.len(), &mut failed, &mut |_, _| Ok(())),
+            Err(unavailable())
+        );
+        assert!(failed.is_empty());
+    }
     let marker = root.join("running");
     let stopped = compiler.compile_to("wait", &package, bytes.len(), &mut failed, &mut |_, _| {
         if marker.exists() {
@@ -102,6 +114,8 @@ fn exercise(root: &Path) {
             .to_string_lossy()
             .starts_with("oasis7-module-source-")
     }));
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(!root.join("leaked").exists());
     fs::write(root.join("done"), []).unwrap();
 }
 #[test]
