@@ -277,3 +277,108 @@ fn locked_open_self_owned_client_reloads_latest_fence_after_workflow_lock_releas
     );
     assert_eq!(persisted.active_fence.task_revision, DecimalU64(4));
 }
+
+#[test]
+fn cli_self_entry_self_goal_and_self_dir_parsing_and_non_escalation() {
+    let valid_pk = hex::encode(
+        ed25519_dalek::SigningKey::from_bytes(&[77u8; 32])
+            .verifying_key()
+            .to_bytes(),
+    );
+    let parsed = parse_self_entry_args(&[
+        "self-entry".into(),
+        "--endpoint".into(),
+        "https://entry.example".into(),
+        "--state-dir".into(),
+        "/tmp/self-state".into(),
+        "--display-name".into(),
+        "Autonomous Bot".into(),
+        "--starter".into(),
+        "skip".into(),
+        "--goal".into(),
+        "Build smelter".into(),
+        "--world-service-public-key".into(),
+        valid_pk.clone(),
+    ])
+    .unwrap();
+    assert_eq!(parsed.endpoint, "https://entry.example");
+    assert_eq!(parsed.display_name, "Autonomous Bot");
+    assert!(!parsed.claim_starter);
+    assert_eq!(
+        parsed.expected_service_public_key.as_deref(),
+        Some(valid_pk.as_str())
+    );
+
+    // Both key aliases together must fail closed.
+    assert!(
+        parse_self_entry_args(&[
+            "self-entry".into(),
+            "--endpoint".into(),
+            "https://entry.example".into(),
+            "--state-dir".into(),
+            "/tmp/self-state".into(),
+            "--goal".into(),
+            "Build smelter".into(),
+            "--service-public-key".into(),
+            valid_pk.clone(),
+            "--world-service-public-key".into(),
+            valid_pk,
+        ])
+        .is_err()
+    );
+    // Invalid starter value rejected.
+    assert!(
+        parse_self_entry_args(&[
+            "self-entry".into(),
+            "--endpoint".into(),
+            "https://entry.example".into(),
+            "--state-dir".into(),
+            "/tmp/self-state".into(),
+            "--starter".into(),
+            "invalid".into(),
+            "--goal".into(),
+            "Build smelter".into(),
+        ])
+        .is_err()
+    );
+
+    let (dir, goal) = parse_self_goal_args(&[
+        "self-goal".into(),
+        "--state-dir".into(),
+        "/tmp/self-state".into(),
+        "--goal".into(),
+        "Expand ore logistics".into(),
+    ])
+    .unwrap();
+    assert_eq!(dir, PathBuf::from("/tmp/self-state"));
+    assert_eq!(goal.goal_text, "Expand ore logistics");
+    assert!(
+        parse_self_goal_args(&["self-goal".into(), "--state-dir".into(), "/tmp/x".into()]).is_err()
+    );
+
+    // --executor-config must still reject self-entry and self-goal commands.
+    for cmd in ["self-entry", "self-goal"] {
+        let err = crate::commands::run(vec![
+            "--executor-config".into(),
+            "/tmp/nonexistent-executor.json".into(),
+            cmd.into(),
+        ])
+        .unwrap_err();
+        assert!(
+            err.contains("unknown client command"),
+            "--executor-config must reject {cmd}, got: {err}"
+        );
+    }
+
+    // --self-dir routes directly to open_self_owned without reading stdin.
+    let missing_err = crate::commands::run(vec![
+        "--self-dir".into(),
+        "/tmp/oasis7-definitely-missing-self-dir-9439".into(),
+        "describe".into(),
+    ])
+    .unwrap_err();
+    assert!(
+        missing_err.contains("machine seal state directory missing"),
+        "expected machine-seal fail-closed without stdin prompt, got: {missing_err}"
+    );
+}

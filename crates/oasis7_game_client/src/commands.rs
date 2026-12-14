@@ -31,6 +31,14 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         return crate::cold_entry::run(&args);
     }
     #[cfg(unix)]
+    if args.first().is_some_and(|v| v == "self-entry") {
+        return crate::self_entry::run_self_entry(&args);
+    }
+    #[cfg(unix)]
+    if args.first().is_some_and(|v| v == "self-goal") {
+        return crate::self_entry::run_self_goal(&args);
+    }
+    #[cfg(unix)]
     if args
         .first()
         .is_some_and(|v| ["broker-serve", "broker-profile", "broker-call"].contains(&v.as_str()))
@@ -62,10 +70,14 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         #[cfg(unix)]
         println!("{}", crate::cold_entry::HELP);
         #[cfg(unix)]
+        println!("{}", crate::self_entry::HELP);
+        #[cfg(unix)]
         println!("{}", crate::runtime_broker_cli::HELP);
         return Ok(());
     }
-    if args.len() < 3 || !["--config", "--executor-config"].contains(&args[0].as_str()) {
+    if args.len() < 3
+        || !["--config", "--executor-config", "--self-dir"].contains(&args[0].as_str())
+    {
         return Err(HELP.into());
     }
     let command = &args[2];
@@ -142,6 +154,15 @@ pub fn run(args: Vec<String>) -> Result<(), String> {
         #[cfg(not(unix))]
         {
             return Err("protected executor gateway unavailable on this platform".into());
+        }
+    } else if args[0] == "--self-dir" {
+        #[cfg(unix)]
+        {
+            Client::open_self_owned(Path::new(&args[1]))?
+        }
+        #[cfg(not(unix))]
+        {
+            return Err("self-owned client unavailable on this platform".into());
         }
     } else {
         Client::open(Path::new(&args[1]))?

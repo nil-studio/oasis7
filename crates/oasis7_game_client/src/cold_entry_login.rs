@@ -7,13 +7,11 @@ struct Candidate {
     previous: String,
     operation: String,
 }
-// dark: #9439
 pub(crate) struct Selection {
     pub active: String,
     pub pending: Option<String>,
     next: usize,
 }
-// dark: #9439
 pub(crate) fn selection(
     store: &OwnerControlStore,
     immutable: &ImmutablePlan,

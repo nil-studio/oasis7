@@ -109,6 +109,29 @@ impl IdentityConfig {
         if epoch == 0 {
             return Err("identity instance epoch must be positive".into());
         }
+        let registration_enabled = env::var("OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED")
+            .ok()
+            .as_deref()
+            == Some("1");
+        let open_parity = match env::var("OASIS7_HOSTED_OPEN_REGISTRATION_MACHINE_ENTRY_PARITY") {
+            Err(env::VarError::NotPresent) => false,
+            Ok(value) if value == "0" => false,
+            Ok(value) if value == "1" => true,
+            _ => {
+                return Err(
+                    "OASIS7_HOSTED_OPEN_REGISTRATION_MACHINE_ENTRY_PARITY must be 0 or 1".into(),
+                );
+            }
+        };
+        let machine_registration_enabled =
+            match env::var("OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED") {
+                Err(env::VarError::NotPresent) => registration_enabled && open_parity,
+                Ok(value) if value == "0" => false,
+                Ok(value) if value == "1" => true,
+                _ => {
+                    return Err("OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED must be 0 or 1".into());
+                }
+            };
         Ok(Some(Self {
             namespace: IdentityNamespace {
                 identity_service_id: required("OASIS7_HOSTED_IDENTITY_SERVICE_ID")?,
@@ -130,22 +153,27 @@ impl IdentityConfig {
                 .ok()
                 .as_deref()
                 == Some("1"),
-            registration_enabled: env::var("OASIS7_HOSTED_ACCOUNT_REGISTRATION_ENABLED")
-                .ok()
-                .as_deref()
-                == Some("1"),
-            machine_registration_enabled: match env::var(
-                "OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED",
-            ) {
-                Err(env::VarError::NotPresent) => false,
-                Ok(value) if value == "0" => false,
-                Ok(value) if value == "1" => true,
-                _ => return Err("OASIS7_HOSTED_MACHINE_REGISTRATION_ENABLED must be 0 or 1".into()),
-            },
+            registration_enabled,
+            machine_registration_enabled,
             session_key,
             world_scope: required("OASIS7_HOSTED_WORLD_IDENTITY_SCOPE")?,
             runtime_live_bind: env::var("OASIS7_HOSTED_RUNTIME_LIVE_BIND").unwrap_or_default(),
         }))
+    }
+
+    /// Returns whether open-registration deployments expose machine entry at
+    /// parity with human registration (both flags active; kill-switch closed).
+    pub(crate) fn open_registration_machine_entry_parity(&self) -> bool {
+        self.registration_enabled && self.machine_registration_enabled
+    }
+
+    /// Enables open-registration machine-entry parity while preserving all
+    /// server rate limits, persistent quotas, admission policy, and the
+    /// `registration_enabled = false` emergency kill-switch.
+    #[cfg(test)]
+    pub(crate) fn enable_open_registration_machine_entry_parity(&mut self) {
+        self.registration_enabled = true;
+        self.machine_registration_enabled = true;
     }
 }
 
