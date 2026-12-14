@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::time::{Duration, Instant};
@@ -10,6 +11,37 @@ use oasis7_agent_api::world_action::ModuleSourcePackage;
 
 pub struct HostModuleSourceCompiler;
 impl ModuleSourceCompiler for HostModuleSourceCompiler {
+    fn compile_to(
+        &self,
+        module_id: &str,
+        package: &ModuleSourcePackage,
+        maximum: usize,
+        output: &mut dyn Write,
+        progress: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
+    ) -> Result<(), WorldError> {
+        // Bound path construction and diagnostics before formatting user text.
+        // Development-only legacy compilers are not a fallback for this ABI.
+        let path_ok = |s: &str| s.len() <= 4096;
+        progress(1, module_id.len() as u64).map_err(|_| unavailable())?;
+        if !path_ok(module_id)
+            || !path_ok(&package.manifest_path)
+            || (!module_id.trim().is_empty()
+                && Path::new(module_id).file_name() != Some(module_id.as_ref()))
+            || module_source_env_non_empty("COMPILER").is_some_and(|path| !path_ok(&path))
+            || std::env::temp_dir().as_os_str().len() > 4096
+        {
+            return Err(unavailable());
+        }
+        for path in package.files.keys() {
+            progress(1, path.len() as u64).map_err(|_| unavailable())?;
+            if !path_ok(path) {
+                return Err(unavailable());
+            }
+        }
+        compile_into(module_id, package, maximum, output, progress)
+            .map_err(|e| bounded_error(e, maximum))
+    }
+
     fn compile(
         &self,
         module_id: &str,
@@ -56,6 +88,42 @@ pub(crate) fn compile_module_artifact_from_source(
     module_id: &str,
     source_package: &ModuleSourcePackage,
 ) -> Result<Vec<u8>, WorldError> {
+    let mut bytes = Vec::new();
+    compile_into(
+        module_id,
+        source_package,
+        usize::MAX,
+        &mut bytes,
+        &mut |_, _| Ok(()),
+    )?;
+    Ok(bytes)
+}
+
+fn unavailable() -> WorldError {
+    WorldError::Unavailable(String::new())
+}
+fn bounded_error(e: WorldError, maximum: usize) -> WorldError {
+    let message = match &e {
+        WorldError::ModuleChangeInvalid { reason } => reason,
+        WorldError::Io(s) | WorldError::Unavailable(s) => s,
+    };
+    if message.capacity() > maximum.min(64 * 1024) {
+        unavailable()
+    } else {
+        e
+    }
+}
+type Progress<'a> = dyn FnMut(u64, u64) -> Result<(), WorldError> + 'a;
+const CHUNK: usize = 8192;
+
+fn compile_into(
+    module_id: &str,
+    source_package: &ModuleSourcePackage,
+    maximum: usize,
+    output: &mut dyn Write,
+    progress: &mut Progress<'_>,
+) -> Result<(), WorldError> {
+    progress(1, source_package.manifest_path.len() as u64)?;
     if module_id.trim().is_empty() {
         return Err(WorldError::ModuleChangeInvalid {
             reason: "compile module source rejected: module_id is empty".to_string(),
@@ -72,23 +140,28 @@ pub(crate) fn compile_module_artifact_from_source(
         });
     }
 
-    validate_source_package_limits(source_package)?;
+    validate_source_package_limits(source_package, progress)?;
 
     let workspace_dir = temp_source_workspace(module_id);
     fs::create_dir_all(&workspace_dir).map_err(WorldError::from)?;
     let sandbox_tmp_dir = workspace_dir.join("tmp");
-    fs::create_dir_all(&sandbox_tmp_dir).map_err(WorldError::from)?;
-
     let result = (|| {
+        progress(1, 0)?;
+        fs::create_dir_all(&sandbox_tmp_dir).map_err(WorldError::from)?;
         let manifest_rel = validate_relative_source_path(source_package.manifest_path.as_str())?;
 
         for (file_path, file_bytes) in &source_package.files {
+            progress(1, file_path.len() as u64)?;
             let rel_path = validate_relative_source_path(file_path.as_str())?;
             let full_path = workspace_dir.join(rel_path);
             if let Some(parent) = full_path.parent() {
                 fs::create_dir_all(parent).map_err(WorldError::from)?;
             }
-            fs::write(full_path, file_bytes).map_err(WorldError::from)?;
+            let mut file = fs::File::create(full_path)?;
+            for chunk in file_bytes.chunks(CHUNK) {
+                progress(1, chunk.len() as u64)?;
+                file.write_all(chunk)?;
+            }
         }
 
         let manifest_abs = workspace_dir.join(manifest_rel.as_path());
@@ -113,6 +186,7 @@ pub(crate) fn compile_module_artifact_from_source(
                 source_package.manifest_path.as_str(),
                 out_path.as_path(),
                 sandbox_tmp_dir.as_path(),
+                progress,
             )?;
         } else {
             compile_via_default_script(
@@ -121,17 +195,39 @@ pub(crate) fn compile_module_artifact_from_source(
                 source_package.manifest_path.as_str(),
                 out_dir.as_path(),
                 sandbox_tmp_dir.as_path(),
+                progress,
             )?;
         }
 
-        let output_bytes =
-            fs::read(out_path.as_path()).map_err(|error| WorldError::ModuleChangeInvalid {
-                reason: format!(
-                    "compile module source rejected: output missing path={} err={error}",
-                    out_path.display()
-                ),
-            })?;
-        Ok(output_bytes)
+        progress(1, 0)?;
+        let missing = |error: std::io::Error| WorldError::ModuleChangeInvalid {
+            reason: format!(
+                "compile module source rejected: output missing path={} err={error}",
+                out_path.display()
+            ),
+        };
+        let mut file = fs::File::open(&out_path).map_err(missing)?;
+        let meta = file.metadata().map_err(missing)?;
+        if !meta.is_file() || meta.len() > maximum as u64 {
+            return Err(unavailable());
+        }
+        let mut buffer = [0u8; CHUNK];
+        let mut remaining = maximum;
+        loop {
+            progress(1, 0)?;
+            let limit = remaining.saturating_add(1).min(CHUNK);
+            let count = file.read(&mut buffer[..limit]).map_err(missing)?;
+            if count == 0 {
+                break;
+            }
+            remaining = remaining.checked_sub(count).ok_or_else(unavailable)?;
+            progress(1, count as u64)?;
+            output
+                .write_all(&buffer[..count])
+                .map_err(|_| unavailable())?;
+        }
+        output.flush().map_err(|_| unavailable())?;
+        progress(1, 0)
     })();
 
     let _ = fs::remove_dir_all(&workspace_dir);
@@ -145,6 +241,7 @@ fn compile_via_custom_command(
     manifest_path: &str,
     out_path: &Path,
     sandbox_tmp_dir: &Path,
+    progress: &mut Progress<'_>,
 ) -> Result<(), WorldError> {
     let mut command = Command::new(compiler_path);
     command
@@ -159,6 +256,7 @@ fn compile_via_custom_command(
         &mut command,
         compile_timeout(),
         format!("compiler={}", compiler_path.display()).as_str(),
+        progress,
     )?;
 
     if status.success() {
@@ -179,6 +277,7 @@ fn compile_via_default_script(
     manifest_path: &str,
     out_dir: &Path,
     sandbox_tmp_dir: &Path,
+    progress: &mut Progress<'_>,
 ) -> Result<(), WorldError> {
     let script_path = repo_root().join("scripts").join("build-wasm-module.sh");
     let manifest_abs = workspace_dir.join(manifest_path);
@@ -200,6 +299,7 @@ fn compile_via_default_script(
         &mut command,
         compile_timeout(),
         format!("script={}", script_path.display()).as_str(),
+        progress,
     )?;
 
     if status.success() {
@@ -245,7 +345,10 @@ fn validate_relative_source_path(raw: &str) -> Result<PathBuf, WorldError> {
     Ok(path.to_path_buf())
 }
 
-fn validate_source_package_limits(source_package: &ModuleSourcePackage) -> Result<(), WorldError> {
+fn validate_source_package_limits(
+    source_package: &ModuleSourcePackage,
+    progress: &mut Progress<'_>,
+) -> Result<(), WorldError> {
     let max_files = module_source_env_limit_usize("MAX_FILES", DEFAULT_MODULE_SOURCE_MAX_FILES);
     let max_file_bytes =
         module_source_env_limit_usize("MAX_FILE_BYTES", DEFAULT_MODULE_SOURCE_MAX_FILE_BYTES);
@@ -263,6 +366,7 @@ fn validate_source_package_limits(source_package: &ModuleSourcePackage) -> Resul
 
     let mut total_bytes = 0usize;
     for (path, file_bytes) in &source_package.files {
+        progress(1, path.len() as u64)?;
         if file_bytes.len() > max_file_bytes {
             return Err(WorldError::ModuleChangeInvalid {
                 reason: format!(
@@ -289,7 +393,9 @@ fn run_command_with_timeout(
     command: &mut Command,
     timeout: Duration,
     command_label: &str,
+    progress: &mut Progress<'_>,
 ) -> Result<ExitStatus, WorldError> {
+    progress(1, 0)?;
     let mut child = command
         .spawn()
         .map_err(|error| WorldError::ModuleChangeInvalid {
@@ -299,21 +405,27 @@ fn run_command_with_timeout(
             ),
         })?;
 
-    let deadline = Instant::now() + timeout;
+    let started = Instant::now();
     loop {
-        if let Some(status) = child
-            .try_wait()
-            .map_err(|error| WorldError::ModuleChangeInvalid {
+        if let Err(e) = progress(1, 0) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+        if let Some(status) = child.try_wait().map_err(|error| {
+            let _ = child.kill();
+            let _ = child.wait();
+            WorldError::ModuleChangeInvalid {
                 reason: format!(
                     "compile module source rejected: wait compiler failed {} err={error}",
                     command_label
                 ),
-            })?
-        {
+            }
+        })? {
             return Ok(status);
         }
 
-        if Instant::now() >= deadline {
+        if started.elapsed() >= timeout {
             let _ = child.kill();
             let _ = child.wait();
             return Err(WorldError::ModuleChangeInvalid {
@@ -469,3 +581,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "module_source_stream_tests.rs"]
+mod stream_tests;
