@@ -332,6 +332,34 @@ where
                 if !factories.receipts.is_empty() {
                     pay_construction_receipts(&world.state, &factories.receipts, ctx)?;
                 }
+                if let Some(fee) = &modules.review_fee {
+                    if !fee.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid("release review pool"));
+                    }
+                    let rows = modules.review.rows();
+                    pay_string_map(
+                        &world.state.module_release_role_bindings,
+                        &rows.role_bindings,
+                        ctx,
+                    )?;
+                    for (base, edits) in [
+                        (
+                            world.state.module_release_requests.len(),
+                            rows.requests.len(),
+                        ),
+                        (
+                            world.state.module_release_manifest_mappings.len(),
+                            rows.mappings.len(),
+                        ),
+                    ] {
+                        let visits = base
+                            .checked_add(edits.saturating_mul(256))
+                            .and_then(|n| n.checked_add(2))
+                            .and_then(|n| n.checked_mul(8))
+                            .ok_or(PagedActionError::Invalid("release projection work"))?;
+                        ctx.charge_work(visits as u64, (visits as u64).saturating_mul(16))?;
+                    }
+                }
                 if !modules.market.books.is_empty() {
                     pay_string_map(
                         &world.state.module_artifact_bids,

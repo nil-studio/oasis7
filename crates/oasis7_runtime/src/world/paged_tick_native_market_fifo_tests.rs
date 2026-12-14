@@ -1,7 +1,7 @@
 use super::industry_fifo::compare;
 use super::*;
 const HASH: &str = "market-hash";
-fn fixture_market() -> World {
+pub(super) fn fixture_market() -> World {
     let mut world = World::new();
     for id in ["seller", "buyer", "other"] {
         world.submit_action(Action::RegisterAgent {

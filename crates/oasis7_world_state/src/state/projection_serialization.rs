@@ -133,7 +133,10 @@ impl Serialize for WorldStateProjection<'_> {
             ));
         }
         if let Some(modules) = self.tick_module_fields.as_ref() {
-            if self.module_instance_overlay.is_some() || self.module_marketplace_overlay.is_some() {
+            if (modules.review.is_some() && self.module_release_overlay.is_some())
+                || self.module_instance_overlay.is_some()
+                || self.module_marketplace_overlay.is_some()
+            {
                 return Err(serde::ser::Error::custom(
                     "conflicting tick module field projections",
                 ));

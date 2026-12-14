@@ -6,25 +6,34 @@ impl World {
         action_id: u64,
         action: &Action,
     ) -> Result<Option<bool>, WorldError> {
+        let read = ReviewRead {
+            agent: &|id| self.state.agents.contains_key(id),
+            artifact: &|hash| self.module_artifacts.contains(hash),
+            owner: &|hash| {
+                self.state
+                    .module_artifact_owners
+                    .get(hash)
+                    .map(String::as_str)
+            },
+            admission: &|m| self.ensure_module_admission_allowed(m),
+            trusted: &|id| self.node_identity_public_key(id).is_some(),
+            bound: &|id, role| {
+                self.state
+                    .module_release_role_bindings
+                    .get(id)
+                    .is_some_and(|roles| roles.contains(role))
+            },
+            request: &|id| self.state.module_release_requests.get(&id),
+            next_id: self.peek_next_module_release_request_id(),
+        };
+        if let Some(event) = read.decide(action_id, action) {
+            self.append_event(
+                WorldEventBody::Domain(event),
+                Some(CausedBy::Action(action_id)),
+            )?;
+            return Ok(Some(true));
+        }
         match action {
-            Action::ModuleReleaseSubmit {
-                requester_agent_id,
-                manifest,
-                activate,
-                install_target,
-                required_roles,
-                profile_changes,
-            } => self
-                .handle_module_release_submit_action(
-                    action_id,
-                    requester_agent_id.as_str(),
-                    manifest,
-                    *activate,
-                    install_target,
-                    required_roles.as_slice(),
-                    profile_changes,
-                )
-                .map(Some),
             Action::ModuleReleaseShadow {
                 operator_agent_id,
                 request_id,
@@ -33,70 +42,6 @@ impl World {
                     action_id,
                     operator_agent_id.as_str(),
                     *request_id,
-                )
-                .map(Some),
-            Action::ModuleReleaseSubmitAttestation {
-                operator_agent_id,
-                request_id,
-                signer_node_id,
-                platform,
-                build_manifest_hash,
-                source_hash,
-                wasm_hash,
-                proof_cid,
-                builder_image_digest,
-                container_platform,
-                canonicalizer_version,
-            } => self
-                .handle_module_release_submit_attestation_action(
-                    action_id,
-                    operator_agent_id.as_str(),
-                    *request_id,
-                    signer_node_id.as_str(),
-                    platform.as_str(),
-                    build_manifest_hash.as_str(),
-                    source_hash.as_str(),
-                    wasm_hash.as_str(),
-                    proof_cid.as_str(),
-                    builder_image_digest.as_str(),
-                    container_platform.as_str(),
-                    canonicalizer_version.as_str(),
-                )
-                .map(Some),
-            Action::ModuleReleaseApproveRole {
-                approver_agent_id,
-                request_id,
-                role,
-            } => self
-                .handle_module_release_approve_role_action(
-                    action_id,
-                    approver_agent_id.as_str(),
-                    *request_id,
-                    role.as_str(),
-                )
-                .map(Some),
-            Action::ModuleReleaseBindRoles {
-                operator_agent_id,
-                target_agent_id,
-                roles,
-            } => self
-                .handle_module_release_bind_roles_action(
-                    action_id,
-                    operator_agent_id.as_str(),
-                    target_agent_id.as_str(),
-                    roles.as_slice(),
-                )
-                .map(Some),
-            Action::ModuleReleaseReject {
-                rejector_agent_id,
-                request_id,
-                reason,
-            } => self
-                .handle_module_release_reject_action(
-                    action_id,
-                    rejector_agent_id.as_str(),
-                    *request_id,
-                    reason.as_str(),
                 )
                 .map(Some),
             Action::ModuleReleaseApply {
@@ -512,7 +457,9 @@ impl World {
 
         let mut recipe_ids = BTreeSet::new();
         for profile in &changes.recipe_profiles {
-            profile.validate_substitution_rules().map_err(|error| format!("invalid recipe substitution profile: {error}"))?;
+            profile
+                .validate_substitution_rules()
+                .map_err(|error| format!("invalid recipe substitution profile: {error}"))?;
             if profile.recipe_id.trim().is_empty() {
                 return Err("recipe profile recipe_id cannot be empty".to_string());
             }

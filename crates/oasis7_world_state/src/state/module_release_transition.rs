@@ -18,6 +18,17 @@ pub struct PreparedModuleRelease {
 
 impl PreparedModuleRelease {
     pub fn new(state: &WorldState, agents: BTreeMap<String, AgentCell>) -> Self {
+        Self::empty(
+            agents,
+            state
+                .material_ledgers
+                .get(&MaterialLedgerId::world())
+                .filter(|ledger| !ledger.is_empty())
+                .unwrap_or(&state.materials)
+                .clone(),
+        )
+    }
+    fn empty(agents: BTreeMap<String, AgentCell>, world_materials: BTreeMap<String, i64>) -> Self {
         Self {
             events: Vec::new(),
             agents,
@@ -28,12 +39,7 @@ impl PreparedModuleRelease {
             mappings: BTreeMap::new(),
             next_request_id: None,
             role_bindings: BTreeMap::new(),
-            world_materials: state
-                .material_ledgers
-                .get(&MaterialLedgerId::world())
-                .filter(|ledger| !ledger.is_empty())
-                .unwrap_or(&state.materials)
-                .clone(),
+            world_materials,
         }
     }
 
@@ -111,6 +117,19 @@ impl PreparedModuleRelease {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<(), WorldError> {
+        self.replay(state, event, now, None)
+    }
+    fn replay(
+        &mut self,
+        state: &WorldState,
+        event: &DomainEvent,
+        now: WorldTime,
+        tick_agents: Option<&dyn Fn(&str) -> bool>,
+    ) -> Result<(), WorldError> {
+        let tick = tick_agents.is_some();
+        let exists = |id: &str| {
+            tick_agents.map_or_else(|| state.agents.contains_key(id), |lookup| lookup(id))
+        };
         let (operator, profile_kind, proposal_id) = match event {
             DomainEvent::ProductProfileGoverned {
                 operator_agent_id,
@@ -175,12 +194,14 @@ impl PreparedModuleRelease {
                 if *request_id == 0 {
                     return Err(invalid("module release request_id must be > 0"));
                 }
-                if !state.agents.contains_key(requester_agent_id) {
+                if !exists(requester_agent_id) {
                     return Err(WorldError::AgentNotFound {
                         agent_id: requester_agent_id.clone(),
                     });
                 }
-                if state.module_release_requests.contains_key(request_id) {
+                if (tick && self.requests.contains_key(request_id))
+                    || state.module_release_requests.contains_key(request_id)
+                {
                     return Err(invalid(format!(
                         "module release request already exists: request_id={request_id}"
                     )));
@@ -299,7 +320,7 @@ impl PreparedModuleRelease {
                 container_platform,
                 canonicalizer_version,
             } => {
-                if !state.agents.contains_key(operator_agent_id) {
+                if !exists(operator_agent_id) {
                     return Err(WorldError::AgentNotFound {
                         agent_id: operator_agent_id.clone(),
                     });
@@ -323,15 +344,18 @@ impl PreparedModuleRelease {
                         "module release attestation platform cannot be empty (request_id={request_id})"
                     )));
                 }
-                let mut request = state
-                    .module_release_requests
-                    .get(request_id)
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "module release attestation rejected: request not found ({request_id})"
-                        ))
-                    })?
-                    .clone();
+                let mut request = if tick {
+                    self.requests.get(request_id)
+                } else {
+                    None
+                }
+                .or_else(|| state.module_release_requests.get(request_id))
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "module release attestation rejected: request not found ({request_id})"
+                    ))
+                })?
+                .clone();
                 if matches!(
                     request.status,
                     ModuleReleaseRequestStatus::Rejected | ModuleReleaseRequestStatus::Applied
@@ -385,15 +409,18 @@ impl PreparedModuleRelease {
                         .insert(attestation_key, next_attestation.clone());
                 }
                 request.updated_at = now;
-                let mut mapping = state
-                    .module_release_manifest_mappings
-                    .get(request_id)
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "module release mapping missing for attestation request_id={request_id}"
-                        ))
-                    })?
-                    .clone();
+                let mut mapping = if tick {
+                    self.mappings.get(request_id)
+                } else {
+                    None
+                }
+                .or_else(|| state.module_release_manifest_mappings.get(request_id))
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "module release mapping missing for attestation request_id={request_id}"
+                    ))
+                })?
+                .clone();
                 mapping.attestation_count = request.attestations.len() as u32;
                 if !mapping
                     .attestation_platforms
@@ -529,12 +556,12 @@ impl PreparedModuleRelease {
                 target_agent_id,
                 roles,
             } => {
-                if !state.agents.contains_key(operator_agent_id) {
+                if !exists(operator_agent_id) {
                     return Err(WorldError::AgentNotFound {
                         agent_id: operator_agent_id.clone(),
                     });
                 }
-                if !state.agents.contains_key(target_agent_id) {
+                if !exists(target_agent_id) {
                     return Err(WorldError::AgentNotFound {
                         agent_id: target_agent_id.clone(),
                     });
@@ -548,7 +575,8 @@ impl PreparedModuleRelease {
                     target_agent_id.clone(),
                     (!normalized_roles.is_empty()).then_some(normalized_roles),
                 );
-                if operator_agent_id != target_agent_id
+                if !tick
+                    && operator_agent_id != target_agent_id
                     && let Some(cell) = state.agents.get(target_agent_id)
                 {
                     let mut cell = cell.clone();
@@ -664,6 +692,9 @@ impl PreparedModuleRelease {
             }
             _ => unreachable!(),
         }
+        if tick {
+            return Ok(());
+        }
         // Resolve against the staged fee-debited installer first when roles coincide.
         if !self.agents.contains_key(operator)
             && let Some(cell) = state.agents.get(operator)
@@ -770,5 +801,41 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for ReleaseMapProjection<'_, K,
             map.serialize_entry(key, value)?;
         }
         map.end()
+    }
+}
+
+/// Only the four release fields are projected. Agent activity, materials and
+/// journal entries are staged independently by the consuming Tick transaction.
+#[derive(Debug)]
+pub struct TickReview(PreparedModuleRelease);
+impl Default for TickReview {
+    fn default() -> Self {
+        Self(PreparedModuleRelease::empty(
+            BTreeMap::new(),
+            BTreeMap::new(),
+        ))
+    }
+}
+impl TickReview {
+    pub fn rows(&self) -> &PreparedModuleRelease {
+        &self.0
+    }
+    pub fn apply(
+        &mut self,
+        state: &WorldState,
+        event: &DomainEvent,
+        now: WorldTime,
+        agents: &dyn Fn(&str) -> bool,
+    ) -> Result<(), WorldError> {
+        match event {
+            DomainEvent::ModuleReleaseRequested { .. }
+            | DomainEvent::ModuleReleaseAttested { .. }
+            | DomainEvent::ModuleReleaseRolesBound { .. }
+            | DomainEvent::ModuleReleaseRoleApproved { .. }
+            | DomainEvent::ModuleReleaseRejected { .. } => {
+                self.0.replay(state, event, now, Some(agents))
+            }
+            _ => Err(invalid("unexpected module review event")),
+        }
     }
 }

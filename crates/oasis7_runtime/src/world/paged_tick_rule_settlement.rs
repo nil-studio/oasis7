@@ -219,6 +219,11 @@ where
             | Action::CompileModuleArtifactFromSource { .. } => {
                 self.publish_artifact(front, settled, maximum)?
             }
+            Action::ModuleReleaseSubmit { .. }
+            | Action::ModuleReleaseSubmitAttestation { .. }
+            | Action::ModuleReleaseApproveRole { .. }
+            | Action::ModuleReleaseBindRoles { .. }
+            | Action::ModuleReleaseReject { .. } => self.publish_review(front, settled, maximum)?,
             Action::ListModuleArtifactForSale { .. }
             | Action::BuyModuleArtifact { .. }
             | Action::DelistModuleArtifact { .. }
