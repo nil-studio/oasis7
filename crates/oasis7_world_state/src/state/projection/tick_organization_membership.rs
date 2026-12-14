@@ -128,7 +128,10 @@ impl Serialize for Rules<'_> {
             .windows(2)
             .all(|pair| pair[0].key() < pair[1].key())
             || self.settlements.iter().any(|row| {
-                !base.registrations.contains_key(row.organization_id)
+                (!base.registrations.contains_key(row.organization_id)
+                    && !self
+                        .debits
+                        .is_some_and(|d| d.enabled.contains_key(row.organization_id)))
                     || row.paused_reason.is_some() == row.receipt.is_some()
             })
         {
@@ -613,3 +616,48 @@ impl Serialize for Members<'_> {
 
 #[path = "tick_restricted_power.rs"]
 mod power;
+
+#[test]
+fn settlement_can_pause_a_registration_enabled_in_the_same_tick() {
+    let row: OrganizationRegistrationV1 = serde_json::from_value(serde_json::json!({
+        "organization_id":"org","founder_id":"alice","enabled_at_world_tick":7,
+        "charter_hash":"c","registration_receipt":"r","manifest_root":"m",
+        "manifest_asset_refs":[],"designated_successors":[],"neutral_maintainers":[],
+        "appointment_authorities":[],"remedy_adjudicators":[],"residual_share_bps":{}
+    }))
+    .unwrap();
+    let base = WorldRulesStateV1::default();
+    let settlements = [TickOrganizationSettlement {
+        organization_id: "org",
+        receipt: None,
+        paused_reason: Some("paused"),
+    }];
+    assert!(serde_json::to_vec(&project_tick_rules(&base, None, None, &settlements)).is_err());
+    let power = std::collections::BTreeMap::new();
+    let edits = TickRuleDebits {
+        recovery: Default::default(),
+        enabled: [("org", &row)].into(),
+        members: Default::default(),
+        contracts: Default::default(),
+        cases: Default::default(),
+        governance: Default::default(),
+        assets: Default::default(),
+        consumed: Default::default(),
+        intervals: Default::default(),
+        power: &power,
+        receipts: Default::default(),
+        deposits: Default::default(),
+        manifests: Default::default(),
+    };
+    let mut expected = base.clone();
+    let mut paused = row.clone();
+    paused.activity_evidence_paused_reason = Some("paused".into());
+    expected
+        .organization_continuity
+        .registrations
+        .insert("org".into(), paused);
+    assert_eq!(
+        serde_json::to_vec(&project_tick_rules(&base, Some(&edits), None, &settlements)).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
+}
