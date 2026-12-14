@@ -78,9 +78,6 @@ where
                     // Actual indexed reads may advance the read revision; a
                     // different write or branch must not reuse this prologue.
                     tx.validate_read_source_guard(&guard, &tx.parent_fence())?;
-                    // Depreciation has already routed its event prefix through
-                    // this Stage. Resolve active targets at each actual phase
-                    // so preceding reducer changes and rule rewrites are visible.
                     if !with_modules || base.state.world_rules.is_some() {
                         return Err(unsupported("native actor/factory module/rule profile"));
                     }
@@ -189,6 +186,9 @@ where
                 }
                 Ok(())
             })?;
+            // Depreciation has already routed its event prefix through
+            // this Stage. Resolve active targets at each actual phase
+            // so preceding reducer changes and rule rewrites are visible.
             let state = &base.state.module_states;
             let read_reducer = |key: &str, ctx: &mut super::ControlPageContext<'_, C>| {
                 pay_lookup(state.len(), key, ctx)?;
