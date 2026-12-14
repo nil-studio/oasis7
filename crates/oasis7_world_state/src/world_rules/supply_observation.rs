@@ -9,15 +9,6 @@ pub fn snapshot_key(region: &str, window: u64) -> String {
         blake3::hash(format!("{}:{region}:{window}", region.len()).as_bytes()).to_hex()
     )
 }
-pub fn validate_location(state: &WorldState, agent: &str, location: &str, now: u64) -> bool {
-    validate_location_with(
-        state,
-        agent,
-        location,
-        now,
-        state.agent_location_authorities.get(agent),
-    )
-}
 pub(super) fn validate_location_with(
     state: &WorldState,
     agent: &str,
