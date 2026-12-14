@@ -215,6 +215,7 @@ fn actual_sealed_worker_binds_usage_and_preserves_rejection_paths() {
         );
         match result {
             Err(WorkerExecutionErrorV1::Host(error)) => {
+                let error = error.legacy_failure();
                 assert_eq!(error.code, ModuleCallErrorCode::SandboxUnavailable);
                 assert_eq!(error.detail, "saturated fuel usage evidence");
                 assert_eq!(error.module_id, boundary.module_id);
