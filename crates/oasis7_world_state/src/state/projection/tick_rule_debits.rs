@@ -24,7 +24,7 @@ impl TickRuleDebits<'_> {
     // Like OrganizationEffect::write, a first admitted industrial or supply
     // receipt creates rules on a legacy parent. Membership or settlement
     // alone must not synthesize a missing organization.
-    pub(super) fn initializes_rules(&self) -> bool {
+    pub(in super::super) fn initializes_rules(&self) -> bool {
         let changes = &self.recovery;
         !self.enabled.is_empty()
             || (!self.receipts.is_empty()
